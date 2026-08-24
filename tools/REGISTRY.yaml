@@ -581,6 +581,26 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_government_bank_buy_sell_support:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockGovernmentBankBuySell
+      dataset: TaiwanStockGovernmentBankBuySellSupport
+      product: TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+      scope: government_bank_all_provider_rows
+      aggregation: sum_all_provider_rows
+      provider_request_granularity: one_calendar_day
+      known_provider_missing_dates: ['2023-01-11', '2023-03-16', '2023-04-06', '2023-10-25', '2025-03-26']
+      current_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      historical_revision_risk: provider_history_may_include_later_corrections
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -704,10 +724,11 @@ tools:
       - tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
       - tx-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
+      - tx-taiwan-government-bank-support-sideway-rebound-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.74.0
+    engine_version: 1.75.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

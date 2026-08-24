@@ -1,0 +1,43 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-government-bank-support
+created_at: 2026-08-24T22:23:25+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-government-bank-support-sideway-rebound
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260824-finmind-government-bank-support/coverage/recent-pre-holdout-coverage.json
+  sha256: 0bbfc8b2af67240b735fb4a4b6ee95344fae6da27f377eeded4db642d246d6ae
+  market_data_sha256: 16a4263fe9a6e8a062edebfed77926ddc0dbf7946134eddd5a10f3cbc07eb9dc
+  market_manifest_sha256: 6a2a4e2c007caca2b34e3da16b674185950dd4a970598a90444c77f64eee06ae
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 61
+  required_long_events: 60
+  observed_long_events: 61
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 13
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 48
+  observed_sideway_low_events: 26
+  observed_sideway_normal_events: 35
+  failed_gates: [minimum_recent_oos_1_events]
+interpretation:
+  - 全期間 61 次與近期第二段 48 次都達到事前門檻，但 2021-07 至 2023-06 只有 13 次，低於事前最低 20 次。
+  - 事件高度集中在 2023-07 之後，因此原本要求的兩段獨立歷史比較無法成立；不得把第一段門檻從 20 降到 13 救援。
+  - coverage_insufficient 不代表公股承接沒有 Edge，只代表此精確規則不適合目前兩段歷史驗證路徑。
+  - 不執行績效回測、不登錄 Strategy Library，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 公股行庫在 TX 下跌日淨買超的 Sideway 承接情境自 2023-07 後頻率明顯提高，可能反映近年市場結構，但早一段不足以支持兩段歷史驗證。
+  rejected_exact_rule: positive all-market government-bank net buy plus negative TX signal day under prior-completed Sideway Low or Normal, next-day long
+  next_direction: 將此現象列為可能的近期市場結構觀察，但不修改本規則救援；下一研究方向應找同樣自然高頻、且能在兩段近期期間都有足夠樣本的 Sideway／Bear 訊號。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -64,6 +64,13 @@ FINMIND_MEMBERSHIP_BY_HOURLY_LIMIT = {
     6000: "sponsor",
     20000: "sponsor_pro",
 }
+FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES = [
+    "2023-01-11",
+    "2023-03-16",
+    "2023-04-06",
+    "2023-10-25",
+    "2025-03-26",
+]
 TAIFEX_INDEX_MARGIN_URL = market_sources.TAIFEX_INDEX_MARGIN_URL
 EXPECTED_FIELDS = {
     "date",
@@ -520,6 +527,13 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockGovernmentBankBuySellSupport"
+            / "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+        )
     if product.upper() == "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE":
         return (
             DATA_ROOT
@@ -1279,6 +1293,19 @@ def request_finmind_taiex_tpex_total_return(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_government_bank_buy_sell_support(
+    token: str,
+    observation_date: date,
+) -> dict[str, Any] | None:
+    try:
+        return market_sources.fetch_finmind_government_bank_buy_sell_support(
+            token,
+            observation_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def twse_breadth_date_ranges(
     start_date: date,
     end_date: date,
@@ -1699,6 +1726,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_finmind_taiex_tpex_total_return": [
                     "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE"
                 ],
+                "historical_finmind_government_bank_buy_sell_support": [
+                    "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+                ],
                 "historical_finmind_all_stock_daily": [
                     "TAIWAN-STOCK-DAILY-ALL"
                 ],
@@ -1804,6 +1834,93 @@ def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if (
+        args.source == "finmind"
+        and args.dataset == "government-bank-buy-sell-support"
+    ):
+        product = args.product.upper()
+        if product != "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT":
+            raise CliError(
+                2,
+                "finmind_government_bank_product_unsupported",
+                "Government-bank contract only accepts "
+                "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "provider_dataset": "TaiwanStockGovernmentBankBuySell",
+            "scope": "government_bank_all_provider_rows",
+            "aggregation": "sum_all_provider_rows",
+            "current_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_request_granularity": "one_calendar_day",
+            "known_provider_missing_dates": FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES,
+            "historical_revision_risk": "provider_history_may_include_later_corrections",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockGovernmentBankBuySellSupport",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows: list[dict[str, Any]] = []
+        empty_requested_weekdays: list[str] = []
+        requested_day = start_date
+        while requested_day <= end_date:
+            if requested_day.weekday() < 5:
+                observation = request_finmind_government_bank_buy_sell_support(
+                    token,
+                    requested_day,
+                )
+                if observation is None:
+                    empty_requested_weekdays.append(requested_day.isoformat())
+                else:
+                    rows.append(observation)
+            requested_day += timedelta(days=1)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockGovernmentBankBuySellSupport",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            allow_empty=True,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "empty_requested_weekdays": empty_requested_weekdays,
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if (
         args.source == "finmind"
         and args.dataset == "taiex-tpex-total-return-relative"

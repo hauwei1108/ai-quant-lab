@@ -1,0 +1,55 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-government-bank-support-sideway-rebound
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-24T22:01:22+08:00
+owner: Research Agent
+family_id: taiwan-government-bank-support-sideway-rebound
+strategy_role: regime_specialist
+engine_id: tx-taiwan-government-bank-support-sideway-rebound-intraday
+hypothesis: Sideway Low／Normal 中，前一完整日 TX 下跌但八大公股行庫全市場淨買超，代表承接吸收賣壓；下一完整 TX 日盤可能反彈。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-finmind-government-bank-support/ideas/taiwan-government-bank-support-sideway-rebound-0.1.0.yaml
+  sha256: 618a09768b090435139f513de424c0ae3bba143d80809bfa9fd79c9a9552d019
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+  source_dataset: TaiwanStockGovernmentBankBuySell
+  signal_field: net_buy_amount_twd
+  require_positive_government_bank_net_buy: true
+  require_negative_tx_signal_day_open_to_close: true
+  known_provider_missing_dates: ['2023-01-11', '2023-03-16', '2023-04-06', '2023-10-25', '2025-03-26']
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 60
+  minimum_long_events: 60
+  minimum_recent_window_events: {recent_oos_1: 20, recent_oos_2: 20}
+sample_plan:
+  warmup_data: 2021-06-30
+  recent_oos_1: 2021-07-01 through 2023-06-30
+  recent_oos_2: 2023-07-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  earlier_recent_use: mechanism_and_stress
+  later_recent_use: primary_current_edge_screen
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

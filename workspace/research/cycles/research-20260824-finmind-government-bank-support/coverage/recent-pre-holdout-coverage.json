@@ -1,0 +1,226 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+    "event_filter": {
+      "direction_alignment": "Sideway_negative_TX_long",
+      "known_provider_missing_dates": [
+        "2023-01-11",
+        "2023-03-16",
+        "2023-04-06",
+        "2023-10-25",
+        "2025-03-26"
+      ],
+      "maximum_calendar_gap_days": 4,
+      "minimum_long_events": 60,
+      "minimum_recent_window_events": {
+        "recent_oos_1": 20,
+        "recent_oos_2": 20
+      },
+      "minimum_short_events": 0,
+      "minimum_total_events": 60,
+      "recent_windows": [
+        {
+          "end": "2023-06-30",
+          "name": "recent_oos_1",
+          "start": "2021-07-01"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-07-03"
+        }
+      ],
+      "require_negative_tx_signal_day_open_to_close": true,
+      "require_positive_government_bank_net_buy": true,
+      "signal_field": "net_buy_amount_twd",
+      "source_product": "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+    },
+    "minimum_eligible_regime_observations": 60,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Sideway",
+          "volatility": [
+            "Low",
+            "Normal"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Bear",
+          "uncertain"
+        ],
+        "volatility": [
+          "High",
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "e38f36d3b616da84dd9b5715ccda4ad67b2da8dc8bdc24dd6dc100fef181bf6c",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-government-bank-support\\candidates\\tx-taiwan-government-bank-support-sideway-rebound-0.1.0.yaml",
+    "sha256": "0d8725d82c5642973918d455f18c2e07520250b93a9a7f70b61a92bd8a0506ba"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2021-07-01",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-government-bank-support\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "86f7e4381b2808ae3cca4dd816a9258f2945ef2032d2ec34102b14cbec2a7a68",
+    "start_date": "2021-06-30"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Sideway|Low": 26,
+      "Sideway|Normal": 35
+    },
+    "classification_ready_observations": 735,
+    "eligible_long_events": 61,
+    "eligible_regime_observations": 61,
+    "eligible_regime_ratio": 0.0605759682224429,
+    "eligible_short_events": 0,
+    "evaluation_observations": 1007,
+    "failed_gates": [
+      "minimum_recent_oos_1_events"
+    ],
+    "market_day_observations": 1008,
+    "minimum_eligible_regime_observations": 60,
+    "minimum_long_events": 60,
+    "minimum_recent_window_events": {
+      "recent_oos_1": 20,
+      "recent_oos_2": 20
+    },
+    "minimum_short_events": 0,
+    "negative_tx_signal_day_observations": 339,
+    "positive_government_bank_net_buy_observations": 555,
+    "recent_window_event_counts": {
+      "recent_oos_1": 13,
+      "recent_oos_2": 48
+    },
+    "session_intersection_observations": 1007,
+    "signal_field_ready_observations": 1006
+  },
+  "created_at": "2026-08-24T22:23:25.657328+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-government-bank-support\\candidates\\tx-taiwan-government-bank-support-sideway-rebound-0.1.0.yaml",
+      "sha256": "0d8725d82c5642973918d455f18c2e07520250b93a9a7f70b61a92bd8a0506ba",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-government-bank-support\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "86f7e4381b2808ae3cca4dd816a9258f2945ef2032d2ec34102b14cbec2a7a68",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockGovernmentBankBuySellSupport\\TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT\\2021-06-30_2025-08-19.a81c378df823412d9a7f0e8276a81c40.jsonl",
+      "manifest_sha256": "6a2a4e2c007caca2b34e3da16b674185950dd4a970598a90444c77f64eee06ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockGovernmentBankBuySellSupport\\TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT\\2021-06-30_2025-08-19.a81c378df823412d9a7f0e8276a81c40.manifest.json",
+      "sha256": "16a4263fe9a6e8a062edebfed77926ddc0dbf7946134eddd5a10f3cbc07eb9dc",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-21fbf659890a35acc4cd",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

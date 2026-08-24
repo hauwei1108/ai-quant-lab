@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-government-bank-support-sideway-rebound
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T22:01:22+08:00
+owner: Research Agent
+engine_id: tx-taiwan-government-bank-support-sideway-rebound-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，公股行庫在 TX 下跌日淨買超時，下一完整 TX 日盤做多。
+falsifiable_claim: 封存前樣本至少 60 次可執行多方事件，2021-07 至 2023-06 與 2023-07 至 2025-08 各至少 20 次；通過才可看績效，失敗不改符號、Regime、日期或門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day government-bank net buy amount is strictly positive, TX open-to-close return is negative, and prior-completed Regime is Sideway Low or Normal
+  direction: long only; equality, conflict or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+  source_dataset: TaiwanStockGovernmentBankBuySell
+  signal_field: net_buy_amount_twd
+  require_positive_government_bank_net_buy: true
+  require_negative_tx_signal_day_open_to_close: true
+  known_provider_missing_dates: ['2023-01-11', '2023-03-16', '2023-04-06', '2023-10-25', '2025-03-26']
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  require_positive_government_bank_net_buy: [true]
+  require_negative_tx_signal_day_open_to_close: [true]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - all provider rows for the exact date enter the aggregate without a current-membership join
+  - each date, stock_id and bank_name identity must be unique
+  - buy and sell amount and share fields must be finite and nonnegative
+  - no percentile, rolling threshold or tail filter is allowed
+  - government-bank net buy must be strictly positive and signal-day TX open-to-close return must be strictly negative
+  - equality, missing data or any non-applicable Regime results in cash
+  - only prior-completed Sideway Low or Normal permits a long exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable long events across both pre-holdout windows
+  - fewer than 20 exact executable events in recent_oos_1
+  - fewer than 20 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-government-bank-support-sideway-rebound
+  cycle_id: research-20260824-finmind-government-bank-support
+  hypothesis_fingerprint: 618a09768b090435139f513de424c0ae3bba143d80809bfa9fd79c9a9552d019
+  prior_result_access: Existing breadth, institutional, financing, shorting, ETF-attention, sector-relative and index-relative results were reviewed; none used the exact government-bank aggregate support rule.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 研究自然發生的政策型承接，不依賴極端分位；只在 Sideway Low／Normal 測試下跌後反彈。
+  data_reuse_disclosure: TX 與 Regime 歷史曾用於其他研究；本精確 FinMind 公股行庫資料與規則尚未看過事件數或績效，本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+    signal_field: net_buy_amount_twd
+    require_positive_government_bank_net_buy: true
+    require_negative_tx_signal_day_open_to_close: true
+    maximum_calendar_gap_days: 4
+    direction_alignment: Sideway_negative_TX_long
+    known_provider_missing_dates: ['2023-01-11', '2023-03-16', '2023-04-06', '2023-10-25', '2025-03-26']
+    minimum_total_events: 60
+    minimum_long_events: 60
+    minimum_short_events: 0
+    minimum_recent_window_events: {recent_oos_1: 20, recent_oos_2: 20}
+    recent_windows:
+      - {name: recent_oos_1, start: '2021-07-01', end: '2023-06-30'}
+      - {name: recent_oos_2, start: '2023-07-03', end: '2025-08-19'}

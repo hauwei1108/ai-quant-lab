@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.74.0"
+ENGINE_VERSION = "1.75.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -36,6 +36,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+    "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -395,6 +396,22 @@ FINMIND_TAIEX_TPEX_TOTAL_RETURN_ROOT = (
     / "TaiwanStockTotalReturnIndex"
     / "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE"
 )
+FINMIND_GOVERNMENT_BANK_SUPPORT_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockGovernmentBankBuySellSupport"
+    / "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+)
+FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES = [
+    "2023-01-11",
+    "2023-03-16",
+    "2023-04-06",
+    "2023-10-25",
+    "2025-03-26",
+]
 TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
     ROOT
     / "workspace"
@@ -1194,6 +1211,67 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_total_events": minimum,
             "minimum_long_events": 0,
             "minimum_short_events": minimum,
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+            "signal_field": "net_buy_amount_twd",
+            "require_positive_government_bank_net_buy": True,
+            "require_negative_tx_signal_day_open_to_close": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_negative_TX_long",
+            "known_provider_missing_dates": FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES,
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != minimum
+            or event_filter.get("minimum_short_events") != 0
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "公股行庫承接 Coverage 必須固定正淨買超、Sideway Low／Normal 多方及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": minimum,
+            "minimum_short_events": 0,
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
@@ -2198,6 +2276,97 @@ def taiex_tpex_relative_risk_appetite_event_coverage(
         "recent_window_event_counts": recent_window_event_counts,
         "signal_field_ready_observations": signal_field_ready,
         "negative_relative_return_observations": negative_relative_observations,
+        "negative_tx_signal_day_observations": negative_tx_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def government_bank_support_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    support_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count executable Sideway longs after down-day government-bank support."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    rows_by_date = {str(row["date"]): row for row in support_rows}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    signal_field_ready = 0
+    positive_net_buy_observations = 0
+    negative_tx_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        row = rows_by_date.get(observation_date.isoformat())
+        signal_field_ready += int(row is not None)
+        if row is None or float(row["net_buy_amount_twd"]) <= 0:
+            continue
+        positive_net_buy_observations += 1
+        if observation.get("open") is None or observation.get("close") is None:
+            continue
+        if float(observation["close"]) >= float(observation["open"]):
+            continue
+        negative_tx_observations += 1
+        if series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        long_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": 0,
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "positive_government_bank_net_buy_observations": positive_net_buy_observations,
         "negative_tx_signal_day_observations": negative_tx_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
@@ -6431,6 +6600,181 @@ def load_finmind_taiex_tpex_total_return(
             4,
             "taiex_tpex_total_return_required_date_missing",
             "TAIEX/TPEx total-return data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_finmind_government_bank_buy_sell_support(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable government-bank support observations."""
+
+    root = FINMIND_GOVERNMENT_BANK_SUPPORT_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "government_bank_support_missing", "公股行庫承接資料不可用")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "government_bank_support_index_invalid", "公股行庫承接資料索引無效") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockGovernmentBankBuySellSupport"
+        or index.get("product") != "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "government_bank_support_index_invalid", "公股行庫承接資料身分無效")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "government_bank_support_index_invalid", "公股行庫承接 Snapshot 無效")
+        requested_start = parse_day(snapshot.get("requested_start"), "公股行庫 requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "公股行庫 requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "government_bank_support_bounded_snapshot_missing",
+            "封存的公股行庫承接 Snapshot 未涵蓋研究期間",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockGovernmentBankBuySellSupport",
+        "product": "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+        "provider_dataset": "TaiwanStockGovernmentBankBuySell",
+        "scope": "government_bank_all_provider_rows",
+        "aggregation": "sum_all_provider_rows",
+        "current_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_request_granularity": "one_calendar_day",
+        "known_provider_missing_dates": FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES,
+        "historical_revision_risk": "provider_history_may_include_later_corrections",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    observed_empty_dates: set[str] = set()
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "government_bank_support_missing", "公股行庫承接資料檔案缺漏")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "government_bank_support_integrity_failed", "公股行庫承接資料雜湊檢查失敗")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "government_bank_support_manifest_invalid", "公股行庫承接 Manifest 無效") from exc
+        empty_dates = manifest.get("empty_requested_weekdays")
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or not isinstance(empty_dates, list)
+            or any(not isinstance(value, str) for value in empty_dates)
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "government_bank_support_manifest_invalid", "公股行庫承接安全契約無效")
+        observed_empty_dates.update(empty_dates)
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "公股行庫承接日期")
+                numeric_values = [
+                    float(row[field])
+                    for field in (
+                        "total_buy_amount_twd",
+                        "total_sell_amount_twd",
+                        "net_buy_amount_twd",
+                        "total_buy_shares",
+                        "total_sell_shares",
+                        "net_buy_shares",
+                    )
+                ]
+                integer_values = [
+                    int(row[field])
+                    for field in (
+                        "provider_row_count",
+                        "distinct_security_count",
+                        "distinct_bank_count",
+                    )
+                ]
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "government_bank_support_data_invalid", "公股行庫承接資料列無效") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "government_bank_all_provider_rows"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or any(not math.isfinite(value) for value in numeric_values)
+                or numeric_values[0] < 0
+                or numeric_values[1] < 0
+                or numeric_values[3] < 0
+                or numeric_values[4] < 0
+                or abs(numeric_values[2] - (numeric_values[0] - numeric_values[1])) > 1e-6
+                or abs(numeric_values[5] - (numeric_values[3] - numeric_values[4])) > 1e-6
+                or any(value < 1 for value in integer_values)
+            ):
+                raise CliError(4, "government_bank_support_data_invalid", "公股行庫承接資料列違反契約")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "government_bank_support_data_duplicate", "公股行庫承接資料含重複日期")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "government_bank_support_missing", "公股行庫承接資料沒有觀察")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    allowed_cash_dates = set(FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES)
+    unexpected_empty_dates = observed_empty_dates - allowed_cash_dates
+    if unexpected_empty_dates & required_date_keys:
+        raise CliError(
+            4,
+            "government_bank_support_required_date_missing",
+            "公股行庫承接資料缺少非官方已知缺漏的 TX 交易日",
+            {"missing_dates": sorted(unexpected_empty_dates & required_date_keys)},
+        )
+    missing_required_dates = sorted(
+        required_date_keys - set(selected) - allowed_cash_dates
+    )
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "government_bank_support_required_date_missing",
+            "公股行庫承接資料缺少必要 TX 交易日",
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
@@ -14187,6 +14531,7 @@ def command_coverage(args: argparse.Namespace):
     if profile.get("engine_id") in {
         "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
         "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+        "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     }:
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
@@ -14255,6 +14600,9 @@ def command_coverage(args: argparse.Namespace):
     taiex_tpex_total_return_rows: list[dict[str, Any]] = []
     taiex_tpex_total_return_evidence: list[dict[str, Any]] = []
     taiex_tpex_recent_windows: list[dict[str, Any]] | None = None
+    government_bank_support_rows: list[dict[str, Any]] = []
+    government_bank_support_evidence: list[dict[str, Any]] = []
+    government_bank_support_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -14719,6 +15067,51 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "公股行庫承接 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "signal_field": event_filter["signal_field"],
+            "require_positive_government_bank_net_buy": event_filter["require_positive_government_bank_net_buy"],
+            "require_negative_tx_signal_day_open_to_close": event_filter["require_negative_tx_signal_day_open_to_close"],
+            "known_provider_missing_dates": event_filter["known_provider_missing_dates"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "公股行庫承接 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "公股行庫承接 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "公股行庫承接 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        government_bank_support_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        government_bank_support_rows, government_bank_support_evidence = (
+            load_finmind_government_bank_buy_sell_support(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -14859,6 +15252,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
             taiex_tpex_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        exact_event_coverage = government_bank_support_event_coverage(
+            series,
+            coverage_tags,
+            government_bank_support_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            government_bank_support_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -15084,6 +15493,7 @@ def command_coverage(args: argparse.Namespace):
         if profile.get("engine_id") in {
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+            "tx-taiwan-government-bank-support-sideway-rebound-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -15139,6 +15549,7 @@ def command_coverage(args: argparse.Namespace):
         if profile.get("engine_id") in {
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+            "tx-taiwan-government-bank-support-sideway-rebound-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]
@@ -15169,6 +15580,7 @@ def command_coverage(args: argparse.Namespace):
                 *etf_attention_evidence,
                 *sector_total_return_evidence,
                 *taiex_tpex_total_return_evidence,
+                *government_bank_support_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -15233,6 +15645,7 @@ def command_coverage(args: argparse.Namespace):
             *etf_attention_evidence,
             *sector_total_return_evidence,
             *taiex_tpex_total_return_evidence,
+            *government_bank_support_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

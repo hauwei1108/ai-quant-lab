@@ -1,0 +1,75 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-government-bank-support
+created_at: 2026-08-24T22:00:00+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中，TX 當日下跌但八大公股行庫全市場淨買超時，下一完整 TX 日盤是否形成可研究的反彈事件。
+research_family: taiwan-government-bank-support-sideway-rebound
+selection_completed_before_new_provider_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 3ad710f4be714d6fbb5ae00f130c08fd
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-24/memory-index-11a4ec6b59d8889edd9c.json
+  index_sha256: 7376484344a962d7bd9ed872951bd148ab8de65543e43e788b94183509b9a454
+  broad_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-92d7f5a0a9f7c5adef70.json
+    sha256: e0cc99deefaba4a1e283961997c9545960ce2854cc3175d198e2f29ed3946f40
+    result_count: 0
+  coverage_rejection_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-2d1d917e5a22658306a4.json
+    sha256: 204a8165315ce2b7e6ac4b6444105cefd92e120355865d385876142a4c212903
+    result_count: 21
+idea: ideas/taiwan-government-bank-support-sideway-rebound-0.1.0.yaml
+planned_hypothesis: hypotheses/taiwan-government-bank-support-sideway-rebound-0.1.0.yaml
+planned_candidate_draft: candidates/tx-taiwan-government-bank-support-sideway-rebound-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  warmup_data: 2021-06-30
+  recent_oos_1: 2021-07-01 through 2023-06-30
+  recent_oos_2: 2023-07-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  failure_effect: reject_before_performance_without_changing_signs_regime_or_dates
+capability_precheck:
+  finmind_token: available
+  provider_dataset_documented: TaiwanStockGovernmentBankBuySell
+  provider_documented_history_start: 2021-06-30
+  provider_one_day_per_request: true
+  provider_documented_known_missing_dates:
+    - '2023-01-11'
+    - '2023-03-16'
+    - '2023-04-06'
+    - '2023-10-25'
+    - '2025-03-26'
+  market_cli_dataset: available_research_only
+  backtest_coverage_engine: available_coverage_only
+  local_snapshot_record_count: 1007
+  local_snapshot_data_sha256: 16a4263fe9a6e8a062edebfed77926ddc0dbf7946134eddd5a10f3cbc07eb9dc
+  local_snapshot_manifest_sha256: 6a2a4e2c007caca2b34e3da16b674185950dd4a970598a90444c77f64eee06ae
+  new_provider_values_seen: true
+  event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_127_market_and_235_backtest_tests
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: 0bbfc8b2af67240b735fb4a4b6ee95344fae6da27f377eeded4db642d246d6ae
+  total_events: 61
+  long_events: 61
+  recent_oos_1_events: 13
+  recent_oos_2_events: 48
+  failed_gates: [minimum_recent_oos_1_events]
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

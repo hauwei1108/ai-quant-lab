@@ -1242,6 +1242,140 @@ def fetch_finmind_taiex_tpex_total_return(
     ]
 
 
+def fetch_finmind_government_bank_buy_sell_support(
+    token: str,
+    observation_date: date,
+) -> dict[str, Any] | None:
+    """Fetch and aggregate one exact government-bank market observation."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockGovernmentBankBuySell",
+            "start_date": observation_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the government-bank request",
+            {"http_status": exc.code, "date": observation_date.isoformat()},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind government-bank data is unavailable",
+            {"date": observation_date.isoformat()},
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind government-bank response is not valid JSON",
+            {"date": observation_date.isoformat()},
+        ) from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("status") != 200
+        or payload.get("msg") != "success"
+        or not isinstance(payload.get("data"), list)
+    ):
+        raise MarketSourceError(
+            4,
+            "finmind_government_bank_provider_error",
+            "FinMind government-bank request did not succeed",
+            {"date": observation_date.isoformat()},
+        )
+    rows = payload["data"]
+    if not rows:
+        return None
+
+    total_buy_amount = 0.0
+    total_sell_amount = 0.0
+    total_buy_shares = 0.0
+    total_sell_shares = 0.0
+    securities: set[str] = set()
+    banks: set[str] = set()
+    seen_identities: set[tuple[str, str, str]] = set()
+    for row in rows:
+        try:
+            row_date = date.fromisoformat(str(row["date"]))
+            stock_id = str(row["stock_id"]).strip()
+            bank_name = str(row["bank_name"]).strip()
+            buy_amount = float(row["buy_amount"])
+            sell_amount = float(row["sell_amount"])
+            buy_shares = float(row["buy"])
+            sell_shares = float(row["sell"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MarketSourceError(
+                4,
+                "finmind_government_bank_schema_mismatch",
+                "FinMind government-bank row violates its contract",
+                {"date": observation_date.isoformat()},
+            ) from exc
+        numeric_values = (buy_amount, sell_amount, buy_shares, sell_shares)
+        if (
+            row_date != observation_date
+            or not stock_id
+            or not bank_name
+            or any(not math.isfinite(value) or value < 0 for value in numeric_values)
+        ):
+            raise MarketSourceError(
+                4,
+                "finmind_government_bank_row_invalid",
+                "FinMind government-bank row identity and values must be valid",
+                {"date": observation_date.isoformat()},
+            )
+        identity = (row_date.isoformat(), stock_id, bank_name)
+        if identity in seen_identities:
+            raise MarketSourceError(
+                4,
+                "finmind_government_bank_duplicate",
+                "FinMind government-bank data contains a duplicate identity",
+                {
+                    "date": observation_date.isoformat(),
+                    "stock_id": stock_id,
+                    "bank_name": bank_name,
+                },
+            )
+        seen_identities.add(identity)
+        securities.add(stock_id)
+        banks.add(bank_name)
+        total_buy_amount += buy_amount
+        total_sell_amount += sell_amount
+        total_buy_shares += buy_shares
+        total_sell_shares += sell_shares
+
+    return {
+        "date": observation_date.isoformat(),
+        "market": "TAIWAN_MIXED",
+        "scope": "government_bank_all_provider_rows",
+        "total_buy_amount_twd": total_buy_amount,
+        "total_sell_amount_twd": total_sell_amount,
+        "net_buy_amount_twd": total_buy_amount - total_sell_amount,
+        "total_buy_shares": total_buy_shares,
+        "total_sell_shares": total_sell_shares,
+        "net_buy_shares": total_buy_shares - total_sell_shares,
+        "provider_row_count": len(rows),
+        "distinct_security_count": len(securities),
+        "distinct_bank_count": len(banks),
+        "observation_status": "complete",
+        "decision_usable_from": "next_trading_day_only",
+    }
+
+
 def fetch_finmind_all_stock_holding_shares(
     token: str,
     observation_date: date,

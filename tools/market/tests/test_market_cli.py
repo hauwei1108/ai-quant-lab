@@ -2711,6 +2711,212 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_finmind_government_bank_support_sync_aggregates_all_provider_rows(self) -> None:
+        provider_rows = [
+            {
+                "date": "2024-01-05",
+                "stock_id": "2330",
+                "buy_amount": 100,
+                "sell_amount": 40,
+                "buy": 10,
+                "sell": 4,
+                "bank_name": "Bank A",
+            },
+            {
+                "date": "2024-01-05",
+                "stock_id": "2330",
+                "buy_amount": 50,
+                "sell_amount": 60,
+                "buy": 5,
+                "sell": 6,
+                "bank_name": "Bank B",
+            },
+            {
+                "date": "2024-01-05",
+                "stock_id": "0050",
+                "buy_amount": 200,
+                "sell_amount": 100,
+                "buy": 20,
+                "sell": 10,
+                "bank_name": "Bank A",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps(
+                                {"status": 200, "msg": "success", "data": provider_rows}
+                            ).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="government-bank-buy-sell-support",
+                            product="TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+                            start="2024-01-05",
+                            end="2024-01-05",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(
+                    envelope["data"]["dataset"],
+                    "TaiwanStockGovernmentBankBuySellSupport",
+                )
+                self.assertEqual(envelope["data"]["record_count"], 1)
+                row = json.loads(
+                    Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .strip()
+                )
+                self.assertEqual(row["total_buy_amount_twd"], 350.0)
+                self.assertEqual(row["total_sell_amount_twd"], 200.0)
+                self.assertEqual(row["net_buy_amount_twd"], 150.0)
+                self.assertEqual(row["total_buy_shares"], 35.0)
+                self.assertEqual(row["total_sell_shares"], 20.0)
+                self.assertEqual(row["provider_row_count"], 3)
+                self.assertEqual(row["distinct_security_count"], 2)
+                self.assertEqual(row["distinct_bank_count"], 2)
+                self.assertEqual(row["scope"], "government_bank_all_provider_rows")
+                self.assertEqual(
+                    row["decision_usable_from"], "next_trading_day_only"
+                )
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_government_bank_support_sync_rejects_duplicate_provider_identity(self) -> None:
+        duplicate = {
+            "date": "2024-01-05",
+            "stock_id": "2330",
+            "buy_amount": 100,
+            "sell_amount": 40,
+            "buy": 10,
+            "sell": 4,
+            "bank_name": "Bank A",
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps(
+                                {
+                                    "status": 200,
+                                    "msg": "success",
+                                    "data": [duplicate, dict(duplicate)],
+                                }
+                            ).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="finmind",
+                                dataset="government-bank-buy-sell-support",
+                                product="TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+                                start="2024-01-05",
+                                end="2024-01-05",
+                                dry_run=False,
+                            )
+                        )
+                self.assertEqual(
+                    raised.exception.error_code,
+                    "finmind_government_bank_duplicate",
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_government_bank_support_sync_requests_weekdays_and_records_empty_dates(self) -> None:
+        def observation(_token: str, day: date) -> dict[str, object] | None:
+            if day == date(2024, 1, 8):
+                return None
+            return {
+                "date": day.isoformat(),
+                "market": "TAIWAN_MIXED",
+                "scope": "government_bank_all_provider_rows",
+                "total_buy_amount_twd": 100.0,
+                "total_sell_amount_twd": 60.0,
+                "net_buy_amount_twd": 40.0,
+                "total_buy_shares": 10.0,
+                "total_sell_shares": 6.0,
+                "net_buy_shares": 4.0,
+                "provider_row_count": 1,
+                "distinct_security_count": 1,
+                "distinct_bank_count": 1,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_government_bank_buy_sell_support",
+                        side_effect=observation,
+                    ) as requested,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="government-bank-buy-sell-support",
+                            product="TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT",
+                            start="2024-01-05",
+                            end="2024-01-09",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(
+                    [call.args[1] for call in requested.call_args_list],
+                    [date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9)],
+                )
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                manifest = json.loads(
+                    Path(envelope["data"]["manifest"]).read_text(encoding="utf-8")
+                )
+                self.assertEqual(
+                    manifest["empty_requested_weekdays"],
+                    ["2024-01-08"],
+                )
+                self.assertEqual(
+                    manifest["known_provider_missing_dates"],
+                    [
+                        "2023-01-11",
+                        "2023-03-16",
+                        "2023-04-06",
+                        "2023-10-25",
+                        "2025-03-26",
+                    ],
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_finmind_four_digit_intraday_return_dispersion_public_sync_uses_robust_mad(self) -> None:
         def provider_row(stock_id: str, close: float) -> dict[str, object]:
             return {

@@ -32,6 +32,7 @@ market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
 market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start <date> --end <date> [--dry-run]
 market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
@@ -316,6 +317,19 @@ FinMind 的上市加權與櫃買含息指數配對資料保存於：
 投資訊號。資料固定只能從下一交易日使用，歷史值可能包含 Provider 後來修訂，因此 Snapshot 只供
 本機 Research 與淘汰，`qualification_eligible=false`。任何準備升級的候選仍須在 AWS Development
 依相同凍結資料契約重跑；此能力沒有 Paper、Risk、Broker、Automation、部署或 Live 效果。
+
+FinMind 八大公股行庫全市場買賣合計保存於：
+
+`workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT/`
+
+`government-bank-buy-sell-support` 依 FinMind Sponsor `TaiwanStockGovernmentBankBuySell`
+一次查詢一個平日，並對 Provider 當日回傳的全部證券與行庫列直接加總，不以目前成分名單回填或篩選。
+每日保存買進／賣出／淨買超金額與股數、原始列數、證券數及行庫數；同一
+`date + stock_id + bank_name` 重複或任何買賣欄位為負數時整日拒絕。空白平日會明列於 Manifest；
+官方文件已知缺漏日為 2023-01-11、2023-03-16、2023-04-06、2023-10-25、2025-03-26，
+只有這些日期可在 Coverage 視為現金，其他必要 TX 交易日缺漏必須拒絕。訊號只能從下一交易日使用，
+歷史仍可能經 Provider 修訂。Artifact 固定 `research_only=true`、`qualification_eligible=false`，
+不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
 
 `put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 
