@@ -59,6 +59,7 @@ wire_api = "responses"
 [shell_environment_policy]
 inherit = "core"
 exclude = ["OPENAI_API_KEY", "CODEX_HOME", "AWS_.*", "SHIOAJI_.*", "FINMIND_TOKEN"]
+set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin" }
 TOML
     CODEX_HOME="$codex_home" codex --ask-for-approval never exec --ephemeral --strict-config --skip-git-repo-check \
         --model gpt-5.6-sol \
@@ -86,10 +87,15 @@ if value["status"] != "decision_ready" or value["phase"] != phase:
 raw = base64.b64decode(value["envelope_b64"], validate=True)
 if not 0 < len(raw) <= 32768:
     raise SystemExit("Codex decision size is invalid")
-if hashlib.sha256(raw).hexdigest() != value["sha256"]:
+if not target.is_file():
+    raise SystemExit("Codex decision file is missing")
+target_raw = target.read_bytes()
+if not 0 < len(target_raw) <= 32768:
+    raise SystemExit("Codex decision file size is invalid")
+if hashlib.sha256(target_raw).hexdigest() != value["sha256"]:
     raise SystemExit("Codex decision digest is invalid")
-json.loads(raw)
-target.write_bytes(raw)
+if json.loads(raw) != json.loads(target_raw):
+    raise SystemExit("Codex decision envelope does not match the CLI output")
 PY
 fi
 

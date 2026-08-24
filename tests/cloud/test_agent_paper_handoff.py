@@ -58,7 +58,14 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("--model gpt-5.6-sol", runner)
         self.assertIn("model_reasoning_effort", runner)
         self.assertIn("[shell_environment_policy]", runner)
+        self.assertIn(
+            'set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin" }',
+            runner,
+        )
         self.assertIn("OPENAI_API_KEY", runner)
+        self.assertIn("target_raw = target.read_bytes()", runner)
+        self.assertIn("json.loads(raw) != json.loads(target_raw)", runner)
+        self.assertNotIn("target.write_bytes(raw)", runner)
         self.assertIn("for attempt in 1 2", template)
         self.assertIn('run_decision_container "$phase" fallback', template)
         self.assertIn('premarket) test "$now_hhmm" -ge 0815 && test "$now_hhmm" -lt 0835', template)

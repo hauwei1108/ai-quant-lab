@@ -1218,7 +1218,8 @@ Resources:
                     mv "$manifest_host_path" "$manifest_backup"
                     mv "$manifest_host_path.pending" "$manifest_host_path"
                     mapfile -t amendment_bindings < <(printf '%s' "$release_probe" | jq -r '.data.drift[].binding_name')
-                    amendment_args=(release amend-draft-bindings --release-id "$release_id" --manifest "$manifest_path")
+                    amendment_args=(release amend-draft-bindings --release-id "$release_id" --manifest "$manifest_path" \
+                      --allow-runtime-image --previous-manifest "$manifest_path.previous")
                     for binding_name in "${!amendment_bindings[@]}"; do
                       case "$binding_name" in
                         tool.ops|tool_registry) amendment_args+=(--allow-binding "$binding_name") ;;
@@ -1230,12 +1231,6 @@ Resources:
                           ;;
                       esac
                     done
-                    if test "${!#amendment_bindings[@]}" -eq 0; then
-                      rm -f "$manifest_host_path"
-                      mv "$manifest_backup" "$manifest_host_path"
-                      echo "Experimental Paper draft manifest amendment has no binding drift" >&2
-                      return 1
-                    fi
                     if ! amend_output=$(run_ops "${!amendment_args[@]}" 2>&1); then
                       rm -f "$manifest_host_path"
                       mv "$manifest_backup" "$manifest_host_path"

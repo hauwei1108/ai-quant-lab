@@ -148,6 +148,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("Experimental Paper release verification failed:", template)
         self.assertIn("release amend-draft-bindings", template)
         self.assertIn("mapfile -t amendment_bindings", template)
+        self.assertIn("--allow-runtime-image", template)
+        self.assertIn('--previous-manifest "$manifest_path.previous"', template)
         self.assertIn('tool.ops|tool_registry)', template)
         self.assertIn('amendment_args+=(--allow-binding "$binding_name")', template)
         self.assertIn("Experimental Paper draft contains non-amendable drift", template)

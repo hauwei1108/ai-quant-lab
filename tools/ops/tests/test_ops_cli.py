@@ -2078,6 +2078,52 @@ class OpsCliTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(event["event_type"], "release.draft_bindings_amended")
 
+    def test_draft_release_can_rebind_only_its_exact_runtime_image(self):
+        release_id = "draft-runtime-image-rebind"
+        manifest_path = self.write_semantic_release_manifest(release_id)
+        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+        manifest["runtime"] = {
+            "simulation": True,
+            "live_effect": "none",
+            "exact_image_digest": "example.invalid/runtime@sha256:" + "1" * 64,
+        }
+        manifest_path.write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        OPS.command_release_create(
+            Namespace(db=str(self.db), manifest=str(manifest_path))
+        )
+        previous_manifest = manifest_path.with_suffix(".previous.yaml")
+        previous_manifest.write_bytes(manifest_path.read_bytes())
+
+        manifest["runtime"]["exact_image_digest"] = (
+            "example.invalid/runtime@sha256:" + "2" * 64
+        )
+        manifest_path.write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        amended = OPS.command_release_amend_draft_bindings(
+            Namespace(
+                db=str(self.db),
+                release_id=release_id,
+                manifest=str(manifest_path),
+                previous_manifest=str(previous_manifest),
+                allow_binding=[],
+                allow_runtime_image=True,
+            )
+        )
+
+        self.assertFalse(amended["idempotent_replay"])
+        self.assertEqual(amended["amended_binding_names"], [])
+        self.assertTrue(amended["runtime_image_amended"])
+        self.assertTrue(
+            OPS.command_release_verify(
+                Namespace(db=str(self.db), release_id=release_id)
+            )["passed"]
+        )
+
     def test_draft_release_binding_amendment_rejects_unscoped_and_retired_release(self):
         draft_binding = self.root / "scoped-draft-binding.yaml"
         draft_binding.write_text("value: first\n", encoding="utf-8")

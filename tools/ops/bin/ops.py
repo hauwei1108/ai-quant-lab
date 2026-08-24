@@ -3759,7 +3759,7 @@ def command_release_create(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, Any]:
-    """受控修訂尚未凍結 Release 的既有 Binding 雜湊。
+    """受控修訂尚未凍結 Release 的 Binding 或精確 Runtime 映像。
 
     此命令刻意不接受新增、移除或改路徑；呼叫端還必須逐一列出
     本次實際變動的 Binding 名稱。它只存在於 Draft 階段，用來把正式
@@ -3776,8 +3776,10 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
         )
     if manifest["release_id"] != release_id:
         raise CliError(4, "release_manifest_release_mismatch", "Release Manifest ID不一致")
-    requested = args.allow_binding or []
-    if not requested:
+    requested = getattr(args, "allow_binding", None) or []
+    allow_runtime_image = bool(getattr(args, "allow_runtime_image", False))
+    previous_manifest_path_value = getattr(args, "previous_manifest", None)
+    if not requested and not allow_runtime_image:
         raise CliError(4, "draft_release_amendment_scope_invalid", "必須明確指定允許修訂的Binding")
     allowed: set[str] = set()
     for binding_name in requested:
@@ -3785,6 +3787,36 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
         if binding_name in allowed:
             raise CliError(4, "draft_release_amendment_scope_invalid", "允許修訂的Binding名稱重複")
         allowed.add(binding_name)
+
+    previous_manifest: dict[str, Any] | None = None
+    previous_manifest_hash: str | None = None
+    if allow_runtime_image:
+        if not isinstance(previous_manifest_path_value, str):
+            raise CliError(
+                4,
+                "draft_release_amendment_manifest_rejected",
+                "Runtime映像修訂必須提供前一版Manifest",
+            )
+        previous_path = repository_path(
+            previous_manifest_path_value, "前一版Release Manifest"
+        )
+        (
+            loaded_previous,
+            previous_bytes,
+            previous_manifest_hash,
+        ) = load_document_snapshot(previous_path, "前一版Release Manifest")
+        require_strict_utf8_snapshot(
+            previous_bytes,
+            "前一版Release Manifest",
+            error_code="draft_release_amendment_manifest_rejected",
+        )
+        if not isinstance(loaded_previous, dict):
+            raise CliError(
+                4,
+                "draft_release_amendment_manifest_rejected",
+                "前一版Release Manifest格式無效",
+            )
+        previous_manifest = loaded_previous
 
     fingerprint = digest_bytes(canonical(bindings).encode("utf-8"))
     timestamp = now()
@@ -3808,6 +3840,65 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
                 "draft_release_amendment_manifest_rejected",
                 "Draft Release不得變更版本",
             )
+
+        runtime_image_amended = False
+        if allow_runtime_image:
+            if previous_manifest_hash != release["manifest_sha256"]:
+                raise CliError(
+                    5,
+                    "draft_release_amendment_manifest_rejected",
+                    "前一版Release Manifest不是目前Draft快照",
+                )
+            previous_copy = copy.deepcopy(previous_manifest)
+            proposed_copy = copy.deepcopy(manifest)
+            previous_runtime = previous_copy.get("runtime")
+            proposed_runtime = proposed_copy.get("runtime")
+            previous_image = (
+                previous_runtime.get("exact_image_digest")
+                if isinstance(previous_runtime, dict)
+                else None
+            )
+            proposed_image = (
+                proposed_runtime.get("exact_image_digest")
+                if isinstance(proposed_runtime, dict)
+                else None
+            )
+            if (
+                not isinstance(previous_image, str)
+                or not isinstance(proposed_image, str)
+                or re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", previous_image)
+                is None
+                or re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", proposed_image)
+                is None
+            ):
+                raise CliError(
+                    5,
+                    "draft_release_amendment_manifest_rejected",
+                    "Draft Runtime映像必須使用精確SHA-256 Digest",
+                )
+            previous_runtime["exact_image_digest"] = proposed_image
+            previous_bindings = {
+                item.get("name"): item
+                for item in previous_copy.get("bindings", [])
+                if isinstance(item, dict)
+            }
+            proposed_bindings = {
+                item.get("name"): item
+                for item in proposed_copy.get("bindings", [])
+                if isinstance(item, dict)
+            }
+            for name in allowed:
+                if name in previous_bindings and name in proposed_bindings:
+                    previous_bindings[name]["sha256"] = proposed_bindings[name].get(
+                        "sha256"
+                    )
+            if previous_copy != proposed_copy:
+                raise CliError(
+                    5,
+                    "draft_release_amendment_manifest_rejected",
+                    "Draft Runtime映像修訂夾帶未授權Manifest變更",
+                )
+            runtime_image_amended = previous_image != proposed_image
 
         existing_bindings = [
             {
@@ -3845,7 +3936,13 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
             for name in existing_by_name
             if existing_by_name[name]["sha256"] != proposed_by_name[name]["sha256"]
         )
-        if not amended_names:
+        if set(amended_names) != allowed:
+            raise CliError(
+                5,
+                "draft_release_amendment_scope_rejected",
+                "實際變動Binding必須與明確授權範圍完全一致",
+            )
+        if not amended_names and not runtime_image_amended:
             if (
                 release["manifest_sha256"] == manifest_hash
                 and release["fingerprint"] == fingerprint
@@ -3855,18 +3952,13 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
                     "state": "draft",
                     "fingerprint": fingerprint,
                     "amended_binding_names": [],
+                    "runtime_image_amended": False,
                     "idempotent_replay": True,
                 }
             raise CliError(
                 5,
                 "draft_release_amendment_no_binding_change",
                 "Draft Release僅可修訂明確Binding雜湊",
-            )
-        if set(amended_names) != allowed:
-            raise CliError(
-                5,
-                "draft_release_amendment_scope_rejected",
-                "實際變動Binding必須與明確授權範圍完全一致",
             )
 
         connection.execute(
@@ -3900,6 +3992,7 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
                 "previous_fingerprint": release["fingerprint"],
                 "current_fingerprint": fingerprint,
                 "amended_bindings": amended_bindings,
+                "runtime_image_amended": runtime_image_amended,
                 "snapshot": release_snapshot(connection, release_id),
             },
             created_at=timestamp,
@@ -3909,6 +4002,7 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
         "state": "draft",
         "fingerprint": fingerprint,
         "amended_binding_names": amended_names,
+        "runtime_image_amended": runtime_image_amended,
         "event_id": event["event_id"],
         "idempotent_replay": False,
     }
@@ -8702,7 +8796,9 @@ def build_parser() -> Parser:
     amend = release_commands.add_parser("amend-draft-bindings")
     amend.add_argument("--release-id", required=True)
     amend.add_argument("--manifest", required=True)
-    amend.add_argument("--allow-binding", action="append", required=True)
+    amend.add_argument("--allow-binding", action="append")
+    amend.add_argument("--allow-runtime-image", action="store_true")
+    amend.add_argument("--previous-manifest")
     amend.set_defaults(handler=command_release_amend_draft_bindings)
     diff = release_commands.add_parser("diff")
     diff.add_argument("--release-id", required=True)
