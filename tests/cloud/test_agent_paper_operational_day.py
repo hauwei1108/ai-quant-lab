@@ -89,6 +89,13 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("paper-decisions/$trading_date/$phase.json", template)
         self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", template)
 
+    def test_isolated_codex_home_tmpfs_is_writable_by_runtime_user(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertIn(
+            "--tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
+            template,
+        )
+
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)

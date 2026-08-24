@@ -1513,7 +1513,7 @@ Resources:
                   --mount "type=bind,src=/srv/aiql/operational/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,dst=/opt/aiql/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,readonly"
                   --mount "type=bind,src=/srv/aiql/operational/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,dst=/opt/aiql/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,readonly"
                   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m
-                  --tmpfs /home/aiql:rw,noexec,nosuid,nodev,size=32m
+                  --tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
                   --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-decision-$phase")
                 if test "$phase" = intraday; then
                   docker_args+=(--mount "type=bind,src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly")
