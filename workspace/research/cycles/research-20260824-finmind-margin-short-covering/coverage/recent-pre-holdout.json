@@ -1,0 +1,849 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
+    "event_filter": {
+      "covering_breadth_threshold": 0.5,
+      "direction": "long",
+      "maximum_calendar_gap_days": 4,
+      "minimum_active_security_count": 100,
+      "minimum_direction_events": 60,
+      "minimum_events_each_recent_window": 20,
+      "minimum_long_events": 60,
+      "minimum_short_events": 0,
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ],
+      "regime_direction": "Bear",
+      "require_positive_tx_signal_day_open_to_close": true,
+      "source_product": "TAIWAN-MARGIN-SHORT-COVERING-BREADTH",
+      "threshold_comparison": "strict_greater_than"
+    },
+    "minimum_eligible_regime_observations": 60,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "ec8c958cc3fe6781c237d8f8edaa8518813dc52db65921f518f0140d18dea595",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-margin-short-covering\\candidates\\tx-taiwan-margin-short-covering-breadth-bear-rebound-0.1.0.yaml",
+    "sha256": "75e5555e3ca7fa779fc5f200d16d28a22521900bea421549b8d6410aac1f2f4c"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-margin-short-covering\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "70d18a3a215a4a3bef591d67c5d9d64e93964eb13656b6236379cfa9596d1781",
+    "start_date": "2019-01-02"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bear|High": 31,
+      "Bear|Low": 2,
+      "Bear|Normal": 9
+    },
+    "classification_ready_observations": 1337,
+    "covering_majority_observations": 947,
+    "eligible_long_events": 42,
+    "eligible_regime_observations": 42,
+    "eligible_regime_ratio": 0.02608695652173913,
+    "eligible_short_events": 0,
+    "evaluation_observations": 1610,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_long_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "market_day_observations": 1610,
+    "minimum_eligible_regime_observations": 60,
+    "minimum_events_each_recent_window": 20,
+    "minimum_long_events": 60,
+    "minimum_short_events": 0,
+    "recent_window_event_counts": {
+      "recent_oos_1": 35,
+      "recent_oos_2": 7
+    },
+    "session_intersection_observations": 1610,
+    "signal_field_ready_observations": 1610
+  },
+  "created_at": "2026-08-24T17:09:08.921514+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-margin-short-covering\\candidates\\tx-taiwan-margin-short-covering-breadth-bear-rebound-0.1.0.yaml",
+      "sha256": "75e5555e3ca7fa779fc5f200d16d28a22521900bea421549b8d6410aac1f2f4c",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-margin-short-covering\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "70d18a3a215a4a3bef591d67c5d9d64e93964eb13656b6236379cfa9596d1781",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-01-02_2019-01-31.b9fec5ae2a0a4140b80391d69c565d93.jsonl",
+      "manifest_sha256": "d280b6d6850f15f6e074c3dfef570f041fb0cca1edf5d315179951c4f21ef069",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-01-02_2019-01-31.b9fec5ae2a0a4140b80391d69c565d93.manifest.json",
+      "sha256": "d2c8ee3f88a257ff6b8f3d31978a1b5324fb6ed74dbf6af7617c041ae0004089",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-02-01_2019-02-28.2cdd533deb5842f78e298092a31b11b6.jsonl",
+      "manifest_sha256": "58c1b92bab3c3bc7d420f0b2028333c2d485454f5205526060d7ab1703a8e810",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-02-01_2019-02-28.2cdd533deb5842f78e298092a31b11b6.manifest.json",
+      "sha256": "9f5027755fdc8b7af11553c74cc61d6ceafcd35afa9a1cf52c051a4f45842c4d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-03-01_2019-03-31.31c916efc5fc4703a67fb50f975e92f5.jsonl",
+      "manifest_sha256": "ff2373c8ad0ba3613bb29704a67f7fd0bbf66a306711930841e5e15c80739a46",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-03-01_2019-03-31.31c916efc5fc4703a67fb50f975e92f5.manifest.json",
+      "sha256": "d6e0f28b6dcc1936bf8c15f0413bfa3929d239fdf89fc0c9b9b6b750df088994",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-04-01_2019-04-30.c17e3c1f204a4795bdc3daeafb1c07fa.jsonl",
+      "manifest_sha256": "2ff0e47438cf200f347dad12d44bcbeb44e9ced8ee183ad2015e26dd3bd598cb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-04-01_2019-04-30.c17e3c1f204a4795bdc3daeafb1c07fa.manifest.json",
+      "sha256": "7784fc2c8be2dda1e50de22ca9a36140be2204a57d4b2961cd25ddbfbee5ff5f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-05-01_2019-05-31.f960e39fd5d94c638c9c0e06710aec5d.jsonl",
+      "manifest_sha256": "3648d715c8b3878fe5e83f4caaa5832cfb2d0203786a5ba9e95905ba2b95174b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-05-01_2019-05-31.f960e39fd5d94c638c9c0e06710aec5d.manifest.json",
+      "sha256": "716704e5b175307336a578b31fb92a9e51957c094f6c1f77f5d407800be37910",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-06-01_2019-06-30.569bf19507a94b829ac1f7d122742b18.jsonl",
+      "manifest_sha256": "c499805f5b8853e4f6e15125179cacf16fcf4e5d417e9240aebc77f59fb6bf74",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-06-01_2019-06-30.569bf19507a94b829ac1f7d122742b18.manifest.json",
+      "sha256": "ebdd282de9dc0f28f7b2d9a86a5936a26fb345d9967bc6171c53ea0eac6c03d8",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-07-01_2019-07-31.4cacacb75f42418685340a91434a20d4.jsonl",
+      "manifest_sha256": "1683deeb9fe84a8d076c072d30539461e9ce483df0dbfd0824f4fbb43e26445c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-07-01_2019-07-31.4cacacb75f42418685340a91434a20d4.manifest.json",
+      "sha256": "e194da222c80ee4fa0ae093f6d02de0a37b1aecb4730258582e533150310464c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-08-01_2019-08-31.627425b1cc5446548121b1a687407de0.jsonl",
+      "manifest_sha256": "906011aedb4d21605ad893fa6697b192567726948c02126589932316bab54577",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-08-01_2019-08-31.627425b1cc5446548121b1a687407de0.manifest.json",
+      "sha256": "b721aa7ee246d3b55183c0a1870916342c648755bdc7838171c4acfce7f4259b",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-09-01_2019-09-30.fae3c37057424f3dae9802a3aa6ebb33.jsonl",
+      "manifest_sha256": "afda4164827e9306aa742aea95918a82734026d3152a8ed654e9efc5d74b09cf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-09-01_2019-09-30.fae3c37057424f3dae9802a3aa6ebb33.manifest.json",
+      "sha256": "5b0c1d2a2070a38149d7e9794a64dfdd37660ddf1e7a98c80d2543a08097d82b",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-10-01_2019-10-31.869eee915b4a46a0b208a9a9eb30abd3.jsonl",
+      "manifest_sha256": "9709e03be915ab097519b05c8ec2fb92435d8b2194691d5ad506d1486f155794",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-10-01_2019-10-31.869eee915b4a46a0b208a9a9eb30abd3.manifest.json",
+      "sha256": "d34c0c0ab8dc5cf2c8db232e1399f33c3b6e49f22740979a07aa09854d301edf",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-11-01_2019-11-30.4918a2f0475e4a3abb70f653f48ad195.jsonl",
+      "manifest_sha256": "74f91b58b1f9e56ad685b4fc84f1c9ffa35ec45bda8a90250aa9cff7012653f9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-11-01_2019-11-30.4918a2f0475e4a3abb70f653f48ad195.manifest.json",
+      "sha256": "db08915bae7d6fafb3998961510d581e5e4dec6ef34da6fbb39477da4c5b3ded",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-12-01_2019-12-31.e3eeff67079f45799cec41d1b466601d.jsonl",
+      "manifest_sha256": "8f77c4da6eabb1350611cef6e942ae82779fa83a3f4deccc3d458bca6ba236c6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2019-12-01_2019-12-31.e3eeff67079f45799cec41d1b466601d.manifest.json",
+      "sha256": "1d17936b057807602387676146c6acdb5f0c6467b515f5f8a4c46bf4b8f1fb11",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-01-01_2020-01-31.a4f8c71dc60f4916906b464da66e2d5f.jsonl",
+      "manifest_sha256": "50a0e7cacb696f90adcae12513b5c38fa2c0e11312ed9b79be7d5116995cb5f9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-01-01_2020-01-31.a4f8c71dc60f4916906b464da66e2d5f.manifest.json",
+      "sha256": "a037f7cdb295e2011f46a929244a65f66a14aaf167f25e0cc62ecb9d2ee95a13",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-02-01_2020-02-29.89038fe4a87f47c98fc53d412d75830b.jsonl",
+      "manifest_sha256": "40a19add7cd299bcb9c52a7db5367137c173bb0600ad6fecc7670b97b988323f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-02-01_2020-02-29.89038fe4a87f47c98fc53d412d75830b.manifest.json",
+      "sha256": "8993d04584e6f3a4dd6af64bced0046647a53281839fa9407e0a84b7af8e2fe7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-03-01_2020-03-31.784fc433882d4c32b9542d4125ba41e3.jsonl",
+      "manifest_sha256": "17cb8fabadc625ab6933c6c52ad311fbab7c3b9d18d1f275f812ad5ec9214403",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-03-01_2020-03-31.784fc433882d4c32b9542d4125ba41e3.manifest.json",
+      "sha256": "76e7c1c8f4bc2b724803decd4610b825fe85723725377854d93ec1e20c1d0d27",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-04-01_2020-04-30.010827b94d81482c95a1b60b0d87b051.jsonl",
+      "manifest_sha256": "8e90a738b47ccefa8c0100609ba4e5ab1c01b31c5e82a5e925b3c6580accb239",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-04-01_2020-04-30.010827b94d81482c95a1b60b0d87b051.manifest.json",
+      "sha256": "41ffc31b700eb364eabf6004e6cd865f1af89dd84ae1fe78c927ecd5a0ce53bf",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-05-01_2020-05-31.690abfe4b15149f79dbead428d1d7e5a.jsonl",
+      "manifest_sha256": "97cc1fc43fcf7e99b642ef04a8bc89667a967436ab99e955b462e4740095159c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-05-01_2020-05-31.690abfe4b15149f79dbead428d1d7e5a.manifest.json",
+      "sha256": "5465bbdc3d99dc420d7781c2e38d803942188e72b0f7b1fa361a2d00924844ac",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-06-01_2020-06-30.f031e98c2e1c419b8d58cef1feab6e47.jsonl",
+      "manifest_sha256": "49bf898f006aa79243344f828d29f2ab3fe960ec7140ce4377e13f46fc242a30",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-06-01_2020-06-30.f031e98c2e1c419b8d58cef1feab6e47.manifest.json",
+      "sha256": "1b508ede5951d68d6dddef6c41b3b838fb760e761704597cb8168bf6e1288478",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-07-01_2020-07-31.b9db1ebc07c74be0b72140c7269e55b1.jsonl",
+      "manifest_sha256": "41d7885ea48c173a165910e851ba957df41034942f5b34949040560d6c1f63fc",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-07-01_2020-07-31.b9db1ebc07c74be0b72140c7269e55b1.manifest.json",
+      "sha256": "fcdfe72eeb2bd816552b1745ded2bf6f558ae173b3bfc26f483fbc2349100d6d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-08-01_2020-08-31.3471f72c22a845858db04d39777da403.jsonl",
+      "manifest_sha256": "b94b10c908766c050ac1d5e66918f411eb503cd85673c72a087df11fbf07d72c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-08-01_2020-08-31.3471f72c22a845858db04d39777da403.manifest.json",
+      "sha256": "65300b82f47f3f5734c06c8850246663fd226f5926941117169d88adf973e8f0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-09-01_2020-09-30.b4e4491bd3b341d695df15d4b51f9620.jsonl",
+      "manifest_sha256": "0e9203a4086e92b2e9e4e17bbc26044c800e6fe1321ab6d1ae918dcc3a6da8ab",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-09-01_2020-09-30.b4e4491bd3b341d695df15d4b51f9620.manifest.json",
+      "sha256": "da46eb4995329bd88f547cb261c39dbeccdf53785ec693c24cc47158887d2282",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-10-01_2020-10-31.8ef66524c27d444f93a9130cda047272.jsonl",
+      "manifest_sha256": "e798730138bb0902c216033d8c8603d695fef904d2ffffa9b3dbd710055a3142",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-10-01_2020-10-31.8ef66524c27d444f93a9130cda047272.manifest.json",
+      "sha256": "d1d96910903dace6fda63cc4da287e84228f2312d93e4f4460f22b9c573a9be6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-11-01_2020-11-30.61417036212d4617b2c605146f73f509.jsonl",
+      "manifest_sha256": "5faaad74f16cb16ff34d7e3b500eb54d1a7f5b5077e081f791b579a0f8eae19c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-11-01_2020-11-30.61417036212d4617b2c605146f73f509.manifest.json",
+      "sha256": "13bf74e7ba5d37c36d2bebc635dd5d55040047da8132ca13da0b64e559f87beb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-12-01_2020-12-31.402cc197f788428288836a65866e0091.jsonl",
+      "manifest_sha256": "5cb23fd654a0e66c7f474bfc28db52885e5747904c7482f668504a03d163b3a8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2020-12-01_2020-12-31.402cc197f788428288836a65866e0091.manifest.json",
+      "sha256": "5d8e7196d57cda818582cb5cc2eb0b481728eb2082a7469c62f93cae8313618e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-01-01_2021-01-31.9570b9696cec4c14bc568677ff8b61ca.jsonl",
+      "manifest_sha256": "6c8fa8451055886dd6e18cc09c18c49ef1767e346de9e134cb7c9b4c9927334b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-01-01_2021-01-31.9570b9696cec4c14bc568677ff8b61ca.manifest.json",
+      "sha256": "126c630fe2a57a42896dbd1fdd7f780f443bd4463c377fe9737ac332efe744b9",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-02-01_2021-02-28.18ef2d1f6348454d9f66ddc8c873c201.jsonl",
+      "manifest_sha256": "0b300f97c7fdbb37e6c5f10440dd5f04419801fd5515272f65f3fa92e0b3f0ac",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-02-01_2021-02-28.18ef2d1f6348454d9f66ddc8c873c201.manifest.json",
+      "sha256": "06139158335da4754fc0109172f83f03065c953fd37ea166da695e8021f91697",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-03-01_2021-03-31.9a591c68b43843928ab0def7a7550972.jsonl",
+      "manifest_sha256": "b2c2b88ea9ecaf673deb2a52861dd7b40f66dfb413f6aea394ad6f7f1a605ad5",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-03-01_2021-03-31.9a591c68b43843928ab0def7a7550972.manifest.json",
+      "sha256": "211f5c935b110459ff85b3b782cfb8a62bab37d77e7ecf5de4a21f0ab33f36ce",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-04-01_2021-04-30.8f834e24a18b413ea47f7233c9ee6b1e.jsonl",
+      "manifest_sha256": "67ce356c695aed5ce7d5eac397a5ff4321658fb468f990cba15309109eb59824",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-04-01_2021-04-30.8f834e24a18b413ea47f7233c9ee6b1e.manifest.json",
+      "sha256": "1e282a8b3b2539a60e5a1368a0bbdb51cb88fd1df82906edcd1391fd3f43cbc4",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-05-01_2021-05-31.98c403f70be9415aad6ac50661e0eef7.jsonl",
+      "manifest_sha256": "f0b804c63536c593888c16a55f59d0ae4d549bb2b8c529920a04d983a01d3c17",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-05-01_2021-05-31.98c403f70be9415aad6ac50661e0eef7.manifest.json",
+      "sha256": "4f66a71c1e557ea3edaa6c6e960490416b9c54eae05ac41683ec9a1c8720c255",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-06-01_2021-06-30.cf82436f973c4747a8946395c662fc04.jsonl",
+      "manifest_sha256": "8bbecee651557402473078dd003da7f3f9a1f374193e244ebd324454f62d3495",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-06-01_2021-06-30.cf82436f973c4747a8946395c662fc04.manifest.json",
+      "sha256": "ca4625732337eca345080f017d2fc6a7629f3b8728dd8472de9ece9f3ec8ddf4",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-07-01_2021-07-31.ff30a7dae7e04249830cb617f9f8f123.jsonl",
+      "manifest_sha256": "e4f5476ee9b11a7f7a3ffe702f6594ca66ec12624b014fd26537bc7c25d99f78",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-07-01_2021-07-31.ff30a7dae7e04249830cb617f9f8f123.manifest.json",
+      "sha256": "5445381a4f5181f4715c029fc3c253fcacaf4a42721b53c9cb19562aedb79a54",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-08-01_2021-08-31.7f890e32fe054e919592a1fc523fc5be.jsonl",
+      "manifest_sha256": "167bacfa0d6f192019334d1bba7de00e55ed1fba685d25119d741ccf3fd6ab8c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-08-01_2021-08-31.7f890e32fe054e919592a1fc523fc5be.manifest.json",
+      "sha256": "6004837afb7d6f00671f309fdad9e00fa375489f502b130e5f69e9b3a232dfd5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-09-01_2021-09-30.b1bfbb1f99294704b74ece9f81b5f6cc.jsonl",
+      "manifest_sha256": "c12a52f9e45eb922ae495c860c86bc45481b90c5040424423eb79f19e14634b2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-09-01_2021-09-30.b1bfbb1f99294704b74ece9f81b5f6cc.manifest.json",
+      "sha256": "a2b7a3e67a5b5ef5cb7174e06fee98874a6366203143ed858d7ad76a915ed153",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-10-01_2021-10-31.2f6e09184a324942a69f6345504e01bb.jsonl",
+      "manifest_sha256": "f7abe7f06979b65e2fd34c39d684531599a6ef875228ab8de3aad2670fa26bcb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-10-01_2021-10-31.2f6e09184a324942a69f6345504e01bb.manifest.json",
+      "sha256": "b8059de8dc0667bd7569e5186a2244fe5cd838cbf2404d3e926b0f086598d260",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-11-01_2021-11-30.d2bc246709044388ac54c668287311ca.jsonl",
+      "manifest_sha256": "7bf5415d23e30237bb62795f55fbb3307f2331b9770dd3b4d403842b8980693a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-11-01_2021-11-30.d2bc246709044388ac54c668287311ca.manifest.json",
+      "sha256": "e1af1ee36b1c8afced610250fcc1035d652147cff647e31d498bac522fdea449",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-12-01_2021-12-31.7f719d18da1a4f0c89f4f16c8a18731c.jsonl",
+      "manifest_sha256": "d1353516c4c41469cf5c0051948b77929878c0e4880657f0361350d0d895a27b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2021-12-01_2021-12-31.7f719d18da1a4f0c89f4f16c8a18731c.manifest.json",
+      "sha256": "c68876e694cc901510c7d8730e4c0a7d821c6f9baba8e1bdc486d5176444d2c7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-01-01_2022-01-31.dce0e966b5dc4c299eae807b108e9b58.jsonl",
+      "manifest_sha256": "ea5debfea1733dd7705ca8be30ad0f8376c850c36e5c310c9405c159aea0bb11",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-01-01_2022-01-31.dce0e966b5dc4c299eae807b108e9b58.manifest.json",
+      "sha256": "a52506a104c9789ff456a92d8c2e3060ac7e9d616525b0569b3ad6bced61c0bb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-02-01_2022-02-28.26f466eb51174ec2825abccb59ed6c3d.jsonl",
+      "manifest_sha256": "b4fecb47e0e01a60378d0caca4c865ee8bcaa153d57bebe8f4f767303fd53a35",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-02-01_2022-02-28.26f466eb51174ec2825abccb59ed6c3d.manifest.json",
+      "sha256": "499c1f3534dfb8b8cc833953e882071a25d36f8c0a3eff181343da4abf2292a0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-03-01_2022-03-31.a8dfa409c3d64e1a96b6a828eea56b3e.jsonl",
+      "manifest_sha256": "e3dee93d3609e150c135f143d6c9accb87fc945c81279e1bfe946244173e0e0b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-03-01_2022-03-31.a8dfa409c3d64e1a96b6a828eea56b3e.manifest.json",
+      "sha256": "b37fdc735d4879bc32be371fb7202c11fb98ead09ccfe55a700368ea372f29eb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-04-01_2022-04-30.e50506cc9875472d90b639b265fcf0bc.jsonl",
+      "manifest_sha256": "f3b4c94eb5c5bdbbf86b7d9dbfb5b5eb5630996fd9a041fe8c9009b867b29f01",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-04-01_2022-04-30.e50506cc9875472d90b639b265fcf0bc.manifest.json",
+      "sha256": "1a6d98076591c6979f6571856cd5e47953589577a6dfe065299bbef8097288f3",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-05-01_2022-05-31.e6af17f27ecc4360b4ae43cb75c75504.jsonl",
+      "manifest_sha256": "ead785426a00aec525298476d839b6d47752a4eb2a79b65d856adf308f81c3a3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-05-01_2022-05-31.e6af17f27ecc4360b4ae43cb75c75504.manifest.json",
+      "sha256": "0eee5592d744493b270eaa4ed79aaf69933904f233e66cac15e13373d3296e43",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-06-01_2022-06-30.16a28a7f5e2e4191800b3b8559b001c7.jsonl",
+      "manifest_sha256": "727b3937054519c99ccef960d6f20d03a19766154647aaafda0ad8a09e31c11d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-06-01_2022-06-30.16a28a7f5e2e4191800b3b8559b001c7.manifest.json",
+      "sha256": "b88737c6382c934b1d04604a18bc83ebd4519df826390453d3aaa9962e2601a8",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-07-01_2022-07-31.5f983a15a68b47138e59bf08583099f3.jsonl",
+      "manifest_sha256": "a1163f4408ba1e1ee7a1cd01a64bf43e661b4a240f003c2f10a2f4b16fcd16cf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-07-01_2022-07-31.5f983a15a68b47138e59bf08583099f3.manifest.json",
+      "sha256": "00ad187c9d20ff54cc7e6daebf8f1c1fd01359afcaebc7e28dd81ee07c18ece0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-08-01_2022-08-31.526937bdc0ed4898b55421afd3d9fe68.jsonl",
+      "manifest_sha256": "ef74093ee73b16c22a30397f890cc63586679dc4724d05d065a1c34dcea86de3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-08-01_2022-08-31.526937bdc0ed4898b55421afd3d9fe68.manifest.json",
+      "sha256": "b2eb1405ddde818b1562aedad6c618b8f96090f4fd3e7d8fb88952d4b470d0fd",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-09-01_2022-09-30.ca9bb56876284c3e84558ccd84825606.jsonl",
+      "manifest_sha256": "e2b09764b62f0ba1386384462a810be01940bad958269a3fd86092e561695aff",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-09-01_2022-09-30.ca9bb56876284c3e84558ccd84825606.manifest.json",
+      "sha256": "a2446dfc7ab9c54772a01b6a5144390a0a00d9dcbe591dc15e4482fadefc1d87",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-10-01_2022-10-31.b151bf6d6e2b4edea30a238473de6f78.jsonl",
+      "manifest_sha256": "5d991433ea53178d6057a56fe310cada2cbdfa9fb8341a5febc4c6d5a2b4e28e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-10-01_2022-10-31.b151bf6d6e2b4edea30a238473de6f78.manifest.json",
+      "sha256": "c6f57be0cf00b3388d267f9c9686cb38f4ede9a8be542f07054dfb07cd10c13e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-11-01_2022-11-30.470c367a855a444eb371575f12cbf8d4.jsonl",
+      "manifest_sha256": "ae6c306fbf977283e1cc8a7f73f4e61d32f63c7209af5ff69d4c72b9ef3824ba",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-11-01_2022-11-30.470c367a855a444eb371575f12cbf8d4.manifest.json",
+      "sha256": "99bb1dbcc950114230aa88f910e4e77eeb3ece29c4c2347742cad9a07444fca6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-12-01_2022-12-31.ebab24ca20e54089a8a526bb60226c16.jsonl",
+      "manifest_sha256": "cd959100c09f49eb622fc4f3ca67e1ca163a0054097236777624c50c7f44b97d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2022-12-01_2022-12-31.ebab24ca20e54089a8a526bb60226c16.manifest.json",
+      "sha256": "5311c0aa1f113011119db360d7006358ac61b7aa6b94b4d2b08a4df2c549c917",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-01-01_2023-01-31.4063573860cf4d4fb0b8100315dfd596.jsonl",
+      "manifest_sha256": "22f6c6bc4f16a384b3700c8e1b00d57d56057a47f9a28e2b68abc0363cdfeb2b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-01-01_2023-01-31.4063573860cf4d4fb0b8100315dfd596.manifest.json",
+      "sha256": "b061b6159069a8bab3307a2b66bcfbcd7dffe45a9a261db69460d1dea3e65d63",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-02-01_2023-02-28.22328627413848fc965b8164d546d611.jsonl",
+      "manifest_sha256": "77987473e3fd77be171c3abcb40f9f6574c6ea00b89d385a697e86ea04f9b125",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-02-01_2023-02-28.22328627413848fc965b8164d546d611.manifest.json",
+      "sha256": "07e94d409230ea34c839183e549d87ead732b9ed699387b98232d5a028e7c233",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-03-01_2023-03-31.c56417f56ded49afb1cbf6614acdbe3f.jsonl",
+      "manifest_sha256": "ff6dd56af4283c827d0b7fd2943b5089934c0fb9d0bf5f4697daf9105535760e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-03-01_2023-03-31.c56417f56ded49afb1cbf6614acdbe3f.manifest.json",
+      "sha256": "1dd72a19cc8b047a911f0bc909c62633cb921bf114fde4c0c61ebc2df8b02bcf",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-04-01_2023-04-30.73d7ae6023164dbba43f935f97204756.jsonl",
+      "manifest_sha256": "f8f436ade3dc98d345084f5b24a63baf92e9b0350ef7ef12d709d0697c27d6c3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-04-01_2023-04-30.73d7ae6023164dbba43f935f97204756.manifest.json",
+      "sha256": "fe67bbc3f418448aba150383726d07b49155a3e6816fac820d8e4e8c5db2ec7e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-05-01_2023-05-31.63f7182f4a394521bfe83d293dc92c89.jsonl",
+      "manifest_sha256": "6354650a1ea666633b720127f0d7656fb83eb3e6f1d1fbac51837ed745264073",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-05-01_2023-05-31.63f7182f4a394521bfe83d293dc92c89.manifest.json",
+      "sha256": "d05909fcb44ced2488bbf99dfb4693a78357dce0226f227d8f1c0503686882e8",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-06-01_2023-06-30.7c11c42431b74f7f80ab93362ad6cfb7.jsonl",
+      "manifest_sha256": "c637b7cfa6f4b53467a5d6ef5e00c4337fa660b9a82b5146e634e8b52e836df9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-06-01_2023-06-30.7c11c42431b74f7f80ab93362ad6cfb7.manifest.json",
+      "sha256": "df580122e115130cd2eb41cd8722b431ac21e7e5fa9fd2e21a518730d9cb286c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-07-01_2023-07-31.cf67fefc7b284e8381fca74304a6f8e1.jsonl",
+      "manifest_sha256": "2288bd1d41016d4974820fb8fb1230fd5c1023d4187a1a7566a535517bdf8270",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-07-01_2023-07-31.cf67fefc7b284e8381fca74304a6f8e1.manifest.json",
+      "sha256": "c50b7f293289cc95dc672f00878efaff04a68450135d17cab16895d90c6e67bc",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-08-01_2023-08-31.ca87aeccc8494ae2820fbed4616fcaee.jsonl",
+      "manifest_sha256": "ce197e9dcdda5eccc3f631a03f14307517ec3d66061ded7ea23963084af1b633",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-08-01_2023-08-31.ca87aeccc8494ae2820fbed4616fcaee.manifest.json",
+      "sha256": "0d8b65f545155e11dffc30cb07512967972e657c761bc938ae6fc32b0c8f4ce3",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-09-01_2023-09-30.10c2457f9ba24fe68a22a8bab56bfa44.jsonl",
+      "manifest_sha256": "8bd1fcd25e411332ae99de620122bfe616518782b525d7bef739c7bd3e4b45cd",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-09-01_2023-09-30.10c2457f9ba24fe68a22a8bab56bfa44.manifest.json",
+      "sha256": "4e022eceabc27e13e12280f5f52c24890c72476a261c7a4efa906a5c097435a3",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-10-01_2023-10-31.316d83ca3b904ed19d65e292764114b3.jsonl",
+      "manifest_sha256": "6e4357cdc3ffb9a835c6ccfea8b44d690b1860c9944da6801fade929248cd3ca",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-10-01_2023-10-31.316d83ca3b904ed19d65e292764114b3.manifest.json",
+      "sha256": "24b8fd25882f16e28bee9401f7b77511cd681fd0c8375c82278379dcb42e1970",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-11-01_2023-11-30.8bb54f9267d84d97bf2cc16b9131a066.jsonl",
+      "manifest_sha256": "5050e68be114ca371d167ca886b64419c78ee2e3221177e06ef1ffe219e82be6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-11-01_2023-11-30.8bb54f9267d84d97bf2cc16b9131a066.manifest.json",
+      "sha256": "fd55b1aefcd5394fb808aa445c92c72b7bedf21a8c2ceba37ce1e7e7e2b6b313",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-12-01_2023-12-31.74c6ab6e139149c5a3bf64170e0dd357.jsonl",
+      "manifest_sha256": "c3f1b9c5fe27378ac8b6419308ae76d9009d21d992f7cad5425618770bdc5b0a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2023-12-01_2023-12-31.74c6ab6e139149c5a3bf64170e0dd357.manifest.json",
+      "sha256": "42af858e5e65187f80e77b3e435c71a47dab8024c57770487381f5ef8fe3c7f7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-01-01_2024-01-31.16a8d685338d4be789da5e43dea1d7a6.jsonl",
+      "manifest_sha256": "79f1701a633df6d31ab0d194e2c5062738c352df395d0d11bf25931578694300",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-01-01_2024-01-31.16a8d685338d4be789da5e43dea1d7a6.manifest.json",
+      "sha256": "2e04dd6f2ba8d62f03e43dbad354039e369aea2de8b5726bcc4b49c9dc05e3bb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-02-01_2024-02-29.af53a2c6306a4af4b076247d2a2b7a84.jsonl",
+      "manifest_sha256": "16fe0c3b4a48061e073f140ae9c20338d22490e9f0d2c846db2aa46fbb2941a5",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-02-01_2024-02-29.af53a2c6306a4af4b076247d2a2b7a84.manifest.json",
+      "sha256": "305b43892ce6651cd86f1593b519f6bdfb6ae0ae08ba8f753298d2699bdc4ad1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-03-01_2024-03-31.e4b368de8df44958bba63e7540de7bc8.jsonl",
+      "manifest_sha256": "d7b90ffa7dc1fcfbc5f3c880dd130b61bf332bc134bf198a43f4696598c58a17",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-03-01_2024-03-31.e4b368de8df44958bba63e7540de7bc8.manifest.json",
+      "sha256": "2cc4e73bf3806df03fc54d478c1ccb68a2aad5b94d682c26b1d5cc6d20e75858",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-04-01_2024-04-30.9193bdb669bd44c8ba88a6affdf81477.jsonl",
+      "manifest_sha256": "164a5616fadb2e2634c175bac32c3bedb718929082f432ffb5fda8ee23192341",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-04-01_2024-04-30.9193bdb669bd44c8ba88a6affdf81477.manifest.json",
+      "sha256": "ee099f8ea4ae9c01eb32d78277185d842df693867b1c0d70d836e94c7361b6e5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-05-01_2024-05-31.f101e85393cd4e808a60437a337f4f8f.jsonl",
+      "manifest_sha256": "9d652839b55a45527bc027b8e4240ca8518f3ce9699861fe00bd817506f76b51",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-05-01_2024-05-31.f101e85393cd4e808a60437a337f4f8f.manifest.json",
+      "sha256": "4b2b8c66835afa799dfe3fd8bebda61d4d1605204764737a46d01589816a70e0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-06-01_2024-06-30.eb72b2f653834a1f99e1ef8cbb895ed9.jsonl",
+      "manifest_sha256": "7b0dc7c799fab20a967a33389e7d086bf1504e5b3afe6dba4e24ed524d65b4f2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-06-01_2024-06-30.eb72b2f653834a1f99e1ef8cbb895ed9.manifest.json",
+      "sha256": "1ef79ae87ffc7f237f68826a591fd4a4c5a0cffd8e2e3cdf8f1ddd248cbd1043",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-07-01_2024-07-31.541ff558e04e420fabf5c330a8caaa0d.jsonl",
+      "manifest_sha256": "6ec127272dca5bd47c72c46f0a03853c99d5a8caa53e5b3b65992d50fd038864",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-07-01_2024-07-31.541ff558e04e420fabf5c330a8caaa0d.manifest.json",
+      "sha256": "65a025731f6e2b970f6f6e4d4e69f55b15033e4e6816ac27fee513d85607d4ca",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-08-01_2024-08-31.cd179a0e002f4e18aba7519f707df45d.jsonl",
+      "manifest_sha256": "b632a8e3ec8a498fbfd3d17043954239c4bcbf5f9c0492953d8d43a11b78b5e1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-08-01_2024-08-31.cd179a0e002f4e18aba7519f707df45d.manifest.json",
+      "sha256": "8b25bce3cc83830eb4c6227250cf1f3c21a9797fd61fe07510e9d3b7a133e924",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-09-01_2024-09-30.5dd2c81bdda94e9fab69c4063e3eb007.jsonl",
+      "manifest_sha256": "939b26f8b0f66a97cc6d6667695950e59154b0d76aad3867cc35fd7480db8970",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-09-01_2024-09-30.5dd2c81bdda94e9fab69c4063e3eb007.manifest.json",
+      "sha256": "833d96a38992ba95ea6ed57d75cc795f1ffd6084b5e3e3a95a91edb9fdf3473f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-10-01_2024-10-31.d710be16e0af4200a78ec6db6f73eaa2.jsonl",
+      "manifest_sha256": "4d41da2f816eabda0f44b47b4837691ad1f98c41b984a600e01f3467d6f1de99",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-10-01_2024-10-31.d710be16e0af4200a78ec6db6f73eaa2.manifest.json",
+      "sha256": "0d4b43bd0ec2b9a6b9f24b1f4212fb9ff07585c308092d633196cbb37d521cc1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-11-01_2024-11-30.a443d62040644bf4b690514225423fed.jsonl",
+      "manifest_sha256": "ac7a9b9c3fce685bcd4ba5ed4fcdac196ebd504579ac8ed79adf52c399df2d5e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-11-01_2024-11-30.a443d62040644bf4b690514225423fed.manifest.json",
+      "sha256": "2c6037bed13fbd85b68b549ab19e64f482ed17dca30ac837d69791a44bfb634f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-12-01_2024-12-31.3da1d1a5072c44e983443c38be86fd03.jsonl",
+      "manifest_sha256": "ff02d16e5c11edd1e0c50951ce699ca2a9906f94382b2d9fda2c593a72851db9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2024-12-01_2024-12-31.3da1d1a5072c44e983443c38be86fd03.manifest.json",
+      "sha256": "75e024c84a1f5a2fb75c9d9ab2c1f146003b187554f0bc88d1ac731055b5e89c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-01-01_2025-01-31.60703104ee3541a6ab3221e67c078151.jsonl",
+      "manifest_sha256": "7d57aa467f39b6a7291934120fae51e1c882731107c6c81f8f49ccd2e4ba94ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-01-01_2025-01-31.60703104ee3541a6ab3221e67c078151.manifest.json",
+      "sha256": "3a9ca035f8bdabaa7062af23422b5394da14d4ea98e05aac4da3a8c1df69262c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-02-01_2025-02-28.d351ce20f6d64c458a5203ce8d35e1d1.jsonl",
+      "manifest_sha256": "bf437fab9459abe831523e62e0734d00e287e407b64b00481ff957692266732a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-02-01_2025-02-28.d351ce20f6d64c458a5203ce8d35e1d1.manifest.json",
+      "sha256": "2f2d7d01a0759cff07fb6ba5b76b1a7da03f92fd95b3c09c073e9321623f85f1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-03-01_2025-03-31.77142841189c4c048896c45843b8a33c.jsonl",
+      "manifest_sha256": "c4bf0a23217ad359f5997b1d8819c449249d7e3fb1acb83206ee2d8c0ecd0e94",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-03-01_2025-03-31.77142841189c4c048896c45843b8a33c.manifest.json",
+      "sha256": "903ae9d5e7b731d6a10a8f2fad7b3fd14d74584d3225fb8674d27a99a90da7eb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-04-01_2025-04-30.e1261206a09943da83806755ce120d6f.jsonl",
+      "manifest_sha256": "94821768cd519f3b6c86ead6054025fa55cfde3aaa70c2f3c89cb8e56c8cd64f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-04-01_2025-04-30.e1261206a09943da83806755ce120d6f.manifest.json",
+      "sha256": "b3e2646ebb4f23dcbe384de07b47660f4a4e3494dc064dced7a0bf40b58ce8fe",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-05-01_2025-05-31.bd854e7b09bc422aa6bc1354e2f1b6c8.jsonl",
+      "manifest_sha256": "bb87013d0b4ebdffac8ef7f60abc9ad8d3c0fd5ffacc395e16fab1678fb420e3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-05-01_2025-05-31.bd854e7b09bc422aa6bc1354e2f1b6c8.manifest.json",
+      "sha256": "c1e5aa549bede39732c90dc2dddd373f1362e74562d4d3f500a3c8072ae9245e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-06-01_2025-06-30.9508df10476c43cdbe9758f26565009c.jsonl",
+      "manifest_sha256": "968b3d86ebded696940eeddf49963ccf9b5491d86d63cf939bfcae4d859e7f6d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-06-01_2025-06-30.9508df10476c43cdbe9758f26565009c.manifest.json",
+      "sha256": "00769cf668489b7f5ef70476e3eff302c82dcda856eccda2cd3319344b72c766",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-07-01_2025-07-31.9c66cb3f8239442c8877bebc53a2b2f8.jsonl",
+      "manifest_sha256": "1dac0dfe6db2c7d0da8911672722cf992b21841d78b54f6c0da2e409a72b024b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-07-01_2025-07-31.9c66cb3f8239442c8877bebc53a2b2f8.manifest.json",
+      "sha256": "7ab3c5e49668349c8e625b8b02aa644c83f045fe9a5ec3caa600b17f92848c69",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-08-01_2025-08-19.7f5fc8e7cd4a41cd8461302b336b511a.jsonl",
+      "manifest_sha256": "3a00ce901182c93d8bc7113a8bf977bab2e27b26f0397ed23fd57b45c2d90469",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanDailyShortSaleBalances\\TAIWAN-MARGIN-SHORT-COVERING-BREADTH\\2025-08-01_2025-08-19.7f5fc8e7cd4a41cd8461302b336b511a.manifest.json",
+      "sha256": "8f253165c077e6391a217734474483b325a83bb1ef4342db7142d8b441e6767d",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-f04c9e17f6157359d495",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

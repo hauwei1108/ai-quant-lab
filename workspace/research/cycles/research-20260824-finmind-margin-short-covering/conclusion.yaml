@@ -1,0 +1,59 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-margin-short-covering
+created_at: 2026-08-24T17:09:48+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-margin-short-covering-breadth-bear-rebound@0.1.0
+plain_language_conclusion: Bear中全市場融券廣泛回補、且TX同日上漲後，下一完整日盤做多的精確事件在2019至2025只有42次，低於事前要求的60次；2019至2022有35次，但2023至2025只剩7次，遠低於每段20次。近期自然發生頻率不足，所以不看獲利、不降低門檻救援。
+data:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanDailyShortSaleBalances
+  product: TAIWAN-MARGIN-SHORT-COVERING-BREADTH
+  selected_fields: [MarginShortSalesShortSales, MarginShortSalesShortCovering]
+  security_universe: numeric four-digit stocks
+  period: 2019-01-02 through 2025-08-19
+  monthly_partitions: 80
+  observations: 1610
+  status_run_id: 12e9af1fd6974232bc40d41c8b82016d
+  immutable: true
+  research_only: true
+  qualification_eligible: false
+coverage:
+  command: backtest coverage
+  run_id: c04de0deb6e041e49956a2ecc2d84b58
+  precheck_id: coverage-f04c9e17f6157359d495
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 1b071ea55528e209065b95d8ac5d6afe63602eff330a0ad52f6cdc73349fcc70
+  market_day_observations: 1610
+  classification_ready_observations: 1337
+  covering_majority_observations_before_regime_and_execution_gates: 947
+  exact_bear_long_events: 42
+  applicable_regime_breakdown: {Bear_High: 31, Bear_Low: 2, Bear_Normal: 9}
+  recent_oos_1: {period: 2019-01-02 through 2022-12-30, events: 35, minimum: 20, passed: true}
+  recent_oos_2: {period: 2023-01-03 through 2025-08-19, events: 7, minimum: 20, passed: false}
+  total_gate: {events: 42, minimum: 60, passed: false}
+  decision: coverage_insufficient
+performance:
+  backtest_run_executed: false
+  metrics_calculated: false
+  reason: 總事件數與recent_oos_2已在看績效前失敗。
+sealed_data_policy:
+  historical_mechanism_stress_2005_2018_accessed_for_this_rule: false
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: Coverage Gate失敗已足以淘汰，不增加不必要結果。
+no_rescue:
+  covering_breadth_threshold_changed: false
+  minimum_active_security_count_changed: false
+  minimum_event_count_lowered: false
+  tx_positive_confirmation_added_or_removed: false
+  direction_inverted: false
+  regime_expanded: false
+  holding_period_changed: false
+research_implication:
+  rejected_claim: 全市場融券回補廣度加上TX同日反彈，能在兩段近期市場都提供足量Bear隔日日盤多方事件。
+  not_proven: 此規則一定虧損；本輪完全沒有計算績效。
+  reusable_insight: 融券回補過半本身有947天，但結合Bear、TX同日上漲、同契約、到期安全與次日完整日盤後只剩42次，而且2023年後只有7次，顯示近期事件密度大幅下降。
+  prohibited_next_step: 不得在同一結果上把0.50門檻降低、移除TX同日上漲、擴張至Bull或Sideway、降低60或20門檻，或打開final holdout救援。
+  next_frontier: 離開同一融券回補規則，改找在2023年後仍自然常見、能用連續強度而非少數門檻事件表達的Bear或Sideway訊號。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

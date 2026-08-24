@@ -1,0 +1,79 @@
+research_idea_schema_version: 1
+idea_id: taiwan-margin-short-covering-breadth-bear-rebound-0.1.0
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-margin-short-covering-breadth-bear-rebound
+hypothesis: 已確認 Bear 中，若多數活躍融券股票的回補量大於新融券量，而且 TX 當天日盤上漲，代表空方撤退造成的反彈可能尚未結束；下一完整 TX 日盤可能延續偏多。
+economic_mechanism: 融券者回補時必須買回股票。若不是少數個股，而是全市場許多股票同時回補，可能形成廣泛買盤；再要求 TX 當天已上漲，確認這股買盤已反映在大盤，而不是只存在於帳面資料。
+frontier_distinction:
+  rejected_sbl_pressure: 舊規則使用借券賣出欄位、極端分位、Bear-High 與隔日做空；本輪只用融券欄位、固定多數廣度、全部 Bear 波動狀態與隔日做多。
+  rejected_margin_deleveraging: 舊規則使用融資餘額五日收縮後做空；本輪衡量融券空方當日廣泛買回後做多。
+  rejected_bear_reversal_extremes: 本輪不使用極端分位，不以罕見尾端事件製造訊號。
+market: {signal_market: Taiwan numeric-four-digit margin-short activity, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-191d97b14f38141db469.json
+  sha256: 29cd7d09cd36bc41c94ed79cc8db027a8bec76731f3c5e10dc5fd6e12ce682f3
+  result_count: 0
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanDailyShortSaleBalances
+  source_product: TAIWAN-MARGIN-SHORT-COVERING-BREADTH
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  required_fields: [date, stock_id, MarginShortSalesShortSales, MarginShortSalesShortCovering]
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  one_row_per_stock_date: required
+  nonnegative_integer_quantities: required
+  active_security: MarginShortSalesShortSales != MarginShortSalesShortCovering
+  minimum_active_security_count: 100
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+frozen_event_rule:
+  net_covering_per_stock: MarginShortSalesShortCovering - MarginShortSalesShortSales
+  covering_security: net_covering_per_stock > 0
+  new_shorting_security: net_covering_per_stock < 0
+  equal_or_inactive_security: excluded_from_breadth_denominator
+  covering_breadth: covering_security_count / (covering_security_count + new_shorting_security_count)
+  covering_majority: covering_breadth > 0.50
+  require_positive_tx_signal_day_open_to_close: true
+  long: covering_majority is true, TX signal-day open-to-close is positive, and prior-completed Regime is Bear
+  otherwise: cash
+  percentile_or_extreme_threshold: none
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  old_mechanism_stress: only after all recent pre-holdout gates pass
+coverage_falsification:
+  recent_minimum_total_exact_events: 60
+  recent_minimum_exact_events_each_window: 20
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not lower breadth, active-security or event minimums; do not remove TX confirmation, invert direction, expand Regime, or open the holdout after coverage failure
+later_performance_falsification_if_coverage_passes:
+  - recent pre-holdout combined net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - at least one recent window must be positive after 6 points per side; both windows need not be profitable
+  - net points after removing the largest winner must remain positive
+  - all integrity counters must be zero
+data_reuse:
+  tx_history_used_elsewhere: true
+  same_provider_dataset_used_for_rejected_sbl_pressure: true
+  margin_short_fields_were_explicitly_excluded_from_prior_sbl_signal: true
+  exact_margin_short_covering_breadth_result_seen: false
+  independent_oos_claim: forbidden
+  final_unseen_history_must_remain_sealed_until_prior_rule_passes: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

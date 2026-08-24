@@ -1,0 +1,25 @@
+memory_recall_summary_schema_version: 1
+cycle_id: research-20260824-finmind-margin-short-covering
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+index:
+  artifact: workspace/memory/indexes/2026-08-24/memory-index-37201f4f3990fbac9106.json
+  sha256: 004a488d76786708572dd48a790412c2684312e978465438f331d1eea5725cd9
+  as_of: 2026-08-24T16:43:57.416944+08:00
+  audit_checks_passed: 6
+recall:
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-191d97b14f38141db469.json
+  sha256: 29cd7d09cd36bc41c94ed79cc8db027a8bec76731f3c5e10dc5fd6e12ce682f3
+  query: margin short covering SBL short pressure deleveraging Bear strategy rejected research
+  result_count: 0
+repository_fallback_review:
+  exact_family_found: false
+  reviewed_conclusions:
+    - workspace/research/cycles/research-20260821-finmind-sbl-short-pressure/conclusion.yaml
+    - workspace/research/cycles/research-20260824-finmind-margin-deleveraging/conclusion.yaml
+    - workspace/research/cycles/research-20260821-finmind-total-margin-crowding/conclusion.yaml
+  binding_avoidance:
+    - 不重做借券賣出壓力極端後追空。
+    - 不重做融資餘額五日下降後追空。
+    - 不重做融資逆勢極端增加後追空。
+authority_effect: none

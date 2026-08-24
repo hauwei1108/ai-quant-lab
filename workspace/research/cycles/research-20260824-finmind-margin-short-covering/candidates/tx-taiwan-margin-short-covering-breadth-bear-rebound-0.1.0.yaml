@@ -1,0 +1,98 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-margin-short-covering-breadth-bear-rebound
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中多數活躍融券股票呈現淨回補且 TX 同日上漲後，下一完整 TX 日盤做多。
+falsifiable_claim: 2019至2025的近期完整事件至少60次，且兩個近期窗口各至少20次；通過後才看績效，任一門檻失敗即停止且不改門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day covering-stock count exceeds new-shorting-stock count, TX day return is positive, and prior-completed Regime is Bear
+  direction: long_only; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-MARGIN-SHORT-COVERING-BREADTH
+  source_dataset: TaiwanDailyShortSaleBalances
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  short_sales_field: MarginShortSalesShortSales
+  short_covering_field: MarginShortSalesShortCovering
+  minimum_active_security_count: 100
+  covering_breadth_threshold: 0.50
+  threshold_comparison: strict_greater_than
+  require_positive_tx_signal_day_open_to_close: true
+  percentile_threshold: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  minimum_active_security_count: [100]
+  covering_breadth_threshold: [0.50]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only numeric four-digit stock IDs enter the cross-section
+  - MarginShortSalesShortSales and MarginShortSalesShortCovering must be nonnegative integer quantities
+  - each stock-date must be unique
+  - a stock is covering only when covering shares strictly exceed new short-sale shares
+  - a stock is new-shorting only when new short-sale shares strictly exceed covering shares
+  - equal quantities are excluded from the breadth denominator
+  - at least 100 active securities are required
+  - no percentile or extreme-event threshold is allowed
+  - signal-day TX open-to-close must be positive
+  - only prior-completed Bear permits a long position
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable events across both recent windows
+  - fewer than 20 exact executable events in either recent window
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-margin-short-covering-breadth-bear-rebound
+  cycle_id: research-20260824-finmind-margin-short-covering
+  hypothesis_fingerprint: acea0be5d1cc0c60bbce84f231da21b499317dcffc4684dc3d7b00699eefc667
+  prior_result_access: SBL short-pressure, total-margin deleveraging and total-margin crowding rejections reviewed; none used MarginShortSales breadth
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者選擇融券回補反彈延續；固定多數廣度不依賴罕見極端分位，且經濟機制與既有淘汰方向不同。
+  data_reuse_disclosure: 相同 Provider Dataset 曾用於借券研究，但融券欄位被明確排除；本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-MARGIN-SHORT-COVERING-BREADTH
+    minimum_active_security_count: 100
+    covering_breadth_threshold: 0.50
+    threshold_comparison: strict_greater_than
+    require_positive_tx_signal_day_open_to_close: true
+    maximum_calendar_gap_days: 4
+    direction: long
+    regime_direction: Bear
+    minimum_direction_events: 60
+    minimum_events_each_recent_window: 20
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

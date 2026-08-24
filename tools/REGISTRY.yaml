@@ -334,6 +334,32 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_margin_short_covering_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanDailyShortSaleBalances
+      dataset: margin-short-covering-breadth-four-digit
+      product: TAIWAN-MARGIN-SHORT-COVERING-BREADTH
+      universe_filter: '^[1-9][0-9]{3}$'
+      signal_scope: numeric_four_digit_margin_short_covering_breadth
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      included_fields: [MarginShortSalesShortSales, MarginShortSalesShortCovering]
+      sbl_fields_used: false
+      active_security_definition: short_sales_not_equal_to_short_covering
+      minimum_active_security_count: 100
+      signal: covering_security_count / active_security_count
+      percentile_threshold: none
+      chunking: bounded_calendar_month_immutable_resumable
+      empty_requested_window_marker: required
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_four_digit_large_holder_share:
       command: data sync
       source: finmind
@@ -619,10 +645,11 @@ tools:
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
+      - tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.70.0
+    engine_version: 1.71.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -855,6 +882,25 @@ tools:
         signal_cutoff: prior_completed_total_margin_and_regime_day
         percentile_threshold: none
         regime_gate: required_prior_completed_Bear_short_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_intersection: next_complete_day_same_contract_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday:
+        capability: coverage_only
+        run_runtime: unsupported
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-margin-short-covering-breadth-bear-rebound]
+        provider_dataset: TaiwanDailyShortSaleBalances
+        signal_scope: numeric_four_digit_margin_short_covering_breadth
+        included_fields: [MarginShortSalesShortSales, MarginShortSalesShortCovering]
+        excluded_field_prefix: SBLShortSales
+        signal: covering_security_count_strictly_greater_than_new_shorting_security_count_with_positive_tx_return
+        signal_cutoff: prior_completed_margin_short_tx_and_regime_day
+        percentile_threshold: none
+        regime_gate: required_prior_completed_Bear_long_only
         provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_intersection: next_complete_day_same_contract_open_to_close

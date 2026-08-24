@@ -343,6 +343,17 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 此 Engine 不計算 PnL、不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、
   Risk、Broker、Automation、Deployment 或 Live 能力。
 
+`tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday` 是 Coverage-only 的 Bear 融券回補反彈計算器：
+
+- 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券融券回補廣度；每檔只比較
+  `MarginShortSalesShortCovering` 與 `MarginShortSalesShortSales`，兩者相等不進方向分母，借券欄位不得使用。
+- 每日至少要有 100 檔活躍證券，且回補家數必須嚴格多於新增融券家數；不使用分位或極端尾端門檻。
+- 只有訊號日 TX open-to-close 為正且 prior-completed Regime 是 Bear，才計為下一完整 TX 日盤多方機會；
+  Bull、Sideway、uncertain、換月、到期不安全、日期缺口或價格不完整都不計入。
+- Coverage 分列兩段事前凍結的近期窗口，只計同一明確契約、次日日盤可進出且收盤歸零的事件，不計損益。
+- 此 Engine 不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、Risk、Broker、
+  Automation、Deployment 或 Live 能力。只有 Coverage 達標後才可另行新增凍結規則的績效能力。
+
 `tx-taiwan-down-turnover-capitulation-intraday` 是 Research Hypothesis 專用的 Bear 恐慌賣壓反彈計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券下跌成交金額占比；平盤成交金額不進入方向分母，

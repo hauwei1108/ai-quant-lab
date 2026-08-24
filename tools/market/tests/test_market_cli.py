@@ -3284,6 +3284,78 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_margin_short_covering_breadth_public_sync_uses_only_margin_short_fields(self) -> None:
+        provider_rows = []
+        for stock_id in range(1000, 1100):
+            covering = stock_id < 1060
+            provider_rows.append(
+                {
+                    "date": "2019-01-02",
+                    "stock_id": str(stock_id),
+                    "MarginShortSalesShortSales": 10 if covering else 20,
+                    "MarginShortSalesShortCovering": 20 if covering else 10,
+                    "SBLShortSalesShortSales": 999999,
+                    "SBLShortSalesShortCovering": -999999,
+                }
+            )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="margin-short-covering-breadth-four-digit",
+                            product="TAIWAN-MARGIN-SHORT-COVERING-BREADTH",
+                            start="2019-01-02",
+                            end="2019-01-02",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2019-01-02",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_margin_short_covering_breadth",
+                "eligible_security_count": 100,
+                "active_security_count": 100,
+                "covering_security_count": 60,
+                "new_shorting_security_count": 40,
+                "equal_security_count": 0,
+                "margin_short_sales_shares": 1400,
+                "margin_short_covering_shares": 1600,
+                "net_margin_short_covering_shares": 200,
+                "margin_short_covering_breadth": 0.6,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertEqual(envelope["data"]["provider_dataset"], "TaiwanDailyShortSaleBalances")
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_sbl_short_pressure_public_sync_uses_only_sbl_fields(self) -> None:
         provider_rows = [
             {

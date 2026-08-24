@@ -1,0 +1,23 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260824-finmind-margin-short-covering
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+command: strategy list
+command_run_id: 0fa6866d80bb4c32bbce4a04387ffd6e
+strategy_count: 21
+matching_registered_family_count: 0
+matching_registered_strategy_count: 0
+related_registered_strategies: []
+related_research_outside_library:
+  - family: taiwan-sbl-short-pressure
+    decision: rejected
+    distinction: 借券賣出壓力極端後追空；明確排除所有 MarginShortSales 融券欄位。
+  - family: taiwan-total-margin-deleveraging-bear-continuation
+    decision: rejected_before_performance
+    distinction: 全市場融資餘額五日收縮後追空；不是融券回補，也不是反彈做多。
+  - family: taiwan-total-margin-countertrend-crowding
+    decision: rejected
+    distinction: 全市場融資金額逆勢暴增後追空；不是融券回補廣度。
+independent_oos_claim: forbidden
+reason: 同一 FinMind provider dataset 曾被用於借券研究，但融券欄位被明確排除；本輪精確訊號未看過，仍只可作探索。
+authority_effect: none

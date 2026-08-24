@@ -1,0 +1,79 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-margin-short-covering
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Bear 中全市場融券廣泛回補且 TX 同日反彈後，下一完整 TX 日盤的多方延續事件是否自然足量，並在近期資料中具有成本後優勢。
+research_family: taiwan-margin-short-covering-breadth-bear-rebound
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  artifact: library-snapshot.yaml
+  command_run_id: 0fa6866d80bb4c32bbce4a04387ffd6e
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-37201f4f3990fbac9106.json
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-191d97b14f38141db469.json
+  sha256: 29cd7d09cd36bc41c94ed79cc8db027a8bec76731f3c5e10dc5fd6e12ce682f3
+  result_count: 0
+idea: ideas/taiwan-margin-short-covering-breadth-bear-rebound-0.1.0.yaml
+hypothesis: hypotheses/taiwan-margin-short-covering-breadth-bear-rebound-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-margin-short-covering-breadth-bear-rebound-0.1.0.yaml
+configs:
+  recent_pre_holdout: configs/recent-pre-holdout-coverage.yaml
+  recent_combined_baseline: configs/recent-combined-baseline.yaml
+  recent_combined_stress: configs/recent-combined-stress.yaml
+  recent_oos_1: configs/recent-oos-1.yaml
+  recent_oos_2: configs/recent-oos-2.yaml
+  final_holdout: configs/sealed-final-holdout.yaml
+selection: selection.yaml
+tool_gap: tool-gaps/margin-short-covering-breadth-market-and-backtest.md
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+  old_mechanism_stress: only after all recent pre-holdout gates pass
+coverage_gate:
+  combined_recent_minimum_events: 60
+  each_recent_window_minimum_events: 20
+  failure_effect: reject_before_performance_without_lowering_thresholds
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_both_costs: required
+  recent_oos_2_net_positive_at_baseline: required
+  at_least_one_recent_window_net_positive_at_baseline: required
+  pnl_without_best_trade_positive_at_baseline: required
+  sealed_final_holdout_open_condition: all_preholdout_gates_pass
+  qualification_effect: none_until_exact_aws_development_rerun
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+precheck:
+  market:
+    run_id: 67243e8fd10747b389521a802f3e5fbc
+    status: blocked_before_download
+    error: capability_unavailable
+  coverage:
+    run_id: 925838270ca04aa1a7c7f9775484a330
+    status: blocked_before_event_count
+    error: research_coverage_engine_invalid
+  new_event_count_seen: false
+  performance_seen: false
+  final_holdout_accessed: false
+result:
+  decision: rejected_before_performance
+  market_sync_run_id: completed_before_status_run_12e9af1fd6974232bc40d41c8b82016d
+  market_observations: 1610
+  coverage_run_id: c04de0deb6e041e49956a2ecc2d84b58
+  coverage_precheck_id: coverage-f04c9e17f6157359d495
+  coverage_artifact: coverage/recent-pre-holdout.json
+  coverage_artifact_sha256: 1b071ea55528e209065b95d8ac5d6afe63602eff330a0ad52f6cdc73349fcc70
+  exact_events: 42
+  recent_oos_1_events: 35
+  recent_oos_2_events: 7
+  performance_seen: false
+  final_holdout_accessed: false
+conclusion: conclusion.yaml

@@ -1,0 +1,15 @@
+research_selection_schema_version: 1
+cycle_id: research-20260824-finmind-margin-short-covering
+created_at: 2026-08-24T16:45:00+08:00
+owner: Research Agent
+selected_before_new_family_results: true
+user_selection: A
+selected_idea: taiwan-margin-short-covering-breadth-bear-rebound@0.1.0
+plain_language_rule: Bear 中，當很多股票的融券回補量大於新融券量，而且 TX 當天上漲，下一完整 TX 日盤做多。
+selection_reason: 融券回補是空方被迫或主動撤退的買回壓力；使用多數股票的固定廣度門檻，不依賴罕見極端分位，理論上比先前尾端事件自然常見。
+rejected_rescues_excluded:
+  - 借券賣出壓力反向或改門檻
+  - 融資退潮規則放寬或反向
+  - Bear 隔日反彈家族的極端事件門檻調整
+next_step: freeze exact data, coverage, cost and falsification contracts before any new event count or performance result
+effects: {paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -562,6 +562,13 @@ def product_root(product: str) -> Path:
             / "TaiwanDailyShortSaleBalances"
             / "TAIWAN-SBL-SHORT-PRESSURE"
         )
+    if product.upper() == "TAIWAN-MARGIN-SHORT-COVERING-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanDailyShortSaleBalances"
+            / "TAIWAN-MARGIN-SHORT-COVERING-BREADTH"
+        )
     if product.upper() == "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY":
         return (
             DATA_ROOT
@@ -1166,6 +1173,21 @@ def request_finmind_sbl_short_pressure(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_margin_short_covering_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_margin_short_covering_breadth(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def request_taifex_large_trader_open_interest(
     start_date: date,
     end_date: date,
@@ -1371,6 +1393,85 @@ def existing_sbl_short_pressure_chunk(
     }
 
 
+def existing_margin_short_covering_breadth_chunk(
+    root: Path,
+    start_date: date,
+    end_date: date,
+    contract: dict[str, Any],
+) -> dict[str, Any] | None:
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        return None
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "snapshot_index_invalid", "Margin-short Snapshot Index is invalid") from exc
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanDailyShortSaleBalances"
+        or index.get("product") != "TAIWAN-MARGIN-SHORT-COVERING-BREADTH"
+        or not isinstance(index.get("snapshots"), list)
+    ):
+        raise CliError(
+            4,
+            "snapshot_index_invalid",
+            "Margin-short Snapshot Index identity is inconsistent",
+        )
+    candidates = [
+        item
+        for item in index["snapshots"]
+        if isinstance(item, dict)
+        and item.get("requested_start") == start_date.isoformat()
+        and item.get("requested_end") == end_date.isoformat()
+    ]
+    if not candidates:
+        return None
+    selected = candidates[-1]
+    manifest_path = resolve_relocated_artifact_path(root, selected.get("manifest_path", ""))
+    data_path = resolve_relocated_artifact_path(root, selected.get("data_path", ""))
+    if not manifest_path.is_file() or not data_path.is_file():
+        raise CliError(4, "market_data_integrity_failed", "Cached margin-short chunk is missing")
+    if (
+        hashlib.sha256(manifest_path.read_bytes()).hexdigest() != selected.get("manifest_sha256")
+        or hashlib.sha256(data_path.read_bytes()).hexdigest() != selected.get("data_sha256")
+    ):
+        raise CliError(
+            4,
+            "market_data_integrity_failed",
+            "Cached margin-short chunk hash check failed",
+        )
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_manifest_invalid", "Cached margin-short manifest is invalid") from exc
+    if (
+        manifest.get("source") != "finmind"
+        or manifest.get("dataset") != "TaiwanDailyShortSaleBalances"
+        or manifest.get("product") != "TAIWAN-MARGIN-SHORT-COVERING-BREADTH"
+        or manifest.get("requested_start") != start_date.isoformat()
+        or manifest.get("requested_end") != end_date.isoformat()
+        or any(manifest.get(field) != value for field, value in contract.items())
+        or manifest.get("empty_requested_window") != (int(manifest.get("record_count", -1)) == 0)
+        or manifest.get("immutable") is not True
+        or manifest.get("sha256") != selected.get("data_sha256")
+    ):
+        raise CliError(
+            4,
+            "market_manifest_invalid",
+            "Cached margin-short manifest contract is invalid",
+        )
+    return {
+        "record_count": int(manifest.get("record_count", 0)),
+        "data_start": manifest.get("data_start"),
+        "data_end": manifest.get("data_end"),
+        "data_path": str(data_path),
+        "data_sha256": selected.get("data_sha256"),
+        "manifest_path": str(manifest_path),
+        "manifest_sha256": selected.get("manifest_sha256"),
+        "reused": True,
+    }
+
+
 def request_taifex_index_margin() -> str:
     try:
         return market_sources.fetch_taifex_index_margin()
@@ -1506,6 +1607,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_finmind_sbl_short_pressure": [
                     "TAIWAN-SBL-SHORT-PRESSURE"
                 ],
+                "historical_finmind_margin_short_covering_breadth": [
+                    "TAIWAN-MARGIN-SHORT-COVERING-BREADTH"
+                ],
                 "historical_finmind_four_digit_large_holder_share": [
                     "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"
                 ],
@@ -1639,6 +1743,159 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
         )
         data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if (
+        args.source == "finmind"
+        and args.dataset == "margin-short-covering-breadth-four-digit"
+    ):
+        product = args.product.upper()
+        if product != "TAIWAN-MARGIN-SHORT-COVERING-BREADTH":
+            raise CliError(
+                2,
+                "finmind_margin_short_covering_product_unsupported",
+                "Margin-short covering contract only accepts TAIWAN-MARGIN-SHORT-COVERING-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "signal_scope": "numeric_four_digit_margin_short_covering_breadth",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "provider_dataset": "TaiwanDailyShortSaleBalances",
+            "included_fields": [
+                "MarginShortSalesShortSales",
+                "MarginShortSalesShortCovering",
+            ],
+            "sbl_fields_used": False,
+            "active_security_definition": "short_sales_not_equal_to_short_covering",
+            "minimum_active_security_count": 100,
+            "signal_measure": "covering_security_count / active_security_count",
+            "snapshot_partitioning": "calendar_month_resumable",
+            "decision_usable_from": "next_trading_day_only",
+            "exact_daily_finalization_time": "unknown",
+            "provider_revision_risk": "historical_current_snapshot",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanDailyShortSaleBalances",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        chunks: list[dict[str, Any]] = []
+        for chunk_start, chunk_end in sbl_short_pressure_date_ranges(start_date, end_date):
+            existing = existing_margin_short_covering_breadth_chunk(
+                target_root,
+                chunk_start,
+                chunk_end,
+                contract,
+            )
+            if existing is not None:
+                chunks.append(existing)
+                continue
+            rows = request_finmind_margin_short_covering_breadth(
+                token,
+                chunk_start,
+                chunk_end,
+            )
+            chunk_id = uuid.uuid4().hex
+            chunk_evidence: list[dict[str, Any]] = []
+            persisted = persist_immutable_snapshot(
+                run_id=chunk_id,
+                source="finmind",
+                dataset="TaiwanDailyShortSaleBalances",
+                product=product,
+                start_date=chunk_start,
+                end_date=chunk_end,
+                rows=rows,
+                evidence=chunk_evidence,
+                allow_empty=True,
+                manifest_extra={
+                    "api_endpoint": FINMIND_API,
+                    "provider_datasets": ["TaiwanDailyShortSaleBalances"],
+                    "empty_requested_window": not rows,
+                    **contract,
+                },
+            )
+            chunks.append(
+                {
+                    "record_count": persisted["record_count"],
+                    "data_start": persisted["data_start"],
+                    "data_end": persisted["data_end"],
+                    "data_path": persisted["artifact"],
+                    "data_sha256": persisted["sha256"],
+                    "manifest_path": persisted["manifest"],
+                    "manifest_sha256": persisted["manifest_sha256"],
+                    "reused": False,
+                }
+            )
+        index_path = target_root / "latest-index.json"
+        evidence.extend(
+            [
+                {"type": "dataset", "path": chunk["data_path"], "sha256": chunk["data_sha256"]}
+                for chunk in chunks
+            ]
+            + [
+                {"type": "manifest", "path": chunk["manifest_path"], "sha256": chunk["manifest_sha256"]}
+                for chunk in chunks
+            ]
+            + [
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+                    "mutable_selector_only": True,
+                }
+            ]
+        )
+        observed_starts = [str(chunk["data_start"]) for chunk in chunks if chunk["data_start"]]
+        observed_ends = [str(chunk["data_end"]) for chunk in chunks if chunk["data_end"]]
+        data = {
+            "source": "finmind",
+            "dataset": "TaiwanDailyShortSaleBalances",
+            "product": product,
+            "record_count": sum(int(chunk["record_count"]) for chunk in chunks),
+            "data_start": min(observed_starts) if observed_starts else None,
+            "data_end": max(observed_ends) if observed_ends else None,
+            "snapshot_count": len(chunks),
+            "reused_snapshot_count": sum(bool(chunk["reused"]) for chunk in chunks),
+            "empty_snapshot_count": sum(int(chunk["record_count"]) == 0 for chunk in chunks),
+            "snapshot_index": str(index_path),
+            "snapshot_index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+            "immutable_snapshot": True,
+            "artifact": chunks[0]["data_path"] if len(chunks) == 1 else None,
+            "manifest": chunks[0]["manifest_path"] if len(chunks) == 1 else None,
+            "sha256": chunks[0]["data_sha256"] if len(chunks) == 1 else None,
+            **contract,
+            "read_only": True,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "sbl-short-pressure-four-digit":
         product = args.product.upper()
