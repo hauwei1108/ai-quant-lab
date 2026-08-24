@@ -671,7 +671,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("current_total_contracts == 0", script)
         self.assertIn("production_accessed == false", script)
         self.assertIn("sed -n '/^{/,$p'", script)
+        self.assertIn('trap cleanup_recovery_status EXIT', script)
         self.assertIn('rm -f "$recovery_context" "$snapshot"', script)
+        self.assertIn("task_id: agent-paper-recovery-status", script)
+        self.assertIn("-simulation-[0-9]{8}T[0-9]{6}[.]json' -delete", script)
         recovery_function = script.split("recovery_status()", 1)[1].split("run_safety()", 1)[0]
         self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)
         self.assertNotIn("systemctl enable", recovery_function)

@@ -1618,7 +1618,7 @@ Resources:
                 notify_agent_paper "$1" failed
               }
 
-              recovery_status() {
+              recovery_status() (
                 local trading_date stamp recovery_context snapshot request encoded output
                 require_agent_paper_runtime_safe_paused
                 ensure_agent_paper_host_broker
@@ -1626,9 +1626,18 @@ Resources:
                 stamp=$(TZ=Asia/Taipei date +%Y%m%dT%H%M%S)
                 recovery_context="$CONTROL_ROOT/../workspace/automation/agent-paper-broker-context.json"
                 snapshot="$CONTROL_ROOT/../workspace/risk/snapshots/agent-paper-$trading_date-simulation-$stamp.json"
-                test ! -e "$recovery_context" || { echo "Agent Paper recovery context unexpectedly exists" >&2; return 1; }
+                if test -e "$recovery_context"; then
+                  grep -Fxq 'task_id: agent-paper-recovery-status' "$recovery_context" &&
+                    grep -Fxq 'mode: simulation' "$recovery_context" || {
+                      echo "Agent Paper recovery context unexpectedly exists" >&2
+                      return 1
+                    }
+                  rm -f "$recovery_context"
+                  test ! -d "$(dirname "$snapshot")" || find "$(dirname "$snapshot")" -maxdepth 1 -type f -regextype posix-extended \
+                    -regex '.*/agent-paper-[0-9]{8}-simulation-[0-9]{8}T[0-9]{6}[.]json' -delete
+                fi
                 cleanup_recovery_status() { rm -f "$recovery_context" "$snapshot"; }
-                trap cleanup_recovery_status RETURN
+                trap cleanup_recovery_status EXIT
                 install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$recovery_context")" "$(dirname "$snapshot")"
                 cat >"$recovery_context" <<'RECOVERY_CONTEXT'
               task_id: agent-paper-recovery-status
@@ -1655,7 +1664,7 @@ Resources:
                 ' >/dev/null
                 printf '%s' "$output" | jq -c '{status:"verified",simulation:.data.simulation,production_accessed:.data.production_accessed,current_total_contracts:.data.current_total_contracts,position_count:.data.position_count,as_of:.data.as_of,live_effect:"none"}'
                 printf '%s' "$output" | jq -e '.data.current_total_contracts == 0 and .data.position_count == 0' >/dev/null
-              }
+              )
 
               run_safety() {
                 local failure_triggered="$1" trading_date
