@@ -1,0 +1,52 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-monthly-revenue-deterioration
+created_at: 2026-08-24T09:42:33+08:00
+owner: Research Agent
+status: completed_rejected_before_data
+context:
+  path: workspace/context/tmf-multi-day-regime-specialists-research-1.0.0.yaml
+  sha256: 494e7cb799fa1dae442b33ce788e8ab3746dea74d5a9f32b60e68f7ab16374ff
+objective: 研究 Bear Regime 中基本面轉弱擴散後、可持有最多十個交易日的台指期空方策略。
+objective_product: TMF
+discovery_product: TX
+strategy_role: regime_specialist
+human_decision:
+  holding_choice: A
+  maximum_holding_trading_days: 10
+  overnight_research_only: true
+  tool_scope_choice: A
+  approved_market_cli_scope: read_only_immutable_and_announcement_date_fail_closed
+memory_before_selection:
+  cutoff: 2026-08-24T09:28:10+08:00
+  index:
+    path: workspace/memory/indexes/2026-08-24/memory-index-0aabafc20ff0ccf12bdb.json
+    sha256: 9c0851cae30984436f5d4fbdb9fbacca3fca5fa982381c9497125f950f11bdda
+  focused_recall:
+    path: workspace/memory/recalls/2026-08-24/memory-recall-eba2947772aa162df598.json
+    sha256: fce84d73d0d9aac1ff442bc794b6ba2e549b7e928b0c614f0701695e0f03d6b9
+    result_count: 0
+strategy_library_before_selection:
+  list_run_id: 5b8caa6f866048a3a40fd0608fa5c41e
+  observed_strategy_count: 20
+  exact_monthly_revenue_family_match: none
+research_controls:
+  performance_seen_before_selection: false
+  maximum_ideas: 2
+  ideas_considered: 1
+  formal_candidates_selected: 0
+  historical_announcement_date_required: true
+  month_index_substitution_for_announcement_date: forbidden
+idea: ideas/taiwan-bear-monthly-revenue-deterioration-breadth-0.1.0.yaml
+provider_precheck:
+  provider: FinMind
+  dataset: TaiwanStockMonthRevenue
+  documented_history_start: 2002-02-01
+  create_time_added: 2026-05-22
+  older_history_create_time: empty_string
+  exact_historical_announcement_date: unavailable
+  decision: reject_before_market_cli_implementation
+downstream_not_opened: [Market CLI implementation, data sync, Coverage, Candidate, Backtest, final holdout, TMF transfer, AWS Development]
+tool_gap: ../../../tool-gaps/2026-08-24-finmind-monthly-revenue-breadth-research.md
+decision: ../../../decisions/2026-08-24-finmind-monthly-revenue-breadth-research.yaml
+conclusion: conclusion.yaml
+effects: {strategy_library: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

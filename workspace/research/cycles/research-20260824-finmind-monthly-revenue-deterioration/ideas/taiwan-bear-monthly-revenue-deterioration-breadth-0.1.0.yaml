@@ -1,0 +1,13 @@
+research_idea_schema_version: 1
+idea_id: taiwan-bear-monthly-revenue-deterioration-breadth-0.1.0
+created_at: 2026-08-24T09:42:33+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+economic_mechanism: Bear市場中，越來越多公司月營收年增率轉弱，代表基本面惡化正在擴散；市場可能以數日而非隔日一次完成重新定價。
+falsifiable_claim: 使用每家公司當時可驗證的實際公告日形成廣度後，Bear中做空TX最多十個交易日，必須在兩段近期窗口承受成本且不依賴單一贏家；否則淘汰。
+signal: 僅使用已公開月營收，計算四位數台灣證券中月營收年增率相較前月轉弱的比例；實際門檻須在任何績效前凍結。
+execution: 下一完整TX交易日建立最多一口空單，最長持有十個交易日；離開Bear、訊號失效、換約或到期不安全時退出。
+prohibited_regimes: [Bull, Sideway, uncertain]
+failure_conditions: [historical_announcement_date_unverifiable, recent_coverage_insufficient, cost_stress_nonpositive, pnl_without_best_trade_nonpositive, integrity_failure]
+status: rejected_before_hypothesis
+rejection_reason: FinMind舊歷史create_time為空，無法證明每家公司當時的實際公告日。

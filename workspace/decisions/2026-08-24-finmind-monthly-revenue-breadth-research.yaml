@@ -1,0 +1,48 @@
+decision_schema_version: 1
+decision_id: finmind-monthly-revenue-breadth-research-20260824
+version: 1.0.0
+created_at: 2026-08-24T09:42:33+08:00
+knowledge_cutoff: 2026-08-24T09:42:33+08:00
+source_agent: Research Agent
+status: closed_without_implementation
+decision: 使用者批准最小 FinMind 月營收唯讀研究入口，但 Provider 舊歷史缺少可驗證實際公告日期，依事前停止條件不實作、不下載、不回測。
+human_approval:
+  source: current Codex task grilling
+  answer: A
+  approved_scope:
+    - Market CLI 唯讀不可變月營收研究 Snapshot
+    - 實際公告日期 fail-closed 驗證
+    - Bear Regime 最多持有十個交易日的歷史研究
+  prohibited: [Strategy Signal, Paper, Risk, Broker, Automation, AWS Runtime, deployment, Live]
+external_contract:
+  owner: FinMind
+  endpoint: https://api.finmindtrade.com/api/v4/data
+  provider_dataset: TaiwanStockMonthRevenue
+  authentication: FINMIND_TOKEN
+  documented_history_start: 2002-02-01
+  documented_fields: [date, stock_id, country, revenue, revenue_month, revenue_year, create_time]
+  official_documentation:
+    - https://finmind.github.io/tutor/TaiwanMarket/Fundamental/
+    - https://finmind.github.io/WhatIsNew/
+observed_contract:
+  inspected_at: 2026-08-24T09:42:33+08:00
+  create_time_added: 2026-05-22
+  older_history_create_time: empty_string
+  actual_historical_announcement_date_verifiable: false
+  using_month_index_as_announcement_date: forbidden
+outcome:
+  implementation: not_started
+  market_data_sync: not_executed
+  performance_backtest: not_executed
+  result: rejected_before_data_due_to_lookahead_risk
+bounded_impact_check:
+  permissions_capital_and_live: unchanged
+  risk_broker_execution_reconciliation: unchanged
+  active_paper_context: unchanged
+  affected_cli_contracts: none
+  runtime_callers: none
+  deployment_and_automation: none
+  secret_scope: unchanged_existing_FINMIND_TOKEN_only
+rollback: 無 Source 或資料變更；只保存人類選擇與拒絕原因。
+confidence: high
+next_receiver: Research Agent

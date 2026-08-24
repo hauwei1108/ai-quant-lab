@@ -1,0 +1,23 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-monthly-revenue-deterioration
+completed_at: 2026-08-24T09:42:33+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_data_contract_lookahead_risk
+plain_language_conclusion: FinMind雖有2002年起的月營收數字，但能表示實際建立日期的create_time直到2026年5月才新增，舊歷史都是空白。無法知道每家公司當時哪一天真的公布，就不能安全回測；因此不下載資料、不建立工具、不看績效，也不拿月份索引冒充公告日。
+evidence:
+  provider_dataset: TaiwanStockMonthRevenue
+  official_documentation:
+    - https://finmind.github.io/tutor/TaiwanMarket/Fundamental/
+    - https://finmind.github.io/WhatIsNew/
+  create_time_added: 2026-05-22
+  older_history_create_time: empty_string
+integrity:
+  direct_provider_api_call: false
+  market_data_downloaded: false
+  performance_seen: false
+  historical_announcement_date_imputed: false
+  final_holdout_accessed: false
+no_rescue: {month_index_used_as_announcement_date: false, statutory_deadline_substituted: false, threshold_changed: false, holding_changed: false, regime_changed: false}
+research_implication: 基本面轉弱擴散仍是不同機制的合理Idea，但這個資料契約不能提供可信歷史檢驗；若未來有官方逐筆公告日期，必須建立新研究批次。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
