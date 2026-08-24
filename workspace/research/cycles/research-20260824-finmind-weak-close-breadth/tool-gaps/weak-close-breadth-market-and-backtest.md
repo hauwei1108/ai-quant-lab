@@ -1,6 +1,6 @@
 # Tool Gap: Weak-close breadth Market and Backtest seams
 
-status: open
+status: coverage_resolved_run_not_built_after_coverage_failure
 
 The frozen Research Idea needs registered read-only Market and Backtest seams that are not currently available.
 
@@ -17,3 +17,25 @@ Current native evidence:
 - The generic `TAIWAN-STOCK-DAILY-ALL` immutable store currently has only one date, so it cannot support the frozen history.
 
 Therefore Coverage and performance remain unknown. No threshold has been changed and the sealed final holdout has not been opened.
+
+Resolution: after user approval, the registered Market seam produced 2,103 immutable observations for
+2017-01-03 through 2025-08-19. Dataset SHA-256 is
+`a055bf7e19d4e92a4a620f216599b4357165a07b60d320ffe8ff936ef93f9f67`; Manifest SHA-256 is
+`d10fefd4d5c45b063aabf70de77e99f9d5ca0bbfa2dd72dd01b5395706b045bc`.
+
+Backtest 1.66.0 added the exact coverage-only Engine and native run `435fa48979e445faa5ba50d01eec5f49`
+completed without performance. It found 47 complete Bear-short events against a frozen minimum of 60;
+recent OOS 1 had 19 against 20, and recent OOS 2 had 28 against 20. Artifact
+`coverage/pre-holdout.json` SHA-256 is
+`036e2b76faf86ed3a13a2f4d645436a77ef5df1b402aad8b9e80b91492c070be`.
+
+The Coverage gate failed, so the performance `run` seam was intentionally not built or executed. Performance
+and the sealed final holdout remain unknown. The Candidate is rejected before performance without changing
+the 20% close-location definition, 80% prior-only threshold, Bear gate, sample windows, direction, or costs.
+
+Verification: 110 Market tests and 224 Backtest tests passed; native `market data status` confirmed one
+2,103-row immutable partition, and a repeated native Coverage call returned the same precheck ID, decision,
+counts and artifact SHA-256. YAML parsing, Python compilation, changed-scope secret scan and `git diff --check`
+passed. The broad unscoped `report audit --cycle 2026-08-24` could not complete because an existing Repository
+JSON evidence reference resolves outside the Repository (`evidence_outside_workspace`); this does not change
+the Coverage result, but no `offline_milestone_verified` or operational claim is made from that audit.

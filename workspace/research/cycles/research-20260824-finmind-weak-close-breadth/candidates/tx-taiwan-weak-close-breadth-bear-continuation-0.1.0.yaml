@@ -29,4 +29,18 @@ research_lineage: {family_id: taiwan-four-digit-weak-close-breadth, cycle_id: re
 trial_governance: {ideas_considered: 1, formal_candidates_selected: 1, formal_candidate_rank: 1, family_trial_number: 1, selection_basis: user selected Bear weak-close continuation before new family data}
 research_coverage:
   minimum_eligible_regime_observations: 60
-  event_filter: {source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH, close_location_threshold: 0.20, minimum_eligible_security_count: 500, reference_observations: 252, minimum_prior_observations: 126, upper_percentile: 0.80, require_signal_day_tx_open_to_close_negative: true, direction: short, regime_direction: Bear, minimum_direction_events: 60, minimum_events_each_recent_window: 20}
+  event_filter:
+    source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH
+    close_location_threshold: 0.20
+    minimum_eligible_security_count: 500
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.80
+    require_signal_day_tx_open_to_close_negative: true
+    direction: short
+    regime_direction: Bear
+    minimum_direction_events: 60
+    minimum_events_each_recent_window: 20
+    recent_windows:
+      - {name: recent_oos_1, start: 2018-01-02, end: 2021-12-30}
+      - {name: recent_oos_2, start: 2022-01-03, end: 2025-08-19}

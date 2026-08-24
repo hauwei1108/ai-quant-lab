@@ -121,6 +121,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   跳空時的跌回比例並做空。門檻只使用當日前最近 252 筆合格觀察、至少 126 筆，取第 80
   百分位；下一完整日必須仍是同一明確契約且到期安全。通過 Coverage 後可用各自的凍結
   Research Hypothesis 執行 `run`，但仍不支援 `signal` 或任何交易效果。
+- `tx-taiwan-weak-close-breadth-bear-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
+  收盤位於各自日內高低區間底部 20% 的家數比例，以排除當日的前 252 筆、最少 126 筆參考資料
+  計算第 80 百分位；只計入前一完成 Regime 為 Bear、訊號日 TX 收跌、下一完整日仍是同一明確
+  契約且到期安全的空方事件。Artifact 同時計算 2018–2021 與 2022–2025 兩個事前窗口；目前不支援
+  `run`、`signal`、績效或交易效果。
 - `tx-taiwan-cross-sectional-coherence-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   開盤到收盤報酬的中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 30 百分位；
   只計入 Bull 上漲後隔日做多或 Bear 下跌後隔日做空，且下一完整日必須仍是同一明確契約並保持到期

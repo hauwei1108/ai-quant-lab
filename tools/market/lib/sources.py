@@ -1958,6 +1958,114 @@ def fetch_finmind_four_digit_gap_rejection_breadth(
     return normalized
 
 
+def fetch_finmind_four_digit_weak_close_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate four-digit securities closing near their completed daily lows."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        # Taiwan exchanges can hold make-up trading sessions on Saturdays, so
+        # query every calendar date and let an empty response mark a closed day.
+        request_days.append(current)
+        current += timedelta(days=1)
+
+    close_location_threshold = 0.20
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        eligible = 0
+        weak_close = 0
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                high_price = float(row.get("max"))
+                low_price = float(row.get("min"))
+                close_price = float(row.get("close"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_weak_close_value_invalid",
+                    "FinMind weak-close breadth contains an invalid price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not all(math.isfinite(value) for value in (high_price, low_price, close_price)):
+                raise MarketSourceError(
+                    4,
+                    "finmind_weak_close_value_invalid",
+                    "FinMind weak-close breadth contains a non-finite price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if min(high_price, low_price, close_price) < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_weak_close_value_invalid",
+                    "FinMind weak-close breadth contains a negative price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if high_price == 0 or low_price == 0 or close_price == 0 or high_price <= low_price:
+                continue
+            if not low_price <= close_price <= high_price:
+                raise MarketSourceError(
+                    4,
+                    "finmind_weak_close_value_invalid",
+                    "FinMind weak-close breadth close lies outside its daily range",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            eligible += 1
+            close_location = (close_price - low_price) / (high_price - low_price)
+            if close_location <= close_location_threshold:
+                weak_close += 1
+        if eligible < 500:
+            raise MarketSourceError(
+                4,
+                "finmind_weak_close_coverage_invalid",
+                "FinMind weak-close breadth has insufficient four-digit coverage",
+                {"date": trading_day.isoformat(), "eligible_security_count": eligible},
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_weak_close_breadth",
+            "eligible_security_count": eligible,
+            "weak_close_security_count": weak_close,
+            "weak_close_share": weak_close / eligible,
+            "close_location_threshold": close_location_threshold,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no calendar dates")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete weak-close breadth observations",
+        )
+    return normalized
+
+
 def fetch_finmind_four_digit_down_turnover_share(
     token: str,
     start_date: date,

@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260824-finmind-weak-close-breadth
 created_at: 2026-08-24T12:19:11+08:00
 owner: Research Agent
-status: blocked_tool_gap
+status: completed_rejected
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 sampling_rule: rules/research-sample-recency.md
 objective: 驗證Bear中個股廣泛收在日低附近且TX同日收跌後，隔一完整TX日盤是否有可承受成本的延續跌勢。
@@ -55,3 +55,21 @@ fixed_signal_contract:
 stop_rules: [no threshold rescue, no direction inversion, no regime expansion, no final holdout access before all prior gates pass, no Strategy Library or Paper promotion from local evidence]
 tool_gap: tool-gaps/weak-close-breadth-market-and-backtest.md
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+data_result:
+  available_period: 2017-01-03 through 2025-08-19
+  observations: 2103
+  artifact_sha256: a055bf7e19d4e92a4a620f216599b4357165a07b60d320ffe8ff936ef93f9f67
+  manifest_sha256: d10fefd4d5c45b063aabf70de77e99f9d5ca0bbfa2dd72dd01b5395706b045bc
+  sealed_final_holdout_accessed: false
+coverage_result:
+  artifact: coverage/pre-holdout.json
+  sha256: 036e2b76faf86ed3a13a2f4d645436a77ef5df1b402aad8b9e80b91492c070be
+  market_day_observations: 2103
+  evaluation_observations: 1857
+  exact_bear_short_events: 47
+  combined_minimum: 60
+  recent_oos_1: {events: 19, minimum: 20, passed: false}
+  recent_oos_2: {events: 28, minimum: 20, passed: true}
+  decision: coverage_insufficient
+performance_result: {executed: false, reason: frozen coverage gate failed}
+conclusion: conclusion.yaml

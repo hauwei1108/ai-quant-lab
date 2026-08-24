@@ -103,6 +103,29 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_four_digit_weak_close_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: weak-close-breadth-four-digit
+      product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_weak_close_breadth
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      close_location_formula: (close - low) / (high - low)
+      close_location_threshold: 0.20
+      signal_field: weak_close_share
+      minimum_eligible_security_count: 500
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_foreign_buy_breadth:
       command: data sync
       source: finmind
@@ -574,7 +597,8 @@ tools:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.65.0
+      - tx-taiwan-weak-close-breadth-bear-continuation-intraday
+    engine_version: 1.66.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -887,6 +911,16 @@ tools:
           direction_alignment: Bull_down_gap_rejection_long_Bear_up_gap_rejection_short
           next_day_execution: complete_same_explicit_contract_and_expiry_safe
           performance_support: true
+        tx-taiwan-weak-close-breadth-bear-continuation-intraday:
+          source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH
+          signal_field: weak_close_share
+          close_location_threshold: 0.20
+          minimum_eligible_security_count: 500
+          threshold_reference: prior_only_252_observations_minimum_126_percentile_0.80
+          direction_alignment: Bear_negative_short_only
+          recent_window_minimums: fixed_candidate_contract
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe
+          performance_support: false
         tx-taiwan-total-turnover-participation-intraday:
           source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
           signal_field: total_turnover_money_twd

@@ -26,11 +26,12 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.65.0"
+ENGINE_VERSION = "1.66.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-turnover-participation-intraday",
+    "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
@@ -319,6 +320,15 @@ TAIWAN_GAP_REJECTION_BREADTH_ROOT = (
     / "finmind"
     / "TaiwanStockPriceGapRejectionBreadth"
     / "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH"
+)
+TAIWAN_WEAK_CLOSE_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceWeakCloseBreadth"
+    / "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH"
 )
 TAIWAN_SBL_SHORT_PRESSURE_ROOT = (
     ROOT
@@ -838,6 +848,58 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": minimum_direction_events if direction_key[0] == "long" else 0,
             "minimum_short_events": minimum_direction_events if direction_key[0] == "short" else 0,
         }
+    if engine_id == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+            "close_location_threshold": 0.20,
+            "minimum_eligible_security_count": 500,
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.80,
+            "require_signal_day_tx_open_to_close_negative": True,
+            "direction": "short",
+            "regime_direction": "Bear",
+        }
+        expected_windows = [
+            {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
+            {"name": "recent_oos_2", "start": "2022-01-03", "end": "2025-08-19"},
+        ]
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_direction_events = event_filter.get("minimum_direction_events") if isinstance(event_filter, dict) else None
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or normalized_windows != expected_windows
+            or not isinstance(minimum_direction_events, int)
+            or isinstance(minimum_direction_events, bool)
+            or minimum_direction_events < 1
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "弱勢收盤廣度 Coverage 必須固定資料公式、Bear 空方、近期窗口及事前事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_direction_events": minimum_direction_events,
+            "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": expected_windows,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum_direction_events,
+        }
     if engine_id == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
@@ -1291,6 +1353,114 @@ def gap_rejection_event_coverage(
         "eligible_short_events": short_events,
         "minimum_long_events": int(event_filter["minimum_long_events"]),
         "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def weak_close_breadth_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    weak_close_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count frozen Bear-short events after broad weak closes and a negative TX day."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    minimum_eligible = int(event_filter["minimum_eligible_security_count"])
+    thresholds: dict[str, float] = {}
+    values: dict[str, float] = {}
+    eligible_counts: dict[str, int] = {}
+    prior_values: list[float] = []
+    for row in sorted(weak_close_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        value = float(row["weak_close_share"])
+        eligible_count = int(row["eligible_security_count"])
+        values[day_text] = value
+        eligible_counts[day_text] = eligible_count
+        if eligible_count < minimum_eligible:
+            continue
+        if len(prior_values) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_values[-window:], upper_fraction)
+        prior_values.append(value)
+
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in event_filter["recent_windows"]
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        day_text = str(observation["date"])
+        value = values.get(day_text)
+        eligible_count = eligible_counts.get(day_text)
+        threshold = thresholds.get(day_text)
+        if evaluation_start <= observation_date <= evaluation_end:
+            signal_field_ready += int(value is not None and eligible_count is not None)
+            threshold_ready += int(threshold is not None)
+        if (
+            not evaluation_start <= observation_date <= evaluation_end
+            or value is None
+            or eligible_count is None
+            or eligible_count < minimum_eligible
+            or threshold is None
+            or value + 1e-12 < threshold
+            or float(observation["close"]) >= float(observation["open"])
+            or index + 1 >= len(series)
+        ):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_direction_events"]),
+        "minimum_events_each_recent_window": int(event_filter["minimum_events_each_recent_window"]),
+        "recent_window_event_counts": recent_window_event_counts,
         "signal_field_ready_observations": signal_field_ready,
         "threshold_ready_observations": threshold_ready,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
@@ -4180,6 +4350,157 @@ def load_taiwan_gap_rejection_breadth(
             4,
             "gap_rejection_required_date_missing",
             "Gap-rejection breadth data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_weak_close_breadth(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable four-digit weak-close breadth."""
+
+    root = TAIWAN_WEAK_CLOSE_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "weak_close_market_missing", "Weak-close breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "weak_close_index_invalid", "Weak-close breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceWeakCloseBreadth"
+        or index.get("product") != "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "weak_close_index_invalid", "Weak-close breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "weak_close_index_invalid", "Weak-close breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "weak-close requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "weak-close requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "weak_close_bounded_snapshot_missing",
+            "Sealed weak-close breadth snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceWeakCloseBreadth",
+        "product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+        "provider_dataset": "TaiwanStockPrice",
+        "breadth_scope": "numeric_four_digit_weak_close_breadth",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "close_location_formula": "(close - low) / (high - low)",
+        "close_location_threshold": 0.20,
+        "signal_field": "weak_close_share",
+        "minimum_eligible_security_count": 500,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "finalized_history_use": "exploratory_screening_only",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "weak_close_market_missing", "Weak-close breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "weak_close_integrity_failed", "Weak-close breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "weak_close_manifest_invalid", "Weak-close breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "weak_close_manifest_invalid", "Weak-close breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "weak-close breadth date")
+                eligible = int(row["eligible_security_count"])
+                weak_count = int(row["weak_close_security_count"])
+                weak_share = float(row["weak_close_share"])
+                location_threshold = float(row["close_location_threshold"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "weak_close_data_invalid", "Weak-close breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_weak_close_breadth"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or eligible < 500
+                or weak_count < 0
+                or weak_count > eligible
+                or not math.isfinite(weak_share)
+                or not math.isclose(location_threshold, 0.20, rel_tol=0, abs_tol=1e-15)
+                or not math.isclose(
+                    weak_share,
+                    weak_count / eligible,
+                    rel_tol=1e-12,
+                    abs_tol=1e-15,
+                )
+            ):
+                raise CliError(4, "weak_close_data_invalid", "Weak-close breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "weak_close_data_duplicate", "Weak-close breadth data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "weak_close_market_missing", "Weak-close breadth data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "weak_close_required_date_missing",
+            "Weak-close breadth data is missing required TX trading dates",
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
@@ -11867,6 +12188,7 @@ def command_health(_: argparse.Namespace):
                 "same_contract_day_to_night_intersection": True,
                 "total_turnover_exact_event_count": True,
                 "gap_rejection_exact_event_count": True,
+                "weak_close_breadth_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -11970,6 +12292,8 @@ def command_coverage(args: argparse.Namespace):
     dispersion_evidence: list[dict[str, Any]] = []
     gap_rejection_rows: list[dict[str, Any]] = []
     gap_rejection_evidence: list[dict[str, Any]] = []
+    weak_close_rows: list[dict[str, Any]] = []
+    weak_close_evidence: list[dict[str, Any]] = []
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -12090,6 +12414,41 @@ def command_coverage(args: argparse.Namespace):
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
         gap_rejection_rows, gap_rejection_evidence = load_taiwan_gap_rejection_breadth(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+            },
+        )
+    if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "弱勢收盤廣度 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "close_location_threshold",
+            "minimum_eligible_security_count",
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+            "require_signal_day_tx_open_to_close_negative",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "弱勢收盤廣度 Coverage Config 必須與 Candidate 凍結事件門檻一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "弱勢收盤廣度 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        weak_close_rows, weak_close_evidence = load_taiwan_weak_close_breadth(
             start,
             end,
             required_dates={
@@ -12243,6 +12602,21 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+        exact_event_coverage = weak_close_breadth_event_coverage(
+            series,
+            coverage_tags,
+            weak_close_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
         recent_windows = config.get("recent_oos_windows")
         recent_oos_2 = [
@@ -12304,6 +12678,13 @@ def command_coverage(args: argparse.Namespace):
             < profile["event_filter"]["minimum_recent_oos_2_round_trips"]
         ):
             exact_event_coverage["failed_gates"].append("minimum_recent_oos_2_round_trips")
+        if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+            minimum_each_window = exact_event_coverage["minimum_events_each_recent_window"]
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+                if count < minimum_each_window
+            )
         coverage_passed = coverage_passed and (
             exact_event_coverage["eligible_long_events"]
             >= profile["event_filter"]["minimum_long_events"]
@@ -12315,6 +12696,11 @@ def command_coverage(args: argparse.Namespace):
                 exact_event_coverage["recent_oos_2_round_trips"]
                 >= profile["event_filter"]["minimum_recent_oos_2_round_trips"]
             )
+        if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_events_each_recent_window"]
+                for count in exact_event_coverage["recent_window_event_counts"].values()
+            )
     decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
         "|".join(
@@ -12325,6 +12711,7 @@ def command_coverage(args: argparse.Namespace):
                 *breadth_evidence,
                 *dispersion_evidence,
                 *gap_rejection_evidence,
+                *weak_close_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -12382,6 +12769,7 @@ def command_coverage(args: argparse.Namespace):
             *breadth_evidence,
             *dispersion_evidence,
             *gap_rejection_evidence,
+            *weak_close_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

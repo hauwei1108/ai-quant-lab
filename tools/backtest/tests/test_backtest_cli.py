@@ -684,6 +684,16 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "TAIWAN_GAP_REJECTION_BREADTH_ROOT",
                 None,
             ),
+            "load_taiwan_weak_close_breadth": getattr(
+                BACKTEST,
+                "load_taiwan_weak_close_breadth",
+                None,
+            ),
+            "TAIWAN_WEAK_CLOSE_BREADTH_ROOT": getattr(
+                BACKTEST,
+                "TAIWAN_WEAK_CLOSE_BREADTH_ROOT",
+                None,
+            ),
             "front_series": BACKTEST.front_series,
             "term_structure_series": BACKTEST.term_structure_series,
             "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
@@ -1397,6 +1407,212 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
         self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 13)
+
+    def test_weak_close_coverage_counts_both_frozen_recent_windows_without_performance(self):
+        warmup_dates = [date(2017, 8, 1) + timedelta(days=offset) for offset in range(126)]
+        first_window_dates = [date(2018, 1, 2) + timedelta(days=offset) for offset in range(32)]
+        second_window_dates = [date(2022, 1, 3) + timedelta(days=offset) for offset in range(32)]
+        dates = [*warmup_dates, *first_window_dates, *second_window_dates]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 60,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                        "close_location_threshold": 0.20,
+                        "minimum_eligible_security_count": 500,
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "require_signal_day_tx_open_to_close_negative": True,
+                        "direction": "short",
+                        "regime_direction": "Bear",
+                        "minimum_direction_events": 60,
+                        "minimum_events_each_recent_window": 20,
+                        "recent_windows": [
+                            {"name": "recent_oos_1", "start": "2018-01-02", "end": "2021-12-30"},
+                            {"name": "recent_oos_2", "start": "2022-01-03", "end": "2025-08-19"},
+                        ],
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": "2025-08-19",
+                "evaluation_start_date": "2018-01-02",
+                "evaluation_end_date": "2025-08-19",
+                "close_location_threshold": 0.20,
+                "minimum_eligible_security_count": 500,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "require_signal_day_tx_open_to_close_negative": True,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202612",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bear", "volatility": "Normal"} for _ in dates]
+        weak_close_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "eligible_security_count": 500,
+                "weak_close_share": 0.5 if index < 126 else 0.9,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        required_dates_seen = None
+
+        def load_weak_close(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                weak_close_rows,
+                [{"type": "market_manifest", "sha256": "weak-close-hash"}],
+            )
+
+        BACKTEST.load_taiwan_weak_close_breadth = load_weak_close
+
+        payload, code = BACKTEST.command_coverage(self.args("weak-close.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 62)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 31, "recent_oos_2": 31},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_weak_close_loader_verifies_immutable_contract_and_hash(self):
+        dates = [date(2025, 1, 2), date(2025, 1, 3)]
+        market_root = self.root / "weak-close-market"
+        market_root.mkdir()
+        rows = [
+            {
+                "date": trading_day.isoformat(),
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_weak_close_breadth",
+                "eligible_security_count": 500,
+                "weak_close_security_count": 100 + index,
+                "weak_close_share": (100 + index) / 500,
+                "close_location_threshold": 0.20,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        data_path = market_root / "weak-close.jsonl"
+        data_path.write_text(
+            "".join(json.dumps(row) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+        data_hash = BACKTEST.file_hash(data_path)
+        manifest_path = market_root / "weak-close.manifest.json"
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceWeakCloseBreadth",
+                    "product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                    "provider_dataset": "TaiwanStockPrice",
+                    "breadth_scope": "numeric_four_digit_weak_close_breadth",
+                    "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                    "stock_id_pattern": "^[1-9][0-9]{3}$",
+                    "close_location_formula": "(close - low) / (high - low)",
+                    "close_location_threshold": 0.20,
+                    "signal_field": "weak_close_share",
+                    "minimum_eligible_security_count": 500,
+                    "historical_market_membership_join": "forbidden",
+                    "decision_usable_from": "next_trading_day_only",
+                    "exact_daily_finalization_time": "unknown",
+                    "finalized_history_use": "exploratory_screening_only",
+                    "qualification_eligible": False,
+                    "research_only": True,
+                    "immutable": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                    "data_path": str(data_path),
+                    "sha256": data_hash,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (market_root / "latest-index.json").write_text(
+            json.dumps(
+                {
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceWeakCloseBreadth",
+                    "product": "TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                    "snapshots": [
+                        {
+                            "requested_start": dates[0].isoformat(),
+                            "requested_end": dates[-1].isoformat(),
+                            "manifest_path": str(manifest_path),
+                            "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                            "data_path": str(data_path),
+                            "data_sha256": data_hash,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        BACKTEST.TAIWAN_WEAK_CLOSE_BREADTH_ROOT = market_root
+
+        loaded, evidence = BACKTEST.load_taiwan_weak_close_breadth(
+            dates[0],
+            dates[-1],
+            required_dates=set(dates),
+        )
+
+        self.assertEqual(loaded, rows)
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0]["sha256"], data_hash)
+
+        data_path.write_text(data_path.read_text(encoding="utf-8") + "{}\n", encoding="utf-8")
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.load_taiwan_weak_close_breadth(
+                dates[0],
+                dates[-1],
+                required_dates=set(dates),
+            )
+        self.assertEqual(error.exception.error_code, "weak_close_integrity_failed")
 
     def test_night_coverage_rejects_missing_session_intersection_declaration(self):
         self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"

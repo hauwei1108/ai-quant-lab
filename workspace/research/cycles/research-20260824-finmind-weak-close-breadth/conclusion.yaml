@@ -1,0 +1,52 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-weak-close-breadth
+created_at: 2026-08-24T12:47:22+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: tx-taiwan-weak-close-breadth-bear-continuation@0.1.0
+plain_language_conclusion: Bear中個股廣泛收在日低附近且TX同日收跌，確實在較新的2022至2025期間出現28次，但完整近期樣本只有47次，低於事前要求的60次；2018至2021也只有19次，低於20次。因此證據不足，不能為了差一點就開始看賺賠。
+data:
+  product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH
+  period: 2017-01-03 through 2025-08-19
+  observations: 2103
+  dataset_sha256: a055bf7e19d4e92a4a620f216599b4357165a07b60d320ffe8ff936ef93f9f67
+  manifest_sha256: d10fefd4d5c45b063aabf70de77e99f9d5ca0bbfa2dd72dd01b5395706b045bc
+  immutable: true
+  research_only: true
+coverage:
+  command: backtest coverage
+  run_id: 435fa48979e445faa5ba50d01eec5f49
+  precheck_id: coverage-b543d28a3dbbc6399632
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: 036e2b76faf86ed3a13a2f4d645436a77ef5df1b402aad8b9e80b91492c070be
+  market_day_observations: 2103
+  evaluation_observations: 1857
+  classification_ready_observations: 1830
+  exact_bear_short_events: 47
+  minimum_total_events: 60
+  recent_oos_1: {period: 2018-01-02 through 2021-12-30, events: 19, minimum: 20, passed: false}
+  recent_oos_2: {period: 2022-01-03 through 2025-08-19, events: 28, minimum: 20, passed: true}
+  decision: coverage_insufficient
+performance:
+  backtest_run_executed: false
+  metrics_calculated: false
+  reason: Coverage總量與recent_oos_1未達事前門檻。
+sealed_data_policy:
+  final_holdout: 2025-08-20 through 2026-08-19
+  accessed: false
+no_rescue:
+  close_location_threshold_changed: false
+  upper_percentile_changed: false
+  minimum_event_count_lowered: false
+  direction_inverted: false
+  regime_expanded: false
+  tx_negative_confirmation_removed: false
+  holding_period_changed: false
+research_implication:
+  rejected_claim: 這個固定弱勢收盤廣度條件能在兩段近期市場都提供足量的Bear隔日空方樣本。
+  not_proven: 策略一定不賺錢；本輪沒有存取任何績效。
+  reusable_insight: 弱勢收盤事件在2022至2025比2018至2021更常出現，但固定Bear與TX收跌確認後，七年多仍只有47次可執行事件。
+  prohibited_next_step: 不得在同一資料上放寬個股20%定義、降低市場80%門檻、移除Bear或TX收跌確認來救援。
+  next_frontier: 尋找機制不同且自然頻率更高的Bear或Sideway日盤訊號，不再圍繞同一弱勢收盤比例調門檻。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

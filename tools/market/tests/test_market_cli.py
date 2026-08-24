@@ -2764,6 +2764,86 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_four_digit_weak_close_public_sync_counts_completed_ranges(self) -> None:
+        def provider_row(stock_id: str, close_price: float) -> dict[str, object]:
+            return {
+                "date": "2018-03-31",
+                "stock_id": stock_id,
+                "Trading_Volume": 100,
+                "Trading_money": 1000,
+                "open": 100.0,
+                "max": 110.0,
+                "min": 90.0,
+                "close": close_price,
+                "spread": 0.0,
+                "Trading_turnover": 10,
+            }
+
+        provider_rows = [
+            *(provider_row(str(1000 + index), 92.0) for index in range(100)),
+            *(provider_row(str(1100 + index), 100.0) for index in range(400)),
+            provider_row("0050", 90.0),
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="weak-close-breadth-four-digit",
+                            product="TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                            start="2018-03-31",
+                            end="2018-03-31",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH",
+                    )
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(status_exit, 0)
+        self.assertEqual(status["data"]["record_count"], 1)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2018-03-31",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_weak_close_breadth",
+                "eligible_security_count": 500,
+                "weak_close_security_count": 100,
+                "weak_close_share": 0.2,
+                "close_location_threshold": 0.2,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
         rows = [
             {
