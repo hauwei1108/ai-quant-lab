@@ -38,6 +38,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.validation_script = cls.resources["ShioajiValidationAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
         cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
+        cls.codex_access_template_path = ROOT / "deploy/aws/codex-development-access.yaml"
+        cls.codex_access_template_text = cls.codex_access_template_path.read_text(encoding="utf-8")
+        cls.codex_access_template = yaml.load(
+            cls.codex_access_template_text,
+            Loader=CloudFormationLoader,
+        )
         cls.dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
         cls.entrypoint = (ROOT / "deploy/container/entrypoint.sh").read_text(encoding="utf-8")
         cls.host_gateway = (ROOT / "deploy/host-broker/gateway.py").read_text(encoding="utf-8")
@@ -229,19 +235,59 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "deploy/aws/build_infrastructure_change_broker.py",
             "workspace/decisions/2026-08-14-cloud-only-automatic-runtime.md",
             "workspace/decisions/2026-08-16-automatic-safe-infrastructure-change.md",
+            "workspace/decisions/2026-08-20-on-demand-cloud-deployment.md",
         ):
             self.assertFalse((ROOT / retired_path).exists(), retired_path)
 
-        decision_path = ROOT / "workspace/decisions/2026-08-20-on-demand-cloud-deployment.md"
+        decision_path = ROOT / "workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md"
         decision = yaml.safe_load(
             decision_path.read_text(encoding="utf-8").split("---", 2)[1]
         )
         self.assertEqual(decision["status"], "approved")
         self.assertEqual(decision["runtime_release_trigger"], "explicit_dispatch")
-        self.assertEqual(decision["infrastructure_deployment"], "aws_cli_short_lived_sso")
+        self.assertEqual(decision["infrastructure_deployment"], "bounded_codex_long_term_access_or_short_lived_sso")
+        self.assertEqual(decision["codex_development_credential"], "approved_bounded_long_term_access_key")
         self.assertFalse(decision["risk_approval"])
         self.assertFalse(decision["execution_authorization"])
         self.assertEqual(decision["live_effect"], "none")
+
+    def test_codex_development_access_is_long_lived_but_hard_bounded(self) -> None:
+        template = self.codex_access_template
+        resources = template["Resources"]
+        user = resources["CodexDevelopmentUser"]
+        boundary = resources["CodexDevelopmentBoundary"]
+
+        self.assertEqual(user["Type"], "AWS::IAM::User")
+        self.assertEqual(user["Properties"]["UserName"], "ai-quant-lab-codex-development")
+        self.assertEqual(
+            user["Properties"]["PermissionsBoundary"],
+            {"Ref": "CodexDevelopmentBoundary"},
+        )
+        self.assertIn({"Ref": "CodexDevelopmentBoundary"}, user["Properties"]["ManagedPolicyArns"])
+        self.assertFalse(any(resource["Type"] == "AWS::IAM::AccessKey" for resource in resources.values()))
+
+        statements = boundary["Properties"]["PolicyDocument"]["Statement"]
+        denied_actions = {
+            action
+            for statement in statements
+            if statement["Effect"] == "Deny"
+            for action in statement["Action"]
+        }
+        for action in (
+            "iam:*",
+            "kms:Decrypt",
+            "secretsmanager:GetSecretValue",
+            "ssm:SendCommand",
+            "sts:AssumeRole",
+        ):
+            self.assertIn(action, denied_actions)
+
+        rendered = str(statements)
+        self.assertIn("stack/${TargetStackName}/*", rendered)
+        self.assertIn("cloudformation:CreateChangeSet", rendered)
+        self.assertIn("cloudformation:ExecuteChangeSet", rendered)
+        self.assertNotIn("cloudformation:*", rendered)
+        self.assertNotIn("secretsmanager:*", rendered)
 
     def test_release_rolls_back_or_stops_and_alerts(self) -> None:
         host_control = self.host_control_script

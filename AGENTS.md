@@ -73,7 +73,8 @@
 - Repository 不得建立、讀取或依賴 `.env`。
 - Owner 憑證交付例外：Agent 可為完成目前任務，自主從正式 Secret Store 或登入流程取得並直接交付一次性或長期的秘密、密碼、MFA 備援碼、API Key、Access Key、券商憑證或 Capability Token；只可出現在目前與 Repository Owner 的私人 Codex Thread，或寄到正式控制面預先登記且可驗證的唯一 Owner Email。不得使用聊天臨時提供的收件地址，且不需要逐筆再次要求批准。
 - Owner 憑證交付例外不授予 Paper、Live、Risk、Broker、Execution 或 AWS 權限，也不改變 Runtime Secret 注入邊界。除交付所必需的短暫處理外，秘密不得進入 Git、Repository、程式碼、命令列參數、環境變數、日誌、報告、交接、SQLite、截圖、QA Evidence、Memory 或其他永久 Artifact。
-- 不符合 Owner 憑證交付例外的秘密、憑證、Capability Token、個人帳號或未去識別通知內容不得輸出、記錄或提交；曾進入其他非秘密通道者視為可能外洩，只能要求人類撤銷並重新產生。
+- Codex 開發憑證例外：只有 `workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md` 批准的 IAM User `ai-quant-lab-codex-development` 可以持有一把長期 AWS Access Key。Key 只能存於目前 Windows 使用者的 Credential Manager／DPAPI，並由 AWS profile `ai-quant-lab-codex-development` 的 `credential_process` 在程序記憶體中取用；不得進入 AWS shared credentials 明文檔、環境變數、命令列、Repository、聊天、log、SQLite、截圖、QA Evidence 或 Memory。該身分必須同時套用版本化 permissions boundary 與 grant policy，明確拒絕 Secret 值、IAM／Access Key 管理、AssumeRole、SSM remote control、Paper／Live、Broker、Risk 與 Execution；這項例外只授予有界雲端開發，不授予交易或擴權。
+- 不符合 Owner 憑證交付例外或 Codex 開發憑證例外的秘密、憑證、Capability Token、個人帳號或未去識別通知內容不得輸出、記錄或提交；曾進入其他非秘密通道者視為可能外洩，只能要求人類撤銷並重新產生。
 
 ## Tool 與平台開發
 

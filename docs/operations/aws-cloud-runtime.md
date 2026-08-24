@@ -7,7 +7,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 - `ap-east-2` 單一 ARM Linux EC2；Operational Container 常駐，Development Container 按需啟動。
 - Shioaji 只在同機 Linux Host Broker Gateway 執行，Container 經 Unix Socket 呼叫。
 - SQLite 與工作資料位於保留的加密 EBS；交換資料使用 S3；映像使用 ECR immutable exact digest。
-- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document，CloudFormation 管理只使用 AWS IAM Identity Center 短期 SSO。
+- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。一般有界 CloudFormation 開發可使用 DPAPI 保護的專用 Codex development profile；超出白名單的 IAM、Secret、SSM remote control 或其他高權限變更只使用 AWS IAM Identity Center 短期 SSO。
 - CloudWatch 與 SNS 負責健康監控和告警。Repository 不含秘密、Runtime DB、log 或逐次 Evidence。
 
 ## 按需發布
@@ -57,13 +57,15 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 
 ## 按需基礎設施變更
 
-需要修改 `deploy/aws/template.yaml` 時，由 Agent 使用 `ai-quant-lab` AWS IAM Identity Center profile：
+需要修改 `deploy/aws/template.yaml` 時，由 Agent 先使用 `ai-quant-lab-codex-development` profile。白名單外變更會 fail closed，只有取得精確 Owner 決定後才改用 `ai-quant-lab` AWS IAM Identity Center profile：
 
 1. 確認短期 SSO 身分、目標 Region、主 Stack 狀態與工作樹版本。
 2. 以 AWS CLI 驗證 Template，建立具唯一名稱的 CloudFormation change set；不得直接跳過預覽更新 Stack。
 3. 讀取完整 change set，確認 Logical ID、Action、Replacement 與目標資源都符合本次任務。涉及刪除、替換、IAM、Secret、交易 Runtime 或不可逆變更時，先取得精確的人類決定。
 4. 執行同一個 change set，等待 CloudFormation 完成；失敗時確認 rollback，成功後核對 Stack 狀態、直接受影響資源與 Runtime 安全邊界。
 5. 清除本次暫存 Template／change set；Repository 不保存部署輸出、帳號資訊或 Runtime evidence。
+
+專用長期憑證由獨立 `ai-quant-lab-codex-development-access` Stack 依 `deploy/aws/codex-development-access.yaml` 管理 IAM User、grant 與 permissions boundary；Access Key 本身不進 CloudFormation。Key 只存 Windows Credential Manager／DPAPI，AWS CLI profile 只保存不含秘密的 `credential_process` 與 Region。它可以處理主 Stack change set、Runtime ECR、Development／transfer S3 prefix 與 observability，但明確拒絕 Secret 值、IAM／Access Key、AssumeRole、SSM remote control、Paper／Live、Broker、Risk、Execution、Stack delete 與 policy exposure。DPAPI 或驗證失敗時立即刪除新 Key；輪替期間外同時最多一把 Active。
 
 未完成的 infrastructure-change Lambda Broker 路徑已退役。它不再需要 Lambda 配額、GitHub infrastructure environments 或額外控制 Stack。此簡化不授予 Paper、Broker、Risk、Execution 或 Live 權限。
 
@@ -78,4 +80,4 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 
 ## 專案 Context
 
-Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約與有效 Context 都在 Repository。秘密、資料、SQLite 與營運狀態在 AWS。短期 AWS SSO 只授權當前操作，不是專案事實來源，也不得轉成長期 Access Key。
+Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約與有效 Context 都在 Repository。秘密、資料、SQLite 與營運狀態在 AWS。短期 AWS SSO 只授權當前高權限操作；唯一長期例外是版本化 Decision 批准且以 permissions boundary、DPAPI 與 `credential_process` 限制的 Codex development profile，不得複製成其他 User、Key 或 Runtime 能力。

@@ -1,11 +1,11 @@
 ---
 name: deploy-ai-quant-lab-cloud-runtime
-description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Quant Lab 的 AWS Linux ARM64 Hybrid Runtime。用於 GitHub Actions／OIDC／ECR／SSM、短期 AWS SSO、Shioaji Host Broker、CloudWatch、SNS 與 cloud-only Runtime 控制；不得用此 Skill 解鎖 Paper／Live 或建立長期 AWS Access Key。
+description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Quant Lab 的 AWS Linux ARM64 Hybrid Runtime。用於 GitHub Actions／OIDC／ECR／SSM、有界 Codex 開發憑證、短期 AWS SSO、Shioaji Host Broker、CloudWatch、SNS 與 cloud-only Runtime 控制；不得用此 Skill 解鎖 Paper／Live。
 ---
 
 # Deploy AI Quant Lab Cloud Runtime
 
-本專案沒有本機 Runtime 控制或 Windows 相容路徑。Runtime 發布與操作走明確觸發的 GitHub OIDC 與固定 SSM Document；CloudFormation 基礎設施變更由 Agent 使用短期 AWS SSO 建立、檢查並執行 change set。
+本專案沒有本機 Runtime 控制或 Windows 相容路徑。Runtime 發布與操作走明確觸發的 GitHub OIDC 與固定 SSM Document；一般有界 CloudFormation 開發可使用專用 Codex development profile，高權限或超出白名單的基礎設施變更仍使用短期 AWS SSO。兩者都必須建立、檢查並執行 change set。
 
 ## 先讀取
 
@@ -13,7 +13,7 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - `rules/platform-development-verification-stages.md`
 - `rules/decision-change-control.md`
 - `rules/version-control.md`
-- `workspace/decisions/2026-08-20-on-demand-cloud-deployment.md`
+- `workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md`
 - `workspace/decisions/2026-08-11-aws-host-native-shioaji-broker.md`
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`
@@ -24,7 +24,8 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 ## 不可突破的邊界
 
 - 只發布 ECR immutable exact digest，不使用 `latest` 或可移動 tag。
-- GitHub 只用 OIDC 短期身分；不得建立 AWS 長期 Access Key，也不得允許任意 SSM Shell。
+- GitHub 只用 OIDC 短期身分；不得設定長期 AWS Key。唯一長期例外是 Decision 批准的 `ai-quant-lab-codex-development`，它必須由 `deploy/aws/codex-development-access.yaml` 同時限制 grant 與 permissions boundary，並以 Windows Credential Manager／DPAPI 加 `credential_process` 保存。
+- 專用 Codex development 身分不得讀取 Secret 值、管理 IAM／Access Key、AssumeRole、呼叫 SSM SendCommand／StartSession、操作 Paper／Live／Broker／Risk／Execution 或任意 Shell；白名單外變更 fail closed，不得臨時擴權。
 - 保持 `transaction_authority=false`、`live_effect=none`。Image 發布不是 Paper／Live、Risk、Broker 或 Execution 批准。
 - Development 不得取得 Shioaji Secrets 或 Broker Socket。
 - Shioaji 候選驗證固定 production read-only、`subscribe_trade=false`、無 CA、無委託；只能走已登錄 Tool。
@@ -53,8 +54,8 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 
 ## 雲端操作
 
-狀態、日誌、資料同步、Development Tool、Host Tool 與 export 優先 dispatch `.github/workflows/cloud-operations.yml`。輸入必須符合固定 SSM 參數與 Tool JSON 契約；不得新增自由格式 Shell escape hatch。CloudFormation 使用短期 AWS SSO 與 change set，不建立長期 Access Key。
+狀態、日誌、資料同步、Development Tool、Host Tool 與 export 優先 dispatch `.github/workflows/cloud-operations.yml`。輸入必須符合固定 SSM 參數與 Tool JSON 契約；不得新增自由格式 Shell escape hatch。CloudFormation 一律使用 change set；一般白名單內開發使用 `ai-quant-lab-codex-development`，IAM、Secret、SSM remote control、Stack 保護或其他高權限變更使用短期 AWS SSO 與精確 Owner 決定。
 
 ## 完成回報
 
-回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Operational／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。移除暫存物並確認工作樹乾淨。
+回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Operational／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。
