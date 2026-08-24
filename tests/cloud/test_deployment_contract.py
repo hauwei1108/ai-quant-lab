@@ -630,6 +630,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
         allowed = operations["parameters"]["Action"]["allowedValues"]
+        self.assertIn("runtime-complete-recovery", allowed)
+        self.assertIn(
+            "runtime-complete-recovery) sudo /usr/local/bin/aiql-host complete-recovery",
+            str(operations),
+        )
         for action in (
             "agent-paper-status",
             "agent-paper-recovery-status",

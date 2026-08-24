@@ -2158,6 +2158,7 @@ Resources:
             interpolationType: ENV_VAR
             allowedValues:
               - status
+              - runtime-complete-recovery
               - logs
               - sync-data
               - run-tool
@@ -2209,6 +2210,7 @@ Resources:
                 - |
                     case "$SSM_Action" in
                       status) sudo /usr/local/bin/aiql-host status ;;
+                      runtime-complete-recovery) sudo /usr/local/bin/aiql-host complete-recovery ;;
                       logs) sudo /usr/local/bin/aiql-host logs "$SSM_Environment" "$SSM_Lines" ;;
                       sync-data) sudo /usr/local/bin/aiql-host sync-data ;;
                       run-tool) sudo /usr/local/bin/aiql-host run-tool "$SSM_Request" ;;

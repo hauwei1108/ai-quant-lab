@@ -28,6 +28,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
 - `status`：回報 Host Broker、Operational／Development Container、五個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、intraday、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Operational／Paper 不會因此啟動。
 - `logs`
 - `sync-data`
 - `run-tool`

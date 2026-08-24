@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - status
+          - runtime-complete-recovery
           - logs
           - sync-data
           - run-tool
