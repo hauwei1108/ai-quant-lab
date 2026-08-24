@@ -1,0 +1,54 @@
+research_idea_schema_version: 1
+idea_id: taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0
+created_at: 2026-08-24T15:16:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-institutional-flow-disagreement
+hypothesis: Sideway 中，外資與投信在共同交易股票上多數互相對做，代表當日 TX 漲跌缺乏法人共識，下一完整 TX 日盤可能反轉。
+economic_mechanism: 單看價格反轉過去已失敗；本規則要求不同資金來源真的在股票層級對做，才把當日指數方向視為較可能暫時失衡。
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+  investor_names: [Foreign_Investor, Investment_Trust]
+  universe_filter: 'stock_id matches ^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  historical_market_membership_join: forbidden
+  eligible_stock: both investors have a nonzero daily net value
+  agreement_stock: both daily net values have the same sign
+  disagreement_stock: both daily net values have opposite signs
+  disagreement_state: disagreement_stock_count > agreement_stock_count
+  zero_or_missing_investor: excluded from both counts
+  decision_usable_from: next_trading_day_only
+frozen_rule:
+  signal: prior complete institutional observation is in disagreement_state, prior-completed Regime is Sideway, and signal-day TX return is nonzero
+  long: signal-day TX return is negative
+  short: signal-day TX return is positive
+  execution: next complete TX day open-to-close using the signal-day explicit near contract
+  contract_change: cash
+  unsafe_expiry: cash
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  percentile_or_extreme_threshold: none
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  recent_discovery: 2019-01-02 through 2022-12-30
+  recent_validation: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  - at least 120 exact executable events across the two pre-holdout windows
+  - at least 40 exact executable events in each pre-holdout window
+  - all integrity counters must be zero
+  - any failure rejects without changing direction, disagreement definition, Regime or event thresholds
+prior_rejections_respected:
+  - plain Sideway prior-day price-shock reversal failed gross of cost and is not rescued
+  - foreign-only breadth continuation failed and is not rescued
+  - foreign-and-trust agreement continuation failed in all three discovery subperiods and is not rescued
+data_reuse:
+  tx_and_regime_history_seen: true
+  institutional_provider_family_seen: true
+  exact_disagreement_state_results_seen: false
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

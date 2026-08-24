@@ -1,0 +1,49 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-foreign-trust-disagreement-sideway-reversal
+version: 0.1.0
+created_at: 2026-08-24T15:16:00+08:00
+owner: Research Agent
+family_id: taiwan-institutional-flow-disagreement
+strategy_role: regime_specialist
+engine_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
+hypothesis: Sideway 中，外資與投信在共同交易股票上分歧多於同向時，當日 TX 漲跌在下一完整日盤反轉。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-finmind-institutional-disagreement/ideas/taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0.yaml
+  sha256: 694c07c6fab29ead66993e2d4edf37321ade640543d15b14dcc1516129e11c40
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_attribution_lag: prior_completed_day
+applicable_regime:
+  direction: [Sideway]
+  volatility: [Low, Normal, High]
+  allowed_positions: [long, short]
+prohibited_regime:
+  direction: [Bull, Bear, uncertain]
+  volatility: [uncertain]
+parameters:
+  institutional_product: TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH
+  investor_names: [Foreign_Investor, Investment_Trust]
+  eligible_stock: both investors have nonzero net values
+  disagreement_condition: disagreement_stock_count > agreement_stock_count
+  signal_day_tx_return: nonzero
+  direction_rule: reverse_signal_day_tx_return
+  percentile_threshold: none
+  minimum_trading_days_to_expiry: 3
+execution:
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract day-session close
+  contract_change: cash
+  missing_or_zero_signal: cash
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+coverage_gate:
+  minimum_total_events: 120
+  minimum_events_each_window: 40
+  windows:
+    - {name: recent_discovery, start: '2019-01-02', end: '2022-12-30'}
+    - {name: recent_validation, start: '2023-01-03', end: '2025-08-19'}
+  final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: sealed}
+  performance_metrics: forbidden
+falsification: 任一近期窗口少於40次、合計少於120次或任何完整性錯誤即淘汰，不改規則救援。
+authority_effect: none

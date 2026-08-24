@@ -14,6 +14,7 @@ market data sync --source finmind --dataset intraday-return-dispersion-four-digi
 market data sync --source finmind --dataset weak-close-breadth-four-digit --product TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-buy-breadth-four-digit --product TAIWAN-FOREIGN-BUY-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-trust-agreement-breadth-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset foreign-trust-disagreement-breadth-four-digit --product TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-trust-agreement-close-value-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset total-margin-purchase-money --product TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset down-turnover-share-four-digit --product TAIWAN-DOWN-TURNOVER-SHARE --start <date> --end <date> [--dry-run]
@@ -124,6 +125,17 @@ FinMind 外資與投信同向家數廣度保存於：
 不可用觀察，策略當日沒有廣度訊號而保持現金，不得把 0/0 當成中性值。資料仍是混合市場、歷史修訂風險仍存在，精確每日定稿
 時間為 `UNKNOWN`。Artifact 固定只供 Research，不能授予 Signal、Paper、Risk、Broker、Automation、
 部署或 Live 權限。
+
+FinMind 外資與投信分歧家數保存於：
+
+`workspace/data/market/finmind/TaiwanStockInstitutionalDisagreementBreadth/TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH/`
+
+`foreign-trust-disagreement-breadth-four-digit` 只接受同一四碼證券同日同時具有 `Foreign_Investor`
+與 `Investment_Trust`，且兩者 `buy-sell` 都不為零的資料。同方向計入 `agreement_stocks`，相反方向
+計入 `disagreement_stocks`；分歧家數嚴格大於同向家數時，`disagreement_state=true`。缺少任一身分、
+任一方淨額為零、非四碼證券都不進入分母；同一股票與法人身分重複時整日拒絕。資料只能從下一交易日
+使用，仍是混合市場且歷史可能經 Provider 修訂。Artifact 固定只供 Research，不授予 Signal、Paper、
+Risk、Broker、Automation、部署或 Live 權限。
 
 FinMind 外資與投信同向收盤價換算淨額保存於：
 

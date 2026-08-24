@@ -1,0 +1,136 @@
+registration:
+  registered_at: '2026-08-24T16:11:35.727287+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260824-finmind-institutional-disagreement\candidates\tx-taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0.yaml
+  source_sha256: 02b1cdada449204c6fd87a90fb21053a07342ed1e3fc48254f5b77a164f88b24
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-24 15:16:00+08:00
+  owner: Research Agent
+  engine_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
+  strategy_role: regime_specialist
+  hypothesis: Sideway 中外資與投信在共同交易股票上分歧多於同向時，反向交易當日 TX 漲跌的下一完整日盤。
+  falsifiable_claim: 兩段近期窗口各至少40次且合計至少120次真正可執行事件，才允許交接績效回測。
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: prior complete institutional observation has more disagreement stocks
+      than agreement stocks, prior-completed Regime is Sideway, and signal-day TX
+      return is nonzero
+    direction: signal-day TX up means next-day short; signal-day TX down means next-day
+      long; otherwise cash
+    entry: next complete day-session open of the signal-day explicit near contract
+    exit: same contract at day-session close
+    contract_change: cash
+    unsafe_expiry: cash
+  parameters:
+    institutional_product: TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH
+    investor_names:
+    - Foreign_Investor
+    - Investment_Trust
+    stock_id_pattern: ^[1-9][0-9]{3}$
+    eligible_stock: both investor daily net values are nonzero
+    disagreement_condition: disagreement_stock_count > agreement_stock_count
+    signal_day_tx_return: nonzero
+    percentile_threshold: none
+    minimum_trading_days_to_expiry: 3
+  parameter_space:
+    disagreement_operator:
+    - '>'
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - institutional observations become usable only on the next trading day
+  - both investor identities must exist exactly once per stock and date
+  - zero or missing investor flow is excluded from agreement and disagreement counts
+  - no percentile or extreme threshold is allowed
+  - only prior-completed Sideway permits a position
+  - direction must reverse the signal-day TX return
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe
+    expiry results in cash
+  - next complete day open-to-close only
+  regime_attribution_lag: prior_completed_day
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - Bull
+      - Bear
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    stress_points_per_side: 8
+    current_scope: not_calculated
+  failure_conditions:
+  - fewer than 40 exact executable events in either recent pre-holdout window
+  - fewer than 120 exact executable events across both recent pre-holdout windows
+  - any integrity failure
+  research_lineage:
+    family_id: taiwan-institutional-flow-disagreement
+    cycle_id: research-20260824-finmind-institutional-disagreement
+    hypothesis_fingerprint: 78cb03a5c2815b39e12852465647cbedc923e60872e3ccb4f7a5c9f6e0f3cd93
+    prior_result_access: family_results_seen
+    prior_result_summary: plain Sideway reversal, foreign-only continuation and foreign-trust
+      agreement continuation rejections were reviewed and are not rescued
+    evaluation_use: exploratory_only
+    trial_declared_before_coverage: true
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 法人互相對做是不同於價格單獨反轉或法人同向延續的狀態訊號，且不依賴極端尾端門檻。
+    data_reuse_disclosure: 同一FinMind法人來源曾用於其他已拒絕規則；本分歧結果未看過，只能作探索，正式升級仍需AWS與前瞻證據。
+  research_coverage:
+    minimum_eligible_regime_observations: 120
+    event_filter:
+      institutional_product: TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH
+      disagreement_condition: disagreement_stock_count > agreement_stock_count
+      signal_day_tx_return: nonzero
+      direction_alignment: Sideway_reverse_signal_day_return
+      minimum_long_events: 0
+      minimum_short_events: 0
+      minimum_events_each_recent_window: 40
+      recent_windows:
+      - name: recent_discovery
+        start: '2019-01-02'
+        end: '2022-12-30'
+      - name: recent_validation
+        start: '2023-01-03'
+        end: '2025-08-19'
+    precheck_id: coverage-0e57aec0acfd693a13ca
+    decision: coverage_sufficient
+    eligible_regime_observations: 267
+    artifact: workspace/research/cycles/research-20260824-finmind-institutional-disagreement/coverage/recent-pre-holdout.json
+    artifact_sha256: 9bcbfc02c204898319e95a76cd291466067b1bcf146b143424059c33237cccbb
+    evidence:
+      path: workspace/research/cycles/research-20260824-finmind-institutional-disagreement/coverage/recent-pre-holdout.json
+      sha256: 9bcbfc02c204898319e95a76cd291466067b1bcf146b143424059c33237cccbb

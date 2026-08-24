@@ -491,6 +491,10 @@ class MarketCliTest(unittest.TestCase):
             ["TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"],
         )
         self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_foreign_trust_disagreement_breadth"],
+            ["TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH"],
+        )
+        self.assertEqual(
             envelope["data"]["capabilities"]["historical_finmind_foreign_trust_agreement_close_value"],
             ["TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"],
         )
@@ -2966,6 +2970,119 @@ class MarketCliTest(unittest.TestCase):
         self.assertFalse(envelope["data"]["qualification_eligible"])
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_foreign_trust_disagreement_public_sync_counts_opposed_and_agreed_stocks(self) -> None:
+        provider_rows = [
+            {"date": "2025-01-02", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2025-01-02", "stock_id": "2330", "name": "Investment_Trust", "buy": 8, "sell": 3},
+            {"date": "2025-01-02", "stock_id": "6488", "name": "Foreign_Investor", "buy": 3, "sell": 10},
+            {"date": "2025-01-02", "stock_id": "6488", "name": "Investment_Trust", "buy": 1, "sell": 6},
+            {"date": "2025-01-02", "stock_id": "1101", "name": "Foreign_Investor", "buy": 9, "sell": 2},
+            {"date": "2025-01-02", "stock_id": "1101", "name": "Investment_Trust", "buy": 1, "sell": 5},
+            {"date": "2025-01-02", "stock_id": "2603", "name": "Foreign_Investor", "buy": 1, "sell": 7},
+            {"date": "2025-01-02", "stock_id": "2603", "name": "Investment_Trust", "buy": 8, "sell": 2},
+            {"date": "2025-01-02", "stock_id": "3008", "name": "Foreign_Investor", "buy": 10, "sell": 2},
+            {"date": "2025-01-02", "stock_id": "3008", "name": "Investment_Trust", "buy": 1, "sell": 4},
+            {"date": "2025-01-02", "stock_id": "0050", "name": "Foreign_Investor", "buy": 100, "sell": 0},
+            {"date": "2025-01-02", "stock_id": "0050", "name": "Investment_Trust", "buy": 0, "sell": 100},
+        ]
+        payload = json.dumps({"data": provider_rows}).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(payload),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-trust-disagreement-breadth-four-digit",
+                            product="TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+                            start="2025-01-02",
+                            end="2025-01-02",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            Path(envelope["data"]["artifact"]).parent.name,
+            "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+        )
+        self.assertEqual(
+            Path(envelope["data"]["artifact"]).parent.parent.name,
+            "TaiwanStockInstitutionalDisagreementBreadth",
+        )
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2025-01-02",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_foreign_trust_disagreement_flow",
+                "investor_names": ["Foreign_Investor", "Investment_Trust"],
+                "agreement_stocks": 2,
+                "disagreement_stocks": 3,
+                "eligible_stocks": 5,
+                "disagreement_state": True,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_foreign_trust_disagreement_public_sync_rejects_duplicate_identity(self) -> None:
+        provider_rows = [
+            {"date": "2025-01-02", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2025-01-02", "stock_id": "2330", "name": "Foreign_Investor", "buy": 13, "sell": 7},
+            {"date": "2025-01-02", "stock_id": "2330", "name": "Investment_Trust", "buy": 1, "sell": 5},
+        ]
+        payload = json.dumps({"data": provider_rows}).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(payload),
+                    ),
+                    self.assertRaises(market_cli.CliError) as raised,
+                ):
+                    market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-trust-disagreement-breadth-four-digit",
+                            product="TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+                            start="2025-01-02",
+                            end="2025-01-02",
+                            dry_run=False,
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(
+            raised.exception.error_code,
+            "institutional_identity_invalid",
+        )
 
     def test_finmind_foreign_trust_agreement_breadth_public_sync_skips_zero_denominator_day(self) -> None:
         complete_rows = [

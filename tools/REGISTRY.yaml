@@ -170,6 +170,28 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_foreign_trust_disagreement_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+      dataset: foreign-trust-disagreement-breadth-four-digit
+      product: TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH
+      investor_names: [Foreign_Investor, Investment_Trust]
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_foreign_trust_disagreement_flow
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      historical_market_membership_join: forbidden
+      eligible_stock: both_investors_nonzero_daily_net
+      disagreement_state: disagreement_stocks_greater_than_agreement_stocks
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_foreign_trust_agreement_close_value:
       command: data sync
       source: finmind
@@ -595,11 +617,12 @@ tools:
       - tx-dealer-hedging-pressure-intraday
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
+      - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.68.0
+    engine_version: 1.69.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -764,6 +787,25 @@ tools:
         provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday:
+        capability: coverage_only
+        run_runtime: unsupported
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-foreign-trust-disagreement-sideway-reversal]
+        provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+        investor_names: [Foreign_Investor, Investment_Trust]
+        breadth_scope: numeric_four_digit_foreign_trust_disagreement_flow
+        disagreement_state: disagreement_stocks_greater_than_agreement_stocks
+        signal_cutoff: prior_completed_disagreement_tx_and_regime_day
+        percentile_threshold: none
+        direction: reverse_signal_day_tx_return
+        regime_gate: required_prior_completed_Sideway_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_intersection: next_complete_day_same_contract_open_to_close
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
       tx-taiwan-foreign-trust-agreement-close-value-intraday:

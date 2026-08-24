@@ -48,6 +48,24 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
             payload["data"]["supported_strategies"],
         )
 
+    def test_health_exposes_institutional_disagreement_coverage_without_run_support(self):
+        (payload, code) = BACKTEST.command_health(Namespace())
+
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            payload["data"]["research_regime_coverage_precheck"][
+                "institutional_disagreement_exact_event_count"
+            ]
+        )
+        self.assertIn(
+            "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
+            payload["data"]["coverage_only_engines"],
+        )
+        self.assertNotIn(
+            "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
+            payload["data"]["supported_strategies"],
+        )
+
 
 def operational_session_envelope(
     trading_date: date,
@@ -712,6 +730,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_total_margin_purchase_money",
                 None,
             ),
+            "load_taiwan_foreign_trust_disagreement_breadth": getattr(
+                BACKTEST,
+                "load_taiwan_foreign_trust_disagreement_breadth",
+                None,
+            ),
             "TAIWAN_WEAK_CLOSE_BREADTH_ROOT": getattr(
                 BACKTEST,
                 "TAIWAN_WEAK_CLOSE_BREADTH_ROOT",
@@ -982,6 +1005,113 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(
             coverage["recent_window_event_counts"],
             {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_institutional_disagreement_coverage_counts_sideway_reversals_without_performance(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
+        windows = [
+            {
+                "name": "recent_discovery",
+                "start": dates[1].isoformat(),
+                "end": dates[7].isoformat(),
+            },
+            {
+                "name": "recent_validation",
+                "start": dates[7].isoformat(),
+                "end": dates[13].isoformat(),
+            },
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "institutional_product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+                        "disagreement_condition": "disagreement_stock_count > agreement_stock_count",
+                        "signal_day_tx_return": "nonzero",
+                        "direction_alignment": "Sideway_reverse_signal_day_return",
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 0,
+                        "minimum_events_each_recent_window": 6,
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[1].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "institutional_product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+                "disagreement_rule": "disagreement_stock_count > agreement_stock_count",
+                "signal_day_tx_return": "nonzero",
+                "direction_rule": "reverse_signal_day_tx_return",
+                "required_regime": "Sideway",
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202502",
+                "open": 100.0,
+                "close": 101.0 if index % 2 == 0 else 99.0,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Normal"}
+            for _ in dates
+        ]
+        disagreement_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "agreement_stocks": 40,
+                "disagreement_stocks": 60,
+                "eligible_stocks": 100,
+                "disagreement_state": True,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for trading_day in dates[1:-1]
+        ]
+        BACKTEST.load_taiwan_foreign_trust_disagreement_breadth = lambda *_args: (
+            disagreement_rows,
+            [{"type": "market_manifest", "sha256": "disagreement-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("institutional-disagreement.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 6)
+        self.assertEqual(coverage["eligible_short_events"], 6)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_discovery": 6, "recent_validation": 6},
         )
         self.assertEqual(coverage["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])

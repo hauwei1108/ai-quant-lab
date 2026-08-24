@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-taiwan-foreign-trust-disagreement-sideway-reversal",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-24T16:11:35.738048+08:00",
+      "evidence": "02b1cdada449204c6fd87a90fb21053a07342ed1e3fc48254f5b77a164f88b24"
+    }
+  ]
+}

@@ -583,6 +583,13 @@ def product_root(product: str) -> Path:
             / "TaiwanStockInstitutionalAgreementBreadth"
             / "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
         )
+    if product.upper() == "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockInstitutionalDisagreementBreadth"
+            / "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH"
+        )
     if product.upper() == "TAIWAN-FOREIGN-BUY-BREADTH":
         return (
             DATA_ROOT
@@ -1099,6 +1106,21 @@ def request_finmind_foreign_trust_agreement_breadth(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_foreign_trust_disagreement_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_foreign_trust_disagreement_breadth(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def request_finmind_foreign_trust_agreement_close_value(
     token: str,
     start_date: date,
@@ -1462,6 +1484,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 ],
                 "historical_finmind_foreign_trust_agreement_breadth": [
                     "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
+                ],
+                "historical_finmind_foreign_trust_disagreement_breadth": [
+                    "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH"
                 ],
                 "historical_finmind_foreign_trust_agreement_close_value": [
                     "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"
@@ -1903,6 +1928,77 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     "TaiwanStockInstitutionalInvestorsBuySell",
                     "TaiwanStockPrice",
                 ],
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "foreign-trust-disagreement-breadth-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH":
+            raise CliError(
+                2,
+                "finmind_foreign_trust_disagreement_product_unsupported",
+                "Disagreement breadth contract only accepts TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "breadth_scope": "numeric_four_digit_foreign_trust_disagreement_flow",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "eligible_stock": "both_investors_nonzero_daily_net",
+            "disagreement_state": "disagreement_stocks_greater_than_agreement_stocks",
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_revision_risk": "historical_current_snapshot",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockInstitutionalDisagreementBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_foreign_trust_disagreement_breadth(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockInstitutionalDisagreementBreadth",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
                 **contract,
             },
         )

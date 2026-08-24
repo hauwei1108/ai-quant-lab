@@ -26,12 +26,13 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.68.0"
+ENGINE_VERSION = "1.69.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+    "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -295,6 +296,15 @@ TAIWAN_TOP10_TURNOVER_CONCENTRATION_ROOT = (
     / "finmind"
     / "TaiwanStockPriceTurnoverConcentration"
     / "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+)
+TAIWAN_FOREIGN_TRUST_DISAGREEMENT_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockInstitutionalDisagreementBreadth"
+    / "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH"
 )
 TAIWAN_DAY_TRADING_BREADTH_ROOT = (
     ROOT
@@ -895,6 +905,57 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_events_each_recent_window": minimum_each_window,
             "recent_windows": normalized_windows,
         }
+    if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "institutional_product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+            "disagreement_condition": "disagreement_stock_count > agreement_stock_count",
+            "signal_day_tx_return": "nonzero",
+            "direction_alignment": "Sideway_reverse_signal_day_return",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 0
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 0
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_discovery", "recent_validation"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "法人分歧 Coverage 必須固定分歧定義、Sideway 反轉方向與兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
         event_filter = coverage.get("event_filter")
         expected_common = {
@@ -1380,6 +1441,94 @@ def margin_deleveraging_event_coverage(
             }
         )
     return result
+
+
+def institutional_disagreement_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    disagreement_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact Sideway next-day reversals after foreign/trust disagreement, without P&L."""
+
+    event_filter = profile["event_filter"]
+    rows_by_date = {str(row["date"]): row for row in disagreement_rows}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        row = rows_by_date.get(str(observation["date"]))
+        signal_field_ready += int(row is not None)
+        if row is None or not row["disagreement_state"] or index + 1 >= len(series):
+            continue
+        signal_move = float(observation["close"]) - float(observation["open"])
+        if signal_move == 0:
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+        ):
+            continue
+        if signal_move > 0:
+            short_events += 1
+        else:
+            long_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "disagreement_signal_observations": sum(
+            bool(row["disagreement_state"]) for row in disagreement_rows
+        ),
+        "minimum_events_each_recent_window": int(
+            event_filter["minimum_events_each_recent_window"]
+        ),
+        "recent_window_event_counts": recent_window_event_counts,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
 
 
 def cross_sectional_coherence_event_coverage(
@@ -3613,6 +3762,138 @@ def load_taiwan_total_margin_purchase_money(
         )
     if not selected:
         raise CliError(4, "total_margin_market_missing", "Total-margin data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_foreign_trust_disagreement_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable foreign-and-trust disagreement breadth."""
+
+    root = TAIWAN_FOREIGN_TRUST_DISAGREEMENT_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "disagreement_breadth_market_missing", "Disagreement breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "disagreement_breadth_index_invalid", "Disagreement breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockInstitutionalDisagreementBreadth"
+        or index.get("product") != "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "disagreement_breadth_index_invalid", "Disagreement breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "disagreement_breadth_index_invalid", "Disagreement breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "disagreement requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "disagreement requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "disagreement_breadth_bounded_snapshot_missing",
+            "Sealed disagreement snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockInstitutionalDisagreementBreadth",
+        "product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+        "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+        "breadth_scope": "numeric_four_digit_foreign_trust_disagreement_flow",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "investor_names": ["Foreign_Investor", "Investment_Trust"],
+        "eligible_stock": "both_investors_nonzero_daily_net",
+        "disagreement_state": "disagreement_stocks_greater_than_agreement_stocks",
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_revision_risk": "historical_current_snapshot",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "disagreement_breadth_market_missing", "Disagreement breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "disagreement_breadth_integrity_failed", "Disagreement breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "disagreement_breadth_manifest_invalid", "Disagreement breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(
+                4,
+                "disagreement_breadth_manifest_invalid",
+                "Disagreement breadth safety contract is invalid",
+            )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "disagreement breadth date")
+                agreement_stocks = int(row["agreement_stocks"])
+                disagreement_stocks = int(row["disagreement_stocks"])
+                eligible_stocks = int(row["eligible_stocks"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "disagreement_breadth_data_invalid", "Disagreement breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_foreign_trust_disagreement_flow"
+                or row.get("investor_names") != ["Foreign_Investor", "Investment_Trust"]
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or agreement_stocks < 0
+                or disagreement_stocks < 0
+                or eligible_stocks <= 0
+                or eligible_stocks != agreement_stocks + disagreement_stocks
+                or row.get("disagreement_state") is not (disagreement_stocks > agreement_stocks)
+            ):
+                raise CliError(
+                    4,
+                    "disagreement_breadth_data_invalid",
+                    "Disagreement breadth row violates its contract",
+                )
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "disagreement_breadth_data_duplicate", "Disagreement breadth contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "disagreement_breadth_market_missing", "Disagreement breadth has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -12497,6 +12778,7 @@ def command_health(_: argparse.Namespace):
                 "gap_rejection_exact_event_count": True,
                 "weak_close_breadth_exact_event_count": True,
                 "margin_deleveraging_exact_event_count": True,
+                "institutional_disagreement_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -12606,6 +12888,9 @@ def command_coverage(args: argparse.Namespace):
     margin_deleveraging_rows: list[dict[str, Any]] = []
     margin_deleveraging_evidence: list[dict[str, Any]] = []
     margin_deleveraging_recent_windows: list[dict[str, Any]] | None = None
+    institutional_disagreement_rows: list[dict[str, Any]] = []
+    institutional_disagreement_evidence: list[dict[str, Any]] = []
+    institutional_disagreement_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -12846,6 +13131,40 @@ def command_coverage(args: argparse.Namespace):
         margin_deleveraging_rows, margin_deleveraging_evidence = (
             load_taiwan_total_margin_purchase_money(start, end)
         )
+    if profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "法人分歧 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "institutional_product": event_filter["institutional_product"],
+            "disagreement_rule": event_filter["disagreement_condition"],
+            "signal_day_tx_return": event_filter["signal_day_tx_return"],
+            "direction_rule": "reverse_signal_day_tx_return",
+            "required_regime": "Sideway",
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "法人分歧 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "法人分歧 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "法人分歧 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        institutional_disagreement_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        institutional_disagreement_rows, institutional_disagreement_evidence = (
+            load_taiwan_foreign_trust_disagreement_breadth(start, end)
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -13036,6 +13355,22 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        exact_event_coverage = institutional_disagreement_event_coverage(
+            series,
+            coverage_tags,
+            institutional_disagreement_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            institutional_disagreement_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
         recent_windows = config.get("recent_oos_windows")
         recent_oos_2 = [
@@ -13124,6 +13459,16 @@ def command_coverage(args: argparse.Namespace):
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
                 if count < minimum_each_window
             )
+        if (
+            profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
+            minimum_each_window = exact_event_coverage["minimum_events_each_recent_window"]
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+                if count < minimum_each_window
+            )
         coverage_passed = coverage_passed and (
             exact_event_coverage["eligible_long_events"]
             >= profile["event_filter"]["minimum_long_events"]
@@ -13156,6 +13501,14 @@ def command_coverage(args: argparse.Namespace):
                 count >= exact_event_coverage["minimum_events_each_recent_window"]
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
+        if (
+            profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_events_each_recent_window"]
+                for count in exact_event_coverage["recent_window_event_counts"].values()
+            )
     decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
         "|".join(
@@ -13168,6 +13521,7 @@ def command_coverage(args: argparse.Namespace):
                 *gap_rejection_evidence,
                 *weak_close_evidence,
                 *margin_deleveraging_evidence,
+                *institutional_disagreement_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -13227,6 +13581,7 @@ def command_coverage(args: argparse.Namespace):
             *gap_rejection_evidence,
             *weak_close_evidence,
             *margin_deleveraging_evidence,
+            *institutional_disagreement_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

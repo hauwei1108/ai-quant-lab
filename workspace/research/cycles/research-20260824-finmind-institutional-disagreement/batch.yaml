@@ -1,0 +1,73 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-institutional-disagreement
+created_at: 2026-08-24T15:16:00+08:00
+owner: Research Agent
+status: candidate_registered_awaiting_performance_backtest
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證 Sideway 中外資與投信互相對做是否能提供自然足量、可執行的隔日日盤反轉事件。
+research_family: taiwan-institutional-flow-disagreement
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: ba063ebf84fa42dca731b72fd14b6f99, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-03d4e5af90619b3bc419.json
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-2c1566440656a0274cc1.json
+  sha256: 1280be2b532ddc29701b17e56a487be8c10c3a3dab7f0a81c35c94029664fcc5
+  result_count: 0
+idea: ideas/taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0.yaml
+hypothesis: hypotheses/taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-foreign-trust-disagreement-sideway-reversal-0.1.0.yaml
+configs: {recent_pre_holdout: configs/recent-pre-holdout-coverage.yaml}
+tool_gap: tool-gaps/institutional-disagreement-coverage.md
+sample_plan:
+  recent_discovery: 2019-01-02 through 2022-12-30
+  recent_validation: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+stop_rule: 近期合計少於120次、任一窗口少於40次或完整性錯誤即淘汰；不看績效、不改分歧定義、不改方向、不擴張Regime。
+data_reuse:
+  same_provider_dataset_previously_seen: true
+  prior_rules: foreign-only breadth continuation and foreign-trust agreement continuation
+  current_distinct_rule: Sideway中分歧家數多於同向家數，隔日反轉TX訊號日方向
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+data_status:
+  required_product: TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH
+  available: true
+  existing_agreement_product_period: 2010-01-04 through 2018-12-28
+  existing_agreement_product_reusable: false
+  reason: 既有產品在整理時排除法人意見不同的股票，且資料過舊。
+coverage_attempt:
+  market_dry_run_id: 995978c5ea8848488d81720d0195e5d7
+  status: blocked_before_data_download
+  error: capability_unavailable
+  event_count_accessed: false
+  performance_accessed: false
+market_sync:
+  run_id: 2ecc0455b42c47968a67c249cc87a82b
+  period: 2019-01-02 through 2025-08-19
+  record_count: 1610
+  data_sha256: 5f754fa3cb248cfba81865780813274c53c3c8cf879810bec04ce472b8b34326
+  manifest_sha256: 4fb64a5dca4348eda8ee99aec56f0e33d1839edd60bcc1185eef5dc3fa955b62
+  final_unseen_history_accessed: false
+coverage_result:
+  run_id: 889a56da1f7e4a0d8ae648dc9e0fcfc8
+  precheck_id: coverage-0e57aec0acfd693a13ca
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 9bcbfc02c204898319e95a76cd291466067b1bcf146b143424059c33237cccbb
+  exact_events: 267
+  long_events: 131
+  short_events: 136
+  recent_discovery_events: 107
+  recent_validation_events: 159
+  failed_gates: []
+  decision: coverage_sufficient
+  performance_accessed: false
+strategy_registration:
+  run_id: 6f3c9fcaf8ac4c79939db3b3f0ee20d5
+  strategy_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal
+  version: 0.1.0
+  stage: idea
+  library_artifact: strategies/library/tx-taiwan-foreign-trust-disagreement-sideway-reversal/0.1.0.yaml
+  sha256: 43c2c7e7104889105920c701e10b362c996ecac495b078d72846b172fb73c9cf
+effects: {strategy_library: idea_only, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

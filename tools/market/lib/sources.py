@@ -2474,6 +2474,100 @@ def fetch_finmind_foreign_trust_agreement_breadth(
     return normalized
 
 
+def fetch_finmind_foreign_trust_disagreement_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Count four-digit stocks where foreign and trust daily flows agree or disagree."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_institutional_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        by_stock: dict[str, dict[str, float]] = {}
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            investor_name = str(row.get("name", "")).strip()
+            if (
+                re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None
+                or investor_name not in {"Foreign_Investor", "Investment_Trust"}
+            ):
+                continue
+            try:
+                buy = float(row.get("buy"))
+                sell = float(row.get("sell"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_trust_disagreement_value_invalid",
+                    "FinMind disagreement breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not math.isfinite(buy) or not math.isfinite(sell) or buy < 0 or sell < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_trust_disagreement_value_invalid",
+                    "FinMind disagreement breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            by_stock.setdefault(stock_id, {})[investor_name] = buy - sell
+
+        agreement_stocks = disagreement_stocks = 0
+        for investor_values in by_stock.values():
+            if set(investor_values) != {"Foreign_Investor", "Investment_Trust"}:
+                continue
+            foreign_net = investor_values["Foreign_Investor"]
+            trust_net = investor_values["Investment_Trust"]
+            if foreign_net == 0 or trust_net == 0:
+                continue
+            if (foreign_net > 0) == (trust_net > 0):
+                agreement_stocks += 1
+            else:
+                disagreement_stocks += 1
+        eligible_stocks = agreement_stocks + disagreement_stocks
+        if eligible_stocks <= 0:
+            return None
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_foreign_trust_disagreement_flow",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "agreement_stocks": agreement_stocks,
+            "disagreement_stocks": disagreement_stocks,
+            "eligible_stocks": eligible_stocks,
+            "disagreement_state": disagreement_stocks > agreement_stocks,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no disagreement breadth observations")
+    return normalized
+
+
 def fetch_finmind_foreign_trust_agreement_close_value(
     token: str,
     start_date: date,

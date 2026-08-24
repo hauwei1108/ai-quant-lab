@@ -429,6 +429,99 @@ class CandidateSchemaTests(unittest.TestCase):
             finally:
                 STRATEGY.ROOT = original_root
 
+    def test_schema_v5_accepts_hash_bound_institutional_disagreement_coverage_only_engine(self):
+        original_root = STRATEGY.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            value = autonomous_candidate()
+            value.update(
+                {
+                    "candidate_schema_version": 5,
+                    "strategy_id": "tx-institutional-disagreement-test",
+                    "engine_id": "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
+                    "market": {"product": "TX"},
+                    "regime_attribution_lag": "prior_completed_day",
+                }
+            )
+            value["regime_eligibility"] = {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Low", "Normal", "High"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {"direction": ["Bull", "Bear", "uncertain"]},
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+                "exit_on_regime_change": "day_session_close",
+                "minimum_live_market_agent_confidence": 0.7,
+            }
+            event_filter = {
+                "institutional_product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+                "disagreement_condition": "disagreement_stock_count > agreement_stock_count",
+                "signal_day_tx_return": "nonzero",
+                "direction_alignment": "Sideway_reverse_signal_day_return",
+                "minimum_long_events": 0,
+                "minimum_short_events": 0,
+                "minimum_events_each_recent_window": 40,
+                "recent_windows": [
+                    {"name": "recent_discovery", "start": "2019-01-02", "end": "2022-12-30"},
+                    {"name": "recent_validation", "start": "2023-01-03", "end": "2025-08-19"},
+                ],
+            }
+            value["research_coverage"] = {
+                "minimum_eligible_regime_observations": 120,
+                "event_filter": event_filter,
+            }
+            expected_profile = {
+                "research_coverage_schema_version": 1,
+                "engine_id": value["engine_id"],
+                "product": "TX",
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "regime_eligibility": value["regime_eligibility"],
+                "minimum_eligible_regime_observations": 120,
+                "event_filter": event_filter,
+                "regime_attribution_lag": "prior_completed_day",
+            }
+            artifact = {
+                "research_coverage_precheck_schema_version": 1,
+                "decision": "coverage_sufficient",
+                "candidate_coverage_profile": expected_profile,
+                "candidate_coverage_profile_sha256": STRATEGY.canonical_sha256(expected_profile),
+                "coverage": {
+                    "minimum_eligible_regime_observations": 120,
+                    "eligible_regime_observations": 267,
+                },
+                "backtest_executed": False,
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+                "strategy_registered": False,
+                "portfolio_decision": False,
+                "risk_approved": False,
+                "execution_authorized": False,
+                "lifecycle_effect": "none",
+            }
+            path = root / "workspace" / "research" / "cycles" / "test" / "coverage.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+            value["research_coverage"]["evidence"] = {
+                "path": "workspace/research/cycles/test/coverage.json",
+                "sha256": STRATEGY.hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+            try:
+                self.assertEqual(
+                    STRATEGY.validate(value),
+                    ("tx-institutional-disagreement-test", "0.1.0"),
+                )
+            finally:
+                STRATEGY.ROOT = original_root
+
     def test_schema_v5_rejects_missing_night_session_intersection_declaration(self):
         value = autonomous_candidate()
         value.update(

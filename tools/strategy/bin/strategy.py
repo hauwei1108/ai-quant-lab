@@ -57,6 +57,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-foreign-positioning-global-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
+    "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -219,6 +220,65 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if candidate.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "institutional_product": "TAIWAN-FOREIGN-TRUST-DISAGREEMENT-BREADTH",
+            "disagreement_condition": "disagreement_stock_count > agreement_stock_count",
+            "signal_day_tx_return": "nonzero",
+            "direction_alignment": "Sideway_reverse_signal_day_return",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in windows
+            ]
+            if isinstance(windows, list)
+            and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        minimum_each_window = (
+            event_filter.get("minimum_events_each_recent_window")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 0
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 0
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_discovery", "recent_validation"]
+            or any(
+                date.fromisoformat(item["start"]) > date.fromisoformat(item["end"])
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "法人分歧 Coverage 必須固定分歧定義、Sideway 反轉方向與兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": normalized_windows,
+        }
     if candidate.get("engine_id") == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
