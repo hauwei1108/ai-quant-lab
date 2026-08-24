@@ -364,6 +364,20 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   淘汰；進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結
   資料契約重跑。此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
+`tx-taiwan-large-holder-exit-diffusion-multiday` 是 Coverage-only 的 Bear 大戶撤退擴散計算器：
+
+- 唯一現貨輸入是 Market CLI 不可變 Snapshot 的四碼證券每週大戶持股比例；大戶固定為持股級距
+  下限高於 400,000 股，任何 Provider 調整列只用來驗證分布完整性，不進入大戶比例。
+- 只比較相隔 5 至 10 個日曆日的相鄰完整報告，股票母體固定為兩週共同存在的四碼證券，至少
+  500 檔；個股大戶比例週減至少 0.5 個百分點才計為撤退。
+- 市場撤退比例門檻只使用當週以前最近 52 個合格觀察、至少 26 個觀察的 80% 分位；當週與未來
+  資料不進入自己的門檻。報告日加兩個日曆日後，才可在第一個完整 TX 日收盤使用。
+- 只有已完成 Bear Regime 可建立一口空單；最早遇到 Bear 結束、下一個可用週訊號低於自己的
+  prior-only 門檻、明確契約改變、到期不安全或持有十個交易日即退出。持有中不得重複進場或換約。
+- Coverage 只計完整、不重疊且價格與契約皆可驗證的 round trip，不計算損益。2026-08-24 原候選
+  只有 3 筆、recent OOS 2 只有 1 筆，未通過事前 30／8 門檻，所以 Engine 不提供 `run`、Signal、
+  Strategy Qualification、Paper、Risk、Broker、Automation、Deployment 或 Live 能力。
+
 `tx-taiwan-sbl-short-pressure-intraday` 是 Research Hypothesis 專用的 Bear 借券賣出壓力延續計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券借券賣出淨變化除以當日借券賣出餘額；

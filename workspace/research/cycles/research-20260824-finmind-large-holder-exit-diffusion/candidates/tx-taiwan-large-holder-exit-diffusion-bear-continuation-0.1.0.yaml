@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-large-holder-exit-diffusion-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T10:24:56+08:00
+owner: Research Agent
+engine_id: tx-taiwan-large-holder-exit-diffusion-multiday
+strategy_role: regime_specialist
+hypothesis: Bear 中全市場大戶持股同步明顯下降後，使用同一明確 TX 契約做空最多十個交易日。
+falsifiable_claim: 事前固定的大戶定義、0.5 個百分點下降、prior-only 52 週 80% 門檻、Bear Gate、十日上限及每邊 6／8 點成本下，近期 OOS 必須具有不依賴單一贏家的正 Edge，否則淘汰。
+market: {product: TX, session: cross_session_multi_day, signal_frequency: weekly, mark_frequency: daily}
+rules:
+  signal: consecutive complete weekly observations show an unusual cross-market diffusion of at least 0.5 percentage-point large-holder share declines
+  direction: Bear permits one short; Bull, Sideway or uncertain remains cash
+  entry: first complete TX daily close after the source date plus a two-calendar-day embargo
+  exit: earliest of Bear ending, safely available weekly signal ending, explicit contract change, expiry safety, or ten trading days
+  contract_change: exit current contract and remain cash; never substitute
+  unsafe_expiry: no entry or current-close exit
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+  large_holder_threshold_shares: 400000
+  per_stock_exit_threshold_percentage_points: 0.5
+  minimum_cross_sectional_security_count: 500
+  minimum_report_gap_calendar_days: 5
+  maximum_report_gap_calendar_days: 10
+  reference_observations: 52
+  minimum_prior_observations: 26
+  upper_percentile: 0.80
+  availability_embargo_calendar_days: 2
+  maximum_holding_trading_days: 10
+  minimum_trading_days_to_expiry: 11
+parameter_space:
+  per_stock_exit_threshold_percentage_points: [0.5]
+  reference_observations: [52]
+  minimum_prior_observations: [26]
+  upper_percentile: [0.80]
+  availability_embargo_calendar_days: [2]
+  maximum_holding_trading_days: [10]
+  minimum_trading_days_to_expiry: [11]
+parameter_constraints:
+  - stock universe is the intersection of consecutive complete numeric-four-digit weekly observations only
+  - weekly observations must be five through ten calendar days apart; missing weeks are not filled
+  - at least 500 securities must be eligible for each diffusion observation
+  - current week and future observations are excluded from the prior-only percentile
+  - source data is usable only after two calendar days and then at a complete TX daily close
+  - entry and every held day require a completed Bear Regime; all other states are cash or current-close exit
+  - maximum position is one short explicit contract
+  - reentry while open, held-contract substitution and same-period reversal are forbidden
+  - entry requires at least eleven trading days to expiry and maximum holding is ten trading days
+  - final holdout cannot be read before all pre-holdout gates pass without rule changes
+regime_attribution_lag: completed_daily_observation_at_entry_and_exit
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: current_complete_daily_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 30 complete nonoverlapping pre-holdout round trips or fewer than 8 in recent OOS 2 means coverage_insufficient
+  - combined recent OOS baseline or stress net points are not positive
+  - recent OOS 2 baseline net points are not positive
+  - removing the combined recent OOS largest winner makes net points non-positive
+  - neither recent OOS window is positive after baseline cost
+  - any future-reference, forbidden-regime, position-overlap, held-contract-substitution, unsafe-expiry, missing-held-contract-price or end-position failure
+  - after any performance failure the family is rejected without inversion or parameter rescue
+data_reuse_policy:
+  same_tx_and_regime_history_previously_used_by_project: true
+  exact_holding_distribution_signal_performance_seen: false
+  provider_contract_probe_only: [2024-01-05, 2024-01-12]
+  historical_validation_allowed: true_for_this_predeclared_unseen_signal_family_only
+  independent_oos_claim: conditional_on_unchanged_rules_and_sealed_window_order
+  required_next_evidence_if_retained: frozen_AWS_development_rerun_then_TMF_transfer_and_prospective_qualification
+research_lineage:
+  family_id: taiwan-large-holder-exit-diffusion
+  cycle_id: research-20260824-finmind-large-holder-exit-diffusion
+  hypothesis_fingerprint: fbd158208932f98c891651d079909111a7603e8c7a25106f149389e33aa45808
+  prior_result_access: daily_breadth_institutional_margin_turnover_and_gap_families_seen_and_rejected
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 每週實際持股結構不同於已拒絕的每日價格、成交量與法人流量特徵，且週頻適合降低多日策略的成本占比。
+  data_reuse_disclosure: TX 與 Regime 歷史已被其他家族使用；精確大戶撤退訊號與其績效未被看過，兩個 2024 probe 只驗資料契約與家數。
+research_coverage:
+  minimum_eligible_regime_observations: 30
+  minimum_recent_oos_2_round_trips: 8
+  status: pending_registered_coverage_engine

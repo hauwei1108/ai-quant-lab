@@ -26,9 +26,10 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.64.0"
+ENGINE_VERSION = "1.65.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
+    "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-turnover-participation-intraday",
 }
 SUPPORTED_STRATEGIES = [
@@ -172,6 +173,10 @@ from tools.backtest.lib.twse_breadth_intraday import (
 from tools.backtest.lib.gap_rejection_intraday import (
     GapRejectionIntradayError,
     evaluate_gap_rejection_intraday,
+)
+from tools.backtest.lib.large_holder_exit_diffusion import (
+    LargeHolderExitDiffusionError,
+    evaluate_large_holder_exit_diffusion_coverage,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -323,6 +328,15 @@ TAIWAN_SBL_SHORT_PRESSURE_ROOT = (
     / "finmind"
     / "TaiwanDailyShortSaleBalances"
     / "TAIWAN-SBL-SHORT-PRESSURE"
+)
+TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockHoldingSharesPerLargeHolderShare"
+    / "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -662,7 +676,10 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "最低適用 Regime 觀察數必須是至少 12 的整數",
         )
     regime_attribution_lag = candidate.get("regime_attribution_lag")
-    if regime_attribution_lag not in (None, "prior_completed_day"):
+    allowed_regime_lags = (None, "prior_completed_day")
+    if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
+        allowed_regime_lags = (*allowed_regime_lags, "completed_daily_observation_at_entry_and_exit")
+    if regime_attribution_lag not in allowed_regime_lags:
         raise CliError(
             2,
             "research_coverage_regime_lag_invalid",
@@ -837,6 +854,41 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
                 "夜盤 Coverage 必須聲明同一明確 near 契約、完整夜盤 open/close 與 05:00 後歸零",
             )
         profile["session_intersection"] = expected_intersection
+    if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
+        parameters = candidate.get("parameters")
+        expected_parameters = {
+            "source_product": "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE",
+            "large_holder_threshold_shares": 400000,
+            "per_stock_exit_threshold_percentage_points": 0.5,
+            "minimum_cross_sectional_security_count": 500,
+            "minimum_report_gap_calendar_days": 5,
+            "maximum_report_gap_calendar_days": 10,
+            "reference_observations": 52,
+            "minimum_prior_observations": 26,
+            "upper_percentile": 0.80,
+            "availability_embargo_calendar_days": 2,
+            "maximum_holding_trading_days": 10,
+            "minimum_trading_days_to_expiry": 11,
+        }
+        minimum_recent = coverage.get("minimum_recent_oos_2_round_trips")
+        if (
+            not isinstance(parameters, dict)
+            or any(parameters.get(key) != value for key, value in expected_parameters.items())
+            or not isinstance(minimum_recent, int)
+            or isinstance(minimum_recent, bool)
+            or minimum_recent < 1
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "大戶撤退 Coverage 必須固定大戶定義、週頻門檻、持有上限與近期最低交易數",
+            )
+        profile["event_filter"] = {
+            **expected_parameters,
+            "minimum_recent_oos_2_round_trips": minimum_recent,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
+        }
     if regime_attribution_lag is not None:
         profile["regime_attribution_lag"] = regime_attribution_lag
     return profile
@@ -3084,6 +3136,153 @@ def load_taiwan_total_margin_purchase_money(
         )
     if not selected:
         raise CliError(4, "total_margin_market_missing", "Total-margin data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_large_holder_share(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable weekly large-holder-share observations."""
+
+    root = TAIWAN_LARGE_HOLDER_SHARE_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(
+            4,
+            "large_holder_market_missing",
+            "Large-holder-share market data is unavailable",
+        )
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(
+            4,
+            "large_holder_index_invalid",
+            "Large-holder-share snapshot index is invalid",
+        ) from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockHoldingSharesPerLargeHolderShare"
+        or index.get("product") != "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "large_holder_index_invalid", "Large-holder-share identity is invalid")
+    selected_snapshots: list[tuple[date, dict[str, Any]]] = []
+    selected_snapshot_dates: set[date] = set()
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "large_holder_index_invalid", "Large-holder-share entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "large-holder requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "large-holder requested end")
+        if requested_start != requested_end:
+            raise CliError(
+                4,
+                "large_holder_index_invalid",
+                "Large-holder-share snapshots must contain one completed report date",
+            )
+        if not start <= requested_start <= end:
+            continue
+        if requested_start in selected_snapshot_dates:
+            raise CliError(4, "large_holder_snapshot_duplicate", "Large-holder report date is duplicated")
+        selected_snapshot_dates.add(requested_start)
+        selected_snapshots.append((requested_start, snapshot))
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "large_holder_bounded_snapshot_missing",
+            "Sealed large-holder-share chunks do not contain a report in the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockHoldingSharesPerLargeHolderShare",
+        "product": "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE",
+        "signal_scope": "numeric_four_digit_large_holder_share",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "provider_dataset": "TaiwanStockHoldingSharesPer",
+        "large_holder_threshold_shares": 400000,
+        "included_category_rule": "normalized_lower_bound_greater_than_400000",
+        "minimum_eligible_security_count": 100,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "after_two_calendar_days_then_next_complete_tx_observation",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[tuple[str, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for requested_day, snapshot in sorted(selected_snapshots, key=lambda item: item[0]):
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "large_holder_market_missing", "Large-holder-share files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "large_holder_integrity_failed", "Large-holder-share hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "large_holder_manifest_invalid", "Large-holder manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("requested_start") != requested_day.isoformat()
+            or manifest.get("requested_end") != requested_day.isoformat()
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "large_holder_manifest_invalid", "Large-holder safety contract is invalid")
+        raw_lines = data_path.read_text(encoding="utf-8").splitlines()
+        if manifest.get("record_count") != len(raw_lines):
+            raise CliError(4, "large_holder_manifest_invalid", "Large-holder row count is invalid")
+        for line in raw_lines:
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "large-holder date")
+                stock_id = str(row["stock_id"])
+                large_holder_percent = float(row["large_holder_percent"])
+                adjustment_percent = float(row["distribution_adjustment_percent"])
+                category_count = int(row["holding_category_count"])
+                threshold_shares = int(row["large_holder_threshold_shares"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "large_holder_data_invalid", "Large-holder row is invalid") from exc
+            if (
+                row_day != requested_day
+                or re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None
+                or row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_large_holder_share"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from")
+                != "after_two_calendar_days_then_next_complete_tx_observation"
+                or threshold_shares != 400000
+                or category_count < 1
+                or not math.isfinite(large_holder_percent)
+                or not 0.0 <= large_holder_percent <= 100.0
+                or not math.isfinite(adjustment_percent)
+            ):
+                raise CliError(4, "large_holder_data_invalid", "Large-holder row violates its contract")
+            key = (row_day.isoformat(), stock_id)
+            if key in selected:
+                raise CliError(4, "large_holder_data_duplicate", "Large-holder stock/date is duplicated")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "large_holder_market_missing", "Large-holder data has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -11709,7 +11908,12 @@ def command_coverage(args: argparse.Namespace):
     if regime_spec is None:
         raise CliError(4, "research_coverage_regime_required", "預檢 Candidate 必須使用版本化 Regime")
     validate_product_alignment(candidate, product_spec, args.data, config)
-    if str(config.get("session", "day")) != "day":
+    expected_session = (
+        "cross_session_multi_day"
+        if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday"
+        else "day"
+    )
+    if str(config.get("session", "day")) != expected_session:
         raise CliError(2, "research_coverage_session_invalid", "Regime 覆蓋率預檢只接受日盤訊號 Config")
     start = parse_day(config.get("start_date"), "開始日期")
     end = parse_day(config.get("end_date"), "結束日期")
@@ -11725,6 +11929,39 @@ def command_coverage(args: argparse.Namespace):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
     rows, market_evidence = load_market(args.data, start, end)
     series = front_series(rows, "day")
+    large_holder_rows: list[dict[str, Any]] = []
+    large_holder_evidence: list[dict[str, Any]] = []
+    large_holder_daily_curve: list[dict[str, Any]] = []
+    if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "大戶撤退 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        config_parameter_map = {
+            "per_stock_exit_threshold_percentage_points": "large_holder_drop_percentage_points",
+            "minimum_cross_sectional_security_count": "minimum_cross_sectional_security_count",
+            "minimum_report_gap_calendar_days": "minimum_report_gap_calendar_days",
+            "maximum_report_gap_calendar_days": "maximum_report_gap_calendar_days",
+            "reference_observations": "reference_observations",
+            "minimum_prior_observations": "minimum_prior_observations",
+            "upper_percentile": "upper_percentile",
+            "availability_embargo_calendar_days": "availability_embargo_calendar_days",
+            "maximum_holding_trading_days": "maximum_holding_trading_days",
+            "minimum_trading_days_to_expiry": "minimum_trading_days_to_expiry",
+        }
+        if any(
+            config.get(config_field) != event_filter[parameter_field]
+            for parameter_field, config_field in config_parameter_map.items()
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "大戶撤退 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        large_holder_rows, large_holder_evidence = load_taiwan_large_holder_share(start, end)
+        large_holder_daily_curve = term_structure_series(rows, "day")
+        for observation in large_holder_daily_curve:
+            observation["near_contract"] = observation.get("near_contract") or observation.get("contract")
+        apply_contract_expiry_calendar(large_holder_daily_curve, product_spec)
     turnover_rows: list[dict[str, Any]] = []
     turnover_evidence: list[dict[str, Any]] = []
     breadth_rows: list[dict[str, Any]] = []
@@ -12006,6 +12243,41 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
+        recent_windows = config.get("recent_oos_windows")
+        recent_oos_2 = [
+            item
+            for item in recent_windows
+            if isinstance(item, dict) and item.get("name") == "recent_oos_2"
+        ] if isinstance(recent_windows, list) else []
+        if len(recent_oos_2) != 1:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "大戶撤退 Coverage 必須固定唯一 recent_oos_2 區間",
+            )
+        regime_tags_by_date = {
+            str(observation["date"]): tag
+            for observation, tag in zip(series, tags)
+        }
+        try:
+            exact_event_coverage = evaluate_large_holder_exit_diffusion_coverage(
+                weekly_rows=large_holder_rows,
+                daily_rows=large_holder_daily_curve,
+                regime_tags_by_date=regime_tags_by_date,
+                parameters=profile["event_filter"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                recent_oos_2_start=parse_day(recent_oos_2[0].get("start"), "recent_oos_2 開始日期"),
+                recent_oos_2_end=parse_day(recent_oos_2[0].get("end"), "recent_oos_2 結束日期"),
+            )
+        except LargeHolderExitDiffusionError as exc:
+            raise CliError(4, exc.code, exc.message, exc.details) from exc
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     minimum = profile["minimum_eligible_regime_observations"]
     coverage_passed = eligible_regime_observations >= minimum
     if exact_event_coverage:
@@ -12026,12 +12298,23 @@ def command_coverage(args: argparse.Namespace):
             )
             if failed
         ]
+        if (
+            profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday"
+            and exact_event_coverage["recent_oos_2_round_trips"]
+            < profile["event_filter"]["minimum_recent_oos_2_round_trips"]
+        ):
+            exact_event_coverage["failed_gates"].append("minimum_recent_oos_2_round_trips")
         coverage_passed = coverage_passed and (
             exact_event_coverage["eligible_long_events"]
             >= profile["event_filter"]["minimum_long_events"]
             and exact_event_coverage["eligible_short_events"]
             >= profile["event_filter"]["minimum_short_events"]
         )
+        if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
+            coverage_passed = coverage_passed and (
+                exact_event_coverage["recent_oos_2_round_trips"]
+                >= profile["event_filter"]["minimum_recent_oos_2_round_trips"]
+            )
     decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
         "|".join(
@@ -12042,6 +12325,7 @@ def command_coverage(args: argparse.Namespace):
                 *breadth_evidence,
                 *dispersion_evidence,
                 *gap_rejection_evidence,
+                *large_holder_evidence,
             ]
         ).encode("utf-8")
     ).hexdigest()
@@ -12097,6 +12381,8 @@ def command_coverage(args: argparse.Namespace):
             *turnover_evidence,
             *breadth_evidence,
             *dispersion_evidence,
+            *gap_rejection_evidence,
+            *large_holder_evidence,
         ],
         "backtest_executed": False,
         "performance_metrics_calculated": False,

@@ -13,6 +13,10 @@ human_approval:
     large_holder_definition: provider bands beginning at 400001 shares
     public_test_seams: [market_data_sync, market_health]
     tool_scope: research_only_market_cli
+    per_stock_exit_threshold_percentage_points: 0.5
+    market_event_threshold: prior_only_52_week_80th_percentile
+    minimum_prior_weekly_observations: 26
+    holding_exit: earliest_of_bear_end_signal_end_or_10_trading_days
 external_contract:
   owner: FinMind
   provider_dataset: TaiwanStockHoldingSharesPer
@@ -76,3 +80,16 @@ external_validation:
   targeted_tests: 109 passed
   market_health_capability_verified: true
   paper_or_live_authority_granted: false
+research_coverage_outcome:
+  evaluated_at: 2026-08-24T11:03:33+08:00
+  engine: tx-taiwan-large-holder-exit-diffusion-multiday
+  engine_version: 1.65.0
+  decision: coverage_insufficient
+  complete_round_trips: 3
+  required_complete_round_trips: 30
+  recent_oos_2_round_trips: 1
+  required_recent_oos_2_round_trips: 8
+  performance_calculated: false
+  final_holdout_opened: false
+  interpretation: 樣本不足，不能驗證 Edge；不是績效淘汰，也不得降低原門檻救援。
+  downstream_effect: Backtest Run short-circuited; Strategy Library, Paper, Risk, Broker and Live remain unchanged.

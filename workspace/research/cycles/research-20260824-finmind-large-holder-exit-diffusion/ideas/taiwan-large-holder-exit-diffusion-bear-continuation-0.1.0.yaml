@@ -1,0 +1,84 @@
+research_idea_schema_version: 1
+idea_id: taiwan-large-holder-exit-diffusion-bear-continuation-0.1.0
+created_at: 2026-08-24T10:24:56+08:00
+owner: Research Agent
+status: selected_pending_backtest_capability
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-large-holder-exit-diffusion
+hypothesis: Bear Regime 中，若持有超過四十萬股的大戶在大量股票上同步明顯減碼，代表中期風險降低尚未完成，TX 空方壓力可能延續數個交易日。
+economic_mechanism: 股東持股分布反映實際持有結構，不等同單日法人買賣或成交量。大戶跨股票同步退出通常比單日價格雜訊慢，因而只在已確認 Bear 時檢驗數日空方延續；Bull、Sideway 或不確定狀態全部保持現金。
+plain_language_rule: 市場已是空頭，而且本週有異常多股票的大戶持股明顯下降時，下一個安全的 TX 收盤做空；大戶撤退不再異常、市場不再是空頭或持有十天就平倉。
+data_contract:
+  provider: FinMind Sponsor
+  source_dataset: TaiwanStockHoldingSharesPer
+  market_product: TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+  universe: stock_id matches ^[1-9][0-9]{3}$ and exists in both consecutive complete weekly observations
+  large_holder_definition: provider holding bands with normalized lower bound greater than 400000 shares
+  large_holder_share_field: large_holder_percent
+  per_stock_exit: current large_holder_percent minus prior large_holder_percent is at most -0.5 percentage points
+  minimum_cross_sectional_security_count: 500
+  consecutive_report_gap_calendar_days: {minimum: 5, maximum: 10}
+  missing_week_or_stock: exclude from that weekly pair; never fill or join to current listings
+  exit_diffusion: exited_security_count divided by eligible_security_count
+  provider_non_band_adjustment: reconciles distribution total but never enters large-holder share
+  observation_availability: after two calendar days, then only at the next complete TX daily close
+  provider_revision_risk: historical_current_snapshot
+frozen_rule_before_performance:
+  reference_observations: 52
+  minimum_prior_observations: 26
+  upper_percentile: 0.80
+  percentile_reference: prior eligible weekly exit-diffusion observations only; excludes current and future weeks
+  applicable_regime: {direction: Bear, volatility: [Low, Normal, High]}
+  forbidden_regime: [Bull, Sideway, uncertain]
+  short_signal: current exit diffusion is at or above its prior-only 80th percentile and entry-day completed Regime is Bear
+  price_confirmation: none
+  entry: first complete TX daily close after the two-calendar-day data embargo, using that day's explicit near contract
+  exit: earliest of completed Regime leaving Bear, next safely available weekly diffusion falling below its prior-only threshold, explicit contract change, expiry safety, or ten trading days
+  maximum_holding_trading_days: 10
+  minimum_trading_days_to_expiry_at_entry: 11
+  maximum_contracts: 1
+  held_contract_substitution: forbidden
+  same_period_reversal: forbidden
+  reentry_while_position_open: forbidden
+  cash_is_valid: true
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  as_of: 2026-08-24
+  latest_complete_tx_date: 2026-08-19
+  latest_jointly_executable_signal_observation: 2026-08-14
+  old_mechanism_stress: {start: 2010-01-29, end: 2017-12-29, purpose: mechanism_integrity_and_structural_stress_not_sole_current_edge_gate}
+  recent_oos_1: {start: 2018-01-05, end: 2021-12-31, status: sealed_until_coverage_passes}
+  recent_oos_2: {start: 2022-01-07, end: 2025-08-08, status: sealed_until_previous_window_rules_remain_unchanged}
+  final_unseen_holdout: {start: 2025-08-15, end: 2026-08-14, status: sealed_until_all_pre_holdout_gates_pass}
+coverage_gate:
+  minimum_complete_nonoverlapping_round_trips_pre_holdout: 30
+  minimum_complete_nonoverlapping_round_trips_recent_oos_2: 8
+  meaning_if_failed: coverage_insufficient_not_edge_rejection
+falsification:
+  - combined recent OOS 1 and 2 net points after 6 points per side must be positive
+  - combined recent OOS 1 and 2 net points after 8 points per side must remain positive
+  - recent OOS 2 net points after 6 points per side must be positive
+  - combined recent OOS remains positive after removing its largest winner
+  - at least one of the two recent OOS windows must be positive after baseline cost; both need not be profitable
+  - all future-reference, forbidden-regime, position-overlap, held-contract-substitution, unsafe-expiry, missing-held-contract-price and end-of-sample-open-position counters must be zero
+  - any performance failure rejects without inversion, threshold, percentile, Regime, holding-period, universe or cost rescue
+final_holdout_rule:
+  open_once_only_if: all pre-holdout coverage, performance and integrity gates pass without rule changes
+  if_at_least_five_round_trips: baseline net points must be positive and integrity clean
+  if_fewer_than_five_round_trips: outcome is prospective_required rather than historical pass or rejection
+known_failure_modes:
+  - 股權分布可能反映質押、庫存調整或公司行為，不一定是方向性賣壓
+  - 大戶可能把持股拆分到不同帳戶，使級距變動不等於實際賣出
+  - 空頭價格可能已在資料可安全使用前反映持股變化
+  - 週頻訊號可能過慢，十日持有仍承受反彈、夜盤、週末與換月風險
+  - FinMind 歷史資料可能包含後續修訂，本機結果不能直接成為正式 Qualification Evidence
+data_reuse:
+  tx_and_regime_history_seen_by_project: true
+  exact_holding_distribution_signal_performance_seen: false
+  provider_contract_probe_dates_seen_without_signal_or_pnl: [2024-01-05, 2024-01-12]
+  related_daily_breadth_and_institutional_families_seen_and_rejected: true
+  relationship: distinct weekly ownership-state mechanism; does not rescue or overwrite rejected daily-flow families
+  evaluation_use_if_backtested: exploratory_only
+  independent_oos_claim: allowed only for this unseen exact signal family under the frozen recency split
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

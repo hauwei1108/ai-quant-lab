@@ -1,0 +1,60 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-large-holder-exit-diffusion
+created_at: 2026-08-24T10:24:56+08:00
+owner: Research Agent
+status: stopped_coverage_insufficient
+context: workspace/context/tmf-multi-day-regime-specialists-research-1.0.0.yaml
+decision: workspace/decisions/2026-08-24-finmind-large-holder-share-research.yaml
+objective: 驗證 Bear 中全市場大戶持股同步撤退是否能提供成本後最多十個交易日的 TX 空方 Edge。
+research_family: taiwan-large-holder-exit-diffusion
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {run_id: a64f8e853cdd451eb0ce1f9da7f274da, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-0aabafc20ff0ccf12bdb.json
+  index_sha256: 9c0851cae30984436f5d4fbdb9fbacca3fca5fa982381c9497125f950f11bdda
+  focused_recall: workspace/memory/recalls/2026-08-24/memory-recall-e004b8aebab3701c2eb3.json
+  focused_recall_sha256: ec01b25f2c5db56b15c1625e7f91d947efa02144b4dcc4744b4e8d1545e19a59
+  result: no indexed holding-distribution or large-holder diffusion hypothesis
+idea: ideas/taiwan-large-holder-exit-diffusion-bear-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-large-holder-exit-diffusion-bear-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-large-holder-exit-diffusion-bear-continuation-0.1.0.yaml
+hypothesis_fingerprint: fbd158208932f98c891651d079909111a7603e8c7a25106f149389e33aa45808
+configs:
+  pre_holdout_baseline: {path: configs/pre-holdout-baseline.yaml, sha256: 14e2a7bfb134a71441555a6d7c214a9eb7ce47fa010097f9e0e42e5eb7d36a03}
+  pre_holdout_cost_stress: {path: configs/pre-holdout-cost-stress.yaml, sha256: e904f7bc45fb831d975f8eab34bea6f25c0bceb304be506aca9cb7165aca8b94}
+  final_holdout: {path: configs/final-holdout-sealed.yaml, sha256: ff79a35239d465fabba9d156b2322e42b017b7f7fccc9d37f7c65a295c22918d}
+sample_recency:
+  as_of: 2026-08-24
+  latest_complete_tx_date: 2026-08-19
+  old_mechanism_stress: 2010-01-29 through 2017-12-29
+  recent_oos_1: 2018-01-05 through 2021-12-31
+  recent_oos_2: 2022-01-07 through 2025-08-08
+  final_holdout: 2025-08-15 through 2026-08-14 sealed
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage_probe:
+  attempted_at: 2026-08-24T10:27:38+08:00
+  run_id: 275cc88b4e67474c9e5fd6445fcf77d8
+  result: blocked_before_data_access
+  error_code: research_coverage_engine_invalid
+  performance_seen: false
+  event_count_seen: false
+coverage_result:
+  executed_at: 2026-08-24T11:03:33+08:00
+  engine_version: 1.65.0
+  decision: coverage_insufficient
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: ab5a2f7c46235dca0ae8604b606efa3bf1ed0b0d6b552c5d35d4eb5d0f1deeac
+  weekly_report_observations: 442
+  eligible_diffusion_observations: 348
+  threshold_ready_observations: 322
+  triggered_weekly_observations: 69
+  complete_round_trips: 3
+  minimum_complete_round_trips: 30
+  recent_oos_2_round_trips: 1
+  minimum_recent_oos_2_round_trips: 8
+  performance_seen: false
+  final_holdout_opened: false
+  semantic: insufficient_executable_sample_not_edge_rejection
+  next_action: stop_family_without_threshold_reduction_or_run

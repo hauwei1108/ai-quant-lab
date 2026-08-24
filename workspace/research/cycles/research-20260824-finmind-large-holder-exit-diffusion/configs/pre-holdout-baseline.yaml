@@ -1,0 +1,34 @@
+backtest_config_schema_version: 1
+config_id: taiwan-large-holder-exit-diffusion-pre-holdout-baseline
+status: frozen
+mode: research
+product: TX
+session: cross_session_multi_day
+start_date: 2010-01-29
+end_date: 2025-08-08
+evaluation_start_date: 2010-01-29
+evaluation_end_date: 2025-08-08
+old_mechanism_stress: {start: 2010-01-29, end: 2017-12-29}
+recent_oos_windows:
+  - {name: recent_oos_1, start: 2018-01-05, end: 2021-12-31}
+  - {name: recent_oos_2, start: 2022-01-07, end: 2025-08-08}
+large_holder_drop_percentage_points: 0.5
+minimum_cross_sectional_security_count: 500
+minimum_report_gap_calendar_days: 5
+maximum_report_gap_calendar_days: 10
+reference_observations: 52
+minimum_prior_observations: 26
+upper_percentile: 0.80
+availability_embargo_calendar_days: 2
+maximum_holding_trading_days: 10
+minimum_trading_days_to_expiry: 11
+cost_points_per_side: 6
+stress_cost_points_per_side: 8
+annualization_periods: 252
+point_value_twd: 200
+parameter_search: forbidden
+final_holdout_access: sealed
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

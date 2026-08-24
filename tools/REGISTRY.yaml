@@ -530,8 +530,8 @@ tools:
         command: backtest coverage
         before_strategy_register: required
         minimum_eligible_regime_observations: 12
-        current_session_scope: day_signal_to_day_execution_only
-        night_or_cross_session_effect: reject_until_session_intersection_coverage_supported
+        current_session_scope: day_signal_to_day_execution_plus_registered_large_holder_cross_session_multi_day_coverage
+        night_or_cross_session_effect: reject_except_registered_large_holder_coverage_only_engine
         insufficient_effect: no_candidate_no_backtest_run
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
@@ -572,8 +572,9 @@ tools:
       - tx-dealer-hedging-pressure-intraday
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
+      - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.64.0
+    engine_version: 1.65.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
