@@ -26,6 +26,126 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_taiex_tpex_total_return_adapter_returns_exact_paired_dates(self) -> None:
+        taiex_payload = {
+            "msg": "success",
+            "status": 200,
+            "data": [
+                {"date": "2024-01-02", "stock_id": "TAIEX", "price": 100.0},
+                {"date": "2024-01-03", "stock_id": "TAIEX", "price": 101.0},
+            ],
+        }
+        tpex_payload = {
+            "msg": "success",
+            "status": 200,
+            "data": [
+                {"date": "2024-01-02", "stock_id": "TPEx", "price": 200.0},
+                {"date": "2024-01-03", "stock_id": "TPEx", "price": 198.0},
+            ],
+        }
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[
+                FakeResponse(json.dumps(taiex_payload).encode("utf-8")),
+                FakeResponse(json.dumps(tpex_payload).encode("utf-8")),
+            ],
+        ) as urlopen:
+            result = sources.fetch_finmind_taiex_tpex_total_return(
+                "test-token",
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2024-01-02",
+                    "market": "TAIWAN",
+                    "scope": "taiex_tpex_total_return_indices",
+                    "taiex_total_return_index": 100.0,
+                    "tpex_total_return_index": 200.0,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                },
+                {
+                    "date": "2024-01-03",
+                    "market": "TAIWAN",
+                    "scope": "taiex_tpex_total_return_indices",
+                    "taiex_total_return_index": 101.0,
+                    "tpex_total_return_index": 198.0,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                },
+            ],
+        )
+        self.assertEqual(urlopen.call_count, 2)
+        requested_urls = [call.args[0].full_url for call in urlopen.call_args_list]
+        self.assertTrue(all("dataset=TaiwanStockTotalReturnIndex" in url for url in requested_urls))
+        self.assertIn("data_id=TAIEX", requested_urls[0])
+        self.assertIn("data_id=TPEx", requested_urls[1])
+
+    def test_finmind_taiex_tpex_total_return_adapter_rejects_incomplete_pairs(self) -> None:
+        payloads = [
+            {
+                "msg": "success",
+                "status": 200,
+                "data": [
+                    {"date": "2024-01-02", "stock_id": "TAIEX", "price": 100.0},
+                    {"date": "2024-01-03", "stock_id": "TAIEX", "price": 101.0},
+                ],
+            },
+            {
+                "msg": "success",
+                "status": 200,
+                "data": [
+                    {"date": "2024-01-02", "stock_id": "TPEx", "price": 200.0},
+                ],
+            },
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[
+                FakeResponse(json.dumps(payload).encode("utf-8"))
+                for payload in payloads
+            ],
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_finmind_taiex_tpex_total_return(
+                    "test-token",
+                    date(2024, 1, 2),
+                    date(2024, 1, 3),
+                )
+
+        self.assertEqual(
+            raised.exception.error_code,
+            "finmind_total_return_pair_incomplete",
+        )
+
+    def test_finmind_taiex_tpex_total_return_adapter_rejects_provider_failure_status(self) -> None:
+        payload = {
+            "msg": "quota exceeded",
+            "status": 402,
+            "data": [
+                {"date": "2024-01-02", "stock_id": "TAIEX", "price": 100.0},
+            ],
+        }
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps(payload).encode("utf-8")),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_finmind_taiex_tpex_total_return(
+                    "test-token",
+                    date(2024, 1, 2),
+                    date(2024, 1, 2),
+                )
+
+        self.assertEqual(raised.exception.error_code, "finmind_total_return_provider_error")
+
     def test_finmind_etf_attention_omits_date_when_exact_pair_is_incomplete(self) -> None:
         rows = [
             {

@@ -1,0 +1,56 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiex-tpex-relative-risk-appetite-bear-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-24T21:25:00+08:00
+owner: Research Agent
+family_id: taiex-tpex-relative-risk-appetite-bear-continuation
+strategy_role: regime_specialist
+engine_id: tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
+hypothesis: Bear 中，前一完整日 TPEx 含息報酬低於 TAIEX 含息報酬，且 TX 日盤同日下跌，代表風險偏好廣泛轉弱；下一完整 TX 日盤可能延續下跌。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-finmind-taiex-tpex-risk-appetite/ideas/taiex-tpex-relative-risk-appetite-bear-continuation-0.1.0.yaml
+  sha256: 2416e512c458855e8c3908e9915449006cecb782d4fc4e4ac129e1a919cd6c22
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE
+  source_dataset: TaiwanStockTotalReturnIndex
+  taiex_field: taiex_total_return_index
+  tpex_field: tpex_total_return_index
+  signal_field: tpex_return_minus_taiex_return
+  require_negative_relative_return: true
+  require_negative_tx_signal_day_open_to_close: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 60
+  minimum_short_events: 60
+  minimum_recent_window_events: {recent_oos_1: 20, ai_era_oos_2: 20}
+sample_plan:
+  warmup_data: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  ai_era_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  pre_ai_use: mechanism_and_stress
+  ai_era_use: primary_current_edge_screen
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -563,6 +563,24 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_taiex_tpex_total_return:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockTotalReturnIndex
+      dataset: TaiwanStockTotalReturnIndex
+      product: TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE
+      series: [TAIEX, TPEx]
+      fields: [taiex_total_return_index, tpex_total_return_index]
+      pairing: exact_same_date_required
+      decision_usable_from: next_trading_day_only
+      historical_revision_risk: provider_history_may_include_later_corrections
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -685,10 +703,11 @@ tools:
       - tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
       - tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
       - tx-twse-sector-relative-strength-sideway-reversal-intraday
+      - tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.73.0
+    engine_version: 1.74.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -807,6 +826,23 @@ tools:
         signal_cutoff: prior_completed_twse_and_tx_day
         threshold_reference: prior_only_252_observations_minimum_126
         execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday:
+        capability: coverage_only
+        run_runtime: unsupported
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiex-tpex-relative-risk-appetite-bear-continuation]
+        provider_dataset: TaiwanStockTotalReturnIndex
+        exact_series: [TAIEX, TPEx]
+        signal: negative_tpex_minus_taiex_total_return_with_negative_tx_day_return
+        signal_cutoff: prior_completed_paired_indices_tx_and_regime_day
+        percentile_threshold: none
+        regime_gate: required_prior_completed_Bear_short_only
+        historical_revision_risk: provider_history_may_include_later_corrections
+        qualification_eligible: false
+        execution_intersection: next_complete_day_same_contract_open_to_close
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
       tx-taiwan-four-digit-breadth-intraday:

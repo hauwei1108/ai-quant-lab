@@ -1,0 +1,69 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-taiex-tpex-risk-appetite
+created_at: 2026-08-24T21:09:30+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Bear 中櫃買含息報酬落後上市加權含息報酬、且 TX 同日下跌時，下一完整 TX 日盤是否延續下跌。
+research_family: taiex-tpex-relative-risk-appetite-bear-continuation
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: c6c8d70292504db7924f868e30f9043e
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-24/memory-index-bf1a99fccbb2439e445b.json
+  index_sha256: d911df141a784030fed961af1495ae68aff4acee26172cc6da6cd4b5874ca661
+  broad_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-24ac287e0616e627ae55.json
+    sha256: 3573d045bd955df99a50eec10dfd8521cd2157b3a827080c1e4d393f1e384527
+    result_count: 0
+  sideway_rejection_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-59a69ed64ad96ebafe84.json
+    sha256: dcab150a7b027663d612ae4a10dfa16c50d45280667b28ec58086b85c5449147
+    result_count: 7
+idea: ideas/taiex-tpex-relative-risk-appetite-bear-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiex-tpex-relative-risk-appetite-bear-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiex-tpex-relative-risk-appetite-bear-continuation-0.1.0.yaml
+coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  warmup_data: 2018-12-28 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  ai_era_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_ai_era_oos_2_events: 20
+  failure_effect: reject_before_performance_without_changing_signs_regime_or_dates
+capability_precheck:
+  finmind_token: available
+  provider_dataset_documented: TaiwanStockTotalReturnIndex
+  provider_documented_history_start: 2003-01-01
+  required_series: [TAIEX, TPEx]
+  market_cli_dataset: available_research_only
+  backtest_coverage_engine: available_coverage_only
+  local_snapshot_record_count: 1611
+  local_snapshot_data_sha256: f086778e814a8b2cb79e672ec4f498f1e0c7c5fad85f2526820c8f943d3541e6
+  local_snapshot_manifest_sha256: 9798896a339b7500f52af39a815655979e5d649d2533cfa53098d633dee46ee9
+  new_index_values_seen: true
+  event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_124_market_and_234_backtest_tests
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: bc92684ed0ae898be6ee09cbd3af749e5f122e796e080c957983d4339f5d2e91
+  total_events: 46
+  short_events: 46
+  recent_oos_1_events: 31
+  ai_era_oos_2_events: 15
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_ai_era_oos_2_events]
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

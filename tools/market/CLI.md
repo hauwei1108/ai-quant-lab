@@ -31,7 +31,8 @@ market data sync --source taifex --dataset large-trader-open-interest --product 
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
 market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -305,6 +306,16 @@ Risk、Broker 或 Live 副作用。由於官方網站會限制大量逐日請求
 日期、重複列或非正指數值不符即拒絕。資料只可從下一交易日使用，Snapshot 固定不可變、
 `research_only=true`、`qualification_eligible=false`，不支援 Signal、Paper、Risk、Broker、Automation、
 部署或 Live。
+
+FinMind 的上市加權與櫃買含息指數配對資料保存於：
+
+`workspace/data/market/finmind/TaiwanStockTotalReturnIndex/TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE/`
+
+`taiex-tpex-total-return-relative` 只接受 `TaiwanStockTotalReturnIndex` 的 `TAIEX` 與 `TPEx`。
+兩個系列必須在每個日期成對、值為正且不可重複，否則整批拒絕；只保存兩個含息指數，不保存或產生
+投資訊號。資料固定只能從下一交易日使用，歷史值可能包含 Provider 後來修訂，因此 Snapshot 只供
+本機 Research 與淘汰，`qualification_eligible=false`。任何準備升級的候選仍須在 AWS Development
+依相同凍結資料契約重跑；此能力沒有 Paper、Risk、Broker、Automation、部署或 Live 效果。
 
 `put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 

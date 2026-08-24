@@ -1,0 +1,78 @@
+research_idea_schema_version: 1
+idea_id: taiex-tpex-relative-risk-appetite-bear-continuation-0.1.0
+created_at: 2026-08-24T21:09:30+08:00
+owner: Research Agent
+status: selected_pending_capability_approval
+mode: research
+strategy_role: regime_specialist
+family_id: taiex-tpex-relative-risk-appetite-bear-continuation
+hypothesis: Bear 中，前一完整交易日的櫃買含息報酬低於上市加權含息報酬，且 TX 日盤同日下跌，代表中小型股風險偏好同步轉弱；下一完整 TX 日盤可能延續下跌。
+economic_mechanism: 櫃買市場相對偏中小型與高風險股票。Bear 中，櫃買含息報酬進一步落後大型權值股，同時 TX 已下跌，可能表示賣壓不只來自少數權值股，而是風險偏好廣泛惡化，因此隔日較可能延續而非立即反彈。
+frequency_design:
+  tail_percentile_required: false
+  rolling_parameter_search: forbidden
+  daily_condition: strict sign of TPEx minus TAIEX total return plus negative TX day return
+  reason: 避免再次依賴近年愈來愈少見的極端尾端事件。
+frontier_distinction:
+  prior_sector_relative_rule: 電子對金融、Sideway、極端分位、雙向反轉；本規則是櫃買對上市、Bear、每日符號、單向延續。
+  stock_breadth_rules: 不計個股上漲家數、弱勢收盤、成交集中或混合市場四碼證券。
+  financing_and_shorting: 不使用融資、融券、借券或大戶持股。
+  institutional_flow: 不使用外資、投信或自營商。
+market: {signal_market: TAIEX and TPEx total-return indices, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockTotalReturnIndex
+  provider_documentation: https://finmind.github.io/tutor/TaiwanMarket/Technical/
+  source_product: TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE
+  required_series: [TAIEX, TPEx]
+  required_fields: [date, stock_id, price]
+  one_positive_value_per_series_date: required
+  decision_usable_from: next_trading_day_only
+  historical_revision_risk: provider_history_may_include_later_corrections
+  qualification_eligible: false_until_exact_aws_development_rerun
+frozen_event_rule:
+  taiex_return: TAIEX price / prior TAIEX price - 1
+  tpex_return: TPEx price / prior TPEx price - 1
+  relative_return: tpex_return - taiex_return
+  short: relative_return < 0 and TX signal-day open-to-close return < 0 and prior-completed Regime is Bear
+  equality_or_conflict: cash
+  percentile_or_tail_threshold: none
+regime_eligibility:
+  applicable: {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  forbidden: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  warmup_data: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  ai_era_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  pre_ai_use: mechanism_and_stress
+  ai_era_use: primary_current_edge_screen
+coverage_falsification:
+  minimum_total_exact_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_ai_era_oos_2_events: 20
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change series, signs, Bear Regime, event minimums, dates or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - combined recent net points must be positive after both 6 and 8 points per side
+  - ai_era_oos_2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - all integrity counters must be zero
+evidence_use:
+  local_result: exploratory_only
+  related_market_breadth_history_seen: true
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

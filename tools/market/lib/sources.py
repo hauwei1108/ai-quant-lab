@@ -1099,6 +1099,149 @@ def fetch_finmind_all_stock_daily(
     return rows
 
 
+def fetch_finmind_taiex_tpex_total_return(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch exact paired TAIEX and TPEx total-return index observations."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+
+    series_by_id: dict[str, dict[str, float]] = {}
+    for series_id in ("TAIEX", "TPEx"):
+        query = urllib.parse.urlencode(
+            {
+                "dataset": "TaiwanStockTotalReturnIndex",
+                "data_id": series_id,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+            }
+        )
+        request = urllib.request.Request(
+            f"{FINMIND_API}?{query}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_http_error",
+                "FinMind rejected the total-return index request",
+                {"http_status": exc.code, "series": series_id},
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_unavailable",
+                "FinMind total-return index data is unavailable",
+                {"series": series_id},
+            ) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_invalid_response",
+                "FinMind total-return index response is not valid JSON",
+                {"series": series_id},
+            ) from exc
+
+        if (
+            not isinstance(payload, dict)
+            or payload.get("status") != 200
+            or payload.get("msg") != "success"
+        ):
+            raise MarketSourceError(
+                4,
+                "finmind_total_return_provider_error",
+                "FinMind total-return index request did not succeed",
+                {"series": series_id},
+            )
+        rows = payload.get("data")
+        if not isinstance(rows, list) or not rows:
+            raise MarketSourceError(
+                4,
+                "finmind_total_return_empty",
+                "FinMind returned no total-return index observations",
+                {"series": series_id},
+            )
+        values: dict[str, float] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                raise MarketSourceError(
+                    4,
+                    "finmind_total_return_schema_mismatch",
+                    "FinMind total-return index row is invalid",
+                    {"series": series_id},
+                )
+            try:
+                row_date = date.fromisoformat(str(row["date"]))
+                row_series = str(row["stock_id"])
+                value = float(row["price"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_total_return_schema_mismatch",
+                    "FinMind total-return index row violates its contract",
+                    {"series": series_id},
+                ) from exc
+            if row_series != series_id or not math.isfinite(value) or value <= 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_total_return_invalid",
+                    "FinMind total-return index identity and price must be valid",
+                    {"series": series_id, "date": row_date.isoformat()},
+                )
+            if not start_date <= row_date <= end_date:
+                raise MarketSourceError(
+                    4,
+                    "finmind_total_return_date_out_of_range",
+                    "FinMind total-return index date is outside the request",
+                    {"series": series_id, "date": row_date.isoformat()},
+                )
+            day_text = row_date.isoformat()
+            if day_text in values:
+                raise MarketSourceError(
+                    4,
+                    "finmind_total_return_duplicate",
+                    "FinMind total-return index contains a duplicate date",
+                    {"series": series_id, "date": day_text},
+                )
+            values[day_text] = value
+        series_by_id[series_id] = values
+
+    taiex_dates = set(series_by_id["TAIEX"])
+    tpex_dates = set(series_by_id["TPEx"])
+    if taiex_dates != tpex_dates:
+        raise MarketSourceError(
+            4,
+            "finmind_total_return_pair_incomplete",
+            "TAIEX and TPEx total-return dates do not match exactly",
+            {
+                "taiex_only": sorted(taiex_dates - tpex_dates),
+                "tpex_only": sorted(tpex_dates - taiex_dates),
+            },
+        )
+    return [
+        {
+            "date": day_text,
+            "market": "TAIWAN",
+            "scope": "taiex_tpex_total_return_indices",
+            "taiex_total_return_index": series_by_id["TAIEX"][day_text],
+            "tpex_total_return_index": series_by_id["TPEx"][day_text],
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+        for day_text in sorted(taiex_dates)
+    ]
+
+
 def fetch_finmind_all_stock_holding_shares(
     token: str,
     observation_date: date,

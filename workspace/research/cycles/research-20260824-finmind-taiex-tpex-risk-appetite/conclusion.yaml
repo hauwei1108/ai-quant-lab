@@ -1,0 +1,39 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-taiex-tpex-risk-appetite
+created_at: 2026-08-24T21:26:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiex-tpex-relative-risk-appetite-bear-continuation
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260824-finmind-taiex-tpex-risk-appetite/coverage/recent-pre-holdout-coverage.json
+  sha256: bc92684ed0ae898be6ee09cbd3af749e5f122e796e080c957983d4339f5d2e91
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 46
+  required_short_events: 60
+  observed_short_events: 46
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 31
+  required_ai_era_oos_2_events: 20
+  observed_ai_era_oos_2_events: 15
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_ai_era_oos_2_events]
+interpretation:
+  - 2019–2022 的 Bear 可執行事件數達到事前門檻，但 2023–2025 只剩 15 次。
+  - 近期事件不足，因此無法用原證據設計可靠檢驗目前 Edge；不得把門檻從 20 降到 15 救援。
+  - coverage_insufficient 不代表已證明策略沒有 Edge，只代表它不適合目前需要足夠近期觀察的歷史驗證路徑。
+  - 不執行績效回測、不登錄 Strategy Library，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: TAIEX／TPEx 含息相對強弱可驗證中小型股風險偏好，但與 Bear、TX 同跌三條件相交後，AI 時代頻率明顯不足。
+  rejected_exact_rule: negative TPEx-minus-TAIEX total return plus negative TX day return under prior-completed Bear, next-day short
+  next_direction: 尋找 AI 時代自然頻率更高、但仍反映中小型股風險偏好的 Bear／Sideway 訊號；不得把本規則的 Bear、符號或事件門檻放寬後當成同一次試驗。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

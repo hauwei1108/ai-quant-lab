@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.73.0"
+ENGINE_VERSION = "1.74.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -35,6 +35,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
     "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
+    "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -384,6 +385,15 @@ TWSE_SECTOR_TOTAL_RETURN_ROOT = (
     / "twse"
     / "TwseSectorTotalReturn"
     / "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+)
+FINMIND_TAIEX_TPEX_TOTAL_RETURN_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockTotalReturnIndex"
+    / "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE"
 )
 TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
     ROOT
@@ -1122,6 +1132,68 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         profile["event_filter"] = {
             **expected_fixed,
             **{field: event_filter[field] for field in integer_fields},
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+            "taiex_field": "taiex_total_return_index",
+            "tpex_field": "tpex_total_return_index",
+            "signal_field": "tpex_return_minus_taiex_return",
+            "require_negative_relative_return": True,
+            "require_negative_tx_signal_day_open_to_close": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Bear_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_oos_1", "ai_era_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "ai_era_oos_2"]
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TAIEX/TPEx 相對風險偏好 Coverage 必須固定雙指數符號、Bear 空方及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
@@ -2019,6 +2091,114 @@ def twse_sector_relative_strength_event_coverage(
         "reference_ready_observations": reference_ready,
         "lower_relative_return_extreme_observations": lower_extreme_observations,
         "upper_relative_return_extreme_observations": upper_extreme_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def taiex_tpex_relative_risk_appetite_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    paired_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count executable Bear shorts after negative TPEx-vs-TAIEX relative return."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    ordered_rows = sorted(paired_rows, key=lambda row: str(row["date"]))
+    relative_returns: dict[str, float] = {}
+    previous_row: dict[str, Any] | None = None
+    for row in ordered_rows:
+        if previous_row is not None:
+            taiex_return = (
+                float(row["taiex_total_return_index"])
+                / float(previous_row["taiex_total_return_index"])
+                - 1.0
+            )
+            tpex_return = (
+                float(row["tpex_total_return_index"])
+                / float(previous_row["tpex_total_return_index"])
+                - 1.0
+            )
+            relative_returns[str(row["date"])] = tpex_return - taiex_return
+        previous_row = row
+
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    signal_field_ready = 0
+    negative_relative_observations = 0
+    negative_tx_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        relative_return = relative_returns.get(observation_date.isoformat())
+        signal_field_ready += int(relative_return is not None)
+        if relative_return is None or relative_return >= 0:
+            continue
+        negative_relative_observations += 1
+        if observation.get("open") is None or observation.get("close") is None:
+            continue
+        if float(observation["close"]) >= float(observation["open"]):
+            continue
+        negative_tx_observations += 1
+        if series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+            or tag.get("volatility") not in ("Low", "Normal", "High")
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "negative_relative_return_observations": negative_relative_observations,
+        "negative_tx_signal_day_observations": negative_tx_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -6114,6 +6294,143 @@ def load_twse_sector_total_return(
             4,
             "twse_sector_total_return_required_date_missing",
             "TWSE sector total-return data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_finmind_taiex_tpex_total_return(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable paired TAIEX and TPEx total-return observations."""
+
+    root = FINMIND_TAIEX_TPEX_TOTAL_RETURN_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "taiex_tpex_total_return_missing", "TAIEX/TPEx total-return data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "taiex_tpex_total_return_index_invalid", "TAIEX/TPEx total-return index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockTotalReturnIndex"
+        or index.get("product") != "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "taiex_tpex_total_return_index_invalid", "TAIEX/TPEx total-return identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "taiex_tpex_total_return_index_invalid", "TAIEX/TPEx total-return entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "TAIEX/TPEx requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "TAIEX/TPEx requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "taiex_tpex_total_return_bounded_snapshot_missing",
+            "Sealed TAIEX/TPEx total-return snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockTotalReturnIndex",
+        "product": "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+        "provider_dataset": "TaiwanStockTotalReturnIndex",
+        "series": ["TAIEX", "TPEx"],
+        "scope": "taiex_tpex_total_return_indices",
+        "fields": ["taiex_total_return_index", "tpex_total_return_index"],
+        "pairing": "exact_same_date_required",
+        "decision_usable_from": "next_trading_day_only",
+        "historical_revision_risk": "provider_history_may_include_later_corrections",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "taiex_tpex_total_return_missing", "TAIEX/TPEx total-return files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "taiex_tpex_total_return_integrity_failed", "TAIEX/TPEx total-return hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "taiex_tpex_total_return_manifest_invalid", "TAIEX/TPEx total-return manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "taiex_tpex_total_return_manifest_invalid", "TAIEX/TPEx total-return safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "TAIEX/TPEx total-return date")
+                taiex = float(row["taiex_total_return_index"])
+                tpex = float(row["tpex_total_return_index"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "taiex_tpex_total_return_data_invalid", "TAIEX/TPEx total-return row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN"
+                or row.get("scope") != "taiex_tpex_total_return_indices"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or not math.isfinite(taiex)
+                or not math.isfinite(tpex)
+                or taiex <= 0
+                or tpex <= 0
+            ):
+                raise CliError(4, "taiex_tpex_total_return_data_invalid", "TAIEX/TPEx total-return row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "taiex_tpex_total_return_data_duplicate", "TAIEX/TPEx total-return data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "taiex_tpex_total_return_missing", "TAIEX/TPEx total-return data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "taiex_tpex_total_return_required_date_missing",
+            "TAIEX/TPEx total-return data is missing required TX trading dates",
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
@@ -13867,7 +14184,10 @@ def command_coverage(args: argparse.Namespace):
     if not (start <= evaluation_start <= evaluation_end <= end):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
     market_start = start
-    if profile.get("engine_id") == "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday":
+    if profile.get("engine_id") in {
+        "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+        "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+    }:
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
             raise CliError(2, "research_coverage_window_invalid", "ETF attention 暖身資料必須早於評估期間")
@@ -13932,6 +14252,9 @@ def command_coverage(args: argparse.Namespace):
     sector_total_return_rows: list[dict[str, Any]] = []
     sector_total_return_evidence: list[dict[str, Any]] = []
     sector_total_return_recent_windows: list[dict[str, Any]] | None = None
+    taiex_tpex_total_return_rows: list[dict[str, Any]] = []
+    taiex_tpex_total_return_evidence: list[dict[str, Any]] = []
+    taiex_tpex_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -14350,6 +14673,52 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TAIEX/TPEx 相對風險偏好 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "taiex_field": event_filter["taiex_field"],
+            "tpex_field": event_filter["tpex_field"],
+            "signal_field": event_filter["signal_field"],
+            "require_negative_relative_return": event_filter["require_negative_relative_return"],
+            "require_negative_tx_signal_day_open_to_close": event_filter["require_negative_tx_signal_day_open_to_close"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TAIEX/TPEx 相對風險偏好 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "TAIEX/TPEx 相對風險偏好 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "TAIEX/TPEx 相對風險偏好 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        taiex_tpex_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        taiex_tpex_total_return_rows, taiex_tpex_total_return_evidence = (
+            load_finmind_taiex_tpex_total_return(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -14474,6 +14843,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
             sector_total_return_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
+        exact_event_coverage = taiex_tpex_relative_risk_appetite_event_coverage(
+            series,
+            coverage_tags,
+            taiex_tpex_total_return_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            taiex_tpex_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -14696,10 +15081,10 @@ def command_coverage(args: argparse.Namespace):
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
                 if count < minimum_each_window
             )
-        if (
-            profile.get("engine_id")
-            == "tx-twse-sector-relative-strength-sideway-reversal-intraday"
-        ):
+        if profile.get("engine_id") in {
+            "tx-twse-sector-relative-strength-sideway-reversal-intraday",
+            "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+        }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
@@ -14751,10 +15136,10 @@ def command_coverage(args: argparse.Namespace):
                 count >= exact_event_coverage["minimum_events_each_recent_window"]
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
-        if (
-            profile.get("engine_id")
-            == "tx-twse-sector-relative-strength-sideway-reversal-intraday"
-        ):
+        if profile.get("engine_id") in {
+            "tx-twse-sector-relative-strength-sideway-reversal-intraday",
+            "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+        }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
@@ -14783,6 +15168,7 @@ def command_coverage(args: argparse.Namespace):
                 *institutional_disagreement_evidence,
                 *etf_attention_evidence,
                 *sector_total_return_evidence,
+                *taiex_tpex_total_return_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -14846,6 +15232,7 @@ def command_coverage(args: argparse.Namespace):
             *institutional_disagreement_evidence,
             *etf_attention_evidence,
             *sector_total_return_evidence,
+            *taiex_tpex_total_return_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-taiex-tpex-relative-risk-appetite-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T21:25:00+08:00
+owner: Research Agent
+engine_id: tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中，TPEx 單日含息報酬低於 TAIEX，且同日 TX 收跌時，下一完整 TX 日盤做空。
+falsifiable_claim: 封存前樣本至少 60 次可執行空方事件，2019–2022 與 2023–2025 各至少 20 次；通過才可看績效，失敗不改符號、Regime、日期或門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day TPEx total return minus TAIEX total return is strictly negative, TX open-to-close return is negative, and prior-completed Regime is Bear
+  direction: short only; equality, conflict or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE
+  source_dataset: TaiwanStockTotalReturnIndex
+  taiex_field: taiex_total_return_index
+  tpex_field: tpex_total_return_index
+  signal_field: tpex_return_minus_taiex_return
+  require_negative_relative_return: true
+  require_negative_tx_signal_day_open_to_close: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  require_negative_relative_return: [true]
+  require_negative_tx_signal_day_open_to_close: [true]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only exact paired FinMind TAIEX and TPEx total-return index levels enter the relative-return signal
+  - each date must be unique, paired across both series and contain positive index levels
+  - daily relative return is TPEx total return minus TAIEX total return
+  - no percentile, rolling threshold or tail filter is allowed
+  - relative return must be strictly negative and signal-day TX open-to-close return must be strictly negative
+  - equality, missing data or any non-applicable Regime results in cash
+  - only prior-completed Bear Low, Normal or High permits a short exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable short events across both pre-holdout windows
+  - fewer than 20 exact executable events in recent_oos_1
+  - fewer than 20 exact executable events in ai_era_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - ai_era_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiex-tpex-relative-risk-appetite-bear-continuation
+  cycle_id: research-20260824-finmind-taiex-tpex-risk-appetite
+  hypothesis_fingerprint: 2416e512c458855e8c3908e9915449006cecb782d4fc4e4ac129e1a919cd6c22
+  prior_result_access: Existing breadth, institutional, financing, shorting, ETF-attention and official sector-relative results were reviewed; none used the exact TPEx-minus-TAIEX total-return sign rule.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 以自然發生的市場相對強弱符號取代近年稀少的極端尾端事件，並只在 Bear 測試空方延續。
+  data_reuse_disclosure: TX 與 Regime 歷史曾用於其他研究；本精確 FinMind 雙指數規則尚未看過事件數或績效，本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE
+    taiex_field: taiex_total_return_index
+    tpex_field: tpex_total_return_index
+    signal_field: tpex_return_minus_taiex_return
+    require_negative_relative_return: true
+    require_negative_tx_signal_day_open_to_close: true
+    maximum_calendar_gap_days: 4
+    direction_alignment: Bear_short
+    minimum_total_events: 60
+    minimum_long_events: 0
+    minimum_short_events: 60
+    minimum_recent_window_events: {recent_oos_1: 20, ai_era_oos_2: 20}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: ai_era_oos_2, start: '2023-01-03', end: '2025-08-19'}

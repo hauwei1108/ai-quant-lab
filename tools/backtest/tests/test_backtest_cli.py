@@ -745,6 +745,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_twse_sector_total_return",
                 None,
             ),
+            "load_finmind_taiex_tpex_total_return": getattr(
+                BACKTEST,
+                "load_finmind_taiex_tpex_total_return",
+                None,
+            ),
             "load_taiwan_foreign_trust_disagreement_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_foreign_trust_disagreement_breadth",
@@ -1398,6 +1403,124 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(
             coverage["minimum_recent_window_events"],
             {"ai_era_oos_1": 6, "ai_era_oos_2": 5},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
+
+    def test_taiex_tpex_relative_risk_appetite_coverage_counts_only_executable_bear_shorts(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
+        windows = [
+            {
+                "name": "recent_oos_1",
+                "start": dates[1].isoformat(),
+                "end": dates[7].isoformat(),
+            },
+            {
+                "name": "ai_era_oos_2",
+                "start": dates[7].isoformat(),
+                "end": dates[13].isoformat(),
+            },
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+                        "taiex_field": "taiex_total_return_index",
+                        "tpex_field": "tpex_total_return_index",
+                        "signal_field": "tpex_return_minus_taiex_return",
+                        "require_negative_relative_return": True,
+                        "require_negative_tx_signal_day_open_to_close": True,
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Bear_short",
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 12,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 6,
+                            "ai_era_oos_2": 6,
+                        },
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "data_start_date": dates[0].isoformat(),
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[1].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+                "taiex_field": "taiex_total_return_index",
+                "tpex_field": "tpex_total_return_index",
+                "signal_field": "tpex_return_minus_taiex_return",
+                "require_negative_relative_return": True,
+                "require_negative_tx_signal_day_open_to_close": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [
+            {"direction": "Bear", "volatility": "Normal"}
+            for _ in dates
+        ]
+        tpex_level = 1000.0
+        paired_rows = []
+        for trading_day in dates:
+            paired_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "taiex_total_return_index": 1000.0,
+                    "tpex_total_return_index": tpex_level,
+                }
+            )
+            tpex_level *= 0.99
+        BACKTEST.load_finmind_taiex_tpex_total_return = lambda *_args, **_kwargs: (
+            paired_rows,
+            [{"type": "market_manifest", "sha256": "taiex-tpex-total-return-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("taiex-tpex-risk-appetite.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 12)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 6, "ai_era_oos_2": 6},
         )
         self.assertEqual(coverage["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])

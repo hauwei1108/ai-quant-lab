@@ -2632,6 +2632,85 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_finmind_taiex_tpex_total_return_sync_is_paired_research_only_and_visible_through_status(self) -> None:
+        rows = [
+            {
+                "date": "2024-01-02",
+                "market": "TAIWAN",
+                "scope": "taiex_tpex_total_return_indices",
+                "taiex_total_return_index": 100.0,
+                "tpex_total_return_index": 200.0,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+            {
+                "date": "2024-01-03",
+                "market": "TAIWAN",
+                "scope": "taiex_tpex_total_return_indices",
+                "taiex_total_return_index": 101.0,
+                "tpex_total_return_index": 198.0,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_taiex_tpex_total_return",
+                        return_value=rows,
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="taiex-tpex-total-return-relative",
+                            product="TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+                            start="2024-01-02",
+                            end="2024-01-03",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(
+                    envelope["data"]["dataset"],
+                    "TaiwanStockTotalReturnIndex",
+                )
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(
+                    envelope["data"]["scope"],
+                    "taiex_tpex_total_return_indices",
+                )
+                self.assertEqual(
+                    envelope["data"]["decision_usable_from"],
+                    "next_trading_day_only",
+                )
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE",
+                    )
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 2)
+                self.assertEqual(status["data"]["sources"], ["finmind"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_finmind_four_digit_intraday_return_dispersion_public_sync_uses_robust_mad(self) -> None:
         def provider_row(stock_id: str, close: float) -> dict[str, object]:
             return {
