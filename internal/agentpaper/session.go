@@ -31,23 +31,28 @@ type SessionClock interface {
 	Wait(context.Context, time.Time) error
 }
 
+type SessionObserver interface {
+	Record(context.Context, string, map[string]any, time.Time) error
+}
+
 type SessionDependencies struct {
 	Executor Executor
 	Review   ReviewSource
 	Clock    SessionClock
+	Observer SessionObserver
 }
 
 type SessionRequest struct {
-	Premarket Decision
-	OpenAt    time.Time
-	ReviewAt  time.Time
-	CloseAt   time.Time
+	Premarket    Decision
+	OpenAt       time.Time
+	ReviewAt     time.Time
+	CloseAt      time.Time
+	PollInterval time.Duration
 }
 
 type SessionResult struct {
 	TradingDate       string `json:"trading_date"`
 	IntradayRechecked bool   `json:"intraday_rechecked"`
-	Switches          int    `json:"switches"`
 	EndOfDayFlat      bool   `json:"end_of_day_flat"`
 	Reconciled        bool   `json:"reconciled"`
 	FillCount         int    `json:"fill_count"`
@@ -57,30 +62,32 @@ type SessionResult struct {
 type Session struct{ dependencies SessionDependencies }
 
 func NewSession(dependencies SessionDependencies) (*Session, error) {
-	if dependencies.Executor == nil || dependencies.Review == nil || dependencies.Clock == nil {
+	if dependencies.Executor == nil || dependencies.Review == nil || dependencies.Clock == nil || dependencies.Observer == nil {
 		return nil, ErrSessionInvalid
 	}
 	return &Session{dependencies: dependencies}, nil
 }
 
 func (s *Session) Run(ctx context.Context, request SessionRequest) (result SessionResult, runErr error) {
-	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.OpenAt.IsZero() || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || !request.OpenAt.Before(request.ReviewAt) || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.OpenAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
+	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || s.dependencies.Observer == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.OpenAt.IsZero() || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || request.PollInterval <= 0 || request.PollInterval > time.Minute || !request.OpenAt.Before(request.ReviewAt) || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.OpenAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
 		return result, ErrSessionInvalid
 	}
 	result.TradingDate = request.Premarket.TradingDate
 	exitReason := "end_of_day"
-	current := request.Premarket.Strategy
+	if err := s.waitUntil(ctx, request.OpenAt, request.PollInterval); err != nil {
+		return s.reconcile(ctx, result, "opening_observation_unavailable", err)
+	}
+	if err := s.dependencies.Observer.Record(ctx, "opening_window_reached", map[string]any{"premarket_action": request.Premarket.Action}, s.dependencies.Clock.Now()); err != nil {
+		return s.reconcile(ctx, result, "opening_observation_unavailable", err)
+	}
 	if request.Premarket.Action == ActionEnter {
-		if err := s.dependencies.Clock.Wait(ctx, request.OpenAt); err != nil {
-			return s.reconcile(ctx, result, "opening_observation_unavailable", err)
-		}
 		fills, err := s.dependencies.Executor.Open(ctx, request.Premarket)
 		if err != nil {
 			return s.reconcile(ctx, result, "premarket_open_failed", err)
 		}
 		result.FillCount += fills
 	}
-	stopped, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.ReviewAt, request.Premarket.Limits.MaximumPlannedLossTWD)
+	stopped, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.ReviewAt, request.Premarket.Limits.MaximumPlannedLossTWD, request.PollInterval)
 	result.FillCount += protectiveFills
 	if err != nil {
 		return s.flattenAndReconcile(ctx, result, "intraday_recheck_unavailable", err)
@@ -111,9 +118,12 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 		exitReason = "intraday_recheck_unavailable"
 	} else {
 		result.IntradayRechecked = true
+		if err := s.dependencies.Observer.Record(ctx, "intraday_decision_applied", map[string]any{"action": review.Action}, s.dependencies.Clock.Now()); err != nil {
+			return s.flattenAndReconcile(ctx, result, "intraday_evidence_unavailable", err)
+		}
 		switch review.Action {
 		case ActionHold:
-			if review.Strategy.ID != current.ID || review.Strategy.Version != current.Version {
+			if review.Strategy.ID != request.Premarket.Strategy.ID || review.Strategy.Version != request.Premarket.Strategy.Version {
 				return s.flattenAndReconcile(ctx, result, "intraday_hold_identity_mismatch", ErrSessionInvalid)
 			}
 			if !hasPosition && !stopped {
@@ -131,32 +141,9 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 				}
 			}
 			exitReason = "intraday_flatten"
-		case ActionSwitch:
-			if !hasPosition {
-				if err := s.dependencies.Executor.CancelPending(ctx, "intraday_switch_without_position"); err != nil {
-					return s.flattenAndReconcile(ctx, result, "intraday_switch_failed", err)
-				}
-				exitReason = "switch_without_position"
-				break
-			}
-			if review.Strategy.ID == current.ID && review.Strategy.Version == current.Version {
-				return s.flattenAndReconcile(ctx, result, "switch_requires_different_strategy", ErrSessionInvalid)
-			}
-			fills, err := s.dependencies.Executor.Close(ctx, "intraday_switch")
-			result.FillCount += fills
-			if err != nil {
-				return s.reconcile(ctx, result, "intraday_switch_close_failed", err)
-			}
-			fills, err = s.dependencies.Executor.Open(ctx, review)
-			result.FillCount += fills
-			if err != nil {
-				return s.reconcile(ctx, result, "intraday_switch_open_failed", err)
-			}
-			result.Switches = 1
-			current = review.Strategy
 		}
 	}
-	stoppedAfterReview, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.CloseAt, request.Premarket.Limits.MaximumPlannedLossTWD)
+	stoppedAfterReview, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.CloseAt, request.Premarket.Limits.MaximumPlannedLossTWD, request.PollInterval)
 	result.FillCount += protectiveFills
 	if err != nil {
 		return s.flattenAndReconcile(ctx, result, "end_of_day_wait_failed", err)
@@ -184,11 +171,28 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 	return s.reconcile(ctx, result, exitReason, nil)
 }
 
-func (s *Session) waitWithProtectiveStop(ctx context.Context, until time.Time, maximumLoss float64) (bool, int, error) {
+func (s *Session) waitUntil(ctx context.Context, until time.Time, interval time.Duration) error {
+	for s.dependencies.Clock.Now().Before(until) {
+		next := s.dependencies.Clock.Now().Add(interval)
+		if next.After(until) {
+			next = until
+		}
+		if err := s.dependencies.Clock.Wait(ctx, next); err != nil {
+			return err
+		}
+		hasPosition, err := s.dependencies.Executor.HasPosition(ctx)
+		if err != nil || hasPosition {
+			return ErrSessionInvalid
+		}
+	}
+	return nil
+}
+
+func (s *Session) waitWithProtectiveStop(ctx context.Context, until time.Time, maximumLoss float64, pollInterval time.Duration) (bool, int, error) {
 	stopped := false
 	fills := 0
 	for s.dependencies.Clock.Now().Before(until) {
-		next := s.dependencies.Clock.Now().Add(time.Minute)
+		next := s.dependencies.Clock.Now().Add(pollInterval)
 		if next.After(until) {
 			next = until
 		}
@@ -222,7 +226,7 @@ func validIntradayReview(review, premarket Decision) bool {
 	if review.Phase != PhaseIntraday || review.TradingDate != premarket.TradingDate || review.CycleID != premarket.CycleID || review.AutomationID != IntradayAutomationID || review.Limits.MaximumContracts != 1 || review.Limits.MaximumPlannedLossTWD != 4000 || !review.Simulation || review.LiveEffect != "none" {
 		return false
 	}
-	return review.Action == ActionHold || review.Action == ActionSwitch || review.Action == ActionFlatten
+	return review.Action == ActionHold || review.Action == ActionFlatten
 }
 
 func (s *Session) flattenAndReconcile(ctx context.Context, result SessionResult, reason string, cause error) (SessionResult, error) {

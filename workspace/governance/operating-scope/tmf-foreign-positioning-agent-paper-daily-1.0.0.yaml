@@ -11,6 +11,7 @@ confirmation_basis:
   - 使用者確認 cash 日算正常完成，且目前固定單一策略與既有硬風險上限。
 objective: 以固定 TMF 日盤策略每日執行無人值守 Experimental Paper，累積真實時間的策略、資料、AI、模擬成交、風控、歸零與紀錄觀測。
 applies_to: [experimental_paper_runtime, aws_systemd, isolated_codex_decision_container]
+day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 required_sessions: [day]
 exposure_scope:
   signal: completed_prior_day_foreign_tx_futures_position_and_change_with_same_direction_txo_confirmation
@@ -34,9 +35,8 @@ authority:
   broker_authority_changed: false
   live_authority_changed: false
 decision_model:
-  agent_decision_times: ["08:15", "11:00"]
+  day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
   continuous_agent_market_redecision: false
-  aws_protective_poll_seconds: 60
 activation_requirements:
   - exact_image_digest
   - active_bounded_runtime_context

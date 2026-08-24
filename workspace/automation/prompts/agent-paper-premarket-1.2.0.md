@@ -6,7 +6,7 @@
 
 AWS 已把去識別且不可變的輸入放在 `.paper-inputs/input.json`，歷史資料放在 `workspace/data/market/finmind/TaiwanFuturesDaily/TMF/` 與 `workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/`。不得自行連 AWS、SSM、券商、Shioaji SDK、未登錄 API 或 `.env`。先執行：
 
-`quant-cloud-runtime validate-agent-paper-input --repository-root . --input-snapshot .paper-inputs/input.json`
+`quant-cloud-runtime paper-day validate-input --repository-root . --input-snapshot .paper-inputs/input.json`
 
 若驗證失敗、輸入過期、活動 Context／Release／策略資格不一致、Paper 部位不是零、資料未包含前一個完整交易日，或任何必要證據無法確認，直接 cash。資料完整時，依 Market Agent 規則使用已登錄的 `market` CLI 產生當日 Market Regime，再執行：
 

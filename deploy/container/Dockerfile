@@ -8,7 +8,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go test ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
+RUN go test ./internal/paperday ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \
@@ -61,7 +61,7 @@ RUN ln -s ../lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
 RUN ln -s ../lib/node_modules/@openai/codex-responses-api-proxy/bin/codex-responses-api-proxy.js /usr/local/bin/codex-responses-api-proxy
 
 RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
-    install -d -m 0755 /opt/aiql/host-broker/wheelhouse
+    install -d -m 0755 /opt/aiql/host-broker/wheelhouse /opt/aiql/host-control
 
 WORKDIR /opt/aiql
 COPY --chown=aiql:aiql AGENTS.md ./AGENTS.md
@@ -73,14 +73,15 @@ COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
+COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/aiql-agent-paper
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-COPY --chown=aiql:aiql deploy/container/agent-paper-decision.sh /opt/aiql/bin/agent-paper-decision
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/bin/agent-paper-decision /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt && \
-    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/agent-paper-decision /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/host-control/aiql-agent-paper && \
+    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/host-control/aiql-agent-paper
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
+    HOME=/home/aiql \
     PYTHONUTF8=1 \
     PYTHONIOENCODING=utf-8 \
     AIQL_REPOSITORY_ROOT=/opt/aiql \

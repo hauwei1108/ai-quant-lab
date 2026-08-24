@@ -15,6 +15,8 @@ import (
 
 var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
 
+const paperDayPlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
+
 type RuntimeContext struct {
 	SchemaVersion             int       `json:"context_schema_version"`
 	ContextID                 string    `json:"context_id"`
@@ -36,7 +38,7 @@ type RuntimeContext struct {
 	DecisionSHA256            string    `json:"decision_sha256"`
 	PremarketDefinitionSHA256 string    `json:"premarket_definition_sha256"`
 	IntradayDefinitionSHA256  string    `json:"intraday_definition_sha256"`
-	RuntimeDefinitionSHA256   string    `json:"runtime_definition_sha256"`
+	DayPlanSHA256             string    `json:"day_plan_sha256"`
 }
 
 func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (RuntimeContext, string, error) {
@@ -55,14 +57,14 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	now = now.In(taipeiLocation())
-	if contextValue.SchemaVersion != 2 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.2.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.EligibleStrategyID != "tmf-foreign-options-agreement-only" || contextValue.EligibleStrategyVersion != "0.1.0" || contextValue.MaximumSwitchesPerDay != 0 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
+	if contextValue.SchemaVersion != 3 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.3.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.EligibleStrategyID != "tmf-foreign-options-agreement-only" || contextValue.EligibleStrategyVersion != "0.1.0" || contextValue.MaximumSwitchesPerDay != 0 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{
 		{"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md", contextValue.DecisionSHA256},
 		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
-		{"workspace/automation/definitions/agent-paper-aws-runtime.yaml", contextValue.RuntimeDefinitionSHA256},
+		{paperDayPlanPath, contextValue.DayPlanSHA256},
 	}
 	for _, binding := range bindings {
 		if !hashPattern.MatchString(binding.expected) {
@@ -80,7 +82,7 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 // ValidateContextDecision narrows generic Paper-eligible decisions to the one
 // strategy version and zero-switch scope approved for this canary.
 func ValidateContextDecision(contextValue RuntimeContext, contextSHA string, decision Decision) error {
-	if decision.Action == ActionSwitch || contextValue.MaximumSwitchesPerDay != 0 {
+	if contextValue.MaximumSwitchesPerDay != 0 {
 		return ErrSessionInvalid
 	}
 	if requiresStrategy(decision.Action) && (decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion) {

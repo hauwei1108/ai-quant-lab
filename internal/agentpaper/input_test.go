@@ -79,9 +79,6 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideBuy, IssuedAt: now, Binding: binding}); err == nil {
 		t.Fatal("hold opposite to the verified Paper position was accepted")
 	}
-	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionSwitch, IssuedAt: now, Binding: binding}); err == nil {
-		t.Fatal("intraday switch was accepted")
-	}
 	snapshot.PremarketDecisionSHA256 = ""
 	if err := ValidateInputSnapshot(root, snapshot, now); err == nil {
 		t.Fatal("intraday snapshot without premarket binding was accepted")

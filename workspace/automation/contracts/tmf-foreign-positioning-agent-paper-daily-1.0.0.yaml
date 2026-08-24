@@ -14,6 +14,7 @@ runtime_release:
   both_candidate_automations_required: true
   live_effect: none
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
@@ -95,18 +96,14 @@ schedules:
       flat_reconciled: [flat_reconciled]
       failed_closed: [unsafe_or_unknown]
 runtime:
-  input_prepare_times: ["08:15", "11:00"]
-  premarket_consume_time: "08:35"
-  intraday_consume_time: "11:20"
+  day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
   product: TMF
   session: day
   simulation: true
   live_effect: none
   eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
   strategy_selection_mode: fixed
-  agent_decision_times: ["08:15", "11:00"]
   continuous_agent_market_redecision: false
-  protective_stop_poll_seconds: 60
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
   account_stop_distance_cap_points: 392

@@ -27,15 +27,15 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Host Broker、Operational／Development Container、五個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、intraday、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `status`：回報 Host Broker、Operational／Development Container、四個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
 - `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Operational／Paper 不會因此啟動。
 - `logs`
 - `sync-data`
 - `run-tool`
 - `run-host-tool`
 - `upload-artifact`
-- `agent-paper-recovery-status`：只有在五個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
-- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用五個 timers 並移除活動 Context；只會降低風險。
+- `agent-paper-recovery-status`：只有在四個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
+- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。
 
@@ -43,7 +43,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認五個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 operational inbox。AWS 08:35 取用盤前決策、11:20 取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用五個 timers、移除活動 Context並建立 Recovery Gate。
+啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 operational inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
 
 Codex decision container 使用與 Operational 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container log 送 CloudWatch 並保留 30 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。
 

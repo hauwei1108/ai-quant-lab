@@ -13,6 +13,7 @@ import (
 
 const agentPaperStateEventType = "paper.agent_session.state"
 const agentPaperDayResultEventType = "paper.agent_session.day_result"
+const agentPaperNotificationEventType = "paper.operating_day.notification_delivered"
 
 type AgentPaperStateInput struct {
 	ReleaseID string
@@ -36,6 +37,76 @@ type AgentPaperControlStatus struct {
 	IntegrityValid   bool   `json:"integrity_valid"`
 	EventCount       int    `json:"event_count"`
 	PendingArtifacts int    `json:"pending_artifacts"`
+}
+
+type AgentPaperStateRecord struct {
+	State string    `json:"state"`
+	At    time.Time `json:"at"`
+}
+
+func (s *Store) AgentPaperNotificationDelivered(ctx context.Context, key string) (bool, error) {
+	if s == nil || s.db == nil || !validIdentifier(key) {
+		return false, fmt.Errorf("agent Paper notification key is invalid")
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM runtime_events WHERE event_type=? AND schedule_id=?`, agentPaperNotificationEventType, key).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (s *Store) RecordAgentPaperNotificationDelivered(ctx context.Context, key string, at time.Time) (bool, error) {
+	if s == nil || s.db == nil || !validIdentifier(key) || at.IsZero() {
+		return false, fmt.Errorf("agent Paper notification delivery is invalid")
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer rollback(tx)
+	var count int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM runtime_events WHERE event_type=? AND schedule_id=?`, agentPaperNotificationEventType, key).Scan(&count); err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, tx.Commit()
+	}
+	if err = s.recordEvent(ctx, tx, agentPaperNotificationEventType, "", "", key, map[string]any{"agent_paper_notification_schema_version": 1, "delivery": "sns_accepted"}, at); err != nil {
+		return false, err
+	}
+	return false, tx.Commit()
+}
+
+func (s *Store) AgentPaperStates(ctx context.Context, releaseID, tradingDate string) ([]AgentPaperStateRecord, error) {
+	if s == nil || s.db == nil || !validIdentifier(releaseID) {
+		return nil, fmt.Errorf("agent Paper release is invalid")
+	}
+	parsedDate, err := time.Parse(time.DateOnly, tradingDate)
+	if err != nil || parsedDate.Format(time.DateOnly) != tradingDate {
+		return nil, fmt.Errorf("agent Paper trading date is invalid")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT payload_json,created_at FROM runtime_events WHERE event_type=? AND release_id=? AND created_at LIKE ? ORDER BY event_sequence`, agentPaperStateEventType, releaseID, tradingDate+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	states := []AgentPaperStateRecord{}
+	for rows.Next() {
+		var raw, created string
+		if err = rows.Scan(&raw, &created); err != nil {
+			return nil, err
+		}
+		var payload struct {
+			SchemaVersion int    `json:"agent_paper_state_schema_version"`
+			State         string `json:"state"`
+		}
+		at, timeErr := time.Parse("2006-01-02T15:04:05.999999Z07:00", created)
+		if json.Unmarshal([]byte(raw), &payload) != nil || payload.SchemaVersion != 1 || !validIdentifier(payload.State) || timeErr != nil {
+			return nil, ErrConflict
+		}
+		states = append(states, AgentPaperStateRecord{State: payload.State, At: at})
+	}
+	return states, rows.Err()
 }
 
 // OpenAgentPaperCycle creates the formal schedule container only after

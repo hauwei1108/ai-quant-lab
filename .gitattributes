@@ -186,7 +186,6 @@ reports/2026-08-03-issue-lifecycle-convergence.md -text -diff
 tools/ops/migrations/003_alert_delivery.sql -text
 
 # Current Agent Paper release artifacts must keep identical bytes on Windows and Linux.
-workspace/automation/definitions/agent-paper-aws-runtime.yaml -text -diff
 workspace/automation/definitions/agent-paper-intraday.yaml -text -diff
 workspace/automation/definitions/agent-paper-premarket.yaml -text -diff
 workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml -text -diff
@@ -207,6 +206,7 @@ tests/cloud/test_agent_paper_handoff.py -text
 cmd/quant-cloud-runtime/main.go -text
 deploy/container/Dockerfile -text
 deploy/aws/template.yaml -text
+deploy/host/aiql-agent-paper text eol=lf
 deploy/host-broker/gateway.py -text
 go.mod -text
 go.sum -text

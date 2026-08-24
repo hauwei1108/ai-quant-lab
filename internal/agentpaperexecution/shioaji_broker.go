@@ -269,12 +269,8 @@ func (b *ShioajiBroker) Cleanup() error {
 		filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-switch-entry.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-switch-exit.json"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-exit"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-switch-entry"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-switch-exit"),
 	}
 	realtimeMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-*"))
 	if err != nil {
@@ -608,7 +604,7 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 	}
 }
 func validClientOrderID(value, cycleID string) bool {
-	return value == cycleID+"-entry" || value == cycleID+"-exit" || value == cycleID+"-switch-entry" || value == cycleID+"-switch-exit"
+	return value == cycleID+"-entry" || value == cycleID+"-exit"
 }
 func digestText(value string) string {
 	sum := sha256.Sum256([]byte(value))

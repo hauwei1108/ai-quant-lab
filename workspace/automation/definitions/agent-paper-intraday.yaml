@@ -2,6 +2,7 @@ schema_version: 2
 automation_key: agent-paper-intraday
 contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
 status: PAUSED_PENDING_AWS_REHEARSAL
 project: github.com/hauwei1108/ai-quant-lab
@@ -9,14 +10,15 @@ cwd: /opt/aiql
 timezone: Asia/Taipei
 schedule:
   kind: aws_systemd_timer
-  weekdays_at: ["11:00"]
+  phase: intraday_decision
+  source: day_plan
   persistent_catch_up_before_deadline: true
   retry_contract: one_immediate_automatic_retry_before_11_20_then_flatten
 model: gpt-5.6-sol
 reasoning_effort: high
 notification_policy: every_phase_result_and_failure
 prompt_file: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
-prompt_sha256: a6e845348645d2133360fdcc3cf6148530e80384dd7c5063abb4f801fa4aecee
+prompt_sha256: 95eaf3d2ecebfadade965b2e3d633ebfa1fc3e13bc63410bb51ec5f7b37af7f1
 prompt: >-
   只使用同日盤前決策、AWS 去識別 Paper 部位與五分鐘內行情，為相同的 tmf-foreign-options-agreement-only@0.1.0 決定 hold 或 flatten。不得新進場、換策略、改方向或增加口數；任一證據 UNKNOWN 時 flatten。
 authority:

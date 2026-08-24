@@ -3,14 +3,38 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
 )
+
+func TestPaperDayNotificationUsesCanonicalSQLiteEvidence(t *testing.T) {
+	originalNow := runtimeNow
+	runtimeNow = func() time.Time { return time.Date(2026, 8, 25, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60)) }
+	t.Cleanup(func() { runtimeNow = originalNow })
+	database := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	arguments := []string{"paper-day", "notification", "--environment", "operational", "--db", database, "--notification-component", "premarket", "--notification-status", "codex"}
+
+	var stdout, stderr bytes.Buffer
+	if code := run(append(arguments, "--notification-operation", "check"), &stdout, &stderr); code != 0 {
+		t.Fatalf("check code=%d stderr=%q", code, stderr.String())
+	}
+	var observed map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &observed); err != nil || observed["delivered"] != false {
+		t.Fatalf("check output=%q err=%v", stdout.String(), err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(append(arguments, "--notification-operation", "mark"), &stdout, &stderr); code != 0 {
+		t.Fatalf("mark code=%d stderr=%q", code, stderr.String())
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &observed); err != nil || observed["delivered"] != true {
+		t.Fatalf("mark output=%q err=%v", stdout.String(), err)
+	}
+}
 
 func TestCheckPrintsFailClosedHealthEnvelope(t *testing.T) {
 	var stdout, stderr bytes.Buffer
@@ -36,38 +60,10 @@ func TestRejectsUnknownCommandAndPartialConfiguration(t *testing.T) {
 	}
 }
 
-func TestValidateAgentPaperDecisionAcceptsSimulationCashWithoutAWSLogin(t *testing.T) {
-	now := time.Date(2026, 8, 14, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	originalNow := runtimeNow
-	runtimeNow = func() time.Time { return now }
-	t.Cleanup(func() { runtimeNow = originalNow })
-	decision := agentpaper.Decision{SchemaVersion: 2, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: agentpaper.PhasePremarket, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(19 * time.Minute), AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: "No eligible strategy; remain cash.", Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
-	raw, err := json.Marshal(decision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "decision.json")
-	if err = os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	code := run([]string{"validate-agent-paper-decision", "--repository-root", t.TempDir(), "--decision", path}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("code=%d stderr=%q", code, stderr.String())
-	}
-	var result map[string]any
-	if err = json.Unmarshal(stdout.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	if result["status"] != "valid" || result["simulation"] != true || result["live_effect"] != "none" {
-		t.Fatalf("result=%v", result)
-	}
-}
-
 func TestValidateAgentPaperInputRejectsMissingSnapshot(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	missing := filepath.Join(t.TempDir(), "missing.json")
-	code := run([]string{"validate-agent-paper-input", "--repository-root", t.TempDir(), "--input-snapshot", missing}, &stdout, &stderr)
+	code := run([]string{"paper-day", "validate-input", "--repository-root", t.TempDir(), "--input-snapshot", missing}, &stdout, &stderr)
 	if code != 1 || stderr.String() != "Agent Paper input snapshot is invalid\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}

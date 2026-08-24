@@ -7,46 +7,14 @@ import (
 	"time"
 )
 
-func TestSessionSwitchesOnceAndEndsFlat(t *testing.T) {
-	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
-	premarket := sessionDecision(at, PhasePremarket, ActionEnter, "first")
-	intraday := sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionSwitch, "second")
-	executor := &recordingExecutor{}
-	session, err := NewSession(SessionDependencies{
-		Executor: executor,
-		Review:   fixedReview{decision: intraday},
-		Clock:    &sessionClock{now: at},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := session.Run(context.Background(), SessionRequest{
-		Premarket: premarket,
-		OpenAt:    at.Add(17 * time.Minute),
-		ReviewAt:  at.Add(150 * time.Minute),
-		CloseAt:   at.Add(4*time.Hour + 55*time.Minute),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"open:first", "close:intraday_switch", "open:second", "close:end_of_day", "reconcile"}
-	if !equalStrings(executor.operations, want) {
-		t.Fatalf("operations=%v want=%v", executor.operations, want)
-	}
-	if !result.IntradayRechecked || result.Switches != 1 || !result.EndOfDayFlat || !result.Reconciled || result.FillCount != 4 {
-		t.Fatalf("unexpected result: %+v", result)
-	}
-}
-
 func TestSessionFlattensWhenIntradayDecisionIsMissing(t *testing.T) {
 	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	executor := &recordingExecutor{}
-	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{err: errors.New("missing")}, Clock: &sessionClock{now: at}})
+	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{err: errors.New("missing")}, Clock: &sessionClock{now: at}, Observer: &recordingSessionObserver{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute), PollInterval: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,11 +30,11 @@ func TestSessionFlattensWhenIntradayDecisionIsMissing(t *testing.T) {
 func TestSessionCashNeverCreatesExposureButStillRechecksAndReconciles(t *testing.T) {
 	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	executor := &recordingExecutor{}
-	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "")}, Clock: &sessionClock{now: at}})
+	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "")}, Clock: &sessionClock{now: at}, Observer: &recordingSessionObserver{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute), PollInterval: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,17 +55,19 @@ func TestSessionCashRemainsActiveForTheEntireDaySession(t *testing.T) {
 			ActionFlatten,
 			"",
 		)},
-		Clock: clock,
+		Clock:    clock,
+		Observer: &recordingSessionObserver{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	result, err := session.Run(context.Background(), SessionRequest{
-		Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""),
-		OpenAt:    taipeiTime(t, "2026-08-14T08:47:00+08:00"),
-		ReviewAt:  taipeiTime(t, "2026-08-14T11:06:00+08:00"),
-		CloseAt:   taipeiTime(t, "2026-08-14T13:45:00+08:00"),
+		Premarket:    sessionDecision(at, PhasePremarket, ActionCash, ""),
+		OpenAt:       taipeiTime(t, "2026-08-14T08:47:00+08:00"),
+		ReviewAt:     taipeiTime(t, "2026-08-14T11:06:00+08:00"),
+		CloseAt:      taipeiTime(t, "2026-08-14T13:45:00+08:00"),
+		PollInterval: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -124,11 +94,12 @@ func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t
 		Executor: executor,
 		Review:   fixedReview{decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionHold, "first")},
 		Clock:    &sessionClock{now: at},
+		Observer: &recordingSessionObserver{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute), PollInterval: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +149,13 @@ func (e *recordingExecutor) ObservedFillCount() int { return 0 }
 type fixedReview struct {
 	decision Decision
 	err      error
+}
+
+type recordingSessionObserver struct{ states []string }
+
+func (o *recordingSessionObserver) Record(_ context.Context, state string, _ map[string]any, _ time.Time) error {
+	o.states = append(o.states, state)
+	return nil
 }
 
 func (r fixedReview) Decision(context.Context, time.Time) (Decision, error) { return r.decision, r.err }

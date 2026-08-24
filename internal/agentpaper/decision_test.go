@@ -80,7 +80,7 @@ func TestValidateDecisionEnforcesPhaseActionsAndLimits(t *testing.T) {
 	root := t.TempDir()
 	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
 	now := taipeiTime(t, "2026-08-14T11:00:00+08:00")
-	decision := validStrategyDecision(t, root, now, PhaseIntraday, ActionSwitch, "qualified", "1.0.0")
+	decision := validStrategyDecision(t, root, now, PhaseIntraday, ActionHold, "qualified", "1.0.0")
 	decision.Limits.MaximumContracts = 2
 	if err := ValidateDecision(root, decision, now); err == nil {
 		t.Fatal("more than one contract must fail closed")
@@ -94,29 +94,6 @@ func TestValidateDecisionEnforcesPhaseActionsAndLimits(t *testing.T) {
 	decision.Action = ActionEnter
 	if err := ValidateDecision(root, decision, now); err == nil {
 		t.Fatal("intraday phase must not accept a second ordinary enter")
-	}
-}
-
-func TestMissingOrInvalidIntradayDecisionFlattensExistingPosition(t *testing.T) {
-	for _, input := range []IntradayInput{
-		{HasPosition: true, DecisionAvailable: false},
-		{HasPosition: true, DecisionAvailable: true, DecisionValid: false},
-	} {
-		outcome := ResolveIntraday(input)
-		if outcome.Action != ActionFlatten || outcome.NewRiskPermitted {
-			t.Fatalf("intraday failure must flatten without new risk: %+v", outcome)
-		}
-	}
-}
-
-func TestIntradaySwitchIsAllowedAtMostOnce(t *testing.T) {
-	first := ResolveIntraday(IntradayInput{HasPosition: true, DecisionAvailable: true, DecisionValid: true, RequestedAction: ActionSwitch, SwitchesToday: 0})
-	if first.Action != ActionSwitch || !first.NewRiskPermitted {
-		t.Fatalf("first valid switch should be allowed: %+v", first)
-	}
-	second := ResolveIntraday(IntradayInput{HasPosition: true, DecisionAvailable: true, DecisionValid: true, RequestedAction: ActionSwitch, SwitchesToday: 1})
-	if second.Action != ActionFlatten || second.NewRiskPermitted {
-		t.Fatalf("second switch must flatten and fail closed: %+v", second)
 	}
 }
 

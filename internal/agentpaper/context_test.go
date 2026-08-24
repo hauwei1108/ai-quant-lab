@@ -14,7 +14,7 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 		"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
-		"workspace/automation/definitions/agent-paper-aws-runtime.yaml",
+		"workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
 	}
 	hashes := make([]string, len(paths))
 	for index, relative := range paths {
@@ -30,11 +30,11 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	now := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
 	contextValue := RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.2.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		SchemaVersion: 3, ContextID: "tmf-agent-paper-canary", Version: "1.3.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(7 * 24 * time.Hour), OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: image,
-		DecisionSHA256: hashes[0], PremarketDefinitionSHA256: hashes[1], IntradayDefinitionSHA256: hashes[2], RuntimeDefinitionSHA256: hashes[3],
+		DecisionSHA256: hashes[0], PremarketDefinitionSHA256: hashes[1], IntradayDefinitionSHA256: hashes[2], DayPlanSHA256: hashes[3],
 	}
 	raw, err := json.Marshal(contextValue)
 	if err != nil {
@@ -67,10 +67,5 @@ func TestRuntimeContextRestrictsCanaryToOneStrategyAndNoSwitch(t *testing.T) {
 	other.Strategy.ID = "another-qualified-strategy"
 	if err := ValidateContextDecision(contextValue, testSHA, other); err == nil {
 		t.Fatal("another strategy must remain outside this canary")
-	}
-	switchDecision := allowed
-	switchDecision.Action = ActionSwitch
-	if err := ValidateContextDecision(contextValue, testSHA, switchDecision); err == nil {
-		t.Fatal("this canary must reject intraday switching")
 	}
 }

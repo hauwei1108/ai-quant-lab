@@ -28,7 +28,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.template_path = ROOT / "deploy/aws/template.yaml"
-        cls.runner_path = ROOT / "deploy/container/agent-paper-decision.sh"
+        cls.runner_path = ROOT / "internal/paperday/worker.go"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
     def test_aws_secret_is_scoped_to_the_isolated_decision_container(self):
@@ -37,7 +37,8 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("OpenAIPaperDecisionSecret", resources)
         self.assertNotIn("GitHubPaperDecisionRole", resources)
         self.assertNotIn("GitHubPaperQARole", resources)
-        script = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
+        installer = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
+        script = installer + "\n" + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         self.assertIn("aws secretsmanager get-secret-value", script)
         self.assertIn("codex-responses-api-proxy --port 8080", script)
         self.assertIn('--network "container:$proxy_name"', script)
@@ -47,15 +48,20 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("create_agent_paper_decision() {")])
 
     def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
-        template = self.template_path.read_text(encoding="utf-8")
+        template = (
+            self.template_path.read_text(encoding="utf-8")
+            + "\n"
+            + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        )
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
         self.assertIn("@openai/codex@${CODEX_VERSION}", dockerfile)
         self.assertIn("@openai/codex-responses-api-proxy@${CODEX_VERSION}", dockerfile)
         self.assertIn("ARG CODEX_VERSION=0.149.1", dockerfile)
-        self.assertIn("codex --ask-for-approval never exec --ephemeral", runner)
-        self.assertIn("--model gpt-5.6-sol", runner)
+        self.assertIn("HOME=/home/aiql", dockerfile)
+        self.assertIn('exec.CommandContext(ctx, "codex"', runner)
+        self.assertIn('"--model", "gpt-5.6-sol"', runner)
         self.assertIn("model_reasoning_effort", runner)
         self.assertIn("[shell_environment_policy]", runner)
         self.assertIn(
@@ -63,17 +69,17 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             runner,
         )
         self.assertIn("OPENAI_API_KEY", runner)
-        self.assertIn("target_raw = target.read_bytes()", runner)
-        self.assertIn("json.loads(raw) != json.loads(target_raw)", runner)
-        self.assertNotIn("target.write_bytes(raw)", runner)
+        self.assertIn("validateCodexLastMessage", runner)
+        self.assertIn("valuesEqual(envelopeValue, decisionValue)", runner)
+        self.assertIn("quant-cloud-runtime paper-day propose", template)
         self.assertIn("for attempt in 1 2", template)
         self.assertIn('run_decision_container "$phase" fallback', template)
-        self.assertIn('premarket) test "$now_hhmm" -ge 0815 && test "$now_hhmm" -lt 0835', template)
-        self.assertIn('intraday) test "$now_hhmm" -ge 1100 && test "$now_hhmm" -lt 1120', template)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", template)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", template)
+        self.assertIn("quant-cloud-runtime paper-day plan", template)
+        self.assertIn('--phase "$phase"', template)
+        self.assertIn("--phase timer-specs", template)
+        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", template)
+        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", template)
         self.assertIn("After=docker.service network-online.target aiql-watchdog.service aiql-agent-paper-decision-premarket.service", template)
-        self.assertIn("After=docker.service network-online.target aiql-agent-paper-decision-intraday.service", template)
         self.assertEqual(template.count("Persistent=true"), 3)  # watchdog plus two decision timers
 
         premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.2.0.md").read_text(encoding="utf-8")
@@ -118,7 +124,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
 
     def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
         registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
-        for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-aws-runtime"):
+        for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-day-plan"):
             entry = registry["automations"][key]
             definition = ROOT / entry["definition"]
             self.assertEqual(

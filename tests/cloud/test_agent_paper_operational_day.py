@@ -7,6 +7,14 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
+def paper_runtime_source() -> str:
+    return (
+        (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        + "\n"
+        + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    )
+
+
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_bounded_regime_roster_has_a_separate_paper_fast_path(self):
         fast_path = (ROOT / "rules/experimental-paper-fast-path.md").read_text(encoding="utf-8")
@@ -60,7 +68,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         contract = yaml.safe_load(
             (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml").read_text(encoding="utf-8")
         )
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
 
         for boundary in (
             "Live 與真實資金保持關閉",
@@ -77,7 +85,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("release activate-canary", template)
 
     def test_aws_agent_has_bounded_local_snapshot_and_decision_bridge(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
         self.assertIn("create_agent_paper_decision()", template)
         self.assertIn("prepare_input()", template)
@@ -90,19 +98,19 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", template)
 
     def test_isolated_codex_home_tmpfs_is_writable_by_runtime_user(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertIn(
             "--tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m",
             template,
         )
 
     def test_isolated_codex_uses_the_outer_container_as_its_sandbox(self):
-        decision_script = (ROOT / "deploy/container/agent-paper-decision.sh").read_text(
+        decision_script = (ROOT / "internal/paperday/worker.go").read_text(
             encoding="utf-8"
         )
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
-        self.assertIn("--sandbox danger-full-access", decision_script)
-        self.assertNotIn("--sandbox workspace-write", decision_script)
+        template = paper_runtime_source()
+        self.assertIn('"--sandbox", "danger-full-access"', decision_script)
+        self.assertNotIn('"--sandbox", "workspace-write"', decision_script)
         self.assertIn("--cap-drop ALL --security-opt no-new-privileges:true", template)
         self.assertNotIn(
             "--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker",
@@ -110,29 +118,30 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         )
 
     def test_decision_proxy_return_trap_is_cleared_after_its_own_cleanup(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
-        decision_start = template.index("              run_decision_container() {")
+        template = paper_runtime_source()
+        decision_start = template.index("run_decision_container() {")
         decision_end = template.index(
-            "              create_agent_paper_decision() {", decision_start
+            "create_agent_paper_decision() {", decision_start
         )
         self.assertIn("trap - RETURN", template[decision_start:decision_end])
 
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
-        source = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        source = paper_runtime_source()
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
         self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
         self.assertIn("stage_decision premarket", source)
 
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"', template)
-        self.assertGreaterEqual(template.count("--require-runtime-image"), 2)
+        self.assertEqual(template.count("--require-runtime-image"), 1)
+        self.assertGreaterEqual(template.count('accept_decision "$phase"'), 2)
         self.assertIn('--intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json"', template)
 
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertIn('qa_root="/srv/aiql/operational/exports/agent-paper-inputs/qa/$release_id"', template)
         self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', template)
         self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"\n                  stage_decision', template)
@@ -169,13 +178,13 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertGreaterEqual(template.count("disable_agent_paper_runtime"), 4)
         self.assertIn("safety failure pause could not prove safe-paused state", template)
         self.assertNotIn("release pause-canary", template)
-        activate_start = template.index("                activate)\n")
-        activate_case = template[activate_start:template.index("                deactivate)\n", activate_start)]
+        activate_start = template.index("  activate)\n")
+        activate_case = template[activate_start:template.index("  deactivate)\n", activate_start)]
         self.assertIn("require_draft_release", activate_case)
         self.assertNotIn("prepare_experimental_paper_release", activate_case)
 
     def test_runtime_control_artifacts_use_the_existing_automation_mount(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertIn(
             "workspace/automation/runtime-control/releases/", template
         )
@@ -216,9 +225,9 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertLess(safety_source.index("NewShioajiBroker"), safety_source.index("LoadRuntimeContext"))
         self.assertLess(safety_source.index("executor.Close"), safety_source.index("opsruntime.Open"))
         self.assertIn("deferredAgentJournal", safety_source)
-        self.assertIn('safetyScheduleID := "agent-paper-eod-safety"', safety_source)
-        self.assertIn('safetyScheduleID = "agent-paper-failure-safety"', safety_source)
-        self.assertIn('scheduleID = "agent-paper-aws-runtime"', safety_source)
+        self.assertIn("plan.Schedules.EndOfDaySafetyID", safety_source)
+        self.assertIn("plan.Schedules.FailureSafetyID", safety_source)
+        self.assertIn("plan.Schedules.RuntimeID", safety_source)
         self.assertIn("store.Claim", safety_source)
         self.assertIn("store.Terminal", safety_source)
 
@@ -229,18 +238,19 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("safe_cash", schedules["agent-paper-eod-safety"]["allowed_outcomes"])
 
     def test_session_failure_has_independent_flatten_and_one_daily_alert(self):
-        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        template = paper_runtime_source()
         self.assertIn("OnFailure=aiql-agent-paper-failure-safety.service", template)
         self.assertIn("ExecStopPost=", template)
         self.assertIn("aiql-agent-paper-service eod failure-safety", template)
         self.assertIn("--failure-triggered", template)
         self.assertIn('flock -x 7', template)
         self.assertIn('SAFETY_LOCK=', template)
-        self.assertIn('sent="$alert_root/$trading_date-$component-$status.sent"', template)
-        failure_start = template.index("                failure-safety)\n")
-        failure_case = template[failure_start:template.index("              esac", failure_start)]
-        action_cases = template.index('              case "$action" in', template.index('CONTROL_OBJECT_KEY=""'))
-        eod_start = template.index("                eod-safety)\n", action_cases)
+        self.assertIn("quant-cloud-runtime paper-day notification", template)
+        self.assertIn("agent-paper-notification.lock", template)
+        failure_start = template.index("  failure-safety)\n")
+        failure_case = template[failure_start:template.index("esac", failure_start)]
+        action_cases = template.index('case "$action" in', template.index('CONTROL_OBJECT_KEY=""'))
+        eod_start = template.index("  eod-safety)\n", action_cases)
         eod_case = template[eod_start:failure_start]
         self.assertIn("if ! run_safety true", failure_case)
         self.assertIn("disable_agent_paper_runtime", failure_case)

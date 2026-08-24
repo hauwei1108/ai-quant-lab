@@ -6,7 +6,7 @@
 
 AWS 去識別輸入在 `.paper-inputs/input.json`，同日不可變盤前決策在 `.paper-inputs/premarket.json`。不得自行連 AWS、SSM、券商、Shioaji SDK、未登錄 API 或 `.env`。先執行：
 
-`quant-cloud-runtime validate-agent-paper-input --repository-root . --input-snapshot .paper-inputs/input.json`
+`quant-cloud-runtime paper-day validate-input --repository-root . --input-snapshot .paper-inputs/input.json`
 
 只有以下全部成立才可 hold：輸入驗證成功、盤前決策是相同策略與方向的 enter、輸入中的 `premarket_decision_sha256` 完全相符、去識別 Paper 部位恰為同方向一口、11:00 行情在五分鐘內且可驗證、沒有資料或風險異常。AWS Runtime 仍會每分鐘獨立檢查停損；Codex 不得覆寫。
 

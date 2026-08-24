@@ -55,7 +55,7 @@ AGENT_PAPER_COMMANDS = {
 }
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^agent-paper-[0-9]{8}-(entry|exit|switch-entry|switch-exit)$"
+    r"^agent-paper-[0-9]{8}-(entry|exit)$"
 )
 
 

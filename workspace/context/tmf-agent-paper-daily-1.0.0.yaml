@@ -1,4 +1,4 @@
-context_schema_version: 2
+context_schema_version: 3
 context_id: tmf-agent-paper-canary
 version: 1.3.0
 task_id: tmf-agent-paper-canary-operational-release
@@ -24,3 +24,4 @@ activation_requires:
   - recurring_experimental_paper_entry
   - at_least_one_eligible_strategy
 decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
+day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml

@@ -16,6 +16,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
@@ -25,10 +26,31 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|capture-agent-paper-input|validate-agent-paper-input|validate-agent-paper-decision|agent-paper-status|rehearse-agent-paper-control|activate-agent-paper-canary|run-agent-paper-session|flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|rehearse-control|activate|session|eod-safety>")
 		return 2
 	}
 	command := arguments[0]
+	dispatchCommand := command
+	if command == "paper-day" {
+		if len(arguments) < 2 {
+			fmt.Fprintln(stderr, "Paper day action is required")
+			return 2
+		}
+		actions := map[string]bool{
+			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
+			"validate-proposal": true, "accept-decision": true, "notification": true,
+			"status": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
+		}
+		dispatchCommand = arguments[1]
+		if !actions[dispatchCommand] {
+			fmt.Fprintln(stderr, "Paper day action is invalid")
+			return 2
+		}
+		arguments = append([]string{command}, arguments[2:]...)
+	} else if command != "serve" && command != "check" {
+		fmt.Fprintln(stderr, "command must be serve, check, or paper-day")
+		return 2
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	environment := flags.String("environment", "", "development or operational")
@@ -37,6 +59,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	initializeIfMissing := flags.Bool("initialize-if-missing", false, "create canonical SQLite on explicit first boot")
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
+	premarketDecisionPath := flags.String("premarket-decision", "", "same-day premarket Agent Paper decision JSON")
 	inputSnapshotPath := flags.String("input-snapshot", "", "sanitized Agent Paper input snapshot JSON")
 	requireRuntimeImage := flags.Bool("require-runtime-image", false, "require the running Runtime image to match the input snapshot")
 	failureTriggered := flags.Bool("failure-triggered", false, "run risk-reducing safety after a failed Paper session")
@@ -47,14 +70,78 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	phaseValue := flags.String("phase", "", "Agent Paper phase")
 	outputPath := flags.String("output", "", "immutable output path")
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
+	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
+	hostSnapshotPath := flags.String("host-snapshot", "", "fresh systemd Host snapshot JSON")
+	notificationOperation := flags.String("notification-operation", "", "check or mark one Paper day notification")
+	notificationComponent := flags.String("notification-component", "", "Paper day notification component")
+	notificationStatus := flags.String("notification-status", "", "Paper day notification status")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	switch command {
-	case "capture-agent-paper-input":
+	switch dispatchCommand {
+	case "plan":
+		plan, planSHA, err := paperday.Load(*repositoryRoot)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day plan is invalid")
+			return 1
+		}
+		switch *phaseValue {
+		case "timer-specs":
+			timers, timerErr := plan.Timers()
+			if timerErr != nil {
+				fmt.Fprintln(stderr, "Paper day timer plan is invalid")
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "planned", "timers": timers, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+		case "trading-day":
+			now := runtimeNow().In(paperday.Taipei())
+			calendar, calendarErr := tradingcalendar.Load(filepath.Join(*repositoryRoot, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
+			if calendarErr != nil {
+				fmt.Fprintln(stderr, "Paper day calendar is unavailable")
+				return 1
+			}
+			tradable, calendarErr := calendar.IsTradingDate(now)
+			if calendarErr != nil {
+				fmt.Fprintln(stderr, "Paper day calendar is unknown")
+				return 1
+			}
+			state := "closed"
+			if tradable {
+				state = "open"
+			}
+			return encode(stdout, stderr, map[string]any{"status": "planned", "trading_date": now.Format(time.DateOnly), "market": state, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+		case "premarket", "intraday", "session", "eod-safety", "failure-safety":
+			action := map[string]paperday.Action{"premarket": paperday.ActionPremarketDecision, "intraday": paperday.ActionIntradayDecision, "session": paperday.ActionSession, "eod-safety": paperday.ActionEODSafety, "failure-safety": paperday.ActionFailureSafety}[*phaseValue]
+			directive, resolveErr := plan.Resolve(action, runtimeNow())
+			if resolveErr != nil {
+				fmt.Fprintln(stderr, "Paper day action is outside its approved window")
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "due", "directive": directive, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+		default:
+			fmt.Fprintln(stderr, "Paper day plan phase is invalid")
+			return 2
+		}
+	case "propose":
+		result, err := paperday.RunDecisionWorker(ctx, paperday.WorkerConfig{
+			RepositoryRoot: *repositoryRoot,
+			InputPath:      *inputSnapshotPath,
+			PremarketPath:  *decisionPath,
+			OutputPath:     *outputPath,
+			Phase:          agentpaper.Phase(*phaseValue),
+			Mode:           paperday.ProposalMode(*proposalMode),
+			Now:            runtimeNow,
+			Log:            stderr,
+		})
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day proposal failed closed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "capture-input":
 		if *environment != "operational" || *repositoryRoot == "" || *taskContextPath == "" || *outputPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper input capture configuration is incomplete")
 			return 2
@@ -68,32 +155,77 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return encode(stdout, stderr, map[string]any{"status": "captured", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "new_risk_permitted": snapshot.NewRiskPermitted, "simulation": true, "live_effect": "none"})
-	case "validate-agent-paper-input":
+	case "validate-input":
 		snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
 		if err != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil {
 			fmt.Fprintln(stderr, "Agent Paper input snapshot is invalid")
 			return 1
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "simulation": true, "live_effect": "none"})
-	case "validate-agent-paper-decision":
+	case "validate-proposal":
 		decision, err := agentpaper.LoadDecision(*decisionPath)
 		if err != nil || agentpaper.ValidateDecision(*repositoryRoot, decision, runtimeNow()) != nil {
-			fmt.Fprintln(stderr, "Agent Paper decision is invalid")
+			fmt.Fprintln(stderr, "Agent Paper proposal is invalid")
 			return 1
 		}
 		if *inputSnapshotPath != "" {
 			snapshot, snapshotSHA, inputErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
-			imageErr := error(nil)
-			if *requireRuntimeImage {
-				imageErr = agentpaper.ValidateInputRuntime(snapshot, os.Getenv("AIQL_IMAGE_DIGEST"))
-			}
-			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || imageErr != nil {
-				fmt.Fprintln(stderr, "Agent Paper decision input binding is invalid")
+			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil {
+				fmt.Fprintln(stderr, "Agent Paper proposal input binding is invalid")
 				return 1
 			}
 		}
-		return encode(stdout, stderr, map[string]any{"status": "valid", "cycle_id": decision.CycleID, "phase": decision.Phase, "simulation": true, "live_effect": "none"})
-	case "agent-paper-status", "rehearse-agent-paper-control", "activate-agent-paper-canary":
+		return encode(stdout, stderr, map[string]any{"status": "proposal_valid", "cycle_id": decision.CycleID, "phase": decision.Phase, "simulation": true, "live_effect": "none"})
+	case "accept-decision":
+		if *repositoryRoot == "" || *inputSnapshotPath == "" || *decisionPath == "" || *taskContextPath == "" || !*requireRuntimeImage {
+			fmt.Fprintln(stderr, "Paper day decision handoff configuration is incomplete")
+			return 2
+		}
+		plan, planSHA, err := paperday.Load(*repositoryRoot)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day plan is invalid")
+			return 1
+		}
+		handoff, err := paperday.NewHandoff(plan, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day decision handoff is unavailable")
+			return 1
+		}
+		receipt, err := handoff.Accept(*inputSnapshotPath, *decisionPath, *taskContextPath, *premarketDecisionPath)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day decision failed closed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+	case "notification":
+		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true}
+		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true}
+		if *environment != "operational" || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
+			fmt.Fprintln(stderr, "Paper day notification configuration is invalid")
+			return 2
+		}
+		store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day notification SQLite is unavailable")
+			return 1
+		}
+		defer store.Close()
+		tradingDate := runtimeNow().In(paperday.Taipei()).Format(time.DateOnly)
+		key := "agent-paper-notification:" + tradingDate + ":" + *notificationComponent + ":" + *notificationStatus
+		delivered, err := store.AgentPaperNotificationDelivered(ctx, key)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper day notification Evidence is unavailable")
+			return 1
+		}
+		if *notificationOperation == "mark" && !delivered {
+			if _, err = store.RecordAgentPaperNotificationDelivered(ctx, key, runtimeNow()); err != nil {
+				fmt.Fprintln(stderr, "Paper day notification Evidence could not be recorded")
+				return 1
+			}
+			delivered = true
+		}
+		return encode(stdout, stderr, map[string]any{"status": "observed", "trading_date": tradingDate, "component": *notificationComponent, "notification_status": *notificationStatus, "delivered": delivered, "simulation": true, "live_effect": "none"})
+	case "status", "rehearse-control", "activate":
 		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper control configuration is incomplete")
 			return 2
@@ -114,7 +246,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer store.Close()
-		if command == "rehearse-agent-paper-control" {
+		if dispatchCommand == "rehearse-control" {
 			status, smokeErr := store.RecordAgentPaperControlSmoke(ctx, contextValue.OperationalReleaseID, contextSHA, runtimeNow())
 			if smokeErr != nil {
 				fmt.Fprintln(stderr, "Agent Paper control rehearsal failed closed:", smokeErr)
@@ -127,7 +259,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "Agent Paper control status failed closed:", statusErr)
 			return 1
 		}
-		if command == "activate-agent-paper-canary" {
+		if dispatchCommand == "activate" {
 			want := filepath.Join(databaseDir, "agent-paper-runtime-context.json")
 			if filepath.Clean(*installContextPath) != want || status.ReleaseState != "canary" && status.ReleaseState != "operational_ready" {
 				fmt.Fprintln(stderr, "Agent Paper activation requires a canary release and canonical context target")
@@ -138,8 +270,40 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
+		if dispatchCommand == "status" {
+			plan, planSHA, planErr := paperday.Load(*repositoryRoot)
+			if planErr != nil {
+				fmt.Fprintln(stderr, "Paper day plan is invalid")
+				return 1
+			}
+			results, resultErr := store.AgentPaperDayResults(ctx, contextValue.OperationalReleaseID)
+			if resultErr != nil {
+				fmt.Fprintln(stderr, "Paper day Evidence is unavailable")
+				return 1
+			}
+			states, stateErr := store.AgentPaperStates(ctx, contextValue.OperationalReleaseID, runtimeNow().In(paperday.Taipei()).Format(time.DateOnly))
+			if stateErr != nil {
+				fmt.Fprintln(stderr, "Paper day state Evidence is unavailable")
+				return 1
+			}
+			hostSnapshot, hostErr := paperday.LoadHostSnapshot(*hostSnapshotPath)
+			if hostErr != nil {
+				fmt.Fprintln(stderr, "Paper day Host observation is invalid")
+				return 1
+			}
+			if hostSnapshot == nil {
+				hostSnapshot = &paperday.HostSnapshot{CapturedAt: runtimeNow()}
+			}
+			position, positionErr := agentpaperexecution.ObserveAgentPaperPosition(ctx, *repositoryRoot, filepath.Join(*repositoryRoot, "workspace"), contextValue.TaskID, runtimeNow)
+			if positionErr == nil {
+				hostSnapshot.PositionVerified = position.Verified
+				hostSnapshot.PositionContracts = position.Contracts
+			}
+			observation := plan.Observe(runtimeNow(), status, states, results, hostSnapshot)
+			return encode(stdout, stderr, map[string]any{"status": "observed", "observation": observation, "task_context_sha256": contextSHA, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "control": status, "task_context_sha256": contextSHA, "simulation": true, "live_effect": "none"})
-	case "run-agent-paper-session":
+	case "session":
 		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
 			return 2
@@ -151,7 +315,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		tradable, err := calendar.IsTradingDate(now)
-		if err != nil || !tradable || now.Hour() != 8 || now.Minute() < 30 || now.Minute() > 44 {
+		if err != nil || !tradable {
 			fmt.Fprintln(stderr, "Agent Paper entry window is unavailable")
 			return 1
 		}
@@ -172,17 +336,10 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return encode(stdout, stderr, result)
-	case "flatten-agent-paper-session":
+	case "eod-safety":
 		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety configuration is incomplete")
 			return 2
-		}
-		now := runtimeNow().In(time.FixedZone("Asia/Taipei", 8*60*60))
-		scheduledWindow := now.Hour() == 13 && now.Minute() >= 46 && now.Minute() <= 59
-		failureWindow := *failureTriggered && (now.Hour() > 8 || now.Hour() == 8 && now.Minute() >= 30) && (now.Hour() < 14)
-		if !scheduledWindow && !failureWindow {
-			fmt.Fprintln(stderr, "Agent Paper end-of-day safety window is unavailable")
-			return 1
 		}
 		result, err := agentpaperexecution.RunAgentEODSafety(ctx, agentpaperexecution.AgentSessionConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
@@ -216,7 +373,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		return encode(stdout, stderr, health)
 	default:
-		fmt.Fprintln(stderr, "command must be serve, check, capture-agent-paper-input, validate-agent-paper-input, validate-agent-paper-decision, agent-paper-status, rehearse-agent-paper-control, activate-agent-paper-canary, run-agent-paper-session, or flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "command must be serve, check, or paper-day")
 		return 2
 	}
 }

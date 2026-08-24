@@ -287,6 +287,19 @@ def _validate_paper_candidate(
         raise CandidateGraphError("candidate_definition_not_paused", "Paper candidate must remain pending and PAUSED")
     schedule = definition.get("schedule")
     schedule_times = schedule.get("weekdays_at") if isinstance(schedule, dict) else None
+    if isinstance(schedule, dict) and schedule.get("source") == "day_plan":
+        day_plan_value = definition.get("day_plan")
+        day_plan_phase = schedule.get("phase")
+        if not isinstance(day_plan_value, str) or day_plan_phase not in {"premarket_decision", "intraday_decision"}:
+            raise CandidateGraphError("candidate_definition_invalid", "Paper candidate day plan binding is invalid")
+        day_plan_path = (root / day_plan_value).resolve()
+        try:
+            day_plan_path.relative_to(root.resolve())
+            day_plan = parse_document_bytes(day_plan_path.read_bytes())
+            due_at = day_plan["phases"][day_plan_phase]["due_at"]
+        except (OSError, KeyError, TypeError, DocumentError, ValueError) as exc:
+            raise CandidateGraphError("candidate_definition_invalid", "Paper candidate day plan is unavailable") from exc
+        schedule_times = [due_at]
     if (
         not isinstance(schedule, dict)
         or schedule.get("kind") not in {"project_cron", "github_actions_cron", "aws_systemd_timer"}

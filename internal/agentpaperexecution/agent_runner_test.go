@@ -14,6 +14,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testing.T) {
@@ -46,7 +47,8 @@ func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{}, false, now); err != nil {
+	plan := loadAgentPaperPlan(t)
+	if err = terminalMissingAgentPaperRuntime(ctx, store, plan, cycle, AgentEODSafetyResult{}, false, now); err != nil {
 		t.Fatal(err)
 	}
 	status, err := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: cycle.CycleID, ScheduleID: "agent-paper-aws-runtime", At: now})
@@ -54,7 +56,7 @@ func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testi
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
 	// A repeated failure-safety trigger must remain idempotent.
-	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{}, false, now.Add(time.Second)); err != nil {
+	if err = terminalMissingAgentPaperRuntime(ctx, store, plan, cycle, AgentEODSafetyResult{}, false, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,7 +79,7 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	config, dbPath := newFailedSafetyConfig(t, now)
 	safetyErr := errors.New("broker state unknown")
-	if err := recordAgentEODSafetyEvidence(ctx, config, "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
+	if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,7 +158,7 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 		},
 	}
 	result := AgentEODSafetyResult{TradingDate: "2026-08-24", Simulation: true, LiveEffect: "none"}
-	err := performAgentEODSafetyActions(context.Background(), config, "agent-paper-20260824", "tmf-agent-paper-canary-operational-release", started, &result, &deferredAgentJournal{})
+	err := performAgentEODSafetyActions(context.Background(), config, loadAgentPaperPlan(t), "agent-paper-20260824", "tmf-agent-paper-canary-operational-release", started, &result, &deferredAgentJournal{})
 	if err != nil {
 		t.Fatalf("fresh snapshot captured after invocation start was rejected: %v", err)
 	}
@@ -237,7 +239,7 @@ func TestTerminalMissingAgentPaperRuntimeMarksUnexpectedPositionFailedClosed(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{WasOpen: true, Flattened: true, Reconciled: true}, false, now); err != nil {
+	if err = terminalMissingAgentPaperRuntime(ctx, store, loadAgentPaperPlan(t), cycle, AgentEODSafetyResult{WasOpen: true, Flattened: true, Reconciled: true}, false, now); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", dbPath)
@@ -288,14 +290,14 @@ func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, str
 	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
 	contextValue := agentpaper.RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.2.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		SchemaVersion: 3, ContextID: "tmf-agent-paper-canary", Version: "1.3.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
 		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-24-aws-codex-agent-paper-schedule.md")),
 		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
 		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
-		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),
+		DayPlanSHA256:             digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")),
 	}
 	raw, err := json.Marshal(contextValue)
 	if err != nil {
@@ -316,4 +318,17 @@ func digestTestFile(t *testing.T, path string) string {
 	}
 	value := sha256.Sum256(raw)
 	return hex.EncodeToString(value[:])
+}
+
+func loadAgentPaperPlan(t *testing.T) paperday.Plan {
+	t.Helper()
+	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, _, err := paperday.Load(repositoryRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
 }

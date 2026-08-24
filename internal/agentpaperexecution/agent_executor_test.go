@@ -19,7 +19,7 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 		snapshotFixture(at, 0, 20),
 	}}
 	journal := &recordingJournal{}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: journal, Now: func() time.Time { return at }})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: journal, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T)
 	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
 	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 46_000, Close: 46_010, Completed: true}}
 	journal := &recordingJournal{}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: journal, Now: func() time.Time { return at }})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: journal, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T)
 func TestAgentExecutorRejectsLateOpeningObservationInsteadOfBackfillingEntry(t *testing.T) {
 	at := time.Date(2026, 8, 14, 8, 48, 0, 0, taipei())
 	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-2 * time.Minute), EvaluatedAt: at, Open: 45_000, Close: 45_010, Completed: true}}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-2 * time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
 		snapshotFixture(at, 1, 0),
 		{Verified: true, AsOf: at, EquityTWD: 197_715, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 165_915, Position: 1, DailyUnrealizedPNLTWD: -2_285},
 	}}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
 		t.Fatal(err)
 	}

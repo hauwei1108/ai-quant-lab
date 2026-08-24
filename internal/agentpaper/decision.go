@@ -35,7 +35,6 @@ const (
 	ActionCash    Action = "cash"
 	ActionEnter   Action = "enter"
 	ActionHold    Action = "hold"
-	ActionSwitch  Action = "switch"
 	ActionFlatten Action = "flatten"
 
 	SideBuy  Side = "Buy"
@@ -191,7 +190,7 @@ func validatePhase(decision Decision) error {
 			return fmt.Errorf("%w: premarket action", ErrInvalidDecision)
 		}
 	case PhaseIntraday:
-		if decision.AutomationID != IntradayAutomationID || decision.Action != ActionHold && decision.Action != ActionSwitch && decision.Action != ActionFlatten {
+		if decision.AutomationID != IntradayAutomationID || decision.Action != ActionHold && decision.Action != ActionFlatten {
 			return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
 		}
 	default:
@@ -201,7 +200,7 @@ func validatePhase(decision Decision) error {
 }
 
 func requiresStrategy(action Action) bool {
-	return action == ActionEnter || action == ActionHold || action == ActionSwitch
+	return action == ActionEnter || action == ActionHold
 }
 
 func validateStrategyBinding(root string, binding StrategyBinding) error {
@@ -227,44 +226,6 @@ func validateStrategyBinding(root string, binding StrategyBinding) error {
 		return fmt.Errorf("%w: strategy is not Paper eligible", ErrInvalidDecision)
 	}
 	return nil
-}
-
-type IntradayInput struct {
-	HasPosition       bool
-	DecisionAvailable bool
-	DecisionValid     bool
-	RequestedAction   Action
-	SwitchesToday     int
-}
-
-type IntradayOutcome struct {
-	Action           Action
-	NewRiskPermitted bool
-	Reason           string
-}
-
-// ResolveIntraday is deliberately conservative: a missing, invalid, or second
-// switch instruction can remove exposure but can never create more exposure.
-func ResolveIntraday(input IntradayInput) IntradayOutcome {
-	if !input.HasPosition {
-		return IntradayOutcome{Action: ActionCash, Reason: "no_position"}
-	}
-	if !input.DecisionAvailable || !input.DecisionValid {
-		return IntradayOutcome{Action: ActionFlatten, Reason: "intraday_recheck_unavailable"}
-	}
-	switch input.RequestedAction {
-	case ActionHold:
-		return IntradayOutcome{Action: ActionHold, Reason: "validated_hold"}
-	case ActionFlatten:
-		return IntradayOutcome{Action: ActionFlatten, Reason: "agent_flatten"}
-	case ActionSwitch:
-		if input.SwitchesToday == 0 {
-			return IntradayOutcome{Action: ActionSwitch, NewRiskPermitted: true, Reason: "validated_first_switch"}
-		}
-		return IntradayOutcome{Action: ActionFlatten, Reason: "switch_limit_reached"}
-	default:
-		return IntradayOutcome{Action: ActionFlatten, Reason: "intraday_action_invalid"}
-	}
 }
 
 func digest(raw []byte) string {

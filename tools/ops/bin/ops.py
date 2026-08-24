@@ -2990,7 +2990,7 @@ def validate_release_semantic_cross_bindings(
             "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             "premarket_definition": "workspace/automation/definitions/agent-paper-premarket.yaml",
             "intraday_definition": "workspace/automation/definitions/agent-paper-intraday.yaml",
-            "runtime_definition": "workspace/automation/definitions/agent-paper-aws-runtime.yaml",
+            "day_plan": "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
             "strategy_definition": "strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml",
             "strategy_state": "strategies/state/tmf-foreign-options-agreement-only/0.1.0.json",
             "risk_policy": "rules/risk-policy-1.3.0.yaml",
@@ -3018,7 +3018,7 @@ def validate_release_semantic_cross_bindings(
         context = documents["task_context"]
         premarket = documents["premarket_definition"]
         intraday = documents["intraday_definition"]
-        runtime = documents["runtime_definition"]
+        day_plan = documents["day_plan"]
         strategy_state = documents["strategy_state"]
         risk_policy = documents["risk_policy"]
         broker_policy = documents["broker_policy"]
@@ -3037,7 +3037,6 @@ def validate_release_semantic_cross_bindings(
             and contract.get("runtime", {}).get("maximum_contracts") == 1
             and contract.get("runtime", {}).get("maximum_planned_loss_twd") == 4000
             and contract.get("runtime", {}).get("continuous_agent_market_redecision") is False
-            and contract.get("runtime", {}).get("protective_stop_poll_seconds") == 60
             and isinstance(scope, dict)
             and scope.get("authority", {}).get("simulation") is True
             and scope.get("authority", {}).get("live") == "forbidden"
@@ -3056,8 +3055,23 @@ def validate_release_semantic_cross_bindings(
                 isinstance(item, dict)
                 and item.get("contract") == expected_contract
                 and item.get("operating_scope") == expected_scope
-                for item in (premarket, intraday, runtime)
+                and item.get("day_plan") == expected_paths["day_plan"]
+                for item in (premarket, intraday)
             )
+            and isinstance(day_plan, dict)
+            and day_plan.get("paper_day_plan_schema_version") == 1
+            and day_plan.get("plan_id") == "tmf-agent-paper-day-plan"
+            and day_plan.get("version") == "2.0.0"
+            and day_plan.get("timezone") == "Asia/Taipei"
+            and day_plan.get("mode") == "paper"
+            and day_plan.get("simulation") is True
+            and day_plan.get("live_effect") == "none"
+            and day_plan.get("strategy", {}).get("selection_mode") == "fixed"
+            and day_plan.get("strategy", {}).get("id") == "tmf-foreign-options-agreement-only"
+            and day_plan.get("strategy", {}).get("version") == "0.1.0"
+            and day_plan.get("limits", {}).get("maximum_total_contracts") == 1
+            and day_plan.get("limits", {}).get("maximum_planned_loss_twd") == 4000
+            and day_plan.get("limits", {}).get("maximum_switches_per_day") == 0
             and isinstance(strategy_state, dict)
             and strategy_state.get("strategy_id") == "tmf-foreign-options-agreement-only"
             and strategy_state.get("version") == "0.1.0"
