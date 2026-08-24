@@ -1524,7 +1524,7 @@ Resources:
                 premarket_host="${!5:-$INBOX_ROOT/$trading_date/premarket.json}"
                 container_name="aiql-agent-paper-decision-$phase-$$"
                 proxy_name="aiql-agent-paper-openai-proxy-$phase-$$"
-                trap 'docker rm -f "$proxy_name" >/dev/null 2>&1 || true; if test -n "$proxy_pid"; then wait "$proxy_pid" 2>/dev/null || true; fi' RETURN
+                trap 'docker rm -f "$proxy_name" >/dev/null 2>&1 || true; if test -n "$proxy_pid"; then wait "$proxy_pid" 2>/dev/null || true; fi; trap - RETURN' RETURN
                 install -d -o 10001 -g 10001 -m 0700 "$output_root"
                 rm -f "$output_root/paper-decision.json" "$output_root/codex-result.json"
                 docker_args=(run --rm --name "$container_name" --user 10001:10001

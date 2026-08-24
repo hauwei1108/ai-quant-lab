@@ -109,6 +109,14 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             template[template.index("run_decision_container()") :],
         )
 
+    def test_decision_proxy_return_trap_is_cleared_after_its_own_cleanup(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        decision_start = template.index("              run_decision_container() {")
+        decision_end = template.index(
+            "              create_agent_paper_decision() {", decision_start
+        )
+        self.assertIn("trap - RETURN", template[decision_start:decision_end])
+
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
