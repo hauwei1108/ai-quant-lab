@@ -15,6 +15,7 @@ on:
           - run-host-tool
           - upload-artifact
           - agent-paper-status
+          - agent-paper-recovery-status
           - agent-paper-rehearse
           - agent-paper-prepare-release
           - agent-paper-rehearse-premarket-input

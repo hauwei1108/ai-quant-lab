@@ -1618,6 +1618,44 @@ Resources:
                 notify_agent_paper "$1" failed
               }
 
+              recovery_status() {
+                local trading_date stamp recovery_context snapshot request encoded output
+                require_agent_paper_runtime_safe_paused
+                ensure_agent_paper_host_broker
+                trading_date=$(TZ=Asia/Taipei date +%Y%m%d)
+                stamp=$(TZ=Asia/Taipei date +%Y%m%dT%H%M%S)
+                recovery_context="$CONTROL_ROOT/../workspace/automation/agent-paper-broker-context.json"
+                snapshot="$CONTROL_ROOT/../workspace/risk/snapshots/agent-paper-$trading_date-simulation-$stamp.json"
+                test ! -e "$recovery_context" || { echo "Agent Paper recovery context unexpectedly exists" >&2; return 1; }
+                cleanup_recovery_status() { rm -f "$recovery_context" "$snapshot"; }
+                trap cleanup_recovery_status RETURN
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$recovery_context")" "$(dirname "$snapshot")"
+                cat >"$recovery_context" <<'RECOVERY_CONTEXT'
+              task_id: agent-paper-recovery-status
+              mode: simulation
+              status: active
+              test_only: true
+              products:
+                - TMF
+              trading: false
+              execution_authorization_ttl_minutes: 15
+              RECOVERY_CONTEXT
+                chown 10001:aiql-runtime "$recovery_context"
+                chmod 0640 "$recovery_context"
+                request=$(jq -nc --arg output "/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")" '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
+                encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
+                output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
+                printf '%s' "$output" | jq -e '
+                  .schema_version == "1" and .status == "ok" and
+                  .data.simulation == true and .data.production_accessed == false and
+                  .data.identifiers_redacted == true and
+                  (.data.current_total_contracts | type == "number") and
+                  (.data.position_count | type == "number")
+                ' >/dev/null
+                printf '%s' "$output" | jq -c '{status:"verified",simulation:.data.simulation,production_accessed:.data.production_accessed,current_total_contracts:.data.current_total_contracts,position_count:.data.position_count,as_of:.data.as_of,live_effect:"none"}'
+                printf '%s' "$output" | jq -e '.data.current_total_contracts == 0 and .data.position_count == 0' >/dev/null
+              }
+
               run_safety() {
                 local failure_triggered="$1" trading_date
                 local -a extra_args=()
@@ -1646,7 +1684,7 @@ Resources:
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
                   require_healthy_operational
                   ;;
-                eod-safety|failure-safety|safe-close)
+                eod-safety|failure-safety|safe-close|recovery-status)
                   # The independent flatten must never queue behind a hung
                   # continuous session or a reconciliation-control lock. Both
                   # safety triggers share only this risk-reduction mutex.
@@ -1669,7 +1707,7 @@ Resources:
                   ;;
                 alert|status) ;;
                 *)
-                  echo "action must be decide-premarket, decide-intraday, prepare-input, run-session, stage-intraday, eod-safety, failure-safety, safe-close, status, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+                  echo "action must be decide-premarket, decide-intraday, prepare-input, run-session, stage-intraday, eod-safety, failure-safety, safe-close, recovery-status, status, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
                   exit 2
                   ;;
               esac
@@ -1817,6 +1855,10 @@ Resources:
                     exit 1
                   fi
                   test "$safety_status" -eq 0
+                  ;;
+                recovery-status)
+                  test "$#" -eq 0 || exit 2
+                  recovery_status
                   ;;
               esac
               AGENT_PAPER_HOST
@@ -2112,6 +2154,7 @@ Resources:
               - run-host-tool
               - upload-artifact
               - agent-paper-status
+              - agent-paper-recovery-status
               - agent-paper-rehearse
               - agent-paper-prepare-release
               - agent-paper-rehearse-premarket-input
@@ -2162,6 +2205,7 @@ Resources:
                       run-host-tool) sudo /usr/local/bin/aiql-host run-host-tool "$SSM_Request" ;;
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
                       agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
+                      agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;
                       agent-paper-rehearse-premarket-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" premarket ;;

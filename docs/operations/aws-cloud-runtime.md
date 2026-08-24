@@ -33,6 +33,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 - `run-tool`
 - `run-host-tool`
 - `upload-artifact`
+- `agent-paper-recovery-status`：只有在五個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用五個 timers 並移除活動 Context；只會降低風險。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。
@@ -74,7 +75,7 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 ## Recovery
 
 - 一般程式發布由同一次 AWS release 自動回復。
-- Recovery Gate 存在時，Operational 不得重啟；先完成 Broker Status／Reconcile，再由明確的人類批准清除 Gate。
+- Recovery Gate 存在時，Operational 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Operational 保持停止直到 Reconciliation 完成。
 - Watchdog 每五分鐘檢查 Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。
 

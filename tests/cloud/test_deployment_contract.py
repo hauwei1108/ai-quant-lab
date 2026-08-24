@@ -632,6 +632,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         allowed = operations["parameters"]["Action"]["allowedValues"]
         for action in (
             "agent-paper-status",
+            "agent-paper-recovery-status",
             "agent-paper-rehearse",
             "agent-paper-rehearse-premarket-input",
             "agent-paper-rehearse-intraday-input",
@@ -643,6 +644,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
 
         self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close", str(operations))
+
+        self.assertIn(
+            "agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status",
+            str(operations),
+        )
 
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
@@ -656,6 +662,18 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
         self.assertEqual(script.count("Persistent=true"), 2)
+
+    def test_agent_paper_recovery_status_is_read_only_and_keeps_gate(self) -> None:
+        script = self.agent_paper_script
+        self.assertIn("recovery_status()", script)
+        self.assertIn("require_agent_paper_runtime_safe_paused", script)
+        self.assertIn('"simulation-snapshot"', script)
+        self.assertIn("current_total_contracts == 0", script)
+        self.assertIn("production_accessed == false", script)
+        self.assertIn('rm -f "$recovery_context" "$snapshot"', script)
+        recovery_function = script.split("recovery_status()", 1)[1].split("run_safety()", 1)[0]
+        self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)
+        self.assertNotIn("systemctl enable", recovery_function)
 
     def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition
