@@ -69,10 +69,11 @@
 
 ## 機密
 
-- 只有 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 可由交易 Runtime 執行環境注入。Experimental Paper 的專用 `OPENAI_API_KEY` 只可存於 AWS Secrets Manager，並只能經 stdin 短暫交給固定版本、無 Broker／Risk／SQLite／AWS／Live capability 的官方 Responses proxy companion；Codex decision container 本身不得取得 key。不得交給交易 Runtime、GitHub Actions、其他 Agent Tool 或 Codex shell 子程序。完整邊界以 `rules/security.md` 為準。
+- 只有 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 可由交易 Runtime 執行環境注入。Experimental Paper 的專用 `OPENAI_API_KEY` 只可存於 AWS Secrets Manager，並只能經 stdin 短暫交給固定版本、無 Broker／Risk／SQLite／AWS／Live capability 的官方 Responses proxy companion；Codex decision container 本身不得取得 key。除下述 Owner 憑證交付例外外，不得交給交易 Runtime、GitHub Actions、其他 Agent Tool 或 Codex shell 子程序。完整邊界以 `rules/security.md` 為準。
 - Repository 不得建立、讀取或依賴 `.env`。
-- 不得輸出、記錄或提交秘密、憑證、Capability Token、個人帳號或未去識別通知內容。
-- 曾進入聊天、日誌或其他非秘密通道的憑證視為可能外洩，只能要求人類撤銷並重新產生。
+- Owner 憑證交付例外：Agent 可為完成目前任務，自主從正式 Secret Store 或登入流程取得並直接交付一次性或長期的秘密、密碼、MFA 備援碼、API Key、Access Key、券商憑證或 Capability Token；只可出現在目前與 Repository Owner 的私人 Codex Thread，或寄到正式控制面預先登記且可驗證的唯一 Owner Email。不得使用聊天臨時提供的收件地址，且不需要逐筆再次要求批准。
+- Owner 憑證交付例外不授予 Paper、Live、Risk、Broker、Execution 或 AWS 權限，也不改變 Runtime Secret 注入邊界。除交付所必需的短暫處理外，秘密不得進入 Git、Repository、程式碼、命令列參數、環境變數、日誌、報告、交接、SQLite、截圖、QA Evidence、Memory 或其他永久 Artifact。
+- 不符合 Owner 憑證交付例外的秘密、憑證、Capability Token、個人帳號或未去識別通知內容不得輸出、記錄或提交；曾進入其他非秘密通道者視為可能外洩，只能要求人類撤銷並重新產生。
 
 ## Tool 與平台開發
 

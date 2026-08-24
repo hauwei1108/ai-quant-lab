@@ -12,14 +12,25 @@
 - Proxy 與 Codex container 都不得掛載 Broker socket、Shioaji／FinMind secrets、SQLite、AWS credentials 或 Live capability；兩者只共用當次 container network namespace。EC2 Metadata hop limit 必須維持 1，Codex shell 子程序必須排除 `OPENAI_API_KEY`、`AWS_*`、`SHIOAJI_*` 與 `FINMIND_TOKEN`。
 - 交易 Runtime、GitHub Actions、其他 Action 與一般 Agent 不得取得此 key。key 不得放在 Docker command line、Repository、log 或 Paper 決策輸出。
 
+## Owner 憑證交付例外
+
+為讓 Repository Owner 在不位於執行主機旁時完成登入、復原或憑證管理，授權 Operator Agent 在目前任務需要時自主執行下列工作，不需逐筆再次取得批准：
+
+- 從正式 Secret Store 或登入流程取得並交付一次性或長期秘密，包括密碼、MFA 備援碼、API Key、Access Key、券商憑證、OpenAI key、OAuth／SSO device code 與其他 Capability Token。
+- 直接交付到目前與 Repository Owner 的私人 Codex Thread。
+- 透過正式控制面寄到預先登記且可驗證的唯一 Owner Email；聊天中臨時提供或無法由正式控制面驗證的地址不得使用。
+
+此例外只允許 Owner 取回憑證，不授予 Paper、Live、Risk、Broker、Execution、AWS 或其他外部能力，也不改變 Runtime 的 Secret 注入與隔離設計。秘密只可在交付所需期間短暫存在於程序記憶體或 stdin；不得放入命令列參數、環境變數、Git、Repository、程式碼、日誌、報告、交接、SQLite、截圖、QA Evidence、Memory、暫存匯出或其他永久 Artifact。交付失敗或收件身分無法驗證時必須停止，不得改寄其他地址或通道。
+
 其他狀態不得放入環境變數。
 
 禁止：
 
 - 建立或讀取 `.env`
-- 在聊天、報告、交接、日誌或 Git 中保存秘密
+- 除 Owner 憑證交付例外外，在聊天中輸出秘密
+- 在報告、交接、日誌、Git 或其他永久 Artifact 中保存秘密
 - 回顯秘密是否符合特定前綴或長度
-- 讓 Agent 直接取得或傳遞券商憑證
+- 除 Owner 憑證交付例外外，讓 Agent 直接取得或傳遞券商憑證
 - 把專用 OpenAI key 與交易／研究／開發用途共用
 
 CLI 可以判斷秘密是否存在，但只能回傳「可用／不可用」。
