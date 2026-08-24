@@ -1185,7 +1185,8 @@ Resources:
               }
 
               prepare_experimental_paper_release() {
-                local release_id manifest_path manifest_host_path manifest_backup release_state create_output amend_output verify_output manifest_amended release_probe release_probe_status release_missing
+                local release_id manifest_path manifest_host_path manifest_backup release_state create_output amend_output verify_output manifest_amended release_probe release_probe_status release_missing binding_name
+                local -a amendment_args amendment_bindings
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
                 manifest_host_path="/srv/aiql/operational/$manifest_path"
@@ -1216,8 +1217,26 @@ Resources:
                     test ! -e "$manifest_backup" || { rm -f "$manifest_host_path.pending"; echo "Experimental Paper manifest amendment backup already exists" >&2; return 1; }
                     mv "$manifest_host_path" "$manifest_backup"
                     mv "$manifest_host_path.pending" "$manifest_host_path"
-                    if ! amend_output=$(run_ops release amend-draft-bindings --release-id "$release_id" \
-                      --manifest "$manifest_path" --allow-binding tool.ops --allow-binding tool_registry 2>&1); then
+                    mapfile -t amendment_bindings < <(printf '%s' "$release_probe" | jq -r '.data.drift[].binding_name')
+                    amendment_args=(release amend-draft-bindings --release-id "$release_id" --manifest "$manifest_path")
+                    for binding_name in "${!amendment_bindings[@]}"; do
+                      case "$binding_name" in
+                        tool.ops|tool_registry) amendment_args+=(--allow-binding "$binding_name") ;;
+                        *)
+                          rm -f "$manifest_host_path"
+                          mv "$manifest_backup" "$manifest_host_path"
+                          echo "Experimental Paper draft contains non-amendable drift: $binding_name" >&2
+                          return 1
+                          ;;
+                      esac
+                    done
+                    if test "${!#amendment_bindings[@]}" -eq 0; then
+                      rm -f "$manifest_host_path"
+                      mv "$manifest_backup" "$manifest_host_path"
+                      echo "Experimental Paper draft manifest amendment has no binding drift" >&2
+                      return 1
+                    fi
+                    if ! amend_output=$(run_ops "${!amendment_args[@]}" 2>&1); then
                       rm -f "$manifest_host_path"
                       mv "$manifest_backup" "$manifest_host_path"
                       echo "Experimental Paper draft manifest amendment failed: $amend_output" >&2
