@@ -1,0 +1,35 @@
+backtest_config_schema_version: 1
+config_id: twse-sector-relative-strength-sideway-reversal-ai-era-pre-holdout-coverage
+status: frozen
+mode: research
+product: TX
+session: day
+start_date: 2021-01-04
+end_date: 2025-08-19
+evaluation_start_date: 2023-01-03
+evaluation_end_date: 2025-08-19
+source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+electronic_field: electronic_total_return_index
+financial_field: financial_insurance_total_return_index
+signal_field: electronic_return_minus_financial_return
+reference_observations: 252
+lower_percentile: 0.20
+upper_percentile: 0.80
+quantile_method: nearest_rank
+threshold_comparison: strict
+reference_excludes_current: true
+minimum_trading_days_to_expiry: 3
+maximum_calendar_gap_days: 4
+recent_oos_windows:
+  - {name: ai_era_oos_1, start: '2023-01-03', end: '2024-06-28'}
+  - {name: ai_era_oos_2, start: '2024-07-01', end: '2025-08-19'}
+final_unseen_history:
+  start: '2025-08-20'
+  end: '2026-08-19'
+  access: sealed
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

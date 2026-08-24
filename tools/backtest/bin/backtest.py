@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.72.0"
+ENGINE_VERSION = "1.73.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -34,6 +34,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
     "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
     "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+    "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -374,6 +375,15 @@ TAIWAN_LEVERAGED_INVERSE_ETF_ATTENTION_ROOT = (
     / "finmind"
     / "TaiwanStockPriceLeveragedInverseEtfAttention"
     / "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION"
+)
+TWSE_SECTOR_TOTAL_RETURN_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "twse"
+    / "TwseSectorTotalReturn"
+    / "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
 )
 TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
     ROOT
@@ -1038,6 +1048,81 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         profile["event_filter"] = {
             **expected_fixed,
             **{field: event_filter[field] for field in integer_fields},
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+            "electronic_field": "electronic_total_return_index",
+            "financial_field": "financial_insurance_total_return_index",
+            "signal_field": "electronic_return_minus_financial_return",
+            "reference_observations": 252,
+            "lower_percentile": 0.20,
+            "upper_percentile": 0.80,
+            "quantile_method": "nearest_rank",
+            "threshold_comparison": "strict",
+            "reference_excludes_current": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_reverse_sector_relative_return",
+            "regime_direction": "Sideway",
+            "regime_volatility": ["Low", "Normal"],
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        integer_fields = (
+            "minimum_total_events",
+            "minimum_long_events",
+            "minimum_short_events",
+        )
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or any(
+                not isinstance(event_filter.get(field), int)
+                or isinstance(event_filter.get(field), bool)
+                or event_filter[field] < 1
+                for field in integer_fields
+            )
+            or event_filter["minimum_total_events"] != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["ai_era_oos_1", "ai_era_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["ai_era_oos_1", "ai_era_oos_2"]
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "AI 時代窗口開始日期")
+                > parse_day(item["end"], "AI 時代窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TWSE 類股相對強弱 Coverage 必須固定官方報酬指數、252日分位、Sideway雙向反轉與兩段 AI 時代門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            **{field: event_filter[field] for field in integer_fields},
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
     if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
@@ -1797,6 +1882,143 @@ def leveraged_inverse_etf_attention_event_coverage(
         "reference_ready_observations": reference_ready,
         "lower_attention_extreme_observations": lower_extreme_observations,
         "upper_attention_extreme_observations": upper_extreme_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def twse_sector_relative_strength_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    sector_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact AI-era Sideway sector-relative reversals without P&L."""
+
+    event_filter = profile["event_filter"]
+    reference_window = int(event_filter["reference_observations"])
+    lower_fraction = float(event_filter["lower_percentile"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    ordered_rows = sorted(sector_rows, key=lambda row: str(row["date"]))
+    relative_history: list[tuple[date, float]] = []
+    previous_row: dict[str, Any] | None = None
+    for row in ordered_rows:
+        if previous_row is not None:
+            electronic_return = (
+                float(row["electronic_total_return_index"])
+                / float(previous_row["electronic_total_return_index"])
+                - 1.0
+            )
+            financial_return = (
+                float(row["financial_insurance_total_return_index"])
+                / float(previous_row["financial_insurance_total_return_index"])
+                - 1.0
+            )
+            relative_history.append(
+                (
+                    parse_day(row["date"], "TWSE 類股報酬日期"),
+                    electronic_return - financial_return,
+                )
+            )
+        previous_row = row
+    history_index = {
+        day.isoformat(): index for index, (day, _) in enumerate(relative_history)
+    }
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "AI 時代窗口開始日期"),
+            parse_day(item["end"], "AI 時代窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    signal_field_ready = 0
+    reference_ready = 0
+    lower_extreme_observations = 0
+    upper_extreme_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        relative_index = history_index.get(observation_date.isoformat())
+        signal_field_ready += int(relative_index is not None)
+        if relative_index is None or relative_index < reference_window:
+            continue
+        reference = [
+            relative_return
+            for _, relative_return in relative_history[
+                relative_index - reference_window : relative_index
+            ]
+        ]
+        if len(reference) != reference_window:
+            continue
+        reference_ready += 1
+        relative_return = relative_history[relative_index][1]
+        lower_boundary = nearest_rank(reference, lower_fraction)
+        upper_boundary = nearest_rank(reference, upper_fraction)
+        lower_extreme = relative_return < lower_boundary
+        upper_extreme = relative_return > upper_boundary
+        lower_extreme_observations += int(lower_extreme)
+        upper_extreme_observations += int(upper_extreme)
+        direction = 1 if lower_extreme else -1 if upper_extreme else 0
+        if direction == 0 or series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        if direction > 0:
+            long_events += 1
+        else:
+            short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(
+            event_filter["minimum_recent_window_events"]
+        ),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "reference_ready_observations": reference_ready,
+        "lower_relative_return_extreme_observations": lower_extreme_observations,
+        "upper_relative_return_extreme_observations": upper_extreme_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -5757,6 +5979,143 @@ def load_taiwan_leveraged_inverse_etf_attention(
         )
     if not selected:
         raise CliError(4, "etf_attention_market_missing", "ETF attention data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_twse_sector_total_return(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable TWSE electronics and financial total-return indices."""
+
+    root = TWSE_SECTOR_TOTAL_RETURN_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "twse_sector_total_return_missing", "TWSE sector total-return data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "twse_sector_total_return_index_invalid", "TWSE sector total-return index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "twse"
+        or index.get("dataset") != "TwseSectorTotalReturn"
+        or index.get("product") != "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "twse_sector_total_return_index_invalid", "TWSE sector total-return identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "twse_sector_total_return_index_invalid", "TWSE sector total-return entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "TWSE sector requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "TWSE sector requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "twse_sector_total_return_bounded_snapshot_missing",
+            "Sealed TWSE sector total-return snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "twse",
+        "dataset": "TwseSectorTotalReturn",
+        "product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+        "source_report": "EFTRI",
+        "scope": "sector_total_return_indices",
+        "fields": [
+            "electronic_total_return_index",
+            "financial_insurance_total_return_index",
+        ],
+        "decision_usable_from": "next_trading_day_only",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "twse_sector_total_return_missing", "TWSE sector total-return files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "twse_sector_total_return_integrity_failed", "TWSE sector total-return hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "twse_sector_total_return_manifest_invalid", "TWSE sector total-return manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "twse_sector_total_return_manifest_invalid", "TWSE sector total-return safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "TWSE sector total-return date")
+                electronic = float(row["electronic_total_return_index"])
+                financial = float(row["financial_insurance_total_return_index"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "twse_sector_total_return_data_invalid", "TWSE sector total-return row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TWSE"
+                or row.get("scope") != "sector_total_return_indices"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or not math.isfinite(electronic)
+                or not math.isfinite(financial)
+                or electronic <= 0
+                or financial <= 0
+            ):
+                raise CliError(4, "twse_sector_total_return_data_invalid", "TWSE sector total-return row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "twse_sector_total_return_data_duplicate", "TWSE sector total-return data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "twse_sector_total_return_missing", "TWSE sector total-return data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "twse_sector_total_return_required_date_missing",
+            "TWSE sector total-return data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -13570,6 +13929,9 @@ def command_coverage(args: argparse.Namespace):
     etf_attention_rows: list[dict[str, Any]] = []
     etf_attention_evidence: list[dict[str, Any]] = []
     etf_attention_recent_windows: list[dict[str, Any]] | None = None
+    sector_total_return_rows: list[dict[str, Any]] = []
+    sector_total_return_evidence: list[dict[str, Any]] = []
+    sector_total_return_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -13938,6 +14300,56 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TWSE 類股相對強弱 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "electronic_field": event_filter["electronic_field"],
+            "financial_field": event_filter["financial_field"],
+            "signal_field": event_filter["signal_field"],
+            "reference_observations": event_filter["reference_observations"],
+            "lower_percentile": event_filter["lower_percentile"],
+            "upper_percentile": event_filter["upper_percentile"],
+            "quantile_method": event_filter["quantile_method"],
+            "threshold_comparison": event_filter["threshold_comparison"],
+            "reference_excludes_current": event_filter["reference_excludes_current"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TWSE 類股相對強弱 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "TWSE 類股相對強弱 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "TWSE 類股相對強弱 Coverage Config 必須與 Candidate 凍結 AI 時代窗口一致",
+            )
+        sector_total_return_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        sector_total_return_rows, sector_total_return_evidence = (
+            load_twse_sector_total_return(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -14046,6 +14458,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
             etf_attention_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+        exact_event_coverage = twse_sector_relative_strength_event_coverage(
+            series,
+            coverage_tags,
+            sector_total_return_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            sector_total_return_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -14269,6 +14697,15 @@ def command_coverage(args: argparse.Namespace):
                 if count < minimum_each_window
             )
         if (
+            profile.get("engine_id")
+            == "tx-twse-sector-relative-strength-sideway-reversal-intraday"
+        ):
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+                if count < exact_event_coverage["minimum_recent_window_events"][name]
+            )
+        if (
             profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday"
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -14315,6 +14752,14 @@ def command_coverage(args: argparse.Namespace):
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
         if (
+            profile.get("engine_id")
+            == "tx-twse-sector-relative-strength-sideway-reversal-intraday"
+        ):
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_recent_window_events"][name]
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+            )
+        if (
             profile.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday"
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -14337,6 +14782,7 @@ def command_coverage(args: argparse.Namespace):
                 *margin_short_covering_evidence,
                 *institutional_disagreement_evidence,
                 *etf_attention_evidence,
+                *sector_total_return_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -14399,6 +14845,7 @@ def command_coverage(args: argparse.Namespace):
             *margin_short_covering_evidence,
             *institutional_disagreement_evidence,
             *etf_attention_evidence,
+            *sector_total_return_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

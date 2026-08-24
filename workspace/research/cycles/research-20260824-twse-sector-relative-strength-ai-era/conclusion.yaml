@@ -1,0 +1,41 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-twse-sector-relative-strength-ai-era
+created_at: 2026-08-24T20:54:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-twse-electronic-financial-relative-strength-sideway-reversal
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260824-twse-sector-relative-strength-ai-era/coverage/ai-era-pre-holdout-coverage.json
+  sha256: 41ecca9e82666ddd565a62ce0c148ebd835d5e8528121b5982de9bdf6cc8d69d
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 61
+  required_long_events: 20
+  observed_long_events: 30
+  required_short_events: 20
+  observed_short_events: 31
+  required_ai_era_oos_1_events: 30
+  observed_ai_era_oos_1_events: 27
+  required_ai_era_oos_2_events: 20
+  observed_ai_era_oos_2_events: 34
+  failed_gates: [minimum_ai_era_oos_1_events]
+interpretation:
+  - 精確規則在總量、多方、空方與較近期窗口都有足夠事件。
+  - 第一段 AI 時代窗口少 3 次，未通過事前門檻；不得降成 27 或修改分位、Regime、方向與日期救援。
+  - coverage_insufficient 代表依原證據設計不足以可靠驗證，不代表已證明策略沒有 Edge。
+  - 不執行績效回測、不登錄 Strategy Library，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 官方類股含息相對強弱可提供平衡的多空事件，且 2024-07-01 後自然頻率足夠。
+  rejected_exact_rule: prior-252 strict p20/p80 electronic-minus-financial reversal in Sideway Low/Normal under the fixed 30-event OOS1 gate
+  next_direction: 尋找自然發生頻率更高、而非降低門檻的 Bear／Sideway 市場內部訊號；AI 時代產業結構仍需明確分段。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

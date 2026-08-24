@@ -37,6 +37,7 @@ TAIFEX_LARGE_TRADER_OPTIONS_URL = (
 )
 TAIFEX_PUT_CALL_RATIO_URL = "https://www.taifex.com.tw/cht/3/dlPcRatioDown"
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
+TWSE_SECTOR_TOTAL_RETURN_URL = "https://www.twse.com.tw/indicesReport/EFTRI"
 TWSE_REQUEST_INTERVAL_SECONDS = 1.0
 TWSE_RETRY_INTERVAL_SECONDS = 30.0
 TWSE_MAX_ATTEMPTS = 25
@@ -1401,6 +1402,139 @@ def fetch_finmind_four_digit_large_holder_share(
             {"eligible_security_count": len(normalized)},
         )
     return normalized
+
+
+def _twse_roc_date(value: Any) -> date:
+    match = re.fullmatch(r"\s*(\d{2,3})/(\d{2})/(\d{2})\s*", str(value))
+    if match is None:
+        raise MarketSourceError(
+            4,
+            "twse_sector_total_return_schema_mismatch",
+            "TWSE sector total-return date does not match the official contract",
+        )
+    try:
+        return date(int(match.group(1)) + 1911, int(match.group(2)), int(match.group(3)))
+    except ValueError as exc:
+        raise MarketSourceError(
+            4,
+            "twse_sector_total_return_schema_mismatch",
+            "TWSE sector total-return date is invalid",
+        ) from exc
+
+
+def _twse_positive_index(value: Any, field: str) -> float:
+    try:
+        result = float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError) as exc:
+        raise MarketSourceError(
+            4,
+            "twse_sector_total_return_schema_mismatch",
+            "TWSE sector total-return index is not numeric",
+            {"field": field},
+        ) from exc
+    if not math.isfinite(result) or result <= 0:
+        raise MarketSourceError(
+            4,
+            "twse_sector_total_return_invalid",
+            "TWSE sector total-return index must be positive",
+            {"field": field},
+        )
+    return result
+
+
+def fetch_twse_sector_total_return(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch official monthly TWSE electronics and financial total-return indices."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    expected_fields = [
+        "日　期",
+        "電子類報酬指數",
+        "半導體類報酬指數",
+        "電腦及週邊設備類報酬指數",
+        "光電類報酬指數",
+        "通信網路類報酬指數",
+        "電子零組件類報酬指數",
+        "電子通路類報酬指數",
+        "資訊服務類報酬指數",
+        "其他電子類報酬指數",
+        "金融保險類報酬指數",
+    ]
+    tls_context = ssl.create_default_context()
+    tls_context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    normalized_by_date: dict[date, dict[str, Any]] = {}
+    month_cursor = date(start_date.year, start_date.month, 1)
+    last_month = date(end_date.year, end_date.month, 1)
+    request_index = 0
+    while month_cursor <= last_month:
+        if request_index:
+            time.sleep(TWSE_REQUEST_INTERVAL_SECONDS)
+        query = urllib.parse.urlencode(
+            {"date": month_cursor.strftime("%Y%m%d"), "response": "json"}
+        )
+        request = urllib.request.Request(
+            f"{TWSE_SECTOR_TOTAL_RETURN_URL}?{query}",
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+            method="GET",
+        )
+        payload = _fetch_twse_json(request, month_cursor, tls_context)
+        if payload.get("stat") != "OK":
+            month_cursor = _add_months(month_cursor, 1)
+            request_index += 1
+            continue
+        if payload.get("fields") != expected_fields or not isinstance(payload.get("data"), list):
+            raise MarketSourceError(
+                4,
+                "twse_sector_total_return_schema_mismatch",
+                "TWSE response is missing the exact sector total-return table",
+                {"month": month_cursor.strftime("%Y-%m")},
+            )
+        for raw_row in payload["data"]:
+            if not isinstance(raw_row, list) or len(raw_row) != len(expected_fields):
+                raise MarketSourceError(
+                    4,
+                    "twse_sector_total_return_schema_mismatch",
+                    "TWSE sector total-return row does not match the official table",
+                    {"month": month_cursor.strftime("%Y-%m")},
+                )
+            row_day = _twse_roc_date(raw_row[0])
+            if row_day < start_date or row_day > end_date:
+                continue
+            if row_day in normalized_by_date:
+                raise MarketSourceError(
+                    4,
+                    "twse_sector_total_return_duplicate",
+                    "TWSE sector total-return response contains a duplicate date",
+                    {"date": row_day.isoformat()},
+                )
+            normalized_by_date[row_day] = {
+                "date": row_day.isoformat(),
+                "market": "TWSE",
+                "scope": "sector_total_return_indices",
+                "electronic_total_return_index": _twse_positive_index(
+                    raw_row[1], "電子類報酬指數"
+                ),
+                "financial_insurance_total_return_index": _twse_positive_index(
+                    raw_row[10], "金融保險類報酬指數"
+                ),
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        month_cursor = _add_months(month_cursor, 1)
+        request_index += 1
+    if not normalized_by_date:
+        raise MarketSourceError(
+            4,
+            "twse_sector_total_return_empty",
+            "TWSE returned no complete sector total-return observations",
+        )
+    return [normalized_by_date[key] for key in sorted(normalized_by_date)]
 
 
 def fetch_finmind_all_stock_institutional_daily(

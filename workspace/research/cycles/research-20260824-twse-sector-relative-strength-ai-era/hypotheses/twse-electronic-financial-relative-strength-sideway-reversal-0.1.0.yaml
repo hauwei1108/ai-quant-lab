@@ -1,0 +1,60 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: twse-electronic-financial-relative-strength-sideway-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-24T20:52:00+08:00
+owner: Research Agent
+family_id: twse-electronic-financial-relative-strength-sideway-reversal
+strategy_role: regime_specialist
+engine_id: tx-twse-sector-relative-strength-sideway-reversal-intraday
+hypothesis: Sideway Low 或 Normal 中，電子類相對金融保險類的單日含息報酬差距進入自身過去 252 個完整觀察的極端區間後，下一完整 TX 日盤可能反向回復。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-twse-sector-relative-strength-ai-era/ideas/twse-electronic-financial-relative-strength-sideway-reversal-0.1.0.yaml
+  sha256: dfb42ce8a558fc4fc7e2f5727e29e24102c357e700b385427de55081c2f8dc2e
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  source_dataset: TwseSectorTotalReturn
+  electronic_field: electronic_total_return_index
+  financial_field: financial_insurance_total_return_index
+  signal_field: electronic_return_minus_financial_return
+  reference_observations: 252
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  threshold_comparison: strict
+  quantile_method: nearest_rank
+  reference_excludes_current: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  ai_era_minimum_total_events: 60
+  ai_era_minimum_long_events: 20
+  ai_era_minimum_short_events: 20
+  minimum_recent_window_events: {ai_era_oos_1: 30, ai_era_oos_2: 20}
+sample_plan:
+  warmup_data: 2021-01-04 through 2022-12-30
+  ai_era_oos_1: 2023-01-03 through 2024-06-28
+  ai_era_oos_2: 2024-07-01 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  pre_2023_use: mechanism_and_failure_stress_only_after_ai_era_preholdout_pass
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

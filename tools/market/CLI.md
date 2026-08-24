@@ -30,7 +30,8 @@ market data sync --source finmind --dataset institutional-derivatives --product 
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -294,6 +295,16 @@ FinMind 自營商期貨與選擇權部位資料保存於：
 Manifest 與 SHA-256，固定 `research_only=true`、`qualification_eligible=false`，沒有 Order、Paper、
 Risk、Broker 或 Live 副作用。由於官方網站會限制大量逐日請求，同步會在月界內每最多七個
 日曆日建立一個可續傳的不可變分段；重跑會核對並重用已完成分段，不覆寫、不把未完成分段交給回測。
+
+證交所電子與金融保險類報酬指數保存於：
+
+`workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN/`
+
+`sector-total-return` 按月讀取證交所官方 `EFTRI` 報表，只保存「電子類報酬指數」與「金融保險類報酬指數」。
+使用報酬指數是為了納入股息，避免金融股除息被誤判成類股轉弱。日期使用民國年官方欄位正規化；欄位、
+日期、重複列或非正指數值不符即拒絕。資料只可從下一交易日使用，Snapshot 固定不可變、
+`research_only=true`、`qualification_eligible=false`，不支援 Signal、Paper、Risk、Broker、Automation、
+部署或 Live。
 
 `put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 

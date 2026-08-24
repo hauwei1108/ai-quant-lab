@@ -641,6 +641,13 @@ def product_root(product: str) -> Path:
         )
     if product.upper() == "TWSE-BREADTH":
         return DATA_ROOT / "twse" / "MarketBreadth" / "TWSE-BREADTH"
+    if product.upper() == "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN":
+        return (
+            DATA_ROOT
+            / "twse"
+            / "TwseSectorTotalReturn"
+            / "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+        )
     if product.upper() == "US-RISK":
         return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
     if product.upper() == "TX-INSTITUTIONAL":
@@ -1240,6 +1247,16 @@ def request_twse_market_breadth(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_twse_sector_total_return(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_twse_sector_total_return(start_date, end_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def twse_breadth_date_ranges(
     start_date: date,
     end_date: date,
@@ -1654,6 +1671,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
                 "historical_txo_put_call_ratio": ["TXO-PUT-CALL"],
                 "historical_twse_market_breadth": ["TWSE-BREADTH"],
+                "historical_twse_sector_total_return": [
+                    "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+                ],
                 "historical_finmind_all_stock_daily": [
                     "TAIWAN-STOCK-DAILY-ALL"
                 ],
@@ -3274,6 +3294,86 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_market_membership": "unavailable",
                 "research_only": True,
                 "qualification_eligible": False,
+            }
+        )
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "twse" and args.dataset == "sector-total-return":
+        product = args.product.upper()
+        if product != "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN":
+            raise CliError(
+                2,
+                "twse_sector_total_return_product_unsupported",
+                "TWSE sector total-return research contract only accepts "
+                "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "twse",
+                    "dataset": "TwseSectorTotalReturn",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "scope": "sector_total_return_indices",
+                    "decision_usable_from": "next_trading_day_only",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        rows = request_twse_sector_total_return(start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="twse",
+            dataset="TwseSectorTotalReturn",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "source_url": market_sources.TWSE_SECTOR_TOTAL_RETURN_URL,
+                "source_report": "EFTRI",
+                "scope": "sector_total_return_indices",
+                "fields": [
+                    "electronic_total_return_index",
+                    "financial_insurance_total_return_index",
+                ],
+                "decision_usable_from": "next_trading_day_only",
+                "research_only": True,
+                "qualification_eligible": False,
+                "read_only": True,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+        )
+        data.update(
+            {
+                "scope": "sector_total_return_indices",
+                "decision_usable_from": "next_trading_day_only",
+                "research_only": True,
+                "qualification_eligible": False,
+                "read_only": True,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
             }
         )
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0

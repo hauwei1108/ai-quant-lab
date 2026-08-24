@@ -142,6 +142,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   只計入前一完成 Regime 為 Bear、訊號日 TX 收跌、下一完整日仍是同一明確契約且到期安全的隔日做多
   事件。FinMind 缺少的週末補班觀察明確視為現金，缺少平日觀察則拒絕 Coverage；近期檢查另要求
   2019–2022 與 2023–2025 兩段各自達到凍結事件數。此 Engine 不支援 `run`、`signal`、績效或交易效果。
+- `tx-twse-sector-relative-strength-sideway-reversal-intraday` 是 coverage-only Engine。它使用 TWSE 官方
+  電子類與金融保險類報酬指數的單日報酬差，以排除當日的前 252 筆相對報酬計算第 20／80 百分位；
+  只在前一完成 Regime 為 Sideway Low／Normal 時，把電子相對極弱計為下一日多方、相對極強計為下一日
+  空方。下一完整日必須維持同一明確 TX 契約且到期安全。Artifact 分開記錄多方、空方與兩段 AI 時代
+  窗口事件數，且每個窗口可事前固定不同的最低事件門檻；不計算 PnL、勝率或 Sharpe，也不支援
+  `run`、`signal`、Paper 或 Live。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。
@@ -190,7 +196,7 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday` Engine（含 Schema v4／v5 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday`、`tx-market-wide-options-sentiment-intraday`、`tx-twse-market-breadth-intraday`、`tx-taiwan-four-digit-breadth-intraday`、`tx-taiwan-foreign-buy-breadth-intraday`、`tx-taiwan-foreign-trust-agreement-breadth-intraday`、`tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday`、`tx-taiwan-foreign-trust-agreement-close-value-intraday` 與 `tx-dealer-hedging-pressure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday`、`tx-market-wide-options-sentiment-intraday`、`tx-twse-market-breadth-intraday`、`tx-twse-sector-relative-strength-sideway-reversal-intraday`、`tx-taiwan-four-digit-breadth-intraday`、`tx-taiwan-foreign-buy-breadth-intraday`、`tx-taiwan-foreign-trust-agreement-breadth-intraday`、`tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday`、`tx-taiwan-foreign-trust-agreement-close-value-intraday` 與 `tx-dealer-hedging-pressure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 

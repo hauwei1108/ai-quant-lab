@@ -2560,6 +2560,78 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_twse_sector_total_return_sync_is_immutable_research_only_and_visible_through_status(self) -> None:
+        rows = [
+            {
+                "date": "2024-01-02",
+                "market": "TWSE",
+                "scope": "sector_total_return_indices",
+                "electronic_total_return_index": 1234.56,
+                "financial_insurance_total_return_index": 2345.67,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+            {
+                "date": "2024-01-03",
+                "market": "TWSE",
+                "scope": "sector_total_return_indices",
+                "electronic_total_return_index": 1240.0,
+                "financial_insurance_total_return_index": 2350.0,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_twse_sector_total_return",
+                    return_value=rows,
+                    create=True,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="twse",
+                            dataset="sector-total-return",
+                            product="TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                            start="2024-01-02",
+                            end="2024-01-03",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TwseSectorTotalReturn")
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(
+                    envelope["data"]["scope"], "sector_total_return_indices"
+                )
+                self.assertEqual(
+                    envelope["data"]["decision_usable_from"], "next_trading_day_only"
+                )
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                    )
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 2)
+                self.assertEqual(status["data"]["sources"], ["twse"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_finmind_four_digit_intraday_return_dispersion_public_sync_uses_robust_mad(self) -> None:
         def provider_row(stock_id: str, close: float) -> dict[str, object]:
             return {

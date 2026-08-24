@@ -1,0 +1,110 @@
+research_idea_schema_version: 1
+idea_id: twse-electronic-financial-relative-strength-sideway-reversal-0.1.0
+created_at: 2026-08-24T20:20:00+08:00
+owner: Research Agent
+status: frozen_for_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: twse-electronic-financial-relative-strength-sideway-reversal
+hypothesis: Sideway Low 或 Normal 中，前一完整交易日的電子類報酬指數相對金融保險類報酬指數極端強弱，可能反映單一類股主導的短期失衡；下一完整 TX 日盤可能反向回復。
+economic_mechanism: 盤整市場缺少持久單邊趨勢。若電子與金融兩個主要類股的單日含息報酬差距進入自身過去一年的極端區間，台股內部領漲結構可能過度集中，隔日指數較可能回到均衡，而不是延續單一類股拉動。
+ai_era_scope:
+  primary_edge_period_start: 2023-01-03
+  reason: 生成式 AI 興起後，台灣電子與半導體供應鏈對大盤的主導程度可能形成不同市場結構。
+  pre_2023_use: mechanism_and_failure_stress_only
+  pre_2023_positive_result_cannot_rescue_ai_era_failure: true
+measurement_choice:
+  source: TWSE official total-return sector indices
+  electronic_field: 電子類報酬指數
+  financial_field: 金融保險類報酬指數
+  reason: 使用報酬指數避免金融股較高配息造成普通價格指數的除息偏誤。
+  etf_proxies_forbidden: [0052, 0055]
+  etf_reason: ETF 成分與集中度會變動，0052 不能穩定代表完整電子類股。
+frontier_distinction:
+  price_breadth: 不使用漲跌家數、弱勢收盤家數或全市場四碼證券混合廣度。
+  institutional_flow: 不使用外資、投信、自營商或大額交易人部位。
+  financing_and_shorting: 不使用融資、融券或借券。
+  etf_attention: 不使用槓桿或反向 ETF 成交金額。
+  signal_shape: 每個完整交易日都有連續的電子減金融相對報酬，不依賴少數極端資料發布事件。
+market: {signal_market: TWSE sector total-return indices, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-7ff38d6b9b5af05b0041.json
+  sha256: 93041f37fa9a5b28c74f8749186f0a5a8900de55dc68101d21a222496b0dba19
+  result_count: 0
+strategy_library_snapshot:
+  command_run_id: 01f5efd5a06d4c91a25dbb5d723487a2
+  strategy_count: 21
+  matching_family_count: 0
+data_contract:
+  provider: TWSE official
+  provider_report: EFTRI
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  required_fields: [date, electronic_total_return_index, financial_insurance_total_return_index]
+  one_row_per_trading_date: required
+  positive_index_values: required
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  missing_or_duplicate_date: cash_or_integrity_failure
+  qualification_eligible: false_until_exact_aws_development_rerun
+  local_exploratory_snapshot:
+    data_start: 2021-01-04
+    data_end: 2025-08-19
+    record_count: 1123
+    data_sha256: f1714d39df230d5e39008616dfb494a0bea61d3ac842a24b501b178b994b7a85
+    manifest_sha256: 16071bab162927349dc07826856bbd87597b1ec022e9fb3e47c3be8753a0605d
+    immutable: true
+    use: coverage_and_local_exploration_only
+frozen_event_rule:
+  electronic_return: electronic_total_return_index / prior_electronic_total_return_index - 1
+  financial_return: financial_insurance_total_return_index / prior_financial_insurance_total_return_index - 1
+  relative_return: electronic_return - financial_return
+  reference_window: prior 252 complete paired observations excluding the signal day
+  minimum_reference_observations: 252
+  quantile_method: nearest_rank_sorted_ascending_index_ceiling_p_times_n_minus_one
+  upper_threshold: trailing p80
+  lower_threshold: trailing p20
+  short: relative_return > trailing_p80 and prior-completed Regime is Sideway Low or Normal
+  long: relative_return < trailing_p20 and prior-completed Regime is Sideway Low or Normal
+  equality_or_conflict: cash
+  percentile_reference_includes_signal_day: false
+regime_eligibility:
+  applicable: {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  forbidden: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  warmup_data: 2021-01-04 through 2022-12-30
+  ai_era_oos_1: 2023-01-03 through 2024-06-28
+  ai_era_oos_2: 2024-07-01 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  old_mechanism_stress: 2006-01-02 through 2022-12-30 only after all AI-era pre-holdout gates pass
+coverage_falsification:
+  ai_era_minimum_total_exact_events: 60
+  ai_era_minimum_long_events: 20
+  ai_era_minimum_short_events: 20
+  minimum_oos_1_events: 30
+  minimum_oos_2_events: 20
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change indices, p20 or p80, reference window, Regime, directions, event minimums, AI-era dates or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - AI-era pre-holdout combined net points must be positive after both 6 and 8 points per side
+  - AI-era OOS2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - long and short results must be disclosed separately; one side may not silently rescue or redefine the other
+  - all integrity counters must be zero
+evidence_use:
+  local_result: exploratory_only
+  ai_era_history_shorter_than_four_years: true
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

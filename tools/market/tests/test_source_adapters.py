@@ -199,6 +199,95 @@ class MarketSourceAdapterTests(unittest.TestCase):
                 sources.fetch_twse_market_breadth(date(2016, 1, 4), date(2016, 1, 4))
         self.assertEqual(raised.exception.error_code, "twse_market_breadth_schema_mismatch")
 
+    def test_twse_sector_total_return_adapter_reads_official_monthly_report(self) -> None:
+        payload = json.dumps(
+            {
+                "stat": "OK",
+                "date": "20240101",
+                "title": "113年01月 電子類報酬指數及金融保險類報酬指數",
+                "fields": [
+                    "日　期",
+                    "電子類報酬指數",
+                    "半導體類報酬指數",
+                    "電腦及週邊設備類報酬指數",
+                    "光電類報酬指數",
+                    "通信網路類報酬指數",
+                    "電子零組件類報酬指數",
+                    "電子通路類報酬指數",
+                    "資訊服務類報酬指數",
+                    "其他電子類報酬指數",
+                    "金融保險類報酬指數",
+                ],
+                "data": [
+                    [
+                        "113/01/02",
+                        "1,234.56",
+                        "600.00",
+                        "200.00",
+                        "50.00",
+                        "250.00",
+                        "300.00",
+                        "310.00",
+                        "270.00",
+                        "160.00",
+                        "2,345.67",
+                    ],
+                    [
+                        "113/01/03",
+                        "1,240.00",
+                        "605.00",
+                        "201.00",
+                        "51.00",
+                        "251.00",
+                        "301.00",
+                        "311.00",
+                        "271.00",
+                        "161.00",
+                        "2,350.00",
+                    ],
+                ],
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ) as urlopen:
+            result = sources.fetch_twse_sector_total_return(
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2024-01-02",
+                    "market": "TWSE",
+                    "scope": "sector_total_return_indices",
+                    "electronic_total_return_index": 1234.56,
+                    "financial_insurance_total_return_index": 2345.67,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                },
+                {
+                    "date": "2024-01-03",
+                    "market": "TWSE",
+                    "scope": "sector_total_return_indices",
+                    "electronic_total_return_index": 1240.0,
+                    "financial_insurance_total_return_index": 2350.0,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                },
+            ],
+        )
+        request = urlopen.call_args.args[0]
+        self.assertIn("indicesReport/EFTRI", request.full_url)
+        self.assertIn("date=20240101", request.full_url)
+        self.assertIn("response=json", request.full_url)
+
     def test_taifex_put_call_adapter_uses_official_totals_and_computes_ratios(self) -> None:
         payload = (
             "日期,賣權成交量,買權成交量,買賣權成交量比率%,賣權未平倉量,買權未平倉量,買賣權未平倉量比率%\r\n"

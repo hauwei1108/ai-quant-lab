@@ -1,0 +1,71 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-twse-sector-relative-strength-ai-era
+created_at: 2026-08-24T20:20:00+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 AI 時代 Sideway Low／Normal 中，TWSE 官方電子與金融保險類報酬指數的極端相對強弱，是否對下一完整 TX 日盤具有反轉 Edge。
+research_family: twse-electronic-financial-relative-strength-sideway-reversal
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 01f5efd5a06d4c91a25dbb5d723487a2
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-6b621933da0a788054fe.json
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-7ff38d6b9b5af05b0041.json
+  sha256: 93041f37fa9a5b28c74f8749186f0a5a8900de55dc68101d21a222496b0dba19
+  result_count: 0
+idea: ideas/twse-electronic-financial-relative-strength-sideway-reversal-0.1.0.yaml
+hypothesis: hypotheses/twse-electronic-financial-relative-strength-sideway-reversal-0.1.0.yaml
+candidate_draft: candidates/tx-twse-electronic-financial-relative-strength-sideway-reversal-0.1.0.yaml
+sample_plan:
+  warmup_data: 2021-01-04 through 2022-12-30
+  ai_era_oos_1: 2023-01-03 through 2024-06-28
+  ai_era_oos_2: 2024-07-01 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+  old_mechanism_stress: only after all AI-era pre-holdout gates pass
+coverage_gate:
+  ai_era_minimum_total_events: 60
+  minimum_long_events: 20
+  minimum_short_events: 20
+  minimum_oos_1_events: 30
+  minimum_oos_2_events: 20
+  failure_effect: reject_before_performance_without_lowering_thresholds
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_ai_era_net_positive_at_both_costs: required
+  ai_era_oos_2_net_positive_at_baseline: required
+  pnl_without_best_trade_positive_at_baseline: required
+  sealed_final_holdout_open_condition: all_preholdout_gates_pass
+  qualification_effect: prospective_required_even_if_local_history_survives
+capability_precheck:
+  market_cli_dataset: available_research_only
+  backtest_coverage_engine: available_coverage_only
+  official_report_verified: true
+  local_snapshot_record_count: 1123
+  local_snapshot_data_sha256: f1714d39df230d5e39008616dfb494a0bea61d3ac842a24b501b178b994b7a85
+  local_snapshot_manifest_sha256: 16071bab162927349dc07826856bbd87597b1ec022e9fb3e47c3be8753a0605d
+  new_sector_index_values_seen: true
+  event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_target_tests
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/ai-era-pre-holdout-coverage.json
+  sha256: 41ecca9e82666ddd565a62ce0c148ebd835d5e8528121b5982de9bdf6cc8d69d
+  total_events: 61
+  long_events: 30
+  short_events: 31
+  ai_era_oos_1_events: 27
+  ai_era_oos_2_events: 34
+  failed_gate: minimum_ai_era_oos_1_events
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,108 @@
+candidate_schema_version: 5
+strategy_id: tx-twse-electronic-financial-relative-strength-sideway-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T20:52:00+08:00
+owner: Research Agent
+engine_id: tx-twse-sector-relative-strength-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，電子類相對金融保險類的單日含息報酬差距進入 prior-only 252 日極端區間後，下一完整 TX 日盤反向。
+falsifiable_claim: AI 時代封存前樣本至少 60 次可執行事件、多空各至少 20 次、OOS1 至少 30 次且 OOS2 至少 20 次；通過才看績效，失敗不改門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day electronic total-return minus financial-insurance total-return is strictly outside its prior-252-observation p20/p80 band while prior-completed Regime is Sideway Low or Normal
+  direction: below p20 means long; above p80 means short; equality or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  source_dataset: TwseSectorTotalReturn
+  electronic_field: electronic_total_return_index
+  financial_field: financial_insurance_total_return_index
+  signal_field: electronic_return_minus_financial_return
+  reference_observations: 252
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  quantile_method: nearest_rank
+  threshold_comparison: strict
+  reference_excludes_current: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  reference_observations: [252]
+  lower_percentile: [0.20]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only official TWSE electronic and financial-insurance total-return index levels enter the signal
+  - each date must be unique and both index levels must be positive
+  - daily relative return is electronic total return minus financial-insurance total return
+  - percentile reference uses exactly the prior 252 complete paired observations and excludes current day
+  - nearest-rank thresholds are recomputed without future observations
+  - relative return strictly below p20 maps to long and strictly above p80 maps to short
+  - equality, missing data or any non-applicable Regime results in cash
+  - only prior-completed Sideway Low or Normal permits exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable AI-era events across both pre-holdout windows
+  - fewer than 20 exact long events or fewer than 20 exact short events
+  - fewer than 30 exact executable events in ai_era_oos_1
+  - fewer than 20 exact executable events in ai_era_oos_2
+  - combined AI-era pre-holdout net points are nonpositive at either 6 or 8 points per side
+  - ai_era_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: twse-electronic-financial-relative-strength-sideway-reversal
+  cycle_id: research-20260824-twse-sector-relative-strength-ai-era
+  hypothesis_fingerprint: dfb42ce8a558fc4fc7e2f5727e29e24102c357e700b385427de55081c2f8dc2e
+  prior_result_access: Existing breadth, institutional, financing, shorting and ETF-attention results were reviewed; none used the exact official electronic-minus-financial total-return signal.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者要求先理解近年與 AI 產業結構，再選擇不依賴單一 ETF 成分的官方類股含息相對強弱；只測 Sideway Low／Normal 的雙向反轉。
+  data_reuse_disclosure: TX 與 Regime 歷史曾用於其他研究，官方類股報酬資料與本精確規則未看過事件數或績效；本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+    electronic_field: electronic_total_return_index
+    financial_field: financial_insurance_total_return_index
+    signal_field: electronic_return_minus_financial_return
+    reference_observations: 252
+    lower_percentile: 0.20
+    upper_percentile: 0.80
+    quantile_method: nearest_rank
+    threshold_comparison: strict
+    reference_excludes_current: true
+    maximum_calendar_gap_days: 4
+    direction_alignment: Sideway_reverse_sector_relative_return
+    regime_direction: Sideway
+    regime_volatility: [Low, Normal]
+    minimum_total_events: 60
+    minimum_long_events: 20
+    minimum_short_events: 20
+    minimum_recent_window_events: {ai_era_oos_1: 30, ai_era_oos_2: 20}
+    recent_windows:
+      - {name: ai_era_oos_1, start: '2023-01-03', end: '2024-06-28'}
+      - {name: ai_era_oos_2, start: '2024-07-01', end: '2025-08-19'}
