@@ -76,74 +76,38 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("release activate-experimental-paper", template)
         self.assertNotIn("release activate-canary", template)
 
-    def test_github_agent_has_bounded_aws_snapshot_and_decision_bridge(self):
-        workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
-        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
-        jobs = workflow["jobs"]
-
-        self.assertIn("materialize-paper-inputs", jobs)
-        self.assertIn("publish-paper-decision", jobs)
-        self.assertIn("archive-qa-decision", jobs)
-
-        materialize = jobs["materialize-paper-inputs"]
-        publish = jobs["publish-paper-decision"]
-        codex = jobs["run-codex-decision"]
-
-        self.assertEqual(materialize["permissions"], {"contents": "read", "id-token": "write"})
-        self.assertEqual(publish["permissions"], {"contents": "read", "id-token": "write"})
-        self.assertNotIn("id-token", codex.get("permissions", {}))
-        self.assertNotIn("OPENAI_API_KEY", str(materialize))
-        self.assertNotIn("OPENAI_API_KEY", str(publish))
-        self.assertEqual(
-            jobs["publish-paper-decision"]["if"].split(" && ")[0],
-            "github.event_name == 'schedule'",
-        )
-        self.assertIn('input_prefix="paper-inputs/qa/$QA_RELEASE_ID"', workflow_path.read_text(encoding="utf-8"))
-        self.assertIn("$INPUT_PREFIX/$TRADING_DATE/decisions/$PHASE.json", str(jobs["archive-qa-decision"]))
-        self.assertNotIn("paper-decisions/$TRADING_DATE/$PHASE.json", str(jobs["archive-qa-decision"]))
-
-        self.assertIn("materialize-paper-inputs", codex["needs"])
-        self.assertIn("validate-agent-decision", publish["needs"])
-        self.assertIn("paper-inputs/", workflow_path.read_text(encoding="utf-8"))
-        self.assertIn("paper-decisions/", workflow_path.read_text(encoding="utf-8"))
-        self.assertIn("--if-none-match", workflow_path.read_text(encoding="utf-8"))
-        publish_source = str(publish)
-        self.assertIn('test "$(TZ=Asia/Taipei date +%F)" = "$TRADING_DATE"', publish_source)
-        self.assertIn('premarket) test "$now_hhmm" -lt 0835', publish_source)
-        self.assertIn('intraday) test "$now_hhmm" -lt 1120', publish_source)
-
-        validate = jobs["validate-agent-decision"]
-        validate_source = str(validate)
-        self.assertEqual(
-            validate["steps"][2]["env"]["ENFORCE_OPERATIONAL_DEADLINE"],
-            "${{ github.event_name == 'schedule' }}",
-        )
-        self.assertIn('test "$ENFORCE_OPERATIONAL_DEADLINE" = true', validate_source)
-        self.assertNotIn("ENFORCE_OPERATIONAL_DEADLINE", str(jobs["archive-qa-decision"]))
+    def test_aws_agent_has_bounded_local_snapshot_and_decision_bridge(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
+        self.assertIn("create_agent_paper_decision()", template)
+        self.assertIn("prepare_input()", template)
+        self.assertIn("run_decision_container()", template)
+        self.assertIn("isolated official Codex", template)
+        self.assertIn("--cap-drop ALL", template)
+        self.assertIn("--mount", template)
+        self.assertIn("readonly", template)
+        self.assertNotIn("paper-decisions/$trading_date/$phase.json", template)
+        self.assertNotIn("paper-inputs/$trading_date/$phase/input.json", template)
 
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
-        source = (ROOT / ".github/workflows/agent-paper-decisions.yml").read_text(encoding="utf-8")
-        self.assertIn("premarket.json", source)
+        source = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
         self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
-        self.assertNotIn('"premarket_decision":"missing"', source)
-        self.assertNotIn('"paper_position_snapshot":"missing"', source)
+        self.assertIn("stage_decision premarket", source)
 
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)
-        self.assertIn('paper-inputs/$trading_date/$phase/input.json', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"', template)
-        self.assertGreaterEqual(template.count("--require-runtime-image"), 3)
+        self.assertGreaterEqual(template.count("--require-runtime-image"), 2)
         self.assertIn('--intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json"', template)
 
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
-        workflow = (ROOT / ".github/workflows/agent-paper-decisions.yml").read_text(encoding="utf-8")
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
-        self.assertIn('input_prefix="paper-inputs/qa/$QA_RELEASE_ID"', workflow)
-        self.assertIn("archive-qa-decision", workflow)
-        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
-        self.assertIn('prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"', template)
+        self.assertIn('qa_root="/srv/aiql/operational/exports/agent-paper-inputs/qa/$release_id"', template)
+        self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', template)
+        self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"\n                  stage_decision', template)
         self.assertIn("agent-paper-rehearse-premarket-input", template)
         self.assertIn("agent-paper-rehearse-intraday-input", template)
         self.assertIn("agent-paper-prepare-release", template)
@@ -237,8 +201,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("--failure-triggered", template)
         self.assertIn('flock -x 7', template)
         self.assertIn('SAFETY_LOCK=', template)
-        self.assertIn('sent="$alert_root/$trading_date.sent"', template)
-        self.assertNotIn('sent="$alert_root/$trading_date-$component.sent"', template)
+        self.assertIn('sent="$alert_root/$trading_date-$component-$status.sent"', template)
         failure_start = template.index("                failure-safety)\n")
         failure_case = template[failure_start:template.index("              esac", failure_start)]
         action_cases = template.index('              case "$action" in', template.index('CONTROL_OBJECT_KEY=""'))

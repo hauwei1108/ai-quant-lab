@@ -27,94 +27,47 @@ CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
 class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
-        cls.schedule_workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
         cls.template_path = ROOT / "deploy/aws/template.yaml"
+        cls.runner_path = ROOT / "deploy/container/agent-paper-decision.sh"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
-    def test_github_oidc_transports_decision_without_aws_sso_or_long_lived_key(self):
-        workflow = yaml.safe_load(self.workflow_path.read_text(encoding="utf-8"))
-        source = self.workflow_path.read_text(encoding="utf-8")
-        permissions = workflow["permissions"]
-        self.assertEqual(permissions, {"contents": "read"})
-        job = workflow["jobs"]["publish-paper-decision"]
-        self.assertEqual(job["environment"], "paper")
-        self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
-        self.assertIn("AWS_PAPER_DECISION_ROLE_ARN", source)
-        self.assertIn("s3api put-object", source)
-        self.assertIn("--if-none-match '*'", source)
-        self.assertNotIn("AWS_ACCESS_KEY_ID", source)
-        self.assertNotIn("aws sso", source.lower())
-
-    def test_oidc_roles_separate_operational_publication_from_qa_inputs(self):
+    def test_aws_secret_is_scoped_to_the_isolated_decision_container(self):
         template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        decision_role = template["Resources"]["GitHubPaperDecisionRole"]
-        qa_role = template["Resources"]["GitHubPaperQARole"]
-        decision_policies = str(decision_role["Properties"]["Policies"])
-        qa_policies = str(qa_role["Properties"]["Policies"])
-        for role in (decision_role, qa_role):
-            trust = str(role["Properties"]["AssumeRolePolicyDocument"])
-            self.assertIn("environment:paper", trust)
-        self.assertIn("s3:PutObject", decision_policies)
-        self.assertIn("paper-decisions/*", decision_policies)
-        self.assertNotIn("paper-inputs/qa/*", decision_policies)
-        self.assertIn("paper-inputs/*", decision_policies)
-        self.assertIn("s3:PutObject", qa_policies)
-        self.assertIn("paper-inputs/qa/*", qa_policies)
-        self.assertNotIn("paper-decisions/*", qa_policies)
-        for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:DeleteObject"):
-            self.assertNotIn(forbidden, decision_policies)
-            self.assertNotIn(forbidden, qa_policies)
+        resources = template["Resources"]
+        self.assertIn("OpenAIPaperDecisionSecret", resources)
+        self.assertNotIn("GitHubPaperDecisionRole", resources)
+        self.assertNotIn("GitHubPaperQARole", resources)
+        script = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
+        self.assertIn("aws secretsmanager get-secret-value", script)
+        self.assertIn("codex-responses-api-proxy --port 8080", script)
+        self.assertIn('--network "container:$proxy_name"', script)
+        self.assertNotIn('--env "OPENAI_API_KEY=', script)
+        self.assertIn("--cap-drop ALL", script)
+        self.assertIn("--security-opt no-new-privileges:true", script)
+        self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("create_agent_paper_decision() {")])
 
-        workflow = self.workflow_path.read_text(encoding="utf-8")
-        self.assertIn("vars.AWS_PAPER_QA_ROLE_ARN", workflow)
-        self.assertIn("vars.AWS_PAPER_DECISION_ROLE_ARN", workflow)
-
-    def test_cloud_schedule_runs_official_codex_with_separated_aws_jobs(self):
-        source = self.schedule_workflow_path.read_text(encoding="utf-8")
-        workflow = yaml.safe_load(source)
-        jobs = workflow["jobs"]
-
-        for cron in (
-            "15 0 * * 1-5",
-            "20 0 * * 1-5",
-            "25 0 * * 1-5",
-            "0 3 * * 1-5",
-            "5 3 * * 1-5",
-            "10 3 * * 1-5",
-        ):
-            self.assertIn(cron, source)
-        self.assertIn('"25 0 * * 1-5") phase=premarket; attempt=2; earliest=0825; deadline=0835', source)
-        self.assertIn('"10 3 * * 1-5") phase=intraday; attempt=2; earliest=1110; deadline=1120', source)
-        self.assertIn("vars.AGENT_PAPER_SCHEDULE_ENABLED == 'true'", source)
-        self.assertIn("openai/codex-action@", source)
-        self.assertIn("secrets.OPENAI_API_KEY", source)
-        self.assertIn("skills/run-investment-team/SKILL.md", source)
-        self.assertIn("gpt-5.6-sol", source)
-        self.assertIn("effort: high", source)
-        self.assertIn("agent-paper-premarket-1.2.0.md", source)
-        self.assertNotIn("danger-full-access", source)
-
-        codex_job = str(jobs["run-codex-decision"])
-        self.assertIn(
-            "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
-            codex_job,
-        )
-        self.assertIn("go-version-file", codex_job)
-        self.assertLess(codex_job.index("actions/setup-go@"), codex_job.index("openai/codex-action@"))
-
-        self.assertIn("resolve-schedule", jobs)
-        self.assertIn("run-codex-decision", jobs)
-        self.assertIn("validate-agent-decision", jobs)
-        self.assertIn("materialize-paper-inputs", jobs)
-        self.assertIn("publish-paper-decision", jobs)
-        self.assertNotIn("environment", jobs["run-codex-decision"])
-        self.assertNotIn("id-token", str(jobs["run-codex-decision"].get("permissions", {})))
-        self.assertIn("configure-aws-credentials", source)
-        self.assertNotIn("configure-aws-credentials", str(jobs["run-codex-decision"]))
-        self.assertIn("already_published", source)
-        self.assertIn("--if-none-match", source)
-        self.assertIn('group: agent-paper-decisions-${{ github.ref }}', source)
+    def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
+        template = self.template_path.read_text(encoding="utf-8")
+        runner = self.runner_path.read_text(encoding="utf-8")
+        dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
+        self.assertFalse((ROOT / ".github/workflows/agent-paper-decisions.yml").exists())
+        self.assertIn("@openai/codex@${CODEX_VERSION}", dockerfile)
+        self.assertIn("@openai/codex-responses-api-proxy@${CODEX_VERSION}", dockerfile)
+        self.assertIn("ARG CODEX_VERSION=0.149.1", dockerfile)
+        self.assertIn("codex --ask-for-approval never exec --ephemeral", runner)
+        self.assertIn("--model gpt-5.6-sol", runner)
+        self.assertIn("model_reasoning_effort", runner)
+        self.assertIn("[shell_environment_policy]", runner)
+        self.assertIn("OPENAI_API_KEY", runner)
+        self.assertIn("for attempt in 1 2", template)
+        self.assertIn('run_decision_container "$phase" fallback', template)
+        self.assertIn('premarket) test "$now_hhmm" -ge 0815 && test "$now_hhmm" -lt 0835', template)
+        self.assertIn('intraday) test "$now_hhmm" -ge 1100 && test "$now_hhmm" -lt 1120', template)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", template)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", template)
+        self.assertIn("After=docker.service network-online.target aiql-watchdog.service aiql-agent-paper-decision-premarket.service", template)
+        self.assertIn("After=docker.service network-online.target aiql-agent-paper-decision-intraday.service", template)
+        self.assertEqual(template.count("Persistent=true"), 3)  # watchdog plus two decision timers
 
         premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.2.0.md").read_text(encoding="utf-8")
         intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.2.0.md").read_text(encoding="utf-8")
@@ -212,9 +165,9 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertFalse(
             (ROOT / "workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md").exists()
         )
-        self.assertTrue(
-            (ROOT / "workspace/decisions/2026-08-21-daily-agent-paper-operations.md").exists()
-        )
+        self.assertTrue((ROOT / "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md").exists())
+        self.assertFalse((ROOT / "workspace/decisions/2026-08-16-agent-paper-timer-status-observability.md").exists())
+        self.assertFalse((ROOT / "workspace/decisions/2026-08-21-daily-agent-paper-operations.md").exists())
         self.assertFalse(
             (ROOT / "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md").exists()
         )

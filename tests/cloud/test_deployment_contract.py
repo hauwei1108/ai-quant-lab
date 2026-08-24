@@ -93,6 +93,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "FinMindSecret",
             "ShioajiApiKeySecret",
             "ShioajiSecretKeySecret",
+            "OpenAIPaperDecisionSecret",
             "RuntimeDataVolume",
         ):
             self.assertEqual(
@@ -100,9 +101,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 "RetainExceptOnCreate",
             )
 
-    def test_only_three_empty_secret_containers_are_declared(self) -> None:
+    def test_only_four_empty_secret_containers_are_declared(self) -> None:
         secrets = [resource for resource in self.resources.values() if resource["Type"] == "AWS::SecretsManager::Secret"]
-        self.assertEqual(len(secrets), 3)
+        self.assertEqual(len(secrets), 4)
         for secret in secrets:
             self.assertNotIn("SecretString", secret["Properties"])
             self.assertNotIn("GenerateSecretString", secret["Properties"])
@@ -529,19 +530,21 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("aiql-agent-paper-session.service", script)
         self.assertIn("aiql-agent-paper-intraday.timer", script)
         self.assertIn("aiql-agent-paper-eod.timer", script)
-        self.assertIn("aiql-agent-paper-input.timer", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:10:00 Asia/Taipei", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 10:55:00 Asia/Taipei", script)
+        self.assertIn("aiql-agent-paper-decision-premarket.timer", script)
+        self.assertIn("aiql-agent-paper-decision-intraday.timer", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 11:20:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertEqual(script.count("Persistent=false"), 4)
+        self.assertEqual(script.count("Persistent=false"), 3)
+        self.assertEqual(script.count("Persistent=true"), 2)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service intraday stage-intraday", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod eod-safety", script)
         self.assertIn("aws sns publish --region", script)
-        self.assertIn('sent="$alert_root/$trading_date.sent"', script)
+        self.assertIn('sent="$alert_root/$trading_date-$component-$status.sent"', script)
         self.assertIn("OnFailure=aiql-agent-paper-failure-safety.service", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod failure-safety", script)
         self.assertIn("ExecStopPost=", script)
@@ -556,20 +559,21 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertEqual(script.count("quant-cloud-runtime flatten-agent-paper-session"), 1)
         self.assertIn("TimeoutStartSec=5h16m", script)
         self.assertNotIn("run-session|eod-safety)", script)
-        self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
 
         self.assertIn("RuntimeDirectoryPreserve=yes", self.validation_script)
 
-    def test_agent_paper_uses_oidc_inbox_and_starts_disabled(self) -> None:
+    def test_agent_paper_uses_local_validated_inbox_and_starts_disabled(self) -> None:
         association = self.resources["AgentPaperHostAssociation"]
         script = association["Properties"]["Parameters"]["commands"][0]
-        self.assertIn("paper-decisions/$trading_date/$phase.json", script)
-        self.assertIn("aws s3api get-object", script)
+        self.assertIn('target="$INBOX_ROOT/$trading_date/$phase.json"', script)
+        self.assertIn("run_decision_container", script)
+        self.assertNotIn("paper-decisions/$trading_date/$phase.json", script)
         self.assertIn("stage_decision intraday", script)
         self.assertIn("flatten-agent-paper-session", script)
-        self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
         self.assertNotIn(".auto_pause == true", script)
         self.assertIn("eod-safety)\n", script)
         self.assertIn("failure-safety)\n", script)
@@ -597,25 +601,25 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
         self.assertIn("quant-cloud-runtime rehearse-agent-paper-control", script)
-        self.assertIn('prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"', script)
+        self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', script)
         self.assertIn("quant-cloud-runtime activate-agent-paper-canary", script)
         self.assertIn("release activate-experimental-paper", script)
         self.assertNotIn("release activate-canary", script)
-        self.assertIn("systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
-        self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
+        self.assertIn("systemctl enable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
-        self.assertNotIn("Persistent=true", script)
+        self.assertEqual(script.count("Persistent=true"), 2)
 
     def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition
         self.assertEqual(definition["scheduler"]["owner"], "aws_systemd")
-        self.assertEqual(definition["status"], "ACTIVE_DAILY_EXPERIMENTAL_PAPER")
+        self.assertEqual(definition["status"], "PAUSED_PENDING_AWS_REHEARSAL")
         self.assertEqual(definition["scheduler"]["installed_state"], "enabled_after_release_activation")
         self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:35")
         self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:20")
         self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:46")
-        self.assertEqual(definition["transport"]["source"], "github_actions_oidc")
+        self.assertEqual(definition["transport"]["source"], "aws_systemd_isolated_codex_container")
         self.assertEqual(definition["transport"]["local_aws_sso_dependency"], "forbidden")
 
     def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:

@@ -2,12 +2,14 @@ schema_version: 2
 automation_key: agent-paper-aws-runtime
 contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-status: ACTIVE_DAILY_EXPERIMENTAL_PAPER
-decision: workspace/decisions/2026-08-21-daily-agent-paper-operations.md
+status: PAUSED_PENDING_AWS_REHEARSAL
+decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
 scheduler:
   owner: aws_systemd
   timezone: Asia/Taipei
-  input_prepare_at: ["08:10", "10:55"]
+  decision_at: ["08:15", "11:00"]
+  decision_deadlines: {premarket: "08:35", intraday: "11:20"}
+  decision_timer_persistent_catch_up: before_deadline_only
   premarket_consume_at: "08:35"
   intraday_consume_at: "11:20"
   opening_observation_at: "08:46"
@@ -53,11 +55,12 @@ daily_operation:
   intraday_recheck: required
   end_of_day_flat: required
 transport:
-  source: github_actions_oidc
-  input_inbox: s3://artifact-bucket/paper-inputs/YYYY-MM-DD/PHASE/input.json
-  decision_inbox: s3://artifact-bucket/paper-decisions/YYYY-MM-DD/PHASE.json
-  qa_rehearsal_inbox: s3://artifact-bucket/paper-inputs/qa/RELEASE_ID/YYYY-MM-DD/
+  source: aws_systemd_isolated_codex_container
+  input_inbox: /srv/aiql/operational/workspace/automation/agent-paper-inbox/YYYY-MM-DD/PHASE.input.json
+  decision_inbox: /srv/aiql/operational/workspace/automation/agent-paper-inbox/YYYY-MM-DD/PHASE.json
+  qa_rehearsal_inbox: /srv/aiql/operational/exports/agent-paper-inputs/qa/RELEASE_ID/
   qa_rehearsal_runtime_consumption: forbidden
-  writer_permission: read_inputs_and_existing_decisions_put_new_decision_only
+  writer_permission: isolated_output_then_fresh_operational_validation
   immutable_phase_key: required
+  openai_secret: official_responses_proxy_stdin_codex_container_has_no_key
   local_aws_sso_dependency: forbidden

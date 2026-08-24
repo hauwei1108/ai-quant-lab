@@ -36,6 +36,7 @@ PAPER_CANDIDATE_PAUSED_STATUSES = frozenset(
     {
         "PAUSED_PENDING_OPERATIONAL_RELEASE",
         "PAUSED_PENDING_CANARY_ENTRY_QA",
+        "PAUSED_PENDING_AWS_REHEARSAL",
     }
 )
 
@@ -288,7 +289,7 @@ def _validate_paper_candidate(
     schedule_times = schedule.get("weekdays_at") if isinstance(schedule, dict) else None
     if (
         not isinstance(schedule, dict)
-        or schedule.get("kind") not in {"project_cron", "github_actions_cron"}
+        or schedule.get("kind") not in {"project_cron", "github_actions_cron", "aws_systemd_timer"}
         or not isinstance(schedule_times, list)
         or not schedule_times
         or not all(isinstance(value, str) and re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", value) for value in schedule_times)
@@ -296,6 +297,8 @@ def _validate_paper_candidate(
             "second_run_is_the_only_retry_and_duplicate_handoff_is_safe",
             "retry_only_when_same_day_premarket_decision_is_absent",
             "retry_only_when_same_day_intraday_decision_is_absent",
+            "one_immediate_automatic_retry_before_08_35_then_cash",
+            "one_immediate_automatic_retry_before_11_20_then_flatten",
         }
     ):
         raise CandidateGraphError("candidate_definition_invalid", "Paper candidate schedule is invalid")
@@ -318,24 +321,22 @@ def _validate_paper_candidate(
         or transport not in (
             {
                 "cli": "ops paper-decision submit",
-                "path": "github_actions_oidc_to_s3",
-                "aws_sso_required": False,
+                "service": "aiql-agent-paper-decision-premarket.service",
+                "input": "immutable_sanitized_local_snapshot",
+                "decision": "isolated_codex_container_then_operational_validator",
+                "codex_aws_permission": "none",
+                "codex_broker_permission": "none",
+                "openai_secret": "official_responses_proxy_stdin_from_aws_secrets_manager",
                 "long_lived_aws_key": False,
             },
             {
                 "cli": "ops paper-decision submit",
-                "workflow": ".github/workflows/agent-paper-decisions.yml",
-                "input": "immutable_sanitized_s3_snapshot",
-                "decision": "fresh_runner_validated_oidc_s3_put",
+                "service": "aiql-agent-paper-decision-intraday.service",
+                "input": "immutable_sanitized_local_snapshot_and_same_day_premarket_decision",
+                "decision": "isolated_codex_container_then_operational_validator",
                 "codex_aws_permission": "none",
-                "long_lived_aws_key": False,
-            },
-            {
-                "cli": "ops paper-decision submit",
-                "workflow": ".github/workflows/agent-paper-decisions.yml",
-                "input": "immutable_sanitized_s3_snapshot_and_same_day_premarket_decision",
-                "decision": "fresh_runner_validated_oidc_s3_put",
-                "codex_aws_permission": "none",
+                "codex_broker_permission": "none",
+                "openai_secret": "official_responses_proxy_stdin_from_aws_secrets_manager",
                 "long_lived_aws_key": False,
             },
         )

@@ -9,7 +9,7 @@ unresolved_items: 0
 decision_type: future_bounded_experimental_paper_strategy_selection
 decision_source: 使用者完成本 Thread 的逐題 grill-me，明確決定未來 Paper 由 Agent 依 Regime 從已驗證名單選一個策略
 extends:
-  - daily-agent-paper-operations-20260821
+  - aws-codex-agent-paper-schedule-20260824
 authority_effect: future_regime_routed_paper_strategy_selection
 implementation_authorization: policy_only_current_fixed_strategy_runtime_unchanged
 risk_approval: false

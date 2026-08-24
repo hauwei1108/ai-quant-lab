@@ -39,6 +39,14 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python -m pip download --disable-pip-version-check --only-binary=:all: \
     --dest /wheelhouse --requirement /requirements.txt
 
+FROM --platform=$TARGETPLATFORM node:24.14.0-alpine3.23@sha256:7fddd9ddeae8196abf4a3ef2de34e11f7b1a722119f91f28ddf1e99dcafdf114 AS codex-deps
+
+ARG CODEX_VERSION=0.149.1
+RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
+    npm install --global --ignore-scripts "@openai/codex-responses-api-proxy@${CODEX_VERSION}" && \
+    codex-responses-api-proxy --help >/dev/null && \
+    codex --version
+
 FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83
 
 USER 0
@@ -47,23 +55,30 @@ RUN apk upgrade --no-cache && \
     addgroup -g 10001 aiql && \
     adduser -D -u 10001 -G aiql -h /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
+COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
+COPY --from=codex-deps /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
+RUN ln -s ../lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
+RUN ln -s ../lib/node_modules/@openai/codex-responses-api-proxy/bin/codex-responses-api-proxy.js /usr/local/bin/codex-responses-api-proxy
 
 RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
     install -d -m 0755 /opt/aiql/host-broker/wheelhouse
 
 WORKDIR /opt/aiql
+COPY --chown=aiql:aiql AGENTS.md ./AGENTS.md
 COPY --chown=aiql:aiql tools ./tools
 COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
 COPY --chown=aiql:aiql rules ./rules
 COPY --chown=aiql:aiql agents ./agents
+COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt && \
-    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py
+COPY --chown=aiql:aiql deploy/container/agent-paper-decision.sh /opt/aiql/bin/agent-paper-decision
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/bin/agent-paper-decision /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt && \
+    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/agent-paper-decision /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     PYTHONUTF8=1 \

@@ -3,19 +3,20 @@ automation_key: agent-paper-premarket
 contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 control_plane_id: ai-quant-lab-paper-premarket
-status: ACTIVE_DAILY_EXPERIMENTAL_PAPER
+status: PAUSED_PENDING_AWS_REHEARSAL
 project: github.com/hauwei1108/ai-quant-lab
-cwd: repository_root
+cwd: /opt/aiql
 timezone: Asia/Taipei
 schedule:
-  kind: github_actions_cron
-  weekdays_at: ["08:15", "08:20", "08:25"]
-  retry_contract: one_retry_attempt_may_receive_two_transport_wakes_only_while_same_day_decision_is_absent
+  kind: aws_systemd_timer
+  weekdays_at: ["08:15"]
+  persistent_catch_up_before_deadline: true
+  retry_contract: one_immediate_automatic_retry_before_08_35_then_cash
 model: gpt-5.6-sol
 reasoning_effort: high
-notification_policy: failed_runs_only
+notification_policy: every_phase_result_and_failure
 prompt_file: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
-prompt_sha256: 597dcd156291c79341fa68bda7ccccdc9036a8921ca63a00e8fd37a0c6988b46
+prompt_sha256: eb1d5095823c663db04358035b05ca665b72cc7216756a315c61d12bcf8a33cf
 prompt: >-
   只使用 AWS 去識別快照與 Repository 定義的 Market／Portfolio Agents，為 tmf-foreign-options-agreement-only@0.1.0 建立一口以內的盤前 enter 或 cash 決策。缺資料、Context、Release、Regime、Signal、資格或零部位證據時 cash。Codex Job 不得取得 AWS、Broker、Risk 或 Live 權限。
 authority:
@@ -30,8 +31,10 @@ authority:
   maximum_switches_per_day: 0
 transport:
   cli: ops paper-decision submit
-  workflow: .github/workflows/agent-paper-decisions.yml
-  input: immutable_sanitized_s3_snapshot
-  decision: fresh_runner_validated_oidc_s3_put
+  service: aiql-agent-paper-decision-premarket.service
+  input: immutable_sanitized_local_snapshot
+  decision: isolated_codex_container_then_operational_validator
   codex_aws_permission: none
+  codex_broker_permission: none
+  openai_secret: official_responses_proxy_stdin_from_aws_secrets_manager
   long_lived_aws_key: false

@@ -2983,7 +2983,7 @@ def validate_release_semantic_cross_bindings(
             ).fetchall()
         }
         expected_paths = {
-            "decision": "workspace/decisions/2026-08-21-daily-agent-paper-operations.md",
+            "decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
             "entry_rule": "rules/experimental-paper-entry.md",
             "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
@@ -3069,7 +3069,7 @@ def validate_release_semantic_cross_bindings(
             and broker_policy.get("status") == "active_for_experimental_paper"
             and broker_policy.get("session_control", {}).get("position_after_authorized_session_close") == 0
             and control_plane.get("scheduler") == "aws_systemd"
-            and control_plane.get("agent_decisions") == "github_actions_codex"
+            and control_plane.get("agent_decisions") == "aws_isolated_codex"
             and manifest.get("runtime", {}).get("simulation") is True
             and manifest.get("runtime", {}).get("live_effect") == "none"
             and re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
@@ -4413,7 +4413,7 @@ def validate_experimental_paper_entry(
 
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
-        "human_decision": "workspace/decisions/2026-08-21-daily-agent-paper-operations.md",
+        "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
         "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
         "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
         "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",

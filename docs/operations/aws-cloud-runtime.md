@@ -27,13 +27,13 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Host Broker、Operational／Development Container、四個 Agent Paper timer，以及 session／failure-safety／intraday／eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `status`：回報 Host Broker、Operational／Development Container、五個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、intraday、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
 - `logs`
 - `sync-data`
 - `run-tool`
 - `run-host-tool`
 - `upload-artifact`
-- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
+- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用五個 timers 並移除活動 Context；只會降低風險。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。
 
@@ -41,7 +41,9 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 GitHub Codex 的主要決策點是 08:15 與 11:00；08:20／08:25 及 11:05／11:10 只喚醒同一個不可變 retry attempt。AWS 08:35 取用盤前決策、11:20 取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、GitHub 延遲或未建立曝險的資料問題不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
+啟用前必須確認五個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 operational inbox。AWS 08:35 取用盤前決策、11:20 取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用五個 timers、移除活動 Context並建立 Recovery Gate。
+
+Codex decision container 使用與 Operational 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container log 送 CloudWatch 並保留 30 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。
 
 Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。
 
@@ -51,8 +53,6 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
-- `paper`: `AWS_PAPER_DECISION_ROLE_ARN`、`AWS_PAPER_QA_ROLE_ARN`、`AWS_REGION`、`AWS_ARTIFACT_BUCKET`
-
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 
 ## 按需基礎設施變更
@@ -67,7 +67,7 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 
 未完成的 infrastructure-change Lambda Broker 路徑已退役。它不再需要 Lambda 配額、GitHub infrastructure environments 或額外控制 Stack。此簡化不授予 Paper、Broker、Risk、Execution 或 Live 權限。
 
-Secrets Manager 的三個值與 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。
+Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。OpenAI key 必須以純文字 SecretString（不是 JSON key/value）寫入 `/ai-quant-lab/paper-decision/OPENAI_API_KEY`，只可在 AWS Console 或經短期 SSO 的 Secrets Manager 寫入，不得經 GitHub input 傳遞。
 
 ## Recovery
 

@@ -3,19 +3,20 @@ automation_key: agent-paper-intraday
 contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
-status: ACTIVE_DAILY_EXPERIMENTAL_PAPER
+status: PAUSED_PENDING_AWS_REHEARSAL
 project: github.com/hauwei1108/ai-quant-lab
-cwd: repository_root
+cwd: /opt/aiql
 timezone: Asia/Taipei
 schedule:
-  kind: github_actions_cron
-  weekdays_at: ["11:00", "11:05", "11:10"]
-  retry_contract: one_retry_attempt_may_receive_two_transport_wakes_only_while_same_day_decision_is_absent
+  kind: aws_systemd_timer
+  weekdays_at: ["11:00"]
+  persistent_catch_up_before_deadline: true
+  retry_contract: one_immediate_automatic_retry_before_11_20_then_flatten
 model: gpt-5.6-sol
 reasoning_effort: high
-notification_policy: failed_runs_only
+notification_policy: every_phase_result_and_failure
 prompt_file: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
-prompt_sha256: 2135a7926ddc54b732715fe2fbb152ef3e3a9410ef144b1c2631b05110b6eede
+prompt_sha256: a6e845348645d2133360fdcc3cf6148530e80384dd7c5063abb4f801fa4aecee
 prompt: >-
   只使用同日盤前決策、AWS 去識別 Paper 部位與五分鐘內行情，為相同的 tmf-foreign-options-agreement-only@0.1.0 決定 hold 或 flatten。不得新進場、換策略、改方向或增加口數；任一證據 UNKNOWN 時 flatten。
 authority:
@@ -28,8 +29,10 @@ authority:
   eligible_strategy_version: 0.1.0
 transport:
   cli: ops paper-decision submit
-  workflow: .github/workflows/agent-paper-decisions.yml
-  input: immutable_sanitized_s3_snapshot_and_same_day_premarket_decision
-  decision: fresh_runner_validated_oidc_s3_put
+  service: aiql-agent-paper-decision-intraday.service
+  input: immutable_sanitized_local_snapshot_and_same_day_premarket_decision
+  decision: isolated_codex_container_then_operational_validator
   codex_aws_permission: none
+  codex_broker_permission: none
+  openai_secret: official_responses_proxy_stdin_from_aws_secrets_manager
   long_lived_aws_key: false

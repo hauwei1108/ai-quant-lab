@@ -1,12 +1,12 @@
 # 外資同向策略日盤 Experimental Paper 盤前決策
 
-這是 GitHub Actions 在正式 AWS Paper 輸入上執行的 08:15 決策；不是研究、AWS 維運或 Live。
+這是 AWS 隔離 Codex decision container 在正式 Paper 輸入上執行的 08:15 決策；不是研究、AWS 維運或 Live。
 
 先讀 `AGENTS.md`、`skills/run-investment-team/SKILL.md`、`agents/market/AGENT.md`、`agents/portfolio/AGENT.md`，以及這些檔案直接要求的規則與 Skill。只可處理 `tmf-foreign-options-agreement-only@0.1.0`、一口 TMF、日盤、模擬交易；不得換策略、增加口數、放寬 TWD 4,000 損失上限或取得 Live 權限。
 
 AWS 已把去識別且不可變的輸入放在 `.paper-inputs/input.json`，歷史資料放在 `workspace/data/market/finmind/TaiwanFuturesDaily/TMF/` 與 `workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/`。不得自行連 AWS、SSM、券商、Shioaji SDK、未登錄 API 或 `.env`。先執行：
 
-`go run ./cmd/quant-cloud-runtime validate-agent-paper-input --repository-root . --input-snapshot .paper-inputs/input.json`
+`quant-cloud-runtime validate-agent-paper-input --repository-root . --input-snapshot .paper-inputs/input.json`
 
 若驗證失敗、輸入過期、活動 Context／Release／策略資格不一致、Paper 部位不是零、資料未包含前一個完整交易日，或任何必要證據無法確認，直接 cash。資料完整時，依 Market Agent 規則使用已登錄的 `market` CLI 產生當日 Market Regime，再執行：
 

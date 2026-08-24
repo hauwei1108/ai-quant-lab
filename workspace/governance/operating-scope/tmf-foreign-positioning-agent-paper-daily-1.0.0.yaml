@@ -1,7 +1,7 @@
 architecture_scope_schema_version: 2
 scope_id: tmf-foreign-positioning-agent-paper-daily
-version: 1.0.0
-created_at: 2026-08-21T10:30:00+08:00
+version: 1.1.0
+created_at: 2026-08-24T10:30:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 confirmation_status: human_confirmed
@@ -10,7 +10,7 @@ confirmation_basis:
   - 使用者確認小型傳輸或資料故障隔日再跑，安全終態不明則跨日暫停。
   - 使用者確認 cash 日算正常完成，且目前固定單一策略與既有硬風險上限。
 objective: 以固定 TMF 日盤策略每日執行無人值守 Experimental Paper，累積真實時間的策略、資料、AI、模擬成交、風控、歸零與紀錄觀測。
-applies_to: [experimental_paper_runtime, github_actions, aws_systemd]
+applies_to: [experimental_paper_runtime, aws_systemd, isolated_codex_decision_container]
 required_sessions: [day]
 exposure_scope:
   signal: completed_prior_day_foreign_tx_futures_position_and_change_with_same_direction_txo_confirmation

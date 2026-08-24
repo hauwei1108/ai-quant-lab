@@ -1782,69 +1782,65 @@ tools:
 automations:
   agent-paper-premarket:
     id: ai-quant-lab-paper-premarket
-    status: active_daily_experimental_paper
+    status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: d1f4773af2343e10361ec222bd781c9860d4bcd08f3557840dcbba153fc78e5e
+    definition_sha256: d9e71255badd2e4d9c15e55b0a75a509257bef8743c8dd1bdc97da4a220aca4a
     prompt: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
-    prompt_sha256: 597dcd156291c79341fa68bda7ccccdc9036a8921ca63a00e8fd37a0c6988b46
+    prompt_sha256: eb1d5095823c663db04358035b05ca665b72cc7216756a315c61d12bcf8a33cf
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: d1f4773af2343e10361ec222bd781c9860d4bcd08f3557840dcbba153fc78e5e
+    versioned_definition_sha256: d9e71255badd2e4d9c15e55b0a75a509257bef8743c8dd1bdc97da4a220aca4a
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
-    control_plane_status: active
-    configuration_verified: true
-    kind: github_actions_cron
+    control_plane_status: paused
+    configuration_verified: false
+    kind: aws_systemd_timer
     project: github.com/hauwei1108/ai-quant-lab
     timezone: Asia/Taipei
     weekdays_at:
       - "08:15"
-      - "08:20"
-      - "08:25"
     model: gpt-5.6-sol
     reasoning_effort: high
-    desired_status: ACTIVE
-    transport: github_actions_oidc
+    desired_status: PAUSED_PENDING_AWS_REHEARSAL
+    transport: aws_isolated_codex_container
     aws_sso_required: false
     live_effect: none
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
     maximum_switches_per_day: 0
   agent-paper-intraday:
     id: ai-quant-lab-paper-intraday
-    status: active_daily_experimental_paper
+    status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: b4ee36414801a7081122ff500748473e448916419624d8453f1647928cb99469
+    definition_sha256: bd15f767edc6e338beeb5c5368f2189bc92c83ff0347f86a2bff01172ea4c885
     prompt: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
-    prompt_sha256: 2135a7926ddc54b732715fe2fbb152ef3e3a9410ef144b1c2631b05110b6eede
+    prompt_sha256: a6e845348645d2133360fdcc3cf6148530e80384dd7c5063abb4f801fa4aecee
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: b4ee36414801a7081122ff500748473e448916419624d8453f1647928cb99469
+    versioned_definition_sha256: bd15f767edc6e338beeb5c5368f2189bc92c83ff0347f86a2bff01172ea4c885
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
-    control_plane_status: active
-    configuration_verified: true
-    kind: github_actions_cron
+    control_plane_status: paused
+    configuration_verified: false
+    kind: aws_systemd_timer
     project: github.com/hauwei1108/ai-quant-lab
     timezone: Asia/Taipei
     weekdays_at:
       - "11:00"
-      - "11:05"
-      - "11:10"
     model: gpt-5.6-sol
     reasoning_effort: high
-    desired_status: ACTIVE
-    transport: github_actions_oidc
+    desired_status: PAUSED_PENDING_AWS_REHEARSAL
+    transport: aws_isolated_codex_container
     aws_sso_required: false
     live_effect: none
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
     maximum_switches_per_day: 0
   agent-paper-aws-runtime:
     id: aiql-agent-paper
-    status: active_daily_experimental_paper
+    status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 4fc11253b78123be6a2b45da7c488ab57f801995701091551b7f79373ca76200
+    definition_sha256: 41ede828ec0abc51b9d237a442aeb0d325da69a8616fe80fc0816f3808b219df
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     execution_owner: aws_systemd
