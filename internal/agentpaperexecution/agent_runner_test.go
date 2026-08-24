@@ -144,6 +144,27 @@ func TestAgentEODSafetyErrorPreservesSafetyAndAllEvidenceFailures(t *testing.T) 
 	}
 }
 
+func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *testing.T) {
+	started := time.Date(2026, 8, 24, 12, 40, 0, 0, agentTaipei())
+	snapshotAt := started.Add(2 * time.Second)
+	config := AgentSessionConfig{
+		RepositoryRoot: "test-repository",
+		WorkspaceRoot:  "test-workspace",
+		Now:            func() time.Time { return snapshotAt.Add(time.Second) },
+		newSafetyBroker: func(ShioajiBrokerConfig) (agentSafetyBroker, error) {
+			return &failingAgentSafetyBroker{now: snapshotAt}, nil
+		},
+	}
+	result := AgentEODSafetyResult{TradingDate: "2026-08-24", Simulation: true, LiveEffect: "none"}
+	err := performAgentEODSafetyActions(context.Background(), config, "agent-paper-20260824", "tmf-agent-paper-canary-operational-release", started, &result, &deferredAgentJournal{})
+	if err != nil {
+		t.Fatalf("fresh snapshot captured after invocation start was rejected: %v", err)
+	}
+	if !result.Reconciled || result.WasOpen || result.Flattened {
+		t.Fatalf("unexpected safety result: %+v", result)
+	}
+}
+
 type failingAgentSafetyBroker struct {
 	stage         string
 	sentinel      error

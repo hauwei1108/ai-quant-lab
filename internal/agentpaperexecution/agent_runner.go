@@ -181,7 +181,11 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 	if err != nil {
 		return errors.Join(ErrBrokerStateUnknown, err)
 	}
-	if !validSnapshot(position, now) {
+	// The external snapshot is captured after the safety invocation starts, so
+	// validate it against a fresh clock reading rather than the earlier cycle
+	// timestamp. Otherwise every normal network response appears to come from
+	// the future and the safety path fails closed incorrectly.
+	if !validSnapshot(position, config.Now().In(agentTaipei())) {
 		return ErrBrokerStateUnknown
 	}
 	result.WasOpen = position.Position != 0
