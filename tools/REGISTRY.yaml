@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-22
+updated_at: 2026-08-24
 tools:
   market:
     contract: tools/market/CLI.md
@@ -282,6 +282,30 @@ tools:
       chunking: bounded_calendar_month_immutable_resumable
       empty_requested_window_marker: required
       decision_usable_from: next_trading_day_only
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_four_digit_large_holder_share:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockHoldingSharesPer
+      dataset: large-holder-share-four-digit
+      product: TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+      request_scope: one_specific_date_all_securities
+      universe_filter: '^[1-9][0-9]{3}$'
+      signal_scope: numeric_four_digit_large_holder_share
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      large_holder_threshold_shares: 400000
+      included_category_rule: normalized_lower_bound_greater_than_400000
+      minimum_eligible_security_count: 100
+      total_category_required: true
+      historical_market_membership_join: forbidden
+      decision_usable_from: after_two_calendar_days_then_next_complete_tx_observation
+      exact_provider_update_time: unknown
       immutable_artifact: true
       qualification_eligible: false
       research_only: true

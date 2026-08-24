@@ -1091,6 +1091,311 @@ def fetch_finmind_all_stock_daily(
     return rows
 
 
+def fetch_finmind_all_stock_holding_shares(
+    token: str,
+    observation_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-market shareholder-distribution snapshot."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockHoldingSharesPer",
+            "start_date": observation_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the all-market holding-distribution request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind all-market holding-distribution service is unavailable",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind holding-distribution response is not valid JSON",
+        ) from exc
+
+    provider_status = payload.get("status") if isinstance(payload, dict) else None
+    if provider_status not in (None, 200, "200"):
+        raise MarketSourceError(
+            6,
+            "finmind_provider_error",
+            "FinMind reported an unsuccessful holding-distribution response",
+            {"provider_status": provider_status},
+        )
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind holding-distribution response has no data array",
+        )
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no holding-distribution rows for the requested date",
+        )
+    return rows
+
+
+def fetch_finmind_four_digit_large_holder_share(
+    token: str,
+    observation_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate unambiguous greater-than-400k shareholder bands per security."""
+
+    rows = fetch_finmind_all_stock_holding_shares(token, observation_date)
+    required_fields = {
+        "date",
+        "stock_id",
+        "HoldingSharesLevel",
+        "people",
+        "percent",
+        "unit",
+    }
+    by_stock: dict[str, dict[str, Any]] = {}
+    seen: set[tuple[str, str]] = set()
+
+    def exact_nonnegative_integer(
+        value: Any,
+        field: str,
+        stock_id: str,
+        *,
+        allow_negative: bool = False,
+    ) -> int:
+        if isinstance(value, bool):
+            raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid") from exc
+        if (
+            not math.isfinite(number)
+            or (number < 0 and not allow_negative)
+            or not number.is_integer()
+        ):
+            raise MarketSourceError(
+                4,
+                "numeric_value_invalid",
+                f"{field} is not a nonnegative integer",
+                {"stock_id": stock_id},
+            )
+        return int(number)
+
+    def category_lower_bound(category: str) -> int | None:
+        normalized = category.replace(",", "").replace(" ", "")
+        if normalized.lower() == "total":
+            return None
+        if normalized == "差異數調整（說明4）":
+            return -1
+        range_match = re.fullmatch(r"([0-9]+)-([0-9]+)", normalized)
+        if range_match:
+            lower = int(range_match.group(1))
+            upper = int(range_match.group(2))
+            if lower <= 0 or upper < lower:
+                raise MarketSourceError(
+                    4,
+                    "holding_level_invalid",
+                    "FinMind holding-share level has an invalid range",
+                    {"holding_level": category},
+                )
+            return lower
+        open_match = re.fullmatch(r"([0-9]+)(?:以上|\+)", normalized)
+        if open_match:
+            lower = int(open_match.group(1))
+            if lower <= 0:
+                raise MarketSourceError(
+                    4,
+                    "holding_level_invalid",
+                    "FinMind holding-share level has an invalid lower bound",
+                    {"holding_level": category},
+                )
+            return lower
+        english_open_match = re.fullmatch(r"morethan([0-9]+)", normalized.lower())
+        if english_open_match:
+            lower = int(english_open_match.group(1))
+            if lower <= 0:
+                raise MarketSourceError(
+                    4,
+                    "holding_level_invalid",
+                    "FinMind holding-share level has an invalid lower bound",
+                    {"holding_level": category},
+                )
+            return lower
+        raise MarketSourceError(
+            4,
+            "holding_level_unknown",
+            "FinMind holding-share level is outside the frozen contract",
+            {"holding_level": category},
+        )
+
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind row is not an object")
+        missing = required_fields - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind holding-distribution fields do not match the contract",
+                {"missing_fields": sorted(missing)},
+            )
+        if str(row["date"]).strip() != observation_date.isoformat():
+            raise MarketSourceError(
+                4,
+                "date_mismatch",
+                "FinMind holding-distribution row is outside the requested date",
+            )
+        stock_id = str(row["stock_id"]).strip()
+        if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+            continue
+        category = str(row["HoldingSharesLevel"]).strip()
+        identity = (stock_id, category)
+        if not category or identity in seen:
+            raise MarketSourceError(
+                4,
+                "holding_level_identity_invalid",
+                "FinMind returned an empty or duplicate holding-share level",
+                {"stock_id": stock_id, "holding_level": category},
+            )
+        seen.add(identity)
+        lower_bound = category_lower_bound(category)
+        aggregate = by_stock.setdefault(
+            stock_id,
+            {
+                "category_percent_total": 0.0,
+                "distribution_adjustment_percent": 0.0,
+                "adjustment_count": 0,
+                "large_holder_percent": 0.0,
+                "category_count": 0,
+                "total_count": 0,
+                "reported_total_percent": None,
+            },
+        )
+        if lower_bound == -1:
+            exact_nonnegative_integer(
+                row["people"],
+                "people",
+                stock_id,
+                allow_negative=True,
+            )
+            exact_nonnegative_integer(
+                row["unit"],
+                "unit",
+                stock_id,
+                allow_negative=True,
+            )
+            if isinstance(row["percent"], bool):
+                raise MarketSourceError(4, "numeric_value_invalid", "percent is invalid")
+            try:
+                adjustment_percent = float(row["percent"])
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(4, "numeric_value_invalid", "percent is invalid") from exc
+            if not math.isfinite(adjustment_percent) or abs(adjustment_percent) > 100:
+                raise MarketSourceError(
+                    4,
+                    "numeric_value_invalid",
+                    "distribution adjustment percent is invalid",
+                    {"stock_id": stock_id},
+                )
+            aggregate["adjustment_count"] += 1
+            aggregate["distribution_adjustment_percent"] = adjustment_percent
+            continue
+        exact_nonnegative_integer(row["people"], "people", stock_id)
+        exact_nonnegative_integer(row["unit"], "unit", stock_id)
+        if isinstance(row["percent"], bool):
+            raise MarketSourceError(4, "numeric_value_invalid", "percent is invalid")
+        try:
+            percent = float(row["percent"])
+        except (TypeError, ValueError) as exc:
+            raise MarketSourceError(4, "numeric_value_invalid", "percent is invalid") from exc
+        if not math.isfinite(percent) or percent < 0 or percent > 100:
+            raise MarketSourceError(
+                4,
+                "numeric_value_invalid",
+                "percent is outside zero through one hundred",
+                {"stock_id": stock_id},
+            )
+        if lower_bound is None:
+            aggregate["total_count"] += 1
+            aggregate["reported_total_percent"] = percent
+            continue
+        aggregate["category_count"] += 1
+        aggregate["category_percent_total"] += percent
+        if lower_bound > 400000:
+            aggregate["large_holder_percent"] += percent
+
+    normalized: list[dict[str, Any]] = []
+    for stock_id, aggregate in sorted(by_stock.items()):
+        category_total = float(aggregate["category_percent_total"])
+        adjustment_percent = float(aggregate["distribution_adjustment_percent"])
+        reconciled_total = category_total + adjustment_percent
+        reported_total = aggregate["reported_total_percent"]
+        if (
+            aggregate["total_count"] != 1
+            or aggregate["adjustment_count"] > 1
+            or reported_total is None
+            or not math.isclose(float(reported_total), 100.0, abs_tol=0.01)
+            or not math.isclose(reconciled_total, 100.0, abs_tol=0.5)
+            or not 0 <= float(aggregate["large_holder_percent"]) <= 100.5
+        ):
+            raise MarketSourceError(
+                4,
+                "holding_distribution_incomplete",
+                "FinMind holding-share categories do not form one complete distribution",
+                {
+                    "stock_id": stock_id,
+                    "category_percent_total": category_total,
+                    "distribution_adjustment_percent": adjustment_percent,
+                    "reconciled_percent_total": reconciled_total,
+                },
+            )
+        normalized.append(
+            {
+                "date": observation_date.isoformat(),
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_large_holder_share",
+                "stock_id": stock_id,
+                "large_holder_threshold_shares": 400000,
+                "large_holder_percent": round(float(aggregate["large_holder_percent"]), 10),
+                "distribution_adjustment_percent": round(adjustment_percent, 10),
+                "holding_category_count": int(aggregate["category_count"]),
+                "observation_status": "complete",
+                "decision_usable_from": (
+                    "after_two_calendar_days_then_next_complete_tx_observation"
+                ),
+            }
+        )
+    if len(normalized) < 100:
+        raise MarketSourceError(
+            4,
+            "large_holder_universe_too_small",
+            "FinMind holding-distribution date has fewer than 100 eligible securities",
+            {"eligible_security_count": len(normalized)},
+        )
+    return normalized
+
+
 def fetch_finmind_all_stock_institutional_daily(
     token: str,
     trading_date: date,

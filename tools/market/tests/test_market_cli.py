@@ -109,6 +109,138 @@ def combined_kbars(*datasets: dict[str, list[float | int]]) -> dict[str, list[fl
 
 
 class MarketCliTest(unittest.TestCase):
+    def test_market_health_advertises_large_holder_share_capability(self) -> None:
+        envelope, exit_code = market_cli.command_health(SimpleNamespace(context=None))
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            envelope["data"]["capabilities"][
+                "historical_finmind_four_digit_large_holder_share"
+            ],
+            ["TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"],
+        )
+
+    def test_finmind_large_holder_share_public_sync_uses_registered_dataset_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                envelope, exit_code = market_cli.command_data_sync(
+                    SimpleNamespace(
+                        context=None,
+                        source="finmind",
+                        dataset="large-holder-share-four-digit",
+                        product="TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE",
+                        start="2024-01-05",
+                        end="2024-01-05",
+                        dry_run=True,
+                    )
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn(
+            str(
+                Path("finmind")
+                / "TaiwanStockHoldingSharesPerLargeHolderShare"
+                / "TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE"
+            ),
+            envelope["data"]["target"],
+        )
+
+    def test_finmind_large_holder_share_public_sync_persists_four_digit_rows(self) -> None:
+        provider_rows = []
+        for stock_id in range(1000, 1100):
+            provider_rows.extend(
+                [
+                    {
+                        "date": "2024-01-05",
+                        "stock_id": str(stock_id),
+                        "HoldingSharesLevel": "200001-400000",
+                        "people": 20,
+                        "percent": 61.67,
+                        "unit": 600000,
+                    },
+                    {
+                        "date": "2024-01-05",
+                        "stock_id": str(stock_id),
+                        "HoldingSharesLevel": "400001-600000",
+                        "people": 5,
+                        "percent": 25.0,
+                        "unit": 250000,
+                    },
+                    {
+                        "date": "2024-01-05",
+                        "stock_id": str(stock_id),
+                        "HoldingSharesLevel": "more than 1,000,001",
+                        "people": 2,
+                        "percent": 15.0,
+                        "unit": 150000,
+                    },
+                    {
+                        "date": "2024-01-05",
+                        "stock_id": str(stock_id),
+                        "HoldingSharesLevel": "差異數調整（說明4）",
+                        "people": 0,
+                        "percent": -1.67,
+                        "unit": -1,
+                    },
+                    {
+                        "date": "2024-01-05",
+                        "stock_id": str(stock_id),
+                        "HoldingSharesLevel": "total",
+                        "people": 27,
+                        "percent": 100.0,
+                        "unit": 1000000,
+                    },
+                ]
+            )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"status": 200, "data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="large-holder-share-four-digit",
+                            product="TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE",
+                            start="2024-01-05",
+                            end="2024-01-05",
+                            dry_run=False,
+                        )
+                    )
+                    artifact = Path(envelope["data"]["artifact"])
+                    rows = [
+                        json.loads(line)
+                        for line in artifact.read_text(encoding="utf-8").splitlines()
+                    ]
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["record_count"], 100)
+        self.assertEqual(envelope["data"]["large_holder_threshold_shares"], 400000)
+        self.assertEqual(rows[0]["stock_id"], "1000")
+        self.assertEqual(rows[0]["large_holder_percent"], 40.0)
+        self.assertEqual(rows[0]["distribution_adjustment_percent"], -1.67)
+        self.assertEqual(
+            rows[0]["decision_usable_from"],
+            "after_two_calendar_days_then_next_complete_tx_observation",
+        )
+        self.assertNotIn("secret", json.dumps(envelope))
+
     def test_futures_contracts_prefers_shioaji_1_7_query_api(self) -> None:
         contracts = [SimpleNamespace(code="TXFH6")]
 

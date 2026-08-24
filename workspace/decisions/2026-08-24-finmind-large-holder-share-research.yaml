@@ -1,0 +1,78 @@
+decision_schema_version: 1
+decision_id: finmind-large-holder-share-research-20260824
+version: 1.0.0
+created_at: 2026-08-24T10:02:56+08:00
+knowledge_cutoff: 2026-08-24T10:02:56+08:00
+source_agent: Research Agent
+status: offline_milestone_verified_research_only
+decision: 使用 FinMind Sponsor 的股東持股分級表，建立四碼證券的每週大戶持股比例唯讀研究資料；大戶固定為可由 Provider 級距辨識的 400,001 股以上。
+human_approval:
+  source: current Codex task grilling
+  choices:
+    research_direction: large_holder_exit_diffusion
+    large_holder_definition: provider bands beginning at 400001 shares
+    public_test_seams: [market_data_sync, market_health]
+    tool_scope: research_only_market_cli
+external_contract:
+  owner: FinMind
+  provider_dataset: TaiwanStockHoldingSharesPer
+  request_mode: sponsor_all_market_one_date_per_request
+  authentication: FINMIND_TOKEN
+  account_queries: false
+  official_history_start: 2010-01-29
+  documented_exact_update_time: unknown
+data_contract:
+  universe: stock_id matches ^[1-9][0-9]{3}$
+  required_provider_fields: [date, stock_id, HoldingSharesLevel, people, percent, unit]
+  large_holder_category_rule: normalized lower bound greater than 400000 shares
+  observed_open_ended_category_label: more than 1,000,001
+  observed_non_band_label_excluded: 差異數調整（說明4）
+  observed_non_band_values: may contain signed unit and percent adjustments; adjustment percent reconciles the distribution total but never enters large-holder share
+  reason_exact_400000_is_not_isolatable: Provider combines 200001 through 400000 in one band, so only the unambiguous 400001-and-above bands are included
+  output_granularity: one stock per dated holding-distribution observation
+  output_measure: sum of percent over large-holder categories
+  total_category_required: true
+  duplicate_stock_date_category: reject_whole_dataset
+  unknown_category_format: reject_whole_dataset
+  invalid_or_nonfinite_numeric_value: reject_whole_dataset
+  incomplete_category_percent_total: reject_stock_and_whole_dataset
+  historical_market_membership_join: forbidden
+  decision_usable_from: only after two calendar days and then the next complete TX trading observation
+  provider_revision_risk: historical_current_snapshot
+boundaries:
+  verification_stage: development_then_milestone_verification
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+bounded_impact_check:
+  permissions_funds_live: unchanged
+  risk_broker_execution_reconciliation: no caller and no effect
+  direct_callers: [market data sync, market health]
+  runtime_automation_deployment: unchanged
+  secret_handling: existing FINMIND_TOKEN only; token and account identity must not be returned or persisted
+rollback: 移除新 Product、Registry、CLI 文件與直接測試；不需要資料 Migration，研究快照依 disposable 規則移除。
+formal_candidate_rule: 本機只供探索與淘汰；任何存活候選必須用相同凍結資料契約、參數、成本與樣本切分在 AWS Development 重跑，才可考慮 Strategy Library 或 Experimental Paper。
+confidence: high
+external_validation:
+  verified_at: 2026-08-24T10:12:29+08:00
+  entitlement: sponsor
+  official_contract:
+    finmind_history_start: 2010-01-29
+    tdcc_cadence: each week's final business day after business close
+  governed_cli_probes:
+    - {date: 2024-01-05, result: passed, eligible_security_count: 2741}
+    - {date: 2024-01-12, result: passed, eligible_security_count: 2741}
+    - {date: 2024-01-04, result: empty_dataset_as_expected_for_non_report_date}
+  observed_provider_contract:
+    open_ended_band: more than 1,000,001
+    reconciliation_row: 差異數調整（說明4）
+    reconciliation_semantics: signed percent reconciles ordinary holding bands to reported total and does not enter large-holder share
+  targeted_tests: 109 passed
+  market_health_capability_verified: true
+  paper_or_live_authority_granted: false
