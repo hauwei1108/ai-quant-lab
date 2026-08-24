@@ -670,6 +670,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('"simulation-snapshot"', script)
         self.assertIn("current_total_contracts == 0", script)
         self.assertIn("production_accessed == false", script)
+        self.assertIn("sed -n '/^{/,$p'", script)
         self.assertIn('rm -f "$recovery_context" "$snapshot"', script)
         recovery_function = script.split("recovery_status()", 1)[1].split("run_safety()", 1)[0]
         self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)

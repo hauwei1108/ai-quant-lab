@@ -1645,6 +1645,7 @@ Resources:
                 request=$(jq -nc --arg output "/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")" '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
                 encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
                 output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
+                output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
                 printf '%s' "$output" | jq -e '
                   .schema_version == "1" and .status == "ok" and
                   .data.simulation == true and .data.production_accessed == false and
