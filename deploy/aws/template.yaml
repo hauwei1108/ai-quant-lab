@@ -1192,7 +1192,7 @@ Resources:
                 install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$manifest_host_path")"
                 release_missing=false
                 release_probe_status=0
-                release_probe=$(run_ops release verify --release-id "$release_id" 2>&1) || release_probe_status=$?
+                release_probe=$(run_ops release diff --release-id "$release_id" 2>&1) || release_probe_status=$?
                 if test "$release_probe_status" -ne 0; then
                   if test "$(printf '%s' "$release_probe" | jq -r '.error.code // empty')" != release_not_found; then
                     echo "Experimental Paper release probe failed: $release_probe" >&2
@@ -1200,6 +1200,9 @@ Resources:
                   fi
                   release_missing=true
                   rm -f "$manifest_host_path"
+                elif ! test "$(printf '%s' "$release_probe" | jq -er '.data.state')" = draft; then
+                  echo "Experimental Paper release preparation requires draft" >&2
+                  return 1
                 fi
                 jq -c '.manifest' "$CONTROL_ENVELOPE" >"$manifest_host_path.pending"
                 chown 10001:aiql-runtime "$manifest_host_path.pending"

@@ -134,6 +134,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('load_control prepare "$1"', template)
         self.assertIn("Experimental Paper release create failed:", template)
         self.assertIn("release_not_found", template)
+        self.assertIn('release_probe=$(run_ops release diff --release-id "$release_id"', template)
+        self.assertIn('test "$(printf \'%s\' "$release_probe" | jq -er \'.data.state\')" = draft', template)
         self.assertIn('rm -f "$manifest_host_path"', template)
         self.assertIn("Experimental Paper release verification failed:", template)
         self.assertIn("release amend-draft-bindings", template)
