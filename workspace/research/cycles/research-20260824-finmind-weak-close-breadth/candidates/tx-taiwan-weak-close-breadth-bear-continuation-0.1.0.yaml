@@ -1,0 +1,32 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-weak-close-breadth-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T12:19:11+08:00
+owner: Research Agent
+engine_id: tx-taiwan-weak-close-breadth-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear中廣泛個股收在日低附近且TX同日收跌，隔一完整TX日盤做空。
+falsifiable_claim: 近期完整事件至少60、兩個近期窗口各至少20；通過後才看績效，任一門檻失敗即停止且不改門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules: {signal: prior complete day weak-close breadth at prior-only upper threshold with negative TX day return in Bear, direction: short_only, entry: next complete day explicit near contract open, exit: same contract day-session close, contract_change: cash, unsafe_expiry: cash}
+parameters: {source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH, close_location_threshold: 0.20, minimum_eligible_security_count: 500, reference_observations: 252, minimum_prior_observations: 126, upper_percentile: 0.80, require_signal_day_tx_open_to_close_negative: true, direction: short, regime_gate_enabled: true, regime_attribution_lag: prior_completed_day}
+parameter_space: {close_location_threshold: [0.20], minimum_eligible_security_count: [500], reference_observations: [252], minimum_prior_observations: [126], upper_percentile: [0.80], minimum_trading_days_to_expiry: [3]}
+parameter_constraints: [stock_id must be numeric four digits, each stock must have positive high low close and high greater than low, signal-day eligible securities must be at least 500, threshold excludes signal day and future observations, signal-day TX open-to-close must be negative, Bear only and short only, next complete day open-to-close only, contract change or unsafe expiry results in cash]
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions: [fewer than 60 combined recent Bear-short events, fewer than 20 Bear-short events in either recent window, baseline net nonpositive, stress net nonpositive, net without largest winner nonpositive, any integrity failure]
+research_lineage: {family_id: taiwan-four-digit-weak-close-breadth, cycle_id: research-20260824-finmind-weak-close-breadth, hypothesis_fingerprint: 18cda6941fe7bc95ef9fbdbbc0d3bd9e291954ace8944a22e023ec48c5278fd8, prior_result_access: no_exact_metric_hit, evaluation_use: exploratory_only, trial_declared_before_coverage: true}
+trial_governance: {ideas_considered: 1, formal_candidates_selected: 1, formal_candidate_rank: 1, family_trial_number: 1, selection_basis: user selected Bear weak-close continuation before new family data}
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter: {source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH, close_location_threshold: 0.20, minimum_eligible_security_count: 500, reference_observations: 252, minimum_prior_observations: 126, upper_percentile: 0.80, require_signal_day_tx_open_to_close_negative: true, direction: short, regime_direction: Bear, minimum_direction_events: 60, minimum_events_each_recent_window: 20}

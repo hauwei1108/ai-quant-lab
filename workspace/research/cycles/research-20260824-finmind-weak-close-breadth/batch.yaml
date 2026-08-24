@@ -1,0 +1,57 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-weak-close-breadth
+created_at: 2026-08-24T12:19:11+08:00
+owner: Research Agent
+status: blocked_tool_gap
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證Bear中個股廣泛收在日低附近且TX同日收跌後，隔一完整TX日盤是否有可承受成本的延續跌勢。
+research_family: taiwan-four-digit-weak-close-breadth
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {strategy_count: 20, matching_registered_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-cfa9833365b355f93267.json
+  mechanism: workspace/memory/recalls/2026-08-24/memory-recall-584d8afdc53a074849bd.json
+  result: exact weak-close breadth family zero hits; simple four-digit breadth, cross-sectional dispersion, TX close-location and gap-rejection failures remain binding and will not be retried as rescues.
+idea: ideas/taiwan-bear-weak-close-breadth-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-bear-weak-close-breadth-continuation-0.1.0.yaml
+candidate: candidates/tx-taiwan-weak-close-breadth-bear-continuation-0.1.0.yaml
+configs: [configs/old-mechanism-stress.yaml, configs/recent-combined.yaml, configs/recent-combined-stress.yaml, configs/recent-window-1.yaml, configs/recent-window-2.yaml, configs/sealed-final-holdout.yaml]
+sample_plan:
+  old_mechanism_stress: 2010-01-04 through 2017-12-29
+  recent_combined: 2018-01-02 through 2025-08-19
+  recent_windows: [2018-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  final_holdout_data_sync: forbidden_until_all_prior_gates_pass
+coverage_gate:
+  combined_recent_minimum_events: 60
+  each_recent_window_minimum_events: 20
+  failure_effect: stop_candidate_before_performance_without_lowering_thresholds
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_both_costs: required
+  recent_window_2_net_positive_at_baseline: required
+  at_least_one_recent_window_net_positive_at_baseline: required
+  pnl_without_best_trade_positive_at_baseline: required
+  sealed_final_holdout_open_condition: coverage_and_all_preholdout_performance_gates_pass
+  qualification_effect: none_until_exact_aws_development_rerun
+fixed_signal_contract:
+  source_product: TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  close_location_formula: (close - low) / (high - low)
+  weak_close_definition: close_location <= 0.20
+  minimum_eligible_security_count: 500
+  breadth_formula: weak_close_security_count / eligible_security_count
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_signal_day_tx_open_to_close_negative: true
+  decision_usable_from: next_trading_day_only
+  execution: next complete explicit TX near-contract open-to-close short; no overnight
+  contract_change_or_unsafe_expiry: cash
+stop_rules: [no threshold rescue, no direction inversion, no regime expansion, no final holdout access before all prior gates pass, no Strategy Library or Paper promotion from local evidence]
+tool_gap: tool-gaps/weak-close-breadth-market-and-backtest.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

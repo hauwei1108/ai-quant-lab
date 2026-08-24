@@ -1,0 +1,11 @@
+research_idea_schema_version: 1
+idea_id: taiwan-bear-weak-close-breadth-continuation-0.1.0
+created_at: 2026-08-24T12:19:11+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+economic_mechanism: Bear市場中，若大量四碼股票同時收在各自當日價格區間的底部，而且TX日盤本身也收跌，代表賣壓不是少數權值股造成，而是廣泛且延續到收盤；隔一完整TX日盤可能繼續下跌。
+falsifiable_claim: 在事前固定的近期樣本中必須有足夠事件，且隔日TX日盤做空在一般成本、壓力成本及移除最大贏家後仍為正；否則淘汰。
+signal: 前一完整日四碼股票中收盤位置位於當日高低區間底部20%的比例，進入排除當日的前252個合格日最高20%；同日TX open-to-close為負，且前一完成Regime為Bear。
+execution: 下一完整TX日盤明確near契約open做空、close歸零；不留倉過夜，換約或到期不安全時現金。
+prohibited_regimes: [Bull, Sideway, uncertain]
+failure_conditions: [combined_recent_events_below_60, either_recent_window_events_below_20, baseline_cost_nonpositive, stress_cost_nonpositive, pnl_without_best_trade_nonpositive, integrity_failure]
