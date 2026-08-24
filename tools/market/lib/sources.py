@@ -997,28 +997,35 @@ def fetch_finmind_all_stock_daily(
             "User-Agent": "AI-Quant-Lab-Market-Tool/1",
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise MarketSourceError(
-            6,
-            "finmind_http_error",
-            "FinMind 服務拒絕全市場日資料請求",
-            {"http_status": exc.code},
-        ) from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise MarketSourceError(
-            6,
-            "finmind_unavailable",
-            "無法連線 FinMind 全市場日資料服務",
-        ) from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise MarketSourceError(
-            6,
-            "finmind_invalid_response",
-            "FinMind 全市場日資料回應不是有效 JSON",
-        ) from exc
+    payload: Any = None
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_http_error",
+                "FinMind 服務拒絕全市場日資料請求",
+                {"http_status": exc.code},
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt < 3:
+                time.sleep(0.5 * attempt)
+                continue
+            raise MarketSourceError(
+                6,
+                "finmind_unavailable",
+                "無法連線 FinMind 全市場日資料服務",
+                {"date": trading_date.isoformat(), "attempts": attempt},
+            ) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_invalid_response",
+                "FinMind 全市場日資料回應不是有效 JSON",
+            ) from exc
 
     rows = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
@@ -1828,7 +1835,7 @@ def fetch_finmind_four_digit_intraday_return_dispersion(
     if not request_days:
         raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
     normalized: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+    with ThreadPoolExecutor(max_workers=min(24, len(request_days))) as executor:
         futures = {executor.submit(one_day, day): day for day in request_days}
         for future in as_completed(futures):
             row = future.result()

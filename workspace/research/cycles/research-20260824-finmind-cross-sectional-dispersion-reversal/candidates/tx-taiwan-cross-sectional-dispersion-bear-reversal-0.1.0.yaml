@@ -1,0 +1,87 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-cross-sectional-dispersion-bear-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T13:30:36+08:00
+owner: Research Agent
+engine_id: tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中四碼股票表現異常分裂且 TX 同日下跌後，下一完整 TX 日盤反彈。
+falsifiable_claim: 先在2010至2018有至少60個真正可執行事件；通過後，兩段近期窗口各至少20個且合計至少60個，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day four-digit intraday-return MAD is at or above its prior-only upper threshold while TX return is negative and prior-completed Regime is Bear
+  direction: Bear negative high-dispersion day leads to next-day long; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  signal_field: intraday_return_mad
+  dispersion_formula: median_absolute_deviation_from_cross_sectional_median_of_open_to_close_returns
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  require_negative_tx_signal_day_return: true
+  provider_missing_weekend_observation: cash
+  missing_weekday_observation: reject_coverage
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.70]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - universe is numeric four-digit securities with finite positive same-day open and close
+  - dispersion threshold excludes signal day and future observations
+  - FinMind-missing weekend observations are cash; any missing weekday observation rejects coverage
+  - TX signal-day return must be negative and prior-completed Regime must be Bear
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable feasibility events
+  - after feasibility passes, fewer than 20 events in either recent window
+  - after feasibility passes, fewer than 60 events across both recent windows
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-cross-sectional-dispersion-bear-reversal
+  cycle_id: research-20260824-finmind-cross-sectional-dispersion-reversal
+  hypothesis_fingerprint: aee5839bca9bf2fb72ec76e0e6c1c90788ad5b4c78b4d7858df3026dfb0a4a44
+  prior_result_access: low-dispersion continuation, down-turnover capitulation, price breadth, and weak-close breadth rejections recalled and not rescued
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 高分散衡量市場內部分裂，適合測 Bear 中非全面賣壓的隔日修復，且與低分散順勢及成交金額壓力不同。
+  data_reuse_disclosure: TX與TaiwanStockPrice歷史重用；精確高分散Bear反轉訊號未看過；不宣稱獨立OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+    signal_field: intraday_return_mad
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.70
+    minimum_long_events: 60
+    minimum_short_events: 0
+    minimum_events_each_recent_window: 20
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+    direction_alignment: Bear_negative_long

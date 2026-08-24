@@ -26,9 +26,10 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.66.0"
+ENGINE_VERSION = "1.67.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
+    "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
@@ -797,6 +798,52 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": event_filter["minimum_long_events"],
             "minimum_short_events": event_filter["minimum_short_events"],
         }
+    if engine_id == "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+            "signal_field": "intraday_return_mad",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.70,
+            "direction_alignment": "Bear_negative_long",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 1
+            or event_filter.get("minimum_short_events") != 0
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(parse_day(item["start"], "近期窗口開始日期") > parse_day(item["end"], "近期窗口結束日期") for item in normalized_windows)
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "高分散 Bear 反轉 Coverage 必須固定資料欄位、事前門檻及只做多事件數",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": 0,
+            "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
         event_filter = coverage.get("event_filter")
         expected_common = {
@@ -1258,6 +1305,108 @@ def cross_sectional_coherence_event_coverage(
         "threshold_ready_observations": threshold_ready,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
+
+
+def cross_sectional_dispersion_bear_reversal_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    dispersion_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    recent_windows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Count exact high-dispersion Bear reversal events without calculating P&L."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    thresholds: dict[str, float] = {}
+    values: dict[str, float] = {}
+    prior_values: list[float] = []
+    for row in sorted(dispersion_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        value = float(row["intraday_return_mad"])
+        if len(prior_values) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_values[-window:], upper_fraction)
+        values[day_text] = value
+        prior_values.append(value)
+
+    long_events = 0
+    parsed_recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in (recent_windows or [])
+    }
+    recent_window_event_counts = {name: 0 for name in parsed_recent_windows}
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        value = values.get(str(observation["date"]))
+        threshold = thresholds.get(str(observation["date"]))
+        signal_field_ready += int(value is not None)
+        threshold_ready += int(threshold is not None)
+        if value is None or threshold is None or value < threshold or index + 1 >= len(series):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if not coverage_regime_applicable(tag, profile["regime_eligibility"]):
+            continue
+        if tag.get("direction") != "Bear":
+            continue
+        signal_move = float(observation["close"]) - float(observation["open"])
+        if signal_move >= 0:
+            continue
+        long_events += 1
+        applicable_by_regime[f"Bear|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in parsed_recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    result = {
+        "eligible_regime_observations": long_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": 0,
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+    if parsed_recent_windows:
+        result.update(
+            {
+                "minimum_events_each_recent_window": int(
+                    event_filter["minimum_events_each_recent_window"]
+                ),
+                "recent_window_event_counts": recent_window_event_counts,
+            }
+        )
+    return result
 
 
 def gap_rejection_event_coverage(
@@ -12290,6 +12439,7 @@ def command_coverage(args: argparse.Namespace):
     breadth_evidence: list[dict[str, Any]] = []
     dispersion_rows: list[dict[str, Any]] = []
     dispersion_evidence: list[dict[str, Any]] = []
+    dispersion_reversal_recent_windows: list[dict[str, Any]] | None = None
     gap_rejection_rows: list[dict[str, Any]] = []
     gap_rejection_evidence: list[dict[str, Any]] = []
     weak_close_rows: list[dict[str, Any]] = []
@@ -12388,6 +12538,48 @@ def command_coverage(args: argparse.Namespace):
                 if evaluation_start
                 <= parse_day(observation.get("date"), "資料日期")
                 <= evaluation_end
+            },
+        )
+    if profile.get("engine_id") == "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "高分散 Bear 反轉 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "高分散 Bear 反轉 Coverage Config 必須與 Candidate 凍結事件門檻一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "高分散 Bear 反轉 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows is not None:
+            if configured_recent_windows != event_filter["recent_windows"]:
+                raise CliError(
+                    2,
+                    "research_coverage_recent_window_invalid",
+                    "高分散 Bear 反轉 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+                )
+            dispersion_reversal_recent_windows = configured_recent_windows
+        apply_contract_expiry_calendar(series, product_spec)
+        dispersion_rows, dispersion_evidence = load_taiwan_intraday_return_dispersion(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if evaluation_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+                and parse_day(observation.get("date"), "資料日期").weekday() < 5
             },
         )
     if profile.get("engine_id") == "tx-taiwan-gap-rejection-breadth-intraday":
@@ -12587,6 +12779,22 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday":
+        exact_event_coverage = cross_sectional_dispersion_bear_reversal_event_coverage(
+            series,
+            coverage_tags,
+            dispersion_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            dispersion_reversal_recent_windows,
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-gap-rejection-breadth-intraday":
         exact_event_coverage = gap_rejection_event_coverage(
             series,
@@ -12685,6 +12893,16 @@ def command_coverage(args: argparse.Namespace):
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
                 if count < minimum_each_window
             )
+        if (
+            profile.get("engine_id") == "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
+            minimum_each_window = exact_event_coverage["minimum_events_each_recent_window"]
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+                if count < minimum_each_window
+            )
         coverage_passed = coverage_passed and (
             exact_event_coverage["eligible_long_events"]
             >= profile["event_filter"]["minimum_long_events"]
@@ -12697,6 +12915,14 @@ def command_coverage(args: argparse.Namespace):
                 >= profile["event_filter"]["minimum_recent_oos_2_round_trips"]
             )
         if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_events_each_recent_window"]
+                for count in exact_event_coverage["recent_window_event_counts"].values()
+            )
+        if (
+            profile.get("engine_id") == "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_events_each_recent_window"]
                 for count in exact_event_coverage["recent_window_event_counts"].values()

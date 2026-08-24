@@ -1,0 +1,74 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-cross-sectional-dispersion-reversal
+created_at: 2026-08-24T14:43:31+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-cross-sectional-dispersion-bear-reversal@0.1.0
+plain_language_conclusion: Bear中個股表現高度分裂且TX同日下跌的隔日反彈機會，在2010至2018勉強有63次、2019至2022有41次，但2023至2025只有12次，低於事前20次門檻；兩段近期合計53次也低於60次。這個現象近年不夠常見，因此在看損益前淘汰，不降低門檻救援。
+data_evidence:
+  product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  provider_dataset: TaiwanStockPrice
+  signal_field: intraday_return_mad
+  formula: median absolute deviation from cross-sectional median of numeric-four-digit open-to-close returns
+  prior_snapshot:
+    period: 2010-01-04 through 2018-12-28
+    observation_count: 2208
+    manifest_sha256: b13e3b7d4ece20df976db74bdfbe4ff9d125e51b4b9e210ff6d0b90a85585e93
+    data_sha256: a091b7af60b86f74af11f139f30e9c755092b2034a2c09d12bc2bdca21837c40
+  recent_snapshots:
+    period: 2019-01-02 through 2025-08-19
+    observation_count: 1610
+    sync_run_ids:
+      - c9a9f7f3fae24444a25b67cfd2060f9c
+      - 1701d84ee9904c1facdb42ec27da9bf8
+      - 220f37a28d2349e6a1476a082f5248be
+      - 6f1887903dec4d9998ea9adf52167185
+      - 4caf7d98335a422498ec81aae70e0b2c
+      - 62379034029b4c0ab02b8e4c337029b7
+      - a6697d71c84c461e8206bb38abce354f
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+coverage:
+  feasibility:
+    artifact: coverage/feasibility-v2.json
+    sha256: 933ca2ebce078bd545156880078ea816cee30958f3e5fc10802c297f57dfef32
+    precheck_id: coverage-f50df79d81e51237ec8c
+    period: 2010-01-04 through 2018-12-28
+    exact_events: 63
+    minimum: 60
+    decision: coverage_sufficient
+  recent:
+    artifact: coverage/recent.json
+    sha256: 6745777ce98962c3ffd41054464c4591814a3b0a512a622a3c310a81505ac456
+    precheck_id: coverage-ffe495e268792526bdf0
+    period: 2019-01-02 through 2025-08-19
+    exact_events: 53
+    minimum_total: 60
+    recent_oos_1: {period: 2019-01-02 through 2022-12-30, exact_events: 41, minimum: 20, passed: true}
+    recent_oos_2: {period: 2023-01-03 through 2025-08-19, exact_events: 12, minimum: 20, passed: false}
+    regime_breakdown: {Bear_High: 39, Bear_Normal: 12, Bear_Low: 2}
+    failed_gates: [minimum_total_events, minimum_long_events, minimum_recent_oos_2_events]
+    decision: coverage_insufficient
+performance:
+  backtest_executed: false
+  metrics_calculated: false
+  reason: recent coverage failed before performance implementation
+no_rescue:
+  upper_percentile_changed: false
+  total_minimum_lowered: false
+  recent_minimum_lowered: false
+  direction_changed: false
+  regime_changed: false
+  formula_changed: false
+  data_universe_changed: false
+research_implication:
+  rejected_claim: 高橫截面分散度可在近期Bear中持續提供足量隔日反彈事件
+  useful_observation: 2019至2022事件足夠，但2023至2025只有12次；現象的近期頻率下降，不能用舊資料63次掩蓋。
+  next_frontier: 離開同一個隔日Bear反彈家族，優先尋找不依賴極端尾端事件、且能在2023後自然提供較多機會的獨立資訊來源。
+verification:
+  market_and_backtest_tests: {count: 268, status: passed}
+  performance_engine_created: false
+  strategy_registered: false
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

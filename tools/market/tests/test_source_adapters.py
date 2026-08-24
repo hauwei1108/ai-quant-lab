@@ -467,6 +467,41 @@ class MarketSourceAdapterTests(unittest.TestCase):
         self.assertNotIn("end_date=", query)
         self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
 
+    def test_finmind_all_stock_daily_retries_transient_connection_error(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "stock_id": "2330",
+                "Trading_Volume": 39163000,
+                "Trading_money": 5608987000,
+                "open": 143.0,
+                "max": 144.5,
+                "min": 142.0,
+                "close": 143.5,
+                "spread": 0.5,
+                "Trading_turnover": 13134,
+            }
+        ]
+        with (
+            patch.object(
+                sources.urllib.request,
+                "urlopen",
+                side_effect=[
+                    sources.urllib.error.URLError("temporary"),
+                    FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+                ],
+            ) as urlopen,
+            patch.object(sources.time, "sleep") as sleep,
+        ):
+            result = sources.fetch_finmind_all_stock_daily(
+                "test-token",
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(result, rows)
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
     def test_finmind_all_stock_daily_adapter_rejects_duplicate_stock_identity(self) -> None:
         row = {
             "date": "2016-01-04",

@@ -1,0 +1,68 @@
+research_idea_schema_version: 1
+idea_id: taiwan-cross-sectional-dispersion-bear-reversal-0.1.0
+created_at: 2026-08-24T13:30:36+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-cross-sectional-dispersion-bear-reversal
+hypothesis: 在已確認的 Bear 中，TX 日盤下跌但四碼股票日內報酬異常分散時，指數弱勢可能只集中在部分權值或題材，而不是全市場共同下跌；下一個 TX 日盤可能反彈。
+economic_mechanism: 高橫截面分散度代表個股對同一天資訊的反應很不一致。若 Bear 中 TX 下跌但股票彼此差異極大，賣壓可能集中而非全面，隔日容易出現價格修復。
+frontier_distinction:
+  rejected_low_dispersion_continuation: 先前測的是股票高度同步時順勢；本次測的是股票高度分裂時反向，訊號尾端與交易方向都不同。
+  rejected_down_turnover_capitulation: 先前以成交金額衡量下跌賣壓並測反彈；本次不使用成交金額，而是衡量個股報酬彼此的距離。
+  rejected_price_breadth: 先前只看上漲與下跌家數；本次不看正負家數，而看報酬分散程度。
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  query: high cross-sectional dispersion broad market disagreement Bear next-day reversal Taiwan futures
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-2e72521024569319da2e.json
+  sha256: c510e092488f41f17cb27f2180e2abe25dec6f76e66d65c94e01838dd3316253
+  result_count: 0
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  signal_field: intraday_return_mad
+  formula: median absolute deviation of eligible security open-to-close returns from their cross-sectional median
+  minimum_eligible_security_count: 500
+  provider_missing_weekend_observation: cash
+  missing_weekday_observation: reject_coverage
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+frozen_event_rule:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  threshold_uses: prior eligible observations only, excluding signal day and future observations
+  long: dispersion at or above prior-only upper threshold, TX signal-day open-to-close negative, prior-completed Regime Bear
+  otherwise: cash
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  feasibility_coverage: 2010-01-04 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30, unopened_until_feasibility_passes
+  recent_oos_2: 2023-01-03 through 2025-08-19, unopened_until_feasibility_passes
+  performance: forbidden_until_all_coverage_gates_pass
+coverage_falsification:
+  feasibility_minimum_exact_events: 60
+  recent_minimum_exact_events_each_window: 20
+  recent_minimum_total_exact_events: 60
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change percentile, direction, Regime, formula, universe, or event minimum after coverage
+data_reuse:
+  tx_history_used_elsewhere: true
+  TaiwanStockPrice_history_used_for_other_cross_sectional_features: true
+  exact_high_dispersion_bear_reversal_result_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

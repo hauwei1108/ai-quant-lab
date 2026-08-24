@@ -598,7 +598,7 @@ tools:
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.66.0
+    engine_version: 1.67.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

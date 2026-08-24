@@ -131,6 +131,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   只計入 Bull 上漲後隔日做多或 Bear 下跌後隔日做空，且下一完整日必須仍是同一明確契約並保持到期
   安全。Artifact 分開記錄 Bull-long 與 Bear-short 次數；此 Engine 不支援 `run`、`signal`、績效或
   交易效果。
+- `tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday` 是 coverage-only Engine。它使用同一個
+  四碼證券日內報酬中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位；
+  只計入前一完成 Regime 為 Bear、訊號日 TX 收跌、下一完整日仍是同一明確契約且到期安全的隔日做多
+  事件。FinMind 缺少的週末補班觀察明確視為現金，缺少平日觀察則拒絕 Coverage；近期檢查另要求
+  2019–2022 與 2023–2025 兩段各自達到凍結事件數。此 Engine 不支援 `run`、`signal`、績效或交易效果。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

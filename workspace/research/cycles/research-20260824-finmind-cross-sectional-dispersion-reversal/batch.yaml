@@ -1,0 +1,52 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-cross-sectional-dispersion-reversal
+created_at: 2026-08-24T13:30:36+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證 Bear 中 TX 下跌但現貨股票表現高度分裂後，隔日反彈是否有足夠且分散於近期的可執行事件。
+research_family: taiwan-cross-sectional-dispersion-bear-reversal
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 8031378582e14a3eb94db77befdacea7, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-03d4e5af90619b3bc419.json
+  exact_family: workspace/memory/recalls/2026-08-24/memory-recall-2e72521024569319da2e.json
+  result: Memory沒有命中；Repository只測過低分散順勢，未測高分散Bear反轉。
+idea: ideas/taiwan-cross-sectional-dispersion-bear-reversal-0.1.0.yaml
+hypothesis: hypotheses/taiwan-cross-sectional-dispersion-bear-reversal-0.1.0.yaml
+candidate: candidates/tx-taiwan-cross-sectional-dispersion-bear-reversal-0.1.0.yaml
+config: configs/feasibility-coverage.yaml
+recent_config: configs/recent-coverage.yaml
+feasibility_window: 2010-01-04 through 2018-12-28
+sealed_recent_windows:
+  - 2019-01-02 through 2022-12-30
+  - 2023-01-03 through 2025-08-19
+stop_rule: 可執行事件少於60便淘汰；不看績效、不改門檻、不改方向、不擴張Regime。通過後才補齊近期資料並檢查兩段近期Coverage。
+tool_gap: tool-gaps/high-dispersion-bear-reversal-coverage.md
+coverage:
+  feasibility:
+    artifact: coverage/feasibility-v2.json
+    sha256: 933ca2ebce078bd545156880078ea816cee30958f3e5fc10802c297f57dfef32
+    precheck_id: coverage-f50df79d81e51237ec8c
+    exact_events: 63
+    minimum: 60
+    decision: coverage_sufficient
+  recent:
+    artifact: coverage/recent.json
+    sha256: 6745777ce98962c3ffd41054464c4591814a3b0a512a622a3c310a81505ac456
+    precheck_id: coverage-ffe495e268792526bdf0
+    exact_events: 53
+    recent_oos_1: 41
+    recent_oos_2: 12
+    minimums: {total: 60, each_recent_window: 20}
+    decision: coverage_insufficient
+candidate_handling:
+  strategy_registered: false
+  performance_engine_created: false
+  reason: 2023至2025只有12次且近期合計53次，未通過事前20與60次門檻。
+outputs:
+  conclusion: conclusion.yaml
+  decision: rejected_before_performance
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

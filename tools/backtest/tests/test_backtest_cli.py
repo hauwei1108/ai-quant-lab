@@ -1166,6 +1166,136 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_high_dispersion_bear_reversal_coverage_counts_long_events_without_performance(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                        "signal_field": "intraday_return_mad",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.70,
+                        "minimum_long_events": 12,
+                        "minimum_short_events": 0,
+                        "minimum_events_each_recent_window": 6,
+                        "recent_windows": [
+                            {
+                                "name": "recent_oos_1",
+                                "start": dates[126].isoformat(),
+                                "end": dates[132].isoformat(),
+                            },
+                            {
+                                "name": "recent_oos_2",
+                                "start": dates[133].isoformat(),
+                                "end": dates[139].isoformat(),
+                            },
+                        ],
+                        "direction_alignment": "Bear_negative_long",
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.70,
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": [
+                    {
+                        "name": "recent_oos_1",
+                        "start": dates[126].isoformat(),
+                        "end": dates[132].isoformat(),
+                    },
+                    {
+                        "name": "recent_oos_2",
+                        "start": dates[133].isoformat(),
+                        "end": dates[139].isoformat(),
+                    },
+                ],
+            }
+        )
+        self.series = []
+        self.tags = []
+        dispersion_rows = []
+        for index, trading_day in enumerate(dates):
+            self.series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202512",
+                    "open": 100.0,
+                    "close": 99.0 if index >= 126 else 101.0,
+                }
+            )
+            self.tags.append(
+                {
+                    "direction": "Bear" if index >= 126 else "Bull",
+                    "volatility": "Normal",
+                }
+            )
+            dispersion_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "intraday_return_mad": 0.02 if index >= 126 else 0.01,
+                }
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        required_dates_seen = None
+
+        def load_intraday_return_dispersion(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                dispersion_rows,
+                [{"type": "market_manifest", "sha256": "dispersion-hash"}],
+            )
+
+        BACKTEST.load_taiwan_intraday_return_dispersion = load_intraday_return_dispersion
+
+        payload, code = BACKTEST.command_coverage(self.args("dispersion-reversal.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 0)
+        self.assertEqual(
+            payload["data"]["coverage"]["recent_window_event_counts"],
+            {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {
+                date.fromisoformat(row["date"])
+                for row in self.series
+                if date.fromisoformat(row["date"]).weekday() < 5
+            },
+        )
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
     def test_gap_rejection_coverage_counts_predeclared_bull_long_events(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
         self.candidate.update(
