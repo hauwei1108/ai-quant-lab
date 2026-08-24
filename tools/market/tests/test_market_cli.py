@@ -2917,6 +2917,205 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_finmind_market_cap_narrow_leadership_sync_joins_four_digit_rows(self) -> None:
+        price_rows = []
+        market_value_rows = []
+        for index in range(500):
+            stock_id = str(1000 + index)
+            close = 110.0 if index == 0 else 99.0
+            price_rows.append(
+                {
+                    "date": "2024-01-05",
+                    "stock_id": stock_id,
+                    "Trading_Volume": 100,
+                    "Trading_money": 1000,
+                    "open": 100.0,
+                    "max": max(100.0, close),
+                    "min": min(100.0, close),
+                    "close": close,
+                    "spread": close - 100.0,
+                    "Trading_turnover": 10,
+                }
+            )
+            market_value_rows.append(
+                {
+                    "date": "2024-01-05",
+                    "stock_id": stock_id,
+                    "market_value": 1000 if index == 0 else 1,
+                }
+            )
+        market_value_rows.extend(
+            [
+                {"date": "2024-01-05", "stock_id": "00643K", "market_value": 10},
+                {"date": "2024-01-05", "stock_id": "00643K", "market_value": 20},
+                {"date": "2024-01-05", "stock_id": "9999", "market_value": 0},
+            ]
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        side_effect=[
+                            FakeHttpResponse(
+                                json.dumps({"data": price_rows}).encode("utf-8")
+                            ),
+                            FakeHttpResponse(
+                                json.dumps(
+                                    {
+                                        "status": 200,
+                                        "msg": "success",
+                                        "data": market_value_rows,
+                                    }
+                                ).encode("utf-8")
+                            ),
+                        ],
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="market-cap-narrow-leadership",
+                            product="TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                            start="2024-01-05",
+                            end="2024-01-05",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(
+                    envelope["data"]["dataset"],
+                    "TaiwanStockMarketCapLeadership",
+                )
+                row = json.loads(
+                    Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .strip()
+                )
+                self.assertAlmostEqual(
+                    row["market_cap_weighted_intraday_return"],
+                    0.0633822548365577,
+                )
+                self.assertAlmostEqual(
+                    row["cross_sectional_median_intraday_return"],
+                    -0.01,
+                )
+                self.assertEqual(row["joined_security_count"], 500)
+                self.assertAlmostEqual(row["largest_security_weight"], 0.6671114076050701)
+                self.assertEqual(row["scope"], "numeric_four_digit_same_day_join")
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_market_cap_narrow_leadership_sync_requests_weekdays_and_records_empty_dates(self) -> None:
+        def observation(_token: str, day: date) -> dict[str, object] | None:
+            if day == date(2024, 1, 8):
+                return None
+            return {
+                "date": day.isoformat(),
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_same_day_join",
+                "market_cap_weighted_intraday_return": 0.01,
+                "cross_sectional_median_intraday_return": -0.005,
+                "joined_security_count": 500,
+                "total_market_value_twd": 1000000.0,
+                "largest_security_weight": 0.2,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_market_cap_narrow_leadership",
+                        side_effect=observation,
+                    ) as requested,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="market-cap-narrow-leadership",
+                            product="TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                            start="2024-01-05",
+                            end="2024-01-09",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(
+                    sorted(call.args[1] for call in requested.call_args_list),
+                    [date(2024, 1, 5), date(2024, 1, 8), date(2024, 1, 9)],
+                )
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                manifest = json.loads(
+                    Path(envelope["data"]["manifest"]).read_text(encoding="utf-8")
+                )
+                self.assertEqual(
+                    manifest["empty_requested_weekdays"],
+                    ["2024-01-08"],
+                )
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual(
+                    [row["date"] for row in rows],
+                    ["2024-01-05", "2024-01-09"],
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_market_cap_narrow_leadership_sync_records_provider_empty_day(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": []}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="market-cap-narrow-leadership",
+                            product="TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                            start="2024-02-08",
+                            end="2024-02-08",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 0)
+                manifest = json.loads(
+                    Path(envelope["data"]["manifest"]).read_text(encoding="utf-8")
+                )
+                self.assertEqual(manifest["empty_requested_weekdays"], ["2024-02-08"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_finmind_four_digit_intraday_return_dispersion_public_sync_uses_robust_mad(self) -> None:
         def provider_row(stock_id: str, close: float) -> dict[str, object]:
             return {

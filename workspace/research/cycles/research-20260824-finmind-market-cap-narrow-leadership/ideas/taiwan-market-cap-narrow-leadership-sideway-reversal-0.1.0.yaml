@@ -1,0 +1,74 @@
+research_idea_schema_version: 1
+idea_id: taiwan-market-cap-narrow-leadership-sideway-reversal-0.1.0
+created_at: 2026-08-24T22:52:00+08:00
+owner: Research Agent
+status: selected_pending_capability
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-market-cap-narrow-leadership-sideway-reversal
+hypothesis: Sideway Low／Normal 中，市值加權的四碼證券日內報酬為正、但四碼證券日內報酬中位數為負，且 TX 同日上漲，代表少數大型權值股獨撐指數；下一完整 TX 日盤可能反轉下跌。
+economic_mechanism: AI 與大型權值股的集中領漲可能讓指數表面強勢，但多數股票已轉弱。盤整且波動不高時，這種窄幅領漲較可能是脆弱的指數支撐，而非全面趨勢，因此隔日可能均值回歸。
+frontier_distinction:
+  breadth: 不只計算上漲與下跌家數；同時要求以每日市值衡量的大型權值股方向與證券中位數方向相反。
+  turnover_concentration: 不使用成交金額前十名或 HHI；權重來自 Provider 每日市值。
+  sector_relative: 不限定電子與金融，也不使用類股報酬指數分位數。
+  government_bank: 不使用公股行庫、外資、投信、融資、借券或任何法人流量。
+market: {signal_market: Taiwan mixed four-digit securities, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  provider: FinMind Sponsor
+  provider_datasets: [TaiwanStockPrice, TaiwanStockMarketValue]
+  provider_documentation: https://finmind.github.io/tutor/TaiwanMarket/Fundamental/
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  universe: exact same-day join of provider rows whose stock_id matches ^[1-9][0-9]{3}$
+  current_membership_join: forbidden
+  required_price_fields: [date, stock_id, open, close]
+  required_market_value_fields: [date, stock_id, market_value]
+  minimum_joined_security_count: 500
+  per_security_return: close / open - 1
+  market_cap_weighted_return: sum(market_value * per_security_return) / sum(market_value)
+  cross_sectional_median_return: median of per_security_return
+  decision_usable_from: next_trading_day_only
+  historical_revision_risk: provider_history_may_include_later_corrections
+  qualification_eligible: false_until_exact_aws_development_rerun
+frozen_event_rule:
+  short: market_cap_weighted_return > 0 and cross_sectional_median_return < 0 and TX signal-day close > open and prior-completed Regime direction is Sideway and volatility is Low or Normal
+  equality_or_conflict: cash
+  percentile_or_tail_threshold: none
+regime_eligibility:
+  applicable: {direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}
+  forbidden: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  warmup_data: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  pre_ai_use: mechanism_and_stress
+  ai_era_use: primary_current_edge_screen
+coverage_falsification:
+  minimum_total_exact_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change signs, Sideway Low or Normal Regime, event minimums, dates or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - combined recent net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - all integrity counters must be zero
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1376,6 +1376,194 @@ def fetch_finmind_government_bank_buy_sell_support(
     }
 
 
+def fetch_finmind_all_stock_market_value(
+    token: str,
+    observation_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-market market-value snapshot."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockMarketValue",
+            "start_date": observation_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the all-market market-value request",
+            {"http_status": exc.code, "date": observation_date.isoformat()},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind all-market market-value data is unavailable",
+            {"date": observation_date.isoformat()},
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind all-market market-value response is not valid JSON",
+            {"date": observation_date.isoformat()},
+        ) from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("status") != 200
+        or payload.get("msg") != "success"
+        or not isinstance(payload.get("data"), list)
+    ):
+        raise MarketSourceError(
+            4,
+            "finmind_market_value_provider_error",
+            "FinMind all-market market-value request did not succeed",
+            {"date": observation_date.isoformat()},
+        )
+    rows = payload["data"]
+    seen_stock_ids: set[str] = set()
+    validated_rows: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            row_date = date.fromisoformat(str(row["date"]))
+            stock_id = str(row["stock_id"]).strip()
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MarketSourceError(
+                4,
+                "finmind_market_value_schema_mismatch",
+                "FinMind all-market market-value row violates its contract",
+                {"date": observation_date.isoformat()},
+            ) from exc
+        if row_date != observation_date or not stock_id:
+            raise MarketSourceError(
+                4,
+                "finmind_market_value_row_invalid",
+                "FinMind all-market market-value identity and value must be valid",
+                {"date": observation_date.isoformat(), "stock_id": stock_id},
+            )
+        if not re.fullmatch(r"[1-9][0-9]{3}", stock_id):
+            continue
+        try:
+            market_value = float(row["market_value"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MarketSourceError(
+                4,
+                "finmind_market_value_schema_mismatch",
+                "FinMind all-market market-value row violates its contract",
+                {"date": observation_date.isoformat(), "stock_id": stock_id},
+            ) from exc
+        if stock_id in seen_stock_ids:
+            raise MarketSourceError(
+                4,
+                "finmind_market_value_row_invalid",
+                "FinMind all-market market-value identity and value must be valid",
+                {
+                    "date": observation_date.isoformat(),
+                    "stock_id": stock_id,
+                    "reason": "duplicate_four_digit_stock_id",
+                },
+            )
+        seen_stock_ids.add(stock_id)
+        if not math.isfinite(market_value):
+            raise MarketSourceError(
+                4,
+                "finmind_market_value_row_invalid",
+                "FinMind all-market market-value identity and value must be valid",
+                {
+                    "date": observation_date.isoformat(),
+                    "stock_id": stock_id,
+                    "reason": "nonfinite_market_value",
+                },
+            )
+        if market_value <= 0:
+            continue
+        validated_rows.append(row)
+    return validated_rows
+
+
+def fetch_finmind_market_cap_narrow_leadership(
+    token: str,
+    observation_date: date,
+    *,
+    minimum_joined_security_count: int = 500,
+) -> dict[str, Any] | None:
+    """Aggregate same-day four-digit price and market-value leadership."""
+
+    try:
+        price_rows = fetch_finmind_all_stock_daily(token, observation_date)
+    except MarketSourceError as exc:
+        if exc.error_code == "empty_dataset":
+            return None
+        raise
+    market_value_rows = fetch_finmind_all_stock_market_value(token, observation_date)
+    if not market_value_rows:
+        return None
+    price_by_id = {
+        str(row["stock_id"]): row
+        for row in price_rows
+        if re.fullmatch(r"[1-9][0-9]{3}", str(row["stock_id"]))
+    }
+    market_value_by_id = {
+        str(row["stock_id"]): float(row["market_value"])
+        for row in market_value_rows
+        if re.fullmatch(r"[1-9][0-9]{3}", str(row["stock_id"]))
+    }
+    joined_returns: list[tuple[float, float]] = []
+    for stock_id in sorted(set(price_by_id) & set(market_value_by_id)):
+        row = price_by_id[stock_id]
+        open_price = float(row["open"])
+        close_price = float(row["close"])
+        if open_price <= 0 or close_price <= 0:
+            continue
+        joined_returns.append(
+            (close_price / open_price - 1.0, market_value_by_id[stock_id])
+        )
+    if len(joined_returns) < minimum_joined_security_count:
+        raise MarketSourceError(
+            4,
+            "finmind_market_cap_join_insufficient",
+            "FinMind market-cap leadership join has too few eligible securities",
+            {
+                "date": observation_date.isoformat(),
+                "joined_security_count": len(joined_returns),
+                "minimum_joined_security_count": minimum_joined_security_count,
+            },
+        )
+    total_market_value = sum(value for _, value in joined_returns)
+    weighted_return = sum(
+        security_return * market_value
+        for security_return, market_value in joined_returns
+    ) / total_market_value
+    return {
+        "date": observation_date.isoformat(),
+        "market": "TAIWAN_MIXED",
+        "scope": "numeric_four_digit_same_day_join",
+        "market_cap_weighted_intraday_return": weighted_return,
+        "cross_sectional_median_intraday_return": statistics.median(
+            security_return for security_return, _ in joined_returns
+        ),
+        "joined_security_count": len(joined_returns),
+        "total_market_value_twd": total_market_value,
+        "largest_security_weight": max(
+            market_value for _, market_value in joined_returns
+        ) / total_market_value,
+        "observation_status": "complete",
+        "decision_usable_from": "next_trading_day_only",
+    }
+
+
 def fetch_finmind_all_stock_holding_shares(
     token: str,
     observation_date: date,

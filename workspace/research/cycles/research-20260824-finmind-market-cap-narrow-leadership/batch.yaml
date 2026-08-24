@@ -1,0 +1,74 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-market-cap-narrow-leadership
+created_at: 2026-08-24T22:52:00+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中，大型權值股使市值加權日內報酬為正、但四碼證券中位數報酬為負且 TX 同日上漲時，下一完整 TX 日盤是否反轉下跌。
+research_family: taiwan-market-cap-narrow-leadership-sideway-reversal
+selection_completed_before_new_provider_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: f484782e0c7445879cb813dd60b640ea
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-24/memory-index-6630efcffb37b5dcc955.json
+  index_sha256: 9cc5ae933016603670648ee21e0ee63b85b450e859dbf1a4a79df86109951d56
+  broad_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-3665a8ef46f71db84d11.json
+    sha256: d9d15ab9c71937f365df2d6b80f2ea79b1c007f15d6c5171c18efb8d1e0c529f
+    result_count: 6
+  coverage_rejection_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-6524d99fcb7c59777fed.json
+    sha256: 8da0c71ebbff5ed28ee7ad2314750708854caefe64e8acbcb0f0bc02101e312d
+    result_count: 41
+  prior_government_bank_family_recall:
+    artifact: workspace/memory/recalls/2026-08-24/memory-recall-e513bd5bfda0143ffb39.json
+    sha256: 669395d3cb07916fc838fc5d7fbd3c3b2e2ec2d31736728971365b7a73fc12c1
+    result_count: 6
+idea: ideas/taiwan-market-cap-narrow-leadership-sideway-reversal-0.1.0.yaml
+planned_hypothesis: hypotheses/taiwan-market-cap-narrow-leadership-sideway-reversal-0.1.0.yaml
+planned_candidate_draft: candidates/tx-taiwan-market-cap-narrow-leadership-sideway-reversal-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  warmup_data: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  failure_effect: reject_before_performance_without_changing_signs_regime_or_dates
+capability_precheck:
+  finmind_membership: sponsor
+  provider_dataset_documented: TaiwanStockMarketValue
+  provider_documented_history_start: 2004-01-01
+  provider_all_market_exact_date_mode: true
+  provider_documented_update_time: weekdays_about_23_30_actual_api_time_authoritative
+  price_dataset: TaiwanStockPrice
+  market_cli_dataset: available_research_only
+  backtest_coverage_engine: available_coverage_only
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  new_provider_values_seen: true
+  event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_regression
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 04e35e6d0b9bfbca4b9005379dbbc87a2eb49f3e879fe4f0c9c5eb0d83408507
+  total_events: 19
+  short_events: 19
+  recent_oos_1_events: 10
+  recent_oos_2_events: 9
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

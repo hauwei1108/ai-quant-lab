@@ -601,6 +601,28 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_market_cap_narrow_leadership:
+      command: data sync
+      source: finmind
+      provider_datasets: [TaiwanStockPrice, TaiwanStockMarketValue]
+      dataset: TaiwanStockMarketCapLeadership
+      product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+      scope: numeric_four_digit_same_day_join
+      stock_id_pattern: ^[1-9][0-9]{3}$
+      minimum_joined_security_count: 500
+      per_security_return: close_divided_by_open_minus_one
+      market_cap_weighted_return: signal_day_market_value_weighted
+      cross_sectional_return: median
+      current_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      historical_revision_risk: provider_history_may_include_later_corrections
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -725,10 +747,11 @@ tools:
       - tx-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
       - tx-taiwan-government-bank-support-sideway-rebound-intraday
+      - tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.75.0
+    engine_version: 1.76.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

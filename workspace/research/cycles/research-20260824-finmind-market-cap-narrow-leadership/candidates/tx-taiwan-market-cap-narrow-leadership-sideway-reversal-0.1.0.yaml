@@ -1,0 +1,98 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-market-cap-narrow-leadership-sideway-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T22:52:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，少數大型股把指數撐紅但多數股票下跌時，下一完整 TX 日盤做空。
+falsifiable_claim: 封存前樣本至少 60 次可執行空方事件，2019–2022 與 2023–2025 各至少 20 次；通過才可看績效，失敗不改符號、Regime、日期或門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day market-cap-weighted four-digit return is positive, median four-digit return is negative, TX open-to-close return is positive, and prior-completed Regime is Sideway Low or Normal
+  direction: short only; equality, conflict or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  source_datasets: [TaiwanStockPrice, TaiwanStockMarketValue]
+  market_cap_weighted_field: market_cap_weighted_intraday_return
+  cross_sectional_median_field: cross_sectional_median_intraday_return
+  require_positive_market_cap_weighted_return: true
+  require_negative_cross_sectional_median_return: true
+  require_positive_tx_signal_day_open_to_close: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  require_positive_market_cap_weighted_return: [true]
+  require_negative_cross_sectional_median_return: [true]
+  require_positive_tx_signal_day_open_to_close: [true]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only exact same-day four-digit price and market-value joins enter the aggregate
+  - current membership joins and later market-value backfills are forbidden
+  - each stock identity must be unique and at least 500 securities must be joined
+  - open, close and market value must be finite and strictly positive
+  - market-cap-weighted return must be strictly positive and cross-sectional median strictly negative
+  - no percentile, rolling threshold or tail filter is allowed
+  - TX signal-day open-to-close return must be strictly positive
+  - equality, missing data or any non-applicable Regime results in cash
+  - only prior-completed Sideway Low or Normal permits a short exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable short events across both pre-holdout windows
+  - fewer than 20 exact executable events in recent_oos_1
+  - fewer than 20 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-market-cap-narrow-leadership-sideway-reversal
+  cycle_id: research-20260824-finmind-market-cap-narrow-leadership
+  hypothesis_fingerprint: 5680f0c31cd34d903d9c3806b59386fa3b0ff53a2a666d8e3bc7819f512d244c
+  prior_result_access: Existing breadth, turnover concentration, sector-relative, institutional, financing, shorting, ETF-attention and government-bank results were reviewed; none used the exact daily market-value versus median sign disagreement.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 直接測試大型股獨撐而多數股票轉弱，不依賴極端分位，且只在 Sideway Low／Normal 測試隔日反轉。
+  data_reuse_disclosure: TX 與 Regime 歷史曾用於其他研究；本精確 FinMind 市值資料、配對結果與事件規則尚未看過事件數或績效，本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+    market_cap_weighted_field: market_cap_weighted_intraday_return
+    cross_sectional_median_field: cross_sectional_median_intraday_return
+    require_positive_market_cap_weighted_return: true
+    require_negative_cross_sectional_median_return: true
+    require_positive_tx_signal_day_open_to_close: true
+    maximum_calendar_gap_days: 4
+    direction_alignment: Sideway_positive_TX_short
+    minimum_total_events: 60
+    minimum_long_events: 0
+    minimum_short_events: 60
+    minimum_recent_window_events: {recent_oos_1: 20, recent_oos_2: 20}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-03', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

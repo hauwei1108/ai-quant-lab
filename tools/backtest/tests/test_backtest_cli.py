@@ -755,6 +755,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_finmind_government_bank_buy_sell_support",
                 None,
             ),
+            "load_finmind_market_cap_narrow_leadership": getattr(
+                BACKTEST,
+                "load_finmind_market_cap_narrow_leadership",
+                None,
+            ),
             "load_taiwan_foreign_trust_disagreement_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_foreign_trust_disagreement_breadth",
@@ -1649,6 +1654,123 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(coverage["eligible_regime_observations"], 12)
         self.assertEqual(coverage["eligible_long_events"], 12)
         self.assertEqual(coverage["eligible_short_events"], 0)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
+
+    def test_market_cap_narrow_leadership_coverage_counts_only_executable_sideway_shorts(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
+        windows = [
+            {
+                "name": "recent_oos_1",
+                "start": dates[1].isoformat(),
+                "end": dates[7].isoformat(),
+            },
+            {
+                "name": "recent_oos_2",
+                "start": dates[7].isoformat(),
+                "end": dates[13].isoformat(),
+            },
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                        "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+                        "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                        "require_positive_market_cap_weighted_return": True,
+                        "require_negative_cross_sectional_median_return": True,
+                        "require_positive_tx_signal_day_open_to_close": True,
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Sideway_positive_TX_short",
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 12,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 6,
+                            "recent_oos_2": 6,
+                        },
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "data_start_date": dates[0].isoformat(),
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[1].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+                "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                "require_positive_market_cap_weighted_return": True,
+                "require_negative_cross_sectional_median_return": True,
+                "require_positive_tx_signal_day_open_to_close": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 101.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Normal"}
+            for _ in dates
+        ]
+        leadership_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "market_cap_weighted_intraday_return": 0.01,
+                "cross_sectional_median_intraday_return": -0.005,
+            }
+            for trading_day in dates
+        ]
+        BACKTEST.load_finmind_market_cap_narrow_leadership = (
+            lambda *_args, **_kwargs: (
+                leadership_rows,
+                [{"type": "market_manifest", "sha256": "market-cap-leadership-hash"}],
+            )
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("market-cap-leadership.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 12)
         self.assertEqual(
             coverage["recent_window_event_counts"],
             {"recent_oos_1": 6, "recent_oos_2": 6},

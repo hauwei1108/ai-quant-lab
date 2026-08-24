@@ -16,6 +16,7 @@ import sys
 import time as time_module
 import uuid
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from html.parser import HTMLParser
@@ -527,6 +528,13 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockMarketCapLeadership"
+            / "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP"
+        )
     if product.upper() == "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT":
         return (
             DATA_ROOT
@@ -1306,6 +1314,19 @@ def request_finmind_government_bank_buy_sell_support(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_market_cap_narrow_leadership(
+    token: str,
+    observation_date: date,
+) -> dict[str, Any] | None:
+    try:
+        return market_sources.fetch_finmind_market_cap_narrow_leadership(
+            token,
+            observation_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def twse_breadth_date_ranges(
     start_date: date,
     end_date: date,
@@ -1729,6 +1750,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_finmind_government_bank_buy_sell_support": [
                     "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
                 ],
+                "historical_finmind_market_cap_narrow_leadership": [
+                    "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP"
+                ],
                 "historical_finmind_all_stock_daily": [
                     "TAIWAN-STOCK-DAILY-ALL"
                 ],
@@ -1834,6 +1858,105 @@ def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "finmind" and args.dataset == "market-cap-narrow-leadership":
+        product = args.product.upper()
+        if product != "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP":
+            raise CliError(
+                2,
+                "finmind_market_cap_leadership_product_unsupported",
+                "Market-cap leadership contract only accepts "
+                "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "provider_datasets": ["TaiwanStockPrice", "TaiwanStockMarketValue"],
+            "scope": "numeric_four_digit_same_day_join",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "minimum_joined_security_count": 500,
+            "per_security_return": "close_divided_by_open_minus_one",
+            "market_cap_weighted_return": "signal_day_market_value_weighted",
+            "cross_sectional_return": "median",
+            "current_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "historical_revision_risk": "provider_history_may_include_later_corrections",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockMarketCapLeadership",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        requested_weekdays: list[date] = []
+        requested_day = start_date
+        while requested_day <= end_date:
+            if requested_day.weekday() < 5:
+                requested_weekdays.append(requested_day)
+            requested_day += timedelta(days=1)
+        rows: list[dict[str, Any]] = []
+        empty_requested_weekdays: list[str] = []
+        if requested_weekdays:
+            with ThreadPoolExecutor(max_workers=min(8, len(requested_weekdays))) as executor:
+                futures = {
+                    executor.submit(
+                        request_finmind_market_cap_narrow_leadership,
+                        token,
+                        requested_day,
+                    ): requested_day
+                    for requested_day in requested_weekdays
+                }
+                for future in as_completed(futures):
+                    requested_day = futures[future]
+                    observation = future.result()
+                    if observation is None:
+                        empty_requested_weekdays.append(requested_day.isoformat())
+                    else:
+                        rows.append(observation)
+        rows.sort(key=lambda row: str(row["date"]))
+        empty_requested_weekdays.sort()
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockMarketCapLeadership",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            allow_empty=True,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "empty_requested_weekdays": empty_requested_weekdays,
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if (
         args.source == "finmind"
         and args.dataset == "government-bank-buy-sell-support"

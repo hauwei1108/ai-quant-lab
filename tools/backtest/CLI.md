@@ -159,6 +159,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   才計算下一完整同契約 TX 日盤 open-to-close 多方事件。訊號日與下一交易日間隔最多四個日曆日，
   且兩日都必須通過到期安全。官方五個已知 Provider 缺漏日只視為現金；其他必要 TX 交易日缺漏
   直接拒絕。它不使用分位數或尾端門檻、不開啟 Final Holdout，也不計算績效。
+- `tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday` 是 coverage-only Engine。它只在
+  同日四碼證券的市值加權 open-to-close 報酬嚴格大於零、橫截面報酬中位數嚴格小於零、TX 同日
+  也收漲，且前一完成 Regime 為 Sideway Low／Normal 時，計入下一完整 TX 日盤的空方事件。
+  訊號日與下一交易日最多相隔四個日曆日，必須維持同一明確契約、open／close 完整且到期安全。
+  它不使用分位數或事後調整的極端門檻；Artifact 分列 2019–2022 與 2023–2025 兩段近期事件數，
+  不計算 PnL、勝率、Sharpe 或訊號，也不支援 `run`、Paper 或 Live。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

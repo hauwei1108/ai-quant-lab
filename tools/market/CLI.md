@@ -33,7 +33,8 @@ market data sync --source twse --dataset market-breadth --product TWSE-BREADTH -
 market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start <date> --end <date> [--dry-run]
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+market data sync --source finmind --dataset market-cap-narrow-leadership --product TAIWAN-MARKET-CAP-NARROW-LEADERSHIP --start <date> --end <date> [--dry-run]
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -330,6 +331,18 @@ FinMind 八大公股行庫全市場買賣合計保存於：
 只有這些日期可在 Coverage 視為現金，其他必要 TX 交易日缺漏必須拒絕。訊號只能從下一交易日使用，
 歷史仍可能經 Provider 修訂。Artifact 固定 `research_only=true`、`qualification_eligible=false`，
 不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 市值窄幅領漲資料保存於：
+
+`workspace/data/market/finmind/TaiwanStockMarketCapLeadership/TAIWAN-MARKET-CAP-NARROW-LEADERSHIP/`
+
+`market-cap-narrow-leadership` 每個平日分別讀取 `TaiwanStockPrice` 與 Sponsor
+`TaiwanStockMarketValue`，只保留同日可配對的四碼證券。每檔報酬固定為 `close / open - 1`，
+並保存當日市值加權報酬與所有合格證券報酬中位數；至少須有 500 檔，代碼、日期、價格、市值或
+重複列不合法時拒絕。它不使用目前成分名單，也不以後來市值回填歷史。空白平日明列於 Manifest，
+必要 TX 交易日缺漏時 Coverage 拒絕。資料只能從下一交易日使用，歷史可能經 Provider 修訂；
+Snapshot 固定 `research_only=true`、`qualification_eligible=false`，不得授予 Signal、Paper、Risk、
+Broker、Automation、部署或 Live 權限。
 
 `put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 

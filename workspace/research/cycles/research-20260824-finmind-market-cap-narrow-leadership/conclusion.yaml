@@ -1,0 +1,43 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-market-cap-narrow-leadership
+created_at: 2026-08-25T01:57:42+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-market-cap-narrow-leadership-sideway-reversal
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260824-finmind-market-cap-narrow-leadership/coverage/recent-pre-holdout.json
+  sha256: 04e35e6d0b9bfbca4b9005379dbbc87a2eb49f3e879fe4f0c9c5eb0d83408507
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 19
+  required_short_events: 60
+  observed_short_events: 19
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 10
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 9
+  observed_sideway_low_events: 7
+  observed_sideway_normal_events: 12
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+interpretation:
+  - 精確事件總共只有 19 次，約占 1,609 個評估日的 1.18%，遠低於事前最低 60 次。
+  - 2019–2022 只有 10 次，2023–2025-08 只有 9 次；兩段都未達各 20 次，因此不是只被某一時代卡住。
+  - 大型股撐紅而多數股票下跌的市場結構確實存在，但再加上 TX 同日上漲、Sideway Low／Normal、同契約與到期安全後太少見。
+  - 不執行績效回測、不登錄 Strategy Library，也不開啟最後未看樣本；不得改成非嚴格正負號或放寬 Regime 救援。
+research_frontier:
+  retained_value: 每日真實市值與同日股價配對能力可重用於市場集中度、加權與等權差異、權值領導擴散等更高頻假設。
+  rejected_exact_rule: positive market-cap-weighted return plus negative cross-sectional median plus positive TX signal day under prior-completed Sideway Low or Normal, next-day short
+  next_direction: 保留市值加權與等權市場內部差異，但改找自然頻率更高且不依賴三個同向條件同時成立的 Bear／Sideway 訊號；不修改本規則救援。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

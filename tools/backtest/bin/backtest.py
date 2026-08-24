@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.75.0"
+ENGINE_VERSION = "1.76.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -37,6 +37,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+    "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -404,6 +405,15 @@ FINMIND_GOVERNMENT_BANK_SUPPORT_ROOT = (
     / "finmind"
     / "TaiwanStockGovernmentBankBuySellSupport"
     / "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"
+)
+FINMIND_MARKET_CAP_LEADERSHIP_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockMarketCapLeadership"
+    / "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP"
 )
 FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES = [
     "2023-01-11",
@@ -1272,6 +1282,67 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_total_events": minimum,
             "minimum_long_events": minimum,
             "minimum_short_events": 0,
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+            "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+            "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+            "require_positive_market_cap_weighted_return": True,
+            "require_negative_cross_sectional_median_return": True,
+            "require_positive_tx_signal_day_open_to_close": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_positive_TX_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "市值窄幅領漲 Coverage 必須固定市值加權上漲、多數股票下跌、Sideway 空方及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
@@ -2368,6 +2439,102 @@ def government_bank_support_event_coverage(
         "signal_field_ready_observations": signal_field_ready,
         "positive_government_bank_net_buy_observations": positive_net_buy_observations,
         "negative_tx_signal_day_observations": negative_tx_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def market_cap_narrow_leadership_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    leadership_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count executable Sideway shorts after narrow market-cap leadership."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    rows_by_date = {str(row["date"]): row for row in leadership_rows}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    signal_field_ready = 0
+    positive_weighted_observations = 0
+    negative_median_observations = 0
+    positive_tx_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        row = rows_by_date.get(observation_date.isoformat())
+        signal_field_ready += int(row is not None)
+        if row is None or float(row["market_cap_weighted_intraday_return"]) <= 0:
+            continue
+        positive_weighted_observations += 1
+        if float(row["cross_sectional_median_intraday_return"]) >= 0:
+            continue
+        negative_median_observations += 1
+        if observation.get("open") is None or observation.get("close") is None:
+            continue
+        if float(observation["close"]) <= float(observation["open"]):
+            continue
+        positive_tx_observations += 1
+        if series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "positive_market_cap_weighted_observations": positive_weighted_observations,
+        "negative_cross_sectional_median_observations": negative_median_observations,
+        "positive_tx_signal_day_observations": positive_tx_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -6775,6 +6942,157 @@ def load_finmind_government_bank_buy_sell_support(
             4,
             "government_bank_support_required_date_missing",
             "公股行庫承接資料缺少必要 TX 交易日",
+            {"missing_dates": missing_required_dates},
+        )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_finmind_market_cap_narrow_leadership(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable market-cap leadership observations."""
+
+    root = FINMIND_MARKET_CAP_LEADERSHIP_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "market_cap_leadership_missing", "市值窄幅領漲資料不可用")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_cap_leadership_index_invalid", "市值窄幅領漲資料索引無效") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockMarketCapLeadership"
+        or index.get("product") != "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "market_cap_leadership_index_invalid", "市值窄幅領漲資料身分無效")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "market_cap_leadership_index_invalid", "市值窄幅領漲 Snapshot 無效")
+        requested_start = parse_day(snapshot.get("requested_start"), "市值窄幅領漲 requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "市值窄幅領漲 requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "market_cap_leadership_bounded_snapshot_missing",
+            "封存的市值窄幅領漲 Snapshot 未涵蓋研究期間",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockMarketCapLeadership",
+        "product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+        "provider_datasets": ["TaiwanStockPrice", "TaiwanStockMarketValue"],
+        "scope": "numeric_four_digit_same_day_join",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "minimum_joined_security_count": 500,
+        "per_security_return": "close_divided_by_open_minus_one",
+        "market_cap_weighted_return": "signal_day_market_value_weighted",
+        "cross_sectional_return": "median",
+        "current_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "historical_revision_risk": "provider_history_may_include_later_corrections",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    observed_empty_dates: set[str] = set()
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "market_cap_leadership_missing", "市值窄幅領漲資料檔案缺漏")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "market_cap_leadership_integrity_failed", "市值窄幅領漲資料雜湊檢查失敗")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "market_cap_leadership_manifest_invalid", "市值窄幅領漲 Manifest 無效") from exc
+        empty_dates = manifest.get("empty_requested_weekdays")
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or not isinstance(empty_dates, list)
+            or any(not isinstance(value, str) for value in empty_dates)
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "market_cap_leadership_manifest_invalid", "市值窄幅領漲安全契約無效")
+        observed_empty_dates.update(empty_dates)
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "市值窄幅領漲日期")
+                weighted_return = float(row["market_cap_weighted_intraday_return"])
+                median_return = float(row["cross_sectional_median_intraday_return"])
+                joined_count = int(row["joined_security_count"])
+                total_market_value = float(row["total_market_value_twd"])
+                largest_weight = float(row["largest_security_weight"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "market_cap_leadership_data_invalid", "市值窄幅領漲資料列無效") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_same_day_join"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or not all(math.isfinite(value) for value in (weighted_return, median_return, total_market_value, largest_weight))
+                or joined_count < 500
+                or total_market_value <= 0
+                or not 0 < largest_weight <= 1
+            ):
+                raise CliError(4, "market_cap_leadership_data_invalid", "市值窄幅領漲資料列違反契約")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "market_cap_leadership_data_duplicate", "市值窄幅領漲資料含重複日期")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "market_cap_leadership_missing", "市值窄幅領漲資料沒有觀察")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(
+        (required_date_keys & observed_empty_dates)
+        | (required_date_keys - set(selected))
+    )
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "market_cap_leadership_required_date_missing",
+            "市值窄幅領漲資料缺少必要 TX 交易日",
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
@@ -14532,6 +14850,7 @@ def command_coverage(args: argparse.Namespace):
         "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
         "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
         "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+        "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
     }:
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
@@ -14603,6 +14922,9 @@ def command_coverage(args: argparse.Namespace):
     government_bank_support_rows: list[dict[str, Any]] = []
     government_bank_support_evidence: list[dict[str, Any]] = []
     government_bank_support_recent_windows: list[dict[str, Any]] | None = None
+    market_cap_leadership_rows: list[dict[str, Any]] = []
+    market_cap_leadership_evidence: list[dict[str, Any]] = []
+    market_cap_leadership_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -15112,6 +15434,52 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "市值窄幅領漲 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "market_cap_weighted_field": event_filter["market_cap_weighted_field"],
+            "cross_sectional_median_field": event_filter["cross_sectional_median_field"],
+            "require_positive_market_cap_weighted_return": event_filter["require_positive_market_cap_weighted_return"],
+            "require_negative_cross_sectional_median_return": event_filter["require_negative_cross_sectional_median_return"],
+            "require_positive_tx_signal_day_open_to_close": event_filter["require_positive_tx_signal_day_open_to_close"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "市值窄幅領漲 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "市值窄幅領漲 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "市值窄幅領漲 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        market_cap_leadership_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        market_cap_leadership_rows, market_cap_leadership_evidence = (
+            load_finmind_market_cap_narrow_leadership(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -15268,6 +15636,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
             government_bank_support_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday":
+        exact_event_coverage = market_cap_narrow_leadership_event_coverage(
+            series,
+            coverage_tags,
+            market_cap_leadership_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            market_cap_leadership_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -15494,6 +15878,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+            "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -15550,6 +15935,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+            "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]
@@ -15581,6 +15967,7 @@ def command_coverage(args: argparse.Namespace):
                 *sector_total_return_evidence,
                 *taiex_tpex_total_return_evidence,
                 *government_bank_support_evidence,
+                *market_cap_leadership_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -15646,6 +16033,7 @@ def command_coverage(args: argparse.Namespace):
             *sector_total_return_evidence,
             *taiex_tpex_total_return_evidence,
             *government_bank_support_evidence,
+            *market_cap_leadership_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,
