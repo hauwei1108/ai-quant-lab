@@ -1,0 +1,45 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-cross-sectional-median-two-day-sideway-breakdown
+created_at: 2026-08-25T12:39:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-cross-sectional-median-two-day-sideway-breakdown
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260825-finmind-cross-sectional-median-two-day-sideway-breakdown/coverage/recent-pre-holdout.json
+  sha256: 662e8267805458d87366554e23ac31d129afa27c8b98cbfd712f81af28935761
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 30
+  required_short_events: 60
+  observed_short_events: 30
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 10
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 20
+  observed_sideway_low_events: 18
+  observed_sideway_normal_events: 12
+  consecutive_negative_median_observations_before_tx_and_regime_gates: 300
+  negative_tx_second_signal_day_observations_before_regime_and_execution_gates: 225
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events]
+interpretation:
+  - 精確事件總共 30 次，低於事前最低 60 次；不執行績效回測。
+  - 2019–2022 只有 10 次，未達 20；2023–2025-08 有 20 次，剛好達標，近期事件頻率較高。
+  - 兩日中位數為負本身有 300 次，第二日再由 TX 收跌確認仍有 225 次；真正稀少的是再同時要求 prior-completed Sideway 與安全的次日執行。
+  - 不因近期剛好 20 次就刪除舊窗口或總量門檻，不改連續日數、零門檻、Sideway、TX 確認或日期救援，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 多數股票連續轉弱在 2023–2025 比 2019–2022 更常落入精確 Sideway 次日空方事件，可能反映近期市場結構差異，但目前只能作為新假設線索。
+  rejected_exact_rule: two consecutive negative cross-sectional median-return days plus negative second-day TX under prior-completed Sideway Low or Normal, next-day short
+  next_direction: 停止繼續疊加多日確認；下一個高頻方向應換到不同機制，例如單日廣度與成交參與是否同步惡化，並事前固定新指紋，而不是修改本規則。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

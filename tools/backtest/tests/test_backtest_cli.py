@@ -1982,6 +1982,107 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["signal_generated"])
         self.assertNotIn("pnl", json.dumps(artifact).lower())
 
+    def test_cross_sectional_median_two_day_coverage_counts_sideway_breakdown_shorts(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(15)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[2].isoformat(), "end": dates[8].isoformat()},
+            {"name": "recent_oos_2", "start": dates[8].isoformat(), "end": dates[14].isoformat()},
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                        "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                        "consecutive_negative_median_days": 2,
+                        "median_threshold": 0,
+                        "threshold_comparison": "strictly_less_than",
+                        "require_negative_tx_on_second_signal_day": True,
+                        "require_negative_tx_on_first_signal_day": False,
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Sideway_two_day_negative_median_negative_TX_short",
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 12,
+                        "minimum_recent_window_events": {"recent_oos_1": 6, "recent_oos_2": 6},
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "data_start_date": dates[0].isoformat(),
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[2].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                "consecutive_negative_median_days": 2,
+                "median_threshold": 0,
+                "threshold_comparison": "strictly_less_than",
+                "require_negative_tx_on_second_signal_day": True,
+                "require_negative_tx_on_first_signal_day": False,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in dates]
+        breadth_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "cross_sectional_median_intraday_return": -0.01,
+            }
+            for trading_day in dates
+        ]
+        BACKTEST.load_finmind_market_cap_narrow_leadership = (
+            lambda *_args, **_kwargs: (
+                breadth_rows,
+                [{"type": "market_manifest", "sha256": "two-day-median-sideway-breakdown-hash"}],
+            )
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("two-day-median-sideway-breakdown.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 12)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 6, "recent_oos_2": 6})
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
+
     def test_institutional_disagreement_coverage_counts_sideway_reversals_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
         windows = [

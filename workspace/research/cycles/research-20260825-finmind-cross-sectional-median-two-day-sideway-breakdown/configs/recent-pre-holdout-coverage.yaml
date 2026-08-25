@@ -1,0 +1,33 @@
+backtest_config_schema_version: 1
+config_id: taiwan-cross-sectional-median-two-day-sideway-breakdown-recent-pre-holdout-coverage
+status: frozen
+mode: research
+product: TX
+session: day
+data_start_date: 2019-01-02
+start_date: 2019-01-02
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-03
+evaluation_end_date: 2025-08-19
+source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+cross_sectional_median_field: cross_sectional_median_intraday_return
+consecutive_negative_median_days: 2
+median_threshold: 0
+threshold_comparison: strictly_less_than
+require_negative_tx_on_second_signal_day: true
+require_negative_tx_on_first_signal_day: false
+minimum_trading_days_to_expiry: 3
+maximum_calendar_gap_days: 4
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2019-01-03', end: '2022-12-30'}
+  - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+final_unseen_history:
+  start: '2025-08-20'
+  end: '2026-08-19'
+  access: sealed
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

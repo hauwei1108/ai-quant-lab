@@ -1,0 +1,68 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-cross-sectional-median-two-day-sideway-breakdown
+created_at: 2026-08-25T12:33:31+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Regime 中，多數股票連續兩個交易日下跌且第二日 TX 也收跌時，下一完整 TX 日盤是否延續向下破壞。
+research_family: taiwan-cross-sectional-median-two-day-sideway-breakdown
+selection_completed_before_new_rule_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 5801854139974c0797a4655fa58c4518
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-1b4d89ea41d38548bca8.json
+  index_sha256: 5ff14eb5ac9505ee22fd6f799b0a485634214543fca9a6853772adb300a8a0b0
+  exact_english_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-6bee4419f97b7ee8a7c6.json
+    sha256: 9f70bf8e4054d01d9880756601336667bd3516618cf4a3a550a4ff0b9c93511e
+    result_count: 0
+  exact_chinese_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-32f248d2d87edcd3e40d.json
+    sha256: d42f53b60e54decf85a7b3198b2575e9bbf194fdb6bfad194e44aa3404c097da
+    result_count: 0
+prior_frontier:
+  source: workspace/research/cycles/research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown/conclusion.yaml
+  sha256: e6027daa76f5643c8d36104e1ea3428f4cf252ac63fb79d8f0378c7fe71485d0
+  retained_fact: 前一精確 Sideway 相對廣度規則兩段近期窗口各 23 與 26 次，但總數 49 低於 60；該規則維持淘汰。
+idea: ideas/taiwan-cross-sectional-median-two-day-sideway-breakdown-0.1.0.yaml
+planned_hypothesis: hypotheses/taiwan-cross-sectional-median-two-day-sideway-breakdown-0.1.0.yaml
+planned_candidate_draft: candidates/tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  failure_effect: reject_before_performance_without_changing_signal_regime_or_dates
+capability_precheck:
+  source_market_dataset: TaiwanStockMarketCapLeadership
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  current_market_cli_dataset: available_research_only
+  exact_backtest_coverage_engine: available_coverage_only
+  new_rule_event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_regression
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 662e8267805458d87366554e23ac31d129afa27c8b98cbfd712f81af28935761
+  total_events: 30
+  short_events: 30
+  recent_oos_1_events: 10
+  recent_oos_2_events: 20
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events]
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
