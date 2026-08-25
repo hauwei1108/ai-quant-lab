@@ -1,0 +1,52 @@
+research_idea_schema_version: 1
+idea_id: tx-bear-friday-de-risking-0.1.0
+created_at: 2026-08-25T17:55:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: tx-bear-friday-de-risking
+hypothesis: 前一完成交易日已是 Bear 時，市場參與者在星期五日盤降低週末風險，可能使 TX 星期五日盤具有成本後空方漂移。
+economic_mechanism: Bear 市場中，持有兩個非交易日的消息與跳空風險較高；需要降低風險的現貨、期貨與避險部位可能集中在星期五日盤調整。星期五是事前已知的日曆資訊，不依賴當日收盤或未公布資料。
+distinct_from_prior_rejections:
+  post_expiry_reset: 不使用結算日方向或結算後反轉，只使用固定星期五與前一完成 Bear。
+  regime_transition: 不等待新 Bear 連續確認或交易方向切換，只在既有 Bear 中測試星期五效應。
+  overnight_and_global_risk: 不讀美股、夜盤、開盤跳空或盤中確認。
+calendar_contract:
+  timezone: Asia/Taipei
+  eligible_iso_weekday: 5
+  eligible_name: Friday
+  friday_market_holiday: cash_without_thursday_substitution
+  preholiday_other_weekday: cash
+regime_rule:
+  required_prior_completed_direction: Bear
+  allowed_volatility: [Low, Normal, High]
+  all_other_states: cash
+execution:
+  entry: eligible Friday complete TX day-session open
+  exit: same explicit contract day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+  maximum_prior_regime_calendar_gap_days: 4
+sample_plan:
+  old_stress: 2010-01-04 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 80
+  minimum_short_events: 80
+  minimum_old_stress_events: 30
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  combined_net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no Monday, Thursday, preholiday, month-end, expiry-week, Bull, Sideway, weekday substitution, stop, target or holding-period variant after results
+  - coverage failure rejects before performance
+  - baseline performance failure skips stress when higher cost cannot improve identical trades
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

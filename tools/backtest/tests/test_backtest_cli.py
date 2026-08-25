@@ -2880,6 +2880,88 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(coverage["eligible_long_events"], 0)
         self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 62, "recent_oos_2": 62})
 
+    def test_bear_friday_coverage_counts_only_real_fridays_with_prior_bear(self):
+        thursdays = [date(2010, 1, 7) + timedelta(days=7 * offset) for offset in range(90)]
+        dates = [day for thursday in thursdays for day in (thursday, thursday + timedelta(days=1))]
+        windows = [
+            {"name": "old_stress", "start": dates[0].isoformat(), "end": dates[59].isoformat()},
+            {"name": "recent_oos_1", "start": dates[60].isoformat(), "end": dates[119].isoformat()},
+            {"name": "recent_oos_2", "start": dates[120].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "timezone": "Asia/Taipei",
+            "eligible_iso_weekday": 5,
+            "holiday_substitution": "none",
+            "preholiday_filter": "none",
+            "maximum_prior_regime_calendar_gap_days": 4,
+            "direction_alignment": "prior_completed_Bear_Friday_short",
+            "minimum_total_events": 80,
+            "minimum_long_events": 0,
+            "minimum_short_events": 80,
+            "minimum_window_events": {"old_stress": 30, "recent_oos_1": 20, "recent_oos_2": 20},
+            "windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-bear-friday-de-risking-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bear", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {"minimum_eligible_regime_observations": 80, "event_filter": event_filter},
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "timezone": "Asia/Taipei",
+                "eligible_iso_weekday": 5,
+                "holiday_substitution": "none",
+                "preholiday_filter": "none",
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_prior_regime_calendar_gap_days": 4,
+                "evaluation_windows": windows,
+            }
+        )
+        self.series = [
+            {"date": trading_day.isoformat(), "contract": "201212", "open": 100.0, "close": 1.0}
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bear", "volatility": "Normal"} for _ in dates]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.apply_contract_expiry_calendar = lambda curves, _spec: [
+            curve.update(
+                {"verified_last_trading_day": "2012-12-31", "trading_days_to_last_trading_day": 3}
+            )
+            for curve in curves
+        ]
+
+        args = self.args("bear-friday.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_regime_observations"], 90)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 90)
+        self.assertEqual(
+            coverage["window_event_counts"],
+            {"old_stress": 30, "recent_oos_1": 30, "recent_oos_2": 30},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
     def test_failed_breakout_coverage_counts_only_exact_same_contract_sideway_reversals(self):
         start_day = date(2025, 1, 1)
         dates = [start_day + timedelta(days=offset) for offset in range(42)]

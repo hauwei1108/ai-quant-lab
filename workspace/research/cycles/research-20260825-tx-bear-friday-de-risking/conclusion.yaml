@@ -1,0 +1,44 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-tx-bear-friday-de-risking
+created_at: 2026-08-25T18:02:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-bear-friday-de-risking
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260825-tx-bear-friday-de-risking/coverage/pre-holdout-coverage.json
+  sha256: b582286b8c18500fae0bf009f573311701f6eae82fedb1e79ecd3d5ed1f24fcb
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 80
+  observed_total_events: 112
+  required_short_events: 80
+  observed_short_events: 112
+  required_old_stress_events: 30
+  observed_old_stress_events: 65
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 38
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 9
+  observed_bear_high_events: 80
+  observed_bear_low_events: 2
+  observed_bear_normal_events: 30
+  failed_gates: [minimum_recent_oos_2_events]
+interpretation:
+  - 2010–2025 共750個有交易的星期五，其中112次前一完成Regime為Bear；總量、舊壓力期與2019–2022都通過事前門檻。
+  - 2023–2025只有9次，低於事前20次。這主要反映AI時代近期Bear日較少，但仍不能事後刪掉近期門檻或用舊Bear年代代替。
+  - Coverage沒有讀取星期五盈虧、勝率或Sharpe，因此結論是近期證據不足，不是已證明星期五空方會虧損。
+  - 不把近期門檻從20降到9，不加入Sideway、其他星期、節日前移、月份或到期週救援，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 低頻Regime Specialist應按其實際Regime評估；Bear星期五在多個舊Bear時期自然存在，但2023–2025僅9次，尚不足判斷AI時代是否仍有效。
+  rejected_exact_rule: known Friday under prior-completed Bear Low, Normal or High, same-day TX short open-to-close
+  next_direction: 不救援星期五規則；近期研究主線應優先放在2023–2025自然存在較多的Bull或Sideway機制，同時保留Bear稀有策略只能等待新Bear資料累積的事實。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

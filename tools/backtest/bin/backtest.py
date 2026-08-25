@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.86.0"
+ENGINE_VERSION = "1.87.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-bear-friday-de-risking-intraday",
     "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
     "tx-twse-limit-imbalance-regime-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
@@ -1024,6 +1025,55 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_short_events": minimum,
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-bear-friday-de-risking-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "timezone": "Asia/Taipei",
+            "eligible_iso_weekday": 5,
+            "holiday_substitution": "none",
+            "preholiday_filter": "none",
+            "maximum_prior_regime_calendar_gap_days": 4,
+            "direction_alignment": "prior_completed_Bear_Friday_short",
+        }
+        windows = event_filter.get("windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_window_events = event_filter.get("minimum_window_events") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["old_stress", "recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_window_events, dict)
+            or list(minimum_window_events) != ["old_stress", "recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 1
+                for value in minimum_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "窗口開始日期") > parse_day(item["end"], "窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "Bear 星期五 Coverage 必須固定台北星期五、無假日替代、空方與三段事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
+            "minimum_window_events": dict(minimum_window_events),
+            "windows": normalized_windows,
         }
     if engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         event_filter = coverage.get("event_filter")
@@ -2562,6 +2612,87 @@ def down_turnover_dominance_sideway_event_coverage(
         "recent_window_event_counts": recent_counts,
         "signal_field_ready_observations": signal_field_ready,
         "down_turnover_dominance_observations": dominance_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def bear_friday_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count executable Bear Fridays without reading Friday price direction or P&L."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_prior_regime_calendar_gap_days"])
+    windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "窗口開始日期"),
+            parse_day(item["end"], "窗口結束日期"),
+        )
+        for item in event_filter["windows"]
+    }
+    window_counts = {name: 0 for name in windows}
+    short_events = 0
+    friday_market_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for index in range(1, len(series)):
+        prior = series[index - 1]
+        execution = series[index]
+        tag = tags[index]
+        execution_date = parse_day(execution.get("date"), "執行日期")
+        if not evaluation_start <= execution_date <= evaluation_end:
+            continue
+        if execution_date.isoweekday() != int(event_filter["eligible_iso_weekday"]):
+            continue
+        friday_market_observations += 1
+        prior_date = parse_day(prior.get("date"), "前一完成 Regime 日期")
+        if (
+            prior_date >= execution_date
+            or (execution_date - prior_date).days > maximum_gap_days
+        ):
+            continue
+        contract = str(execution.get("contract") or "")
+        if not contract or execution.get("open") is None or execution.get("close") is None:
+            continue
+        try:
+            open_price = float(execution["open"])
+            close_price = float(execution["close"])
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(value) and value > 0 for value in (open_price, close_price)):
+            continue
+        if (
+            execution.get("verified_last_trading_day") is None
+            or execution.get("trading_days_to_last_trading_day") is None
+            or int(execution["trading_days_to_last_trading_day"]) < minimum_expiry_days
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+            or tag.get("volatility") not in ("Low", "Normal", "High")
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in windows.items():
+            if window_start <= execution_date <= window_end:
+                window_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_window_events": dict(event_filter["minimum_window_events"]),
+        "window_event_counts": window_counts,
+        "friday_market_observations": friday_market_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -16320,6 +16451,7 @@ def command_health(_: argparse.Namespace):
                 "leveraged_inverse_etf_attention_exact_event_count": True,
                 "institutional_disagreement_exact_event_count": True,
                 "down_turnover_dominance_sideway_exact_event_count": True,
+                "bear_friday_exact_event_count": True,
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
                 "cross_session_intersection": False,
@@ -16534,6 +16666,36 @@ def command_coverage(args: argparse.Namespace):
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
         down_turnover_rows, down_turnover_evidence = load_taiwan_down_turnover_share(start, end)
+    if profile.get("engine_id") == "tx-bear-friday-de-risking-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "Bear 星期五 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "timezone": event_filter["timezone"],
+            "eligible_iso_weekday": event_filter["eligible_iso_weekday"],
+            "holiday_substitution": event_filter["holiday_substitution"],
+            "preholiday_filter": event_filter["preholiday_filter"],
+            "maximum_prior_regime_calendar_gap_days": event_filter[
+                "maximum_prior_regime_calendar_gap_days"
+            ],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "Bear 星期五 Coverage Config 必須與 Candidate 凍結日曆規則一致",
+            )
+        if config.get("minimum_trading_days_to_expiry") != 3:
+            raise CliError(2, "config_invalid", "Bear 星期五 Coverage 到期安全距離必須固定為 3")
+        if config.get("evaluation_windows") != event_filter["windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "Bear 星期五 Coverage Config 必須與 Candidate 凍結三段窗口一致",
+            )
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
     if profile.get("engine_id") == "tx-twse-limit-imbalance-regime-continuation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TWSE 漲跌停失衡 Coverage 必須驗證 TX 到期安全")
@@ -17389,6 +17551,20 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-bear-friday-de-risking-intraday":
+        exact_event_coverage = bear_friday_event_coverage(
+            series,
+            coverage_tags,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         exact_event_coverage = range_contraction_sideway_reversal_event_coverage(
             series,
@@ -17780,6 +17956,12 @@ def command_coverage(args: argparse.Namespace):
             )
             if failed
         ]
+        if profile.get("engine_id") == "tx-bear-friday-de-risking-intraday":
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["window_event_counts"].items()
+                if count < exact_event_coverage["minimum_window_events"][name]
+            )
         if (
             profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday"
             and exact_event_coverage["recent_oos_2_round_trips"]
@@ -17853,6 +18035,11 @@ def command_coverage(args: argparse.Namespace):
             and exact_event_coverage["eligible_short_events"]
             >= profile["event_filter"]["minimum_short_events"]
         )
+        if profile.get("engine_id") == "tx-bear-friday-de-risking-intraday":
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_window_events"][name]
+                for name, count in exact_event_coverage["window_event_counts"].items()
+            )
         if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
             coverage_passed = coverage_passed and (
                 exact_event_coverage["recent_oos_2_round_trips"]

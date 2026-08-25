@@ -1,0 +1,70 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-tx-bear-friday-de-risking
+created_at: 2026-08-25T17:55:00+08:00
+owner: Research Agent
+status: completed_rejected_at_coverage
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證前一完成 Regime 為 Bear 時，星期五 TX 日盤是否存在週末去風險造成的成本後空方 Edge。
+research_family: tx-bear-friday-de-risking
+selection_completed_before_coverage_and_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 68c1240d158e4288a7f1a1b488c414cd, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-6ba50d0d52f541e49dee.json
+  index_sha256: fcaf7301f0267bde7eab46925043b5c6c7f33cbeac8350c6896a34248a544fae
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-4fd5d07271ab34d3e149.json, sha256: 88b82986c0d31fccdc2f3ab367066aba182f560802437b071cac5b33f0a99086, result_count: 0}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-1b606a710aad00cc6fc8.json, sha256: 886bc14143deb6ca5cc1fafd94c6fdc3b5aff9980c6ea2383d1b5b6a2439f4fe, result_count: 0}
+frontier_selection:
+  preceding_rejection: tx-taiwan-down-turnover-dominance-sideway-continuation@0.1.0_coverage_insufficient
+  excluded_nearby_families: [post-expiry reversal, regime-transition confirmation, opening impulse, overnight gap, global-risk transfer]
+  selected_mechanism: prior-completed Bear Friday weekend de-risking short
+  direct_duplicate_found: false
+idea: ideas/tx-bear-friday-de-risking-0.1.0.yaml
+hypothesis: hypotheses/tx-bear-friday-de-risking-0.1.0.yaml
+candidate_draft: candidates/tx-bear-friday-de-risking-0.1.0.yaml
+configs: {coverage: configs/pre-holdout-coverage.yaml, baseline: configs/pre-holdout-baseline.yaml, stress: configs/pre-holdout-stress.yaml}
+sample_plan:
+  old_stress: 2010-01-04 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 80
+  minimum_long_events: 0
+  minimum_short_events: 80
+  minimum_window_events: {old_stress: 30, recent_oos_1: 20, recent_oos_2: 20}
+  failure_effect: reject_before_performance_without_weekday_regime_date_or_threshold_rescue
+performance_gate:
+  minimum_round_trips: 80
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_baseline: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_weekday_regime_exit_or_holdout_rescue
+data_evidence:
+  market_status_run_id: ef0c77a667e64bdc841735a6a46cd3b0
+  source_product: TX
+  data_start: 1998-07-21
+  data_end: 2026-08-19
+  selected_pre_holdout_end: 2025-08-19
+  final_holdout_accessed: false
+evidence_use: {local_result: exploratory_only, qualification_requires_exact_aws_development_rerun: true}
+coverage_result:
+  decision: coverage_insufficient
+  artifact: coverage/pre-holdout-coverage.json
+  sha256: b582286b8c18500fae0bf009f573311701f6eae82fedb1e79ecd3d5ed1f24fcb
+  total_events: 112
+  long_events: 0
+  short_events: 112
+  window_events: {old_stress: 65, recent_oos_1: 38, recent_oos_2: 9}
+  failed_gates: [minimum_recent_oos_2_events]
+  backtest_executed: false
+  performance_metrics_calculated: false
+strategy_registration: {registered: false, reason: coverage_insufficient}
+outputs: {conclusion: conclusion.yaml, performance: not_run_after_coverage_failure}
+effects: {strategy_library: none, performance: not_run, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

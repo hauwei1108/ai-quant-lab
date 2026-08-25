@@ -123,6 +123,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   Sideway Low／Normal 時，計入下一完整 TX 日盤空方事件；等於 50%、資料缺漏、其他 Regime、
   換約、超過四個日曆日或到期少於三個交易日都保持現金。Artifact 分列 2019–2022 與
   2023–2025 兩段近期窗口，只計事件，不計 PnL、勝率、Sharpe 或 Signal；不支援 `run`、Paper 或 Live。
+- `tx-bear-friday-de-risking-intraday` 先以 `coverage` 計算 Bear 星期五事件。只有 Asia/Taipei
+  ISO 星期五、前一完成 Regime 為 Bear Low／Normal／High、當日明確 near 契約 open／close 完整、
+  與前一 Regime 日相隔不超過四個日曆日且到期至少三個交易日時，才計為同日日盤空方事件。
+  星期五休市不前移星期四，其他星期、其他 Regime、缺價或到期不安全都保持現金。Coverage 分列
+  old_stress 與兩段近期窗口，不讀取當日損益，也不產生 Signal 或交易效果。
 - `tx-prior-day-failed-breakout-sideway-reversal-intraday` 是 coverage-only Research Engine。它只看
   TX 本身的同契約完整日盤：前一完成日 Regime 必須為 Sideway Low／Normal；訊號日若高點嚴格突破
   前高後收回前高以下，只計一筆隔日空方事件；若低點嚴格跌破前低後收回前低以上，只計一筆隔日

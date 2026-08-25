@@ -1,0 +1,89 @@
+candidate_schema_version: 5
+strategy_id: tx-bear-friday-de-risking
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T17:55:00+08:00
+owner: Research Agent
+engine_id: tx-bear-friday-de-risking-intraday
+strategy_role: regime_specialist
+hypothesis: 前一完成 Regime 是 Bear 時，星期五 TX 日盤開盤做空、收盤平倉。
+falsifiable_claim: 2010–2025 封存前至少 80 次可執行空方事件，舊壓力期至少30次、2019–2022與2023–2025各至少20次；通過後在6／8點單邊成本下必須為正，近期兩段在6點成本下均為正且移除最大贏家後仍為正。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: execution date is Friday in Asia/Taipei and prior-completed Regime is Bear Low, Normal or High
+  direction: short only; any other weekday or Regime means cash
+  entry: eligible Friday explicit near-contract day-session open
+  exit: same contract day-session close
+  friday_holiday: cash without Thursday substitution
+  unsafe_expiry: cash
+parameters:
+  timezone: Asia/Taipei
+  eligible_iso_weekday: 5
+  holiday_substitution: none
+  preholiday_filter: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  eligible_iso_weekday: [5]
+  holiday_substitution: [none]
+  preholiday_filter: [none]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only Friday execution dates in Asia/Taipei are eligible
+  - Friday holidays remain cash and must not be shifted to Thursday
+  - only prior-completed Bear Low, Normal or High permits one short
+  - no price, return, volume, overnight, global, expiry-week or month-end filter is allowed
+  - entry and exit use the same explicit Friday contract and end-of-day flat
+  - missing price, prior Regime gap over four calendar days or unsafe expiry means cash
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 80 exact executable short events across all pre-holdout windows
+  - fewer than 30 events in old_stress
+  - fewer than 20 events in recent_oos_1
+  - fewer than 20 events in recent_oos_2
+  - combined net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_1 or recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: tx-bear-friday-de-risking
+  cycle_id: research-20260825-tx-bear-friday-de-risking
+  hypothesis_fingerprint: ca6d6ac55a5dd181e99abf9fd98beb4f2ea9a58c782221c033068ab0c15fbce7
+  prior_result_access: Post-expiry reversal, regime transition, opening, overnight and global-risk families were recalled; no exact Bear Friday day-session short rule was found.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 以事前可知的星期五與前一完成Bear捕捉週末去風險，不做星期選優或節日前移。
+  data_reuse_disclosure: TX與Regime歷史已被其他機制研究，但星期五Bear規則的Coverage與績效未看過；本輪只作探索，正式升級仍需AWS Development重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 80
+  event_filter:
+    timezone: Asia/Taipei
+    eligible_iso_weekday: 5
+    holiday_substitution: none
+    preholiday_filter: none
+    maximum_prior_regime_calendar_gap_days: 4
+    direction_alignment: prior_completed_Bear_Friday_short
+    minimum_total_events: 80
+    minimum_long_events: 0
+    minimum_short_events: 80
+    minimum_window_events: {old_stress: 30, recent_oos_1: 20, recent_oos_2: 20}
+    windows:
+      - {name: old_stress, start: '2010-01-04', end: '2018-12-28'}
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

@@ -1,0 +1,67 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bear-friday-de-risking
+version: 0.1.0
+created_at: 2026-08-25T17:55:00+08:00
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: tx-bear-friday-de-risking-intraday
+market: {product: TX, session: day, frequency: daily}
+idea_sha256: 34aea12cf35235dbeffc1e49a3ad6ed50deb6ea090567afea8b8f2857423d808
+claim: 前一完成 Regime 為 Bear Low／Normal／High 時，星期五 TX 日盤開盤做空並於同日收盤平倉，在固定 6／8 點單邊成本後具有不依賴單一贏家的正 Edge。
+information_cutoff: prior-completed Regime and known Asia/Taipei calendar only; no execution-day price may determine eligibility
+parameters:
+  timezone: Asia/Taipei
+  eligible_iso_weekday: 5
+  holiday_substitution: none
+  preholiday_filter: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  minimum_trading_days_to_expiry: 3
+  maximum_prior_regime_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+calendar_contract:
+  eligible_day: Friday only
+  friday_holiday_result: cash
+  Thursday_before_friday_holiday: cash
+  non_friday_preholiday_result: cash
+regime_contract:
+  attribution_lag: prior_completed_day
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  all_other_regimes: cash
+regime_attribution_lag: prior_completed_day
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+execution_contract:
+  entry: eligible Friday explicit near-contract day-session open
+  exit: same explicit contract day-session close
+  end_of_day_position: 0
+coverage_gate:
+  minimum_total: 80
+  minimum_long: 0
+  minimum_short: 80
+  minimum_windows: {old_stress: 30, recent_oos_1: 20, recent_oos_2: 20}
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  combined_net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+sample_plan:
+  old_stress: 2010-01-04 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
