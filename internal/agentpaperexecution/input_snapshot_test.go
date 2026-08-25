@@ -27,6 +27,7 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		"workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
 		"strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml",
 		"strategies/state/tmf-foreign-options-agreement-only/0.1.0.json",
+		"rules/calendars/taifex-2026.json",
 	} {
 		copyInputSnapshotFixture(t, sourceRoot, repositoryRoot, relative)
 	}
