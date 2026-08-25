@@ -144,13 +144,15 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   hypothesis 可用 `run --hypothesis-file`，而且 Run 必須精確綁定 Candidate、Coverage Config 與成功的
   Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。Bear 因
   Coverage 不足禁止計算績效。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
-- `txo-oi-strike-magnet-sideway-reversion-intraday` 是 coverage-only Research Engine。它使用 FinMind
+- `txo-oi-strike-magnet-sideway-reversion-intraday` 是 Research-only Engine。它使用 FinMind
   `TaiwanOptionDaily` 的最近月月契約日盤鏈，只看距第三個星期三5–20日、至少10個同時具有Call與Put
   的履約價。每個履約價固定以 `Call OI + Put OI` 計算，唯一最大值才是 magnet strike；最高值並列、
   資料不完整或 magnet 距同月份TX參考價不足0.5%時一律cash。只有前一完成Regime為Sideway Low／
   Normal時，magnet在TX上方計下一完整日盤多方、在下方計空方，方向固定朝magnet。Coverage只核對
   總數120、多空各30、2019–2022與2023–2025各40，不計PnL、勝率、Sharpe、Stop成交或Signal，
-  並禁止讀取2025-08-20之後資料。通過前不支援`run`、Paper、Risk、Broker或Live。
+  並禁止讀取2025-08-20之後資料。通過後只有完全相同的凍結Hypothesis、Candidate、Coverage與Config
+  可用`run --hypothesis-file`執行6／8點單邊成本與380點保護停損；仍不支援Signal、Paper、Risk、
+  Broker或Live。
 - `txo-atm-implied-move-bear-continuation-intraday` 是 coverage-only Research Engine。它使用 FinMind
   `TaiwanOptionDaily` 的月契約日盤資料，選距第三個星期三 15–45 日、與同月份 TX 參考價最接近且
   誤差不超過 0.005 的同履約價 ATM Call／Put；兩腿須有正結算價與至少一口未平倉。固定指標為

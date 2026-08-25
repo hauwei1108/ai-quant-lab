@@ -1,0 +1,19 @@
+research_integrity_correction_schema_version: 1
+cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+created_at: 2026-08-26T07:15:00+08:00
+owner: Backtest Agent
+status: resolved_by_new_version
+finding: 0.1.0 Candidate的hypothesis_fingerprint綁定格式整理前多一個EOF空白行的Hypothesis byte SHA；Repository目前0.1.0 Hypothesis內容相同但byte SHA不同，因此0.1.0不得進績效。
+affected_version: txo-oi-strike-magnet-sideway-reversion@0.1.0
+effect: research_integrity_only_no_signal_paper_risk_broker_or_live_authority
+resolution:
+  replacement_version: txo-oi-strike-magnet-sideway-reversion@0.1.1
+  strategy_math_changed: false
+  hypothesis_byte_sha256: 8a30aea0c406109fcbf5fda26a63aedb6617ed2f9b33a5eb2ea8ca66e80cc75f
+  coverage_rerun: coverage/recent-pre-holdout-0.1.1.json
+  coverage_sha256: e847c756dbc624bde1be34c9f328068ad2ecb4a3fd4c8d9e4634c964df539074
+  coverage_parity: exact_140_total_91_long_49_short_60_recent1_79_recent2
+  registered_strategy_artifact: strategies/library/txo-oi-strike-magnet-sideway-reversion/0.1.1.yaml
+  registered_strategy_sha256: 3b9cb6d144fda719dc07922daf7cc661aa99cffbfe7643fa5cdd6511bb1220fa
+no_rescue: {signal_changed: false, threshold_changed: false, regime_changed: false, dates_changed: false, performance_seen_before_correction: false}
+effects: {paper: none, risk: none, broker: none, automation: none, aws: none, live: none}

@@ -5678,6 +5678,120 @@ class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
         self.assertEqual(sealed_end_seen, date(2025, 8, 19))
 
 
+class OiStrikeMagnetResearchRunTests(unittest.TestCase):
+    def test_public_hypothesis_run_binds_coverage_applies_stop_and_stays_day_flat(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_bounded_market_snapshot": BACKTEST.load_bounded_market_snapshot,
+            "load_txo_option_daily": BACKTEST.load_txo_option_daily,
+            "front_series": BACKTEST.front_series,
+            "term_structure_series": BACKTEST.term_structure_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+        }
+        repository_root = Path(__file__).resolve().parents[3]
+        cycle = repository_root / "workspace" / "research" / "cycles" / "research-20260825-txo-oi-strike-magnet-sideway-reversion"
+        hypothesis_path = cycle / "hypotheses" / "txo-oi-strike-magnet-sideway-reversion-0.1.1.yaml"
+        config_path = cycle / "configs" / "recent-pre-holdout-baseline.yaml"
+        expected_coverage_hash = BACKTEST.file_hash(cycle / "coverage" / "recent-pre-holdout-0.1.1.json")
+        with tempfile.TemporaryDirectory() as temporary:
+            BACKTEST.RUN_ROOT = Path(temporary) / "runs"
+            dates = [date(2024, 1, day) for day in (2, 3, 4, 5, 8, 9)]
+            series = [
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202401",
+                    "near_contract": "202401",
+                    "open": 18000.0,
+                    "high": 18050.0,
+                    "low": 17950.0,
+                    "close": 18000.0,
+                    "trading_days_to_last_trading_day": 10,
+                }
+                for trading_day in dates
+            ]
+            series[2].update({"low": 17500.0, "close": 17900.0})
+            series[3].update({"high": 18100.0, "low": 17800.0, "close": 17900.0})
+            series[5].update({"high": 18250.0, "close": 18200.0})
+            futures_curve = [
+                {
+                    "date": trading_day.isoformat(),
+                    "settlement_by_contract": {"202401": 18000.0},
+                    "close_by_contract": {"202401": 18000.0},
+                }
+                for trading_day in dates
+            ]
+            option_rows = []
+            strikes = [17000.0 + 200.0 * index for index in range(12)]
+            magnets = [18000.0, 18200.0, 17800.0, None, 18200.0, 18000.0]
+            for day_index, trading_day in enumerate(dates):
+                for strike in strikes:
+                    combined_open_interest = 200.0
+                    if magnets[day_index] is not None and strike == magnets[day_index]:
+                        combined_open_interest = 2000.0
+                    if magnets[day_index] is None and strike in {17800.0, 18200.0}:
+                        combined_open_interest = 2000.0
+                    for call_put in ("call", "put"):
+                        option_rows.append(
+                            {
+                                "date": trading_day.isoformat(),
+                                "option_id": "TXO",
+                                "contract_date": "202401",
+                                "strike_price": strike,
+                                "call_put": call_put,
+                                "settlement_price": 10.0,
+                                "open_interest": combined_open_interest / 2.0,
+                                "trading_session": "position",
+                            }
+                        )
+            BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            BACKTEST.load_txo_option_daily = lambda *_args: (
+                option_rows,
+                [{"type": "txo_option_daily_market_database_batch", "sha256": "option-hash"}],
+            )
+            BACKTEST.front_series = lambda *_args: series
+            BACKTEST.term_structure_series = lambda *_args: futures_curve
+            BACKTEST.tag_regimes = lambda *_args: [
+                {"date": trading_day.isoformat(), "direction": "Sideway", "volatility": "Normal"}
+                for trading_day in dates
+            ]
+            BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+            try:
+                payload, code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        result = artifact["result"]
+        self.assertEqual(result["metrics"]["round_trips"], 3)
+        self.assertEqual(result["metrics"]["long_round_trips"], 2)
+        self.assertEqual(result["metrics"]["short_round_trips"], 1)
+        self.assertEqual(result["metrics"]["gross_pnl_points"], -80.0)
+        self.assertEqual(result["metrics"]["total_cost_points"], 36.0)
+        self.assertEqual(result["metrics"]["net_pnl_points"], -116.0)
+        self.assertEqual(result["metrics"]["largest_winner_pnl_points"], 188.0)
+        self.assertEqual(result["metrics"]["net_without_largest_winner_points"], -304.0)
+        self.assertTrue(result["round_trip_log"][0]["stop_triggered"])
+        self.assertEqual(result["round_trip_log"][0]["net_pnl_points"], -392.0)
+        self.assertTrue(all(item["end_of_day_position"] == 0 for item in result["period_log"]))
+        self.assertTrue(all(value == 0 for value in result["integrity"].values()))
+        self.assertEqual(artifact["coverage_binding"]["decision"], "coverage_sufficient")
+        self.assertEqual(artifact["coverage_binding"]["coverage_artifact_sha256"], expected_coverage_hash)
+
+
 class SidewayRangeContractionResearchRunTests(unittest.TestCase):
     def test_hypothesis_run_reverses_contracted_body_next_day_and_stays_day_flat(self):
         originals = {

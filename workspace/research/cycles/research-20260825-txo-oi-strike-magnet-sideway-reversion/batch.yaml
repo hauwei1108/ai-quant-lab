@@ -1,7 +1,7 @@
 research_batch_schema_version: 1
 cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
-updated_at: 2026-08-26T00:12:45+08:00
-status: coverage_sufficient_registered_idea
+updated_at: 2026-08-26T07:15:00+08:00
+status: completed_rejected_at_baseline
 context: workspace/context/txo-oi-strike-magnet-sideway-reversion-research-1.0.0.yaml
 idea: ideas/txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml
 hypothesis: hypotheses/txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml
@@ -13,18 +13,33 @@ coverage_attempt:
   initial_result: research_coverage_engine_invalid
   human_tool_decision: A_coverage_only_approved
   final_result: coverage_sufficient
-  artifact: coverage/recent-pre-holdout.json
-  artifact_sha256: 7a3c0762cf852e1875e96c5becfb87e34a23b7dad58b4e7c68d0e6c34f210927
+  artifact: coverage/recent-pre-holdout-0.1.1.json
+  artifact_sha256: e847c756dbc624bde1be34c9f328068ad2ecb4a3fd4c8d9e4634c964df539074
   performance_metrics_calculated: false
   signal_generated: false
 strategy_registration:
-  run_id: d90a8ca729214200afc3a6c935f4e512
-  strategy: txo-oi-strike-magnet-sideway-reversion@0.1.0
+  run_id: 566455bccc544864964abc6415ee4228
+  strategy: txo-oi-strike-magnet-sideway-reversion@0.1.1
   stage: idea
-  artifact: strategies/library/txo-oi-strike-magnet-sideway-reversion/0.1.0.yaml
-  artifact_sha256: 278a21abb68596b17a419279ee67348af5ab33a3c089dea7cf1d22ff21071384
-decision: ready_for_backtest_handoff_without_performance_authority
-handoff: handoff.yaml
+  artifact: strategies/library/txo-oi-strike-magnet-sideway-reversion/0.1.1.yaml
+  artifact_sha256: 3b9cb6d144fda719dc07922daf7cc661aa99cffbfe7643fa5cdd6511bb1220fa
+  superseded_integrity_only_version: txo-oi-strike-magnet-sideway-reversion@0.1.0
+integrity_correction:
+  invalid_for_performance: txo-oi-strike-magnet-sideway-reversion@0.1.0
+  replacement: txo-oi-strike-magnet-sideway-reversion@0.1.1
+  strategy_math_changed: false
+performance:
+  baseline:
+    run_id: bt-1499a98d8326056b3580
+    artifact_sha256: 028d345cb6f7fb89a35b6680a78c92a6c7b6ed5ad5dcdbddc645c12e9896e00f
+    artifact_status: summarized_then_removed
+    decision: rejected
+  stress:
+    execution: not_run
+    inferred_net_pnl_points: -649
+    reason: same140 trades at8 points per side add560 cost and cannot improve baseline
+decision: rejected_at_frozen_baseline
+conclusion: conclusion.yaml
 current_paper_effect: none
 paper_effect: none
 risk_effect: none

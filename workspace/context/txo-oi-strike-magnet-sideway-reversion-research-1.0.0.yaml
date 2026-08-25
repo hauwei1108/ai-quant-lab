@@ -40,8 +40,9 @@ permissions:
   memory_recall: true
   research_coverage_precheck: true
   strategy_research: true
-  deterministic_performance_backtest: false
-  strategy_registration: false
+  deterministic_performance_backtest: human_approved
+  performance_approval: {answer: A, approved_at: 2026-08-26T00:16:00+08:00}
+  strategy_registration: completed_idea_only
   paper_trading: false
   risk_authorization: false
   broker_orders: false

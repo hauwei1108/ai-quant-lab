@@ -1,0 +1,71 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+created_at: 2026-08-26T07:15:00+08:00
+owner: Backtest Agent
+status: completed
+decision: rejected_at_frozen_baseline
+hypothesis: txo-oi-strike-magnet-sideway-reversion@0.1.1
+plain_language_conclusion: 履約價未平倉磁吸確實自然發生且事件數足夠，但140筆交易成本前只賺1,591點，不足以支付1,680點成本，6點單邊成本後虧89點。多方與近期資料為正，空方與Sideway Low明確虧損，拿掉最大贏家也轉為負，因此原本多空對稱的Sideway磁吸假設淘汰，不能排入Experimental Paper。
+coverage:
+  artifact: coverage/recent-pre-holdout-0.1.1.json
+  sha256: e847c756dbc624bde1be34c9f328068ad2ecb4a3fd4c8d9e4634c964df539074
+  decision: coverage_sufficient
+  total_events: 140
+  long_events: 91
+  short_events: 49
+  recent_oos_1_events: 60
+  recent_oos_2_events: 79
+baseline:
+  config: configs/recent-pre-holdout-baseline.yaml
+  run_id: bt-1499a98d8326056b3580
+  artifact_sha256: 028d345cb6f7fb89a35b6680a78c92a6c7b6ed5ad5dcdbddc645c12e9896e00f
+  artifact_status: summarized_then_removed
+  cost_points_per_side: 6
+  round_trips: 140
+  long_round_trips: 91
+  short_round_trips: 49
+  gross_pnl_points: 1591
+  total_cost_points: 1680
+  net_pnl_points: -89
+  largest_winner_pnl_points: 375
+  net_without_largest_winner_points: -464
+  win_rate: 0.4857142857
+  protective_stop_exits: 0
+direction_results:
+  long: {round_trips: 91, net_pnl_points: 1461, positive: true}
+  short: {round_trips: 49, net_pnl_points: -1550, positive: false}
+recent_windows:
+  recent_oos_1: {period: 2019-01-02 through 2022-12-30, net_pnl_points: -1097, positive: false}
+  recent_oos_2: {period: 2023-01-03 through 2025-08-19, net_pnl_points: 840, positive: true}
+regime_results:
+  Sideway_Low: {round_trips: 75, net_pnl_points: -1119, positive: false}
+  Sideway_Normal: {round_trips: 65, net_pnl_points: 1030, positive: true}
+stress:
+  cost_points_per_side: 8
+  execution: not_run
+  deterministic_inferred_net_pnl_points: -649
+  reason: same140 round trips add560 points cost and cannot improve failed baseline
+falsification_gate:
+  total_net_positive_at6: {observed: -89, passed: false}
+  long_net_positive_at6: {observed: 1461, passed: true}
+  short_net_positive_at6: {observed: -1550, passed: false}
+  recent_oos_2_positive_at6: {observed: 840, passed: true}
+  net_without_largest_winner_positive_at6: {observed: -464, passed: false}
+  total_net_positive_at8: {observed_inferred: -649, passed: false}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+sealed_data_policy:
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: baseline failed before final holdout
+anti_rescue:
+  long_only_selected_after_result: false
+  Sideway_Normal_only_selected_after_result: false
+  distance_or_expiry_threshold_changed: false
+  stop_or_cost_changed: false
+  final_holdout_opened: false
+research_implication:
+  rejected_claim: Sideway Low／Normal中價格朝唯一最大未平倉履約價的多空對稱隔日磁吸足以支付成本
+  useful_observation: 近期與多方存在探索性正值，但這是在完整對稱假設失敗後才看到，不能事後改成long-only或Sideway Normal救援
+  prohibited_next_step: 不得在相同資料上只留多方、只留Sideway Normal、改0.5%距離、改5–20日到期或開最後Holdout
+  next_frontier: 依FinMind Sponsor盤點，下一條優先研究個股融資維持率的市場壓力廣度；先固定假設再擴大歷史資料
+effects: {strategy_lifecycle: idea_unchanged, validation: not_opened, experimental_paper: none, signal: none, risk: none, broker: none, automation: none, aws: none, live: none}

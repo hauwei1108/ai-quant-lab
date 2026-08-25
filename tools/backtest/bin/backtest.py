@@ -26,9 +26,8 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.95.0"
+ENGINE_VERSION = "1.96.0"
 COVERAGE_ONLY_ENGINES = {
-    "txo-oi-strike-magnet-sideway-reversion-intraday",
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
     "tx-regime-opening-countermove-failure-intraday",
@@ -53,6 +52,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -94,6 +94,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
@@ -123,6 +124,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -250,6 +252,7 @@ from tools.backtest.lib.txo_atm_implied_move import (
 from tools.backtest.lib.txo_oi_strike_magnet import (
     TxoOiStrikeMagnetError,
     evaluate_txo_oi_strike_magnet_coverage,
+    evaluate_txo_oi_strike_magnet_intraday,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -5805,6 +5808,160 @@ def load_opening_vwap_coverage_binding(
     ]
 
 
+def load_oi_strike_magnet_coverage_binding(
+    hypothesis: dict[str, Any],
+    hypothesis_path: Path,
+    hypothesis_hash: str,
+    run_config: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Bind OI magnet performance to its exact successful public Coverage."""
+
+    if hypothesis.get("hypothesis_id") != "txo-oi-strike-magnet-sideway-reversion":
+        raise CliError(
+            4,
+            "oi_strike_magnet_hypothesis_not_authorized",
+            "Only the frozen OI strike-magnet hypothesis may enter this performance engine",
+        )
+    cycle_root = hypothesis_path.parent.parent
+    candidate_path = cycle_root / "candidates" / hypothesis_path.name
+    coverage_config_path = cycle_root / "configs" / "recent-pre-holdout-coverage.yaml"
+    coverage_name = (
+        "recent-pre-holdout-0.1.1.json"
+        if str(hypothesis.get("version")) == "0.1.1"
+        else "recent-pre-holdout.json"
+    )
+    coverage_path = cycle_root / "coverage" / coverage_name
+    try:
+        candidate, resolved_candidate_path, candidate_hash = load_yaml(
+            str(candidate_path),
+            "OI Strike Magnet Candidate",
+        )
+        coverage_config, resolved_coverage_config_path, coverage_config_hash = load_yaml(
+            str(coverage_config_path),
+            "OI Strike Magnet Coverage Config",
+        )
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(
+            4,
+            "oi_strike_magnet_coverage_binding_invalid",
+            "OI strike-magnet performance requires its exact successful Coverage artifact",
+        ) from exc
+    candidate_parameters = candidate.get("parameters")
+    hypothesis_parameters = hypothesis.get("parameters")
+    parameter_keys = (
+        "option_session",
+        "monthly_contract_only",
+        "require_call_and_put_same_strike",
+        "minimum_distinct_strikes",
+        "strike_open_interest_formula",
+        "dominant_strike_rule",
+        "minimum_absolute_distance_fraction",
+        "minimum_trading_days_to_expiry",
+        "maximum_calendar_gap_days",
+        "protective_stop_points",
+    )
+    profile = research_coverage_profile(candidate)
+    lineage = candidate.get("research_lineage")
+    coverage = coverage_artifact.get("coverage") if isinstance(coverage_artifact, dict) else None
+    config_fields = (
+        "start_date",
+        "end_date",
+        "evaluation_start_date",
+        "evaluation_end_date",
+        "minimum_calendar_days_to_option_expiry",
+        "maximum_calendar_days_to_option_expiry",
+        "require_call_and_put_same_strike",
+        "minimum_distinct_strikes",
+        "strike_open_interest_formula",
+        "dominant_strike_rule",
+        "minimum_absolute_distance_fraction",
+        "minimum_trading_days_to_expiry",
+        "maximum_calendar_gap_days",
+        "protective_stop_points",
+        "final_unseen_history",
+    )
+    normalized_coverage_windows = [
+        {
+            "name": str(item.get("name")),
+            "start": str(item.get("start")),
+            "end": str(item.get("end")),
+        }
+        for item in coverage_config.get("recent_oos_windows", [])
+    ]
+    normalized_run_windows = [
+        {
+            "name": str(item.get("name")),
+            "start": str(item.get("start")),
+            "end": str(item.get("end")),
+        }
+        for item in run_config.get("recent_oos_windows", [])
+    ]
+    if (
+        candidate.get("strategy_id") != hypothesis.get("hypothesis_id")
+        or str(candidate.get("version")) != str(hypothesis.get("version"))
+        or candidate.get("engine_id") != hypothesis.get("engine_id")
+        or not isinstance(candidate_parameters, dict)
+        or not isinstance(hypothesis_parameters, dict)
+        or any(
+            candidate_parameters.get(key) != hypothesis_parameters.get(key)
+            for key in parameter_keys
+        )
+        or candidate_parameters.get("expiry_calendar_days")
+        != {
+            "minimum": hypothesis_parameters.get("minimum_calendar_days_to_expiry"),
+            "maximum": hypothesis_parameters.get("maximum_calendar_days_to_expiry"),
+        }
+        or not isinstance(lineage, dict)
+        or lineage.get("hypothesis_fingerprint") != hypothesis_hash
+        or coverage_artifact.get("decision") != "coverage_sufficient"
+        or coverage_artifact.get("candidate_coverage_profile") != profile
+        or coverage_artifact.get("candidate_coverage_profile_sha256")
+        != canonical_sha256(profile)
+        or coverage_artifact.get("performance_metrics_calculated") is not False
+        or coverage_artifact.get("signal_generated") is not False
+        or not isinstance(coverage, dict)
+        or coverage.get("eligible_regime_observations", 0) < 120
+        or coverage.get("eligible_long_events", 0) < 30
+        or coverage.get("eligible_short_events", 0) < 30
+        or coverage.get("recent_window_event_counts", {}).get("recent_oos_1", 0) < 40
+        or coverage.get("recent_window_event_counts", {}).get("recent_oos_2", 0) < 40
+        or coverage.get("failed_gates") != []
+        or any(coverage_config.get(field) != run_config.get(field) for field in config_fields)
+        or normalized_coverage_windows != normalized_run_windows
+        or run_config.get("status") != "frozen"
+        or run_config.get("mode") != "research"
+        or run_config.get("product") != "TX"
+        or run_config.get("session") != "day"
+        or float(run_config.get("cost_points_per_side", -1)) not in {6.0, 8.0}
+        or run_config.get("parameter_search") != "forbidden"
+    ):
+        raise CliError(
+            4,
+            "oi_strike_magnet_coverage_binding_invalid",
+            "OI magnet Hypothesis, Candidate, Coverage and run Config must match exactly",
+        )
+    coverage_hash = file_hash(coverage_path)
+    binding = {
+        "decision": "coverage_sufficient",
+        "candidate_sha256": candidate_hash,
+        "coverage_config_sha256": coverage_config_hash,
+        "coverage_artifact_sha256": coverage_hash,
+        "eligible_long_events": int(coverage["eligible_long_events"]),
+        "eligible_short_events": int(coverage["eligible_short_events"]),
+        "recent_window_event_counts": dict(coverage["recent_window_event_counts"]),
+    }
+    return binding, [
+        {"type": "research_candidate", "path": str(resolved_candidate_path), "sha256": candidate_hash},
+        {
+            "type": "research_coverage_config",
+            "path": str(resolved_coverage_config_path),
+            "sha256": coverage_config_hash,
+        },
+        {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
+    ]
+
+
 def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
     return str(candidate.get("engine_id") or strategy_id)
 
@@ -5871,9 +6028,14 @@ def validate_product_alignment(
     """拒絕 Strategy、Product Spec、Market Artifact 與點值彼此不一致。"""
     requested_product = data_product.upper()
     market = candidate.get("market")
-    if not isinstance(market, dict) or not isinstance(market.get("product"), str):
+    declared_product = (
+        market.get("product") or market.get("execution_product")
+        if isinstance(market, dict)
+        else None
+    )
+    if not isinstance(declared_product, str):
         raise CliError(4, "strategy_market_invalid", "Strategy 未指定有效市場商品")
-    strategy_product = str(market["product"]).upper()
+    strategy_product = declared_product.upper()
     if strategy_product != requested_product:
         raise CliError(
             4,
@@ -19899,6 +20061,13 @@ def command_run(args: argparse.Namespace):
             strategy_hash,
             config,
         )
+    if engine_id == "txo-oi-strike-magnet-sideway-reversion-intraday":
+        coverage_binding, coverage_binding_evidence = load_oi_strike_magnet_coverage_binding(
+            strategy,
+            strategy_path,
+            strategy_hash,
+            config,
+        )
     regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
     product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
     validate_product_alignment(strategy, product_spec, args.data, config)
@@ -19922,6 +20091,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-sbl-short-pressure-intraday",
             "tx-dealer-hedging-pressure-intraday",
             "tx-regime-opening-vwap-acceptance-intraday",
+            "txo-oi-strike-magnet-sideway-reversion-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -19950,6 +20120,7 @@ def command_run(args: argparse.Namespace):
         "tx-dealer-hedging-pressure-intraday",
         "tx-prior-day-range-contraction-sideway-reversal-intraday",
         "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+        "txo-oi-strike-magnet-sideway-reversion-intraday",
     }:
         if product_spec is None:
             raise CliError(
@@ -19981,6 +20152,8 @@ def command_run(args: argparse.Namespace):
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     sector_leadership_rows: list[dict[str, Any]] | None = None
+    oi_strike_magnet_option_rows: list[dict[str, Any]] | None = None
+    oi_strike_magnet_futures_curve: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -20036,6 +20209,13 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *txo_put_call_evidence]
+    if engine_id == "txo-oi-strike-magnet-sideway-reversion-intraday":
+        oi_strike_magnet_futures_curve = term_structure_series(rows, "day")
+        oi_strike_magnet_option_rows, oi_strike_magnet_evidence = load_txo_option_daily(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *oi_strike_magnet_evidence]
     if engine_id == "tx-twse-market-breadth-intraday":
         twse_breadth_rows, twse_breadth_evidence = load_twse_market_breadth(start, end)
         data_evidence = [*data_evidence, *twse_breadth_evidence]
@@ -20522,6 +20702,24 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except MarketCapLeadershipIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "txo-oi-strike-magnet-sideway-reversion-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "OI strike-magnet requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_txo_oi_strike_magnet_intraday(
+                    series,
+                    oi_strike_magnet_futures_curve or [],
+                    oi_strike_magnet_option_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except TxoOiStrikeMagnetError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-regime-opening-vwap-acceptance-intraday":
             if regime_spec is None:
