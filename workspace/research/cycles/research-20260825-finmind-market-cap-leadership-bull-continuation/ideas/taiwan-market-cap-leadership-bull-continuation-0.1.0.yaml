@@ -1,0 +1,54 @@
+research_idea_schema_version: 1
+idea_id: taiwan-market-cap-leadership-bull-continuation-0.1.0
+created_at: 2026-08-25T18:30:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: taiwan-market-cap-leadership-bull-continuation
+hypothesis: Bull Low／Normal／High 中，前一完整交易日四碼證券的市值加權報酬為正且嚴格高於橫截面報酬中位數，代表大型權值股真正領漲；下一完整 TX 日盤可能延續上漲。
+economic_mechanism: 近年台灣指數高度受大型電子與AI權值股影響。Bull市場中，若投入大型股的正報酬強於一般股票，指數型與被動資金可能在隔日繼續追價；這不是要求所有產業同步上漲，而是專門測試權值領導的可交易延續。
+distinct_from_prior_rejections:
+  bear_relative_breadth_continuation: 舊規則要求Bear、TX同日下跌並隔日做空；本規則要求Bull、權值加權報酬為正、不使用TX同日方向並隔日做多。
+  sideway_relative_breadth_breakdown: 舊規則要求Sideway與TX收跌後做空；本規則只在Bull做多。
+  sideway_narrow_leadership_reversal: 舊規則要求權值正、股票中位數負、TX上漲後隔日反轉做空；本規則不要求中位數為負，也不做反轉。
+  sector_five_day_leadership: 舊規則比較電子與金融五日相對報酬並在Sideway雙向交易；本規則使用全市場實際市值加權與中位數的單日差，只做Bull多方。
+data_contract:
+  source: finmind
+  dataset: TaiwanStockMarketCapLeadership
+  product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  required_fields: [date, market_cap_weighted_intraday_return, cross_sectional_median_intraday_return, eligible_security_count]
+  market_cap_weighted_condition: strictly greater than zero
+  relative_condition: market_cap_weighted_intraday_return strictly greater than cross_sectional_median_intraday_return
+  equality_or_missing: cash
+signal_rule:
+  long: prior complete market-cap-weighted return > 0 and > cross-sectional median, with prior-completed Bull Low, Normal or High
+  tx_signal_day_direction_filter: none
+  all_other_states: cash
+execution:
+  entry: next complete TX day-session open using signal-day explicit near contract
+  exit: same explicit contract day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+sample_plan:
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 120
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  combined_recent_net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no TX confirmation, median sign, percentile, magnitude threshold, sector filter, extra Regime, short direction, multi-day hold or date change after results
+  - coverage failure rejects before performance
+  - baseline performance failure skips stress when higher cost cannot improve identical trades
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,66 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-market-cap-leadership-bull-continuation
+created_at: 2026-08-25T18:44:00+08:00
+owner: Research Agent
+decision: rejected_at_baseline
+candidate:
+  strategy_id: tx-taiwan-market-cap-leadership-bull-continuation
+  version: 0.1.0
+  registered: false
+coverage:
+  artifact: workspace/research/cycles/research-20260825-finmind-market-cap-leadership-bull-continuation/coverage/recent-pre-holdout-coverage.json
+  sha256: cc27589ee795557f1fb25c3d8456073c78d1f97ef5e60c57619a87d38bb73734
+  decision: coverage_sufficient
+  total_events: 187
+  long_events: 187
+  short_events: 0
+  recent_oos_1_events: 87
+  recent_oos_2_events: 100
+baseline:
+  run_id: bt-20efe05e1a01d97b00e5
+  artifact_sha256: 4a9d68565f97cfe07ac263e697858c8d7d761011ac3a5064838f29ee038c26ed
+  artifact_status: summarized_then_removed
+  engine_version: 1.89.0
+  cost_points_per_side: 6
+  round_trips: 187
+  long_round_trips: 187
+  short_round_trips: 0
+  gross_pnl_points: -1003.0
+  total_cost_points: 2244.0
+  net_pnl_points: -3247.0
+  largest_winner_pnl_points: 337.0
+  net_without_largest_winner_points: -3584.0
+  win_rate: 0.45989304812834225
+  sharpe_zero_rate: -0.8275732009990646
+  max_drawdown_price_normalized: -0.23648947396883713
+recent_windows:
+  recent_oos_1: {round_trips: 87, net_pnl_points: -2495.0}
+  recent_oos_2: {round_trips: 100, net_pnl_points: -752.0}
+regime_results:
+  Bull_High: {round_trips: 45, net_pnl_points: -1140.0}
+  Bull_Low: {round_trips: 69, net_pnl_points: -580.0}
+  Bull_Normal: {round_trips: 73, net_pnl_points: -1527.0}
+integrity:
+  duplicate_market_cap_dates: 0
+  future_market_cap_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+stress:
+  execution: not_run_because_higher_cost_cannot_improve_identical_trades
+  inferred_8_point_per_side_net_pnl_points: -3995.0
+interpretation:
+  - 這條規則有187筆且兩段近期各87與100筆，樣本不是問題。
+  - 尚未扣成本的總毛利已虧1003點；扣每邊6點後虧3247點，所以不是交易成本把原本的Edge吃掉，而是隔日方向本身相反或沒有延續。
+  - 2019–2022與2023–2025都虧，Bull Low／Normal／High也全部虧，結果不支持AI權值領漲隔日追多。
+  - 不把方向反轉、不加TX確認、分位數、幅度、產業、波動子集合、停損或多日持有救援，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: AI權值股領導在2023–2025自然頻率充足，但單日正向領漲不是隔日TX日盤延續訊號；近期虧損較舊窗口小，仍不足以構成Edge。
+  rejected_exact_rule: positive market-cap-weighted four-digit return strictly above cross-sectional median under prior-completed Bull, next-day same-contract long open-to-close
+  next_direction: 停止使用前一日權值領漲直接追多；若延續AI市場結構研究，應改找不同時間尺度或當日可驗證的資金轉移機制，而不是反向或調門檻救援本規則。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: rejected, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

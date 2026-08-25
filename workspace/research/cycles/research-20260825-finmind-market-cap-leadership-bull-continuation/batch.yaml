@@ -1,0 +1,83 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-market-cap-leadership-bull-continuation
+created_at: 2026-08-25T18:30:00+08:00
+owner: Research Agent
+status: completed_rejected_at_baseline
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證Bull中市值加權四碼證券報酬為正且高於橫截面中位數時，下一完整TX日盤是否延續上漲。
+research_family: taiwan-market-cap-leadership-bull-continuation
+selection_completed_before_coverage_and_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 5e5f53de36f74d6b81a0005b1e642a15, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-6ba50d0d52f541e49dee.json
+  index_sha256: fcaf7301f0267bde7eab46925043b5c6c7f33cbeac8350c6896a34248a544fae
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-03ea1297258582a82891.json, sha256: 0e00416548364ebb106c97fcc016a0604363b6386289f2b3644fe5bdb525642c, result_count: 2}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-a23ab0b846aa9b6e92f7.json, sha256: 0d88b260b83c195f67d4450aa21319a22fbc5e24d7d8e2a08496c37962395205, result_count: 0}
+frontier_selection:
+  preceding_rejection: tx-bear-friday-de-risking@0.1.0_recent_coverage_insufficient
+  recalled_related_rules: [market-cap-relative-breadth-bear-continuation, market-cap-relative-breadth-sideway-breakdown, market-cap-narrow-leadership-sideway-reversal, twse-sector-five-day-leadership-sideway-continuation]
+  selected_mechanism: positive all-market-cap leadership under Bull, next-day long
+  direct_duplicate_found: false
+idea: ideas/taiwan-market-cap-leadership-bull-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-market-cap-leadership-bull-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-market-cap-leadership-bull-continuation-0.1.0.yaml
+configs: {coverage: configs/recent-pre-holdout-coverage.yaml, baseline: configs/recent-pre-holdout-baseline.yaml, stress: configs/recent-pre-holdout-stress.yaml}
+sample_plan:
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 120
+  minimum_short_events: 0
+  minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+  failure_effect: reject_before_performance_without_filter_regime_direction_date_or_threshold_rescue
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_baseline: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_filter_regime_exit_or_holdout_rescue
+data_evidence:
+  market_status_run_id: b068dbd934a24420a6138a06c9b95b39
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  local_snapshot_count: 7
+  local_record_count: 1610
+  data_start: 2019-01-02
+  data_end: 2025-08-19
+  final_holdout_accessed: false
+evidence_use: {local_result: exploratory_only, qualification_requires_exact_aws_development_rerun: true}
+coverage_result:
+  decision: coverage_sufficient
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: cc27589ee795557f1fb25c3d8456073c78d1f97ef5e60c57619a87d38bb73734
+  total_events: 187
+  long_events: 187
+  short_events: 0
+  recent_oos_1_events: 87
+  recent_oos_2_events: 100
+performance_result:
+  decision: rejected_at_baseline
+  baseline_run_id: bt-20efe05e1a01d97b00e5
+  baseline_artifact_sha256: 4a9d68565f97cfe07ac263e697858c8d7d761011ac3a5064838f29ee038c26ed
+  baseline_artifact_status: summarized_then_removed
+  round_trips: 187
+  gross_pnl_points: -1003.0
+  total_cost_points: 2244.0
+  net_pnl_points: -3247.0
+  largest_winner_pnl_points: 337.0
+  net_without_largest_winner_points: -3584.0
+  recent_oos_1_net_pnl_points: -2495.0
+  recent_oos_2_net_pnl_points: -752.0
+  stress_execution: not_run_because_higher_cost_cannot_improve_identical_trades
+  inferred_stress_net_pnl_points: -3995.0
+strategy_registration: {registered: false, reason: decisive_baseline_failure}
+outputs: {conclusion: conclusion.yaml, baseline_run_artifact: summarized_then_removed, stress_run: not_run}
+effects: {strategy_library: none, performance: rejected, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

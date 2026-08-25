@@ -2962,6 +2962,99 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_market_cap_leadership_bull_coverage_counts_next_day_long_events_without_tx_filter(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(130)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[64].isoformat()},
+            {"name": "recent_oos_2", "start": dates[65].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+            "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+            "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+            "require_positive_market_cap_weighted_return": True,
+            "require_market_cap_weighted_above_median": True,
+            "require_tx_signal_day_direction": False,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Bull_positive_weighted_leadership_long",
+            "minimum_total_events": 120,
+            "minimum_long_events": 120,
+            "minimum_short_events": 0,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-market-cap-leadership-bull-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bull", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["long"]}
+                    ]
+                },
+                "research_coverage": {"minimum_eligible_regime_observations": 120, "event_filter": event_filter},
+            }
+        )
+        self.config.update(
+            {
+                "data_start_date": dates[0].isoformat(),
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "source_product": event_filter["source_product"],
+                "market_cap_weighted_field": event_filter["market_cap_weighted_field"],
+                "cross_sectional_median_field": event_filter["cross_sectional_median_field"],
+                "require_positive_market_cap_weighted_return": True,
+                "require_market_cap_weighted_above_median": True,
+                "require_tx_signal_day_direction": False,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 99.0 if index % 2 else 101.0,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        self.tags = [{"direction": "Bull", "volatility": "Normal"} for _ in dates]
+        leadership_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "market_cap_weighted_intraday_return": 0.01,
+                "cross_sectional_median_intraday_return": 0.0,
+            }
+            for trading_day in dates
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.load_finmind_market_cap_narrow_leadership = lambda *_args, **_kwargs: (
+            leadership_rows,
+            [{"type": "market_manifest", "sha256": "market-cap-hash"}],
+        )
+
+        args = self.args("market-cap-bull.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_regime_observations"], 128)
+        self.assertEqual(coverage["eligible_long_events"], 128)
+        self.assertEqual(coverage["eligible_short_events"], 0)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 63, "recent_oos_2": 64})
+        self.assertEqual(coverage["failed_gates"], [])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
     def test_failed_breakout_coverage_counts_only_exact_same_contract_sideway_reversals(self):
         start_day = date(2025, 1, 1)
         dates = [start_day + timedelta(days=offset) for offset in range(42)]
@@ -4264,6 +4357,194 @@ class BullTotalTurnoverResearchRunTests(unittest.TestCase):
             required_dates_seen,
             {date.fromisoformat(item["date"]) for item in series},
         )
+
+
+class MarketCapLeadershipBullResearchRunTests(unittest.TestCase):
+    def test_hypothesis_run_uses_completed_leadership_and_prior_bull_then_trades_next_day_long(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_market": BACKTEST.load_market,
+            "load_finmind_market_cap_narrow_leadership": BACKTEST.load_finmind_market_cap_narrow_leadership,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            dates = [date(2025, 1, 6) + timedelta(days=offset) for offset in range(6)]
+            series = [
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202502" if index == 5 else "202501",
+                    "open": 100.0,
+                    "high": 111.0,
+                    "low": 89.0,
+                    # The eligible signal day is negative: TX direction must not filter it.
+                    "close": 90.0 if index == 1 else 110.0 if index == 2 else 100.0,
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            leadership_rows = [
+                {
+                    "date": trading_day.isoformat(),
+                    "market_cap_weighted_intraday_return": (
+                        0.02 if index in {1, 4} else 0.01 if index == 2 else -0.01
+                    ),
+                    "cross_sectional_median_intraday_return": (
+                        0.01 if index in {1, 4} else 0.01 if index == 2 else -0.02
+                    ),
+                    "joined_security_count": 600,
+                    "total_market_value_twd": 1_000_000_000.0,
+                    "largest_security_weight": 0.1,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            hypothesis = {
+                "research_hypothesis_schema_version": 1,
+                "hypothesis_id": "taiwan-market-cap-leadership-bull-continuation",
+                "version": "0.1.0",
+                "status": "frozen",
+                "mode": "research",
+                "engine_id": "tx-taiwan-market-cap-leadership-bull-continuation-intraday",
+                "market": {"product": "TX", "session": "day", "frequency": "daily"},
+                "parameters": {
+                    "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                    "source_dataset": "TaiwanStockMarketCapLeadership",
+                    "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+                    "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                    "require_positive_market_cap_weighted_return": True,
+                    "require_market_cap_weighted_above_median": True,
+                    "require_tx_signal_day_direction": False,
+                    "regime_gate_enabled": True,
+                    "regime_attribution_lag": "prior_completed_day",
+                    "minimum_trading_days_to_expiry": 3,
+                    "maximum_calendar_gap_days": 4,
+                    "maximum_round_trips_per_day": 1,
+                    "end_of_day_flat": True,
+                },
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "product_spec": {
+                    "id": "taifex-tx-monthly-contract",
+                    "version": "1.0.0",
+                    "path": "rules/product-specs/tx-1.0.0.json",
+                },
+                "signal_effect": "none",
+                "paper_effect": "none",
+                "risk_effect": "none",
+                "broker_effect": "none",
+                "live_effect": "none",
+            }
+            config = {
+                "backtest_config_schema_version": 1,
+                "status": "frozen",
+                "mode": "research",
+                "product": "TX",
+                "session": "day",
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[1].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+                "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+                "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+                "require_positive_market_cap_weighted_return": True,
+                "require_market_cap_weighted_above_median": True,
+                "require_tx_signal_day_direction": False,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "cost_points_per_side": 6,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "recent_oos_windows": [
+                    {"name": "recent_oos_1", "start": dates[1].isoformat(), "end": dates[2].isoformat()},
+                    {"name": "recent_oos_2", "start": dates[3].isoformat(), "end": dates[-1].isoformat()},
+                ],
+            }
+            hypothesis_path = root / "hypothesis.yaml"
+            config_path = root / "config.yaml"
+            hypothesis_path.write_text(yaml.safe_dump(hypothesis, sort_keys=False), encoding="utf-8")
+            config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+            BACKTEST.load_market = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            BACKTEST.front_series = lambda *_args: series
+            BACKTEST.tag_regimes = lambda *_args: [
+                {"date": trading_day.isoformat(), "direction": "Bull", "volatility": "Normal"}
+                for trading_day in dates
+            ]
+            BACKTEST.apply_contract_expiry_calendar = lambda observations, _spec: [
+                observation.update(
+                    {
+                        "verified_last_trading_day": "2025-01-15",
+                        "trading_days_to_last_trading_day": 3,
+                    }
+                )
+                for observation in observations
+            ]
+            required_dates_seen = None
+
+            def load_leadership(_start, _end, *, required_dates):
+                nonlocal required_dates_seen
+                required_dates_seen = required_dates
+                return (
+                    leadership_rows,
+                    [{"type": "market_manifest", "sha256": "leadership-hash"}],
+                )
+
+            BACKTEST.load_finmind_market_cap_narrow_leadership = load_leadership
+            try:
+                payload, code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        result = artifact["result"]
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["metrics"]["long_round_trips"], 1)
+        self.assertEqual(result["metrics"]["short_round_trips"], 0)
+        self.assertEqual(result["metrics"]["gross_pnl_points"], 10.0)
+        self.assertEqual(result["metrics"]["total_cost_points"], 12.0)
+        self.assertEqual(result["metrics"]["net_pnl_points"], -2.0)
+        self.assertEqual(result["metrics"]["largest_winner_pnl_points"], -2.0)
+        self.assertEqual(result["metrics"]["net_without_largest_winner_points"], 0.0)
+        self.assertEqual(result["recent_oos_window_metrics"]["recent_oos_1"]["round_trips"], 1)
+        self.assertEqual(result["recent_oos_window_metrics"]["recent_oos_2"]["round_trips"], 0)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["signal_date"], dates[1].isoformat())
+        self.assertEqual(trade["entry_date"], dates[2].isoformat())
+        self.assertEqual(trade["regime_information_date"], dates[0].isoformat())
+        self.assertEqual(trade["direction"], "long")
+        self.assertTrue(all(item["end_of_day_position"] == 0 for item in result["period_log"]))
+        self.assertTrue(all(value == 0 for value in result["integrity"].values()))
+        self.assertEqual(required_dates_seen, {date.fromisoformat(item["date"]) for item in series[1:]})
 
 
 class SidewayRangeContractionResearchRunTests(unittest.TestCase):

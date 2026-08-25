@@ -1,0 +1,268 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-market-cap-leadership-bull-continuation-intraday",
+    "event_filter": {
+      "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+      "direction_alignment": "Bull_positive_weighted_leadership_long",
+      "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+      "maximum_calendar_gap_days": 4,
+      "minimum_long_events": 120,
+      "minimum_recent_window_events": {
+        "recent_oos_1": 40,
+        "recent_oos_2": 40
+      },
+      "minimum_short_events": 0,
+      "minimum_total_events": 120,
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-03"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ],
+      "require_market_cap_weighted_above_median": true,
+      "require_positive_market_cap_weighted_return": true,
+      "require_tx_signal_day_direction": false,
+      "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP"
+    },
+    "minimum_eligible_regime_observations": 120,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bull",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bear",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "862d1eb2f12dd9243718338b86e98aeb353754ccd7b935b59ece36073208a8a5",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-market-cap-leadership-bull-continuation\\candidates\\tx-taiwan-market-cap-leadership-bull-continuation-0.1.0.yaml",
+    "sha256": "1fe4756569563b658c5aee664c0e99243bb128740713e3adb52d662c8ca58d08"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-03",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-market-cap-leadership-bull-continuation\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "53f4a8d990cb55e3d71f835a1b5f31a07b63b2085e741b48093ce7dd6e3d4808",
+    "start_date": "2019-01-02"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bull|High": 45,
+      "Bull|Low": 69,
+      "Bull|Normal": 73
+    },
+    "classification_ready_observations": 1337,
+    "eligible_long_events": 187,
+    "eligible_regime_observations": 187,
+    "eligible_regime_ratio": 0.11622125543816035,
+    "eligible_short_events": 0,
+    "evaluation_observations": 1609,
+    "failed_gates": [],
+    "market_cap_weighted_above_median_observations": 678,
+    "market_day_observations": 1610,
+    "minimum_eligible_regime_observations": 120,
+    "minimum_long_events": 120,
+    "minimum_recent_window_events": {
+      "recent_oos_1": 40,
+      "recent_oos_2": 40
+    },
+    "minimum_short_events": 0,
+    "positive_market_cap_weighted_observations": 786,
+    "recent_window_event_counts": {
+      "recent_oos_1": 87,
+      "recent_oos_2": 100
+    },
+    "session_intersection_observations": 1609,
+    "signal_field_ready_observations": 1609
+  },
+  "created_at": "2026-08-25T18:34:12.212195+08:00",
+  "decision": "coverage_sufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-market-cap-leadership-bull-continuation\\candidates\\tx-taiwan-market-cap-leadership-bull-continuation-0.1.0.yaml",
+      "sha256": "1fe4756569563b658c5aee664c0e99243bb128740713e3adb52d662c8ca58d08",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-market-cap-leadership-bull-continuation\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "53f4a8d990cb55e3d71f835a1b5f31a07b63b2085e741b48093ce7dd6e3d4808",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2019-01-02_2019-12-31.905ebb936cf846009bb971f0335ab5ed.jsonl",
+      "manifest_sha256": "34e214745eef83c5ae89c9e36621e42857a2439e5a632498fcf375c1694eda1f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2019-01-02_2019-12-31.905ebb936cf846009bb971f0335ab5ed.manifest.json",
+      "sha256": "34ec6ed41ce9229389d83ac9651994f58af38cd2b76371ddfd222ce3784e758e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2020-01-01_2020-12-31.5e6b0e42995d45a984a85649f04e654c.jsonl",
+      "manifest_sha256": "bcb49d69b02a55b2889f243325c252f06f1c980e4acca79f3cfd5815703b9477",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2020-01-01_2020-12-31.5e6b0e42995d45a984a85649f04e654c.manifest.json",
+      "sha256": "153c0bc0f63665e2cc69eb8622d18eb2a33b620b651e64ab54981520d013c178",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2021-01-01_2021-12-31.6c5b4e7f2a874fd2bf7be2baafe6dcbf.jsonl",
+      "manifest_sha256": "8387137f357a6ac5d564f40f41f2b254694be03f5d29deebb74619b329dbd581",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2021-01-01_2021-12-31.6c5b4e7f2a874fd2bf7be2baafe6dcbf.manifest.json",
+      "sha256": "93ce52e902e8ff1669d47cf8cb69476ef5d393b62956224ecff006ebe1c89e88",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2022-01-01_2022-12-31.90b7af0af21749388e121931648c08e8.jsonl",
+      "manifest_sha256": "0aea2f92c6002236fc9dbd276fe60eca88c1f19a9cb5d4434d34600ba999d8bf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2022-01-01_2022-12-31.90b7af0af21749388e121931648c08e8.manifest.json",
+      "sha256": "35863f26b5704695272102f99fac2fdf09fe19eb8c0dbae890564b8ed496345c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2023-01-01_2023-12-31.cd5241c1605e40ddbd4136883fd447d8.jsonl",
+      "manifest_sha256": "012939b3c0e33ea76a2fbe41a2490877d9d3756490b86fe70bde351b1e38d0fd",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2023-01-01_2023-12-31.cd5241c1605e40ddbd4136883fd447d8.manifest.json",
+      "sha256": "329e9a838ab5edce71973018d41c1c8af233691baa9228f9e1bcdeafe27c1d76",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2024-01-01_2024-12-31.b6bdaa62b9ce4a40b4b609766c534642.jsonl",
+      "manifest_sha256": "2d845ed362cb4fcf2b7c211b3dee836c9527113f4b6f442d02df56dc090be40e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2024-01-01_2024-12-31.b6bdaa62b9ce4a40b4b609766c534642.manifest.json",
+      "sha256": "43108f1d0316e61bdd4c096512820d44e9709b57d7fe32f3ae423a23468b29c7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2025-01-01_2025-08-19.27786cc40909468180303cea575ee29b.jsonl",
+      "manifest_sha256": "4bcd0860b39f5bd46340758de62822c57538fc6926a7cc396579f7a7f2199270",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockMarketCapLeadership\\TAIWAN-MARKET-CAP-NARROW-LEADERSHIP\\2025-01-01_2025-08-19.27786cc40909468180303cea575ee29b.manifest.json",
+      "sha256": "347c205ac0ea0b9af7fbf04bcdc5014f46b5c01531f71f4b9e9c1555b8f6e276",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-5512c82c0276b8f048ac",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}
