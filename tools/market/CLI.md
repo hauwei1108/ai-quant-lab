@@ -8,6 +8,7 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 market health
 market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
+market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset intraday-return-dispersion-four-digit --product TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION --start <date> --end <date> [--dry-run]
@@ -469,3 +470,10 @@ TMF Product Spec 固定每點新臺幣10元、日盤08:45–13:45、夜盤15:00�
 不可變Artifact。`data sync`會新增不可變資料Snapshot與Manifest。
 
 `market news` 在新聞來源 Tool 尚未建立前回傳能力不可用，不得自行網搜後假裝是 CLI 結果。
+`option-daily` 只接受 `TXO-OPTION-DAILY`。它透過 FinMind Sponsor
+`TaiwanOptionDaily` 讀取指定日期範圍的 TXO 選擇權鏈，驗證契約、履約價、買賣權、價格、成交量、
+未平倉量、日期及重複識別後，只保存 `position` 日盤資料；`after_market` 不進入本研究產品。
+契約日期接受月契約 `YYYYMM`、週三到期 `YYYYMMW1`–`W5`，以及期交所自 2025-06-27 推出的
+週五到期 `YYYYMMF1`–`F5`；個別研究仍可再限定只使用月契約。
+Snapshot 唯讀且不可變，只能供 Research／Backtest 使用，不提供 Signal、Paper、Risk、Broker 或
+Live 權限。歷史回應可能包含後續修訂，因此本機資料不得當成 Qualification Evidence。

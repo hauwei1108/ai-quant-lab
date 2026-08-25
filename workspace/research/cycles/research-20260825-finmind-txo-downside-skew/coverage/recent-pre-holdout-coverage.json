@@ -1,0 +1,278 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "txo-downside-skew-bear-continuation-intraday",
+    "event_filter": {
+      "minimum_long_events": 0,
+      "minimum_recent_window_events": {
+        "recent_oos_1": 40,
+        "recent_oos_2": 40
+      },
+      "minimum_short_events": 100,
+      "minimum_total_events": 100,
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ]
+    },
+    "minimum_eligible_regime_observations": 100,
+    "parameters": {
+      "call_target_moneyness": 1.05,
+      "expiry_calendar_days": {
+        "maximum": 45,
+        "minimum": 15
+      },
+      "maximum_absolute_target_moneyness_error": 0.005,
+      "minimum_open_interest": 1,
+      "minimum_trading_days_to_expiry": 3,
+      "monthly_contract_only": true,
+      "option_price_field": "settlement_price",
+      "option_session": "position",
+      "put_target_moneyness": 0.95,
+      "skew_change_lookback": 5,
+      "skew_formula": "natural_log_put_over_call"
+    },
+    "product": "TX",
+    "regime_attribution_lag": "prior_complete_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "short"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      }
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "3d40e9b20eed1d71cdee4334a42f90aab0ab008cf63256b64e8bc140e1504107",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-txo-downside-skew\\candidates\\txo-downside-skew-bear-continuation-0.1.0.yaml",
+    "sha256": "a28f915885d8b12b35926ac4a1b82c0d531432dd8ddaf85413d6354fed6dac3c"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-txo-downside-skew\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "5b173fab9530fd99b37368320551b3c337e9c53e179fd5c485ba019d6dff6789",
+    "start_date": "2019-01-02"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bear|High": 28,
+      "Bear|Low": 6,
+      "Bear|Normal": 17
+    },
+    "calendar_gap_cash_observations": 0,
+    "classification_ready_observations": 1337,
+    "contract_change_cash_observations": 5,
+    "eligible_long_events": 0,
+    "eligible_regime_observations": 51,
+    "eligible_regime_ratio": 0.031677018633540374,
+    "eligible_short_events": 51,
+    "evaluation_observations": 1610,
+    "expiry_cash_observations": 16,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_short_events",
+      "minimum_recent_oos_1_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "futures_reference_observations": 1538,
+    "incomplete_execution_cash_observations": 0,
+    "market_day_observations": 1610,
+    "minimum_eligible_regime_observations": 100,
+    "minimum_recent_window_events": {
+      "recent_oos_1": 40,
+      "recent_oos_2": 40
+    },
+    "monthly_contract_observations": 1538,
+    "negative_tx_signal_day_observations": 416,
+    "paired_option_observations": 1532,
+    "positive_skew_change_observations": 862,
+    "recent_window_event_counts": {
+      "recent_oos_1": 36,
+      "recent_oos_2": 15
+    },
+    "session_intersection_observations": 1610,
+    "skew_change_ready_observations": 1527
+  },
+  "created_at": "2026-08-25T21:03:06.764851+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-txo-downside-skew\\candidates\\txo-downside-skew-bear-continuation-0.1.0.yaml",
+      "sha256": "a28f915885d8b12b35926ac4a1b82c0d531432dd8ddaf85413d6354fed6dac3c",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-finmind-txo-downside-skew\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "5b173fab9530fd99b37368320551b3c337e9c53e179fd5c485ba019d6dff6789",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2019-01-02_2019-06-30.b79ae47b45224da59a690e4a9cdec985.jsonl",
+      "manifest_sha256": "168266a07da11dabe266753be38e766070ad3e07b9f26350eeca254af2156ade",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2019-01-02_2019-06-30.b79ae47b45224da59a690e4a9cdec985.manifest.json",
+      "sha256": "e7a192c06a41792738c83eca26144d9afb72075337cf087291b380546fa0ec13",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2019-07-01_2019-12-31.b72042d6a6a94db290bfe290942dbfab.jsonl",
+      "manifest_sha256": "9500ae0793f91acea1611ad405293f4c1e652e1a036f20da2bcebb8e5924827d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2019-07-01_2019-12-31.b72042d6a6a94db290bfe290942dbfab.manifest.json",
+      "sha256": "d802771213a73fc9a9f0e6d5eac0de737ae285b37f3ca82898b1242514c3e24d",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2020-01-01_2020-06-30.84e1c07609a74efe8ebe94ab93d84493.jsonl",
+      "manifest_sha256": "38e8a03714d2640cf9355f8115d5111b8ff9b403131e0630c6916f1ef4f880c8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2020-01-01_2020-06-30.84e1c07609a74efe8ebe94ab93d84493.manifest.json",
+      "sha256": "3e38037479aec06d401fc61ca38d05aa02bcca51a3cd7d4dfa64a0edf6d8e7ce",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2020-07-01_2020-12-31.6ed137be5e51473ca2358a44a9440478.jsonl",
+      "manifest_sha256": "ef10be66d5f0b83127283ff60a6f65a9f46c500d74e6c93efbaa3e9d4e0f4528",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2020-07-01_2020-12-31.6ed137be5e51473ca2358a44a9440478.manifest.json",
+      "sha256": "950319142bf96d5f6e203daac244197978023084b2541b6d066f0a80ece1a875",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2021-01-01_2021-06-30.fc1bf387d229431985fafe031cd8b19f.jsonl",
+      "manifest_sha256": "ea555a6fcf76869144c0a04f5b7ea36a997481acfa325252fa425edaaac4a0bf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2021-01-01_2021-06-30.fc1bf387d229431985fafe031cd8b19f.manifest.json",
+      "sha256": "92f154f573c0c723352c1741db4984716b7da645a9b9548d9cc251432c09227b",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2021-07-01_2021-12-31.03d201acbb6e44189471864b72be246e.jsonl",
+      "manifest_sha256": "a5aa4c22dd453535b86c6b7068fbd04bbcdd8bd027ceea39148c32882186b487",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2021-07-01_2021-12-31.03d201acbb6e44189471864b72be246e.manifest.json",
+      "sha256": "7e74465070649a58b157ceae991b0ffa6c09b47fa9652e83fd9e6d64e51c2c31",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2022-01-01_2022-06-30.fdadc4398f554b2fa8cbe92763db02e8.jsonl",
+      "manifest_sha256": "2cab6e1a0cc70f3a944493d4d46505ed7070679edd527d8b52d3cc8db8fcbf57",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2022-01-01_2022-06-30.fdadc4398f554b2fa8cbe92763db02e8.manifest.json",
+      "sha256": "31f7bb86c34a54b89745d544548b82112feda1e1808784ec95bc5704f3eb9361",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2022-07-01_2022-12-31.05d8634369f84a28bef24fedfbd6862e.jsonl",
+      "manifest_sha256": "f5331755b7e33a9facddd472c76e18e871edbe00b729f14b9021f692b35af8c9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2022-07-01_2022-12-31.05d8634369f84a28bef24fedfbd6862e.manifest.json",
+      "sha256": "ff45aeab2a3f615777cf7104a0276f14367bd3798f159d9fce9b8897c3a1ff5a",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2023-01-01_2023-06-30.624114f6024c4805b95a742cacc4ebed.jsonl",
+      "manifest_sha256": "0b90219c97e13832b466489f456cb3b1c4975e4aab43b9e797a531a733aac896",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2023-01-01_2023-06-30.624114f6024c4805b95a742cacc4ebed.manifest.json",
+      "sha256": "74f17d95ec39b53c23ded310f3a2061c6c12361cc0a53e97ff83e514edb6b97d",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2023-07-01_2023-12-31.47546042987045ccb3515c22f1e7a1e1.jsonl",
+      "manifest_sha256": "044e3da1fafee4f6471bd7bac08fb489e88c27fb7cfd4bbd812c351f8e6e4bdb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2023-07-01_2023-12-31.47546042987045ccb3515c22f1e7a1e1.manifest.json",
+      "sha256": "31324131e8058c88ccdb3506982b73c42f6e4a3f0c9e3aa6ed4b49c258850ca7",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2024-01-01_2024-06-30.1b3ec202db8a46979178e979323a43c0.jsonl",
+      "manifest_sha256": "c2d2410c051c277f29a6e1f3071775379379767b05e4f217bdd6e40be9940d17",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2024-01-01_2024-06-30.1b3ec202db8a46979178e979323a43c0.manifest.json",
+      "sha256": "bed3f9870a8175d835e79fdebe0ba49ffd722465f2a3d9d7bf14521a8a0f3b9c",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2024-07-01_2024-12-31.b6fb7efd13664775a155a42a340cb138.jsonl",
+      "manifest_sha256": "d0218c4a9ac1683b42c0e9c799a5d69f1f112d4826bc6be1e9ba1d6f288eef4f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2024-07-01_2024-12-31.b6fb7efd13664775a155a42a340cb138.manifest.json",
+      "sha256": "c1a7178271d6c3b85dae20540c23fbada74e0166e943e3a7b4ec6277eb5f683a",
+      "type": "txo_option_daily_market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2025-01-01_2025-08-19.0d134917590b48c99ca5b159fb685f35.jsonl",
+      "manifest_sha256": "b836ec80c63d22c1d4eb4e498938fae88e792d039ee8e46bef7e6af4ee06fd95",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanOptionDaily\\TXO-OPTION-DAILY\\2025-01-01_2025-08-19.0d134917590b48c99ca5b159fb685f35.manifest.json",
+      "sha256": "390fd7ba6cc6f866aa388f780421b2302d05dd366f816246e12e2f2bf29574f5",
+      "type": "txo_option_daily_market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-d5878e9f2809b90a5d1e",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

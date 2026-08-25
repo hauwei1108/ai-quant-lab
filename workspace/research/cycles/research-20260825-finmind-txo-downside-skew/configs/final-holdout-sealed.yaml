@@ -1,0 +1,6 @@
+config_id: txo-downside-skew-bear-continuation-final-holdout-sealed
+engine_id: txo-downside-skew-bear-continuation-intraday
+evaluation_start: 2025-08-20
+evaluation_end: 2026-08-19
+access: sealed
+open_only_if_all_pre_holdout_gates_pass: true

@@ -144,6 +144,14 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   hypothesis 可用 `run --hypothesis-file`，而且 Run 必須精確綁定 Candidate、Coverage Config 與成功的
   Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。Bear 因
   Coverage 不足禁止計算績效。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
+- `txo-downside-skew-bear-continuation-intraday` 是 coverage-only Research Engine。它只使用 FinMind
+  `TaiwanOptionDaily` 的 TXO 日盤結算價：每個完整觀察日選第三個星期三到期尚有 15–45 日的最近月契約，
+  以同月份 TX 正結算價（缺少時才用正收盤價）選最接近 0.95 的 put 與 1.05 的 call，履約價比例誤差
+  最多 0.005，且兩邊未平倉量至少 1。只有 `ln(put/call)` 相較五個完整選擇權觀察前嚴格上升、TX
+  訊號日收跌，且前一完成 Regime 為 Bear Low／Normal／High，才計入下一完整 TX 日盤空方事件。
+  下一日必須維持同一明確 TX 契約、open／close 完整、間隔不超過四日且到期安全；否則持有現金。
+  Coverage 只核對總數與空方各 100、2019–2022 與 2023–2025 各 40，不計 PnL、勝率、Sharpe 或 Signal，
+  並禁止讀取 2025-08-20 之後的封存資料。通過以前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
   前一完整日的四碼證券市值加權日內報酬必須嚴格大於零且嚴格高於橫截面中位數，prior-completed
   Regime 必須是 Bull Low／Normal／High；不使用 TX 訊號日方向。下一完整日必須維持同一明確契約、

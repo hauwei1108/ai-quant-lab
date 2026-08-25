@@ -689,6 +689,46 @@ class MarketSourceAdapterTests(unittest.TestCase):
         self.assertIn("dataset=TaiwanFuturesDaily", request.full_url)
         self.assertEqual(request.headers["Authorization"], "Bearer test-token")
 
+    def test_finmind_option_daily_adapter_requests_txo_range(self) -> None:
+        rows = [
+            {
+                "date": "2024-01-02",
+                "option_id": "TXO",
+                "contract_date": "202402",
+                "strike_price": 17000,
+                "call_put": "put",
+                "open": 10.0,
+                "max": 12.0,
+                "min": 8.0,
+                "close": 11.0,
+                "volume": 20,
+                "settlement_price": 10.5,
+                "open_interest": 100,
+                "trading_session": "position",
+            }
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ) as urlopen:
+            result = sources.fetch_finmind_option_daily(
+                "test-token",
+                "TXO",
+                date(2024, 1, 2),
+                date(2024, 1, 31),
+                expected_fields=set(rows[0]),
+            )
+
+        self.assertEqual(result, rows)
+        request = urlopen.call_args.args[0]
+        query = request.full_url.split("?", 1)[1]
+        self.assertIn("dataset=TaiwanOptionDaily", query)
+        self.assertIn("data_id=TXO", query)
+        self.assertIn("start_date=2024-01-02", query)
+        self.assertIn("end_date=2024-01-31", query)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
     def test_finmind_all_stock_daily_adapter_requests_one_date_without_stock_id(self) -> None:
         rows = [
             {

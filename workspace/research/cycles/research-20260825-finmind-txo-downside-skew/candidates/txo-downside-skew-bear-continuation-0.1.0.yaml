@@ -1,0 +1,80 @@
+candidate_schema_version: 5
+strategy_id: txo-downside-skew-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T20:31:00+08:00
+owner: Research Agent
+engine_id: txo-downside-skew-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中下跌保險相對價格五日走高且 TX 同日下跌後，下一完整日盤做空至收盤。
+falsifiable_claim: 封存前至少100次空方事件，2019–2022與2023–2025各至少40次；通過後在6與8點單邊成本下均為正，兩段歷史在6點成本下均為正且移除最大贏家後仍為正。
+market: {product: TX, signal_product: TXO, execution_product: TX, session: day, frequency: daily}
+rules:
+  signal: prior Bear plus negative TX day return plus strictly positive five-observation change in symmetric 5-percent OTM put-call settlement-price log ratio
+  direction: short only; all missing, invalid, non-Bear or nonmatching cases are cash
+  entry: next complete TX day-session explicit near-month contract open
+  exit: same contract day-session close
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 15, maximum: 45}
+  put_target_moneyness: 0.95
+  call_target_moneyness: 1.05
+  maximum_absolute_target_moneyness_error: 0.005
+  option_price_field: settlement_price
+  minimum_open_interest: 1
+  skew_formula: natural_log_put_over_call
+  skew_change_lookback: 5
+  minimum_trading_days_to_expiry: 3
+parameter_space:
+  expiry_calendar_days: [{minimum: 15, maximum: 45}]
+  put_target_moneyness: [0.95]
+  call_target_moneyness: [1.05]
+  skew_change_lookback: [5]
+  minimum_trading_days_to_expiry: [3]
+  direction: [short]
+parameter_constraints:
+  - monthly TXO contracts and position session only
+  - corresponding same-month TX settlement is required for strike selection
+  - both selected options require positive settlement and positive open interest
+  - previous complete day Bear Regime and negative TX return are required
+  - entry is next complete day open and day close flat is mandatory
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable short events
+  - fewer than 40 events in either recent window
+  - net points nonpositive at either 6 or 8 points per side
+  - either recent window nonpositive at 6 points per side
+  - net without largest winner nonpositive
+  - any future data, contract substitution, forbidden Regime, overnight or day-close integrity failure
+research_lineage:
+  family_id: txo-downside-insurance-price-skew
+  cycle_id: research-20260825-finmind-txo-downside-skew
+  prior_result_access: market-wide put-call count and open-interest results known; exact option-price skew result not previously tested
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者選擇價格以外的新資訊來源，並明確批准 FinMind TXO 日報價 Research-only 資料契約。
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    minimum_total_events: 100
+    minimum_short_events: 100
+    minimum_long_events: 0
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

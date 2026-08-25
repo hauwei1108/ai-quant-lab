@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.92.0"
+ENGINE_VERSION = "1.93.0"
 COVERAGE_ONLY_ENGINES = {
+    "txo-downside-skew-bear-continuation-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
@@ -235,10 +236,23 @@ from tools.backtest.lib.institutional_disagreement_intraday import (
     InstitutionalDisagreementIntradayError,
     evaluate_institutional_disagreement_intraday,
 )
+from tools.backtest.lib.txo_downside_skew import (
+    TxoDownsideSkewError,
+    evaluate_txo_downside_skew_coverage,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
+TXO_OPTION_DAILY_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanOptionDaily"
+    / "TXO-OPTION-DAILY"
+)
 OFFICIAL_US_RISK_ROOT = (
     ROOT / "workspace" / "data" / "market" / "official" / "GlobalDailyClose" / "US-RISK"
 )
@@ -816,6 +830,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
     if engine_id in {
         "tx-regime-opening-countermove-failure-intraday",
         "tx-regime-opening-vwap-acceptance-intraday",
+        "txo-downside-skew-bear-continuation-intraday",
     }:
         allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
     if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
@@ -838,6 +853,77 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if engine_id == "txo-downside-skew-bear-continuation-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        expected_parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 15, "maximum": 45},
+            "put_target_moneyness": 0.95,
+            "call_target_moneyness": 1.05,
+            "maximum_absolute_target_moneyness_error": 0.005,
+            "option_price_field": "settlement_price",
+            "minimum_open_interest": 1,
+            "skew_formula": "natural_log_put_over_call",
+            "skew_change_lookback": 5,
+            "minimum_trading_days_to_expiry": 3,
+        }
+        expected_eligibility = [
+            {
+                "direction": "Bear",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["short"],
+            }
+        ]
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in windows
+            ]
+            if isinstance(windows, list) and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        minimum_recent = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            parameters != expected_parameters
+            or eligibility.get("applicable") != expected_eligibility
+            or not isinstance(event_filter, dict)
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_short_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or minimum_recent != {"recent_oos_1": 40, "recent_oos_2": 40}
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TXO downside-skew Coverage must keep the frozen monthly price-pair, Bear short, and recent-window rules",
+            )
+        profile["parameters"] = expected_parameters
+        profile["event_filter"] = {
+            "minimum_total_events": minimum,
+            "minimum_short_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_recent_window_events": dict(minimum_recent),
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-regime-opening-countermove-failure-intraday":
         parameters = candidate.get("parameters")
         event_filter = coverage.get("event_filter")
@@ -6475,6 +6561,118 @@ def select_bounded_snapshot_ranges(
         else:
             cursor = chosen[1] + timedelta(days=1)
     return selected
+
+
+def load_txo_option_daily(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable FinMind TXO position-session option prices."""
+
+    root = TXO_OPTION_DAILY_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "txo_option_daily_missing", "FinMind TXO option-daily data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanOptionDaily"
+        or index.get("product") != "TXO-OPTION-DAILY"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily index identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "TXO option requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "TXO option requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "txo_option_daily_bounded_snapshot_missing",
+            "Bounded TXO option-daily snapshots do not cover the research window",
+        )
+
+    selected: dict[tuple[str, str, float, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "txo_option_daily_missing", "TXO option-daily snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "txo_option_daily_integrity_failed", "TXO option-daily snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "txo_option_daily_manifest_invalid", "TXO option-daily manifest is invalid") from exc
+        if (
+            manifest.get("source") != "finmind"
+            or manifest.get("dataset") != "TaiwanOptionDaily"
+            or manifest.get("product") != "TXO-OPTION-DAILY"
+            or manifest.get("provider_product") != "TXO"
+            or manifest.get("sessions") != ["position"]
+            or manifest.get("immutable") is not True
+            or manifest.get("read_only") is not True
+            or manifest.get("qualification_eligible") is not False
+            or manifest.get("account_queries") is not False
+            or manifest.get("order_effect") != "none"
+            or manifest.get("paper_effect") != "none"
+            or manifest.get("live_effect") != "none"
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "txo_option_daily_manifest_invalid", "TXO option-daily safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "TXO option date")
+                contract = str(row["contract_date"])
+                strike = float(row["strike_price"])
+                settlement = float(row["settlement_price"])
+                open_interest = float(row["open_interest"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row is invalid") from exc
+            if not start <= row_day <= end:
+                continue
+            if (
+                row.get("option_id") != "TXO"
+                or row.get("trading_session") != "position"
+                or row.get("call_put") not in {"call", "put"}
+                or not re.fullmatch(r"\d{6}(?:W[1-5]|F[1-5])?", contract)
+                or not all(math.isfinite(value) for value in (strike, settlement, open_interest))
+                or strike <= 0
+                or settlement < 0
+                or open_interest < 0
+            ):
+                raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row violates its contract")
+            key = (row_day.isoformat(), contract, strike, str(row["call_put"]))
+            if key in selected:
+                raise CliError(4, "txo_option_daily_data_duplicate", "TXO option-daily contains a duplicate identity")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "txo_option_daily_market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "txo_option_daily_missing", "TXO option-daily has no requested observations")
+    return [selected[key] for key in sorted(selected)], evidence
 
 
 def load_twse_market_breadth(
@@ -17213,6 +17411,9 @@ def command_coverage(args: argparse.Namespace):
     opening_vwap_engine = (
         profile.get("engine_id") == "tx-regime-opening-vwap-acceptance-intraday"
     )
+    txo_downside_skew_engine = (
+        profile.get("engine_id") == "txo-downside-skew-bear-continuation-intraday"
+    )
     bounded_opening_minute_engine = opening_countermove_engine or opening_vwap_engine
     if bounded_opening_minute_engine:
         sealed_end = date(2025, 8, 19)
@@ -17242,6 +17443,89 @@ def command_coverage(args: argparse.Namespace):
                 "research_coverage_event_config_mismatch",
                 "開盤分鐘研究 Coverage Config 必須維持凍結日期、專家與封存邊界",
             )
+    if txo_downside_skew_engine:
+        sealed_end = date(2025, 8, 19)
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        event_filter = profile["event_filter"]
+        parameters = profile["parameters"]
+        normalized_config_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in config.get("recent_oos_windows", [])
+            ]
+            if all(isinstance(item, dict) for item in config.get("recent_oos_windows", []))
+            else None
+        )
+        raw_final_unseen = config.get("final_unseen_history")
+        normalized_final_unseen = (
+            {
+                "start": str(raw_final_unseen.get("start")),
+                "end": str(raw_final_unseen.get("end")),
+                "access": raw_final_unseen.get("access"),
+            }
+            if isinstance(raw_final_unseen, dict)
+            else None
+        )
+        expected_config = {
+            "minimum_calendar_days_to_option_expiry": parameters["expiry_calendar_days"]["minimum"],
+            "maximum_calendar_days_to_option_expiry": parameters["expiry_calendar_days"]["maximum"],
+            "put_target_moneyness": parameters["put_target_moneyness"],
+            "call_target_moneyness": parameters["call_target_moneyness"],
+            "maximum_absolute_target_moneyness_error": parameters[
+                "maximum_absolute_target_moneyness_error"
+            ],
+            "minimum_option_open_interest": parameters["minimum_open_interest"],
+            "skew_change_lookback": parameters["skew_change_lookback"],
+            "minimum_trading_days_to_expiry": parameters["minimum_trading_days_to_expiry"],
+            "minimum_total_events": event_filter["minimum_total_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_long_events": event_filter["minimum_long_events"],
+        }
+        if end > sealed_end or evaluation_end > sealed_end:
+            raise CliError(
+                2,
+                "research_coverage_holdout_forbidden",
+                "TXO downside-skew Coverage may not read data after 2025-08-19",
+            )
+        if (
+            any(config.get(field) != value for field, value in expected_config.items())
+            or normalized_config_windows != event_filter["recent_windows"]
+            or evaluation_start
+            != parse_day(event_filter["recent_windows"][0]["start"], "近期窗口開始日期")
+            or evaluation_end
+            != parse_day(event_filter["recent_windows"][-1]["end"], "近期窗口結束日期")
+            or normalized_final_unseen != expected_final_unseen
+            or config.get("performance_metrics") != "forbidden_in_coverage_scope"
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TXO downside-skew Coverage Config must match the frozen price-pair and sealed-window rules",
+                {
+                    "parameter_mismatches": [
+                        field
+                        for field, value in expected_config.items()
+                        if config.get(field) != value
+                    ],
+                    "recent_windows_match": normalized_config_windows
+                    == event_filter["recent_windows"],
+                    "evaluation_start_match": evaluation_start
+                    == parse_day(event_filter["recent_windows"][0]["start"], "近期窗口開始日期"),
+                    "evaluation_end_match": evaluation_end
+                    == parse_day(event_filter["recent_windows"][-1]["end"], "近期窗口結束日期"),
+                    "final_unseen_match": normalized_final_unseen == expected_final_unseen,
+                    "performance_scope_match": config.get("performance_metrics")
+                    == "forbidden_in_coverage_scope",
+                },
+            )
     market_start = start
     if profile.get("engine_id") in {
         "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
@@ -17257,9 +17541,10 @@ def command_coverage(args: argparse.Namespace):
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
             raise CliError(2, "research_coverage_window_invalid", "ETF attention 暖身資料必須早於評估期間")
+    bounded_market_engine = bounded_opening_minute_engine or txo_downside_skew_engine
     rows, market_evidence = (
         load_bounded_market_snapshot(args.data, market_start, end)
-        if bounded_opening_minute_engine
+        if bounded_market_engine
         else load_market(args.data, market_start, end)
     )
     series = front_series(rows, "day")
@@ -17342,6 +17627,17 @@ def command_coverage(args: argparse.Namespace):
     market_cap_leadership_rows: list[dict[str, Any]] = []
     market_cap_leadership_evidence: list[dict[str, Any]] = []
     market_cap_leadership_recent_windows: list[dict[str, Any]] | None = None
+    txo_option_rows: list[dict[str, Any]] = []
+    txo_option_evidence: list[dict[str, Any]] = []
+    txo_futures_curve: list[dict[str, Any]] = []
+    if txo_downside_skew_engine:
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TXO downside-skew Coverage must verify TX expiry safety")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        txo_futures_curve = term_structure_series(rows, "day")
+        txo_option_rows, txo_option_evidence = load_txo_option_daily(start, end)
     if profile.get("engine_id") == "tx-prior-day-failed-breakout-sideway-reversal-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TX 假突破 Coverage 必須驗證到期安全")
@@ -18355,6 +18651,28 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if txo_downside_skew_engine:
+        try:
+            exact_event_coverage = evaluate_txo_downside_skew_coverage(
+                series=series,
+                regime_tags=coverage_tags,
+                futures_curve=txo_futures_curve,
+                option_rows=txo_option_rows,
+                parameters=profile["parameters"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                recent_windows=profile["event_filter"]["recent_windows"],
+                minimum_recent_window_events=profile["event_filter"][
+                    "minimum_recent_window_events"
+                ],
+            )
+        except TxoDownsideSkewError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         exact_event_coverage = total_turnover_participation_event_coverage(
             series,
@@ -18851,6 +19169,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
             "tx-taiwan-market-cap-leadership-bull-continuation-intraday",
             "tx-prior-day-range-contraction-sideway-reversal-intraday",
+            "txo-downside-skew-bear-continuation-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -18925,6 +19244,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
             "tx-taiwan-market-cap-leadership-bull-continuation-intraday",
             "tx-prior-day-range-contraction-sideway-reversal-intraday",
+            "txo-downside-skew-bear-continuation-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]
@@ -18960,6 +19280,7 @@ def command_coverage(args: argparse.Namespace):
                 *government_bank_support_evidence,
                 *market_cap_leadership_evidence,
                 *large_holder_evidence,
+                *txo_option_evidence,
             ]
         ).encode("utf-8")
     ).hexdigest()
@@ -19028,6 +19349,7 @@ def command_coverage(args: argparse.Namespace):
             *government_bank_support_evidence,
             *market_cap_leadership_evidence,
             *large_holder_evidence,
+            *txo_option_evidence,
         ],
         "backtest_executed": False,
         "performance_metrics_calculated": False,

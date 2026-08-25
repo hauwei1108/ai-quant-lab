@@ -1,0 +1,28 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+config_id: txo-downside-skew-bear-continuation-recent-pre-holdout-coverage
+engine_id: txo-downside-skew-bear-continuation-intraday
+product: TX
+session: day
+point_value_twd: 200
+start_date: 2019-01-02
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+minimum_calendar_days_to_option_expiry: 15
+maximum_calendar_days_to_option_expiry: 45
+put_target_moneyness: 0.95
+call_target_moneyness: 1.05
+maximum_absolute_target_moneyness_error: 0.005
+minimum_option_open_interest: 1
+skew_change_lookback: 5
+minimum_trading_days_to_expiry: 3
+recent_oos_windows:
+  - {name: recent_oos_1, start: 2019-01-02, end: 2022-12-30, minimum_events: 40}
+  - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19, minimum_events: 40}
+minimum_total_events: 100
+minimum_short_events: 100
+minimum_long_events: 0
+performance_metrics: forbidden_in_coverage_scope
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}

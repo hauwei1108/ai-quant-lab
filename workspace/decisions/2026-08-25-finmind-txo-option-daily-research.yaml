@@ -1,0 +1,56 @@
+decision_schema_version: 1
+decision_id: finmind-txo-option-daily-research-20260825
+version: 1.0.0
+created_at: 2026-08-25T20:31:00+08:00
+knowledge_cutoff: 2026-08-25T20:31:00+08:00
+source_agent: Research Agent
+status: approved_for_research_only_development
+decision: 使用 FinMind Sponsor 的 TaiwanOptionDaily 建立 TXO 日盤選擇權鏈唯讀不可變 Snapshot，只供本機研究下跌保險價格，不授予任何交易或策略升級權限。
+human_approval:
+  source: current Codex task grilling
+  selected_option: A
+  approved_scope: new_finmind_txo_option_daily_research_contract
+external_contract:
+  owner: FinMind
+  official_documentation: https://finmind.github.io/en/tutor/TaiwanMarket/Derivative/
+  provider_dataset: TaiwanOptionDaily
+  data_id: TXO
+  documented_history_start: 2001-12-01
+  documented_update_time: weekdays_16_30_actual_time_based_on_api_data
+  required_provider_fields: [date, option_id, contract_date, strike_price, call_put, open, max, min, close, volume, settlement_price, open_interest, trading_session]
+  authentication: FINMIND_TOKEN
+  account_queries: false
+data_contract:
+  product: TXO-OPTION-DAILY
+  option_id: TXO
+  included_session: position
+  excluded_session: after_market
+  raw_snapshot_granularity: date_contract_strike_call_put_session
+  duplicate_identity: reject_whole_dataset
+  unknown_call_put: reject_whole_dataset
+  invalid_or_nonfinite_numeric_value: reject_whole_dataset
+  negative_price_volume_or_open_interest: reject_whole_dataset
+  requested_date_outside_range: reject_whole_dataset
+  immutable_snapshot: true
+  research_only: true
+  qualification_eligible: false
+  decision_usable_from: next_complete_tx_day_session_only
+  provider_revision_risk: historical_response_may_include_later_revisions
+boundaries:
+  verification_stage: development_then_milestone_verification
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+bounded_impact_check:
+  permissions_funds_live: unchanged
+  risk_broker_execution_reconciliation: no_caller_and_no_effect
+  direct_callers: [market_data_sync, market_data_status, backtest_coverage]
+  runtime_automation_deployment: unchanged
+  secret_handling: existing_FINMIND_TOKEN_only_never_return_or_persist
+rollback: 移除新 Product、Registry、CLI 文件與直接測試；研究 Snapshot 依 disposable 規則清理，不需要資料 Migration。
+formal_candidate_rule: 本機結果只能探索與淘汰；任何存活候選必須在 AWS Development 以完全相同的資料契約、參數、成本與切分重跑。
+confidence: high

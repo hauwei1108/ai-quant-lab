@@ -1,0 +1,33 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-txo-downside-skew
+created_at: 2026-08-25T21:03:07+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance_due_insufficient_exact_coverage
+plain_language_conclusion: 這個訊號在六年多歷史中只有51次，且2023年後只有15次；作為每日Regime切換用的Bear策略太罕見，未達事前門檻，因此完全不看賺賠並直接淘汰。
+selection_integrity:
+  selected_before_current_event_counts: true
+  thresholds_changed_after_result: false
+  moneyness_or_expiry_rescue_used: false
+  volatility_subgroup_rescue_used: false
+  final_unseen_content_accessed: false
+coverage:
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: 52f583de17795ebffafd92d6e1e779acb1896f7dff207a2b3623d7d865196f6f
+  decision: coverage_insufficient
+  required: {total: 100, short: 100, recent_oos_1: 40, recent_oos_2: 40}
+  observed: {total: 51, long: 0, short: 51, recent_oos_1: 36, recent_oos_2: 15}
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+  performance: {execution: not_run, metrics_calculated: false}
+diagnostics:
+  option_pair_quality: 1532 of 1538 monthly-contract observations had both fixed-moneyness option prices
+  positive_skew_change_days: 862
+  negative_tx_signal_days_after_positive_skew_change: 416
+  exact_Bear_executable_events: 51
+  interpretation: 資料本身完整，事件不足主要來自三重條件同時成立太少，不是下載缺漏造成。
+research_frontier:
+  rejected_exact_rule: prior Bear plus negative TX day plus positive five-observation 0.95-put/1.05-call log-price-ratio change, then next-day TX short
+  retained_value: FinMind TXO option-price chain is usable and highly complete; it can support independent price-level or cross-sectional option hypotheses without relying on market-wide count ratios.
+  next_direction_requirement: 避免再疊三個低頻條件；下一條改用較自然高頻的選擇權價格狀態，但仍須事前固定且不得調參救援本規則。
+final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_read_by_this_cycle}
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

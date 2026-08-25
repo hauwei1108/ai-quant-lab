@@ -1,0 +1,8 @@
+config_id: txo-downside-skew-bear-continuation-recent-pre-holdout-baseline
+engine_id: txo-downside-skew-bear-continuation-intraday
+evaluation_start: 2019-01-02
+evaluation_end: 2025-08-19
+cost_points_per_side: 6
+final_unseen_start: 2025-08-20
+final_unseen_end: 2026-08-19
+final_unseen_access: forbidden

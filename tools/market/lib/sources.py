@@ -1099,6 +1099,75 @@ def fetch_finmind_all_stock_daily(
     return rows
 
 
+def fetch_finmind_option_daily(
+    token: str,
+    product: str,
+    start_date: date,
+    end_date: date,
+    *,
+    expected_fields: Iterable[str],
+) -> list[dict[str, Any]]:
+    """取得 FinMind option daily 原始來源回應；領域驗證留在 Market CLI。"""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanOptionDaily",
+            "data_id": product,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind 服務拒絕選擇權日資料請求",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "無法連線 FinMind 選擇權日資料服務",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind 選擇權日資料回應不是有效 JSON",
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind 回應格式不是物件")
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind 未回傳 data 陣列")
+    if not rows:
+        raise MarketSourceError(4, "empty_dataset", "FinMind 查詢結果沒有選擇權資料")
+    if not all(isinstance(row, dict) for row in rows):
+        raise MarketSourceError(4, "invalid_dataset", "FinMind 選擇權資料列格式錯誤")
+    missing = set(expected_fields) - set(rows[0])
+    if missing:
+        raise MarketSourceError(
+            4,
+            "schema_mismatch",
+            "FinMind 選擇權資料欄位與契約不符",
+            {"missing_fields": sorted(missing)},
+        )
+    return rows
+
+
 def fetch_finmind_taiex_tpex_total_return(
     token: str,
     start_date: date,

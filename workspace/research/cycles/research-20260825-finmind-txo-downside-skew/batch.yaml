@@ -1,0 +1,64 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-txo-downside-skew
+created_at: 2026-08-25T20:31:00+08:00
+completed_at: 2026-08-25T21:03:07+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+context:
+  path: workspace/context/tmf-txo-downside-skew-research-1.0.0.yaml
+  sha256: a83f26d7ccf974fd2cd162ebac4c1f0353fb8074a02fb0eceeb6d3f042cbfe2c
+decision:
+  path: workspace/decisions/2026-08-25-finmind-txo-option-daily-research.yaml
+  sha256: 574a292e558afd078c352eed7d3a2b35cdd074473a755631e956664b7cbdc2ba
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證Bear中對稱價外Put相對Call結算價格五觀察升高且TX同日下跌後，下一完整TX日盤是否仍有足夠空方事件。
+research_family: txo-downside-insurance-price-skew
+selection_completed_before_coverage_and_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 59f3f3851a244fc7811196c426c7cff3, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  index: {artifact: workspace/memory/indexes/2026-08-25/memory-index-a02ec9c55be6d3a24ad9.json, sha256: cea7c3e07ad80dd9b901225622f192e1660372adf359c8a291bd7d2a98dd59a4, source_count: 445}
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-70eed1a9439b18069bf9.json, sha256: 74fe829745ba812fa4443c6325c6a3931a909857e5a940b0a4d6af8c0b5f83f0, result_count: 0}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-fbdc78277b9ba435e02d.json, sha256: 95680d53a8127ca88dc87844a1bec67b36757f932222d6b10b6bae12c5b39f99, result_count: 0}
+  direct_repository_deduplication: exact price-skew family absent; market-wide TXO count/OI, dealer hedge and large-trader option families already known
+idea: {path: ideas/txo-downside-skew-bear-continuation-0.1.0.yaml, sha256: 762930ecad07a5856eaa56af15404326bc5a0ebc009786a1a53b9f91e678e044}
+hypothesis: {path: hypotheses/txo-downside-skew-bear-continuation-0.1.0.yaml, sha256: 88035dc87d4111a44c9bf126551f4e1f2a90b70eadbde9351bfb25e1c581fb13}
+candidate: {path: candidates/txo-downside-skew-bear-continuation-0.1.0.yaml, sha256: a28f915885d8b12b35926ac4a1b82c0d531432dd8ddaf85413d6354fed6dac3c}
+configs:
+  coverage: {path: configs/recent-pre-holdout-coverage.yaml, sha256: 5b173fab9530fd99b37368320551b3c337e9c53e179fd5c485ba019d6dff6789}
+  baseline: {path: configs/recent-pre-holdout-baseline.yaml, sha256: 843bb43fb3400c47e23af4bc3b052292083a1f0cd0059c0d645bae4eae0df378}
+  stress: {path: configs/recent-pre-holdout-stress.yaml, sha256: 3fd0d880f723989f0e6ccf2403ff8d1fb3094259b9abfc780caeffc3e758111a}
+  final_holdout_sealed: {path: configs/final-holdout-sealed.yaml, sha256: af63ed0d8c97f7f1b2e709239f8f5d33ea1e695fc39f0e479bfa32f962390606}
+data_contract:
+  provider: FinMind Sponsor
+  dataset: TaiwanOptionDaily
+  provider_product: TXO
+  stored_product: TXO-OPTION-DAILY
+  session: position only
+  selected_contract: monthly only, nearest third-Wednesday expiry between 15 and 45 calendar days
+  selected_strikes: 0.95 put and 1.05 call moneyness, maximum absolute error 0.005
+  option_price: positive settlement_price
+  minimum_open_interest: 1
+  evaluation_end: 2025-08-19
+  final_unseen_content_access: forbidden
+  local_research_only: true
+coverage_gate:
+  required: {total: 100, short: 100, recent_oos_1: 40, recent_oos_2: 40}
+  failure_effect: reject_before_performance_without_parameter_or_date_rescue
+coverage_result:
+  decision: coverage_insufficient
+  precheck_id: coverage-d5878e9f2809b90a5d1e
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: 52f583de17795ebffafd92d6e1e779acb1896f7dff207a2b3623d7d865196f6f
+  candidate_coverage_profile_sha256: 3d40e9b20eed1d71cdee4334a42f90aab0ab008cf63256b64e8bc140e1504107
+  observed: {total: 51, long: 0, short: 51, recent_oos_1: 36, recent_oos_2: 15}
+  by_regime: {Bear-High: 28, Bear-Low: 6, Bear-Normal: 17}
+  data_readiness: {market_days: 1610, monthly_contract_days: 1538, paired_option_days: 1532, skew_change_ready_days: 1527}
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+performance:
+  execution: not_run_due_coverage
+  metrics_calculated: false
+  final_holdout_opened: false
+outputs: {conclusion: conclusion.yaml}
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

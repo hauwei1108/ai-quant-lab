@@ -1,0 +1,50 @@
+research_idea_schema_version: 1
+idea_id: txo-downside-skew-bear-continuation-0.1.0
+created_at: 2026-08-25T20:31:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: txo-downside-insurance-price-skew
+hypothesis: 前一完成日已是 Bear、TX 同日下跌，且固定到期區間的對稱價外 Put 相對 Call 結算價格比五個交易日前更高時，下跌保險需求仍在升溫，下一完整 TX 日盤可能延續下跌。
+economic_mechanism: 口數只表示交易活動，對稱價外 Put 相對 Call 的價格則表示市場願意為下跌保護支付的相對保費。Bear 中保費持續升高可能反映尚未完成的避險或風險降低需求。
+fixed_option_measure:
+  provider_product: TXO-OPTION-DAILY
+  session: position
+  contract: nearest monthly TXO contract with 15 through 45 calendar days to third-Wednesday expiry
+  underlying_reference: same-contract TX day settlement, falling back to positive close only when settlement is zero
+  put_target_moneyness: 0.95
+  call_target_moneyness: 1.05
+  maximum_absolute_target_moneyness_error: 0.005
+  option_price: positive settlement_price
+  minimum_open_interest: 1
+  skew: natural_log(put_settlement_price / call_settlement_price)
+  change: current_skew_minus_skew_five_complete_option_observations_ago
+fixed_signal:
+  short: prior complete Regime is Bear, prior TX day return is negative, and five-observation skew change is strictly positive
+  cash: missing data, nonpositive price, insufficient open interest, invalid contract match, non-Bear, nonnegative TX return or nonpositive skew change
+execution:
+  entry: next complete TX day-session explicit near-month contract open
+  exit: same contract day-session close
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 100
+  minimum_short_events: 100
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  baseline_and_stress_net_positive: true
+  both_recent_windows_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no moneyness, expiry window, lookback, direction, Regime, TX confirmation, cost, threshold, date or holding-time change after coverage or performance
+  - no Sideway reversal or opposite-direction result may be inferred from this Bear continuation test
+  - no final unseen history access unless every pre-holdout gate passes
+  - no local positive result may directly authorize Strategy Library, Paper, Risk, Broker or Live
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

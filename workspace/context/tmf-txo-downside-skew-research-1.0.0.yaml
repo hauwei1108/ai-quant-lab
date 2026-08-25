@@ -1,0 +1,68 @@
+context_schema_version: 3
+context_id: tmf-txo-downside-skew-research
+version: 1.0.0
+task_id: tmf-txo-downside-skew-research-20260825
+mode: research
+status: active
+created_at: 2026-08-25T20:31:00+08:00
+updated_at: 2026-08-25T20:31:00+08:00
+owner: AI Quant Team
+objective: 驗證台指選擇權下跌保險價格走高，是否能在前一完成日 Bear Regime 中提供下一完整 TX 日盤的空方 Edge
+base_context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+scope:
+  objective_product: TMF
+  discovery_product: TX
+  signal_product: TXO
+  signal_information_cutoff: prior_complete_day_option_and_futures_settlement_plus_prior_complete_day_regime
+  execution_session: day
+  maximum_total_contracts: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+  directions: [short]
+historical_data:
+  option_daily:
+    source: finmind
+    provider_dataset: TaiwanOptionDaily
+    product: TXO-OPTION-DAILY
+    use: local_exploration_and_rejection_only
+  futures_daily:
+    source: finmind
+    provider_dataset: TaiwanFuturesDaily
+    product: TX
+    use: local_exploration_and_rejection_only
+  regime:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    attribution: prior_complete_day
+  permitted_period: 2019-01-02 through 2025-08-19
+  final_unseen_history:
+    period: 2025-08-20 through 2026-08-19
+    access: forbidden_for_this_cycle
+research_controls:
+  maximum_ideas: 1
+  maximum_formal_candidates: 1
+  formal_selection_before_coverage_or_performance: true
+  parameter_search: forbidden
+  market_wide_put_call_count_results_previously_seen: true
+  exact_option_price_skew_performance_previously_seen: false
+  positive_local_result_requires_prospective_or_exact_aws_development_confirmation: true
+permissions:
+  market_data_read_and_sync: true
+  strategy_research: true
+  deterministic_backtest: true
+  independent_validation: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  account_query: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes: [zero_survivors, one_exploratory_bear_survivor]
+  required_output: coverage-first conclusion with final unseen period unopened

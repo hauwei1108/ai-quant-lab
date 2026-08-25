@@ -43,6 +43,54 @@ SAMPLE_ROWS = [
     for day in range(1, 29)
 ]
 
+OPTION_SAMPLE_ROWS = [
+    {
+        "date": "2024-01-02",
+        "option_id": "TXO",
+        "contract_date": "202402",
+        "strike_price": 17000,
+        "call_put": "put",
+        "open": 10.0,
+        "max": 12.0,
+        "min": 8.0,
+        "close": 11.0,
+        "volume": 20,
+        "settlement_price": 10.5,
+        "open_interest": 100,
+        "trading_session": "position",
+    },
+    {
+        "date": "2024-01-02",
+        "option_id": "TXO",
+        "contract_date": "202402",
+        "strike_price": 19000,
+        "call_put": "call",
+        "open": 9.0,
+        "max": 11.0,
+        "min": 7.0,
+        "close": 10.0,
+        "volume": 18,
+        "settlement_price": 9.5,
+        "open_interest": 90,
+        "trading_session": "position",
+    },
+    {
+        "date": "2024-01-02",
+        "option_id": "TXO",
+        "contract_date": "202402",
+        "strike_price": 17000,
+        "call_put": "put",
+        "open": 8.0,
+        "max": 9.0,
+        "min": 7.0,
+        "close": 8.5,
+        "volume": 4,
+        "settlement_price": 0.0,
+        "open_interest": 0,
+        "trading_session": "after_market",
+    },
+]
+
 
 class FakeHttpResponse:
     def __init__(self, payload: bytes) -> None:
@@ -1996,6 +2044,82 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(status["data"]["sources"], ["finmind"])
             finally:
                 market_cli.DATA_ROOT = original_root
+
+    def test_finmind_option_daily_sync_persists_only_valid_txo_day_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="option-daily",
+                product="TXO-OPTION-DAILY",
+                start="2024-01-02",
+                end="2024-01-02",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_option_daily",
+                        return_value=OPTION_SAMPLE_ROWS,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(args)
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TaiwanOptionDaily")
+                self.assertEqual(envelope["data"]["product"], "TXO-OPTION-DAILY")
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertEqual(envelope["data"]["sessions"], ["position"])
+                self.assertNotIn("test-token", json.dumps(envelope))
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual({row["call_put"] for row in rows}, {"call", "put"})
+                self.assertTrue(all(row["trading_session"] == "position" for row in rows))
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_option_daily_sync_rejects_duplicate_identity(self) -> None:
+        args = SimpleNamespace(
+            context=None,
+            source="finmind",
+            dataset="option-daily",
+            product="TXO-OPTION-DAILY",
+            start="2024-01-02",
+            end="2024-01-02",
+            dry_run=False,
+        )
+        with (
+            patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+            patch.object(
+                market_cli,
+                "request_finmind_option_daily",
+                return_value=[OPTION_SAMPLE_ROWS[0], dict(OPTION_SAMPLE_ROWS[0])],
+            ),
+        ):
+            with self.assertRaises(market_cli.CliError) as raised:
+                market_cli.command_data_sync(args)
+        self.assertEqual(raised.exception.error_code, "option_daily_duplicate_identity")
+
+    def test_finmind_option_daily_accepts_official_friday_weekly_contract_code(self) -> None:
+        row = dict(OPTION_SAMPLE_ROWS[0])
+        row["date"] = "2025-07-01"
+        row["contract_date"] = "202507F2"
+
+        normalized = market_cli.normalize_finmind_option_daily_rows(
+            [row],
+            start_date=date(2025, 7, 1),
+            end_date=date(2025, 7, 1),
+        )
+
+        self.assertEqual(normalized[0]["contract_date"], "202507F2")
 
     def test_dealer_derivatives_positioning_sync_is_read_only_and_visible_through_status(self) -> None:
         rows = [

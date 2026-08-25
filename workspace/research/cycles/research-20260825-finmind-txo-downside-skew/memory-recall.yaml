@@ -1,0 +1,27 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260825-finmind-txo-downside-skew
+created_at: 2026-08-25T20:31:00+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-25/memory-index-a02ec9c55be6d3a24ad9.json
+  sha256: cea7c3e07ad80dd9b901225622f192e1660372adf359c8a291bd7d2a98dd59a4
+  source_count: 445
+queries:
+  - query: TAIFEX option implied volatility skew downside protection Bear Sideway regime next day strategy
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-70eed1a9439b18069bf9.json
+    sha256: 74fe829745ba812fa4443c6325c6a3931a909857e5a940b0a4d6af8c0b5f83f0
+    result_count: 0
+  - query: 台指選擇權 下跌保險 權利金 偏斜 Bear 隔日日盤
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-fbdc78277b9ba435e02d.json
+    sha256: 95680d53a8127ca88dc87844a1bec67b36757f932222d6b10b6bae12c5b39f99
+    result_count: 0
+repository_deduplication:
+  previously_rejected:
+    - market-wide TXO put-call open-interest crowding reversal
+    - market-wide TXO volume versus open-interest disagreement reversal
+    - dealer TX versus TXO hedging-pressure unwind
+    - large-trader TXO positioning families
+  existing_survivor: tmf-foreign-options-agreement-only@0.1.0
+  exact_price_skew_family_found: false
+frontier_distinction: 本次使用對稱價外 Put 與 Call 的結算價格比變化，不使用全市場口數、未平倉比例、法人部位或自營商流量。
+authority_effect: none

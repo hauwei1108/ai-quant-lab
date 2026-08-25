@@ -763,6 +763,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_finmind_market_cap_narrow_leadership",
                 None,
             ),
+            "load_txo_option_daily": getattr(
+                BACKTEST,
+                "load_txo_option_daily",
+                None,
+            ),
             "load_taiwan_foreign_trust_disagreement_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_foreign_trust_disagreement_breadth",
@@ -3203,6 +3208,162 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 self.assertNotIn("net_pnl", serialized)
                 self.assertNotIn("win_rate", serialized)
                 self.assertNotIn("sharpe", serialized)
+
+    def test_txo_downside_skew_coverage_counts_only_prior_bear_next_day_shorts(self):
+        dates = []
+        cursor = date(2024, 1, 2)
+        while len(dates) < 140:
+            if cursor.weekday() < 5:
+                dates.append(cursor)
+            cursor += timedelta(days=1)
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[69].isoformat(), "minimum_events": 40},
+            {"name": "recent_oos_2", "start": dates[70].isoformat(), "end": dates[-1].isoformat(), "minimum_events": 40},
+        ]
+        parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 15, "maximum": 45},
+            "put_target_moneyness": 0.95,
+            "call_target_moneyness": 1.05,
+            "maximum_absolute_target_moneyness_error": 0.005,
+            "option_price_field": "settlement_price",
+            "minimum_open_interest": 1,
+            "skew_formula": "natural_log_put_over_call",
+            "skew_change_lookback": 5,
+            "minimum_trading_days_to_expiry": 3,
+        }
+        event_filter = {
+            "minimum_total_events": 100,
+            "minimum_short_events": 100,
+            "minimum_long_events": 0,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "txo-downside-skew-bear-continuation-intraday",
+                "market": {"product": "TX", "signal_product": "TXO", "execution_product": "TX"},
+                "parameters": parameters,
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bear", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "minimum_calendar_days_to_option_expiry": 15,
+                "maximum_calendar_days_to_option_expiry": 45,
+                "put_target_moneyness": 0.95,
+                "call_target_moneyness": 1.05,
+                "maximum_absolute_target_moneyness_error": 0.005,
+                "minimum_option_open_interest": 1,
+                "skew_change_lookback": 5,
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": windows,
+                "minimum_total_events": 100,
+                "minimum_short_events": 100,
+                "minimum_long_events": 0,
+                "final_unseen_history": {
+                    "start": date(2025, 8, 20),
+                    "end": date(2026, 8, 19),
+                    "access": "sealed",
+                },
+                "performance_metrics": "forbidden_in_coverage_scope",
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202412",
+                "near_contract": "202412",
+                "open": 100.0,
+                "close": 99.0,
+                "trading_days_to_last_trading_day": 10,
+            }
+            for trading_day in dates
+        ]
+        curve_series = []
+        option_rows = []
+        for index, trading_day in enumerate(dates):
+            expiry_year = trading_day.year
+            expiry_month = trading_day.month
+            first = date(expiry_year, expiry_month, 1)
+            expiry = first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+            if (expiry - trading_day).days < 15:
+                expiry_month += 1
+                if expiry_month == 13:
+                    expiry_month = 1
+                    expiry_year += 1
+            contract = f"{expiry_year:04d}{expiry_month:02d}"
+            curve_series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "settlement_by_contract": {contract: 18000.0},
+                    "close_by_contract": {contract: 18000.0},
+                }
+            )
+            option_rows.extend(
+                [
+                    {
+                        "date": trading_day.isoformat(),
+                        "contract_date": contract,
+                        "strike_price": 17100.0,
+                        "call_put": "put",
+                        "settlement_price": 10.0 + index,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                    {
+                        "date": trading_day.isoformat(),
+                        "contract_date": contract,
+                        "strike_price": 18900.0,
+                        "call_put": "call",
+                        "settlement_price": 10.0,
+                        "open_interest": 100.0,
+                        "trading_session": "position",
+                    },
+                ]
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "sha256": "market-hash"}],
+        )
+        BACKTEST.term_structure_series = lambda *_args: curve_series
+        BACKTEST.tag_regimes = lambda *_args: [
+            {"direction": "Bear", "volatility": "Normal"} for _ in dates
+        ]
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        BACKTEST.load_txo_option_daily = lambda *_args, **_kwargs: (
+            option_rows,
+            [{"type": "market_manifest", "sha256": "txo-option-hash"}],
+        )
+
+        args = self.args("txo-downside-skew.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertGreaterEqual(coverage["eligible_short_events"], 120)
+        self.assertEqual(coverage["failed_gates"], [])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
 
     def test_opening_countermove_failure_coverage_rejects_any_evaluation_after_sealed_end(self):
         self.candidate.update(

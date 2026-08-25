@@ -86,6 +86,21 @@ EXPECTED_FIELDS = {
     "open_interest",
     "trading_session",
 }
+OPTION_DAILY_EXPECTED_FIELDS = {
+    "date",
+    "option_id",
+    "contract_date",
+    "strike_price",
+    "call_put",
+    "open",
+    "max",
+    "min",
+    "close",
+    "volume",
+    "settlement_price",
+    "open_interest",
+    "trading_session",
+}
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -530,6 +545,8 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TXO-OPTION-DAILY":
+        return DATA_ROOT / "finmind" / "TaiwanOptionDaily" / "TXO-OPTION-DAILY"
     if product.upper() == "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP":
         return (
             DATA_ROOT
@@ -872,6 +889,119 @@ def request_finmind_futures_daily(
         )
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_option_daily(
+    token: str,
+    product: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_option_daily(
+            token,
+            product,
+            start_date,
+            end_date,
+            expected_fields=OPTION_DAILY_EXPECTED_FIELDS,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def normalize_finmind_option_daily_rows(
+    rows: list[dict[str, Any]],
+    *,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, float, str, str]] = set()
+    numeric_fields = (
+        "strike_price",
+        "open",
+        "max",
+        "min",
+        "close",
+        "volume",
+        "settlement_price",
+        "open_interest",
+    )
+    for row in rows:
+        missing = OPTION_DAILY_EXPECTED_FIELDS - set(row)
+        if missing:
+            raise CliError(
+                4,
+                "option_daily_schema_mismatch",
+                "FinMind 選擇權資料欄位與契約不符",
+                {"missing_fields": sorted(missing)},
+            )
+        try:
+            observed_date = date.fromisoformat(str(row["date"]))
+        except ValueError as exc:
+            raise CliError(4, "option_daily_date_invalid", "選擇權日期格式無效") from exc
+        if not start_date <= observed_date <= end_date:
+            raise CliError(4, "option_daily_date_mismatch", "選擇權資料超出請求日期範圍")
+        if str(row["option_id"]).upper() != "TXO":
+            raise CliError(4, "option_daily_product_invalid", "選擇權資料包含非 TXO 商品")
+        contract = str(row["contract_date"])
+        if not re.fullmatch(r"\d{6}(?:W[1-5]|F[1-5])?", contract):
+            raise CliError(
+                4,
+                "option_daily_contract_invalid",
+                "選擇權契約代碼無效",
+                {"contract_date": contract},
+            )
+        call_put = str(row["call_put"]).lower()
+        if call_put not in {"call", "put"}:
+            raise CliError(4, "option_daily_call_put_invalid", "選擇權買賣權識別無效")
+        session = str(row["trading_session"])
+        if session not in {"position", "after_market"}:
+            raise CliError(4, "option_daily_session_invalid", "選擇權交易時段無效")
+        values: dict[str, float] = {}
+        for field in numeric_fields:
+            value = numeric(row[field])
+            if value is None or not math.isfinite(value) or value < 0:
+                raise CliError(4, "option_daily_numeric_invalid", "選擇權數值無效")
+            values[field] = value
+        if values["strike_price"] <= 0 or values["max"] < values["min"]:
+            raise CliError(4, "option_daily_price_invalid", "選擇權價格關係無效")
+        identity = (
+            observed_date.isoformat(),
+            contract,
+            values["strike_price"],
+            call_put,
+            session,
+        )
+        if identity in seen:
+            raise CliError(
+                4,
+                "option_daily_duplicate_identity",
+                "選擇權資料包含重複契約識別",
+            )
+        seen.add(identity)
+        if session != "position":
+            continue
+        normalized.append(
+            {
+                "date": observed_date.isoformat(),
+                "option_id": "TXO",
+                "contract_date": contract,
+                "strike_price": values["strike_price"],
+                "call_put": call_put,
+                "open": values["open"],
+                "max": values["max"],
+                "min": values["min"],
+                "close": values["close"],
+                "volume": values["volume"],
+                "settlement_price": values["settlement_price"],
+                "open_interest": values["open_interest"],
+                "trading_session": "position",
+            }
+        )
+    if not normalized:
+        raise CliError(4, "option_daily_data_unavailable", "沒有完整 TXO 日盤選擇權資料")
+    return normalized
 
 
 def request_official_us_risk_daily(
@@ -4684,6 +4814,81 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "option-daily":
+        product = args.product.upper()
+        if product != "TXO-OPTION-DAILY":
+            raise CliError(
+                2,
+                "option_daily_product_invalid",
+                "FinMind option-daily 只接受 TXO-OPTION-DAILY",
+            )
+        start_date = parse_date(args.start, "開始日期")
+        end_date = parse_date(args.end, "結束日期")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "結束日期不可早於開始日期")
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanOptionDaily",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "finmind_token": "可用" if bool(os.environ.get("FINMIND_TOKEN")) else "不可用",
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        raw_rows = request_finmind_option_daily(token, "TXO", start_date, end_date)
+        rows = normalize_finmind_option_daily_rows(
+            raw_rows,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "provider_product": "TXO",
+                "sessions": ["position"],
+                "contracts": sorted({row["contract_date"] for row in rows}),
+                "call_put": sorted({row["call_put"] for row in rows}),
+                "account_queries": False,
+                "qualification_eligible": False,
+            },
+        )
+        data.update(
+            {
+                "sessions": ["position"],
+                "contracts": sorted({row["contract_date"] for row in rows}),
+                "call_put": sorted({row["call_put"] for row in rows}),
+                "account_queries": False,
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data=data,
+            evidence=evidence,
+        ), 0
+
     if args.source != "finmind" or args.dataset != "futures-daily":
         raise CliError(3, "capability_unavailable", "目前只支援 FinMind futures-daily")
 
