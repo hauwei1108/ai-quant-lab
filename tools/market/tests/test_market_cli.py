@@ -930,7 +930,7 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
-    def test_shioaji_kbars_sync_writes_immutable_read_only_snapshot(self) -> None:
+    def test_shioaji_kbars_sync_resolves_tx_from_legacy_txf_group(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             trading_date = date(2026, 1, 5)
             txfr1 = SimpleNamespace(code="TXFR1")
@@ -938,7 +938,7 @@ class MarketCliTest(unittest.TestCase):
             api = SimpleNamespace(
                 Contracts=SimpleNamespace(
                     Futures=SimpleNamespace(
-                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                        TXF=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
                     )
                 ),
                 kbars=lambda contract, **_: complete_day_kbars(

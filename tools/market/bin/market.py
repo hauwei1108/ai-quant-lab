@@ -427,15 +427,17 @@ def futures_contract_info(api: Any, contract: Any) -> Any:
 
 def legacy_futures_contract_group(api: Any, product: str) -> Any:
     futures = getattr(getattr(api, "Contracts", None), "Futures", None)
-    group = getattr(futures, product, None)
-    if group is None:
-        try:
-            group = futures[product]
-        except Exception:
-            group = None
-    if group is None:
-        raise CliError(4, "product_contracts_not_found", "找不到指定商品的期貨契約群組")
-    return group
+    root = {"TX": "TXF", "TMF": "TMF"}.get(product, product)
+    for group_name in dict.fromkeys((root, product)):
+        group = getattr(futures, group_name, None)
+        if group is None:
+            try:
+                group = futures[group_name]
+            except Exception:
+                group = None
+        if group is not None:
+            return group
+    raise CliError(4, "product_contracts_not_found", "找不到指定商品的期貨契約群組")
 
 
 def futures_contracts(api: Any, product: str) -> list[Any]:
