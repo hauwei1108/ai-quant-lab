@@ -1,0 +1,58 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: twse-limit-imbalance-regime-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-25T16:55:00+08:00
+owner: Research Agent
+family_id: twse-limit-imbalance-regime-continuation
+strategy_role: regime_specialist
+engine_id: tx-twse-limit-imbalance-regime-continuation-intraday
+hypothesis: Bear 或 Sideway Low／Normal 中，證交所官方漲跌停家數較多的一側，可能延續到下一完整 TX 日盤；Bear 只允許跌停較多時做空。
+market: {signal_product: TWSE-BREADTH, execution_product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260825-twse-limit-imbalance-regime-continuation/ideas/twse-limit-imbalance-regime-continuation-0.1.0.yaml
+  sha256: 41c1ccb19bbe397eae6daa5a6851e760f43f477bdb74dd49a7abe01c9e46a2e4
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TWSE-BREADTH
+  source_dataset: MarketBreadth
+  advance_limit_field: advance_limits
+  decline_limit_field: decline_limits
+  comparison: strict_greater_side_only
+  sideway_direction_mapping: more_advance_limits_long_more_decline_limits_short
+  bear_direction_mapping: more_decline_limits_short_otherwise_cash
+  equal_counts_result: cash
+  minimum_limit_count: none
+  percentile_or_rolling_threshold: none
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+sample_plan:
+  recent_oos_1: 2021-01-04 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -1,0 +1,74 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-twse-limit-imbalance-regime-continuation
+created_at: 2026-08-25T16:55:00+08:00
+owner: Research Agent
+status: paused_official_data_provider_blocked
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Bear／Sideway 中證交所官方漲跌停家數方向失衡，是否能提供次一完整 TX 日盤的成本後延續 Edge。
+research_family: twse-limit-imbalance-regime-continuation
+selection_completed_before_performance_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 627dbba16f3b463dad8d9831bee501d8
+  strategy_count: 24
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-6ba50d0d52f541e49dee.json
+  index_sha256: fcaf7301f0267bde7eab46925043b5c6c7f33cbeac8350c6896a34248a544fae
+  exact_family_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-c227a5363c97c6248d4f.json
+    sha256: 5e99af901af7564361dcb3a7fde687a602793096c3ac60101cf043ace6e3034a
+    result_count: 0
+  breadth_rejection_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-1e606165a6315940a6cf.json
+    sha256: 53ab02c79647dddbc4f03888dd16fc2cf7ade1d014f02ff8ed24147868c936fd
+    result_count: 0
+frontier_selection:
+  excluded_recent_families: [ordinary stock breadth, price tails, stock turnover, institutional breadth, margin, short-sale, market-cap leadership, sector leadership]
+  selected_mechanism: official exchange price-limit imbalance and delayed demand continuation
+  direct_duplicate_found: false
+idea: ideas/twse-limit-imbalance-regime-continuation-0.1.0.yaml
+planned_hypothesis: hypotheses/twse-limit-imbalance-regime-continuation-0.1.0.yaml
+planned_candidate_draft: candidates/tx-twse-limit-imbalance-regime-continuation-0.1.0.yaml
+planned_coverage_config: configs/pre-holdout-coverage.yaml
+planned_backtest_config: configs/pre-holdout-baseline-6.yaml
+sample_plan:
+  recent_oos_1: 2021-01-04 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_adding_filters_or_changing_regime_direction_dates_or_thresholds
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_parameter_or_holdout_rescue
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_required_for_upgrade: true
+capability_precheck:
+  source_market_dataset: official TWSE MarketBreadth
+  source_product: TWSE-BREADTH
+  local_data_sync: partial_resumable_through_2021-04-21
+  failed_sync_run_id: 5e819523c9dd49f0ab28e2cfa582b61b
+  provider_error: {date: 2021-04-22, http_status: 307, attempts: 25}
+  exact_coverage_engine: implemented_and_artificial_fixture_verified
+  exact_performance_engine: missing
+  final_holdout_accessed: false
+coverage_result: not_run_due_to_incomplete_official_history
+performance_result: not_run
+next_action: resume the official TWSE immutable sync after the provider rate block clears; do not substitute an unofficial source or inspect performance
+tool_gap: tool-gaps/official-twse-market-breadth-rate-block.md
+effects: {strategy_library: not_registered, performance: not_run, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

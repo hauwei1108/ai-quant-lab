@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.84.0"
+ENGINE_VERSION = "1.85.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-twse-limit-imbalance-regime-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -1413,6 +1414,55 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
                 2,
                 "research_coverage_event_filter_invalid",
                 "TWSE 五日類股領先 Coverage 必須固定官方報酬指數、五日比較、Sideway 延續與兩段近期門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            **{field: event_filter[field] for field in integer_fields},
+            "minimum_recent_window_events": dict(recent_minimums),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-twse-limit-imbalance-regime-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TWSE-BREADTH",
+            "advance_limit_field": "advance_limits",
+            "decline_limit_field": "decline_limits",
+            "comparison": "strict_greater_side_only",
+            "sideway_direction_mapping": "more_advance_limits_long_more_decline_limits_short",
+            "bear_direction_mapping": "more_decline_limits_short_otherwise_cash",
+            "equal_counts_result": "cash",
+            "minimum_limit_count": "none",
+            "percentile_or_rolling_threshold": "none",
+            "maximum_calendar_gap_days": 4,
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        recent_minimums = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        integer_fields = ("minimum_total_events", "minimum_long_events", "minimum_short_events")
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or any(
+                not isinstance(event_filter.get(field), int)
+                or isinstance(event_filter.get(field), bool)
+                or event_filter[field] < 1
+                for field in integer_fields
+            )
+            or event_filter["minimum_total_events"] != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(recent_minimums, dict)
+            or list(recent_minimums) != ["recent_oos_1", "recent_oos_2"]
+            or any(not isinstance(value, int) or isinstance(value, bool) or value < 1 for value in recent_minimums.values())
+            or any(parse_day(item["start"], "近期窗口開始日期") > parse_day(item["end"], "近期窗口結束日期") for item in normalized_windows)
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TWSE 漲跌停失衡 Coverage 必須固定官方欄位、Bear／Sideway 延續方向與兩段近期門檻",
             )
         profile["event_filter"] = {
             **expected_fixed,
@@ -2914,6 +2964,118 @@ def leveraged_inverse_etf_attention_event_coverage(
         "reference_ready_observations": reference_ready,
         "lower_attention_extreme_observations": lower_extreme_observations,
         "upper_attention_extreme_observations": upper_extreme_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def twse_limit_imbalance_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    breadth_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact official TWSE price-limit imbalance events without P&L."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    breadth_by_date: dict[str, tuple[int, int]] = {}
+    for row in breadth_rows:
+        row_date = parse_day(row.get("date"), "TWSE 漲跌停日期").isoformat()
+        if row_date in breadth_by_date:
+            raise CliError(4, "twse_limit_imbalance_duplicate", "TWSE 漲跌停資料包含重複日期")
+        try:
+            advance_limits = int(row[event_filter["advance_limit_field"]])
+            decline_limits = int(row[event_filter["decline_limit_field"]])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CliError(4, "twse_limit_imbalance_invalid", "TWSE 漲跌停資料欄位無效") from exc
+        if advance_limits < 0 or decline_limits < 0:
+            raise CliError(4, "twse_limit_imbalance_invalid", "TWSE 漲跌停家數不得為負")
+        breadth_by_date[row_date] = (advance_limits, decline_limits)
+
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    signal_field_ready = 0
+    unequal_limit_observations = 0
+    equal_limit_count_cash = 0
+    bear_advance_limit_cash = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        limit_counts = breadth_by_date.get(observation_date.isoformat())
+        if limit_counts is None:
+            continue
+        signal_field_ready += 1
+        advance_limits, decline_limits = limit_counts
+        if advance_limits == decline_limits:
+            equal_limit_count_cash += 1
+            continue
+        unequal_limit_observations += 1
+        direction = 0
+        if coverage_regime_applicable(tag, profile["regime_eligibility"]):
+            if tag.get("direction") == "Sideway" and tag.get("volatility") in {"Low", "Normal"}:
+                direction = 1 if advance_limits > decline_limits else -1
+            elif tag.get("direction") == "Bear" and tag.get("volatility") in {"Low", "Normal", "High"}:
+                if decline_limits > advance_limits:
+                    direction = -1
+                else:
+                    bear_advance_limit_cash += 1
+        if direction == 0 or series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if direction > 0:
+            long_events += 1
+        else:
+            short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "unequal_limit_observations": unequal_limit_observations,
+        "equal_limit_count_cash_observations": equal_limit_count_cash,
+        "bear_advance_limit_cash_observations": bear_advance_limit_cash,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -16176,6 +16338,41 @@ def command_coverage(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
+    if profile.get("engine_id") == "tx-twse-limit-imbalance-regime-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TWSE 漲跌停失衡 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "advance_limit_field": event_filter["advance_limit_field"],
+            "decline_limit_field": event_filter["decline_limit_field"],
+            "comparison": event_filter["comparison"],
+            "sideway_direction_mapping": event_filter["sideway_direction_mapping"],
+            "bear_direction_mapping": event_filter["bear_direction_mapping"],
+            "equal_counts_result": event_filter["equal_counts_result"],
+            "minimum_limit_count": event_filter["minimum_limit_count"],
+            "percentile_or_rolling_threshold": event_filter["percentile_or_rolling_threshold"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TWSE 漲跌停失衡 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "TWSE 漲跌停失衡 Coverage 必須凍結到期安全距離")
+        if config.get("recent_oos_windows") != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "TWSE 漲跌停失衡 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        breadth_rows, breadth_evidence = load_twse_market_breadth(start, end)
     if profile.get("engine_id") == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TX 區間收縮 Coverage 必須驗證到期安全")
@@ -17103,6 +17300,19 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-twse-limit-imbalance-regime-continuation-intraday":
+        exact_event_coverage = twse_limit_imbalance_event_coverage(
+            series,
+            coverage_tags,
+            breadth_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            config.get("recent_oos_windows") or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(int, exact_event_coverage["applicable_regime_observations"])
     if profile.get("engine_id") == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
         exact_event_coverage = twse_sector_relative_strength_event_coverage(
             series,
@@ -17397,6 +17607,7 @@ def command_coverage(args: argparse.Namespace):
                 if count < minimum_each_window
             )
         if profile.get("engine_id") in {
+            "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
@@ -17461,6 +17672,7 @@ def command_coverage(args: argparse.Namespace):
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
         if profile.get("engine_id") in {
+            "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",

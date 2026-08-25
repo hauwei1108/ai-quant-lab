@@ -173,6 +173,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   下一完整日維持同一明確 TX 契約且到期安全的事件。Artifact 分開記錄多方、空方與 2021–2022、
   2023–2025 兩個固定窗口事件數。Coverage 通過後，`run --hypothesis-file` 可用相同規則計算 6／8 點
   成本後的本機探索績效；仍不支援 `signal`、Paper 或 Live。
+- `tx-twse-limit-imbalance-regime-continuation-intraday` 是 coverage-only Engine。它只使用 TWSE 官方
+  股票範圍的漲停與跌停家數，不使用一般漲跌家數、最低家數、比例或歷史分位。前一完成 Regime 為
+  Sideway Low／Normal 時，漲停較多計為下一日多方、跌停較多計為下一日空方；Bear Low／Normal／High
+  只在跌停較多時計為下一日空方。家數相同、Bull、資料缺漏、換約或到期不安全皆為現金。Artifact
+  分列多空及 2021–2022、2023–2025 兩個固定窗口事件數，不計算 PnL、勝率或 Sharpe，也不支援
+  `run`、`signal`、Paper 或 Live。
 - `tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday` 是 coverage-only Engine。它只比較
   FinMind 成對的 TAIEX 與 TPEx 含息指數單日報酬，不使用分位數或尾端門檻。只有 TPEx 報酬低於
   TAIEX、同日 TX 收跌，且前一完成 Regime 為 Bear 時，才計為下一完整 TX 日盤的空方機會；下一日

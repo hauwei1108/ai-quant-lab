@@ -1545,6 +1545,141 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["signal_generated"])
         self.assertNotIn("pnl", json.dumps(artifact).lower())
 
+    def test_twse_limit_imbalance_coverage_counts_only_exact_regime_continuations(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(17)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[8].isoformat()},
+            {"name": "recent_oos_2", "start": dates[9].isoformat(), "end": dates[16].isoformat()},
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-twse-limit-imbalance-regime-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        },
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        },
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TWSE-BREADTH",
+                        "advance_limit_field": "advance_limits",
+                        "decline_limit_field": "decline_limits",
+                        "comparison": "strict_greater_side_only",
+                        "sideway_direction_mapping": "more_advance_limits_long_more_decline_limits_short",
+                        "bear_direction_mapping": "more_decline_limits_short_otherwise_cash",
+                        "equal_counts_result": "cash",
+                        "minimum_limit_count": "none",
+                        "percentile_or_rolling_threshold": "none",
+                        "maximum_calendar_gap_days": 4,
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 5,
+                        "minimum_short_events": 7,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 4,
+                            "recent_oos_2": 7,
+                        },
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "data_start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TWSE-BREADTH",
+                "advance_limit_field": "advance_limits",
+                "decline_limit_field": "decline_limits",
+                "comparison": "strict_greater_side_only",
+                "sideway_direction_mapping": "more_advance_limits_long_more_decline_limits_short",
+                "bear_direction_mapping": "more_decline_limits_short_otherwise_cash",
+                "equal_counts_result": "cash",
+                "minimum_limit_count": "none",
+                "percentile_or_rolling_threshold": "none",
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {"date": trading_day.isoformat(), "contract": "202512", "open": 100.0, "close": 100.0}
+            for trading_day in dates
+        ]
+        limit_pairs = [
+            (2, 1), (2, 0), (0, 2), (0, 3), (3, 0), (1, 1), (0, 2), (4, 0),
+            (0, 3), (0, 4), (3, 0), (0, 2), (2, 0), (0, 5), (4, 0), (0, 3), (1, 0),
+        ]
+        breadth_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "market": "TWSE",
+                "scope": "stocks",
+                "advances": 400,
+                "advance_limits": advance_limits,
+                "declines": 400,
+                "decline_limits": decline_limits,
+            }
+            for trading_day, (advance_limits, decline_limits) in zip(dates, limit_pairs)
+        ]
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Bear", "volatility": "Normal"},
+            {"direction": "Bear", "volatility": "High"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Bull", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Low"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Bear", "volatility": "Low"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Low"},
+            {"direction": "Bear", "volatility": "High"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Normal"},
+            {"direction": "Sideway", "volatility": "Normal"},
+        ]
+        BACKTEST.load_twse_market_breadth = lambda *_args, **_kwargs: (
+            breadth_rows,
+            [{"type": "market_manifest", "sha256": "twse-limit-breadth-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("twse-limit-imbalance.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 5)
+        self.assertEqual(coverage["eligible_short_events"], 7)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 4, "recent_oos_2": 7},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
+
     def test_taiex_tpex_relative_risk_appetite_coverage_counts_only_executable_bear_shorts(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
         windows = [

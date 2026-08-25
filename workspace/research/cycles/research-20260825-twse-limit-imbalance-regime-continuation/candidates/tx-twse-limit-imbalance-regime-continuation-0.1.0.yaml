@@ -1,0 +1,105 @@
+candidate_schema_version: 5
+strategy_id: tx-twse-limit-imbalance-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T16:55:00+08:00
+owner: Research Agent
+engine_id: tx-twse-limit-imbalance-regime-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 或 Sideway Low／Normal 中，證交所官方漲跌停家數較多的一側延續到下一完整 TX 日盤；Bear 只做空。
+falsifiable_claim: 封存前樣本至少 120 次可執行事件、多空各至少 30 次，兩個近期窗口各至少 40 次；通過後仍須在 6／8 點單邊成本下為正、近期後段為正且拿掉最大贏家仍為正，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete official TWSE stock breadth has unequal advance-limit and decline-limit counts and the prior-completed Regime permits that direction
+  direction: Sideway maps the greater limit-count side to long or short; Bear permits short only when decline_limits is greater; Bull, ties, missing data and conflicts mean cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TWSE-BREADTH
+  source_dataset: MarketBreadth
+  advance_limit_field: advance_limits
+  decline_limit_field: decline_limits
+  comparison: strict_greater_side_only
+  sideway_direction_mapping: more_advance_limits_long_more_decline_limits_short
+  bear_direction_mapping: more_decline_limits_short_otherwise_cash
+  equal_counts_result: cash
+  minimum_limit_count: none
+  percentile_or_rolling_threshold: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  comparison: [strict_greater_side_only]
+  minimum_limit_count: [none]
+  percentile_or_rolling_threshold: [none]
+  minimum_trading_days_to_expiry: [3]
+  maximum_calendar_gap_days: [4]
+parameter_constraints:
+  - only official TWSE stock-scope advance_limits and decline_limits from a completed signal date are allowed
+  - ordinary advance and decline counts cannot influence the signal
+  - Sideway Low or Normal maps strictly more advance limits to long and strictly more decline limits to short
+  - Bear Low, Normal or High maps strictly more decline limits to short and all other limit-count states to cash
+  - Bull, uncertain Regime, equal counts, missing data or conflicting evidence means cash
+  - no minimum event count, ratio, percentile, rolling threshold, ordinary breadth, TX signal-day confirmation or extra holding-day filter is allowed
+  - signal and execution observations must keep the required explicit contract continuity
+  - contract change, missing OHLC, calendar gap over four days or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable events across both pre-holdout windows
+  - fewer than 30 exact executable long events
+  - fewer than 30 exact executable short events
+  - fewer than 40 exact executable events in recent_oos_1
+  - fewer than 40 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - combined recent net points after removing the largest winner are nonpositive at 6 points per side
+  - any integrity failure
+research_lineage:
+  family_id: twse-limit-imbalance-regime-continuation
+  cycle_id: research-20260825-twse-limit-imbalance-regime-continuation
+  hypothesis_fingerprint: 41c1ccb19bbe397eae6daa5a6851e760f43f477bdb74dd49a7abe01c9e46a2e4
+  prior_result_access: full_library_and_plain_breadth_rejections_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 漲跌停是交易所定義的受限價格事件，經濟機制是未完成的買賣需求；它不同於一般漲跌家數、分位極端、法人流量、成交量或期貨價格型態。
+  data_reuse_disclosure: TX、Regime 與一般市場廣度歷史曾被查看，但此官方漲跌停家數固定規則的完整事件數與績效尚未查看；本地結果只能探索，升級必須經 AWS Development 與前瞻證據。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TWSE-BREADTH
+    advance_limit_field: advance_limits
+    decline_limit_field: decline_limits
+    comparison: strict_greater_side_only
+    sideway_direction_mapping: more_advance_limits_long_more_decline_limits_short
+    bear_direction_mapping: more_decline_limits_short_otherwise_cash
+    equal_counts_result: cash
+    minimum_limit_count: none
+    percentile_or_rolling_threshold: none
+    maximum_calendar_gap_days: 4
+    minimum_total_events: 120
+    minimum_long_events: 30
+    minimum_short_events: 30
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2021-01-04', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+  status: pending_coverage_evidence
