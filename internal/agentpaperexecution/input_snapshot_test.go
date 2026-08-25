@@ -15,9 +15,32 @@ import (
 )
 
 func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
-	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	sourceRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
+	}
+	repositoryRoot := t.TempDir()
+	for _, relative := range []string{
+		"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
+		"workspace/automation/definitions/agent-paper-premarket.yaml",
+		"workspace/automation/definitions/agent-paper-intraday.yaml",
+		"workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
+		"strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml",
+		"strategies/state/tmf-foreign-options-agreement-only/0.1.0.json",
+	} {
+		copyInputSnapshotFixture(t, sourceRoot, repositoryRoot, relative)
+	}
+	for _, relative := range []string{
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF/fixture.json",
+		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/fixture.json",
+	} {
+		path := filepath.Join(repositoryRoot, filepath.FromSlash(relative))
+		if err = os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	workspaceRoot := filepath.Join(t.TempDir(), "workspace")
 	nowValue := time.Date(2026, 8, 26, 8, 20, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
@@ -86,5 +109,20 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		if _, err = os.Stat(path); err != nil {
 			t.Fatalf("input capture removed active session context %s: %v", path, err)
 		}
+	}
+}
+
+func copyInputSnapshotFixture(t *testing.T, sourceRoot, targetRoot, relative string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(sourceRoot, filepath.FromSlash(relative)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(targetRoot, filepath.FromSlash(relative))
+	if err = os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(target, raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
