@@ -823,6 +823,152 @@ class CandidateSchemaTests(unittest.TestCase):
             "research_coverage_evidence_invalid",
         )
 
+    def test_register_accepts_exact_sideway_range_contraction_coverage_and_rejects_shortfall(self):
+        originals = {
+            "ROOT": STRATEGY.ROOT,
+            "LIBRARY": STRATEGY.LIBRARY,
+            "STATE_ROOT": STRATEGY.STATE_ROOT,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            STRATEGY.LIBRARY = root / "strategies" / "library"
+            STRATEGY.STATE_ROOT = root / "strategies" / "state"
+            value = autonomous_candidate()
+            value.update(
+                {
+                    "candidate_schema_version": 5,
+                    "strategy_id": "tx-sideway-range-contraction-test",
+                    "engine_id": "tx-prior-day-range-contraction-sideway-reversal-intraday",
+                    "market": {"product": "TX", "session": "day", "frequency": "daily"},
+                    "regime_attribution_lag": "prior_completed_day",
+                }
+            )
+            value["regime_eligibility"] = {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Low", "Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["Bull", "Bear", "uncertain"],
+                    "volatility": ["High", "uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+                "exit_on_regime_change": "day_session_close",
+                "minimum_live_market_agent_confidence": 0.7,
+            }
+            event_filter = {
+                "source_product": "TX",
+                "previous_reference_sessions": 1,
+                "contraction_comparison": "signal_range_strictly_less_than_previous_range",
+                "positive_body_direction": "short",
+                "negative_body_direction": "long",
+                "doji_result": "cash",
+                "require_reference_signal_execution_same_contract": True,
+                "maximum_calendar_gap_days": 4,
+                "direction_alignment": "Sideway_contracted_positive_short_negative_long",
+                "minimum_total_events": 120,
+                "minimum_long_events": 30,
+                "minimum_short_events": 30,
+                "minimum_recent_window_events": {
+                    "recent_oos_1": 40,
+                    "recent_oos_2": 40,
+                },
+                "recent_windows": [
+                    {"name": "recent_oos_1", "start": "2019-01-02", "end": "2022-12-30"},
+                    {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+                ],
+            }
+            value["research_coverage"] = {
+                "minimum_eligible_regime_observations": 120,
+                "event_filter": event_filter,
+            }
+            expected_profile = {
+                "research_coverage_schema_version": 1,
+                "engine_id": value["engine_id"],
+                "product": "TX",
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "regime_eligibility": value["regime_eligibility"],
+                "minimum_eligible_regime_observations": 120,
+                "event_filter": event_filter,
+                "regime_attribution_lag": "prior_completed_day",
+            }
+            artifact = {
+                "research_coverage_precheck_schema_version": 1,
+                "decision": "coverage_sufficient",
+                "candidate_coverage_profile": expected_profile,
+                "candidate_coverage_profile_sha256": STRATEGY.canonical_sha256(expected_profile),
+                "coverage": {
+                    "minimum_eligible_regime_observations": 120,
+                    "eligible_regime_observations": 200,
+                    "eligible_long_events": 96,
+                    "eligible_short_events": 104,
+                    "minimum_long_events": 30,
+                    "minimum_short_events": 30,
+                    "minimum_recent_window_events": {
+                        "recent_oos_1": 40,
+                        "recent_oos_2": 40,
+                    },
+                    "recent_window_event_counts": {
+                        "recent_oos_1": 90,
+                        "recent_oos_2": 110,
+                    },
+                    "failed_gates": [],
+                },
+                "backtest_executed": False,
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+                "strategy_registered": False,
+                "portfolio_decision": False,
+                "risk_approved": False,
+                "execution_authorized": False,
+                "lifecycle_effect": "none",
+            }
+            coverage_path = root / "workspace" / "research" / "cycles" / "test" / "coverage.json"
+            coverage_path.parent.mkdir(parents=True)
+            coverage_path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+            value["research_coverage"]["evidence"] = {
+                "path": "workspace/research/cycles/test/coverage.json",
+                "sha256": STRATEGY.hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
+            }
+            candidate_path = root / "candidate.yaml"
+            candidate_path.write_text(
+                STRATEGY.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                encoding="utf-8",
+            )
+            try:
+                payload, code = STRATEGY.command_register(Namespace(file=str(candidate_path)))
+                artifact["coverage"]["eligible_long_events"] = 171
+                artifact["coverage"]["eligible_short_events"] = 29
+                coverage_path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+                value["research_coverage"]["evidence"]["sha256"] = (
+                    STRATEGY.hashlib.sha256(coverage_path.read_bytes()).hexdigest()
+                )
+                candidate_path.write_text(
+                    STRATEGY.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(STRATEGY.CliError) as invalid_short_count:
+                    STRATEGY.command_register(Namespace(file=str(candidate_path)))
+            finally:
+                for name, original in originals.items():
+                    setattr(STRATEGY, name, original)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["strategy_id"], value["strategy_id"])
+        self.assertEqual(
+            invalid_short_count.exception.error_code,
+            "research_coverage_evidence_invalid",
+        )
+
     def test_schema_v5_rejects_missing_night_session_intersection_declaration(self):
         value = autonomous_candidate()
         value.update(

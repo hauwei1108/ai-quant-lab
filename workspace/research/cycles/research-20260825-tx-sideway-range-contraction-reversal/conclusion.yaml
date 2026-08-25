@@ -1,0 +1,93 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-tx-sideway-range-contraction-reversal
+created_at: 2026-08-25T14:49:18+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: tx-sideway-range-contraction-reversal@0.1.0
+plain_language_conclusion: 盤整時的日盤區間收縮確實比嚴格假突破更常發生，128 次事件也通過事前樣本門檻；但成本前只賺 848 點，不足以支付 1,536 點交易成本，每邊 6 點後虧 688 點。較早時期小賺，2023–2025 卻虧 1,055 點，Sideway Low 與 Normal 也都虧，因此淘汰，不能排入 Experimental Paper。
+selection_disclosure:
+  prior_information_seen: 已知嚴格假突破只有 75 次，但此精確二日區間收縮事件數與績效在選擇時未知
+  evaluation_use: exploratory_only
+  independent_historical_qualification_allowed: false
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: aee9c7d5e21581170a44252e7e2c4cd65d0c0d35bd05be66b2bc068b1fab0613
+  decision: coverage_sufficient
+  period: 2019-01-02 through 2025-08-19
+  total_events: 128
+  long_events: 60
+  short_events: 68
+  recent_oos_1_events: 50
+  recent_oos_2_events: 77
+  sideway_low_events: 57
+  sideway_normal_events: 71
+strategy_registration:
+  strategy: tx-sideway-range-contraction-reversal@0.1.0
+  stage: idea
+  command_run_id: fd2867e21f644441bcd720f23c6b9c98
+  library_artifact: strategies/library/tx-sideway-range-contraction-reversal/0.1.0.yaml
+  library_sha256: fb3c74f40e533fcb8f0c4dfb73a2146526b65820a30342ebd078e823afafe9f4
+  transition_to_backtested: false
+baseline:
+  run_id: bt-9c03f7b444b7d47624a6
+  artifact_sha256: 4a491e4de751b06bb72e80b977dd9891e130633f14f974834a1cbe5fc879ddd5
+  artifact_status: summarized_then_removed
+  cost_points_per_side: 6
+  round_trips: 128
+  long_round_trips: 60
+  short_round_trips: 68
+  gross_pnl_points: 848.0
+  total_cost_points: 1536.0
+  net_pnl_points: -688.0
+  largest_winner_pnl_points: 344.0
+  net_without_largest_winner_points: -1032.0
+  win_rate: 0.4765625
+  sharpe_zero_rate: -0.2030692749772616
+  max_drawdown_price_normalized: -0.0687513708683476
+recent_windows:
+  - {name: recent_oos_1, period: 2019-01-02 through 2022-12-30, round_trips: 50, net_pnl_points: 199.0, positive: true}
+  - {name: recent_oos_2, period: 2023-01-03 through 2025-08-19, round_trips: 77, net_pnl_points: -1055.0, positive: false}
+  - {name: boundary_unassigned, round_trips: 1, net_pnl_points: 168.0, reason: signal and execution did not both fall inside one fixed recent window}
+regime_attribution:
+  - {regime: Sideway_Low, round_trips: 57, net_pnl_points: -380.0, positive: false}
+  - {regime: Sideway_Normal, round_trips: 71, net_pnl_points: -308.0, positive: false}
+  - {regime: all_prohibited, round_trips: 0, net_pnl_points: 0.0, prohibited_exposure_observed: false}
+direction_characterization:
+  long: {round_trips: 60, net_pnl_points: 846.0, recent_oos_2_net_pnl_points: -56.0, stable_across_windows: false}
+  short: {round_trips: 68, net_pnl_points: -1534.0, recent_oos_2_net_pnl_points: -999.0, stable_across_windows: false}
+stress:
+  cost_points_per_side: 8
+  execution: not_run
+  reason: 相同 128 筆交易只會比 6 點成本再多扣 512 點，不可能改善或通過
+  deterministic_inferred_net_pnl_points: -1200.0
+falsification_gate:
+  minimum_120_round_trips: {required: 120, observed: 128, passed: true}
+  combined_recent_net_positive_at_baseline: {observed: -688.0, passed: false}
+  recent_oos_2_net_positive_at_baseline: {observed: -1055.0, passed: false}
+  net_positive_without_largest_winner: {observed: -1032.0, passed: false}
+  combined_recent_net_positive_at_stress: {observed_inferred: -1200.0, passed: false}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  future_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: baseline failed before final holdout
+no_rescue:
+  direction_inverted: false
+  changed_to_long_only: false
+  contraction_threshold_added: false
+  regime_changed: false
+  dates_changed: false
+  final_holdout_opened: false
+research_implication:
+  rejected_claim: Sideway Low／Normal 的二日區間收縮可提供足以支付成本且跨時期穩定的次日反轉 Edge
+  useful_observation: 收縮日的反轉方向在成本前有微弱訊號，但 2023–2025 明顯失效；整體 long 表面獲利也未通過近期後段，不能事後改成 long-only 救援
+  prohibited_next_step: 不得在相同資料上改成 long-only、加入收縮比例／百分位／額外濾網、改日期或開最後 Holdout
+  next_frontier: 離開單純日 K 形狀反轉，改找有不同資訊來源且能在近期 Regime 中合理解釋的 Bear／Sideway 機制
+effects: {strategy_library: retained_at_idea_as_rejected_research_record, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

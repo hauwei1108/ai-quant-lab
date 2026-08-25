@@ -1,0 +1,35 @@
+backtest_config_schema_version: 1
+config_id: tx-sideway-range-contraction-reversal-recent-pre-holdout-stress
+status: frozen
+mode: research
+product: TX
+session: day
+data_start_date: 2018-12-28
+start_date: 2018-12-28
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+previous_reference_sessions: 1
+contraction_comparison: signal_range_strictly_less_than_previous_range
+positive_body_direction: short
+negative_body_direction: long
+doji_result: cash
+require_reference_signal_execution_same_contract: true
+minimum_trading_days_to_expiry: 3
+maximum_calendar_gap_days: 4
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+  - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+cost_points_per_side: 8
+baseline_cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 200
+final_unseen_history:
+  start: '2025-08-20'
+  end: '2026-08-19'
+  access: sealed
+parameter_search: forbidden
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

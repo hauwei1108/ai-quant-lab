@@ -1,0 +1,100 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-tx-sideway-range-contraction-reversal
+created_at: 2026-08-25T14:35:28+08:00
+owner: Research Agent
+status: completed_rejected_after_baseline
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中，TX 同契約日盤區間收縮後的單日方向是否會在次日日盤反轉。
+research_family: tx-sideway-range-contraction-reversal
+selection_completed_before_performance_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 2c791d93cfb74e95a5cfd9b10d5f98eb
+  strategy_count: 22
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-fd6386446de4431619f5.json
+  index_sha256: 96da8bc59d4d478e97d88a77556ee68a1f882243be341142853868b1940ea8de
+  english_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-7e0205d91c99f1a5c316.json
+    sha256: 409d4b163713d0e4e3d8e4811749ec8f01ad70cca712d381fef6fbc2bd1458bd
+    result_count: 0
+  chinese_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-49d9012fb2841f31066e.json
+    sha256: 72cbcd0cb654f59a8c4156a7bb8ddfb6d0330fd9a45a5bf1b8ca31c8b8e8b65f
+    result_count: 0
+frontier_selection:
+  rejected_immediate_predecessor: tx-sideway-failed-breakout-reversal@0.1.0_insufficient_75_events
+  excluded_nearby_families: [prior-day return percentile, close-location percentile, multi-day z-score reversion, strict failed breakout]
+  selected_mechanism: same-contract two-day range contraction followed by next-day reversal
+  direct_duplicate_found: false
+idea: ideas/tx-sideway-range-contraction-reversal-0.1.0.yaml
+planned_hypothesis: hypotheses/tx-sideway-range-contraction-reversal-0.1.0.yaml
+planned_candidate_draft: candidates/tx-sideway-range-contraction-reversal-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+planned_backtest_configs:
+  baseline: configs/recent-pre-holdout-baseline.yaml
+  stress: configs/recent-pre-holdout-stress.yaml
+sample_plan:
+  warmup_start: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_adding_filters_or_changing_regime_direction_dates_or_thresholds
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_parameter_or_holdout_rescue
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_required_for_upgrade: true
+capability_precheck:
+  source_market_dataset: TaiwanFuturesDaily
+  source_product: TX
+  local_data_status_run_id: debf3a1739984e71a9bae8fc0442a6a6
+  local_data_end: 2026-08-19
+  exact_range_contraction_coverage_engine: implemented_and_verified
+  exact_range_contraction_performance_engine: implemented_and_verified
+  final_holdout_accessed: false
+coverage_result:
+  decision: coverage_sufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: aee9c7d5e21581170a44252e7e2c4cd65d0c0d35bd05be66b2bc068b1fab0613
+  total_events: 128
+  long_events: 60
+  short_events: 68
+  recent_oos_1_events: 50
+  recent_oos_2_events: 77
+strategy_registration:
+  strategy: tx-sideway-range-contraction-reversal@0.1.0
+  stage: idea
+  command_run_id: fd2867e21f644441bcd720f23c6b9c98
+  library_sha256: fb3c74f40e533fcb8f0c4dfb73a2146526b65820a30342ebd078e823afafe9f4
+performance_result:
+  decision: rejected
+  baseline_run_id: bt-9c03f7b444b7d47624a6
+  baseline_artifact_sha256: 4a491e4de751b06bb72e80b977dd9891e130633f14f974834a1cbe5fc879ddd5
+  baseline_artifact_status: summarized_then_removed
+  gross_pnl_points: 848.0
+  net_pnl_points: -688.0
+  round_trips: 128
+  recent_oos_1_net_pnl_points: 199.0
+  recent_oos_2_net_pnl_points: -1055.0
+  stress_execution: not_run_because_higher_cost_cannot_improve_identical_trades
+  inferred_stress_net_pnl_points: -1200.0
+tool_gap: resolved_and_removed
+effects: {strategy_library: registered_at_idea_only, performance: rejected, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -704,6 +704,13 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          tx-prior-day-range-contraction-sideway-reversal-intraday:
+            total_minimum_events: 120
+            long_minimum_events: 30
+            short_minimum_events: 30
+            recent_window_minimums: {recent_oos_1: 40, recent_oos_2: 40}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-prior-day-failed-breakout-sideway-reversal-intraday:
             total_minimum_events: 120
             long_minimum_events: 30
@@ -725,6 +732,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - tx-prior-day-range-contraction-sideway-reversal-intraday
       - tx-trend-following
       - tx-sideway-mean-reversion
       - tx-sideway-confirmed-reversion
@@ -770,7 +778,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.81.0
+    engine_version: 1.82.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -801,6 +809,14 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      tx-prior-day-range-contraction-sideway-reversal-intraday:
+        signal: prior_completed_sideway_range_contraction_body_reversal
+        execution: next_complete_same_contract_day_open_to_close
+        costs: frozen_6_and_8_points_per_side
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        final_holdout: sealed
+        live_effect: none
       tx-same-day-opening-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity
@@ -1151,6 +1167,14 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-prior-day-range-contraction-sideway-reversal-intraday:
+          source_product: TX
+          reference: previous_complete_same_contract_day_range
+          signal: strictly_smaller_range_with_non_doji_body
+          direction_alignment: prior_completed_Sideway_positive_body_short_negative_body_long
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_120_long_30_short_30
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe_day_flat
+          performance_support: true_after_coverage_passes
         tx-prior-day-failed-breakout-sideway-reversal-intraday:
           source_product: TX
           reference: previous_complete_same_contract_day_high_low

@@ -1,0 +1,41 @@
+idea_brief_schema_version: 1
+idea_id: tx-sideway-range-contraction-reversal
+version: 0.1.0
+created_at: 2026-08-25T14:35:28+08:00
+owner: Research Agent
+status: selected_before_coverage
+plain_language_hypothesis: 前一完成 Regime 為 Sideway Low／Normal 時，如果 TX 訊號日的完整日盤高低差嚴格小於前一完整同契約日，當天上漲可能是低信心上漲、隔日較容易回跌；當天下跌則隔日較容易回升。
+economic_mechanism: 盤整市場中的日內區間收縮代表價格缺少持續推動力；收縮日留下的單日方向較可能被下一完整日盤反轉，而非延續。
+signal:
+  reference: previous complete same-contract TX day-session range
+  contraction: signal_day_high_minus_low_strictly_less_than_reference_day_high_minus_low
+  short: signal_day_close_strictly_above_open
+  long: signal_day_close_strictly_below_open
+  cash: equal range, doji, missing OHLC, contract discontinuity, unsafe expiry, calendar gap over four days, or non-Sideway-Low-Normal prior regime
+execution: next complete same explicit TX contract day-session open to close, end-of-day flat
+distinct_from_prior_work:
+  - no breakout of previous high or low is required
+  - no rolling percentile, ATR, volume, breadth, institutional, margin, short-sale or market-cap input
+  - prior return and close-location families did not require an exact two-day range contraction state
+  - confirmed Sideway reversion was a multi-day z-score state machine, not this day-flat contraction reversal
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+performance_gate_if_coverage_passes:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_both_costs: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+sample_plan:
+  warmup_start: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+no_rescue: do not add a contraction ratio, percentile, body-size, close-location, breakout, volume, opening confirmation or extra Regime after coverage; do not lower event minimums, change dates, invert direction or open the final holdout
+evidence_use: local exploration only; AWS Development exact rerun and prospective evidence are required for any upgrade
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

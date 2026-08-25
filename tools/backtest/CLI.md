@@ -124,6 +124,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   多方事件。上下兩邊同時發生、只碰到邊界、換約、缺價、超過四日曆日或到期不安全都不計。
   `coverage` 只核對總數 120、多空各 30，以及 `recent_oos_1`／`recent_oos_2` 各 40 的事前門檻，
   不讀取隔日盈虧、不算勝率或績效。通過以前不支援 `run`、`signal` 或任何交易效果。
+- `tx-prior-day-range-contraction-sideway-reversal-intraday` 是 Research-only Engine。它要求
+  前一完成 Regime 為 Sideway Low／Normal，訊號日與前一日、下一執行日皆維持同一明確 TX 契約，
+  且訊號日 high-low 嚴格小於前一日 high-low。訊號日上漲只計隔日空方事件，下跌只計隔日多方
+  事件；等幅、擴張或十字線維持現金。`coverage` 只核對總數 120、多空各 30，以及兩段近期各 40，
+  不讀取隔日 PnL。通過後才可用凍結的 `run --hypothesis-file` 計算下一完整日盤同契約
+  open-to-close 在 6／8 點單邊成本下的結果；永遠不支援 `signal`、Paper、Risk、Broker 或 Live。
 - `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday` 先以 `coverage` 檢查事件數。它只接受
   Market CLI 封存的外資／投信每日同向與分歧家數；分歧家數嚴格大於同向家數、前一完成 Regime 為
   Sideway 且訊號日 TX 有漲跌時，才計入下一完整日盤反向事件。下一日必須維持同一明確契約且到期安全。

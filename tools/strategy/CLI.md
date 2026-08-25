@@ -38,6 +38,10 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
   Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／`recent_oos_2` 各至少 40。
   Candidate 與 Coverage Artifact 的邊界比較、窗口、門檻、事件數合計及空的 `failed_gates` 必須完全
   一致；任一方向或任一窗口不足就拒絕。登錄只建立 `idea`，不代表績效合格或取得交易權限。
+- `tx-prior-day-range-contraction-sideway-reversal-intraday` 的登錄只接受凍結的 TX 同契約區間收縮
+  Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／`recent_oos_2` 各至少 40。
+  Candidate 與 Coverage Artifact 的收縮比較、方向、窗口、事件數合計、SHA 與空的 `failed_gates`
+  必須完全一致；任一不足或被改寫都拒絕。登錄只建立 `idea`，不代表績效或交易權限。
 - Schema v4 的 `tx-directional-carry` Candidate 必須完整聲明引擎既有的分位對稱、歷史資料隔離、到期安全及明確持有契約等 `parameter_constraints`；缺漏時在登錄前拒絕。
 - Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。

@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-sideway-range-contraction-reversal",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-25T14:42:51.102644+08:00",
+      "evidence": "da4d5cda468fcd39fdff5b54dbb0b3cf3562981d431c809769a094bb29e94ef7"
+    }
+  ]
+}

@@ -2515,6 +2515,119 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["signal_generated"])
         self.assertNotIn("metrics", artifact)
 
+    def test_range_contraction_coverage_counts_exact_sideway_reversals_without_pnl(self):
+        start_day = date(2025, 1, 1)
+        dates = [start_day + timedelta(days=offset) for offset in range(42)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[20].isoformat()},
+            {"name": "recent_oos_2", "start": dates[21].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "source_product": "TX",
+            "previous_reference_sessions": 1,
+            "contraction_comparison": "signal_range_strictly_less_than_previous_range",
+            "positive_body_direction": "short",
+            "negative_body_direction": "long",
+            "doji_result": "cash",
+            "require_reference_signal_execution_same_contract": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_contracted_positive_short_negative_long",
+            "minimum_total_events": 12,
+            "minimum_long_events": 6,
+            "minimum_short_events": 6,
+            "minimum_recent_window_events": {"recent_oos_1": 6, "recent_oos_2": 6},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-prior-day-range-contraction-sideway-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "previous_reference_sessions": 1,
+                "contraction_comparison": event_filter["contraction_comparison"],
+                "positive_body_direction": "short",
+                "negative_body_direction": "long",
+                "doji_result": "cash",
+                "require_reference_signal_execution_same_contract": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = []
+        for triple in range(14):
+            contract = f"2025{triple + 1:02d}"
+            reference = {
+                "date": dates[triple * 3].isoformat(),
+                "contract": contract,
+                "open": 100.0,
+                "high": 110.0,
+                "low": 90.0,
+                "close": 100.0,
+            }
+            if triple == 6:
+                signal = {"open": 100.0, "high": 112.0, "low": 92.0, "close": 104.0}
+            elif triple == 13:
+                signal = {"open": 100.0, "high": 105.0, "low": 95.0, "close": 100.0}
+            elif triple % 2 == 0:
+                signal = {"open": 100.0, "high": 106.0, "low": 96.0, "close": 104.0}
+            else:
+                signal = {"open": 100.0, "high": 104.0, "low": 94.0, "close": 96.0}
+            signal.update({"date": dates[triple * 3 + 1].isoformat(), "contract": contract})
+            execution = {
+                "date": dates[triple * 3 + 2].isoformat(),
+                "contract": contract,
+                "open": 999.0,
+                "high": 1000.0,
+                "low": 1.0,
+                "close": 2.0,
+            }
+            self.series.extend((reference, signal, execution))
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in self.series]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+
+        args = self.args("range-contraction.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 6)
+        self.assertEqual(coverage["eligible_short_events"], 6)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 6, "recent_oos_2": 6})
+        self.assertEqual(coverage["equal_or_expanded_range_cash_observations"], 1)
+        self.assertEqual(coverage["doji_cash_observations"], 1)
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("metrics", artifact)
+
     def test_day_trading_breadth_coverage_counts_symmetric_reversal_events_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
         self.candidate.update(
@@ -3593,6 +3706,202 @@ class BullTotalTurnoverResearchRunTests(unittest.TestCase):
             required_dates_seen,
             {date.fromisoformat(item["date"]) for item in series},
         )
+
+
+class SidewayRangeContractionResearchRunTests(unittest.TestCase):
+    def test_hypothesis_run_reverses_contracted_body_next_day_and_stays_day_flat(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_market": BACKTEST.load_market,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(9)]
+            series = []
+            for triple, contract in enumerate(("202501", "202502", "202503")):
+                base = triple * 3
+                reference = {
+                    "date": dates[base].isoformat(),
+                    "contract": contract,
+                    "open": 100.0,
+                    "high": 110.0,
+                    "low": 90.0,
+                    "close": 100.0,
+                }
+                if triple == 0:
+                    signal = {"open": 100.0, "high": 106.0, "low": 96.0, "close": 104.0}
+                    execution_close = 90.0
+                elif triple == 1:
+                    signal = {"open": 100.0, "high": 104.0, "low": 94.0, "close": 96.0}
+                    execution_close = 110.0
+                else:
+                    signal = {"open": 100.0, "high": 112.0, "low": 92.0, "close": 104.0}
+                    execution_close = 1.0
+                signal.update({"date": dates[base + 1].isoformat(), "contract": contract})
+                execution = {
+                    "date": dates[base + 2].isoformat(),
+                    "contract": contract,
+                    "open": 100.0,
+                    "high": 120.0,
+                    "low": 80.0,
+                    "close": execution_close,
+                }
+                series.extend((reference, signal, execution))
+            hypothesis = {
+                "research_hypothesis_schema_version": 1,
+                "hypothesis_id": "tx-sideway-range-contraction-reversal",
+                "version": "0.1.0",
+                "status": "frozen",
+                "mode": "research",
+                "engine_id": "tx-prior-day-range-contraction-sideway-reversal-intraday",
+                "market": {"product": "TX", "session": "day", "frequency": "daily"},
+                "parameters": {
+                    "previous_reference_sessions": 1,
+                    "contraction_comparison": "signal_range_strictly_less_than_previous_range",
+                    "positive_body_direction": "short",
+                    "negative_body_direction": "long",
+                    "doji_result": "cash",
+                    "require_reference_signal_execution_same_contract": True,
+                    "minimum_trading_days_to_expiry": 3,
+                    "maximum_calendar_gap_days": 4,
+                    "maximum_round_trips_per_day": 1,
+                    "end_of_day_flat": True,
+                },
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "product_spec": {
+                    "id": "taifex-tx-monthly-contract",
+                    "version": "1.0.0",
+                    "path": "rules/product-specs/tx-1.0.0.json",
+                },
+                "signal_effect": "none",
+                "paper_effect": "none",
+                "risk_effect": "none",
+                "broker_effect": "none",
+                "live_effect": "none",
+            }
+            config = {
+                "backtest_config_schema_version": 1,
+                "status": "frozen",
+                "mode": "research",
+                "product": "TX",
+                "session": "day",
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "previous_reference_sessions": 1,
+                "contraction_comparison": "signal_range_strictly_less_than_previous_range",
+                "positive_body_direction": "short",
+                "negative_body_direction": "long",
+                "doji_result": "cash",
+                "require_reference_signal_execution_same_contract": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "cost_points_per_side": 6,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "recent_oos_windows": [
+                    {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[1].isoformat()},
+                    {"name": "recent_oos_2", "start": dates[2].isoformat(), "end": dates[-1].isoformat()},
+                ],
+            }
+            hypothesis_path = root / "hypothesis.yaml"
+            config_path = root / "config.yaml"
+            hypothesis_path.write_text(yaml.safe_dump(hypothesis, sort_keys=False), encoding="utf-8")
+            config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+            BACKTEST.load_market = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            BACKTEST.front_series = lambda *_args: series
+            BACKTEST.tag_regimes = lambda *_args: [
+                {
+                    "date": trading_day.isoformat(),
+                    "direction": "Sideway" if index % 3 == 0 else "Bear",
+                    "volatility": "Normal" if index % 3 == 0 else "High",
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            BACKTEST.apply_contract_expiry_calendar = lambda observations, _spec: [
+                observation.update(
+                    {
+                        "verified_last_trading_day": "2025-12-17",
+                        "trading_days_to_last_trading_day": 100,
+                    }
+                )
+                for observation in observations
+            ]
+            try:
+                payload, code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(artifact["subject_type"], "research_hypothesis")
+        self.assertEqual(artifact["engine_id"], hypothesis["engine_id"])
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 2)
+        self.assertEqual(artifact["result"]["metrics"]["long_round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["short_round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["gross_pnl_points"], 20.0)
+        self.assertEqual(artifact["result"]["metrics"]["net_pnl_points"], -4.0)
+        self.assertEqual(
+            [trade["direction"] for trade in artifact["result"]["round_trip_log"]],
+            ["short", "long"],
+        )
+        self.assertEqual(
+            [trade["regime_information_date"] for trade in artifact["result"]["round_trip_log"]],
+            [dates[0].isoformat(), dates[3].isoformat()],
+        )
+        self.assertEqual(
+            artifact["result"]["recent_oos_window_metrics"],
+            {
+                "recent_oos_1": {
+                    "start": dates[0].isoformat(),
+                    "end": dates[1].isoformat(),
+                    "round_trips": 0,
+                    "net_pnl_points": 0,
+                },
+                "recent_oos_2": {
+                    "start": dates[2].isoformat(),
+                    "end": dates[-1].isoformat(),
+                    "round_trips": 1,
+                    "net_pnl_points": -2.0,
+                },
+            },
+        )
+        self.assertTrue(all(item["end_of_day_position"] == 0 for item in artifact["result"]["period_log"]))
+        self.assertEqual(artifact["paper_effect"], "none")
+        self.assertEqual(artifact["risk_effect"], "none")
+        self.assertEqual(artifact["broker_effect"], "none")
+        self.assertEqual(artifact["live_effect"], "none")
 
 
 class RegimeTests(unittest.TestCase):
