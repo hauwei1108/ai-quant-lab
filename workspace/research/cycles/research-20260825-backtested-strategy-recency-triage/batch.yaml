@@ -1,0 +1,17 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-backtested-strategy-recency-triage
+completed_at: 2026-08-25T23:08:30+08:00
+status: completed
+context: workspace/context/tmf-backtested-strategy-recency-triage-1.0.0.yaml
+selection: selection.yaml
+configs:
+  - configs/tmf-bull-slow-prospective-baseline.yaml
+  - configs/tmf-bull-slow-prospective-stress.yaml
+runs:
+  - {purpose: original_frozen_config_replay, run_id: bt-29c0880307ce7c685455, sha256: 761484b2d9c545992c930c61115afddc6e8cd86533c7cf52f9092da14b4bd12b}
+  - {purpose: extended_baseline, run_id: bt-b76ea7296311c492bf19, sha256: 8b1c6b7ef0925b63fe959f5fe66409fe7e94869d0da47051ae96a423eee37196}
+  - {purpose: extended_cost_stress, run_id: bt-37c19775deaf74861fd4, sha256: 03ac0b89b34746dc9a64af5926c55c9f7ad772719acf38ca2f6176bd0e258573}
+decision: zero_immediate_paper_candidates_one_rare_regime_retention
+conclusion: conclusion.yaml
+paper_effect: none
+live_effect: none

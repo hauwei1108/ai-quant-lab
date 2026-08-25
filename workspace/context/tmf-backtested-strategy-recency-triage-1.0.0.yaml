@@ -1,0 +1,71 @@
+context_schema_version: 3
+context_id: tmf-backtested-strategy-recency-triage
+version: 1.0.0
+task_id: tmf-backtested-strategy-recency-triage-20260825
+mode: research
+status: active
+created_at: 2026-08-25T23:04:00+08:00
+owner: AI Quant Team
+objective: 依現行 Regime、近期市場、成本與既有否證證據，整理最新 Backtested 策略家族並選出最多兩條下一順位 Experimental Paper 研究候選
+scope:
+  product_target: TMF
+  discovery_product_allowed: TX
+  execution_session_target: day
+  maximum_total_contracts: 1
+  current_paper_strategy_unchanged: tmf-foreign-options-agreement-only@0.1.0
+  current_paper_context_or_runtime_changes: forbidden
+  strategy_versions_reviewed:
+    - tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tx-high-volatility-breakout-specialist@0.1.0
+    - tx-sideway-calendar-spread-convergence-specialist@0.1.0
+    - tx-sideway-confirmed-reversion-specialist@0.1.0
+    - tx-sideway-directional-carry-specialist@0.2.0
+    - tx-slow-dual-moving-average-regime-specialist@0.2.0
+  excluded_as_duplicate_or_superseded:
+    - tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tx-sideway-directional-carry-specialist@0.1.0
+research_controls:
+  existing_research_conclusions_are_authoritative: true
+  rejected_strategy_rescue_or_reparameterization: forbidden
+  new_performance_allowed_only_for_retained_bull_slow_prospective_extension: true
+  bull_slow_parameters_must_remain: {fast_window: 20, slow_window: 120, max_holding_days: 20, minimum_trading_days_to_expiry: 3}
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  recent_market_relevance_required: true
+  every_year_profitable_required: false
+  applicable_regime_edge_required: true
+  prohibited_regime_exposure_required: zero
+  largest_winner_dependency_must_be_disclosed: true
+  final_output_buckets:
+    - next_experimental_paper_research_candidate
+    - retain_for_rare_regime_observation
+    - retire_from_active_research_queue
+  maximum_next_candidates: 2
+historical_research:
+  prior_results_seen: true
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+  prospective_extension_end: 2026-08-19
+permissions:
+  market_data_read: true
+  memory_recall: true
+  deterministic_backtest: true
+  validation_triage: true
+  strategy_lifecycle_change: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  aws_change: false
+  live_trading: false
+safety:
+  live_enabled: false
+  current_paper_unchanged: true
+  final_unseen_or_new_data_used_only_as_predeclared: true
+  fail_closed_on_missing_evidence: true
+completion:
+  accepted_outcomes:
+    - zero_next_candidates
+    - one_next_candidate
+    - two_next_candidates
+  required_output: evidence-backed triage with rejected, retained, UNKNOWN and唯一下一步

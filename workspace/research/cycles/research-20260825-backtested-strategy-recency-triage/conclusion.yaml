@@ -1,0 +1,113 @@
+research_triage_schema_version: 1
+cycle_id: research-20260825-backtested-strategy-recency-triage
+completed_at: 2026-08-25T23:08:30+08:00
+owner: AI Quant Team
+mode: research
+status: completed
+decision: zero_immediate_paper_candidates_one_rare_regime_retention
+plain_language_conclusion: Strategy CLI 顯示的八個 Backtested 版本不是八條仍有效候選。排除舊版本與同家族重複後，五條已有明確失敗結論，直接退出活動研究排隊；唯一仍有價值的是 TMF Bull 慢速趨勢，但它平均持有十三天、最新解鎖的三筆交易合計虧損，而且最大單筆虧損遠超目前 Paper 的四千元計畫損失，因此只保留觀察，不排入目前每日收盤歸零的 Experimental Paper。
+scope:
+  strategy_cli_versions: 24
+  experimental_paper_versions: 2
+  backtested_versions: 8
+  unique_latest_backtested_mechanisms_reviewed: 6
+  duplicate_or_superseded_versions_excluded:
+    - tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tx-sideway-directional-carry-specialist@0.1.0
+classification:
+  next_experimental_paper_research_candidate: []
+  retain_for_rare_regime_observation:
+    - strategy: tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+      applicable_regime: Bull Low／Normal／High long-only
+      reason: 整體與成本壓力仍為正，但目前證據不是獨立 OOS，且持有與損失型態不符合現行日盤歸零 Paper 邊界
+  retire_from_active_research_queue:
+    - strategy: tx-high-volatility-breakout-specialist@0.1.0
+      reason: 49 筆、總淨損 2,191 點，多空皆負，拿掉最大贏家更差
+    - strategy: tx-sideway-confirmed-reversion-specialist@0.1.0
+      reason: 只有 8 筆且淨損 487 點；75% 勝率被兩筆大虧完全吃掉
+    - strategy: tx-sideway-calendar-spread-convergence-specialist@0.1.0
+      reason: 94 筆、成本前已負 39 點，成本後負 2,295 點，三個長時期皆負
+    - strategy: tx-sideway-directional-carry-specialist@0.2.0
+      reason: 四個鄰近版本雖成本後為正，但事前時間穩定性門檻失敗，既有結論禁止再調參救援
+    - strategy: tx-slow-dual-moving-average-regime-specialist@0.2.0
+      reason: Bull 做多正 23,412 點、Bear 做空負 2,454 點，雙向假設已被否證；Bull-only 已另立家族
+tmf_bull_slow_reproducibility:
+  original_frozen_config_replay:
+    run_id: bt-29c0880307ce7c685455
+    artifact_sha256: 761484b2d9c545992c930c61115afddc6e8cd86533c7cf52f9092da14b4bd12b
+    artifact_status: summarized_then_removed
+    evaluation_end: 2026-08-13
+    round_trips: 11
+    net_pnl_points: 18466
+    matched_prior_conclusion_exactly: true
+  extended_baseline:
+    config: configs/tmf-bull-slow-prospective-baseline.yaml
+    config_sha256: 1a1cadb18c77a24abce7e7b6b4d1d250a29d539327e723d83d02bd900b332ca9
+    run_id: bt-b76ea7296311c492bf19
+    artifact_sha256: 8b1c6b7ef0925b63fe959f5fe66409fe7e94869d0da47051ae96a423eee37196
+    artifact_status: summarized_then_removed
+    evaluation_end: 2026-08-19
+    cost_points_per_side: 6
+    round_trips: 14
+    net_pnl_points: 13599
+    largest_winner_points: 4653
+    net_without_largest_winner_points: 8946
+    win_rate: 0.7142857143
+    average_holding_days: 13.2142857143
+    sharpe_zero_rate: 1.5190227133
+    max_drawdown_price_normalized: -0.1940658434
+  extended_stress:
+    config: configs/tmf-bull-slow-prospective-stress.yaml
+    config_sha256: 5981f3941009c9eca2ce4402a43527d514f29b9b99296519c806c5e76be7e81c
+    run_id: bt-37c19775deaf74861fd4
+    artifact_sha256: 03ac0b89b34746dc9a64af5926c55c9f7ad772719acf38ca2f6176bd0e258573
+    artifact_status: summarized_then_removed
+    cost_points_per_side: 8
+    round_trips: 14
+    net_pnl_points: 13543
+    largest_winner_points: 4649
+    net_without_largest_winner_points: 8894
+    win_rate: 0.7142857143
+    sharpe_zero_rate: 1.5139101305
+    max_drawdown_price_normalized: -0.1943582376
+  newly_unlocked_round_trips:
+    count: 3
+    total_net_pnl_points_at_6_per_side: -4867
+    all_entry_regime: Bull_High
+    trades:
+      - {entry: 2026-07-15, exit: 2026-07-29, contract: '202608', net_points: -5700, exit_reason: regime_exit}
+      - {entry: 2026-07-31, exit: 2026-08-03, contract: '202608', net_points: -464, exit_reason: regime_exit}
+      - {entry: 2026-08-05, exit: 2026-08-14, contract: '202608', net_points: 1297, exit_reason: expiry_safety_exit}
+    interpretation: 延長到 8 月 19 日驗證 8 月契約到期日後，回測才解鎖三筆 8 月契約交易；其中兩筆在原截止日前已結束，因此不能把三筆全部冒充純前瞻 OOS
+gate_results:
+  minimum_12_round_trips: {observed: 14, passed: true}
+  baseline_positive: {observed: 13599, passed: true}
+  stress_positive: {observed: 13543, passed: true}
+  baseline_without_largest_winner_positive: {observed: 8946, passed: true}
+  stress_without_largest_winner_positive: {observed: 8894, passed: true}
+  forbidden_regime_exposure_zero: {observed: 0, passed: true}
+  uncertain_regime_exposure_zero: {observed: 0, passed: true}
+  end_of_sample_open_positions_zero: {observed: 0, passed: true}
+  research_gate_passed: true
+paper_fit_blockers:
+  - average holding is 13.2 trading days and crosses night, weekend and closed sessions; current roster requires same-day flat
+  - largest observed loss is 5,700 TMF points or TWD 57,000 per contract, above the current TWD 4,000 planned-loss boundary
+  - adding a stop or forcing same-day exit would create a different strategy version and cannot reuse this Edge conclusion
+  - tx-trend-following is not supported by the current Strategy Signal Runtime
+  - same-family historical results were previously seen, so current evidence is exploratory rather than independent OOS
+  - any future Paper preparation still requires an exact frozen AWS Development rerun
+current_paper:
+  fixed_strategy: tmf-foreign-options-agreement-only@0.1.0
+  changed: false
+  context_runtime_risk_broker_schedule_effect: none
+research_frontier:
+  exhausted_or_rejected:
+    - high-volatility multi-day breakout
+    - sideway confirmed reversion
+    - sideway calendar-spread convergence
+    - sideway directional carry robustness
+    - combined Bull-long and Bear-short slow trend
+  retained_but_not_current_paper_fit: Bull slow multi-day long-only trend
+  next_direction: 尋找與現有價格形狀不同、可在 TMF 日盤收盤前歸零、自然頻率足夠且在 Bear／Sideway Regime 有成本後 Edge 的獨立資訊來源
+effects: {strategy_lifecycle: unchanged, validation: triage_only, experimental_paper: none, risk: none, broker: none, automation: none, aws: none, deployment: none, live: none}
+

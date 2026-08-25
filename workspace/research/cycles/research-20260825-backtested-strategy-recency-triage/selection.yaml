@@ -1,0 +1,55 @@
+research_selection_schema_version: 1
+cycle_id: research-20260825-backtested-strategy-recency-triage
+selected_at: 2026-08-25T23:04:50+08:00
+owner: Research Agent
+mode: research
+context:
+  path: workspace/context/tmf-backtested-strategy-recency-triage-1.0.0.yaml
+  sha256: 44537be2f5ed8c7d6f048372bd02bcdd9afe4b172fe5d6aa152cad37a6be7877
+selection_before_new_results: true
+prior_results_access: full_library_and_prior_conclusions_seen
+evaluation_use: exploratory_only
+strategy_cli_snapshot:
+  count: 24
+  experimental_paper_versions: 2
+  backtested_versions: 8
+triage_scope:
+  unique_latest_mechanisms: 6
+  duplicate_or_superseded_versions_excluded:
+    - tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tx-sideway-directional-carry-specialist@0.1.0
+pre_result_classification:
+  retained_for_one_prospective_extension:
+    - strategy: tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+      reason: 唯一尚未被既有結論否證；原 TMF 只差一筆交易達到事前 12 筆門檻
+      frozen_gate:
+        minimum_round_trips: 12
+        baseline_net_positive: true
+        stress_net_positive: true
+        baseline_without_largest_winner_positive: true
+        stress_without_largest_winner_positive: true
+        integrity_failures: 0
+  retire_without_rerun:
+    - {strategy: tx-high-volatility-breakout-specialist@0.1.0, reason: baseline net negative and both directions negative}
+    - {strategy: tx-sideway-confirmed-reversion-specialist@0.1.0, reason: eight trades and negative net despite high win rate}
+    - {strategy: tx-sideway-calendar-spread-convergence-specialist@0.1.0, reason: gross negative and all periods negative}
+    - {strategy: tx-sideway-directional-carry-specialist@0.2.0, reason: failed predeclared time-stability gate}
+    - {strategy: tx-slow-dual-moving-average-regime-specialist@0.2.0, reason: Bear short edge negative; combined hypothesis falsified}
+evidence:
+  - {path: workspace/research/cycles/research-20260815-bull-slow-trend-transfer/conclusion.yaml, sha256: 51eab50a30260625f18a2ce6269d010ac49df699311c105472ccbe3f804752c6}
+  - {path: workspace/research/cycles/research-20260815-multi-day-regime-specialists/conclusion.yaml, sha256: 224909d257dfd9ebae7e2c1019b809a691e6b3a08b854684a42167d30e18aae7}
+  - {path: workspace/research/cycles/research-20260815-sideway-calendar-spread/conclusion.yaml, sha256: 853dc67aa6efb7d9cc2326b39e00a7654f7dba43930ce0ca5c7d18d98d81fcb9}
+  - {path: workspace/research/cycles/research-20260815-sideway-directional-carry-robustness/conclusion.yaml, sha256: 59f2d0e9845dfcec3e7602bbc518d12226db45e66215661468d69d7f52881fb9}
+  - {path: workspace/research/cycles/research-20260815-slow-trend-regime-specialist/conclusion.yaml, sha256: 95bbffb303990821284a4c5c301ca5944d6cfca74cda6abff99bbfde2281e46f}
+memory:
+  index: {path: workspace/memory/indexes/2026-08-25/memory-index-f2543aff4ee450d90e47.json, sha256: 83dd308883812326ca2acaa43430caa65dcc11516a7244ac7a800df8df461233, source_count: 453}
+  recalls:
+    - {path: workspace/memory/recalls/2026-08-25/memory-recall-277b1bb1226b73b0de57.json, sha256: e7270bd94b66c37c7ca1bf08e500f6e189da9535103f109cc054c8cb4dfd42b4, result_count: 0}
+    - {path: workspace/memory/recalls/2026-08-25/memory-recall-4cd131d28b4fd91b6d6e.json, sha256: dfe466262da9b2742f479a4aa3f3fea805d8ef45365939a22bb4fa931f871b42, result_count: 0}
+new_result_boundary:
+  only_strategy: tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+  prior_evaluation_end: 2026-08-13
+  prospective_extension_end: 2026-08-19
+  parameters_or_regime_change: forbidden
+  final_paper_effect: none
+
