@@ -129,7 +129,27 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         source = paper_runtime_source()
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
         self.assertIn("paper_position", (ROOT / "internal/agentpaper/input.go").read_text(encoding="utf-8"))
-        self.assertIn("stage_decision premarket", source)
+        prepare_start = source.index("prepare_input() {")
+        prepare_end = source.index("rehearse_agent_paper_decision() {", prepare_start)
+        prepare_source = source[prepare_start:prepare_end]
+        self.assertIn('premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"', prepare_source)
+        self.assertNotIn("stage_decision premarket", prepare_source)
+        self.assertIn('if test "$phase" = intraday; then\n    capture_args+=(--preserve-broker-context)', prepare_source)
+
+    def test_notification_delivery_does_not_fail_a_completed_paper_action(self):
+        source = paper_runtime_source()
+        decision_start = source.index("create_agent_paper_decision() {")
+        decision_end = source.index("notify_agent_paper() {", decision_start)
+        decision_source = source[decision_start:decision_end]
+        self.assertIn('notify_agent_paper "$phase" ready || true', decision_source)
+        self.assertIn('notify_agent_paper "$phase" "$decision_mode" || true', decision_source)
+
+        action_cases = source.index('case "$action" in', source.index('CONTROL_OBJECT_KEY=""'))
+        eod_start = source.index("  eod-safety)\n", action_cases)
+        eod_end = source.index("  failure-safety)\n", eod_start)
+        eod_source = source[eod_start:eod_end]
+        self.assertIn("notify_agent_paper eod safe || true", eod_source)
+        self.assertLess(eod_source.index("notify_agent_paper eod safe || true"), eod_source.index("cleanup_agent_paper_day"))
 
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
         template = paper_runtime_source()

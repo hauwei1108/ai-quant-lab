@@ -299,7 +299,6 @@ prepare_input() {
     docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start 2024-07-29 --end "$previous_date" >/dev/null
   else
-    stage_decision premarket
     premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"
   fi
   bundle="$export_root/market-data-$phase-$$.tar.gz"
@@ -317,6 +316,7 @@ prepare_input() {
     --output "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then
+    capture_args+=(--preserve-broker-context)
     capture_args+=(--decision "$premarket_decision_container")
   fi
   docker exec aiql-operational "${capture_args[@]}" >/dev/null
@@ -463,7 +463,7 @@ create_agent_paper_decision() {
   trading_date=$(TZ=Asia/Taipei date +%F)
   state=$(trading_day_state)
   if test "$state" = closed; then
-    notify_agent_paper market-closed closed
+    notify_agent_paper market-closed closed || true
     echo "Agent Paper skipped: TAIFEX market closed date=$trading_date"
     return 0
   fi
@@ -474,7 +474,7 @@ create_agent_paper_decision() {
   if test -s "$target"; then
     test -s "$input_target" || { echo "Agent Paper decision exists without its input snapshot" >&2; return 1; }
     stage_decision "$phase"
-    notify_agent_paper "$phase" ready
+    notify_agent_paper "$phase" ready || true
     return 0
   fi
   prepare_input "$phase"
@@ -497,7 +497,7 @@ create_agent_paper_decision() {
   install -o 10001 -g aiql-runtime -m 0440 "$output" "$target.pending"
   accept_decision "$phase" "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json.pending"
   mv "$target.pending" "$target"
-  notify_agent_paper "$phase" "$decision_mode"
+  notify_agent_paper "$phase" "$decision_mode" || true
 }
 
 notify_agent_paper() {
@@ -897,7 +897,7 @@ status)
       echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
       exit 1
     fi
-    notify_agent_paper eod safe
+    notify_agent_paper eod safe || true
     cleanup_agent_paper_day
     ;;
   failure-safety)

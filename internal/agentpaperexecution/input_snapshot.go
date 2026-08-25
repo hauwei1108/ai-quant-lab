@@ -18,18 +18,25 @@ import (
 )
 
 type AgentInputConfig struct {
-	RepositoryRoot     string
-	WorkspaceRoot      string
-	TaskContextPath    string
-	RunningImageDigest string
-	Phase              agentpaper.Phase
-	PremarketDecision  string
-	MarketBundleSHA256 string
-	Output             string
-	Now                func() time.Time
+	RepositoryRoot        string
+	WorkspaceRoot         string
+	TaskContextPath       string
+	RunningImageDigest    string
+	Phase                 agentpaper.Phase
+	PremarketDecision     string
+	MarketBundleSHA256    string
+	Output                string
+	PreserveBrokerContext bool
+	Now                   func() time.Time
 }
 
+type inputSnapshotBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
+
 func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agentpaper.InputSnapshot, string, error) {
+	return captureAgentPaperInput(ctx, config, NewShioajiBroker)
+}
+
+func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBroker inputSnapshotBrokerFactory) (agentpaper.InputSnapshot, string, error) {
 	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.TaskContextPath == "" || config.Output == "" || len(config.MarketBundleSHA256) != 64 {
 		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 	}
@@ -50,11 +57,13 @@ func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agent
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("active Agent Paper context required")
 	}
 	cycleID := "agent-paper-" + now.Format("20060102")
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID, Now: config.Now})
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID, Now: config.Now})
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
-	defer broker.Cleanup()
+	if !config.PreserveBrokerContext {
+		defer broker.Cleanup()
+	}
 	position, err := broker.Snapshot(ctx, cycleID)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)

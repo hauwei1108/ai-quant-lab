@@ -70,6 +70,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	phaseValue := flags.String("phase", "", "Agent Paper phase")
 	outputPath := flags.String("output", "", "immutable output path")
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
+	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
 	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
 	hostSnapshotPath := flags.String("host-snapshot", "", "fresh systemd Host snapshot JSON")
 	notificationOperation := flags.String("notification-operation", "", "check or mark one Paper day notification")
@@ -148,7 +149,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(ctx, agentpaperexecution.AgentInputConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), TaskContextPath: *taskContextPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, Now: runtimeNow,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, PreserveBrokerContext: *preserveBrokerContext, Now: runtimeNow,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper input capture failed closed:", err)
