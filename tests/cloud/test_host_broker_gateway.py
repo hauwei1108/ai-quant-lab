@@ -164,6 +164,43 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(accepted["exit_code"], 0)
         self.assertEqual(self.calls[0][1][0], "execution-cancel")
 
+    def test_snapshot_uses_the_active_daily_paper_cycle(self) -> None:
+        context = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "simulation-snapshot",
+                    "--context",
+                    context,
+                    "--output",
+                    "/opt/aiql/workspace/risk/snapshots/agent-paper-20260825-simulation-20260825T085000.000000000.json",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+
+        rejected = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "simulation-snapshot",
+                    "--context",
+                    context,
+                    "--output",
+                    "/opt/aiql/workspace/risk/snapshots/agent-paper-status-20260825T085000-simulation-20260825T085000.000000000.json",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(rejected["exit_code"], 2)
+        self.assertEqual(len(self.calls), 1)
+
     def test_allows_read_only_completed_opening_observation(self) -> None:
         response = self.gateway.execute(
             {

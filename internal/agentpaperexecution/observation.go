@@ -12,9 +12,15 @@ type PaperPositionObservation struct {
 	AsOf      time.Time `json:"as_of"`
 }
 
+type positionObservationBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
+
 // ObserveAgentPaperPosition is read-only. It uses the existing simulation-only
 // Broker Gateway and never submits, cancels, or reconciles an order.
 func ObserveAgentPaperPosition(ctx context.Context, repositoryRoot, workspaceRoot, taskID string, now func() time.Time) (PaperPositionObservation, error) {
+	return observeAgentPaperPosition(ctx, repositoryRoot, workspaceRoot, taskID, now, NewShioajiBroker)
+}
+
+func observeAgentPaperPosition(ctx context.Context, repositoryRoot, workspaceRoot, taskID string, now func() time.Time, newBroker positionObservationBrokerFactory) (PaperPositionObservation, error) {
 	if repositoryRoot == "" || workspaceRoot == "" || taskID == "" {
 		return PaperPositionObservation{}, ErrInvalidRequest
 	}
@@ -22,12 +28,11 @@ func ObserveAgentPaperPosition(ctx context.Context, repositoryRoot, workspaceRoo
 		now = time.Now
 	}
 	at := now().In(agentTaipei())
-	cycleID := "agent-paper-status-" + at.Format("20060102T150405")
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: workspaceRoot, CycleID: cycleID, TaskID: taskID, Now: now})
+	cycleID := "agent-paper-" + at.Format("20060102")
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: workspaceRoot, CycleID: cycleID, TaskID: taskID, Now: now})
 	if err != nil {
 		return PaperPositionObservation{}, err
 	}
-	defer broker.Cleanup()
 	snapshot, err := broker.Snapshot(ctx, cycleID)
 	if err != nil || !validSnapshot(snapshot, now().In(agentTaipei())) || snapshot.Position < -1 || snapshot.Position > 1 {
 		return PaperPositionObservation{}, fmt.Errorf("%w: Paper position observation", ErrBrokerStateUnknown)
