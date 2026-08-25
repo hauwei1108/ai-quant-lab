@@ -3255,6 +3255,157 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             BACKTEST.command_coverage(self.args("opening-countermove-holdout-forbidden.json"))
         self.assertEqual(raised.exception.error_code, "research_coverage_holdout_forbidden")
 
+    def test_opening_vwap_acceptance_coverage_uses_hlc3_volume_and_counts_bull_and_bear_without_performance(self):
+        older_dates = [date(2021, 1, 4) + timedelta(days=offset) for offset in range(61)]
+        recent_dates = [date(2024, 1, 2) + timedelta(days=offset) for offset in range(60)]
+        dates = older_dates + recent_dates
+        windows = [
+            {"name": "recent_oos_1", "start": "2020-03-23", "end": "2022-12-30"},
+            {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+        ]
+        self.series = [
+            {"date": trading_day.isoformat(), "contract": "202512", "open": 100.0, "close": 100.0}
+            for trading_day in dates
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "sha256": "bounded-market-hash"}],
+        )
+
+        def minute_days(specialist):
+            result = []
+            for day_index, trading_day in enumerate(dates):
+                if day_index == 3:
+                    continue
+                start_at = datetime.combine(trading_day, datetime.min.time(), tzinfo=BACKTEST.TAIPEI).replace(
+                    hour=8,
+                    minute=46,
+                )
+                bars = []
+                for minute_index in range(300):
+                    signal_close = 101.0 if specialist == "bull_long" else 99.0
+                    close = signal_close if minute_index == 29 else 100.0
+                    if day_index == 1:
+                        close = 100.0
+                    volume = 0.0 if day_index == 2 and minute_index < 30 else 1.0
+                    bars.append(
+                        {
+                            "timestamp": (start_at + timedelta(minutes=minute_index)).isoformat(),
+                            "open": 100.0,
+                            "high": max(100.0, close),
+                            "low": min(100.0, close),
+                            "close": close,
+                            "volume": volume,
+                        }
+                    )
+                result.append({"date": trading_day.isoformat(), "contract": "TXFR1", "bars": bars})
+            return result
+
+        for specialist, regime_direction, expected_long, expected_short in (
+            ("bull_long", "Bull", 117, 0),
+            ("bear_short", "Bear", 0, 117),
+        ):
+            with self.subTest(specialist=specialist):
+                comparison = (
+                    "close_strictly_above_vwap"
+                    if specialist == "bull_long"
+                    else "close_strictly_below_vwap"
+                )
+                allowed_position = "long" if specialist == "bull_long" else "short"
+                self.candidate.update(
+                    {
+                        "engine_id": "tx-regime-opening-vwap-acceptance-intraday",
+                        "market": {"product": "TX", "contract": "TXFR1", "session": "day", "frequency": "1m"},
+                        "parameters": {
+                            "mechanism": "opening_vwap_acceptance",
+                            "specialist": specialist,
+                            "observation_start_timestamp": "08:46",
+                            "observation_end_timestamp": "09:15",
+                            "bar_price_formula": "typical_price_hlc3",
+                            "weighting_field": "volume",
+                            "signal_price_field": "close",
+                            "comparison": comparison,
+                            "entry_timestamp": "09:16",
+                            "exit_timestamp": "13:45",
+                        },
+                        "regime_attribution_lag": "prior_complete_day",
+                        "regime_eligibility": {
+                            "applicable": [
+                                {
+                                    "direction": regime_direction,
+                                    "volatility": ["Low", "Normal", "High"],
+                                    "allowed_positions": [allowed_position],
+                                }
+                            ]
+                        },
+                        "research_coverage": {
+                            "minimum_eligible_regime_observations": 100,
+                            "event_filter": {
+                                "specialist": specialist,
+                                "minimum_total_events": 100,
+                                "minimum_long_events": 100 if specialist == "bull_long" else 0,
+                                "minimum_short_events": 100 if specialist == "bear_short" else 0,
+                                "minimum_recent_window_events": {"recent_oos_1": 30, "recent_oos_2": 30},
+                                "recent_windows": windows,
+                            },
+                        },
+                    }
+                )
+                self.config.update(
+                    {
+                        "start_date": "2020-03-23",
+                        "end_date": "2025-08-19",
+                        "evaluation_start_date": "2020-03-23",
+                        "evaluation_end_date": "2025-08-19",
+                        "specialist": specialist,
+                        "recent_oos_windows": windows,
+                        "final_unseen_history": {
+                            "start": "2025-08-20",
+                            "end": "2026-08-19",
+                            "access": "sealed",
+                        },
+                        "performance_metrics": "forbidden_in_coverage_scope",
+                    }
+                )
+                self.tags = [
+                    {"direction": regime_direction, "volatility": "Normal"}
+                    for _ in dates
+                ]
+                BACKTEST.tag_regimes = lambda *_args: self.tags
+                sealed_end_seen = None
+
+                def load_minutes(_product, _start, _end, *, sealed_end):
+                    nonlocal sealed_end_seen
+                    sealed_end_seen = sealed_end
+                    return (
+                        minute_days(specialist),
+                        [{"type": "shioaji_futures_kbars_1m_manifest", "sha256": f"vwap-{specialist}"}],
+                    )
+
+                BACKTEST.load_shioaji_minute_market = load_minutes
+                args = self.args(f"opening-vwap-{specialist}.json")
+                args.data = "TX"
+                payload, code = BACKTEST.command_coverage(args)
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+
+                self.assertEqual(code, 0)
+                self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+                self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], expected_long)
+                self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], expected_short)
+                self.assertEqual(
+                    payload["data"]["coverage"]["recent_window_event_counts"],
+                    {"recent_oos_1": 57, "recent_oos_2": 60},
+                )
+                self.assertEqual(payload["data"]["coverage"]["zero_or_invalid_opening_volume_days"], 1)
+                self.assertEqual(sealed_end_seen, date(2025, 8, 19))
+                self.assertFalse(artifact["performance_metrics_calculated"])
+                self.assertFalse(artifact["signal_generated"])
+                serialized = json.dumps(artifact, sort_keys=True).lower()
+                self.assertNotIn("net_pnl", serialized)
+                self.assertNotIn("win_rate", serialized)
+                self.assertNotIn("sharpe", serialized)
+
     def test_failed_breakout_coverage_counts_only_exact_same_contract_sideway_reversals(self):
         start_day = date(2025, 1, 1)
         dates = [start_day + timedelta(days=offset) for offset in range(42)]
@@ -4745,6 +4896,238 @@ class MarketCapLeadershipBullResearchRunTests(unittest.TestCase):
         self.assertTrue(all(item["end_of_day_position"] == 0 for item in result["period_log"]))
         self.assertTrue(all(value == 0 for value in result["integrity"].values()))
         self.assertEqual(required_dates_seen, {date.fromisoformat(item["date"]) for item in series[1:]})
+
+
+class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
+    def test_public_hypothesis_run_requires_bound_coverage_and_trades_0916_to_1345_long(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_bounded_market_snapshot": BACKTEST.load_bounded_market_snapshot,
+            "load_shioaji_minute_market": BACKTEST.load_shioaji_minute_market,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            cycle = Path(temporary)
+            (cycle / "hypotheses").mkdir()
+            (cycle / "candidates").mkdir()
+            (cycle / "configs").mkdir()
+            (cycle / "coverage").mkdir()
+            BACKTEST.RUN_ROOT = cycle / "runs"
+            dates = [date(2022, 12, 26) + timedelta(days=offset) for offset in range(5)]
+            series = [
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202508",
+                    "open": 100.0,
+                    "high": 125.0,
+                    "low": 95.0,
+                    "close": 100.0,
+                }
+                for trading_day in dates
+            ]
+            parameters = {
+                "mechanism": "opening_vwap_acceptance",
+                "specialist": "bull_long",
+                "observation_start_timestamp": "08:46",
+                "observation_end_timestamp": "09:15",
+                "bar_price_formula": "typical_price_hlc3",
+                "weighting_field": "volume",
+                "signal_price_field": "close",
+                "comparison": "close_strictly_above_vwap",
+                "entry_timestamp": "09:16",
+                "exit_timestamp": "13:45",
+                "equality_or_zero_volume_result": "cash",
+                "maximum_round_trips_per_day": 1,
+                "end_of_day_flat": True,
+            }
+            common_references = {
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "product_spec": {
+                    "id": "taifex-tx-monthly-contract",
+                    "version": "1.0.0",
+                    "path": "rules/product-specs/tx-1.0.0.json",
+                },
+            }
+            hypothesis = {
+                "research_hypothesis_schema_version": 1,
+                "hypothesis_id": "tx-bull-opening-vwap-acceptance-long",
+                "version": "0.1.0",
+                "status": "frozen",
+                "mode": "research",
+                "engine_id": "tx-regime-opening-vwap-acceptance-intraday",
+                "market": {"product": "TX", "contract": "TXFR1", "session": "day", "frequency": "1m"},
+                "parameters": parameters,
+                "regime_contract": {
+                    "attribution_lag": "prior_complete_day",
+                    "applicable": [{"direction": "Bull", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["long"]}],
+                    "all_other_regimes": "cash",
+                },
+                **common_references,
+                "execution_contract": {
+                    "entry": "09:16 bar open",
+                    "exit": "13:45 bar close",
+                    "stop_loss": "none",
+                    "take_profit": "none",
+                    "overnight_exposure": "forbidden",
+                    "end_of_day_position": 0,
+                },
+                "coverage_gate": {"minimum_total": 100, "recent_oos_1": 30, "recent_oos_2": 30},
+                "signal_effect": "none",
+                "paper_effect": "none",
+                "risk_effect": "none",
+                "broker_effect": "none",
+                "live_effect": "none",
+            }
+            hypothesis_path = cycle / "hypotheses" / "tx-bull-opening-vwap-acceptance-long-0.1.0.yaml"
+            hypothesis_path.write_text(yaml.safe_dump(hypothesis, sort_keys=False), encoding="utf-8")
+            windows = [
+                {"name": "recent_oos_1", "start": "2020-03-23", "end": "2022-12-30"},
+                {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+            ]
+            candidate = {
+                "candidate_schema_version": 5,
+                "strategy_id": hypothesis["hypothesis_id"],
+                "version": "0.1.0",
+                "stage": "idea",
+                "engine_id": hypothesis["engine_id"],
+                "market": hypothesis["market"],
+                "parameters": {key: parameters[key] for key in (
+                    "mechanism", "specialist", "observation_start_timestamp", "observation_end_timestamp",
+                    "bar_price_formula", "weighting_field", "signal_price_field", "comparison",
+                    "entry_timestamp", "exit_timestamp",
+                )},
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_eligibility": {"applicable": hypothesis["regime_contract"]["applicable"]},
+                **{key: common_references[key] for key in ("regime_spec", "product_spec")},
+                "research_lineage": {"hypothesis_fingerprint": BACKTEST.file_hash(hypothesis_path)},
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": {
+                        "specialist": "bull_long",
+                        "minimum_total_events": 100,
+                        "minimum_long_events": 100,
+                        "minimum_short_events": 0,
+                        "minimum_recent_window_events": {"recent_oos_1": 30, "recent_oos_2": 30},
+                        "recent_windows": windows,
+                    },
+                },
+            }
+            candidate_path = cycle / "candidates" / hypothesis_path.name
+            candidate_path.write_text(yaml.safe_dump(candidate, sort_keys=False), encoding="utf-8")
+            coverage_config = {
+                "backtest_config_schema_version": 1,
+                "status": "frozen",
+                "mode": "research",
+                "product": "TX",
+                "session": "day",
+                "start_date": date(2020, 3, 23),
+                "end_date": date(2025, 8, 19),
+                "evaluation_start_date": date(2020, 3, 23),
+                "evaluation_end_date": date(2025, 8, 19),
+                "specialist": "bull_long",
+                "recent_oos_windows": windows,
+                "final_unseen_history": {"start": date(2025, 8, 20), "end": date(2026, 8, 19), "access": "sealed"},
+                "performance_metrics": "forbidden_in_coverage_scope",
+            }
+            coverage_config_path = cycle / "configs" / "bull-recent-pre-holdout-coverage.yaml"
+            coverage_config_path.write_text(yaml.safe_dump(coverage_config, sort_keys=False), encoding="utf-8")
+            profile = BACKTEST.research_coverage_profile(candidate)
+            coverage_artifact = {
+                "research_coverage_precheck_schema_version": 1,
+                "decision": "coverage_sufficient",
+                "candidate_coverage_profile": profile,
+                "candidate_coverage_profile_sha256": BACKTEST.canonical_sha256(profile),
+                "candidate_source": {"path": str(candidate_path), "sha256": BACKTEST.file_hash(candidate_path)},
+                "config": {"path": str(coverage_config_path), "sha256": BACKTEST.file_hash(coverage_config_path)},
+                "coverage": {
+                    "eligible_regime_observations": 100,
+                    "eligible_long_events": 100,
+                    "eligible_short_events": 0,
+                    "recent_window_event_counts": {"recent_oos_1": 30, "recent_oos_2": 70},
+                    "failed_gates": [],
+                },
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+            }
+            coverage_path = cycle / "coverage" / "bull-recent-pre-holdout-coverage.json"
+            coverage_path.write_text(json.dumps(coverage_artifact, sort_keys=True), encoding="utf-8")
+            expected_coverage_hash = BACKTEST.file_hash(coverage_path)
+            baseline = {
+                **{key: coverage_config[key] for key in (
+                    "backtest_config_schema_version", "status", "mode", "product", "session", "start_date",
+                    "end_date", "evaluation_start_date", "evaluation_end_date", "specialist",
+                    "recent_oos_windows", "final_unseen_history",
+                )},
+                "cost_points_per_side": 6,
+                "parameter_search": "forbidden",
+            }
+            baseline_path = cycle / "configs" / "bull-recent-pre-holdout-baseline.yaml"
+            baseline_path.write_text(yaml.safe_dump(baseline, sort_keys=False), encoding="utf-8")
+
+            minute_days = []
+            for index, trading_day in enumerate(dates):
+                start_at = datetime.combine(trading_day, datetime.min.time(), tzinfo=BACKTEST.TAIPEI).replace(hour=8, minute=46)
+                bars = []
+                for minute_index in range(300):
+                    close = 103.0 if index == 2 and minute_index == 29 else 100.0
+                    final_close = 120.0 if index == 2 and minute_index == 299 else close
+                    bar_open = 105.0 if index == 2 and minute_index == 30 else 100.0
+                    bars.append({
+                        "timestamp": (start_at + timedelta(minutes=minute_index)).isoformat(),
+                        "open": bar_open,
+                        "high": max(bar_open, final_close),
+                        "low": min(bar_open, final_close),
+                        "close": final_close,
+                        "volume": 1.0,
+                    })
+                minute_days.append({"date": trading_day.isoformat(), "contract": "TXFR1", "bars": bars})
+
+            BACKTEST.load_bounded_market_snapshot = lambda *_args: ([], [{"type": "market_manifest", "sha256": "daily-hash"}])
+            BACKTEST.front_series = lambda *_args: series
+            BACKTEST.tag_regimes = lambda *_args: [
+                {"date": day.isoformat(), "direction": direction, "volatility": "Normal"}
+                for day, direction in zip(dates, ("uncertain", "Bull", "Bull", "Sideway", "Bull"))
+            ]
+            sealed_end_seen = None
+
+            def load_minutes(_product, _start, _end, *, sealed_end):
+                nonlocal sealed_end_seen
+                sealed_end_seen = sealed_end
+                return minute_days, [{"type": "shioaji_futures_kbars_1m_manifest", "sha256": "minute-hash"}]
+
+            BACKTEST.load_shioaji_minute_market = load_minutes
+            try:
+                payload, code = BACKTEST.command_run(Namespace(
+                    strategy=None,
+                    version=None,
+                    hypothesis_file=str(hypothesis_path),
+                    data="TX",
+                    config=str(baseline_path),
+                ))
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        result = artifact["result"]
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["metrics"]["gross_pnl_points"], 15.0)
+        self.assertEqual(result["metrics"]["total_cost_points"], 12.0)
+        self.assertEqual(result["metrics"]["net_pnl_points"], 3.0)
+        self.assertEqual(result["round_trip_log"][0]["entry_timestamp"], "2022-12-28T09:16:00+08:00")
+        self.assertEqual(result["round_trip_log"][0]["exit_timestamp"], "2022-12-28T13:45:00+08:00")
+        self.assertEqual(result["recent_oos_window_metrics"]["recent_oos_1"]["net_pnl_points"], 3.0)
+        self.assertTrue(all(value == 0 for value in result["integrity"].values()))
+        self.assertEqual(artifact["coverage_binding"]["decision"], "coverage_sufficient")
+        self.assertEqual(artifact["coverage_binding"]["coverage_artifact_sha256"], expected_coverage_hash)
+        self.assertEqual(sealed_end_seen, date(2025, 8, 19))
 
 
 class SidewayRangeContractionResearchRunTests(unittest.TestCase):

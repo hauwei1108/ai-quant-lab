@@ -2,10 +2,10 @@ research_batch_schema_version: 1
 cycle_id: research-20260825-tx-regime-opening-vwap-acceptance
 created_at: 2026-08-25T20:00:00+08:00
 owner: Research Agent
-status: frozen_before_coverage
+status: completed_rejected
 context:
   path: workspace/context/tmf-regime-opening-vwap-acceptance-research-1.0.0.yaml
-  sha256: 05b4e40f1e8dfe8f2f55abd84a12a29b4d743268974c9723b3ddddedc3d0415e
+  sha256: 9a213388da568b538c585c895f47a2d9fe3e454bdcb04b807e30e2e94bb43d2e
 sampling_rule: rules/research-sample-recency.md
 objective: 驗證前一完成日Bull／Bear方向被前30分鐘VWAP接受時，09:16至13:45是否延續。
 research_family: tx-regime-opening-vwap-acceptance
@@ -71,4 +71,35 @@ data_contract:
   evaluation_end: 2025-08-19
   later_snapshot_content_access: forbidden
 evidence_use: {local_result: disclosed_exploratory_only, qualification_requires_prospective_or_exact_aws_development_confirmation: true}
-effects: {strategy_library: none, performance: not_opened, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage_results:
+  bull_long:
+    decision: coverage_sufficient
+    artifact: coverage/bull-recent-pre-holdout-coverage.json
+    sha256: be425bcfed90f72d28511af548aa3a1a001c42ac7338c2c06a8663554acf9a0b
+    total_events: 197
+    recent_oos_1_events: 40
+    recent_oos_2_events: 157
+    failed_gates: []
+  bear_short:
+    decision: coverage_insufficient
+    artifact: coverage/bear-recent-pre-holdout-coverage.json
+    sha256: f13e9e50566aee5b94a872367bd0e4accb38b8242dc8bf74511ecd28c7d097c1
+    total_events: 97
+    recent_oos_1_events: 73
+    recent_oos_2_events: 24
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+performance_results:
+  bull_long:
+    decision: rejected_at_baseline
+    run_id: bt-2e595716bfe8cff77e0e
+    artifact_sha256: d666eb71818a472a973c2bbdb961fd0b40c568423b6e604f136ef8d1183c6b1d
+    artifact_status: summarized_then_removed
+    round_trips: 197
+    gross_pnl_points: 1240
+    total_cost_points: 2364
+    net_pnl_points: -1124
+    stress_execution: not_run_higher_cost_cannot_improve_identical_trades
+    inferred_stress_net_pnl_points: -1912
+  bear_short: not_run_due_coverage
+outputs: {conclusion: conclusion.yaml}
+effects: {strategy_library: none, performance: bull_rejected_bear_not_opened, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

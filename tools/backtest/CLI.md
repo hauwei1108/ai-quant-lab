@@ -134,6 +134,16 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   Sideway／uncertain 或方向不符都保持現金。每條 specialist 分別要求總事件 40、2020–2022 與
   2023–2025 各 15；Coverage 不讀 PnL、勝率或 Sharpe，並只載入 request end 不晚於 2025-08-19 的
   bounded daily/minute snapshots。目前不支援 `run`、Signal、Paper 或 Live。
+- `tx-regime-opening-vwap-acceptance-intraday` 是 Research-only Engine，先分開檢查 Bull-long
+  與 Bear-short。它只使用完整 300 根的 TXFR1 日盤，並以 08:46–09:15 的 30 根 bar 計算
+  `sum(((high+low+close)/3)*volume)/sum(volume)`；總成交量必須為正且所有輸入必須有限。
+  Bull 必須是前一完成日 Bull 且 09:15 close 嚴格高於 VWAP；Bear 為前一完成日 Bear 且 close
+  嚴格低於 VWAP。相等、零成交量、缺 bar、其他 Regime 或方向不符都保持現金。每條 specialist
+  分別要求總事件 100、2020–2022 與 2023–2025 各 30；Coverage 不讀績效或產生 Signal，且只載入
+  request end 不晚於 2025-08-19 的 bounded daily/minute snapshots。只有通過 Coverage 的 frozen Bull
+  hypothesis 可用 `run --hypothesis-file`，而且 Run 必須精確綁定 Candidate、Coverage Config 與成功的
+  Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。Bear 因
+  Coverage 不足禁止計算績效。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
   前一完整日的四碼證券市值加權日內報酬必須嚴格大於零且嚴格高於橫截面中位數，prior-completed
   Regime 必須是 Bull Low／Normal／High；不使用 TX 訊號日方向。下一完整日必須維持同一明確契約、

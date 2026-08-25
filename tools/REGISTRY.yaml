@@ -704,6 +704,12 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          tx-regime-opening-vwap-acceptance-intraday:
+            specialists: [bull_long, bear_short]
+            total_minimum_events_each: 100
+            recent_window_minimums_each: {recent_oos_1: 30, recent_oos_2: 30}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-regime-opening-countermove-failure-intraday:
             specialists: [bull_long, bear_short]
             total_minimum_events_each: 40
@@ -756,6 +762,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - tx-regime-opening-vwap-acceptance-intraday
       - tx-prior-day-range-contraction-sideway-reversal-intraday
       - tx-trend-following
       - tx-sideway-mean-reversion
@@ -808,7 +815,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.90.0
+    engine_version: 1.92.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -839,6 +846,19 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      tx-regime-opening-vwap-acceptance-intraday:
+        capability: coverage_and_bull_historical_run
+        run_runtime: frozen_bull_hypothesis_with_exact_successful_coverage_binding_only
+        bear_performance: forbidden_after_coverage_insufficient
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        signal: prior_completed_Bull_and_0915_close_strictly_above_0846_0915_HLC3_volume_VWAP
+        execution: same_day_0916_bar_open_long_to_1345_bar_close
+        stop_or_target: none
+        maximum_round_trips_per_day: 1
+        sealed_evaluation_end: '2025-08-19'
+        qualification_eligible: false
+        overnight_exposure: forbidden
       tx-prior-day-range-contraction-sideway-reversal-intraday:
         signal: prior_completed_sideway_range_contraction_body_reversal
         execution: next_complete_same_contract_day_open_to_close
@@ -1197,6 +1217,14 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-regime-opening-vwap-acceptance-intraday:
+          source_product: TXFR1 complete 300-bar day
+          opening_window: 08:46_through_09:15_exactly_30_bars
+          vwap: sum_HLC3_typical_price_times_volume_divided_by_positive_finite_total_volume
+          signal: prior_completed_Bull_close_strictly_above_vwap_long_or_prior_completed_Bear_close_strictly_below_vwap_short
+          recent_window_minimums: recent_oos_1_30_recent_oos_2_30_total_100_per_specialist
+          sealed_evaluation_end: '2025-08-19'
+          performance_support: frozen_Bull_only_after_exact_coverage_binding
         tx-regime-opening-countermove-failure-intraday:
           source_product: TXFR1 complete 300-bar day
           signal: prior_completed_regime_plus_strict_0900_countermove_and_0915_open_recross

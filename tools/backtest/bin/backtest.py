@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.90.0"
+ENGINE_VERSION = "1.92.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
@@ -50,6 +50,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tx-regime-opening-vwap-acceptance-intraday",
     "tx-trend-following",
     "tx-sideway-mean-reversion",
     "tx-sideway-confirmed-reversion",
@@ -90,6 +91,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-regime-opening-vwap-acceptance-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -118,6 +120,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tx-regime-opening-vwap-acceptance-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
@@ -207,6 +210,10 @@ from tools.backtest.lib.total_turnover_intraday import (
 from tools.backtest.lib.market_cap_leadership_intraday import (
     MarketCapLeadershipIntradayError,
     evaluate_market_cap_leadership_bull_intraday,
+)
+from tools.backtest.lib.opening_vwap_acceptance_intraday import (
+    OpeningVwapAcceptanceIntradayError,
+    evaluate_opening_vwap_acceptance_bull_intraday,
 )
 from tools.backtest.lib.range_contraction_intraday import (
     RangeContractionIntradayError,
@@ -806,7 +813,10 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         )
     regime_attribution_lag = candidate.get("regime_attribution_lag")
     allowed_regime_lags = (None, "prior_completed_day")
-    if engine_id == "tx-regime-opening-countermove-failure-intraday":
+    if engine_id in {
+        "tx-regime-opening-countermove-failure-intraday",
+        "tx-regime-opening-vwap-acceptance-intraday",
+    }:
         allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
     if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
         allowed_regime_lags = (*allowed_regime_lags, "completed_daily_observation_at_entry_and_exit")
@@ -886,6 +896,73 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_total_events": 40,
             "minimum_long_events": 40 if specialist == "bull_long" else 0,
             "minimum_short_events": 40 if specialist == "bear_short" else 0,
+            "minimum_recent_window_events": dict(minimum_recent),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-regime-opening-vwap-acceptance-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        specialist = parameters.get("specialist") if isinstance(parameters, dict) else None
+        comparison = (
+            "close_strictly_above_vwap"
+            if specialist == "bull_long"
+            else "close_strictly_below_vwap"
+        )
+        expected_parameters = {
+            "mechanism": "opening_vwap_acceptance",
+            "specialist": specialist,
+            "observation_start_timestamp": "08:46",
+            "observation_end_timestamp": "09:15",
+            "bar_price_formula": "typical_price_hlc3",
+            "weighting_field": "volume",
+            "signal_price_field": "close",
+            "comparison": comparison,
+            "entry_timestamp": "09:16",
+            "exit_timestamp": "13:45",
+        }
+        expected_direction = "Bull" if specialist == "bull_long" else "Bear"
+        expected_position = "long" if specialist == "bull_long" else "short"
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        expected_windows = [
+            {"name": "recent_oos_1", "start": "2020-03-23", "end": "2022-12-30"},
+            {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+        ]
+        minimum_recent = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        if (
+            specialist not in {"bull_long", "bear_short"}
+            or not isinstance(parameters, dict)
+            or any(parameters.get(key) != value for key, value in expected_parameters.items())
+            or eligibility.get("applicable")
+            != [
+                {
+                    "direction": expected_direction,
+                    "volatility": ["Low", "Normal", "High"],
+                    "allowed_positions": [expected_position],
+                }
+            ]
+            or not isinstance(event_filter, dict)
+            or event_filter.get("specialist") != specialist
+            or event_filter.get("minimum_total_events") != 100
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != (100 if specialist == "bull_long" else 0)
+            or event_filter.get("minimum_short_events") != (100 if specialist == "bear_short" else 0)
+            or minimum_recent != {"recent_oos_1": 30, "recent_oos_2": 30}
+            or normalized_windows != expected_windows
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "開盤 VWAP 接受 Coverage 必須固定 HLC3 成交量加權公式、專家方向與兩段近期門檻",
+            )
+        profile["event_filter"] = {
+            **expected_parameters,
+            "minimum_total_events": 100,
+            "minimum_long_events": 100 if specialist == "bull_long" else 0,
+            "minimum_short_events": 100 if specialist == "bear_short" else 0,
             "minimum_recent_window_events": dict(minimum_recent),
             "recent_windows": normalized_windows,
         }
@@ -4158,6 +4235,145 @@ def opening_countermove_failure_event_coverage(
     }
 
 
+def opening_vwap_acceptance_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    minute_days: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+) -> dict[str, Any]:
+    """Count strict 09:15 HLC3-volume VWAP acceptance events without PnL."""
+
+    event_filter = profile["event_filter"]
+    specialist = str(event_filter["specialist"])
+    expected_direction = "Bull" if specialist == "bull_long" else "Bear"
+    expected_position = "long" if specialist == "bull_long" else "short"
+    days_by_date = {str(item.get("date")): item for item in minute_days}
+    windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in event_filter["recent_windows"]
+    }
+    recent_counts = {name: 0 for name in windows}
+    eligible_events = 0
+    complete_minute_days = 0
+    valid_opening_vwap_days = 0
+    zero_or_invalid_volume_days = 0
+    strict_acceptance_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for observation, tag in zip(series, tags):
+        observation_date = parse_day(observation.get("date"), "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        minute_day = days_by_date.get(observation_date.isoformat())
+        if (
+            not isinstance(minute_day, dict)
+            or minute_day.get("contract") != "TXFR1"
+            or not isinstance(minute_day.get("bars"), list)
+            or len(minute_day["bars"]) != 300
+        ):
+            continue
+        expected_start = datetime.combine(
+            observation_date,
+            datetime.min.time(),
+            tzinfo=TAIPEI,
+        ).replace(hour=8, minute=46)
+        opening_bars: list[dict[str, Any]] = []
+        continuous = True
+        for index, bar in enumerate(minute_day["bars"]):
+            if not isinstance(bar, dict):
+                continuous = False
+                break
+            expected_timestamp = expected_start + timedelta(minutes=index)
+            try:
+                timestamp = datetime.fromisoformat(str(bar.get("timestamp")))
+            except ValueError:
+                continuous = False
+                break
+            if timestamp != expected_timestamp:
+                continuous = False
+                break
+            if index < 30:
+                opening_bars.append(bar)
+        if not continuous or len(opening_bars) != 30:
+            continue
+        complete_minute_days += 1
+
+        weighted_sum = 0.0
+        total_volume = 0.0
+        signal_close: float | None = None
+        valid_opening = True
+        for index, bar in enumerate(opening_bars):
+            try:
+                high = float(bar["high"])
+                low = float(bar["low"])
+                close = float(bar["close"])
+                volume = float(bar["volume"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                valid_opening = False
+                break
+            if not all(math.isfinite(value) for value in (high, low, close, volume)) or volume < 0:
+                valid_opening = False
+                break
+            typical_price = (high + low + close) / 3.0
+            weighted_sum += typical_price * volume
+            total_volume += volume
+            if index == 29:
+                signal_close = close
+        if (
+            not valid_opening
+            or signal_close is None
+            or not math.isfinite(weighted_sum)
+            or not math.isfinite(total_volume)
+            or total_volume <= 0
+        ):
+            zero_or_invalid_volume_days += 1
+            continue
+        opening_vwap = weighted_sum / total_volume
+        if not math.isfinite(opening_vwap):
+            zero_or_invalid_volume_days += 1
+            continue
+        valid_opening_vwap_days += 1
+        accepted = (
+            signal_close > opening_vwap
+            if specialist == "bull_long"
+            else signal_close < opening_vwap
+        )
+        if not accepted:
+            continue
+        strict_acceptance_observations += 1
+        if (
+            tag.get("direction") != expected_direction
+            or tag.get("volatility") not in {"Low", "Normal", "High"}
+            or not coverage_regime_applicable(tag, profile["regime_eligibility"])
+        ):
+            continue
+        eligible_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in windows.items():
+            if window_start <= observation_date <= window_end:
+                recent_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": eligible_events,
+        "eligible_long_events": eligible_events if expected_position == "long" else 0,
+        "eligible_short_events": eligible_events if expected_position == "short" else 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_counts,
+        "complete_txfr1_minute_days": complete_minute_days,
+        "valid_opening_vwap_days": valid_opening_vwap_days,
+        "zero_or_invalid_opening_volume_days": zero_or_invalid_volume_days,
+        "strict_opening_vwap_acceptance_observations": strict_acceptance_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
 def market_cap_leadership_bull_event_coverage(
     series: list[dict[str, Any]],
     tags: list[dict[str, Any]],
@@ -5232,6 +5448,123 @@ def load_run_subject(args: argparse.Namespace):
         raise CliError(2, "strategy_version_required", "正式 Strategy 必須指定版本")
     strategy, path, digest = load_strategy(strategy_id, version)
     return strategy, path, digest, strategy_id, version, "formal_strategy"
+
+
+def load_opening_vwap_coverage_binding(
+    hypothesis: dict[str, Any],
+    hypothesis_path: Path,
+    hypothesis_hash: str,
+    run_config: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Bind Bull performance to the exact successful public Coverage artifact."""
+
+    if hypothesis.get("hypothesis_id") != "tx-bull-opening-vwap-acceptance-long":
+        raise CliError(
+            4,
+            "opening_vwap_specialist_not_authorized",
+            "Only the Bull specialist passed Coverage and may enter performance",
+        )
+    cycle_root = hypothesis_path.parent.parent
+    candidate_path = cycle_root / "candidates" / hypothesis_path.name
+    coverage_config_path = cycle_root / "configs" / "bull-recent-pre-holdout-coverage.yaml"
+    coverage_path = cycle_root / "coverage" / "bull-recent-pre-holdout-coverage.json"
+    try:
+        candidate, resolved_candidate_path, candidate_hash = load_yaml(
+            str(candidate_path),
+            "Opening VWAP Candidate",
+        )
+        coverage_config, resolved_coverage_config_path, coverage_config_hash = load_yaml(
+            str(coverage_config_path),
+            "Opening VWAP Coverage Config",
+        )
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(
+            4,
+            "opening_vwap_coverage_binding_invalid",
+            "Bull opening VWAP performance requires its exact successful Coverage artifact",
+        ) from exc
+    if not isinstance(coverage_artifact, dict):
+        raise CliError(
+            4,
+            "opening_vwap_coverage_binding_invalid",
+            "Bull opening VWAP Coverage artifact must be an object",
+        )
+    candidate_parameters = candidate.get("parameters")
+    hypothesis_parameters = hypothesis.get("parameters")
+    expected_candidate_keys = (
+        "mechanism",
+        "specialist",
+        "observation_start_timestamp",
+        "observation_end_timestamp",
+        "bar_price_formula",
+        "weighting_field",
+        "signal_price_field",
+        "comparison",
+        "entry_timestamp",
+        "exit_timestamp",
+    )
+    lineage = candidate.get("research_lineage")
+    profile = research_coverage_profile(candidate)
+    candidate_source = coverage_artifact.get("candidate_source")
+    coverage_source = coverage_artifact.get("config")
+    coverage = coverage_artifact.get("coverage")
+    if (
+        candidate.get("strategy_id") != hypothesis.get("hypothesis_id")
+        or str(candidate.get("version")) != str(hypothesis.get("version"))
+        or candidate.get("engine_id") != hypothesis.get("engine_id")
+        or not isinstance(candidate_parameters, dict)
+        or not isinstance(hypothesis_parameters, dict)
+        or any(candidate_parameters.get(key) != hypothesis_parameters.get(key) for key in expected_candidate_keys)
+        or not isinstance(lineage, dict)
+        or lineage.get("hypothesis_fingerprint") != hypothesis_hash
+        or not isinstance(candidate_source, dict)
+        or candidate_source.get("sha256") != candidate_hash
+        or not isinstance(coverage_source, dict)
+        or coverage_source.get("sha256") != coverage_config_hash
+        or coverage_artifact.get("decision") != "coverage_sufficient"
+        or coverage_artifact.get("candidate_coverage_profile") != profile
+        or coverage_artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile)
+        or coverage_artifact.get("performance_metrics_calculated") is not False
+        or coverage_artifact.get("signal_generated") is not False
+        or not isinstance(coverage, dict)
+        or coverage.get("eligible_regime_observations", 0) < 100
+        or coverage.get("eligible_long_events", 0) < 100
+        or coverage.get("eligible_short_events") != 0
+        or coverage.get("recent_window_event_counts", {}).get("recent_oos_1", 0) < 30
+        or coverage.get("recent_window_event_counts", {}).get("recent_oos_2", 0) < 30
+        or coverage.get("failed_gates") != []
+        or coverage_config.get("specialist") != "bull_long"
+        or coverage_config.get("start_date") != run_config.get("start_date")
+        or coverage_config.get("end_date") != run_config.get("end_date")
+        or coverage_config.get("evaluation_start_date") != run_config.get("evaluation_start_date")
+        or coverage_config.get("evaluation_end_date") != run_config.get("evaluation_end_date")
+        or coverage_config.get("recent_oos_windows") != run_config.get("recent_oos_windows")
+        or coverage_config.get("final_unseen_history") != run_config.get("final_unseen_history")
+    ):
+        raise CliError(
+            4,
+            "opening_vwap_coverage_binding_invalid",
+            "Bull opening VWAP hypothesis, Candidate, Coverage and run config must match exactly",
+        )
+    coverage_hash = file_hash(coverage_path)
+    binding = {
+        "decision": "coverage_sufficient",
+        "candidate_sha256": candidate_hash,
+        "coverage_config_sha256": coverage_config_hash,
+        "coverage_artifact_sha256": coverage_hash,
+        "eligible_long_events": int(coverage["eligible_long_events"]),
+        "recent_window_event_counts": dict(coverage["recent_window_event_counts"]),
+    }
+    return binding, [
+        {"type": "research_candidate", "path": str(resolved_candidate_path), "sha256": candidate_hash},
+        {
+            "type": "research_coverage_config",
+            "path": str(resolved_coverage_config_path),
+            "sha256": coverage_config_hash,
+        },
+        {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
+    ]
 
 
 def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
@@ -16811,6 +17144,7 @@ def command_health(_: argparse.Namespace):
                 "bear_friday_exact_event_count": True,
                 "market_cap_leadership_bull_exact_event_count": True,
                 "regime_opening_countermove_failure_exact_event_count": True,
+                "regime_opening_vwap_acceptance_exact_event_count": True,
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
                 "cross_session_intersection": False,
@@ -16876,7 +17210,11 @@ def command_coverage(args: argparse.Namespace):
     opening_countermove_engine = (
         profile.get("engine_id") == "tx-regime-opening-countermove-failure-intraday"
     )
-    if opening_countermove_engine:
+    opening_vwap_engine = (
+        profile.get("engine_id") == "tx-regime-opening-vwap-acceptance-intraday"
+    )
+    bounded_opening_minute_engine = opening_countermove_engine or opening_vwap_engine
+    if bounded_opening_minute_engine:
         sealed_end = date(2025, 8, 19)
         expected_final_unseen = {
             "start": "2025-08-20",
@@ -16887,7 +17225,7 @@ def command_coverage(args: argparse.Namespace):
             raise CliError(
                 2,
                 "research_coverage_holdout_forbidden",
-                "開盤逆勢失敗 Coverage 不得讀取 2025-08-20 之後的封存資料",
+                "開盤分鐘研究 Coverage 不得讀取 2025-08-20 之後的封存資料",
             )
         if (
             start != date(2020, 3, 23)
@@ -16902,7 +17240,7 @@ def command_coverage(args: argparse.Namespace):
             raise CliError(
                 2,
                 "research_coverage_event_config_mismatch",
-                "開盤逆勢失敗 Coverage Config 必須維持凍結日期、專家與封存邊界",
+                "開盤分鐘研究 Coverage Config 必須維持凍結日期、專家與封存邊界",
             )
     market_start = start
     if profile.get("engine_id") in {
@@ -16921,13 +17259,13 @@ def command_coverage(args: argparse.Namespace):
             raise CliError(2, "research_coverage_window_invalid", "ETF attention 暖身資料必須早於評估期間")
     rows, market_evidence = (
         load_bounded_market_snapshot(args.data, market_start, end)
-        if opening_countermove_engine
+        if bounded_opening_minute_engine
         else load_market(args.data, market_start, end)
     )
     series = front_series(rows, "day")
     minute_coverage_days: list[dict[str, Any]] = []
     minute_coverage_evidence: list[dict[str, Any]] = []
-    if opening_countermove_engine:
+    if bounded_opening_minute_engine:
         minute_coverage_days, minute_coverage_evidence = load_shioaji_minute_market(
             args.data,
             start,
@@ -18003,6 +18341,20 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-regime-opening-vwap-acceptance-intraday":
+        exact_event_coverage = opening_vwap_acceptance_event_coverage(
+            series,
+            coverage_tags,
+            minute_coverage_days,
+            profile,
+            evaluation_start,
+            evaluation_end,
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         exact_event_coverage = total_turnover_participation_event_coverage(
             series,
@@ -18484,6 +18836,7 @@ def command_coverage(args: argparse.Namespace):
             )
         if profile.get("engine_id") in {
             "tx-regime-opening-countermove-failure-intraday",
+            "tx-regime-opening-vwap-acceptance-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
@@ -18557,6 +18910,7 @@ def command_coverage(args: argparse.Namespace):
             )
         if profile.get("engine_id") in {
             "tx-regime-opening-countermove-failure-intraday",
+            "tx-regime-opening-vwap-acceptance-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
@@ -18929,6 +19283,15 @@ def command_run(args: argparse.Namespace):
     if engine_id not in SUPPORTED_STRATEGIES:
         raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
+    coverage_binding: dict[str, Any] | None = None
+    coverage_binding_evidence: list[dict[str, Any]] = []
+    if engine_id == "tx-regime-opening-vwap-acceptance-intraday":
+        coverage_binding, coverage_binding_evidence = load_opening_vwap_coverage_binding(
+            strategy,
+            strategy_path,
+            strategy_hash,
+            config,
+        )
     regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
     product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
     validate_product_alignment(strategy, product_spec, args.data, config)
@@ -18951,6 +19314,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-top10-turnover-concentration-intraday",
             "tx-taiwan-sbl-short-pressure-intraday",
             "tx-dealer-hedging-pressure-intraday",
+            "tx-regime-opening-vwap-acceptance-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -19016,6 +19380,7 @@ def command_run(args: argparse.Namespace):
         == "regime_shock_flip_opening_confirmation"
     )
     if engine_id in {
+        "tx-regime-opening-vwap-acceptance-intraday",
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
@@ -19025,6 +19390,11 @@ def command_run(args: argparse.Namespace):
             args.data,
             start,
             end,
+            **(
+                {"sealed_end": date(2025, 8, 19)}
+                if engine_id == "tx-regime-opening-vwap-acceptance-intraday"
+                else {}
+            ),
         )
         data_evidence = [*data_evidence, *minute_evidence]
     if engine_id == "tx-global-risk-night-response-intraday":
@@ -19301,6 +19671,10 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "market_cap_leadership_intraday.py").resolve()
         )
+    elif engine_id == "tx-regime-opening-vwap-acceptance-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "opening_vwap_acceptance_intraday.py").resolve()
+        )
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "range_contraction_intraday.py").resolve()
@@ -19328,6 +19702,11 @@ def command_run(args: argparse.Namespace):
         "data_sha256": data_hash,
         "regime_sha256": regime_hash,
         "product_spec_sha256": product_spec_hash,
+        "coverage_binding_sha256": (
+            coverage_binding["coverage_artifact_sha256"]
+            if coverage_binding is not None
+            else None
+        ),
     }
     run_id = "bt-" + hashlib.sha256(
         "|".join(
@@ -19339,6 +19718,11 @@ def command_run(args: argparse.Namespace):
                 data_hash,
                 regime_hash or "no-regime",
                 product_spec_hash or "no-product-spec",
+                (
+                    coverage_binding["coverage_artifact_sha256"]
+                    if coverage_binding is not None
+                    else "no-coverage-binding"
+                ),
             ]
         ).encode("utf-8")
         ).hexdigest()[:20]
@@ -19363,6 +19747,7 @@ def command_run(args: argparse.Namespace):
             else []
         ),
         *data_evidence,
+        *coverage_binding_evidence,
     ]
     try:
         if engine_id == "tx-trend-following":
@@ -19530,6 +19915,19 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except MarketCapLeadershipIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-regime-opening-vwap-acceptance-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Opening VWAP acceptance requires a versioned Regime specification")
+            try:
+                result = evaluate_opening_vwap_acceptance_bull_intraday(
+                    series,
+                    minute_days or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except OpeningVwapAcceptanceIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
             if regime_spec is None:
@@ -19821,6 +20219,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-session-feature-intraday"
                 else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
                 if engine_id == "tx-prior-day-minute-structure-intraday"
+                else "prior_complete_bull_plus_completed_0915_hlc3_volume_vwap_same_day_0916_to_1345_long"
+                if engine_id == "tx-regime-opening-vwap-acceptance-intraday"
                 else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
                 if engine_id == "tx-same-day-opening-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
@@ -19981,6 +20381,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-session-feature-intraday"
             else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
             if engine_id == "tx-prior-day-minute-structure-intraday"
+            else "prior_complete_bull_plus_completed_0915_hlc3_volume_vwap_same_day_0916_to_1345_long"
+            if engine_id == "tx-regime-opening-vwap-acceptance-intraday"
             else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
             if engine_id == "tx-same-day-opening-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
@@ -20058,6 +20460,7 @@ def command_run(args: argparse.Namespace):
         "product_spec_sha256": product_spec_hash,
         "config": json_safe(config),
         "input_fingerprint": input_fingerprint,
+        "coverage_binding": coverage_binding,
         "result": result,
         "evidence": artifact_evidence,
         "lifecycle_effect": "none",

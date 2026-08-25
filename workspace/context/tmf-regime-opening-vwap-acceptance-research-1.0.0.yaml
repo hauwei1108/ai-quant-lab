@@ -3,8 +3,10 @@ context_id: tmf-regime-opening-vwap-acceptance-research
 version: 1.0.0
 task_id: tmf-regime-opening-vwap-acceptance-research-20260825
 mode: research
-status: active
+status: completed
 created_at: 2026-08-25T19:55:00+08:00
+updated_at: 2026-08-25T20:20:00+08:00
+completed_at: 2026-08-25T20:20:00+08:00
 owner: AI Quant Team
 objective: 驗證前一完成日Regime方向是否被日盤前30分鐘的成交量加權價格接受，並延續至日盤收盤
 base_context:
@@ -60,4 +62,3 @@ safety:
 completion:
   accepted_outcomes: [zero_survivors, bull_only_exploratory_survivor, bear_only_exploratory_survivor, two_exploratory_survivors]
   required_output: coverage-first conclusion with prior-result disclosure and final unseen period unopened
-

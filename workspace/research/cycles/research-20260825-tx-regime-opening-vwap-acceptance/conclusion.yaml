@@ -1,0 +1,70 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-tx-regime-opening-vwap-acceptance
+created_at: 2026-08-25T20:20:00+08:00
+owner: Research Agent
+status: completed
+decision: bull_rejected_at_baseline_bear_rejected_before_performance
+plain_language_conclusion: Bull時09:15站在前30分鐘VWAP上方確實有正毛利，但平均每筆毛利約6.3點，付不起固定12點來回成本；Bear事件在近期不足，依法完全不看損益。這個盤中確認不能形成可交易Edge。
+selection_integrity:
+  frozen_commit: ba4c63e
+  related_vwap_results_disclosed_before_current_selection: true
+  current_selection_before_event_counts_and_current_pnl: true
+  thresholds_changed_after_results: false
+  post_result_volatility_filter_used: false
+  final_unseen_content_accessed: false
+coverage:
+  bull_long:
+    artifact: coverage/bull-recent-pre-holdout-coverage.json
+    sha256: be425bcfed90f72d28511af548aa3a1a001c42ac7338c2c06a8663554acf9a0b
+    decision: coverage_sufficient
+    required: {total: 100, recent_oos_1: 30, recent_oos_2: 30}
+    observed: {total: 197, long: 197, recent_oos_1: 40, recent_oos_2: 157}
+  bear_short:
+    artifact: coverage/bear-recent-pre-holdout-coverage.json
+    sha256: f13e9e50566aee5b94a872367bd0e4accb38b8242dc8bf74511ecd28c7d097c1
+    decision: coverage_insufficient
+    required: {total: 100, recent_oos_1: 30, recent_oos_2: 30}
+    observed: {total: 97, short: 97, recent_oos_1: 73, recent_oos_2: 24}
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+    performance: {execution: not_run, metrics_calculated: false}
+bull_baseline:
+  run_id: bt-2e595716bfe8cff77e0e
+  artifact_sha256: d666eb71818a472a973c2bbdb961fd0b40c568423b6e604f136ef8d1183c6b1d
+  artifact_status: summarized_then_removed
+  engine: {id: tx-regime-opening-vwap-acceptance-intraday, version: 1.92.0}
+  cost: {points_per_side: 6, round_trip_points: 12}
+  metrics:
+    round_trips: 197
+    gross_pnl_points: 1240
+    average_gross_points_per_trade: 6.2944
+    total_cost_points: 2364
+    net_pnl_points: -1124
+    largest_winner_net_points: 290
+    net_without_largest_winner_points: -1414
+  chronological_windows:
+    recent_oos_1: {trades: 40, gross: -208, cost: 480, net: -688}
+    recent_oos_2: {trades: 157, gross: 1448, cost: 1884, net: -436}
+  volatility_diagnostic:
+    Bull-High: {trades: 56, gross: 778, cost: 672, net: 106}
+    Bull-Low: {trades: 82, gross: 639, cost: 984, net: -345}
+    Bull-Normal: {trades: 59, gross: -177, cost: 708, net: -885}
+  gate_failures: [net_positive_at_baseline, recent_oos_1_positive, recent_oos_2_positive, net_without_largest_winner_positive]
+  integrity: {future_regime: 0, post_sealed_history: 0, forbidden_regime: 0, multiple_round_trips_same_day: 0, overnight: 0, end_of_day_open_positions: 0, wrong_entry_or_exit_timestamp: 0}
+stress:
+  execution: not_run
+  reason: 相同197筆交易提高成本不可能改善已失敗結果
+  inferred_at_8_points_per_side: {gross: 1240, cost: 3152, net: -1912, recent_oos_1_net: -848, recent_oos_2_net: -1064}
+interpretation:
+  - 近期Bull方向有正毛利，但每筆平均毛利低於一半來回成本，因此不是降低年度一致性要求可以解決的問題。
+  - Bull-High子類成本後小幅為正是在看完整Bull結果後才知道，不能事後只留下High救援本規則。
+  - Bear近期事件不足，舊VWAP結果曾見空方較強也不能成為偷看本次Bear損益的理由。
+research_frontier:
+  rejected_exact_rules:
+    - prior Bull plus 09:15 close above 08:46–09:15 HLC3-volume VWAP, then 09:16 long to close
+    - prior Bear mirror rule as a historically testable candidate, due recent coverage insufficiency
+  retained_value: 早盤價格相對VWAP包含弱方向資訊，但不足以支付高頻進出成本；下一步不再用VWAP幅度、時間或Bull-High過濾救援。
+  next_direction_requirement: 使用與早盤價格位置不同、能事前減少低品質交易的獨立資訊來源，或轉向持有期更長而成本占比更低的Regime策略。
+final_unseen_history:
+  period: 2025-08-20 through 2026-08-19
+  access: sealed_not_read_by_this_cycle
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
