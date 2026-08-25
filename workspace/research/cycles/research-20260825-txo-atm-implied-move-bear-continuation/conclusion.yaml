@@ -1,0 +1,79 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-txo-atm-implied-move-bear-continuation
+created_at: 2026-08-25T23:39:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance_due_insufficient_exact_coverage
+hypothesis: txo-atm-implied-move-bear-continuation@0.1.0
+plain_language_conclusion: 選擇權 ATM Call 加 Put 總保費升到過去一年第80百分位、同日 TX 收跌且前一完成 Regime 為 Bear 的組合太少見；封存前只有39次，近期2023–2025更只有10次。樣本不足，因此不看賺賠、不登錄策略，也不排入 Experimental Paper。
+selection_integrity:
+  exact_registered_or_research_family_found_before_selection: false
+  related_put_call_ratio_positioning_and_downside_skew_results_disclosed: true
+  hypothesis_and_thresholds_frozen_before_coverage: true
+  thresholds_or_direction_changed_after_result: false
+  performance_opened: false
+  final_unseen_content_accessed: false
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: ead63b4893cd4666166afee3e37378842cbbc71443e6fdacaeb586affcf5c809
+  decision: coverage_insufficient
+  period: 2019-01-02 through 2025-08-19
+  required: {total: 100, short: 100, recent_oos_1: 40, recent_oos_2: 40}
+  observed:
+    total: 39
+    short: 39
+    long: 0
+    recent_oos_1: 29
+    recent_oos_2: 10
+    Bear_High: 34
+    Bear_Normal: 5
+    Bear_Low: 0
+  failed_gates:
+    - minimum_total_events
+    - minimum_short_events
+    - minimum_recent_oos_1_events
+    - minimum_recent_oos_2_events
+data_diagnostics:
+  market_day_observations: 1610
+  monthly_contract_observations: 1538
+  futures_reference_observations: 1538
+  paired_atm_option_observations: 1537
+  prior_percentile_ready_observations: 1411
+  high_premium_observations: 364
+  high_premium_and_negative_tx_observations: 174
+  contract_change_cash_observations: 5
+  expiry_cash_observations: 18
+  calendar_gap_cash_observations: 0
+  incomplete_execution_cash_observations: 0
+performance:
+  execution: not_run
+  metrics_calculated: false
+  pnl: unavailable_by_design
+  reason: 事前 Coverage Gate 失敗；禁止用績效救援稀少事件
+strategy_registration:
+  execution: not_run
+  reason: Coverage insufficient Candidate 不得登錄
+sealed_data_policy:
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: Coverage 失敗，最後未看樣本保持封存
+anti_rescue:
+  premium_percentile_lowered: false
+  lookback_or_minimum_history_changed: false
+  atm_tolerance_or_expiry_window_changed: false
+  Bear_gate_expanded: false
+  direction_inverted: false
+  negative_TX_confirmation_removed: false
+  performance_opened: false
+research_implication:
+  rejected_claim: 高 ATM 總保費加 Bear 收跌具有足夠自然頻率，可可靠檢驗隔日日盤續跌
+  useful_observation: 1411個分位準備完成日中有364個高保費日，但加入TX收跌、Bear與可執行交集後只剩39次；2023–2025只有10次，不能用舊期29次掩蓋近期稀少
+  prohibited_next_step: 不得降低80分位、縮短126／252參考、擴大到Sideway、取消TX收跌確認、放寬日期或開最後Holdout
+  next_frontier: 離開同一選擇權恐慌保費家族，下一個日盤Bear／Sideway方向必須使用不同資訊來源，或先接受目前沒有第二條Paper候選而繼續累積前瞻證據
+tooling:
+  initial_gap: research_coverage_engine_invalid
+  human_decision: A
+  resolved_capability: coverage_only
+  backtest_engine_version: 1.94.0
+  targeted_public_cli_test: passed
+  full_backtest_tests: 258_passed
+effects: {strategy_library: none, signal: none, performance_backtest: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, aws: none, deployment: none, live: none}

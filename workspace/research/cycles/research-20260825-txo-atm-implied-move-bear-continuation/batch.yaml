@@ -1,0 +1,26 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-txo-atm-implied-move-bear-continuation
+updated_at: 2026-08-25T23:39:00+08:00
+status: completed_rejected_at_coverage
+context: workspace/context/txo-atm-implied-move-bear-continuation-research-1.0.0.yaml
+idea: ideas/txo-atm-implied-move-bear-continuation-0.1.0.yaml
+hypothesis: hypotheses/txo-atm-implied-move-bear-continuation-0.1.0.yaml
+candidate_draft: candidates/txo-atm-implied-move-bear-continuation-0.1.0.yaml
+coverage_config: configs/recent-pre-holdout-coverage.yaml
+memory_recall: memory-recall.yaml
+coverage_attempt:
+  command: backtest coverage
+  initial_result: research_coverage_engine_invalid
+  human_tool_decision: A_coverage_only_approved
+  final_result: coverage_insufficient
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: ead63b4893cd4666166afee3e37378842cbbc71443e6fdacaeb586affcf5c809
+  performance_metrics_calculated: false
+  signal_generated: false
+decision: rejected_before_performance_due_insufficient_exact_coverage
+conclusion: conclusion.yaml
+current_paper_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

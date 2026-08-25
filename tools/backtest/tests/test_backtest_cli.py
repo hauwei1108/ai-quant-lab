@@ -3408,6 +3408,182 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_txo_atm_implied_move_coverage_counts_prior_only_bear_short_events_without_performance(self):
+        dates = []
+        cursor = date(2024, 1, 2)
+        while len(dates) < 140:
+            if cursor.weekday() < 5:
+                dates.append(cursor)
+            cursor += timedelta(days=1)
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[69].isoformat()},
+            {"name": "recent_oos_2", "start": dates[70].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 15, "maximum": 45},
+            "maximum_absolute_atm_moneyness_error": 0.005,
+            "option_price_field": "settlement_price",
+            "minimum_open_interest_each_leg": 1,
+            "implied_move_formula": "atm_call_plus_put_divided_by_tx_reference",
+            "premium_lookback_observations": 252,
+            "minimum_prior_premium_observations": 126,
+            "premium_percentile": 0.80,
+            "premium_comparison": "strictly_above_prior_percentile",
+            "minimum_trading_days_to_expiry": 3,
+            "maximum_calendar_gap_days": 4,
+            "protective_stop_points": 380,
+        }
+        event_filter = {
+            "minimum_total_events": 100,
+            "minimum_short_events": 100,
+            "minimum_long_events": 0,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "txo-atm-implied-move-bear-continuation-intraday",
+                "market": {"product": "TX", "signal_product": "TXO", "execution_product": "TX"},
+                "parameters": parameters,
+                "regime_attribution_lag": "prior_complete_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Bear", "volatility": ["Low", "Normal", "High"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "minimum_calendar_days_to_option_expiry": 15,
+                "maximum_calendar_days_to_option_expiry": 45,
+                "maximum_absolute_atm_moneyness_error": 0.005,
+                "minimum_option_open_interest_each_leg": 1,
+                "premium_lookback_observations": 252,
+                "minimum_prior_premium_observations": 126,
+                "premium_percentile": 0.80,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "protective_stop_points": 380,
+                "recent_oos_windows": windows,
+                "minimum_total_events": 100,
+                "minimum_short_events": 100,
+                "minimum_long_events": 0,
+                "performance_metrics": "forbidden_in_coverage_scope",
+                "final_unseen_history": {
+                    "start": date(2025, 8, 20),
+                    "end": date(2026, 8, 19),
+                    "access": "sealed",
+                },
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202412",
+                "near_contract": "202412",
+                "open": 100.0,
+                "close": 99.0,
+                "trading_days_to_last_trading_day": 10,
+            }
+            for trading_day in dates
+        ]
+        futures_curve = []
+        option_rows = []
+        for index, trading_day in enumerate(dates):
+            next_year = trading_day.year + int(trading_day.month == 12)
+            next_month = 1 if trading_day.month == 12 else trading_day.month + 1
+            contracts = [
+                f"{trading_day.year:04d}{trading_day.month:02d}",
+                f"{next_year:04d}{next_month:02d}",
+            ]
+            futures_curve.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "settlement_by_contract": {contract: 18000.0 for contract in contracts},
+                    "close_by_contract": {contract: 18000.0 for contract in contracts},
+                }
+            )
+            leg_price = 90.0 if index < 126 else 180.0
+            for contract in contracts:
+                for call_put in ("call", "put"):
+                    option_rows.append(
+                        {
+                            "date": trading_day.isoformat(),
+                            "option_id": "TXO",
+                            "contract_date": contract,
+                            "strike_price": 18000.0,
+                            "call_put": call_put,
+                            "settlement_price": leg_price,
+                            "open_interest": 100.0,
+                            "trading_session": "position",
+                        }
+                    )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.load_bounded_market_snapshot = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "sha256": "market-hash"}],
+        )
+        BACKTEST.term_structure_series = lambda *_args: futures_curve
+        BACKTEST.tag_regimes = lambda *_args: [
+            {"direction": "Bear", "volatility": "Normal"} for _ in dates
+        ]
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        database = self.root / "workspace" / "data" / "market" / "research-history.duckdb"
+        historical_store.HistoricalStore(database).ingest_option_daily(
+            batch_id="atm-implied-move-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=dates[0],
+            requested_end=dates[-1],
+            fetched_at="2026-08-25T12:00:00+08:00",
+            rows=option_rows,
+            safety_contract={
+                "provider_product": "TXO",
+                "sessions": ["position"],
+                "immutable": True,
+                "read_only": True,
+                "qualification_eligible": False,
+                "account_queries": False,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+        )
+        BACKTEST.TXO_OPTION_DAILY_DATABASE = database
+
+        args = self.args("txo-atm-implied-move.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_insufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 4, coverage)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 0, "recent_oos_2": 4},
+        )
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        serialized = json.dumps(artifact, sort_keys=True).lower()
+        self.assertNotIn("net_pnl", serialized)
+        self.assertNotIn("win_rate", serialized)
+        self.assertNotIn("sharpe", serialized)
+
     def test_opening_countermove_failure_coverage_rejects_any_evaluation_after_sealed_end(self):
         self.candidate.update(
             {

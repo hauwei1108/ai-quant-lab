@@ -1,0 +1,26 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260825-txo-atm-implied-move-bear-continuation
+created_at: 2026-08-25T23:25:00+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-25/memory-index-ffc052247d75ca1ec4c4.json
+  sha256: af6bd527b8d842b860b3c13aab7687b71161c69279d8e5e3326ea172de171d6a
+  source_count: 454
+query:
+  text: TXO ATM straddle premium implied move Bear next day continuation option price
+  artifact: workspace/memory/recalls/2026-08-25/memory-recall-ae8e8d9c3689642b92f8.json
+  sha256: 79c3b6400329064d4e232cce9680bcad08b2e6a39c5d938f3701dd4883378690
+  result_count: 0
+repository_deduplication:
+  exact_registered_family_found: false
+  exact_research_family_found: false
+  related_rejected_families:
+    - market-wide TXO put-call open-interest and volume ratios
+    - dealer and large-trader TX／TXO positioning
+    - symmetric 5-percent OTM Put versus Call downside price skew
+  distinction: 本規則使用同一 ATM strike 的 Call 加 Put 總價相對 TX 價格與 prior-only 分位，不使用 Put／Call 比率、口數、法人部位或自營商流量
+prior_information_effect:
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+  parameter_or_direction_change_after_result: forbidden
+authority_effect: none

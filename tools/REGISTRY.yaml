@@ -821,6 +821,7 @@ tools:
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-twse-sector-five-day-leadership-sideway-continuation-intraday
     coverage_only_engines:
+      - txo-atm-implied-move-bear-continuation-intraday
       - txo-downside-skew-bear-continuation-intraday
       - tx-regime-opening-countermove-failure-intraday
       - tx-bear-friday-de-risking-intraday
@@ -841,7 +842,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.93.0
+    engine_version: 1.94.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -872,6 +873,26 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      txo-atm-implied-move-bear-continuation-intraday:
+        capability: coverage_only
+        run_runtime: unsupported_until_exact_coverage_passes_and_separately_approved
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        provider_dataset: TaiwanOptionDaily
+        provider_product: TXO
+        option_scope: monthly_position_session_15_to_45_calendar_days_to_third_wednesday
+        strike_pair: same_ATM_strike_call_and_put_maximum_absolute_moneyness_error_0.005
+        price_field: positive_settlement_price
+        minimum_open_interest_each_leg: 1
+        implied_move: ATM_call_plus_put_divided_by_same_month_TX_reference
+        threshold: strictly_above_prior_only_252_observation_p80_minimum_126
+        signal: high_ATM_total_premium_with_negative_TX_day
+        regime_gate: required_prior_completed_Bear_short_only
+        execution_intersection: next_complete_day_same_contract_TX_open_stop_or_close
+        protective_stop_points_frozen_for_future_performance_only: 380
+        sealed_evaluation_end: '2025-08-19'
+        qualification_eligible: false
+        overnight_exposure: forbidden
       txo-downside-skew-bear-continuation-intraday:
         capability: coverage_only
         run_runtime: unsupported_until_exact_coverage_passes
@@ -1260,6 +1281,19 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        txo-atm-implied-move-bear-continuation-intraday:
+          source_product: TXO-OPTION-DAILY
+          option_contract: nearest_monthly_15_to_45_calendar_days_to_third_wednesday
+          futures_reference: corresponding_same_month_TX_positive_settlement_else_positive_close
+          strike_pair: same_ATM_strike_call_and_put_maximum_absolute_moneyness_error_0.005
+          implied_move: ATM_call_plus_put_divided_by_TX_reference
+          threshold: strictly_above_prior_only_252_observation_p80_minimum_126
+          signal: high_ATM_total_premium_and_negative_TX_day
+          direction_alignment: prior_completed_Bear_Low_Normal_High_short_only
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_100_short_100
+          next_day_execution: complete_same_explicit_TX_contract_and_expiry_safe_day_flat
+          sealed_evaluation_end: '2025-08-19'
+          performance_support: false_until_coverage_passes_and_separate_approval
         txo-downside-skew-bear-continuation-intraday:
           source_product: TXO-OPTION-DAILY
           option_contract: nearest_monthly_15_to_45_calendar_days_to_third_wednesday

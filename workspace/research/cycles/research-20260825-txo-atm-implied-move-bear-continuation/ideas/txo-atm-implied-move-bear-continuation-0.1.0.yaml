@@ -1,0 +1,53 @@
+research_idea_schema_version: 1
+idea_id: txo-atm-implied-move-bear-continuation-0.1.0
+created_at: 2026-08-25T23:25:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: txo-atm-implied-move-bear-continuation
+hypothesis: 前一完成日為 Bear、TX 同日收跌，且相同最近月 TXO 的 ATM Call 加 Put 結算總保費相對 TX 價格高於過去一年第 80 百分位時，市場正在為大波動付出異常高保費，下一完整 TX 日盤可能延續下跌。
+economic_mechanism: ATM Call 加 Put 反映市場願意為不確定性與大波動支付的總保費，不依賴 Put 相對 Call 的方向偏斜。Bear 中總保費升到高分位且 TX 同日下跌，可能代表去風險尚未完成；若只是一日恐慌，隔日續跌假設會被否證。
+distinction_from_rejected_skew_family: 已淘汰的 downside skew 使用 5% 價外 Put 相對 Call 的五日價格比變化；本假設使用同一 ATM 履約價的 Call 加 Put 總價，相對 TX 價格並和 prior-only 年度分位比較，不使用 Put／Call 比率。
+fixed_option_measure:
+  provider_product: TXO-OPTION-DAILY
+  session: position
+  contract: nearest monthly TXO contract with 15 through 45 calendar days to third-Wednesday expiry
+  underlying_reference: same-contract TX settlement, falling back to positive close only when settlement is zero
+  atm_pair: same strike Call and Put nearest underlying price
+  maximum_absolute_atm_moneyness_error: 0.005
+  option_price: positive settlement_price
+  minimum_open_interest_each_leg: 1
+  implied_move_ratio: (atm_call_settlement + atm_put_settlement) / tx_reference_price
+  percentile_reference: prior 252 complete implied-move observations, minimum 126, current observation excluded
+  high_premium_threshold: strictly_above_prior_p80
+fixed_signal:
+  short: prior complete Regime is Bear, signal-day TX close is strictly below open, and implied-move ratio is strictly above prior p80
+  cash: missing or invalid pair, insufficient history, non-Bear, nonnegative TX body, threshold not exceeded, contract mismatch or unsafe expiry
+execution:
+  entry: next complete TX day-session explicit near-month contract open
+  protective_stop: 380 points above short entry, applied before day close
+  exit: protective stop or same-contract day-session close
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 100
+  minimum_short_events: 100
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  total_net_positive_at_both_costs: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  maximum_stop_loss_plus_stress_cost_tmf_twd: 4000
+  integrity_all_zero: true
+anti_rescue:
+  - no percentile, lookback, expiry window, ATM tolerance, stop, direction, Regime, cost, date or holding-time change after coverage or performance
+  - no Sideway or reversal conclusion may be inferred from this Bear continuation test
+  - no final unseen history access unless every pre-holdout gate passes
+  - no local positive result may authorize Strategy Library, Paper, Risk, Broker or Live
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, aws: none, deployment: none, live: none}

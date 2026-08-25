@@ -1,0 +1,306 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "txo-atm-implied-move-bear-continuation-intraday",
+    "event_filter": {
+      "minimum_long_events": 0,
+      "minimum_recent_window_events": {
+        "recent_oos_1": 40,
+        "recent_oos_2": 40
+      },
+      "minimum_short_events": 100,
+      "minimum_total_events": 100,
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ]
+    },
+    "minimum_eligible_regime_observations": 100,
+    "parameters": {
+      "expiry_calendar_days": {
+        "maximum": 45,
+        "minimum": 15
+      },
+      "implied_move_formula": "atm_call_plus_put_divided_by_tx_reference",
+      "maximum_absolute_atm_moneyness_error": 0.005,
+      "maximum_calendar_gap_days": 4,
+      "minimum_open_interest_each_leg": 1,
+      "minimum_prior_premium_observations": 126,
+      "minimum_trading_days_to_expiry": 3,
+      "monthly_contract_only": true,
+      "option_price_field": "settlement_price",
+      "option_session": "position",
+      "premium_comparison": "strictly_above_prior_percentile",
+      "premium_lookback_observations": 252,
+      "premium_percentile": 0.8,
+      "protective_stop_points": 380
+    },
+    "product": "TX",
+    "regime_attribution_lag": "prior_complete_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "short"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      }
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "ef93d5843cf171b5a35eeb2af466fa368e1d32956f36f2771b91034cf5ac1c9b",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-txo-atm-implied-move-bear-continuation\\candidates\\txo-atm-implied-move-bear-continuation-0.1.0.yaml",
+    "sha256": "46531b0fe2b3aa4cb1deffa17011c207f6c46d301003a44b5e55323bd370f59d"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-txo-atm-implied-move-bear-continuation\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "3cc037005e8a8369783ed9df18a3a7b9eeb12c9ad86d283fc0b0617a0de2df0a",
+    "start_date": "2019-01-02"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bear|High": 34,
+      "Bear|Normal": 5
+    },
+    "calendar_gap_cash_observations": 0,
+    "classification_ready_observations": 1337,
+    "contract_change_cash_observations": 5,
+    "eligible_long_events": 0,
+    "eligible_regime_observations": 39,
+    "eligible_regime_ratio": 0.02422360248447205,
+    "eligible_short_events": 39,
+    "evaluation_observations": 1610,
+    "expiry_cash_observations": 18,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_short_events",
+      "minimum_recent_oos_1_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "futures_reference_observations": 1538,
+    "high_premium_observations": 364,
+    "incomplete_execution_cash_observations": 0,
+    "market_day_observations": 1610,
+    "minimum_eligible_regime_observations": 100,
+    "minimum_recent_window_events": {
+      "recent_oos_1": 40,
+      "recent_oos_2": 40
+    },
+    "monthly_contract_observations": 1538,
+    "negative_tx_signal_day_observations": 174,
+    "paired_option_observations": 1537,
+    "premium_reference_ready_observations": 1411,
+    "recent_window_event_counts": {
+      "recent_oos_1": 29,
+      "recent_oos_2": 10
+    },
+    "session_intersection_observations": 1610
+  },
+  "created_at": "2026-08-25T23:38:44.502354+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-txo-atm-implied-move-bear-continuation\\candidates\\txo-atm-implied-move-bear-continuation-0.1.0.yaml",
+      "sha256": "46531b0fe2b3aa4cb1deffa17011c207f6c46d301003a44b5e55323bd370f59d",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260825-txo-atm-implied-move-bear-continuation\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "3cc037005e8a8369783ed9df18a3a7b9eeb12c9ad86d283fc0b0617a0de2df0a",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "batch_id": "b79ae47b45224da59a690e4a9cdec985",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-06-30",
+      "requested_start": "2019-01-02",
+      "sha256": "42314372a0b2a11bb379c0dd505e4530621e6bf9f9d35c646fca45dda3f11937",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "b72042d6a6a94db290bfe290942dbfab",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-12-31",
+      "requested_start": "2019-07-01",
+      "sha256": "fde5536ff2280cc2cf1a8a41c0650054090b2dfedac481dcd57ada2a333c863e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "84e1c07609a74efe8ebe94ab93d84493",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-06-30",
+      "requested_start": "2020-01-01",
+      "sha256": "ab46257ccc65e1dae0351648e477c94e8279658f1c861711034bae10fad499a9",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "6ed137be5e51473ca2358a44a9440478",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-12-31",
+      "requested_start": "2020-07-01",
+      "sha256": "c643dc90353678b798c5ab43c3cc6e2c187534fcc25f4b30d600b2264fae8ec2",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fc1bf387d229431985fafe031cd8b19f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-06-30",
+      "requested_start": "2021-01-01",
+      "sha256": "8cb94a7dc8aac31ecaf8df7b9fbab0f116f44a4fbbb0f90ed67d2cd945b5a982",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "03d201acbb6e44189471864b72be246e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-07-01",
+      "sha256": "6c6af31083c08001e6538337ef754d87973c023f9c690dc43e55b27f4f7eda0e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fdadc4398f554b2fa8cbe92763db02e8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-06-30",
+      "requested_start": "2022-01-01",
+      "sha256": "a82b39792722b0d2a53a1f57e03211277db87aef5f0fd21d658805519532b25c",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "05d8634369f84a28bef24fedfbd6862e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-07-01",
+      "sha256": "ef3120fcb12da5366aee604876b118776c32ac77779a86c16fb8b437fa7124ca",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "624114f6024c4805b95a742cacc4ebed",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-06-30",
+      "requested_start": "2023-01-01",
+      "sha256": "427a9f00391d4c5a778f649a6753f2c17daa9d5c7b38fca6edd1498925b15f11",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "47546042987045ccb3515c22f1e7a1e1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-12-31",
+      "requested_start": "2023-07-01",
+      "sha256": "ab8229157fcda2fa481b6b111e9e7ddf495838b2144709a519c6cbb709bab64e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "1b3ec202db8a46979178e979323a43c0",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-06-30",
+      "requested_start": "2024-01-01",
+      "sha256": "683bfc80b55218471a48e093c4a75ed92f8ac29b6fec7140577d6f47774976f4",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "b6fb7efd13664775a155a42a340cb138",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-12-31",
+      "requested_start": "2024-07-01",
+      "sha256": "3ac6003bd1cbd02b21549949776636a77a84f37f99e769d16dfdd6b55bce0130",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "0d134917590b48c99ca5b159fb685f35",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-08-19",
+      "requested_start": "2025-01-01",
+      "sha256": "0d6e1344768f6949d5398f1a5182d09c47e4de5c08e0445c15a48212ac6b0e0f",
+      "type": "txo_option_daily_market_database_batch"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-43bae7173189437d0828",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

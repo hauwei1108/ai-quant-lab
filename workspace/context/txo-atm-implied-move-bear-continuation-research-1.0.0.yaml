@@ -1,0 +1,62 @@
+context_schema_version: 3
+context_id: txo-atm-implied-move-bear-continuation-research
+version: 1.0.0
+task_id: txo-atm-implied-move-bear-continuation-research-20260825
+mode: research
+status: active
+created_at: 2026-08-25T23:10:00+08:00
+owner: AI Quant Team
+objective: 檢查 Bear Regime 中選擇權 ATM 買權加賣權總保費升高且 TX 收跌，是否具有足夠自然事件可研究隔日 TX 日盤續跌 Edge
+scope:
+  discovery_product: TX
+  signal_products: [TXO, TX]
+  future_transfer_target: TMF
+  execution_session: day
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+  current_paper_strategy_unchanged: tmf-foreign-options-agreement-only@0.1.0
+research_controls:
+  maximum_ideas: 1
+  maximum_formal_candidates: 1
+  formal_selection_before_coverage_or_performance: true
+  coverage_only_first: true
+  performance_before_coverage_pass: forbidden
+  platform_tool_modification: coverage_only_human_approved
+  platform_tool_approval: {answer: A, approved_at: 2026-08-25T23:28:00+08:00}
+  tool_gap_documentation: true
+  no_post_result_threshold_or_direction_change: true
+historical_research:
+  as_of: 2026-08-25T23:10:00+08:00
+  latest_complete_data_date: 2025-08-19
+  old_and_recent_use: exploratory_only
+  recent_oos_windows:
+    - {name: recent_oos_1, start: 2019-01-02, end: 2022-12-30, minimum_events: 40}
+    - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19, minimum_events: 40}
+  final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}
+  independent_oos_claim: forbidden
+  reason: TX、TXO 與相鄰 Bear／選擇權家族歷史已被多次查看；精確 ATM 總保費規則尚未測試，但本機結果仍只供探索
+permissions:
+  market_data_read: true
+  memory_recall: true
+  research_coverage_precheck: true
+  strategy_research: true
+  deterministic_performance_backtest: false
+  strategy_registration: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  aws_change: false
+  live_trading: false
+safety:
+  live_enabled: false
+  current_paper_unchanged: true
+  fail_closed_on_missing_or_invalid_data: true
+  final_unseen_history_must_remain_sealed: true
+completion:
+  accepted_outcomes:
+    - coverage_insufficient
+    - coverage_sufficient_ready_for_backtest_handoff
+    - blocked_by_registered_tool_gap
+  required_output: coverage-only evidence or exact Tool Gap; no PnL、Signal、Paper、Risk、Broker or Live effect

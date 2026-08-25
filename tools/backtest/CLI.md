@@ -144,6 +144,14 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   hypothesis 可用 `run --hypothesis-file`，而且 Run 必須精確綁定 Candidate、Coverage Config 與成功的
   Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。Bear 因
   Coverage 不足禁止計算績效。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
+- `txo-atm-implied-move-bear-continuation-intraday` 是 coverage-only Research Engine。它使用 FinMind
+  `TaiwanOptionDaily` 的月契約日盤資料，選距第三個星期三 15–45 日、與同月份 TX 參考價最接近且
+  誤差不超過 0.005 的同履約價 ATM Call／Put；兩腿須有正結算價與至少一口未平倉。固定指標為
+  `(Call結算價 + Put結算價) / TX參考價`，門檻只用當日前最多252筆、至少126筆完整觀察的第80百分位。
+  只有前一完成 Regime 為 Bear Low／Normal／High、指標嚴格高於 prior-only 門檻且 TX 訊號日收跌，
+  才計下一完整同契約、到期安全 TX 日盤空方事件。Coverage 只核對總數與空方各100、2019–2022與
+  2023–2025各40，不計 PnL、勝率、Sharpe、Stop成交或 Signal，並禁止讀取2025-08-20之後資料。
+  通過前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `txo-downside-skew-bear-continuation-intraday` 是 coverage-only Research Engine。它只使用 FinMind
   `TaiwanOptionDaily` 的 TXO 日盤結算價：每個完整觀察日選第三個星期三到期尚有 15–45 日的最近月契約，
   以同月份 TX 正結算價（缺少時才用正收盤價）選最接近 0.95 的 put 與 1.05 的 call，履約價比例誤差
