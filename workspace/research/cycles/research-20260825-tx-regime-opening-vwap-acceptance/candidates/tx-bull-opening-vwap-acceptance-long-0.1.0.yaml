@@ -1,0 +1,82 @@
+candidate_schema_version: 5
+strategy_id: tx-bull-opening-vwap-acceptance-long
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T19:58:00+08:00
+owner: Research Agent
+engine_id: tx-regime-opening-vwap-acceptance-intraday
+strategy_role: regime_specialist
+hypothesis: Bull中09:15收盤高於前30分鐘成交量加權典型價格時，09:16做多至日盤收盤。
+falsifiable_claim: 封存前至少100次Bull-long事件，2020–2022與2023–2025各至少30次；通過後在6與8點單邊成本下均為正，兩段歷史在6點成本下均為正且移除最大贏家後仍為正。
+market: {product: TX, session: day, frequency: 1m}
+rules:
+  signal: prior complete Regime Bull and 09:15 close strictly above 08:46–09:15 volume-weighted HLC3
+  direction: long only; equality, zero volume, missing bar, Sideway, Bear or uncertain means cash
+  entry: 09:16 bar open
+  exit: 13:45 bar close
+parameters:
+  mechanism: opening_vwap_acceptance
+  specialist: bull_long
+  observation_start_timestamp: '08:46'
+  observation_end_timestamp: '09:15'
+  bar_price_formula: typical_price_hlc3
+  weighting_field: volume
+  signal_price_field: close
+  comparison: close_strictly_above_vwap
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+parameter_space:
+  specialist: [bull_long]
+  observation_start_timestamp: ['08:46']
+  observation_end_timestamp: ['09:15']
+  bar_price_formula: [typical_price_hlc3]
+  weighting_field: [volume]
+  comparison: [close_strictly_above_vwap]
+parameter_constraints:
+  - exactly 30 complete TXFR1 bars and positive finite total volume are required
+  - no cutoff, price formula, magnitude, percentile, volume threshold, volatility subtype, stop, target or holding-time variant
+  - Regime is the previous complete day and only Bull permits long exposure
+  - entry occurs only after the 09:15 bar is complete; day close is mandatory
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable events
+  - fewer than 30 events in either recent_oos window
+  - net points are nonpositive at either 6 or 8 points per side
+  - either recent_oos window is nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any future-Regime, early-entry, forbidden-Regime, overnight or end-of-day integrity failure
+research_lineage:
+  family_id: tx-regime-opening-vwap-acceptance
+  cycle_id: research-20260825-tx-regime-opening-vwap-acceptance
+  hypothesis_fingerprint: 682818a7aacd11a143bf308fcef4d030bfb4fbcee4752657dede20dc84720233
+  prior_result_access: 10:30 extreme VWAP-dislocation continuation and reversion results were read; exact 09:15 threshold-free prior-Bull acceptance rule was not previously tested.
+  evaluation_use: disclosed_exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 2
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: User selected daily Regime plus early VWAP acceptance after explicit disclosure of the related rejected VWAP family.
+  data_reuse_disclosure: Related VWAP direction results are known, so a survivor requires prospective or exact AWS confirmation and cannot independently qualify on local history.
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    specialist: bull_long
+    minimum_total_events: 100
+    minimum_long_events: 100
+    minimum_short_events: 0
+    minimum_recent_window_events: {recent_oos_1: 30, recent_oos_2: 30}
+    recent_windows:
+      - {name: recent_oos_1, start: '2020-03-23', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+

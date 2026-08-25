@@ -1,0 +1,56 @@
+research_idea_schema_version: 1
+idea_id: tx-regime-opening-vwap-acceptance-0.1.0
+created_at: 2026-08-25T19:55:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: tx-regime-opening-vwap-acceptance
+hypothesis: 前一完成日已是Bull或Bear時，若09:15收盤仍位於前30分鐘成交量加權典型價格的Regime方向，表示市場接受該方向；09:16後可能延續到日盤收盤。
+economic_mechanism: 慢速Regime提供方向先驗；前30分鐘VWAP近似早盤多數成交的平均成本。收盤價位於Regime方向，代表邊際成交仍能推離平均持倉成本，可能引發追價或逆向部位回補。這測量價格接受，不要求極端動能、特定開盤路徑或高成交量。
+vwap_definition:
+  bars: 08:46 through 09:15 inclusive, exactly 30 complete one-minute TXFR1 bars
+  bar_price: (high + low + close) / 3
+  weighting: sum(bar_price * volume) / sum(volume)
+  zero_or_invalid_total_volume: cash
+  source_limitation: minute OHLCV approximation, not tick-level traded-value VWAP
+fixed_signal:
+  bull_long: prior complete Regime is Bull and 09:15 close is strictly above opening-window VWAP
+  bear_short: prior complete Regime is Bear and 09:15 close is strictly below opening-window VWAP
+  equality_missing_sideway_or_uncertain: cash
+execution:
+  information_cutoff: completed 09:15 bar
+  entry: 09:16 bar open
+  exit: 13:45 bar close
+  stop_loss: none
+  take_profit: none
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+related_result_disclosure:
+  path: workspace/research/cycles/research-20260813-vwap-dislocation-response/results.yaml
+  sha256: a6856958eae09d931bd1789df7773d4e6ba19a0d810266e7081d1a5d08ccb2ef
+  known_result: 10:30 extreme VWAP-dislocation continuation had 245 trades, +2590 gross but -350 after 6 points per side; long net -720 and short net +370 in 2020-2023 discovery.
+  difference: current rule uses 09:15 threshold-free value acceptance and prior-complete Bull/Bear specialists; it does not use a 70th-percentile dislocation, 10:30 cutoff, morning range stop or combined directions.
+  consequence: even a positive result is exploratory and cannot be called independent historical qualification; prospective or exact AWS confirmation remains mandatory.
+distinct_from_immediate_rejection:
+  opening_countermove_failure: prior rule required a specific 09:00 counter-Regime move followed by a 09:15 recross and failed due opposite time concentration; current rule ignores the path and asks only where price is accepted relative to volume-weighted value.
+sample_plan:
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate_per_specialist:
+  minimum_total_events: 100
+  minimum_recent_oos_1_events: 30
+  minimum_recent_oos_2_events: 30
+  failure_effect: reject_that_specialist_before_performance
+performance_gate_if_coverage_passes_per_specialist:
+  costs_points_per_side: [6, 8]
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no cutoff, VWAP price formula, magnitude, percentile, volume threshold, volatility subtype, stop, target, holding-time or date change after results
+  - Bull and Bear specialists are judged separately and may not hide each other's loss
+  - coverage failure forbids performance inspection for that specialist
+  - no positive local result may directly authorize Strategy Library, Paper, Risk, Broker or Live
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

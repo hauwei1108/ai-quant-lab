@@ -1,0 +1,74 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-tx-regime-opening-vwap-acceptance
+created_at: 2026-08-25T20:00:00+08:00
+owner: Research Agent
+status: frozen_before_coverage
+context:
+  path: workspace/context/tmf-regime-opening-vwap-acceptance-research-1.0.0.yaml
+  sha256: 05b4e40f1e8dfe8f2f55abd84a12a29b4d743268974c9723b3ddddedc3d0415e
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證前一完成日Bull／Bear方向被前30分鐘VWAP接受時，09:16至13:45是否延續。
+research_family: tx-regime-opening-vwap-acceptance
+selection_completed_before_coverage_and_current_performance: true
+related_vwap_performance_seen_before_selection: true
+maximum_ideas: 1
+formal_hypotheses_selected: 2
+strategy_library_snapshot: {command_run_id: 1d608e700118457e9172d23d6b3e64af, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  cutoff: 2026-08-25T19:35:00+08:00
+  index: {artifact: workspace/memory/indexes/2026-08-25/memory-index-7036878b00712c2ef9b9.json, sha256: 71edad84393296c0c9044f122c8638c2ae3060b2268bb71cd17dd3726006ebdb, source_count: 436, excluded_unknown_time: 279}
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-4b33cc893ca51988d838.json, sha256: e66e769d6466f8d19d1e2ef0f3e5fec0f35f947cc9d61e78152a59d2369df21b, result_count: 0}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-7bd926713908308b0a2c.json, sha256: 08c30e215da30a222b98deacbf18c564e7c0bd11bcda5dffa817aad275860eb6, result_count: 0}
+  direct_repository_deduplication_required_despite_zero_recall: true
+related_result_disclosure:
+  path: workspace/research/cycles/research-20260813-vwap-dislocation-response/results.yaml
+  sha256: a6856958eae09d931bd1789df7773d4e6ba19a0d810266e7081d1a5d08ccb2ef
+  known_before_current_selection:
+    continuation: {trades: 245, gross_points: 2590, net_points_at_6_per_side: -350, long_net: -720, short_net: 370}
+    reversion: {trades: 245, gross_points: -3173, net_points_at_6_per_side: -6113}
+  current_difference: threshold-free 09:15 value acceptance plus prior-complete Regime specialists, rather than 10:30 extreme dislocation percentile with range stop
+  evidence_limit: positive current history is exploratory and requires prospective or exact AWS confirmation
+idea:
+  path: ideas/tx-regime-opening-vwap-acceptance-0.1.0.yaml
+  sha256: 6a0acb8bf25990875c0c88d164667dcd2495a55884b4a9aa9f9e20f350efbfbc
+hypotheses:
+  bull_long: {path: hypotheses/tx-bull-opening-vwap-acceptance-long-0.1.0.yaml, sha256: 682818a7aacd11a143bf308fcef4d030bfb4fbcee4752657dede20dc84720233}
+  bear_short: {path: hypotheses/tx-bear-opening-vwap-acceptance-short-0.1.0.yaml, sha256: 2a731e961f5038cb39ff5c89704e56fd29f97e00c3852ad5d62fc46d842a1e36}
+candidates:
+  bull_long: {path: candidates/tx-bull-opening-vwap-acceptance-long-0.1.0.yaml, sha256: 73432b58812ae9dc36c4237ad7c3e7f92a3e1e0fc96e87da76a1c489d3f14b52}
+  bear_short: {path: candidates/tx-bear-opening-vwap-acceptance-short-0.1.0.yaml, sha256: ffe99bfeb096799883062693f4595e1e76b73d24874e3f1aac820fdd85e66b3a}
+configs:
+  bull_coverage: {path: configs/bull-recent-pre-holdout-coverage.yaml, sha256: 1ac0a4eca46522c36e09b421d2adc7def4aa293bb9bf7b6b641396624f317353}
+  bull_baseline: {path: configs/bull-recent-pre-holdout-baseline.yaml, sha256: f3e2dcb3c4cce099c2ddf289264ad9683117b199470f267c13027fd30e94a9df}
+  bull_stress: {path: configs/bull-recent-pre-holdout-stress.yaml, sha256: c2b02592155f88425c07f621a38b9fd1180f277cf6b0abd532b63ef640048a32}
+  bear_coverage: {path: configs/bear-recent-pre-holdout-coverage.yaml, sha256: 5a1586c8d7076cfbc376ce08f88d8b40a895ebd34872b4635627a9a698f65d2b}
+  bear_baseline: {path: configs/bear-recent-pre-holdout-baseline.yaml, sha256: 7ef50742cdd56a6fdcb45a8d52f53d15e0252365e8495168c824465719e7f92c}
+  bear_stress: {path: configs/bear-recent-pre-holdout-stress.yaml, sha256: 4500be9880c0597b9328ebb20a604c339d65f36e97e5dd92e23da452a6b45d00}
+sample_plan:
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, content_forbidden_for_this_cycle
+coverage_gate_per_specialist:
+  minimum_total_events: 100
+  minimum_recent_window_events: {recent_oos_1: 30, recent_oos_2: 30}
+  failure_effect: reject_only_that_specialist_before_performance_without_formula_threshold_regime_direction_or_date_rescue
+performance_gate_per_coverage_survivor:
+  minimum_round_trips: 100
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_baseline: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  positive_result_effect: exploratory_survivor_only_pending_prospective_or_exact_aws_confirmation
+data_contract:
+  source: shioaji immutable FuturesKbars1m snapshots
+  product: TX
+  signal_contract: TXFR1
+  complete_day_requirement: exactly 300 continuous day-session bars from 08:46 through 13:45
+  vwap: sum(((high+low+close)/3)*volume)/sum(volume) over exactly 08:46 through 09:15
+  evaluation_end: 2025-08-19
+  later_snapshot_content_access: forbidden
+evidence_use: {local_result: disclosed_exploratory_only, qualification_requires_prospective_or_exact_aws_development_confirmation: true}
+effects: {strategy_library: none, performance: not_opened, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

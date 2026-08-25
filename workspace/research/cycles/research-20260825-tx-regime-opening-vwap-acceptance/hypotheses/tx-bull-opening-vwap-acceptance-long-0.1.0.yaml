@@ -1,0 +1,56 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bull-opening-vwap-acceptance-long
+version: 0.1.0
+created_at: 2026-08-25T19:57:00+08:00
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: tx-regime-opening-vwap-acceptance-intraday
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+idea_sha256: 6a0acb8bf25990875c0c88d164667dcd2495a55884b4a9aa9f9e20f350efbfbc
+claim: 前一完成日為Bull且09:15收盤嚴格高於08:46–09:15成交量加權典型價格時，09:16做多至13:45在6與8點單邊成本後具有跨兩段歷史且不依賴單一贏家的正Edge。
+information_cutoff: completed 09:15 bar plus prior complete day Regime; entry must be the 09:16 bar open
+parameters:
+  mechanism: opening_vwap_acceptance
+  specialist: bull_long
+  observation_start_timestamp: '08:46'
+  observation_end_timestamp: '09:15'
+  bar_price_formula: typical_price_hlc3
+  weighting_field: volume
+  signal_price_field: close
+  comparison: close_strictly_above_vwap
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+  equality_or_zero_volume_result: cash
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_contract:
+  attribution_lag: prior_complete_day
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  all_other_regimes: cash
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+execution_contract: {entry: 09:16 bar open, exit: 13:45 bar close, stop_loss: none, take_profit: none, overnight_exposure: forbidden, end_of_day_position: 0}
+coverage_gate: {minimum_total: 100, recent_oos_1: 30, recent_oos_2: 30}
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+sample_plan:
+  data_start: 2020-03-23
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: disclosed_exploratory_only
+related_vwap_result_previously_seen: true
+qualification_requires_prospective_or_exact_aws_development_confirmation: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+

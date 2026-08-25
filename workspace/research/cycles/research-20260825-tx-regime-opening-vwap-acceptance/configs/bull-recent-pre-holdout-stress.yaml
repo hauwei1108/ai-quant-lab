@@ -1,0 +1,18 @@
+backtest_config_schema_version: 1
+config_id: tx-bull-opening-vwap-acceptance-long-stress
+status: frozen
+mode: research
+product: TX
+session: day
+start_date: 2020-03-23
+end_date: 2025-08-19
+evaluation_start_date: 2020-03-23
+evaluation_end_date: 2025-08-19
+specialist: bull_long
+cost_points_per_side: 8
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2020-03-23', end: '2022-12-30'}
+  - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: sealed}
+parameter_search: forbidden
+
