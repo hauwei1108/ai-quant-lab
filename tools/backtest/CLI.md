@@ -111,6 +111,13 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `total_turnover_money_twd`，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位，
   並只計入 Bull 上漲多方或 Bear 下跌空方、下一完整日仍是同一明確契約且到期安全的事件。
   Artifact 分開記錄多方與空方事件數；此 Engine 不支援 `run`、`signal` 或任何績效與交易效果。
+- `tx-taiwan-total-turnover-participation-bull-continuation-intraday` 是獨立的 Bull-only Research
+  Hypothesis Engine。它同樣使用 `total_turnover_money_twd` 與排除訊號日的 252／126 筆 prior-only
+  第 70 百分位，但只接受前一完成日 Bull Low／Normal／High、訊號日 TX 嚴格上漲的多方事件。
+  `coverage` 分別檢查近期兩段窗口與 120 筆總事件門檻，不計算績效；通過後才可用凍結的
+  `run --hypothesis-file` 計算 6／8 點單邊成本情境。進場固定為下一完整 TX 日盤同一明確契約 open，
+  close 歸零；換約、超過四日曆日、到期不安全、缺價、Bear／Sideway／uncertain 全部持有現金。
+  此 Engine 不支援 `signal`、Paper、Risk、Broker、Automation、部署或 Live。
 - `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday` 先以 `coverage` 檢查事件數。它只接受
   Market CLI 封存的外資／投信每日同向與分歧家數；分歧家數嚴格大於同向家數、前一完成 Regime 為
   Sideway 且訊號日 TX 有漲跌時，才計入下一完整日盤反向事件。下一日必須維持同一明確契約且到期安全。

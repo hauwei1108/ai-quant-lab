@@ -30,6 +30,10 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - v3 的 `strategy_role` 只能是 `return_seeking`、`regime_specialist` 或 `hedge`。
 - 自主研究的既有 Schema v4 Candidate 可讀取與稽核；新的自主研究 Candidate 使用 Schema v5，另須指定已登錄 `engine_id`、Research Lineage、Hypothesis Fingerprint、Trial Governance 與 Regime 覆蓋率 Evidence。
 - Schema v5 的 `research_coverage` 必須事前聲明至少 12 個適用 Regime 觀察，並引用 `backtest coverage` 產生、位於 `workspace/research/cycles/` 的不可變雜湊 Evidence。`tx-day-price-shock-night-reversal` 必須額外聲明並證明同一明確 near 契約的完整日盤 OHLC、同交易日夜盤 open／close、到期安全與夜盤後歸零；交集樣本不得少於合格 Regime 樣本。跨 Session Engine 仍拒絕 `research_coverage_session_intersection_unsupported`。Evidence 的 Candidate 覆蓋率輸入指紋、門檻與達標結果必須完全一致；不足時拒絕登錄。
+- `tx-taiwan-total-turnover-participation-bull-continuation-intraday` 的登錄只接受 Bull-long Profile：
+  事件總數與多方門檻皆為 120、空方門檻與實際空方事件皆為 0，`recent_oos_1`／`recent_oos_2`
+  各至少 40。Candidate Profile、兩段窗口、Artifact 內的門檻、事件數與空的 `failed_gates` 必須完全
+  對應；任一不一致都拒絕登錄。這只建立 `idea`，不執行績效或產生交易效果。
 - Schema v4 的 `tx-directional-carry` Candidate 必須完整聲明引擎既有的分位對稱、歷史資料隔離、到期安全及明確持有契約等 `parameter_constraints`；缺漏時在登錄前拒絕。
 - Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。

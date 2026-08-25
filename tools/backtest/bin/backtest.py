@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.79.0"
+ENGINE_VERSION = "1.80.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -74,6 +74,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
@@ -99,6 +100,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
@@ -121,6 +123,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
@@ -182,6 +185,10 @@ from tools.backtest.lib.dealer_hedging_pressure_intraday import (
 from tools.backtest.lib.twse_breadth_intraday import (
     TwseBreadthIntradayError,
     evaluate_twse_breadth_intraday,
+)
+from tools.backtest.lib.total_turnover_intraday import (
+    TotalTurnoverIntradayError,
+    evaluate_total_turnover_bull_intraday,
 )
 from tools.backtest.lib.gap_rejection_intraday import (
     GapRejectionIntradayError,
@@ -822,6 +829,68 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             **expected_fixed,
             "minimum_long_events": event_filter["minimum_long_events"],
             "minimum_short_events": event_filter["minimum_short_events"],
+        }
+    if engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+            "signal_field": "total_turnover_money_twd",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.70,
+            "require_positive_tx_signal_day_open_to_close": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Bull_positive_long_only",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != minimum
+            or event_filter.get("minimum_short_events") != 0
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "Bull 總成交金額 Coverage 必須固定 prior-only 門檻、正向 TX、多方與兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": minimum,
+            "minimum_short_events": 0,
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
         }
     if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
         event_filter = coverage.get("event_filter")
@@ -1857,6 +1926,100 @@ def total_turnover_participation_event_coverage(
         "eligible_short_events": short_events,
         "minimum_long_events": int(event_filter["minimum_long_events"]),
         "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def bull_total_turnover_participation_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    turnover_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count exact Bull-long next-day events by frozen recent window without P&L."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    thresholds: dict[str, float] = {}
+    totals: dict[str, float] = {}
+    prior_totals: list[float] = []
+    for row in sorted(turnover_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        total = float(row["total_turnover_money_twd"])
+        if len(prior_totals) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_totals[-window:], upper_fraction)
+        totals[day_text] = total
+        prior_totals.append(total)
+
+    normalized_windows = [
+        {
+            "name": str(item["name"]),
+            "start": parse_day(item["start"], "近期窗口開始日期"),
+            "end": parse_day(item["end"], "近期窗口結束日期"),
+        }
+        for item in event_filter["recent_windows"]
+    ]
+    recent_counts = {item["name"]: 0 for item in normalized_windows}
+    long_events = 0
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        total = totals.get(str(observation["date"]))
+        threshold = thresholds.get(str(observation["date"]))
+        signal_field_ready += int(total is not None)
+        threshold_ready += int(threshold is not None)
+        if total is None or threshold is None or total < threshold or index + 1 >= len(series):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            tag.get("direction") != "Bull"
+            or not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or float(observation["close"]) <= float(observation["open"])
+        ):
+            continue
+        long_events += 1
+        applicable_by_regime[f"Bull|{tag['volatility']}"] += 1
+        for recent_window in normalized_windows:
+            if recent_window["start"] <= observation_date <= recent_window["end"]:
+                recent_counts[recent_window["name"]] += 1
+
+    return {
+        "eligible_regime_observations": long_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": 0,
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_counts,
         "signal_field_ready_observations": signal_field_ready,
         "threshold_ready_observations": threshold_ready,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
@@ -15390,7 +15553,10 @@ def command_coverage(args: argparse.Namespace):
     market_cap_leadership_rows: list[dict[str, Any]] = []
     market_cap_leadership_evidence: list[dict[str, Any]] = []
     market_cap_leadership_recent_windows: list[dict[str, Any]] | None = None
-    if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
+    if profile.get("engine_id") in {
+        "tx-taiwan-total-turnover-participation-intraday",
+        "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
+    }:
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
         event_filter = profile["event_filter"]
@@ -16139,6 +16305,21 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-bull-continuation-intraday":
+        exact_event_coverage = bull_total_turnover_participation_event_coverage(
+            series,
+            coverage_tags,
+            turnover_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
         exact_event_coverage = market_cap_relative_breadth_bear_event_coverage(
             series,
@@ -16491,6 +16672,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
             "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
+            "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -16551,6 +16733,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
             "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
+            "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]
@@ -16947,6 +17130,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
+        "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
         "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
         "tx-taiwan-gap-rejection-breadth-intraday",
         "tx-taiwan-sbl-short-pressure-intraday",
@@ -16975,6 +17159,7 @@ def command_run(args: argparse.Namespace):
     total_margin_rows: list[dict[str, Any]] | None = None
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
+    total_turnover_rows: list[dict[str, Any]] | None = None
     day_trading_breadth_rows: list[dict[str, Any]] | None = None
     gap_rejection_rows: list[dict[str, Any]] | None = None
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
@@ -17078,6 +17263,25 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *turnover_concentration_evidence]
+    if engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday":
+        total_turnover_rows, total_turnover_evidence = load_taiwan_top10_turnover_concentration(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if parse_day(
+                    config.get("evaluation_start_date", config.get("start_date")),
+                    "評估開始日期",
+                )
+                <= parse_day(observation.get("date"), "資料日期")
+                <= parse_day(
+                    config.get("evaluation_end_date", config.get("end_date")),
+                    "評估結束日期",
+                )
+            },
+        )
+        data_evidence = [*data_evidence, *total_turnover_evidence]
     if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
         day_trading_breadth_rows, day_trading_breadth_evidence = load_taiwan_day_trading_breadth(
             start,
@@ -17199,6 +17403,10 @@ def command_run(args: argparse.Namespace):
     }:
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "twse_breadth_intraday.py").resolve()
+        )
+    elif engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "total_turnover_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -17391,6 +17599,19 @@ def command_run(args: argparse.Namespace):
                     regime_tags=tag_regimes(series, regime_spec),
                 )
             except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Bull total-turnover requires a versioned Regime specification")
+            try:
+                result = evaluate_total_turnover_bull_intraday(
+                    series,
+                    total_turnover_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except TotalTurnoverIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:
@@ -17687,6 +17908,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
                 else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
                 if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+                else "prior_finmind_total_turnover_and_prior_completed_bull_regime_next_tx_day_open_to_close_long"
+                if engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday"
                 else "prior_finmind_day_trading_participation_breadth_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_reversal"
                 if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday"
                 else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
@@ -17845,6 +18068,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
             else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
             if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+            else "prior_finmind_total_turnover_and_prior_completed_bull_regime_next_tx_day_open_to_close_long"
+            if engine_id == "tx-taiwan-total-turnover-participation-bull-continuation-intraday"
             else "prior_finmind_day_trading_participation_breadth_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_reversal"
             if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday"
             else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"

@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-taiwan-total-turnover-bull-continuation",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-25T13:24:17.337048+08:00",
+      "evidence": "8a2c2c5ee7b672b30f4db44f3ab0c06a63072523edd96141b4d3edc84599659e"
+    }
+  ]
+}

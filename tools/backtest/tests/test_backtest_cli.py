@@ -2293,6 +2293,117 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_bull_total_turnover_coverage_counts_recent_long_events_without_performance(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(250)]
+        split_date = dates[187]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 120,
+                    "event_filter": {
+                        "source_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                        "signal_field": "total_turnover_money_twd",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.70,
+                        "require_positive_tx_signal_day_open_to_close": True,
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Bull_positive_long_only",
+                        "minimum_total_events": 120,
+                        "minimum_long_events": 120,
+                        "minimum_short_events": 0,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 40,
+                            "recent_oos_2": 40,
+                        },
+                        "recent_windows": [
+                            {
+                                "name": "recent_oos_1",
+                                "start": dates[0].isoformat(),
+                                "end": (split_date - timedelta(days=1)).isoformat(),
+                            },
+                            {
+                                "name": "recent_oos_2",
+                                "start": split_date.isoformat(),
+                                "end": dates[-1].isoformat(),
+                            },
+                        ],
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.70,
+                "require_positive_tx_signal_day_open_to_close": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": self.candidate["research_coverage"]["event_filter"]["recent_windows"],
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 101.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [
+            {"direction": "Bull", "volatility": "Normal"}
+            for _ in dates
+        ]
+        turnover_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "total_turnover_money_twd": 100 if index < 126 else 200,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.load_taiwan_top10_turnover_concentration = lambda *_args, **_kwargs: (
+            turnover_rows,
+            [{"type": "market_manifest", "sha256": "turnover-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("bull-total-turnover.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 123)
+        self.assertEqual(coverage["eligible_long_events"], 123)
+        self.assertEqual(coverage["eligible_short_events"], 0)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 61, "recent_oos_2": 62},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
     def test_day_trading_breadth_coverage_counts_symmetric_reversal_events_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
         self.candidate.update(
@@ -3154,6 +3265,223 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             ]
         )
         self.assertIs(args.handler, BACKTEST.command_coverage)
+
+
+class BullTotalTurnoverResearchRunTests(unittest.TestCase):
+    def test_hypothesis_run_uses_prior_only_threshold_then_trades_next_day_bull_long_and_stays_day_flat(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_market": BACKTEST.load_market,
+            "load_taiwan_top10_turnover_concentration": BACKTEST.load_taiwan_top10_turnover_concentration,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(130)]
+            series = [
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202512",
+                    "open": 100.0,
+                    "high": 103.0,
+                    "low": 99.0,
+                    "close": 102.0 if index == 126 else 99.0 if index > 126 else 101.0,
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            turnover_rows = [
+                {
+                    "date": trading_day.isoformat(),
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_turnover_concentration",
+                    "total_turnover_money_twd": 200 if index == 126 else 10_000 if index > 126 else 100,
+                    "top_10_turnover_money_twd": 20,
+                    "top_security_count": 10,
+                    "positive_turnover_security_count": 600,
+                    "valid_four_digit_security_count": 600,
+                    "top_10_turnover_share": 0.1 if index != 126 else 0.05,
+                    "turnover_hhi": 0.002,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            hypothesis = {
+                "research_hypothesis_schema_version": 1,
+                "hypothesis_id": "taiwan-total-turnover-bull-continuation",
+                "version": "0.1.0",
+                "status": "frozen",
+                "mode": "research",
+                "engine_id": "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
+                "market": {"product": "TX", "session": "day", "frequency": "daily"},
+                "parameters": {
+                    "source_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                    "source_dataset": "TaiwanStockPriceTurnoverConcentration",
+                    "signal_field": "total_turnover_money_twd",
+                    "reference_observations": 252,
+                    "minimum_prior_observations": 126,
+                    "upper_percentile": 0.70,
+                    "require_positive_tx_signal_day_open_to_close": True,
+                    "minimum_trading_days_to_expiry": 3,
+                    "maximum_calendar_gap_days": 4,
+                    "maximum_round_trips_per_day": 1,
+                    "end_of_day_flat": True,
+                },
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "product_spec": {
+                    "id": "taifex-tx-monthly-contract",
+                    "version": "1.0.0",
+                    "path": "rules/product-specs/tx-1.0.0.json",
+                },
+                "signal_effect": "none",
+                "paper_effect": "none",
+                "risk_effect": "none",
+                "broker_effect": "none",
+                "live_effect": "none",
+            }
+            config = {
+                "backtest_config_schema_version": 1,
+                "status": "frozen",
+                "mode": "research",
+                "product": "TX",
+                "session": "day",
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "source_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                "signal_field": "total_turnover_money_twd",
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.70,
+                "require_positive_tx_signal_day_open_to_close": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "cost_points_per_side": 6,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "recent_oos_windows": [
+                    {
+                        "name": "recent_oos_1",
+                        "start": dates[0].isoformat(),
+                        "end": dates[126].isoformat(),
+                    },
+                    {
+                        "name": "recent_oos_2",
+                        "start": dates[127].isoformat(),
+                        "end": dates[-1].isoformat(),
+                    },
+                ],
+            }
+            hypothesis_path = root / "hypothesis.yaml"
+            config_path = root / "config.yaml"
+            hypothesis_path.write_text(yaml.safe_dump(hypothesis, sort_keys=False), encoding="utf-8")
+            config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+            BACKTEST.load_market = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            BACKTEST.front_series = lambda *_args: series
+            BACKTEST.tag_regimes = lambda *_args: [
+                {
+                    "date": trading_day.isoformat(),
+                    "direction": "Bull",
+                    "volatility": "Normal",
+                }
+                for trading_day in dates
+            ]
+            BACKTEST.apply_contract_expiry_calendar = lambda observations, _spec: [
+                observation.update(
+                    {
+                        "verified_last_trading_day": "2025-12-17",
+                        "trading_days_to_last_trading_day": 100,
+                    }
+                )
+                for observation in observations
+            ]
+            required_dates_seen = None
+
+            def load_turnover(_start, _end, *, required_dates):
+                nonlocal required_dates_seen
+                required_dates_seen = required_dates
+                return (
+                    turnover_rows,
+                    [{"type": "market_manifest", "sha256": "turnover-hash"}],
+                )
+
+            BACKTEST.load_taiwan_top10_turnover_concentration = load_turnover
+            try:
+                payload, code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(artifact["subject_type"], "research_hypothesis")
+        self.assertEqual(artifact["engine_id"], hypothesis["engine_id"])
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["long_round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["short_round_trips"], 0)
+        self.assertEqual(artifact["result"]["metrics"]["largest_winner_pnl_points"], -13.0)
+        self.assertEqual(artifact["result"]["metrics"]["net_without_largest_winner_points"], 0.0)
+        self.assertEqual(
+            artifact["result"]["recent_oos_window_metrics"],
+            {
+                "recent_oos_1": {
+                    "start": dates[0].isoformat(),
+                    "end": dates[126].isoformat(),
+                    "round_trips": 1,
+                    "net_pnl_points": -13.0,
+                },
+                "recent_oos_2": {
+                    "start": dates[127].isoformat(),
+                    "end": dates[-1].isoformat(),
+                    "round_trips": 0,
+                    "net_pnl_points": 0,
+                },
+            },
+        )
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["signal_date"], dates[126].isoformat())
+        self.assertEqual(trade["entry_date"], dates[127].isoformat())
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["exit_reason"], "end_of_day_flat")
+        self.assertEqual(trade["regime_information_date"], dates[125].isoformat())
+        self.assertTrue(all(item["end_of_day_position"] == 0 for item in artifact["result"]["period_log"]))
+        self.assertEqual(artifact["paper_effect"], "none")
+        self.assertEqual(artifact["risk_effect"], "none")
+        self.assertEqual(artifact["broker_effect"], "none")
+        self.assertEqual(artifact["live_effect"], "none")
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(item["date"]) for item in series},
+        )
 
 
 class RegimeTests(unittest.TestCase):

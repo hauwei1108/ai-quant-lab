@@ -1,0 +1,32 @@
+backtest_config_schema_version: 1
+config_id: taiwan-total-turnover-bull-continuation-recent-pre-holdout-baseline
+status: frozen
+mode: research
+product: TX
+session: day
+data_start_date: 2018-01-02
+start_date: 2018-01-02
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+signal_field: total_turnover_money_twd
+reference_observations: 252
+minimum_prior_observations: 126
+upper_percentile: 0.70
+require_positive_tx_signal_day_open_to_close: true
+minimum_trading_days_to_expiry: 3
+maximum_calendar_gap_days: 4
+cost_points_per_side: 6
+stress_cost_points_per_side: 8
+annualization_periods: 252
+point_value_twd: 200
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+  - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: sealed}
+parameter_search: forbidden
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

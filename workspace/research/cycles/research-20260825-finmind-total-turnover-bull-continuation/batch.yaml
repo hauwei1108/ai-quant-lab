@@ -1,0 +1,104 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-total-turnover-bull-continuation
+created_at: 2026-08-25T13:04:20+08:00
+owner: Research Agent
+status: completed_rejected_at_baseline
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Bull Regime 中，現貨全市場成交金額異常放大且 TX 同日上漲時，下一完整 TX 日盤做多是否具成本後 Edge。
+research_family: taiwan-total-turnover-participation-bull-continuation
+selection_completed_before_performance_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 8c68fb962bd5422ab70620917b433f5f
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-b48acce59d754207eb83.json
+  index_sha256: 206bbd81eafc84515bdc2574e61c12485daa85f7f5bd5bbbad4655e9aaf46f4a
+  exact_family_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-31059826c2fca4ba45a6.json
+    sha256: e1de77f67f9162b91fc28baf6f07f39a1cf3dfa12574dce046643f07feccf945
+    result_count: 2
+  chinese_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-c481011761be92e0d461.json
+    sha256: 6ec727e12d7fb73815de15c3237fb41b8a05ec99d77643ec97e0fc9be3f165ab
+    result_count: 0
+prior_family_evidence:
+  original_dual_direction_conclusion:
+    artifact: workspace/research/cycles/research-20260822-finmind-total-turnover-participation/conclusion.yaml
+    sha256: 018e48c4fe6eb69e2a70d3dce0e248d7a74c7634739f5d2a24e6e8a120af847d
+    result: 2005-2018 had 185 Bull-long and 19 Bear-short events; rejected before performance
+  recent_dual_direction_replication:
+    artifact: workspace/research/cycles/research-20260822-total-turnover-recency-replication/conclusion.yaml
+    sha256: b506b8546cd07ccd0ab0917bf22d3dd60b385568c77b6330ae9f9f201cdb5870
+    coverage_artifact: workspace/research/cycles/research-20260822-total-turnover-recency-replication/coverage/recent-combined.json
+    coverage_sha256: 751e33ffa0f8900eb46d85867720e94999f1b7f1203066889d5622eef2648926
+    result: 2019-2025 had 182 Bull-long and 12 Bear-short events; rejected before performance
+  known_before_selection: Bull event abundance and dual-direction failure
+  performance_seen: false
+idea: ideas/taiwan-total-turnover-bull-continuation-0.1.0.yaml
+planned_hypothesis: hypotheses/taiwan-total-turnover-bull-continuation-0.1.0.yaml
+planned_candidate_draft: candidates/tx-taiwan-total-turnover-bull-continuation-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+planned_backtest_configs:
+  baseline: configs/recent-pre-holdout-baseline.yaml
+  stress: configs/recent-pre-holdout-stress.yaml
+sample_plan:
+  warmup_start: 2018-01-02
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 120
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_changing_threshold_regime_or_dates
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_parameter_or_holdout_rescue
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_required_for_upgrade: true
+capability_precheck:
+  source_market_dataset: TaiwanStockPriceTurnoverConcentration
+  local_recent_snapshot_count: 5
+  known_recent_market_observations: 1857
+  exact_bull_only_coverage_engine: implemented_and_verified
+  exact_bull_only_performance_engine: implemented_and_verified
+  final_holdout_accessed: false
+coverage_result:
+  decision: coverage_sufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 7131a73a93d86df2b1a7f164935ac5316397ea1b2652a8debb0fa2944cec02c0
+  total_events: 182
+  long_events: 182
+  short_events: 0
+  recent_oos_1_events: 90
+  recent_oos_2_events: 92
+strategy_registration:
+  strategy: tx-taiwan-total-turnover-bull-continuation@0.1.0
+  stage: idea
+  command_run_id: 84c73885785d460683caeabed8049f3a
+  library_sha256: 09a2634bc800d5dba5f60bd94d045a8b3c6fe2b5490819d4e7a23460a9a00342
+performance_result:
+  decision: rejected
+  baseline_run_id: bt-3378a85bb4f5a7af041c
+  baseline_artifact_sha256: bd2f5358f28f03a028539671624ab84d503aff387875656d5eab8b8c2a3f38f5
+  baseline_artifact_status: summarized_then_removed
+  gross_pnl_points: -1400.0
+  net_pnl_points: -3584.0
+  round_trips: 182
+  stress_execution: not_run_because_higher_cost_cannot_improve_identical_trades
+  inferred_stress_net_pnl_points: -4312.0
+tool_gap: resolved_and_removed
+effects: {strategy_library: registered_at_idea_only, performance: rejected, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

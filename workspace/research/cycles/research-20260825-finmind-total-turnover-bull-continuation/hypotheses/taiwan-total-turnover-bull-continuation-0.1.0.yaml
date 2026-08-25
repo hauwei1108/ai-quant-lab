@@ -1,0 +1,64 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-total-turnover-bull-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-25T13:04:20+08:00
+owner: Research Agent
+family_id: taiwan-total-turnover-participation-bull-continuation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-total-turnover-participation-bull-continuation-intraday
+hypothesis: Bull 中，現貨全市場成交金額達 prior-only 70 百分位高檔且 TX 同日上漲時，下一完整 TX 日盤做多可能延續。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260825-finmind-total-turnover-bull-continuation/ideas/taiwan-total-turnover-bull-continuation-0.1.0.yaml
+  sha256: b086894bdbdf7105b8d468f8eabe0f17e81c29ea2103ac312d1d95d8d3c48f39
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  source_dataset: TaiwanStockPriceTurnoverConcentration
+  signal_field: total_turnover_money_twd
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  require_positive_tx_signal_day_open_to_close: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 120
+  minimum_short_events: 0
+  minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+sample_plan:
+  warmup_start: 2018-01-02
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+qualification_requires_prospective_evidence: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

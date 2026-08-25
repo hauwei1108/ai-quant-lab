@@ -703,6 +703,13 @@ tools:
         insufficient_effect: no_candidate_no_backtest_run
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
+        engine_specific_exact_profiles:
+          tx-taiwan-total-turnover-participation-bull-continuation-intraday:
+            total_and_long_minimum_events: 120
+            short_minimum_and_actual_events: 0
+            recent_window_minimums: {recent_oos_1: 40, recent_oos_2: 40}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
       repeated_history_independent_oos_claim: forbidden
       workflow: workflows/research/autonomous-funnel.md
   backtest:
@@ -734,6 +741,7 @@ tools:
       - tx-taiwan-total-margin-countertrend-crowding-intraday
       - tx-taiwan-down-turnover-capitulation-intraday
       - tx-taiwan-top10-turnover-concentration-intraday
+      - tx-taiwan-total-turnover-participation-bull-continuation-intraday
       - tx-taiwan-day-trading-breadth-overheat-reversal-intraday
       - tx-taiwan-gap-rejection-breadth-intraday
       - tx-taiwan-sbl-short-pressure-intraday
@@ -754,7 +762,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.79.0
+    engine_version: 1.80.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -1175,6 +1183,14 @@ tools:
           direction_alignment: Bull_positive_long_Bear_negative_short
           next_day_execution: complete_same_explicit_contract_and_expiry_safe
           performance_support: false
+        tx-taiwan-total-turnover-participation-bull-continuation-intraday:
+          source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+          signal_field: total_turnover_money_twd
+          threshold_reference: prior_only_252_observations_minimum_126_percentile_0.70
+          direction_alignment: prior_completed_Bull_positive_TX_long_only
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_120
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe_day_flat
+          performance_support: true
       cross_session_effect: reject_until_session_intersection_coverage_supported
       output_root: workspace/research/cycles/
       historical_regime_only: true

@@ -1,0 +1,69 @@
+research_idea_schema_version: 1
+idea_id: taiwan-total-turnover-bull-continuation-0.1.0
+created_at: 2026-08-25T13:04:20+08:00
+owner: Research Agent
+status: selected_pending_capability
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-total-turnover-participation-bull-continuation
+hypothesis: Bull Regime 中，現貨全市場成交金額達 prior-only 高檔且 TX 同日上漲，代表廣泛資金參與可能延續到下一完整 TX 日盤。
+economic_mechanism: 牛市中高成交熱度可代表追價與資金參與廣泛而非少數熱門股集中；若 TX 同日也上漲，隔日可能仍有順勢買盤。此機制不聲稱適用 Bear 或 Sideway。
+frontier_distinction:
+  rejected_dual_direction_family: 舊策略要求 Bull-long 與 Bear-short 同時足量，因 Bear 稀少而淘汰；該結果不改寫。
+  new_regime_role: 本策略事前只聲明 Bull Regime 專家，不要求全年或 Bear 賺錢，符合每日 Regime 選擇架構。
+  known_selection_bias: Bull 事件數多已由舊 Coverage 看過，因此本輪不是獨立發現，任何正績效都只能作探索並要求前瞻證據。
+market: {signal_market: Taiwan mixed four-digit securities, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  stored_dataset: TaiwanStockPriceTurnoverConcentration
+  signal_field: total_turnover_money_twd
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  threshold_excludes_signal_day_and_future: true
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  qualification_eligible: false_until_exact_aws_development_rerun_and_prospective_evidence
+frozen_event_rule:
+  long: total turnover at or above the prior-only 70th percentile, TX signal-day close > open, and prior-completed Regime direction is Bull
+  allowed_volatility: [Low, Normal, High]
+  equality_or_conflict: cash
+  Bear_or_Sideway: cash
+regime_eligibility:
+  applicable: {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+  forbidden: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  warmup_start: 2018-01-02
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  minimum_total_exact_events: 120
+  minimum_long_events: 120
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  insufficient_effect: reject_without_performance_backtest
+performance_falsification:
+  minimum_round_trips: 120
+  combined_recent_net_points_positive_after_6_and_8_points_per_side: true
+  recent_oos_2_net_points_positive_after_6_points_per_side: true
+  combined_recent_net_without_largest_winner_positive_after_6_points_per_side: true
+  all_integrity_counters_zero: true
+  no_rescue: do not change percentile, reference window, Bull Regime, direction, dates, costs or holdout access after results
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: delegated_to_backtest_agent, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

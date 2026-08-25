@@ -1,0 +1,89 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-total-turnover-bull-continuation
+created_at: 2026-08-25T13:31:10+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-total-turnover-bull-continuation@0.1.0
+plain_language_conclusion: Bull 市場中，現貨全市場成交金額很高且台指當天上漲，隔日做多並沒有延續優勢。182 筆交易在成本前已虧 1400 點，扣除每邊 6 點成本後虧 3584 點；兩段時期及 Bull 的高、中、低波動環境全數虧損，因此淘汰，不能排入 Experimental Paper。
+selection_disclosure:
+  prior_information_seen: 舊研究與近期複驗的 Bull 事件數量分布已知，但績效未知
+  evaluation_use: exploratory_only
+  independent_historical_qualification_allowed: false
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 7131a73a93d86df2b1a7f164935ac5316397ea1b2652a8debb0fa2944cec02c0
+  decision: coverage_sufficient
+  period: 2019-01-02 through 2025-08-19
+  total_events: 182
+  long_events: 182
+  short_events: 0
+  recent_oos_1_events: 90
+  recent_oos_2_events: 92
+strategy_registration:
+  strategy: tx-taiwan-total-turnover-bull-continuation@0.1.0
+  stage: idea
+  command_run_id: 84c73885785d460683caeabed8049f3a
+  library_artifact: strategies/library/tx-taiwan-total-turnover-bull-continuation/0.1.0.yaml
+  library_sha256: 09a2634bc800d5dba5f60bd94d045a8b3c6fe2b5490819d4e7a23460a9a00342
+  transition_to_backtested: false
+baseline:
+  run_id: bt-3378a85bb4f5a7af041c
+  artifact_sha256: bd2f5358f28f03a028539671624ab84d503aff387875656d5eab8b8c2a3f38f5
+  artifact_status: summarized_then_removed
+  cost_points_per_side: 6
+  round_trips: 182
+  long_round_trips: 182
+  short_round_trips: 0
+  gross_pnl_points: -1400.0
+  total_cost_points: 2184.0
+  net_pnl_points: -3584.0
+  largest_winner_pnl_points: 324.0
+  net_without_largest_winner_points: -3908.0
+  win_rate: 0.43956043956043955
+  sharpe_zero_rate: -0.9090975616684848
+  max_drawdown_price_normalized: -0.20753062254932608
+recent_windows:
+  - {name: recent_oos_1, period: 2019-01-02 through 2022-12-30, round_trips: 90, net_pnl_points: -1485.0, positive: false}
+  - {name: recent_oos_2, period: 2023-01-03 through 2025-08-19, round_trips: 92, net_pnl_points: -2099.0, positive: false}
+regime_attribution:
+  - {regime: Bull_High, round_trips: 51, net_pnl_points: -1289.0, positive: false}
+  - {regime: Bull_Low, round_trips: 68, net_pnl_points: -954.0, positive: false}
+  - {regime: Bull_Normal, round_trips: 63, net_pnl_points: -1341.0, positive: false}
+  - {regime: Bear_Sideway_uncertain, round_trips: 0, net_pnl_points: 0.0, prohibited_exposure_observed: false}
+stress:
+  cost_points_per_side: 8
+  execution: not_run
+  reason: baseline gross PnL was already negative and the identical 182 trades can only lose an additional 728 points at the higher cost
+  deterministic_inferred_net_pnl_points: -4312.0
+falsification_gate:
+  minimum_120_round_trips: {required: 120, observed: 182, passed: true}
+  combined_recent_net_positive_at_baseline: {observed: -3584.0, passed: false}
+  recent_oos_2_net_positive_at_baseline: {observed: -2099.0, passed: false}
+  net_positive_without_largest_winner: {observed: -3908.0, passed: false}
+  combined_recent_net_positive_at_stress: {observed_inferred: -4312.0, passed: false}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  duplicate_turnover_dates: 0
+  future_turnover_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: baseline failed before final holdout
+no_rescue:
+  direction_inverted: false
+  threshold_changed: false
+  regime_changed: false
+  holding_period_changed: false
+  dates_changed: false
+  final_holdout_opened: false
+research_implication:
+  rejected_claim: Bull 市場的高全市場成交金額加同日上漲，能預測下一完整 TX 日盤延續上漲
+  useful_observation: 成交熱度可標記事件頻率，但本次在所有 Bull 波動狀態與新舊兩段近期樣本都沒有方向性 Edge
+  prohibited_next_step: 不得在相同資料上改分位、加濾網、延長持有或開最後 Holdout 救援
+  next_frontier: 離開成交量與市場廣度家族，重新盤點尚未測過、具不同經濟機制且自然事件頻率足夠的 Regime Specialist
+effects: {strategy_library: retained_at_idea_as_rejected_research_record, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
