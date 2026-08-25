@@ -165,6 +165,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   訊號日與下一交易日最多相隔四個日曆日，必須維持同一明確契約、open／close 完整且到期安全。
   它不使用分位數或事後調整的極端門檻；Artifact 分列 2019–2022 與 2023–2025 兩段近期事件數，
   不計算 PnL、勝率、Sharpe 或訊號，也不支援 `run`、Paper 或 Live。
+- `tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday` 是 coverage-only Engine。它不限制
+  兩個現貨報酬的絕對正負，只要求市值加權四碼證券報酬嚴格高於四碼證券報酬中位數、TX 同日收跌，
+  且前一完整 Regime 為 Bear Low／Normal／High，才計入下一完整 TX 日盤空方事件。相等時現金；
+  下一日必須維持同一明確契約、open／close 完整且到期安全。Artifact 分列 2019–2022 與
+  2023–2025 兩段事件數；不使用分位數，不計算 PnL、勝率、Sharpe 或訊號，也不支援 `run`、Paper 或 Live。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

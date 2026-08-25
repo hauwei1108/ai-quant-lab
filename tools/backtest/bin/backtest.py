@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.76.0"
+ENGINE_VERSION = "1.77.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
@@ -38,6 +38,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
+    "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -1346,6 +1347,61 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
+    if engine_id == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP",
+            "market_cap_weighted_field": "market_cap_weighted_intraday_return",
+            "cross_sectional_median_field": "cross_sectional_median_intraday_return",
+            "require_market_cap_weighted_above_median": True,
+            "require_negative_tx_signal_day_open_to_close": True,
+            "absolute_sign_requirement": "none",
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Bear_negative_TX_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "市值相對廣度 Bear Coverage 必須固定市值加權高於中位數、TX 下跌、Bear 空方及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
         event_filter = coverage.get("event_filter")
         expected_fixed = {
@@ -2535,6 +2591,101 @@ def market_cap_narrow_leadership_event_coverage(
         "positive_market_cap_weighted_observations": positive_weighted_observations,
         "negative_cross_sectional_median_observations": negative_median_observations,
         "positive_tx_signal_day_observations": positive_tx_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def market_cap_relative_breadth_bear_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    leadership_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count Bear shorts when market-cap return exceeds median return on a down TX day."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    rows_by_date = {str(row["date"]): row for row in leadership_rows}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    signal_field_ready = 0
+    weighted_above_median_observations = 0
+    negative_tx_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        row = rows_by_date.get(observation_date.isoformat())
+        signal_field_ready += int(row is not None)
+        if row is None:
+            continue
+        if float(row["market_cap_weighted_intraday_return"]) <= float(
+            row["cross_sectional_median_intraday_return"]
+        ):
+            continue
+        weighted_above_median_observations += 1
+        if observation.get("open") is None or observation.get("close") is None:
+            continue
+        if float(observation["close"]) >= float(observation["open"]):
+            continue
+        negative_tx_observations += 1
+        if series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+            or tag.get("volatility") not in ("Low", "Normal", "High")
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "market_cap_weighted_above_median_observations": weighted_above_median_observations,
+        "negative_tx_signal_day_observations": negative_tx_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -14851,6 +15002,7 @@ def command_coverage(args: argparse.Namespace):
         "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
         "tx-taiwan-government-bank-support-sideway-rebound-intraday",
         "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
+        "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
     }:
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
@@ -15480,6 +15632,52 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "市值相對廣度 Bear Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "market_cap_weighted_field": event_filter["market_cap_weighted_field"],
+            "cross_sectional_median_field": event_filter["cross_sectional_median_field"],
+            "require_market_cap_weighted_above_median": event_filter["require_market_cap_weighted_above_median"],
+            "require_negative_tx_signal_day_open_to_close": event_filter["require_negative_tx_signal_day_open_to_close"],
+            "absolute_sign_requirement": event_filter["absolute_sign_requirement"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "市值相對廣度 Bear Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "市值相對廣度 Bear Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "市值相對廣度 Bear Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        market_cap_leadership_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        market_cap_leadership_rows, market_cap_leadership_evidence = (
+            load_finmind_market_cap_narrow_leadership(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -15572,6 +15770,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_start,
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
+        exact_event_coverage = market_cap_relative_breadth_bear_event_coverage(
+            series,
+            coverage_tags,
+            market_cap_leadership_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            market_cap_leadership_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -15879,6 +16093,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
             "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
+            "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -15936,6 +16151,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
             "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
+            "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]

@@ -1,0 +1,54 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-market-cap-relative-breadth-bear-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-25T12:05:51+08:00
+owner: Research Agent
+family_id: taiwan-market-cap-relative-breadth-bear-continuation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday
+hypothesis: Bear 中，市值加權四碼證券日內報酬高於四碼證券報酬中位數但 TX 同日仍下跌，代表大型權值股相對抗跌而市場內部更弱；下一完整 TX 日盤可能延續下跌。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260825-finmind-market-cap-relative-breadth-bear-continuation/ideas/taiwan-market-cap-relative-breadth-bear-continuation-0.1.0.yaml
+  sha256: 9f9a4ac8a9e08bd50c933e751b85f1eb8b4792af851752f3f4a172d68849f5bd
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  source_dataset: TaiwanStockMarketCapLeadership
+  market_cap_weighted_field: market_cap_weighted_intraday_return
+  cross_sectional_median_field: cross_sectional_median_intraday_return
+  require_market_cap_weighted_above_median: true
+  require_negative_tx_signal_day_open_to_close: true
+  absolute_sign_requirement: none
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 60
+  minimum_short_events: 60
+  minimum_recent_window_events: {recent_oos_1: 20, recent_oos_2: 20}
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -1,0 +1,64 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-market-cap-relative-breadth-bear-continuation
+created_at: 2026-08-25T12:05:51+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Bear Regime 中，大型權值股相對一般股票抗跌但 TX 同日仍收跌時，下一完整 TX 日盤是否延續下跌。
+research_family: taiwan-market-cap-relative-breadth-bear-continuation
+selection_completed_before_new_rule_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 8388a8fc590f4caeb6a7e14e2302a325
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-55407148659c7b874317.json
+  index_sha256: 89ff268566d2744811553d5ef58e9d47d7ed064b7729848080808a84c4e11f2a
+  prior_market_cap_family_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-9a98be5824fb45680e0a.json
+    sha256: f000a9058c06b939d6475e277a4b621b5d903403b6a90b9d27f24877aa908a87
+    result_count: 6
+  bear_breadth_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-dbe49ab964d46a13f3c8.json
+    sha256: f0409a4dfe90e489b43e78a7f1d0adba6ffd5f2579de7e9fa8c36fa55d0e1c36
+    result_count: 20
+idea: ideas/taiwan-market-cap-relative-breadth-bear-continuation-0.1.0.yaml
+planned_hypothesis: hypotheses/taiwan-market-cap-relative-breadth-bear-continuation-0.1.0.yaml
+planned_candidate_draft: candidates/tx-taiwan-market-cap-relative-breadth-bear-continuation-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  failure_effect: reject_before_performance_without_changing_comparison_regime_or_dates
+capability_precheck:
+  source_market_dataset: TaiwanStockMarketCapLeadership
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  current_market_cli_dataset: available_research_only
+  exact_backtest_coverage_engine: available_coverage_only
+  new_rule_event_count_seen: true
+  performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_regression
+coverage_outcome:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 710ccb511269de77eaa478b1ed1c583771aa4d043646cfe335268f26635c9ec2
+  total_events: 32
+  short_events: 32
+  recent_oos_1_events: 20
+  recent_oos_2_events: 12
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+  strategy_registration: forbidden
+  performance_backtest: forbidden
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

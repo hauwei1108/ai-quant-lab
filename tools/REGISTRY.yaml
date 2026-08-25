@@ -748,10 +748,11 @@ tools:
       - tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
       - tx-taiwan-government-bank-support-sideway-rebound-intraday
       - tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday
+      - tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.76.0
+    engine_version: 1.77.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

@@ -1,0 +1,44 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-market-cap-relative-breadth-bear-continuation
+created_at: 2026-08-25T12:10:45+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-market-cap-relative-breadth-bear-continuation
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260825-finmind-market-cap-relative-breadth-bear-continuation/coverage/recent-pre-holdout.json
+  sha256: 710ccb511269de77eaa478b1ed1c583771aa4d043646cfe335268f26635c9ec2
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 32
+  required_short_events: 60
+  observed_short_events: 32
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 20
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 12
+  observed_bear_low_events: 4
+  observed_bear_normal_events: 11
+  observed_bear_high_events: 17
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+interpretation:
+  - 精確事件總共 32 次，低於事前最低 60 次；不執行績效回測。
+  - 2019–2022 有 20 次剛好達標，但 2023–2025-08 只有 12 次，顯示這種 Bear 內部弱勢在近期沒有變得更常見。
+  - 市值加權報酬高於中位數本身很常見，1,609 個評估日中有 972 日；真正稀少的是再同時要求 TX 收跌、前一日 Bear 與可安全執行。
+  - 不把近期門檻從 20 降到 12，不改 Bear、比較方式或日期救援，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 大型股相對一般股票抗跌不是稀有條件，但把它限制為 Bear 次日延續空方後近期樣本不足；同一相對差可改研究 Regime 轉換或當日確認，但必須建立全新事前假設。
+  rejected_exact_rule: market-cap-weighted return strictly above median return plus negative TX signal day under prior-completed Bear, next-day short
+  next_direction: 不再疊加靜態 Bear 與同日 TX 符號；下一步應研究市值相對差是否預告 Regime 轉換，或搭配盤中確認提高自然樣本頻率，而不是修改本規則。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
