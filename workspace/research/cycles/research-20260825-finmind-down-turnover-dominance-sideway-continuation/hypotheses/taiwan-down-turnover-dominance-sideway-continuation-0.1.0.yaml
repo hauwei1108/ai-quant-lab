@@ -1,0 +1,68 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-down-turnover-dominance-sideway-continuation
+version: 0.1.0
+created_at: 2026-08-25T17:42:00+08:00
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: tx-taiwan-down-turnover-dominance-sideway-continuation-intraday
+market: {product: TX, session: day, frequency: daily}
+idea_sha256: aa2a602ab66447ee395f890efc639ec7267b98667add1f5805b712802d30c925
+claim: 前一完整交易日四碼證券下跌成交金額嚴格高於上漲成交金額，且前一完成 Regime 為 Sideway Low／Normal 時，下一完整 TX 日盤做空在現實成本後具有正 Edge。
+information_cutoff: completed signal-day directional-turnover aggregate plus prior-completed Regime only; no execution-day information may affect the signal
+parameters:
+  source_product: TAIWAN-DOWN-TURNOVER-SHARE
+  source_dataset: TaiwanStockPriceDirectionalTurnover
+  signal_field: down_turnover_share
+  denominator: up_turnover_money_twd + down_turnover_money_twd
+  short_threshold: 0.5
+  threshold_comparison: strictly_greater
+  flat_turnover_treatment: excluded
+  minimum_directional_security_count: 100
+  require_tx_signal_day_direction: false
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_contract:
+  short_condition: down_turnover_money_twd strictly greater than up_turnover_money_twd
+  equivalent_share_condition: down_turnover_share strictly greater than 0.5
+  equality_or_missing_result: cash
+  tx_signal_day_direction_filter: none
+regime_contract:
+  attribution_lag: prior_completed_day
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}]
+  all_other_regimes: cash
+regime_attribution_lag: prior_completed_day
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+execution_contract:
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same explicit contract day-session close
+  contract_change_result: cash
+  end_of_day_position: 0
+coverage_gate: {minimum_total: 120, minimum_long: 0, minimum_short: 120, recent_oos_1: 40, recent_oos_2: 40}
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  combined_net_positive_at_both_costs: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

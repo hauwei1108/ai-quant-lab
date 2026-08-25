@@ -700,6 +700,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "validate_product_alignment": BACKTEST.validate_product_alignment,
             "load_market": BACKTEST.load_market,
             "load_taiwan_top10_turnover_concentration": BACKTEST.load_taiwan_top10_turnover_concentration,
+            "load_taiwan_down_turnover_share": BACKTEST.load_taiwan_down_turnover_share,
             "load_taiwan_day_trading_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_day_trading_breadth",
@@ -2662,6 +2663,222 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
+
+    def test_down_turnover_dominance_sideway_coverage_counts_next_day_short_events_only(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(130)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[64].isoformat()},
+            {"name": "recent_oos_2", "start": dates[65].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "source_product": "TAIWAN-DOWN-TURNOVER-SHARE",
+            "signal_field": "down_turnover_share",
+            "denominator": "up_turnover_money_twd + down_turnover_money_twd",
+            "short_threshold": 0.5,
+            "threshold_comparison": "strictly_greater",
+            "require_tx_signal_day_direction": False,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_down_turnover_dominance_short",
+            "minimum_total_events": 120,
+            "minimum_long_events": 0,
+            "minimum_short_events": 120,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 120,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "source_product": event_filter["source_product"],
+                "signal_field": event_filter["signal_field"],
+                "denominator": event_filter["denominator"],
+                "short_threshold": 0.5,
+                "threshold_comparison": "strictly_greater",
+                "require_tx_signal_day_direction": False,
+                "minimum_directional_security_count": 100,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 99.0 if index % 2 else 101.0,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in dates]
+        down_turnover_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "up_turnover_money_twd": 40,
+                "down_turnover_money_twd": 60,
+                "down_turnover_share": 0.6,
+                "directional_security_count": 500,
+            }
+            for trading_day in dates
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.load_taiwan_down_turnover_share = lambda *_args: (
+            down_turnover_rows,
+            [{"type": "market_manifest", "sha256": "down-turnover-hash"}],
+        )
+
+        args = self.args("down-turnover-sideway.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_regime_observations"], 128)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 128)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 63, "recent_oos_2": 64})
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("metrics", artifact)
+
+    def test_down_turnover_dominance_coverage_fails_closed_on_frozen_cash_conditions(self):
+        dates = [
+            date(2025, 1, 1) + timedelta(days=offset if offset <= 100 else offset + 4)
+            for offset in range(140)
+        ]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[69].isoformat()},
+            {"name": "recent_oos_2", "start": dates[70].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "source_product": "TAIWAN-DOWN-TURNOVER-SHARE",
+            "signal_field": "down_turnover_share",
+            "denominator": "up_turnover_money_twd + down_turnover_money_twd",
+            "short_threshold": 0.5,
+            "threshold_comparison": "strictly_greater",
+            "require_tx_signal_day_direction": False,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_down_turnover_dominance_short",
+            "minimum_total_events": 120,
+            "minimum_long_events": 0,
+            "minimum_short_events": 120,
+            "minimum_recent_window_events": {"recent_oos_1": 40, "recent_oos_2": 40},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {"direction": "Sideway", "volatility": ["Low", "Normal"], "allowed_positions": ["short"]}
+                    ]
+                },
+                "research_coverage": {"minimum_eligible_regime_observations": 120, "event_filter": event_filter},
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "source_product": event_filter["source_product"],
+                "signal_field": event_filter["signal_field"],
+                "denominator": event_filter["denominator"],
+                "short_threshold": 0.5,
+                "threshold_comparison": "strictly_greater",
+                "require_tx_signal_day_direction": False,
+                "minimum_directional_security_count": 100,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 99.0 if index % 2 else 101.0,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        self.series[71]["contract"] = "202601"
+        self.series[91]["open"] = None
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in dates]
+        self.tags[29] = {"direction": "Bull", "volatility": "Normal"}
+        self.tags[39] = {"direction": "Bear", "volatility": "Normal"}
+        self.tags[49] = {"direction": "Sideway", "volatility": "High"}
+        self.tags[59] = {"direction": "uncertain", "volatility": "uncertain"}
+        down_turnover_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "up_turnover_money_twd": 40,
+                "down_turnover_money_twd": 60,
+                "down_turnover_share": 0.6,
+                "directional_security_count": 500,
+            }
+            for trading_day in dates
+            if trading_day != dates[20]
+        ]
+        equality_row = next(row for row in down_turnover_rows if row["date"] == dates[10].isoformat())
+        equality_row.update(
+            {"up_turnover_money_twd": 50, "down_turnover_money_twd": 50, "down_turnover_share": 0.5}
+        )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.apply_contract_expiry_calendar = lambda curves, _spec: [
+            curve.update(
+                {
+                    "verified_last_trading_day": "2025-12-31",
+                    "trading_days_to_last_trading_day": 2 if curve["date"] == dates[81].isoformat() else 5,
+                }
+            )
+            for curve in curves
+        ]
+        BACKTEST.load_taiwan_down_turnover_share = lambda *_args: (
+            down_turnover_rows,
+            [{"type": "market_manifest", "sha256": "down-turnover-hash"}],
+        )
+
+        args = self.args("down-turnover-cash-conditions.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_short_events"], 125)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 62, "recent_oos_2": 62})
 
     def test_failed_breakout_coverage_counts_only_exact_same_contract_sideway_reversals(self):
         start_day = date(2025, 1, 1)

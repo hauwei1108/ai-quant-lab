@@ -118,6 +118,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `run --hypothesis-file` 計算 6／8 點單邊成本情境。進場固定為下一完整 TX 日盤同一明確契約 open，
   close 歸零；換約、超過四日曆日、到期不安全、缺價、Bear／Sideway／uncertain 全部持有現金。
   此 Engine 不支援 `signal`、Paper、Risk、Broker、Automation、部署或 Live。
+- `tx-taiwan-down-turnover-dominance-sideway-continuation-intraday` 是 coverage-only Engine。它只在
+  前一完整日的四碼證券下跌成交金額占方向成交額嚴格大於 50%，且 prior-completed Regime 為
+  Sideway Low／Normal 時，計入下一完整 TX 日盤空方事件；等於 50%、資料缺漏、其他 Regime、
+  換約、超過四個日曆日或到期少於三個交易日都保持現金。Artifact 分列 2019–2022 與
+  2023–2025 兩段近期窗口，只計事件，不計 PnL、勝率、Sharpe 或 Signal；不支援 `run`、Paper 或 Live。
 - `tx-prior-day-failed-breakout-sideway-reversal-intraday` 是 coverage-only Research Engine。它只看
   TX 本身的同契約完整日盤：前一完成日 Regime 必須為 Sideway Low／Normal；訊號日若高點嚴格突破
   前高後收回前高以下，只計一筆隔日空方事件；若低點嚴格跌破前低後收回前低以上，只計一筆隔日

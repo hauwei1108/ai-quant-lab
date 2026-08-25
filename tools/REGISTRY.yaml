@@ -704,6 +704,12 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          tx-taiwan-down-turnover-dominance-sideway-continuation-intraday:
+            total_and_short_minimum_events: 120
+            long_minimum_and_actual_events: 0
+            recent_window_minimums: {recent_oos_1: 40, recent_oos_2: 40}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-prior-day-range-contraction-sideway-reversal-intraday:
             total_minimum_events: 120
             long_minimum_events: 30
@@ -764,6 +770,7 @@ tools:
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-twse-sector-five-day-leadership-sideway-continuation-intraday
     coverage_only_engines:
+      - tx-taiwan-down-turnover-dominance-sideway-continuation-intraday
       - tx-twse-limit-imbalance-regime-continuation-intraday
       - tx-prior-day-failed-breakout-sideway-reversal-intraday
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
@@ -780,7 +787,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.85.0
+    engine_version: 1.86.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -1169,6 +1176,14 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-taiwan-down-turnover-dominance-sideway-continuation-intraday:
+          source_product: TAIWAN-DOWN-TURNOVER-SHARE
+          signal_field: down_turnover_share
+          threshold: strictly_greater_than_0.5
+          direction_alignment: prior_completed_Sideway_Low_Normal_short_only
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_120_short_120
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe_day_flat
+          performance_support: false
         tx-prior-day-range-contraction-sideway-reversal-intraday:
           source_product: TX
           reference: previous_complete_same_contract_day_range

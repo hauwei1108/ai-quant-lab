@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.85.0"
+ENGINE_VERSION = "1.86.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
     "tx-twse-limit-imbalance-regime-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
@@ -966,6 +967,61 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_total_events": minimum,
             "minimum_long_events": event_filter["minimum_long_events"],
             "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-DOWN-TURNOVER-SHARE",
+            "signal_field": "down_turnover_share",
+            "denominator": "up_turnover_money_twd + down_turnover_money_twd",
+            "short_threshold": 0.5,
+            "threshold_comparison": "strictly_greater",
+            "require_tx_signal_day_direction": False,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_down_turnover_dominance_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "下跌成交主導 Coverage 必須固定 50% 嚴格門檻、Sideway 空方及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
@@ -2403,6 +2459,109 @@ def failed_breakout_sideway_reversal_event_coverage(
         "valid_ohlc_reference_signal_execution_observations": valid_ohlc_triplets,
         "expiry_safe_reference_signal_execution_observations": expiry_safe_triplets,
         "both_failed_breakout_cash_observations": both_failed_breakouts,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def down_turnover_dominance_sideway_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    down_turnover_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count exact Sideway short opportunities; never read execution-day P&L."""
+
+    event_filter = profile["event_filter"]
+    threshold = float(event_filter["short_threshold"])
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    rows_by_date = {str(row["date"]): row for row in down_turnover_rows}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in event_filter["recent_windows"]
+    }
+    recent_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    signal_field_ready = 0
+    dominance_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for index, (signal, tag) in enumerate(zip(series, tags)):
+        signal_date = parse_day(signal.get("date"), "訊號日期")
+        if not evaluation_start <= signal_date <= evaluation_end:
+            continue
+        turnover = rows_by_date.get(signal_date.isoformat())
+        signal_field_ready += int(turnover is not None)
+        if turnover is None:
+            continue
+        try:
+            down_share = float(turnover["down_turnover_share"])
+            up_money = int(turnover["up_turnover_money_twd"])
+            down_money = int(turnover["down_turnover_money_twd"])
+            directional_count = int(turnover["directional_security_count"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if (
+            not math.isfinite(down_share)
+            or down_share <= threshold
+            or down_money <= up_money
+            or directional_count < 100
+        ):
+            continue
+        dominance_observations += 1
+        if index + 1 >= len(series):
+            continue
+        execution = series[index + 1]
+        execution_date = parse_day(execution.get("date"), "執行日期")
+        if (
+            execution_date <= signal_date
+            or execution_date > evaluation_end
+            or (execution_date - signal_date).days > maximum_gap_days
+        ):
+            continue
+        contract = str(signal.get("contract") or "")
+        if not contract or str(execution.get("contract") or "") != contract:
+            continue
+        if any(
+            row.get(field) is None
+            for row in (signal, execution)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            row.get("verified_last_trading_day") is None
+            or row.get("trading_days_to_last_trading_day") is None
+            or int(row["trading_days_to_last_trading_day"]) < minimum_expiry_days
+            for row in (signal, execution)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= signal_date and execution_date <= window_end:
+                recent_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "down_turnover_dominance_observations": dominance_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -16160,6 +16319,7 @@ def command_health(_: argparse.Namespace):
                 "margin_short_covering_breadth_exact_event_count": True,
                 "leveraged_inverse_etf_attention_exact_event_count": True,
                 "institutional_disagreement_exact_event_count": True,
+                "down_turnover_dominance_sideway_exact_event_count": True,
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
                 "cross_session_intersection": False,
@@ -16273,6 +16433,8 @@ def command_coverage(args: argparse.Namespace):
         apply_contract_expiry_calendar(large_holder_daily_curve, product_spec)
     turnover_rows: list[dict[str, Any]] = []
     turnover_evidence: list[dict[str, Any]] = []
+    down_turnover_rows: list[dict[str, Any]] = []
+    down_turnover_evidence: list[dict[str, Any]] = []
     breadth_rows: list[dict[str, Any]] = []
     breadth_evidence: list[dict[str, Any]] = []
     dispersion_rows: list[dict[str, Any]] = []
@@ -16338,6 +16500,40 @@ def command_coverage(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
+    if profile.get("engine_id") == "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "下跌成交主導 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "signal_field": event_filter["signal_field"],
+            "denominator": event_filter["denominator"],
+            "short_threshold": event_filter["short_threshold"],
+            "threshold_comparison": event_filter["threshold_comparison"],
+            "require_tx_signal_day_direction": event_filter["require_tx_signal_day_direction"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "下跌成交主導 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        if config.get("minimum_directional_security_count") != 100:
+            raise CliError(2, "research_coverage_event_config_mismatch", "下跌成交主導 Coverage 必須保留至少 100 檔方向證券")
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days != 3:
+            raise CliError(2, "config_invalid", "下跌成交主導 Coverage 到期安全距離必須固定為 3")
+        if config.get("recent_oos_windows") != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "下跌成交主導 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        down_turnover_rows, down_turnover_evidence = load_taiwan_down_turnover_share(start, end)
     if profile.get("engine_id") == "tx-twse-limit-imbalance-regime-continuation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TWSE 漲跌停失衡 Coverage 必須驗證 TX 到期安全")
@@ -17236,6 +17432,21 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday":
+        exact_event_coverage = down_turnover_dominance_sideway_event_coverage(
+            series,
+            coverage_tags,
+            down_turnover_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
         exact_event_coverage = market_cap_relative_breadth_bear_event_coverage(
             series,
@@ -17618,6 +17829,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
             "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
             "tx-prior-day-failed-breakout-sideway-reversal-intraday",
+            "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
             "tx-prior-day-range-contraction-sideway-reversal-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
@@ -17683,6 +17895,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
             "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
             "tx-prior-day-failed-breakout-sideway-reversal-intraday",
+            "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
             "tx-prior-day-range-contraction-sideway-reversal-intraday",
         }:
             coverage_passed = coverage_passed and all(
@@ -17704,6 +17917,7 @@ def command_coverage(args: argparse.Namespace):
             for item in [
                 *market_evidence,
                 *turnover_evidence,
+                *down_turnover_evidence,
                 *breadth_evidence,
                 *dispersion_evidence,
                 *gap_rejection_evidence,
@@ -17770,6 +17984,7 @@ def command_coverage(args: argparse.Namespace):
             },
             *market_evidence,
             *turnover_evidence,
+            *down_turnover_evidence,
             *breadth_evidence,
             *dispersion_evidence,
             *gap_rejection_evidence,

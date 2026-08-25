@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-down-turnover-dominance-sideway-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T17:42:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-down-turnover-dominance-sideway-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，下跌四碼證券成交金額嚴格高於上漲四碼證券時，下一完整 TX 日盤做空。
+falsifiable_claim: 封存前樣本至少 120 次可執行空方事件，2019–2022 與 2023–2025 各至少 40 次；通過才可執行績效，失敗不改 50% 分界、Regime、方向、日期或門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day down-turnover share is strictly greater than 0.5 and prior-completed Regime is Sideway Low or Normal
+  direction: short only; equality, conflict or any other state means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-DOWN-TURNOVER-SHARE
+  source_dataset: TaiwanStockPriceDirectionalTurnover
+  signal_field: down_turnover_share
+  denominator: up_turnover_money_twd + down_turnover_money_twd
+  short_threshold: 0.5
+  threshold_comparison: strictly_greater
+  flat_turnover_treatment: excluded
+  minimum_directional_security_count: 100
+  require_tx_signal_day_direction: false
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  short_threshold: [0.5]
+  threshold_comparison: [strictly_greater]
+  require_tx_signal_day_direction: [false]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only the immutable four-digit directional-turnover aggregate is allowed
+  - down turnover money must be strictly greater than up turnover money; equality means cash
+  - no percentile, rolling threshold, minimum imbalance magnitude or TX direction filter is allowed
+  - only prior-completed Sideway Low or Normal permits a short exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable short events across both pre-holdout windows
+  - fewer than 40 exact executable events in recent_oos_1
+  - fewer than 40 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-down-turnover-dominance-sideway-continuation
+  cycle_id: research-20260825-finmind-down-turnover-dominance-sideway-continuation
+  hypothesis_fingerprint: 293b89bbb3922b6be1b8d9b92ccbe738a2f9c6d6307e5cc197ca537dba46f5de
+  prior_result_access: Bear extreme down-turnover reversal, Sideway market-cap relative breadth, and two-day median breakdown rejections were recalled; none tested exact natural down-turnover dominance under Sideway without TX confirmation.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 直接衡量單日下跌方向吃掉的成交金額是否過半，只在 Sideway 測隔日空方延續，不疊加分位數、TX方向或多日條件。
+  data_reuse_disclosure: 同一資料口徑曾用於2005–2018 Bear極端反轉；本規則與2019–2025事件數及績效未看過，本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIWAN-DOWN-TURNOVER-SHARE
+    signal_field: down_turnover_share
+    denominator: up_turnover_money_twd + down_turnover_money_twd
+    short_threshold: 0.5
+    threshold_comparison: strictly_greater
+    require_tx_signal_day_direction: false
+    maximum_calendar_gap_days: 4
+    direction_alignment: Sideway_down_turnover_dominance_short
+    minimum_total_events: 120
+    minimum_long_events: 0
+    minimum_short_events: 120
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-03', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

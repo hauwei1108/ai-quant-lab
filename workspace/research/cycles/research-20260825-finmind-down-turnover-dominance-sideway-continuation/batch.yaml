@@ -1,0 +1,73 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-finmind-down-turnover-dominance-sideway-continuation
+created_at: 2026-08-25T17:42:00+08:00
+owner: Research Agent
+status: completed_rejected_at_coverage
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中，單日下跌四碼證券成交金額占方向成交額過半時，下一完整 TX 日盤是否延續下跌。
+research_family: taiwan-down-turnover-dominance-sideway-continuation
+selection_completed_before_coverage_and_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: f2ceb7d97f8d4a01bb1184cadfa39ea4, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-6ba50d0d52f541e49dee.json
+  index_sha256: fcaf7301f0267bde7eab46925043b5c6c7f33cbeac8350c6896a34248a544fae
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-907493b2c71630535367.json, sha256: b9cbe4c9f1bea585effc96899d359d2604659209ae9beebd52cdd8fa49238379, result_count: 0}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-cc6d8ff1770df5b30994.json, sha256: de124e053fc890801d4ddcd5cea56cffff4bd6c233b2b867b639413c0128e271, result_count: 0}
+frontier_selection:
+  paused_unrelated_cycle: research-20260825-twse-limit-imbalance-regime-continuation_provider_blocked
+  rejected_predecessors: [taiwan-down-turnover-capitulation-bear-reversal, taiwan-market-cap-relative-breadth-sideway-breakdown, taiwan-cross-sectional-median-two-day-sideway-breakdown]
+  selected_mechanism: natural single-day directional-turnover dominance under Sideway, next-day short
+  direct_duplicate_found: false
+idea: ideas/taiwan-down-turnover-dominance-sideway-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-down-turnover-dominance-sideway-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-down-turnover-dominance-sideway-continuation-0.1.0.yaml
+coverage_config: configs/recent-pre-holdout-coverage.yaml
+sample_plan:
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 0
+  minimum_short_events: 120
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_adding_filters_or_changing_regime_direction_dates_or_thresholds
+performance_gate_if_coverage_passes:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_parameter_or_holdout_rescue
+data_evidence:
+  market_sync_run_id: f61c06a145924bf4b966b6a4fe508442
+  source_product: TAIWAN-DOWN-TURNOVER-SHARE
+  record_count: 1610
+  data_start: 2019-01-02
+  data_end: 2025-08-19
+  artifact_sha256: 342a92173ddf466355bdefd9c61db7599a3a01ce59631c571d353fc18ff40e1c
+  manifest_sha256: 9dd0b406c60f44ac7da2cc495816ca426b358f8b9f14749c33c391c82568cf3d
+  immutable_snapshot: true
+  final_holdout_accessed: false
+evidence_use: {local_result: exploratory_only, qualification_requires_exact_aws_development_rerun: true}
+coverage_result:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout-coverage.json
+  sha256: 9bee588a148a270b1bf327bd0577f69aa7834a56bf8dae6010fe9919a7a07bb4
+  total_events: 98
+  long_events: 0
+  short_events: 98
+  recent_oos_1_events: 36
+  recent_oos_2_events: 62
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events]
+  backtest_executed: false
+  performance_metrics_calculated: false
+strategy_registration: {registered: false, reason: coverage_insufficient}
+outputs: {conclusion: conclusion.yaml, performance: not_run_after_coverage_failure}
+effects: {strategy_library: none, performance: not_run, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,56 @@
+research_idea_schema_version: 1
+idea_id: taiwan-down-turnover-dominance-sideway-continuation-0.1.0
+created_at: 2026-08-25T17:42:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: taiwan-down-turnover-dominance-sideway-continuation
+hypothesis: Sideway Low／Normal 中，前一完整交易日下跌四碼證券的成交金額嚴格高於上漲四碼證券，代表賣壓已廣泛取得成交主導；下一完整 TX 日盤可能延續下跌。
+economic_mechanism: 單看股票家數會把小型與大型成交視為相同；成交金額方向失衡直接衡量真正投入下跌與上漲方向的資金。盤整市場若下跌方向已吃掉較多成交金額，支撐可能正在鬆動，但尚未被慢速 Regime 標成 Bear。
+distinct_from_prior_rejections:
+  down_turnover_capitulation_bear_reversal: 舊規則只測 Bear、前252筆第80百分位極端、TX同日下跌後隔日做多；本規則只測 Sideway、自然50%方向分界、不要求TX同日方向、隔日做空。
+  market_cap_relative_breadth_sideway_breakdown: 舊規則比較市值加權報酬與股票中位數並要求TX同日收跌；本規則不使用市值、報酬中位數或TX方向，只比較上漲與下跌股票的實際成交金額。
+  cross_sectional_median_two_day_sideway_breakdown: 舊規則要求連續兩日多數股票下跌及TX確認；本規則只有單日成交參與方向，不疊加多日確認。
+data_contract:
+  source: finmind
+  dataset: TaiwanStockPriceDirectionalTurnover
+  product: TAIWAN-DOWN-TURNOVER-SHARE
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  required_fields: [date, up_turnover_money_twd, down_turnover_money_twd, down_turnover_share, directional_security_count]
+  signal_comparison: down_turnover_money_twd strictly greater than up_turnover_money_twd
+  equivalent_share_test: down_turnover_share strictly greater than 0.5
+  flat_turnover_treatment: excluded
+  minimum_directional_security_count: 100
+  historical_market_membership_join: forbidden
+signal_rule:
+  short: prior completed down turnover share > 0.5 and prior-completed Regime is Sideway Low or Normal
+  equality_missing_or_conflict: cash
+  bull_bear_sideway_high_or_uncertain: cash
+execution:
+  entry: next complete TX day-session open using the signal-day explicit near contract
+  exit: same explicit contract day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  contract_change: cash
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+sample_plan:
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 120
+  minimum_short_events: 120
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  combined_recent_net_positive_at_both_costs: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no percentile, rolling threshold, minimum imbalance magnitude, TX direction, multi-day confirmation, extra Regime, inversion or date change after seeing results
+  - coverage failure rejects before performance
+  - baseline performance failure skips stress when higher cost cannot improve identical trades
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

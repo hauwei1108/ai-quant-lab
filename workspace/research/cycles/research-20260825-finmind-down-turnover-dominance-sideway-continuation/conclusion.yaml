@@ -1,0 +1,43 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-down-turnover-dominance-sideway-continuation
+created_at: 2026-08-25T17:51:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-down-turnover-dominance-sideway-continuation
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260825-finmind-down-turnover-dominance-sideway-continuation/coverage/recent-pre-holdout-coverage.json
+  sha256: 9bee588a148a270b1bf327bd0577f69aa7834a56bf8dae6010fe9919a7a07bb4
+  local_snapshot_count: 1
+  local_snapshot_record_count: 1610
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 120
+  observed_total_events: 98
+  required_short_events: 120
+  observed_short_events: 98
+  required_recent_oos_1_events: 40
+  observed_recent_oos_1_events: 36
+  required_recent_oos_2_events: 40
+  observed_recent_oos_2_events: 62
+  observed_sideway_low_events: 43
+  observed_sideway_normal_events: 55
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events]
+interpretation:
+  - 1,609 個可評估日期中，578 日的下跌成交金額高於上漲成交金額；但與 prior-completed Sideway Low／Normal、同契約與到期安全相交後只剩 98 次，低於事前 120 次。
+  - 2019–2022 只有 36 次，低於事前 40 次；2023–2025 有 62 次，顯示這個盤整賣壓現象近期更常發生，但不能刪掉較早窗口救援。
+  - Coverage 只計事件，沒有讀取隔日盈虧、勝率或 Sharpe；因此結論是樣本不足，不是已證明虧損。
+  - 不把總門檻從 120 降到 98，不把第一窗口門檻從 40 降到 36，不改 50% 分界、Sideway、空方方向或日期，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: 下跌成交金額主導在 2023–2025 的 Sideway 安全事件比 2019–2022 明顯更常見，可能是近期市場結構線索；自然50%分界本身在全樣本不稀少。
+  rejected_exact_rule: prior complete down-turnover share strictly above 0.5 under prior-completed Sideway Low or Normal, next-day same-contract short
+  next_direction: 不救援本規則；若延續此市場內部線索，應建立不同機制，例如把成交方向失衡當成 Regime 轉換預警，或改研究不依賴靜態 Sideway 交集的高頻訊號，並使用全新指紋與事前門檻。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
