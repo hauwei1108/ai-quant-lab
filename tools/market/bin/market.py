@@ -41,6 +41,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
+from tools.market.lib import historical_store
 from tools.market.lib import sources as market_sources
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
@@ -4855,33 +4856,70 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             start_date=start_date,
             end_date=end_date,
         )
-        data = persist_immutable_snapshot(
-            run_id=run_id,
-            source="finmind",
-            dataset="TaiwanOptionDaily",
-            product=product,
-            start_date=start_date,
-            end_date=end_date,
-            rows=rows,
-            evidence=evidence,
-            manifest_extra={
+        safety_contract = {
                 "provider_product": "TXO",
                 "sessions": ["position"],
                 "contracts": sorted({row["contract_date"] for row in rows}),
                 "call_put": sorted({row["call_put"] for row in rows}),
+                "immutable": True,
+                "read_only": True,
                 "account_queries": False,
                 "qualification_eligible": False,
-            },
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+        }
+        store = historical_store.HistoricalStore(
+            historical_store.database_path(DATA_ROOT)
         )
-        data.update(
+        try:
+            batch = store.ingest_option_daily(
+                batch_id=run_id,
+                source="finmind",
+                dataset="TaiwanOptionDaily",
+                product=product,
+                requested_start=start_date,
+                requested_end=end_date,
+                fetched_at=now_iso(),
+                rows=rows,
+                safety_contract=safety_contract,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "historical_store_invalid", str(exc)) from exc
+        except Exception as exc:
+            raise CliError(
+                4,
+                "historical_store_error",
+                "DuckDB 研究資料庫寫入失敗",
+                {"exception_type": type(exc).__name__},
+            ) from exc
+        evidence.append(
             {
-                "sessions": ["position"],
-                "contracts": sorted({row["contract_date"] for row in rows}),
-                "call_put": sorted({row["call_put"] for row in rows}),
-                "account_queries": False,
+                "type": "research_database_batch",
+                "path": str(batch.database_path),
+                "batch_id": batch.batch_id,
+                "sha256": batch.data_sha256,
+                "batch_immutable": True,
+                "database_mutable_container": True,
                 "qualification_eligible": False,
             }
         )
+        data = {
+            "source": "finmind",
+            "dataset": "TaiwanOptionDaily",
+            "product": product,
+            "record_count": batch.record_count,
+            "inserted_record_count": batch.inserted_record_count,
+            "data_start": batch.data_start,
+            "data_end": batch.data_end,
+            "artifact": str(batch.database_path),
+            "batch_id": batch.batch_id,
+            "sha256": batch.data_sha256,
+            "storage_format": "duckdb",
+            "immutable_batch": True,
+            "read_only": True,
+            **safety_contract,
+        }
         return make_envelope(
             "data sync",
             run_id=run_id,
@@ -5124,6 +5162,44 @@ def load_manifests(product: str) -> list[dict[str, Any]]:
 def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
     product = args.product.upper()
+    if product == "TXO-OPTION-DAILY":
+        path = historical_store.database_path(DATA_ROOT)
+        store = historical_store.HistoricalStore(path)
+        try:
+            status = store.option_daily_status(
+                dataset="TaiwanOptionDaily",
+                product=product,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "data_unavailable", str(exc)) from exc
+        latest = date.fromisoformat(status["data_end"])
+        days_old = (datetime.now(TAIPEI).date() - latest).days
+        warnings = []
+        if days_old > 5:
+            warnings.append("最新資料距今天超過五個日曆日，使用前需確認交易日")
+        evidence.append(
+            {
+                "type": "research_database",
+                "path": str(path),
+                "storage_format": "duckdb",
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope(
+            "data status",
+            data={
+                "product": product,
+                **status,
+                "partition_count": status["batch_count"],
+                "days_old": days_old,
+                "sessions": ["position"],
+                "storage_format": "duckdb",
+                "artifact": str(path),
+                "qualification_eligible": False,
+            },
+            evidence=evidence,
+            warnings=warnings,
+        ), 0
     manifests = load_manifests(product)
     observed_manifests = [
         item
@@ -5159,6 +5235,149 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         warnings=warnings,
     )
     return envelope, 0
+
+
+def command_data_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Migrate the one retired TXO JSONL layout into the local research DB."""
+
+    product = args.product.upper()
+    if product != "TXO-OPTION-DAILY":
+        raise CliError(2, "migration_product_invalid", "目前只支援 TXO-OPTION-DAILY 的本機資料搬家")
+    if not args.delete_legacy:
+        raise CliError(2, "migration_delete_confirmation_required", "搬家完成後必須刪除舊資料，請加 --delete-legacy")
+    legacy_root = Path(args.legacy_root).resolve() if args.legacy_root else product_root(product).resolve()
+    if not legacy_root.is_dir() or not legacy_root.is_relative_to(DATA_ROOT.resolve()):
+        raise CliError(2, "migration_root_invalid", "舊資料路徑必須位於本機 Market data 目錄內")
+    index_path = legacy_root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "migration_source_missing", "找不到舊 TXO latest-index.json")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "migration_source_invalid", "舊 TXO latest-index.json 無法讀取") from exc
+    snapshots = index.get("snapshots") if isinstance(index, dict) else None
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanOptionDaily"
+        or index.get("product") != product
+        or not isinstance(snapshots, list)
+        or not snapshots
+    ):
+        raise CliError(4, "migration_source_invalid", "舊 TXO latest-index 身分不正確")
+    store = historical_store.HistoricalStore(historical_store.database_path(DATA_ROOT))
+    expected_hashes: dict[tuple[str, str, float, str], str] = {}
+    migrated = []
+    try:
+        for snapshot in snapshots:
+            if not isinstance(snapshot, dict):
+                raise CliError(4, "migration_source_invalid", "舊 TXO snapshot entry 無效")
+            manifest_path = resolve_relocated_artifact_path(legacy_root, snapshot.get("manifest_path", ""))
+            data_path = resolve_relocated_artifact_path(legacy_root, snapshot.get("data_path", ""))
+            if not manifest_path.is_file() or not data_path.is_file():
+                raise CliError(4, "migration_source_missing", "舊 TXO snapshot 檔案缺失")
+            if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != snapshot.get("manifest_sha256"):
+                raise CliError(4, "migration_integrity_failed", "舊 TXO manifest 雜湊不一致")
+            data_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()
+            if data_hash != snapshot.get("data_sha256"):
+                raise CliError(4, "migration_integrity_failed", "舊 TXO 資料雜湊不一致")
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                rows = [json.loads(line) for line in data_path.read_text(encoding="utf-8").splitlines() if line]
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CliError(4, "migration_source_invalid", "舊 TXO manifest 或資料不是有效 JSON") from exc
+            if (
+                manifest.get("source") != "finmind"
+                or manifest.get("dataset") != "TaiwanOptionDaily"
+                or manifest.get("product") != product
+                or manifest.get("provider_product") != "TXO"
+                or manifest.get("sessions") != ["position"]
+                or manifest.get("immutable") is not True
+                or manifest.get("read_only") is not True
+                or manifest.get("qualification_eligible") is not False
+                or manifest.get("account_queries") is not False
+                or manifest.get("order_effect") != "none"
+                or manifest.get("paper_effect") != "none"
+                or manifest.get("live_effect") != "none"
+                or manifest.get("sha256") != data_hash
+            ):
+                raise CliError(4, "migration_source_invalid", "舊 TXO safety contract 無效")
+            requested_start = parse_date(snapshot.get("requested_start"), "舊 TXO requested start")
+            requested_end = parse_date(snapshot.get("requested_end"), "舊 TXO requested end")
+            if requested_end < requested_start:
+                raise CliError(4, "migration_source_invalid", "舊 TXO 日期範圍無效")
+            for row in rows:
+                key = (str(row["date"]), str(row["contract_date"]), float(row["strike_price"]), str(row["call_put"]))
+                row_hash = hashlib.sha256(
+                    json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+                existing = expected_hashes.get(key)
+                if existing is not None and existing != row_hash:
+                    raise CliError(4, "migration_conflict", "舊 TXO 重疊資料內容不一致")
+                expected_hashes[key] = row_hash
+            safety_contract = {
+                "provider_product": "TXO",
+                "sessions": ["position"],
+                "contracts": sorted({str(row["contract_date"]) for row in rows}),
+                "call_put": sorted({str(row["call_put"]) for row in rows}),
+                "immutable": True,
+                "read_only": True,
+                "account_queries": False,
+                "qualification_eligible": False,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+                "source_data_sha256": data_hash,
+            }
+            batch = store.ingest_option_daily(
+                batch_id=str(snapshot.get("snapshot_id") or manifest.get("snapshot_id")),
+                source="finmind",
+                dataset="TaiwanOptionDaily",
+                product=product,
+                requested_start=requested_start,
+                requested_end=requested_end,
+                fetched_at=str(manifest.get("fetched_at") or now_iso()),
+                rows=rows,
+                safety_contract=safety_contract,
+            )
+            migrated.append(batch)
+        status = store.option_daily_status(dataset="TaiwanOptionDaily", product=product)
+        if status["record_count"] != len(expected_hashes):
+            raise CliError(4, "migration_parity_failed", "DuckDB 與舊 TXO 資料內容不完全一致")
+    except historical_store.HistoricalStoreError as exc:
+        raise CliError(4, "migration_failed", str(exc)) from exc
+    if not legacy_root.resolve().is_relative_to(DATA_ROOT.resolve()):
+        raise CliError(2, "migration_root_invalid", "刪除目標超出 Market data 目錄")
+    removed = []
+    for path in sorted(legacy_root.iterdir()):
+        if path.suffix.lower() in {".jsonl", ".json"} and path.resolve().is_relative_to(legacy_root.resolve()):
+            path.unlink()
+            removed.append(str(path))
+    return make_envelope(
+        "data migrate",
+        data={
+            "source": "finmind",
+            "dataset": "TaiwanOptionDaily",
+            "product": product,
+            "storage_format": "duckdb",
+            "artifact": str(store.path),
+            "batch_count": len(migrated),
+            "record_count": len(expected_hashes),
+            "legacy_root": str(legacy_root),
+            "removed_legacy_files": len(removed),
+            "qualification_eligible": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        },
+        evidence=[
+            {
+                "type": "research_database_migration",
+                "path": str(store.path),
+                "batch_ids": [batch.batch_id for batch in migrated],
+                "record_count": len(expected_hashes),
+            }
+        ],
+    ), 0
 
 
 def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -7187,6 +7406,20 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(status)
     status.set_defaults(handler=command_data_status, command_label="data status")
 
+    migrate = data_commands.add_parser(
+        "migrate",
+        help="把舊 TXO JSONL 搬到本機研究 DuckDB 並刪除舊檔",
+    )
+    migrate.add_argument("--product", required=True)
+    migrate.add_argument("--legacy-root", help="舊 TXO 資料目錄；省略時使用預設目錄")
+    migrate.add_argument(
+        "--delete-legacy",
+        action="store_true",
+        help="確認 parity 後刪除被取代的 JSONL、Manifest 與索引",
+    )
+    add_common_options(migrate)
+    migrate.set_defaults(handler=command_data_migrate, command_label="data migrate")
+
     reconcile = data_commands.add_parser(
         "reconcile",
         help="對帳Shioaji日盤Session Evidence與FinMind延遲資料",
@@ -7311,6 +7544,7 @@ def build_parser() -> argparse.ArgumentParser:
         data,
         sync,
         status,
+        migrate,
         reconcile,
         summary,
         indicators,

@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from tools.market.lib import historical_store
+
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "backtest.py"
 SPEC = importlib.util.spec_from_file_location("backtest_cli_under_test", MODULE_PATH)
@@ -766,6 +768,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "load_txo_option_daily": getattr(
                 BACKTEST,
                 "load_txo_option_daily",
+                None,
+            ),
+            "TXO_OPTION_DAILY_DATABASE": getattr(
+                BACKTEST,
+                "TXO_OPTION_DAILY_DATABASE",
                 None,
             ),
             "load_taiwan_foreign_trust_disagreement_breadth": getattr(
@@ -3318,6 +3325,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 [
                     {
                         "date": trading_day.isoformat(),
+                        "option_id": "TXO",
                         "contract_date": contract,
                         "strike_price": 17100.0,
                         "call_put": "put",
@@ -3327,6 +3335,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                     },
                     {
                         "date": trading_day.isoformat(),
+                        "option_id": "TXO",
                         "contract_date": contract,
                         "strike_price": 18900.0,
                         "call_put": "call",
@@ -3346,10 +3355,44 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             {"direction": "Bear", "volatility": "Normal"} for _ in dates
         ]
         BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
-        BACKTEST.load_txo_option_daily = lambda *_args, **_kwargs: (
-            option_rows,
-            [{"type": "market_manifest", "sha256": "txo-option-hash"}],
+        database = self.root / "workspace" / "data" / "market" / "research-history.duckdb"
+        store = historical_store.HistoricalStore(database)
+        safety_contract = {
+            "provider_product": "TXO",
+            "sessions": ["position"],
+            "immutable": True,
+            "read_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        store.ingest_option_daily(
+            batch_id="bounded-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=dates[0],
+            requested_end=dates[-1],
+            fetched_at="2026-08-25T12:00:00+08:00",
+            rows=option_rows,
+            safety_contract=safety_contract,
         )
+        sealed_row = dict(option_rows[-1])
+        sealed_row["date"] = "2025-08-20"
+        store.ingest_option_daily(
+            batch_id="sealed-batch",
+            source="finmind",
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            requested_start=date(2025, 8, 20),
+            requested_end=date(2025, 8, 20),
+            fetched_at="2026-08-25T12:01:00+08:00",
+            rows=[sealed_row],
+            safety_contract=safety_contract,
+        )
+        BACKTEST.TXO_OPTION_DAILY_DATABASE = database
 
         args = self.args("txo-downside-skew.json")
         args.data = "TX"

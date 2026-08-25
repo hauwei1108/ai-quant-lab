@@ -153,6 +153,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
+from tools.market.lib import historical_store
 from tools.common.qualification_export import (
     QualificationExportError,
     export_json_chunk,
@@ -244,14 +245,8 @@ from tools.backtest.lib.txo_downside_skew import (
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
-TXO_OPTION_DAILY_ROOT = (
-    ROOT
-    / "workspace"
-    / "data"
-    / "market"
-    / "finmind"
-    / "TaiwanOptionDaily"
-    / "TXO-OPTION-DAILY"
+TXO_OPTION_DAILY_DATABASE = historical_store.database_path(
+    ROOT / "workspace" / "data" / "market"
 )
 OFFICIAL_US_RISK_ROOT = (
     ROOT / "workspace" / "data" / "market" / "official" / "GlobalDailyClose" / "US-RISK"
@@ -6567,112 +6562,40 @@ def load_txo_option_daily(
     start: date,
     end: date,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load bounded immutable FinMind TXO position-session option prices."""
+    """Load bounded research-only TXO prices from the local DuckDB store."""
 
-    root = TXO_OPTION_DAILY_ROOT
-    index_path = root / "latest-index.json"
-    if not index_path.is_file():
-        raise CliError(4, "txo_option_daily_missing", "FinMind TXO option-daily data is unavailable")
+    store = historical_store.HistoricalStore(TXO_OPTION_DAILY_DATABASE)
     try:
-        index = json.loads(index_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily index is invalid") from exc
-    snapshots = index.get("snapshots")
-    if (
-        index.get("source") != "finmind"
-        or index.get("dataset") != "TaiwanOptionDaily"
-        or index.get("product") != "TXO-OPTION-DAILY"
-        or not isinstance(snapshots, list)
-    ):
-        raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily index identity is invalid")
-    normalized: list[tuple[date, date, dict[str, Any]]] = []
-    for snapshot in snapshots:
-        if not isinstance(snapshot, dict):
-            raise CliError(4, "txo_option_daily_index_invalid", "TXO option-daily snapshot entry is invalid")
-        requested_start = parse_day(snapshot.get("requested_start"), "TXO option requested start")
-        requested_end = parse_day(snapshot.get("requested_end"), "TXO option requested end")
-        if requested_end <= end and requested_start <= requested_end:
-            normalized.append((requested_start, requested_end, snapshot))
-    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
-    if not selected_snapshots:
-        raise CliError(
-            4,
-            "txo_option_daily_bounded_snapshot_missing",
-            "Bounded TXO option-daily snapshots do not cover the research window",
+        rows, evidence = store.load_option_daily(
+            dataset="TaiwanOptionDaily",
+            product="TXO-OPTION-DAILY",
+            start=start,
+            end=end,
         )
-
-    selected: dict[tuple[str, str, float, str], dict[str, Any]] = {}
-    evidence: list[dict[str, Any]] = []
-    for _, _, snapshot in selected_snapshots:
-        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
-        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
-        if not manifest_path.is_file() or not data_path.is_file():
-            raise CliError(4, "txo_option_daily_missing", "TXO option-daily snapshot files are missing")
-        manifest_hash = file_hash(manifest_path)
-        data_hash = file_hash(data_path)
-        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
-            raise CliError(4, "txo_option_daily_integrity_failed", "TXO option-daily snapshot hash check failed")
+    except historical_store.HistoricalStoreError as exc:
+        raise CliError(4, "txo_option_daily_store_invalid", str(exc)) from exc
+    for row in rows:
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise CliError(4, "txo_option_daily_manifest_invalid", "TXO option-daily manifest is invalid") from exc
+            row_day = parse_day(row.get("date"), "TXO option date")
+            contract = str(row["contract_date"])
+            strike = float(row["strike_price"])
+            settlement = float(row["settlement_price"])
+            open_interest = float(row["open_interest"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row is invalid") from exc
         if (
-            manifest.get("source") != "finmind"
-            or manifest.get("dataset") != "TaiwanOptionDaily"
-            or manifest.get("product") != "TXO-OPTION-DAILY"
-            or manifest.get("provider_product") != "TXO"
-            or manifest.get("sessions") != ["position"]
-            or manifest.get("immutable") is not True
-            or manifest.get("read_only") is not True
-            or manifest.get("qualification_eligible") is not False
-            or manifest.get("account_queries") is not False
-            or manifest.get("order_effect") != "none"
-            or manifest.get("paper_effect") != "none"
-            or manifest.get("live_effect") != "none"
-            or manifest.get("sha256") != data_hash
-            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+            not start <= row_day <= end
+            or row.get("option_id") != "TXO"
+            or row.get("trading_session") != "position"
+            or row.get("call_put") not in {"call", "put"}
+            or not re.fullmatch(r"\d{6}(?:W[1-5]|F[1-5])?", contract)
+            or not all(math.isfinite(value) for value in (strike, settlement, open_interest))
+            or strike <= 0
+            or settlement < 0
+            or open_interest < 0
         ):
-            raise CliError(4, "txo_option_daily_manifest_invalid", "TXO option-daily safety contract is invalid")
-        for line in data_path.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(line)
-                row_day = parse_day(row.get("date"), "TXO option date")
-                contract = str(row["contract_date"])
-                strike = float(row["strike_price"])
-                settlement = float(row["settlement_price"])
-                open_interest = float(row["open_interest"])
-            except (json.JSONDecodeError, KeyError, TypeError, ValueError, OverflowError) as exc:
-                raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row is invalid") from exc
-            if not start <= row_day <= end:
-                continue
-            if (
-                row.get("option_id") != "TXO"
-                or row.get("trading_session") != "position"
-                or row.get("call_put") not in {"call", "put"}
-                or not re.fullmatch(r"\d{6}(?:W[1-5]|F[1-5])?", contract)
-                or not all(math.isfinite(value) for value in (strike, settlement, open_interest))
-                or strike <= 0
-                or settlement < 0
-                or open_interest < 0
-            ):
-                raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row violates its contract")
-            key = (row_day.isoformat(), contract, strike, str(row["call_put"]))
-            if key in selected:
-                raise CliError(4, "txo_option_daily_data_duplicate", "TXO option-daily contains a duplicate identity")
-            selected[key] = row
-        evidence.append(
-            {
-                "type": "txo_option_daily_market_manifest",
-                "path": str(manifest_path),
-                "manifest_sha256": manifest_hash,
-                "data_path": str(data_path),
-                "sha256": data_hash,
-                "bounded_research_snapshot": True,
-            }
-        )
-    if not selected:
-        raise CliError(4, "txo_option_daily_missing", "TXO option-daily has no requested observations")
-    return [selected[key] for key in sorted(selected)], evidence
+            raise CliError(4, "txo_option_daily_data_invalid", "TXO option-daily row violates its contract")
+    return rows, evidence
 
 
 def load_twse_market_breadth(

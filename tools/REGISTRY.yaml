@@ -35,6 +35,10 @@ tools:
       decision_usable_from: next_complete_tx_day_session_only
       documented_update_time: weekdays_16_30_actual_time_based_on_api_data
       immutable_artifact: true
+      local_storage: duckdb
+      local_storage_path: workspace/data/market/research-history.duckdb
+      local_storage_batch_immutable: true
+      local_storage_unique_observations: true
       qualification_eligible: false
       research_only: true
       account_queries: false

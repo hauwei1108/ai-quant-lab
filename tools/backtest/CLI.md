@@ -151,7 +151,9 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   訊號日收跌，且前一完成 Regime 為 Bear Low／Normal／High，才計入下一完整 TX 日盤空方事件。
   下一日必須維持同一明確 TX 契約、open／close 完整、間隔不超過四日且到期安全；否則持有現金。
   Coverage 只核對總數與空方各 100、2019–2022 與 2023–2025 各 40，不計 PnL、勝率、Sharpe 或 Signal，
-  並禁止讀取 2025-08-20 之後的封存資料。通過以前不支援 `run`、Paper、Risk、Broker 或 Live。
+  並禁止讀取 2025-08-20 之後的封存資料。資料由 Market CLI 寫入本機研究 DuckDB，Backtest 只透過
+  `load_txo_option_daily` 的唯讀邊界讀取指定日期；缺少批次、雜湊不一致或封存範圍外資料一律 fail-closed。
+  通過以前不支援 `run`、Paper、Risk、Broker 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
   前一完整日的四碼證券市值加權日內報酬必須嚴格大於零且嚴格高於橫截面中位數，prior-completed
   Regime 必須是 Bull Low／Normal／High；不使用 TX 訊號日方向。下一完整日必須維持同一明確契約、

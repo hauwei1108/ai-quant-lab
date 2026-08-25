@@ -9,6 +9,7 @@ market health
 market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
+market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset intraday-return-dispersion-four-digit --product TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION --start <date> --end <date> [--dry-run]
@@ -477,3 +478,11 @@ TMF Product Spec 固定每點新臺幣10元、日盤08:45–13:45、夜盤15:00�
 週五到期 `YYYYMMF1`–`F5`；個別研究仍可再限定只使用月契約。
 Snapshot 唯讀且不可變，只能供 Research／Backtest 使用，不提供 Signal、Paper、Risk、Broker 或
 Live 權限。歷史回應可能包含後續修訂，因此本機資料不得當成 Qualification Evidence。
+
+TXO 的本機研究資料唯一保存於 `workspace/data/market/research-history.duckdb`。`data sync` 會
+以不可變 batch 寫入 DuckDB；相同觀察可重複匯入但不會增加唯一資料列，內容衝突會拒絕。`data status`
+回報 batch 數、唯一資料列數與日期範圍。`data migrate` 是一次性的舊 JSONL 搬家命令，會先驗證
+每個舊 Manifest／資料 SHA-256、批次完整性與唯一筆數，只有加上 `--delete-legacy` 且 parity 成功後，
+才移除舊 JSONL、Manifest 與 `latest-index.json`。DuckDB 仍是研究用途，不是 Runtime SQLite，也不會
+授予 Qualification、Paper、Risk、Broker 或 Live 權限；缺少 DuckDB 套件時請安裝
+`tools/research-requirements.txt`。

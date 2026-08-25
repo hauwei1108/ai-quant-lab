@@ -2075,14 +2075,92 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(envelope["data"]["record_count"], 2)
                 self.assertEqual(envelope["data"]["sessions"], ["position"])
                 self.assertNotIn("test-token", json.dumps(envelope))
-                rows = [
-                    json.loads(line)
-                    for line in Path(envelope["data"]["artifact"])
-                    .read_text(encoding="utf-8")
-                    .splitlines()
-                ]
-                self.assertEqual({row["call_put"] for row in rows}, {"call", "put"})
-                self.assertTrue(all(row["trading_session"] == "position" for row in rows))
+                self.assertEqual(envelope["data"]["storage_format"], "duckdb")
+                self.assertTrue(Path(envelope["data"]["artifact"]).is_file())
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_option_daily_sync_uses_one_local_duckdb_and_status_deduplicates_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="option-daily",
+                product="TXO-OPTION-DAILY",
+                start="2024-01-02",
+                end="2024-01-02",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_option_daily",
+                        return_value=OPTION_SAMPLE_ROWS,
+                    ),
+                ):
+                    first, first_exit = market_cli.command_data_sync(args)
+                    second, second_exit = market_cli.command_data_sync(args)
+
+                self.assertEqual((first_exit, second_exit), (0, 0))
+                self.assertEqual(first["data"]["storage_format"], "duckdb")
+                self.assertEqual(first["data"]["artifact"], second["data"]["artifact"])
+                database_path = Path(first["data"]["artifact"])
+                self.assertEqual(database_path.suffix, ".duckdb")
+                self.assertTrue(database_path.is_file())
+                self.assertEqual(list(Path(temp_dir).rglob("*.jsonl")), [])
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TXO-OPTION-DAILY")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["storage_format"], "duckdb")
+                self.assertEqual(status["data"]["batch_count"], 2)
+                self.assertEqual(status["data"]["record_count"], 2)
+                self.assertEqual(status["data"]["data_start"], "2024-01-02")
+                self.assertEqual(status["data"]["data_end"], "2024-01-02")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_option_daily_migrate_verifies_and_removes_legacy_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                market_cli.persist_immutable_snapshot(
+                    run_id="legacy-batch",
+                    source="finmind",
+                    dataset="TaiwanOptionDaily",
+                    product="TXO-OPTION-DAILY",
+                    start_date=date(2024, 1, 2),
+                    end_date=date(2024, 1, 2),
+                    rows=OPTION_SAMPLE_ROWS[:2],
+                    evidence=[],
+                    manifest_extra={
+                        "provider_product": "TXO",
+                        "sessions": ["position"],
+                        "contracts": ["202402"],
+                        "call_put": ["call", "put"],
+                        "account_queries": False,
+                        "qualification_eligible": False,
+                    },
+                )
+                envelope, exit_code = market_cli.command_data_migrate(
+                    SimpleNamespace(
+                        context=None,
+                        product="TXO-OPTION-DAILY",
+                        legacy_root=None,
+                        delete_legacy=True,
+                    )
+                )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertEqual(envelope["data"]["removed_legacy_files"], 3)
+                self.assertFalse(list(Path(temp_dir).rglob("*.jsonl")))
+                self.assertTrue(Path(envelope["data"]["artifact"]).is_file())
             finally:
                 market_cli.DATA_ROOT = original_root
 
