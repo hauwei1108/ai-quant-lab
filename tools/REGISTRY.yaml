@@ -704,6 +704,13 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          tx-prior-day-failed-breakout-sideway-reversal-intraday:
+            total_minimum_events: 120
+            long_minimum_events: 30
+            short_minimum_events: 30
+            recent_window_minimums: {recent_oos_1: 40, recent_oos_2: 40}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-taiwan-total-turnover-participation-bull-continuation-intraday:
             total_and_long_minimum_events: 120
             short_minimum_and_actual_events: 0
@@ -748,6 +755,7 @@ tools:
       - tx-dealer-hedging-pressure-intraday
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
     coverage_only_engines:
+      - tx-prior-day-failed-breakout-sideway-reversal-intraday
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
@@ -762,7 +770,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.80.0
+    engine_version: 1.81.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -1143,6 +1151,14 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-prior-day-failed-breakout-sideway-reversal-intraday:
+          source_product: TX
+          reference: previous_complete_same_contract_day_high_low
+          signal: exactly_one_failed_boundary_break
+          direction_alignment: prior_completed_Sideway_failed_upper_short_failed_lower_long
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_120_long_30_short_30
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe_day_flat
+          performance_support: false_until_coverage_passes
         tx-taiwan-cross-sectional-coherence-continuation-intraday:
           source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
           signal_field: intraday_return_mad

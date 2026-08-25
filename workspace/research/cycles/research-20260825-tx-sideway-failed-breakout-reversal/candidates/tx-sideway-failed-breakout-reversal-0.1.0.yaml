@@ -1,0 +1,101 @@
+candidate_schema_version: 5
+strategy_id: tx-sideway-failed-breakout-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T13:47:52+08:00
+owner: Research Agent
+engine_id: tx-prior-day-failed-breakout-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，TX 日盤突破前一日邊界後收回，下一完整 TX 日盤向相反方向交易。
+falsifiable_claim: 封存前樣本至少 120 次可執行事件、多空各至少 30 次，2019–2022 與 2023–2025 各至少 40 次；通過後仍須在 6／8 點單邊成本下為正、近期後段為正且拿掉最大贏家仍為正，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: previous complete same-contract day has prior-completed Sideway Low or Normal; exactly one of the signal-day upper or lower boundary breaks fails by the close
+  direction: upper failed breakout maps to short, lower failed breakout maps to long; both, neither, equality at the break, conflict or other Regime means cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  previous_reference_session: previous_complete_day
+  upper_break_comparison: signal_high_strictly_greater_than_previous_high
+  upper_recovery_comparison: signal_close_less_than_or_equal_to_previous_high
+  lower_break_comparison: signal_low_strictly_less_than_previous_low
+  lower_recovery_comparison: signal_close_greater_than_or_equal_to_previous_low
+  both_failed_breakouts_result: cash
+  neither_failed_breakout_result: cash
+  require_previous_signal_same_contract: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  previous_reference_sessions: [1]
+  minimum_trading_days_to_expiry: [3]
+  maximum_calendar_gap_days: [4]
+parameter_constraints:
+  - only TX completed day-session OHLC and the explicit near contract are allowed
+  - an upper break requires signal-day high strictly above the previous complete same-contract high; equality does not break
+  - an upper break fails only when signal-day close is at or below the previous high
+  - a lower break requires signal-day low strictly below the previous complete same-contract low; equality does not break
+  - a lower break fails only when signal-day close is at or above the previous low
+  - exactly one failed side is required; both sides or neither side means cash
+  - no close-location, body-direction, ATR, volume, percentile, stock-market or opening-confirmation filter is allowed
+  - only prior-completed Sideway Low or Normal permits exposure
+  - previous reference, signal and execution observations must keep the required explicit contract continuity
+  - contract change, missing OHLC, calendar gap over four days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable events across both pre-holdout windows
+  - fewer than 30 exact executable long events
+  - fewer than 30 exact executable short events
+  - fewer than 40 exact executable events in recent_oos_1
+  - fewer than 40 exact executable events in recent_oos_2
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - combined recent net points after removing the largest winner are nonpositive at 6 points per side
+  - any integrity failure
+research_lineage:
+  family_id: tx-sideway-failed-breakout-reversal
+  cycle_id: research-20260825-tx-sideway-failed-breakout-reversal
+  hypothesis_fingerprint: 37616fedabcdaac5b71359f75ae0e8b6ed4d2ad8eb6c7603f23bc516a820a228
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用 TX 自身同契約日盤邊界失敗，不再依賴近期已反覆失敗的股票廣度、成交量或法人資料；規則不使用稀少的極端分位數。
+  data_reuse_disclosure: TX 與 Regime 歷史結果曾被完整查看，但此精確邊界掃掠規則的事件數與績效尚未查看；本地結果只能探索，任何升級均需 AWS Development 與前瞻證據。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TX
+    previous_reference_sessions: 1
+    upper_break_comparison: signal_high_strictly_greater_than_previous_high
+    upper_recovery_comparison: signal_close_less_than_or_equal_to_previous_high
+    lower_break_comparison: signal_low_strictly_less_than_previous_low
+    lower_recovery_comparison: signal_close_greater_than_or_equal_to_previous_low
+    exactly_one_failed_side_required: true
+    require_previous_signal_same_contract: true
+    maximum_calendar_gap_days: 4
+    direction_alignment: Sideway_failed_upper_short_failed_lower_long
+    minimum_total_events: 120
+    minimum_long_events: 30
+    minimum_short_events: 30
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.80.0"
+ENGINE_VERSION = "1.81.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
@@ -889,6 +890,67 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_total_events": minimum,
             "minimum_long_events": minimum,
             "minimum_short_events": 0,
+            "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-prior-day-failed-breakout-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TX",
+            "previous_reference_sessions": 1,
+            "upper_break_comparison": "signal_high_strictly_greater_than_previous_high",
+            "upper_recovery_comparison": "signal_close_less_than_or_equal_to_previous_high",
+            "lower_break_comparison": "signal_low_strictly_less_than_previous_low",
+            "lower_recovery_comparison": "signal_close_greater_than_or_equal_to_previous_low",
+            "exactly_one_failed_side_required": True,
+            "require_previous_signal_same_contract": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_failed_upper_short_failed_lower_long",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_recent_window_events = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 1
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(minimum_recent_window_events, dict)
+            or list(minimum_recent_window_events) != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 1
+                for value in minimum_recent_window_events.values()
+            )
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TX 假突破 Coverage 必須固定前一同契約邊界、雙向反轉及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
             "minimum_recent_window_events": dict(minimum_recent_window_events),
             "recent_windows": normalized_windows,
         }
@@ -2022,6 +2084,151 @@ def bull_total_turnover_participation_event_coverage(
         "recent_window_event_counts": recent_counts,
         "signal_field_ready_observations": signal_field_ready,
         "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def failed_breakout_sideway_reversal_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count exact prior-day failed-breakout events without using execution P&L."""
+
+    event_filter = profile["event_filter"]
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in event_filter["recent_windows"]
+    }
+    recent_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    same_contract_triplets = 0
+    valid_ohlc_triplets = 0
+    expiry_safe_triplets = 0
+    both_failed_breakouts = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for signal_index in range(1, len(series) - 1):
+        reference = series[signal_index - 1]
+        signal = series[signal_index]
+        execution = series[signal_index + 1]
+        tag = tags[signal_index]
+        signal_date = parse_day(signal.get("date"), "訊號日期")
+        if not evaluation_start <= signal_date <= evaluation_end:
+            continue
+        reference_date = parse_day(reference.get("date"), "參考日期")
+        execution_date = parse_day(execution.get("date"), "執行日期")
+        if not (
+            reference_date < signal_date < execution_date
+            and (signal_date - reference_date).days <= maximum_gap_days
+            and (execution_date - signal_date).days <= maximum_gap_days
+            and execution_date <= evaluation_end
+        ):
+            continue
+        contract = str(signal.get("contract") or "")
+        if (
+            not contract
+            or str(reference.get("contract") or "") != contract
+            or str(execution.get("contract") or "") != contract
+        ):
+            continue
+        same_contract_triplets += 1
+        required_fields = {
+            id(reference): (reference, ("open", "high", "low", "close")),
+            id(signal): (signal, ("open", "high", "low", "close")),
+            id(execution): (execution, ("open", "close")),
+        }
+        if any(
+            row.get(field) is None
+            for row, fields in required_fields.values()
+            for field in fields
+        ):
+            continue
+        try:
+            reference_open = float(reference["open"])
+            reference_high = float(reference["high"])
+            reference_low = float(reference["low"])
+            reference_close = float(reference["close"])
+            signal_open = float(signal["open"])
+            signal_high = float(signal["high"])
+            signal_low = float(signal["low"])
+            signal_close = float(signal["close"])
+            execution_open = float(execution["open"])
+            execution_close = float(execution["close"])
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(
+            math.isfinite(value) and value > 0
+            for value in (
+                reference_open,
+                reference_high,
+                reference_low,
+                reference_close,
+                signal_open,
+                signal_high,
+                signal_low,
+                signal_close,
+                execution_open,
+                execution_close,
+            )
+        ):
+            continue
+        if not (
+            reference_low <= min(reference_open, reference_close) <= max(reference_open, reference_close) <= reference_high
+            and signal_low <= min(signal_open, signal_close) <= max(signal_open, signal_close) <= signal_high
+        ):
+            continue
+        valid_ohlc_triplets += 1
+        if any(
+            row.get("verified_last_trading_day") is None
+            or row.get("trading_days_to_last_trading_day") is None
+            or int(row["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for row in (reference, signal, execution)
+        ):
+            continue
+        expiry_safe_triplets += 1
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        upper_failed = signal_high > reference_high and signal_close <= reference_high
+        lower_failed = signal_low < reference_low and signal_close >= reference_low
+        if upper_failed and lower_failed:
+            both_failed_breakouts += 1
+            continue
+        if upper_failed:
+            short_events += 1
+        elif lower_failed:
+            long_events += 1
+        else:
+            continue
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= signal_date and execution_date <= window_end:
+                recent_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_counts,
+        "same_contract_reference_signal_execution_observations": same_contract_triplets,
+        "valid_ohlc_reference_signal_execution_observations": valid_ohlc_triplets,
+        "expiry_safe_reference_signal_execution_observations": expiry_safe_triplets,
+        "both_failed_breakout_cash_observations": both_failed_breakouts,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -15410,6 +15617,7 @@ def command_health(_: argparse.Namespace):
                 "margin_short_covering_breadth_exact_event_count": True,
                 "leveraged_inverse_etf_attention_exact_event_count": True,
                 "institutional_disagreement_exact_event_count": True,
+                "sideway_failed_breakout_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -15553,6 +15761,38 @@ def command_coverage(args: argparse.Namespace):
     market_cap_leadership_rows: list[dict[str, Any]] = []
     market_cap_leadership_evidence: list[dict[str, Any]] = []
     market_cap_leadership_recent_windows: list[dict[str, Any]] | None = None
+    if profile.get("engine_id") == "tx-prior-day-failed-breakout-sideway-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TX 假突破 Coverage 必須驗證到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "previous_reference_sessions": event_filter["previous_reference_sessions"],
+            "upper_break_comparison": event_filter["upper_break_comparison"],
+            "upper_recovery_comparison": event_filter["upper_recovery_comparison"],
+            "lower_break_comparison": event_filter["lower_break_comparison"],
+            "lower_recovery_comparison": event_filter["lower_recovery_comparison"],
+            "exactly_one_failed_side_required": event_filter["exactly_one_failed_side_required"],
+            "require_previous_signal_same_contract": event_filter["require_previous_signal_same_contract"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TX 假突破 Coverage Config 必須與 Candidate 凍結邊界規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "TX 假突破 Coverage 必須凍結到期安全距離")
+        if config.get("recent_oos_windows") != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "TX 假突破 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
     if profile.get("engine_id") in {
         "tx-taiwan-total-turnover-participation-intraday",
         "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
@@ -16320,6 +16560,20 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-prior-day-failed-breakout-sideway-reversal-intraday":
+        exact_event_coverage = failed_breakout_sideway_reversal_event_coverage(
+            series,
+            coverage_tags,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday":
         exact_event_coverage = market_cap_relative_breadth_bear_event_coverage(
             series,
@@ -16673,6 +16927,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
             "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
+            "tx-prior-day-failed-breakout-sideway-reversal-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -16734,6 +16989,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
             "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
             "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
+            "tx-prior-day-failed-breakout-sideway-reversal-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]

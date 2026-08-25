@@ -1,0 +1,70 @@
+research_idea_schema_version: 1
+idea_id: tx-sideway-failed-breakout-reversal-0.1.0
+created_at: 2026-08-25T13:47:52+08:00
+owner: Research Agent
+status: selected_pending_capability
+mode: research
+strategy_role: regime_specialist
+family_id: tx-sideway-failed-breakout-reversal
+hypothesis: 已知市場處於 Sideway Low 或 Normal 時，TX 日盤短暫突破前一完整日高點或低點、收盤卻回到原區間，代表突破追價失敗；下一完整日盤可能朝相反方向回歸。
+economic_mechanism: 盤整市場缺乏持續單邊需求。價格穿越前一日邊界後無法守住，表示突破單可能被套、流動性掃掠已完成；隔日開盤後，平倉壓力可能推動價格回到區間內側。
+frontier_distinction:
+  excluded_families: [stock breadth, stock turnover, institutional breadth, margin, short-sale, market-cap leadership]
+  direct_market_information: 只使用 TX 本身已完成日盤的高、低、收盤與明確契約
+  distinction_from_price_shock: 不使用絕對報酬、ATR 或極端分位；只測前一日邊界被穿越後是否守不住
+  distinction_from_opening_gap_rejection: 不使用股票缺口廣度或執行日開盤確認；訊號在前一完整日盤收盤即可確定
+market: {signal_product: TX, execution_product: TX, execution_session: day, frequency: daily}
+frozen_event_rule:
+  upper_failed_breakout_short:
+    - signal-day high is strictly above the previous complete same-contract day high
+    - signal-day close is less than or equal to that previous high
+    - lower failed breakout is false
+  lower_failed_breakout_long:
+    - signal-day low is strictly below the previous complete same-contract day low
+    - signal-day close is greater than or equal to that previous low
+    - upper failed breakout is false
+  both_sides_or_neither: cash
+  previous_and_signal_contract_mismatch: cash
+regime_eligibility:
+  applicable: {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  forbidden: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  attribution: previous complete signal-reference day
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  data_start: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  older_history_use: not_used_for_current_edge_claim; may only be a later mechanism stress test if recent evidence survives unchanged
+coverage_falsification:
+  minimum_total_exact_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not add close-location, body-direction, ATR, volume, percentile or opening-confirmation filters; do not change Sideway Regime, direction mapping, dates, event minimums or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - combined recent net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - long and short directions must each be reported without requiring each direction to profit
+  - all integrity counters must be zero
+data_reuse_disclosure:
+  TX_and_Regime_history_previously_seen: true
+  exact_failed_breakout_rule_previously_seen: false
+  evaluation_use: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

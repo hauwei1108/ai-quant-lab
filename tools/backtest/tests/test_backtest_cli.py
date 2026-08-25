@@ -2404,6 +2404,117 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_failed_breakout_coverage_counts_only_exact_same_contract_sideway_reversals(self):
+        start_day = date(2025, 1, 1)
+        dates = [start_day + timedelta(days=offset) for offset in range(42)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[0].isoformat(), "end": dates[20].isoformat()},
+            {"name": "recent_oos_2", "start": dates[21].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        event_filter = {
+            "source_product": "TX",
+            "previous_reference_sessions": 1,
+            "upper_break_comparison": "signal_high_strictly_greater_than_previous_high",
+            "upper_recovery_comparison": "signal_close_less_than_or_equal_to_previous_high",
+            "lower_break_comparison": "signal_low_strictly_less_than_previous_low",
+            "lower_recovery_comparison": "signal_close_greater_than_or_equal_to_previous_low",
+            "exactly_one_failed_side_required": True,
+            "require_previous_signal_same_contract": True,
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_failed_upper_short_failed_lower_long",
+            "minimum_total_events": 12,
+            "minimum_long_events": 6,
+            "minimum_short_events": 6,
+            "minimum_recent_window_events": {"recent_oos_1": 6, "recent_oos_2": 6},
+            "recent_windows": windows,
+        }
+        self.candidate.update(
+            {
+                "engine_id": "tx-prior-day-failed-breakout-sideway-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": event_filter,
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "previous_reference_sessions": 1,
+                "upper_break_comparison": event_filter["upper_break_comparison"],
+                "upper_recovery_comparison": event_filter["upper_recovery_comparison"],
+                "lower_break_comparison": event_filter["lower_break_comparison"],
+                "lower_recovery_comparison": event_filter["lower_recovery_comparison"],
+                "exactly_one_failed_side_required": True,
+                "require_previous_signal_same_contract": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = []
+        for triple in range(14):
+            contract = f"2025{triple + 1:02d}"
+            reference = {
+                "date": dates[triple * 3].isoformat(),
+                "contract": contract,
+                "open": 100.0,
+                "high": 110.0,
+                "low": 90.0,
+                "close": 100.0,
+            }
+            if triple in (6, 13):
+                signal = {"open": 100.0, "high": 111.0, "low": 89.0, "close": 100.0}
+            elif triple % 2 == 0:
+                signal = {"open": 100.0, "high": 111.0, "low": 95.0, "close": 110.0}
+            else:
+                signal = {"open": 100.0, "high": 105.0, "low": 89.0, "close": 90.0}
+            signal.update({"date": dates[triple * 3 + 1].isoformat(), "contract": contract})
+            execution = {
+                "date": dates[triple * 3 + 2].isoformat(),
+                "contract": contract,
+                "open": 250.0,
+                "high": signal["high"],
+                "low": signal["low"],
+                "close": 10.0,
+            }
+            self.series.extend((reference, signal, execution))
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in self.series]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+
+        args = self.args("failed-breakout.json")
+        args.data = "TX"
+        payload, code = BACKTEST.command_coverage(args)
+
+        self.assertEqual(code, 0)
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 6)
+        self.assertEqual(coverage["eligible_short_events"], 6)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 6, "recent_oos_2": 6})
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("metrics", artifact)
+
     def test_day_trading_breadth_coverage_counts_symmetric_reversal_events_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
         self.candidate.update(

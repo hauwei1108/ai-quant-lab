@@ -118,6 +118,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `run --hypothesis-file` 計算 6／8 點單邊成本情境。進場固定為下一完整 TX 日盤同一明確契約 open，
   close 歸零；換約、超過四日曆日、到期不安全、缺價、Bear／Sideway／uncertain 全部持有現金。
   此 Engine 不支援 `signal`、Paper、Risk、Broker、Automation、部署或 Live。
+- `tx-prior-day-failed-breakout-sideway-reversal-intraday` 是 coverage-only Research Engine。它只看
+  TX 本身的同契約完整日盤：前一完成日 Regime 必須為 Sideway Low／Normal；訊號日若高點嚴格突破
+  前高後收回前高以下，只計一筆隔日空方事件；若低點嚴格跌破前低後收回前低以上，只計一筆隔日
+  多方事件。上下兩邊同時發生、只碰到邊界、換約、缺價、超過四日曆日或到期不安全都不計。
+  `coverage` 只核對總數 120、多空各 30，以及 `recent_oos_1`／`recent_oos_2` 各 40 的事前門檻，
+  不讀取隔日盈虧、不算勝率或績效。通過以前不支援 `run`、`signal` 或任何交易效果。
 - `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday` 先以 `coverage` 檢查事件數。它只接受
   Market CLI 封存的外資／投信每日同向與分歧家數；分歧家數嚴格大於同向家數、前一完成 Regime 為
   Sideway 且訊號日 TX 有漲跌時，才計入下一完整日盤反向事件。下一日必須維持同一明確契約且到期安全。

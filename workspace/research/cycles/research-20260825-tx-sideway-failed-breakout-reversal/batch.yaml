@@ -1,0 +1,85 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-tx-sideway-failed-breakout-reversal
+created_at: 2026-08-25T13:47:52+08:00
+owner: Research Agent
+status: completed_rejected_at_coverage
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證已知 Sideway Low／Normal 中，TX 突破前一日邊界後收回的假突破，是否能提供次日日盤反轉 Edge。
+research_family: tx-sideway-failed-breakout-reversal
+selection_completed_before_performance_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: 23c5cc1ba1594b4382c2e6c8372e0cec
+  strategy_count: 22
+  matching_registered_family_count: 0
+memory_before_selection:
+  index: workspace/memory/indexes/2026-08-25/memory-index-fd6386446de4431619f5.json
+  index_sha256: 96da8bc59d4d478e97d88a77556ee68a1f882243be341142853868b1940ea8de
+  english_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-becad0b41150ea58a341.json
+    sha256: ec3cb4f10a299ea528cf35ad4cee2dd3411a6935d55cbeb46284c28b22a7090a
+    result_count: 0
+  chinese_recall:
+    artifact: workspace/memory/recalls/2026-08-25/memory-recall-4380a0f634522857cd2d.json
+    sha256: 84cb5f362d31ec80bd391a166fb255214eb1dd720d73ae010347c7f7a5c8ec0e
+    result_count: 0
+frontier_selection:
+  excluded_recent_families: [stock breadth, stock turnover, institutional breadth, margin, short-sale, market-cap leadership]
+  selected_mechanism: same-contract prior-day boundary sweep and failed breakout reversal
+  direct_duplicate_found: false
+idea: ideas/tx-sideway-failed-breakout-reversal-0.1.0.yaml
+planned_hypothesis: hypotheses/tx-sideway-failed-breakout-reversal-0.1.0.yaml
+planned_candidate_draft: candidates/tx-sideway-failed-breakout-reversal-0.1.0.yaml
+planned_coverage_config: configs/recent-pre-holdout-coverage.yaml
+planned_backtest_configs:
+  baseline: configs/recent-pre-holdout-baseline.yaml
+  stress: configs/recent-pre-holdout-stress.yaml
+sample_plan:
+  warmup_start: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_adding_filters_or_changing_regime_direction_dates_or_thresholds
+performance_gate:
+  minimum_round_trips: 120
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_baseline_and_stress: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_without_parameter_or_holdout_rescue
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_required_for_upgrade: true
+capability_precheck:
+  source_market_dataset: TaiwanFuturesDaily
+  source_product: TX
+  local_data_status_run_id: debf3a1739984e71a9bae8fc0442a6a6
+  local_data_start: 1998-07-21
+  local_data_end: 2026-08-19
+  exact_failed_breakout_coverage_engine: implemented_and_verified
+  exact_failed_breakout_performance_engine: not_implemented_because_coverage_failed
+  final_holdout_accessed: false
+coverage_result:
+  decision: coverage_insufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 0e1c04c21cb7a4613bb1603eb0b3e033e7c93bdacd14c3430e28415d9e3403ad
+  total_events: 75
+  long_events: 37
+  short_events: 38
+  recent_oos_1_events: 24
+  recent_oos_2_events: 51
+  failed_gates: [minimum_total_events, minimum_recent_oos_1_events]
+performance_result: not_run_due_to_coverage_short_circuit
+tool_gap: resolved_and_removed
+effects: {strategy_library: not_registered, performance: not_run, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

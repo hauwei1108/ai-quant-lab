@@ -1,0 +1,56 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-sideway-failed-breakout-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-25T13:47:52+08:00
+owner: Research Agent
+family_id: tx-sideway-failed-breakout-reversal
+strategy_role: regime_specialist
+engine_id: tx-prior-day-failed-breakout-sideway-reversal-intraday
+hypothesis: 已知 Sideway Low／Normal 中，TX 日盤短暫突破前一完整同契約交易日高點或低點、收盤卻回到原區間，代表突破追價失敗；下一完整 TX 日盤可能朝相反方向回歸。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260825-tx-sideway-failed-breakout-reversal/ideas/tx-sideway-failed-breakout-reversal-0.1.0.yaml
+  sha256: 37616fedabcdaac5b71359f75ae0e8b6ed4d2ad8eb6c7603f23bc516a820a228
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  previous_reference_session: previous_complete_day
+  upper_break_comparison: signal_high_strictly_greater_than_previous_high
+  upper_recovery_comparison: signal_close_less_than_or_equal_to_previous_high
+  lower_break_comparison: signal_low_strictly_less_than_previous_low
+  lower_recovery_comparison: signal_close_greater_than_or_equal_to_previous_low
+  both_failed_breakouts_result: cash
+  neither_failed_breakout_result: cash
+  require_previous_signal_same_contract: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+sample_plan:
+  data_start: 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

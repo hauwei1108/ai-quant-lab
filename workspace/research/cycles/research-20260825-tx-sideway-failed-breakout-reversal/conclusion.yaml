@@ -1,0 +1,56 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-tx-sideway-failed-breakout-reversal
+created_at: 2026-08-25T14:16:34+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: tx-sideway-failed-breakout-reversal@0.1.0
+plain_language_conclusion: 盤整時突破前一天高低點又收回，確實會自然產生多空平衡的事件，但封存前兩段歷史合計只有 75 次，低於事前要求的 120 次；2019–2022 更只有 24 次，低於 40 次門檻。樣本不足，因此不看賺賠、不登錄策略，也不排入 Experimental Paper。
+selection_disclosure:
+  prior_information_seen: 已看過既有 Strategy Library 與近期跨家族淘汰結果，但這個精確同契約假突破事件數未知
+  evaluation_use: exploratory_only
+  independent_historical_qualification_allowed: false
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 0e1c04c21cb7a4613bb1603eb0b3e033e7c93bdacd14c3430e28415d9e3403ad
+  decision: coverage_insufficient
+  period: 2019-01-02 through 2025-08-19
+  total_events: 75
+  long_events: 37
+  short_events: 38
+  recent_oos_1_events: 24
+  recent_oos_2_events: 51
+  sideway_low_events: 43
+  sideway_normal_events: 32
+  both_sides_conflict_cash_events: 6
+  same_contract_triplets: 1410
+  expiry_safe_triplets: 1101
+coverage_gate:
+  minimum_total_events: {required: 120, observed: 75, passed: false}
+  minimum_long_events: {required: 30, observed: 37, passed: true}
+  minimum_short_events: {required: 30, observed: 38, passed: true}
+  minimum_recent_oos_1_events: {required: 40, observed: 24, passed: false}
+  minimum_recent_oos_2_events: {required: 40, observed: 51, passed: true}
+  overall_passed: false
+performance:
+  execution: not_run
+  reason: 事前 Coverage Gate 失敗；短路規則禁止查看 PnL 或用績效救援稀少事件
+strategy_registration:
+  execution: not_run
+  reason: Coverage insufficient Candidate 不得登錄
+sealed_data_policy:
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: Coverage 失敗，最後未看樣本保持封存
+no_rescue:
+  event_definition_changed: false
+  threshold_lowered: false
+  regime_changed: false
+  dates_changed: false
+  performance_opened: false
+  final_holdout_opened: false
+research_implication:
+  rejected_claim: 精確的單日同契約假突破在 Sideway Low／Normal 中有足夠自然頻率，可進入穩健績效檢驗
+  useful_observation: 多空事件接近平衡，且 2023–2025 的事件頻率高於 2019–2022；但這也表示規則可能偏向近期市場結構，不能用近期 51 次掩蓋早期只有 24 次
+  prohibited_next_step: 不得降低 120／30／30／40／40 門檻、增加 Regime、改邊界比較或開最後 Holdout 救援
+  next_frontier: 另立新週期尋找不要求嚴格突破前高前低、自然頻率更高且仍有清楚經濟機制的 Sideway／Bear 訊號
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
