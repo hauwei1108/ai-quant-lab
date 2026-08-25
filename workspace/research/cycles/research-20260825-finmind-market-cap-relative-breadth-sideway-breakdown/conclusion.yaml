@@ -1,0 +1,43 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown
+created_at: 2026-08-25T12:23:00+08:00
+owner: Research Agent
+decision: coverage_insufficient
+candidate:
+  strategy_id: tx-taiwan-market-cap-relative-breadth-sideway-breakdown
+  version: 0.1.0
+  registered: false
+evidence:
+  coverage_artifact: workspace/research/cycles/research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown/coverage/recent-pre-holdout.json
+  sha256: c7513c0c2b767948bab7b047d35db7e697c8f9c87ee04c0800b61682e011b48c
+  local_snapshot_count: 7
+  local_snapshot_record_count: 1610
+  backtest_executed: false
+  performance_metrics_calculated: false
+  signal_generated: false
+coverage_result:
+  required_total_events: 60
+  observed_total_events: 49
+  required_short_events: 60
+  observed_short_events: 49
+  required_recent_oos_1_events: 20
+  observed_recent_oos_1_events: 23
+  required_recent_oos_2_events: 20
+  observed_recent_oos_2_events: 26
+  observed_sideway_low_events: 25
+  observed_sideway_normal_events: 24
+  failed_gates: [minimum_total_events, minimum_short_events]
+interpretation:
+  - 精確事件總共 49 次，低於事前最低 60 次；不執行績效回測。
+  - 2019–2022 有 23 次、2023–2025-08 有 26 次，兩段近期窗口都通過各 20 次，且後段沒有衰退。
+  - 這個現象比前一 Bear 延續規則更常見，也較平均分布在兩個年代，但仍差 11 次才達總量門檻。
+  - 不把總量門檻從 60 降到 49，不改 Sideway、TX 收跌確認、比較方式或日期救援，也不開啟最後未看樣本。
+research_frontier:
+  retained_value: Sideway 中大型股相對抗跌卻無法撐住 TX 的向下破壞警告，近期出現頻率沒有下降；可作為新假設的機制線索，但此精確次日做空規則已淘汰。
+  rejected_exact_rule: market-cap-weighted return strictly above median return plus negative TX signal day under prior-completed Sideway Low or Normal, next-day short
+  next_direction: 改研究較高頻且不重複救援本規則的盤整轉弱訊號，例如直接衡量多數股票下跌的廣度是否連續惡化；任何新規則都必須建立新指紋與事前門檻。
+final_unseen_history:
+  start: 2025-08-20
+  end: 2026-08-19
+  access: sealed_not_downloaded_or_opened
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

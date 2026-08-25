@@ -1,0 +1,68 @@
+research_idea_schema_version: 1
+idea_id: taiwan-market-cap-relative-breadth-sideway-breakdown-0.1.0
+created_at: 2026-08-25T12:20:00+08:00
+owner: Research Agent
+status: selected_pending_capability
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-market-cap-relative-breadth-sideway-breakdown
+hypothesis: Sideway Regime 中，市值加權四碼證券日內報酬高於四碼證券報酬中位數、但 TX 同日仍下跌，代表少數大型權值股相對抗跌仍無法撐住指數；下一完整 TX 日盤可能延續向下破壞。
+economic_mechanism: 盤整時大型權值股通常能穩住指數；若它們相對一般股票更強，TX 卻仍收跌，表示表面支撐已不足以抵銷市場內部弱勢，隔日可能出現向下突破。
+frontier_distinction:
+  rejected_sideway_narrow_leadership: 不要求市值加權報酬為正且中位數為負，也不要求 TX 上漲後反轉；前一精確規則仍維持淘汰。
+  rejected_bear_continuation: 改在 prior-completed Sideway Low／Normal 尋找向下破壞警告，不把靜態 Bear 疊在相同相對廣度上；前一 Bear 規則仍維持淘汰。
+  direct_transition_label: 本輪不把隔日 Regime 標籤變成 Bear 當作事前篩選，避免使用交易日結束後才知道的資訊；只測可在訊號日收盤後決定的次日日盤空方事件。
+market: {signal_market: Taiwan mixed four-digit securities, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
+  stored_dataset: TaiwanStockMarketCapLeadership
+  required_fields: [date, market_cap_weighted_intraday_return, cross_sectional_median_intraday_return]
+  comparison: market_cap_weighted_intraday_return strictly greater than cross_sectional_median_intraday_return
+  absolute_sign_requirement: none
+  equality: cash
+  decision_usable_from: next_trading_day_only
+  current_membership_join: forbidden
+  qualification_eligible: false_until_exact_aws_development_rerun
+frozen_event_rule:
+  short: market_cap_weighted_intraday_return > cross_sectional_median_intraday_return and TX signal-day close < open and prior-completed Regime direction is Sideway
+  allowed_volatility: [Low, Normal]
+  equality_or_conflict: cash
+  percentile_or_tail_threshold: none
+regime_eligibility:
+  applicable: {direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}
+  forbidden: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  missing_or_low_confidence_regime: cash
+  exit_on_regime_change: same_day_session_close
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-03 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  earlier_recent_use: mechanism_and_stress
+  later_recent_use: primary_current_edge_screen
+coverage_falsification:
+  minimum_total_exact_events: 60
+  minimum_recent_oos_1_events: 20
+  minimum_recent_oos_2_events: 20
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change comparison, Sideway Regime, negative TX confirmation, event minimums, dates or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - combined recent net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - all integrity counters must be zero
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
