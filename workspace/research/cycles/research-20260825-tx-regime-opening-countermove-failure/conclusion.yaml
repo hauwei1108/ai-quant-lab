@@ -1,0 +1,49 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-tx-regime-opening-countermove-failure
+created_at: 2026-08-25T19:25:00+08:00
+owner: Research Agent
+status: completed
+decision: both_specialists_rejected_before_performance
+plain_language_conclusion: Bull早盤逆勢失敗在近期變常見、但舊時期幾乎沒有；Bear鏡像事件則在近期變少。兩條都沒有同時跨過事前固定的總數與前後時期門檻，所以不能判斷是否有可重複Edge，也不看損益。
+selection_integrity:
+  frozen_commit: f0d5e5b
+  selection_before_event_counts: true
+  thresholds_changed_after_results: false
+  signal_or_date_rescue_used: false
+  final_unseen_content_accessed: false
+coverage:
+  bull_long:
+    hypothesis: tx-bull-opening-countermove-failure-long@0.1.0
+    artifact: coverage/bull-recent-pre-holdout-coverage.json
+    sha256: 95e7de665a31321caa31d1abadd46d7108adaf48468dd0cd58a4f5142e1f5139
+    decision: coverage_insufficient
+    required: {total: 40, recent_oos_1: 15, recent_oos_2: 15}
+    observed: {total: 48, long: 48, recent_oos_1: 5, recent_oos_2: 43}
+    regime_distribution: {Bull-High: 20, Bull-Low: 16, Bull-Normal: 12}
+    failed_gates: [minimum_recent_oos_1_events]
+    interpretation: 事件總數達標，但2020–2022只有5次、2023–2025有43次；這是強烈的時期集中，不能宣稱跨市場年代穩定。
+  bear_short:
+    hypothesis: tx-bear-opening-countermove-failure-short@0.1.0
+    artifact: coverage/bear-recent-pre-holdout-coverage.json
+    sha256: a6c77bf9a898a2fa7f8e572a5562106ca5c2f7a474a4fc220e1b77f11716e1d3
+    decision: coverage_insufficient
+    required: {total: 40, recent_oos_1: 15, recent_oos_2: 15}
+    observed: {total: 36, short: 36, recent_oos_1: 26, recent_oos_2: 10}
+    regime_distribution: {Bear-High: 20, Bear-Low: 1, Bear-Normal: 15}
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+    interpretation: 總數不足且近期只剩10次；舊時期較常見不能證明現代市場仍可使用。
+performance:
+  bull_long: {execution: not_run, metrics_calculated: false, reason: recent_oos_1 coverage failed}
+  bear_short: {execution: not_run, metrics_calculated: false, reason: total and recent_oos_2 coverage failed}
+  pnl_win_rate_sharpe_available: false
+research_frontier:
+  rejected_exact_rules:
+    - prior Bull plus 09:00 below 08:46 open and 09:15 above open, then 09:16 long to close
+    - prior Bear plus 09:00 above 08:46 open and 09:15 below open, then 09:16 short to close
+  retained_observation: Bull與Bear鏡像事件呈現相反的時代漂移，說明開盤路徑不能假設跨年代固定；下一個假設應提高自然頻率並直接衡量前30分鐘是否接受Regime方向，而不是再要求先逆勢後完全跨回。
+  prohibited_rescue: 不降低15筆分窗門檻、不只看2023後資料、不加入幅度或波動子類、不開損益或最終封存期救援本規則。
+  next_testable_family: prior Regime plus first-30-minute accepted value using a single threshold-free price-versus-VWAP confirmation, with Bull and Bear specialists frozen separately
+final_unseen_history:
+  period: 2025-08-20 through 2026-08-19
+  access: sealed_not_read_by_this_cycle
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.89.0"
+ENGINE_VERSION = "1.90.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
     "tx-twse-limit-imbalance-regime-continuation-intraday",
@@ -805,6 +806,8 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         )
     regime_attribution_lag = candidate.get("regime_attribution_lag")
     allowed_regime_lags = (None, "prior_completed_day")
+    if engine_id == "tx-regime-opening-countermove-failure-intraday":
+        allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
     if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
         allowed_regime_lags = (*allowed_regime_lags, "completed_daily_observation_at_entry_and_exit")
     if regime_attribution_lag not in allowed_regime_lags:
@@ -825,6 +828,67 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if engine_id == "tx-regime-opening-countermove-failure-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        specialist = parameters.get("specialist") if isinstance(parameters, dict) else None
+        expected_parameters = {
+            "mechanism": "opening_countermove_failure",
+            "specialist": specialist,
+            "opening_reference_timestamp": "08:46",
+            "first_half_close_timestamp": "09:00",
+            "full_observation_close_timestamp": "09:15",
+            "entry_timestamp": "09:16",
+            "exit_timestamp": "13:45",
+        }
+        expected_direction = "Bull" if specialist == "bull_long" else "Bear"
+        expected_position = "long" if specialist == "bull_long" else "short"
+        expected_eligibility = {
+            "applicable": [
+                {
+                    "direction": expected_direction,
+                    "volatility": ["Low", "Normal", "High"],
+                    "allowed_positions": [expected_position],
+                }
+            ]
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        expected_windows = [
+            {"name": "recent_oos_1", "start": "2020-03-23", "end": "2022-12-30"},
+            {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+        ]
+        minimum_recent = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        if (
+            specialist not in {"bull_long", "bear_short"}
+            or not isinstance(parameters, dict)
+            or any(parameters.get(key) != value for key, value in expected_parameters.items())
+            or eligibility.get("applicable") != expected_eligibility["applicable"]
+            or not isinstance(event_filter, dict)
+            or event_filter.get("specialist") != specialist
+            or event_filter.get("minimum_total_events") != 40
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != (40 if specialist == "bull_long" else 0)
+            or event_filter.get("minimum_short_events") != (40 if specialist == "bear_short" else 0)
+            or minimum_recent != {"recent_oos_1": 15, "recent_oos_2": 15}
+            or normalized_windows != expected_windows
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "開盤逆勢失敗 Coverage 必須固定專家方向、嚴格時間邊界及兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_parameters,
+            "minimum_total_events": 40,
+            "minimum_long_events": 40 if specialist == "bull_long" else 0,
+            "minimum_short_events": 40 if specialist == "bear_short" else 0,
+            "minimum_recent_window_events": dict(minimum_recent),
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-taiwan-total-turnover-participation-intraday":
         event_filter = coverage.get("event_filter")
         expected_fixed = {
@@ -3969,6 +4033,127 @@ def market_cap_narrow_leadership_event_coverage(
         "positive_market_cap_weighted_observations": positive_weighted_observations,
         "negative_cross_sectional_median_observations": negative_median_observations,
         "positive_tx_signal_day_observations": positive_tx_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def opening_countermove_failure_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    minute_days: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+) -> dict[str, Any]:
+    """Count strict 09:00-to-09:15 counter-Regime failures without reading PnL."""
+
+    event_filter = profile["event_filter"]
+    specialist = str(event_filter["specialist"])
+    expected_direction = "Bull" if specialist == "bull_long" else "Bear"
+    expected_position = "long" if specialist == "bull_long" else "short"
+    days_by_date = {str(item.get("date")): item for item in minute_days}
+    windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in event_filter["recent_windows"]
+    }
+    recent_counts = {name: 0 for name in windows}
+    eligible_events = 0
+    complete_minute_days = 0
+    strict_countermove_observations = 0
+    strict_failure_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for observation, tag in zip(series, tags):
+        observation_date = parse_day(observation.get("date"), "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        minute_day = days_by_date.get(observation_date.isoformat())
+        if (
+            not isinstance(minute_day, dict)
+            or minute_day.get("contract") != "TXFR1"
+            or not isinstance(minute_day.get("bars"), list)
+            or len(minute_day["bars"]) != 300
+        ):
+            continue
+        bars_by_time: dict[str, dict[str, Any]] = {}
+        expected_start = datetime.combine(
+            observation_date,
+            datetime.min.time(),
+            tzinfo=TAIPEI,
+        ).replace(hour=8, minute=46)
+        continuous = True
+        for index, bar in enumerate(minute_day["bars"]):
+            if not isinstance(bar, dict):
+                continuous = False
+                break
+            expected_timestamp = expected_start + timedelta(minutes=index)
+            try:
+                timestamp = datetime.fromisoformat(str(bar.get("timestamp")))
+            except ValueError:
+                continuous = False
+                break
+            if timestamp != expected_timestamp:
+                continuous = False
+                break
+            bars_by_time[timestamp.strftime("%H:%M")] = bar
+        if not continuous:
+            continue
+        complete_minute_days += 1
+        reference_bar = bars_by_time.get(event_filter["opening_reference_timestamp"])
+        first_half_bar = bars_by_time.get(event_filter["first_half_close_timestamp"])
+        full_observation_bar = bars_by_time.get(event_filter["full_observation_close_timestamp"])
+        if not all(isinstance(item, dict) for item in (reference_bar, first_half_bar, full_observation_bar)):
+            continue
+        try:
+            opening = float(reference_bar["open"])
+            first_half_close = float(first_half_bar["close"])
+            full_observation_close = float(full_observation_bar["close"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(value) for value in (opening, first_half_close, full_observation_close)):
+            continue
+        countered = (
+            first_half_close < opening
+            if specialist == "bull_long"
+            else first_half_close > opening
+        )
+        if not countered:
+            continue
+        strict_countermove_observations += 1
+        failed = (
+            full_observation_close > opening
+            if specialist == "bull_long"
+            else full_observation_close < opening
+        )
+        if not failed:
+            continue
+        strict_failure_observations += 1
+        if (
+            tag.get("direction") != expected_direction
+            or tag.get("volatility") not in {"Low", "Normal", "High"}
+            or not coverage_regime_applicable(tag, profile["regime_eligibility"])
+        ):
+            continue
+        eligible_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in windows.items():
+            if window_start <= observation_date <= window_end:
+                recent_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": eligible_events,
+        "eligible_long_events": eligible_events if expected_position == "long" else 0,
+        "eligible_short_events": eligible_events if expected_position == "short" else 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_counts,
+        "complete_txfr1_minute_days": complete_minute_days,
+        "strict_opening_countermove_observations": strict_countermove_observations,
+        "strict_opening_countermove_failure_observations": strict_failure_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -8932,8 +9117,12 @@ def load_shioaji_minute_market(
     product: str,
     start: date,
     end: date,
+    *,
+    sealed_end: date | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load complete product R1 day sessions from immutable, read-only Market snapshots."""
+    if sealed_end is not None and end > sealed_end:
+        raise CliError(4, "minute_market_sealed_end_exceeded", "Minute Market request crosses the sealed research end")
     normalized_product = product.upper()
     signal_contract = "TXFR1" if normalized_product == "TX" else f"{normalized_product}R1"
     root = SHIOAJI_MINUTE_ROOT / product.upper()
@@ -8970,6 +9159,8 @@ def load_shioaji_minute_market(
         requested_start = parse_day(snapshot.get("requested_start"), "minute requested start")
         requested_end = parse_day(snapshot.get("requested_end"), "minute requested end")
         if requested_end < start or requested_start > end:
+            continue
+        if sealed_end is not None and requested_end > sealed_end:
             continue
         manifest_path = resolve_relocated_artifact_path(
             root,
@@ -9089,6 +9280,7 @@ def load_shioaji_minute_market(
                 "manifest_sha256": manifest_hash,
                 "data_path": str(data_path),
                 "sha256": data_hash,
+                "sealed_research_snapshot": sealed_end is not None,
             }
         )
     if not selected_days:
@@ -16618,6 +16810,7 @@ def command_health(_: argparse.Namespace):
                 "down_turnover_dominance_sideway_exact_event_count": True,
                 "bear_friday_exact_event_count": True,
                 "market_cap_leadership_bull_exact_event_count": True,
+                "regime_opening_countermove_failure_exact_event_count": True,
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
                 "cross_session_intersection": False,
@@ -16680,6 +16873,37 @@ def command_coverage(args: argparse.Namespace):
     )
     if not (start <= evaluation_start <= evaluation_end <= end):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
+    opening_countermove_engine = (
+        profile.get("engine_id") == "tx-regime-opening-countermove-failure-intraday"
+    )
+    if opening_countermove_engine:
+        sealed_end = date(2025, 8, 19)
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        if end > sealed_end or evaluation_end > sealed_end:
+            raise CliError(
+                2,
+                "research_coverage_holdout_forbidden",
+                "開盤逆勢失敗 Coverage 不得讀取 2025-08-20 之後的封存資料",
+            )
+        if (
+            start != date(2020, 3, 23)
+            or evaluation_start != date(2020, 3, 23)
+            or end != sealed_end
+            or evaluation_end != sealed_end
+            or config.get("specialist") != profile["event_filter"]["specialist"]
+            or config.get("recent_oos_windows") != profile["event_filter"]["recent_windows"]
+            or config.get("final_unseen_history") != expected_final_unseen
+            or config.get("performance_metrics") != "forbidden_in_coverage_scope"
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "開盤逆勢失敗 Coverage Config 必須維持凍結日期、專家與封存邊界",
+            )
     market_start = start
     if profile.get("engine_id") in {
         "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
@@ -16695,8 +16919,21 @@ def command_coverage(args: argparse.Namespace):
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
             raise CliError(2, "research_coverage_window_invalid", "ETF attention 暖身資料必須早於評估期間")
-    rows, market_evidence = load_market(args.data, market_start, end)
+    rows, market_evidence = (
+        load_bounded_market_snapshot(args.data, market_start, end)
+        if opening_countermove_engine
+        else load_market(args.data, market_start, end)
+    )
     series = front_series(rows, "day")
+    minute_coverage_days: list[dict[str, Any]] = []
+    minute_coverage_evidence: list[dict[str, Any]] = []
+    if opening_countermove_engine:
+        minute_coverage_days, minute_coverage_evidence = load_shioaji_minute_market(
+            args.data,
+            start,
+            end,
+            sealed_end=date(2025, 8, 19),
+        )
     large_holder_rows: list[dict[str, Any]] = []
     large_holder_evidence: list[dict[str, Any]] = []
     large_holder_daily_curve: list[dict[str, Any]] = []
@@ -17728,7 +17965,7 @@ def command_coverage(args: argparse.Namespace):
     eligible_regime_observations = 0
     session_intersection_observations = 0
     coverage_tags = tags
-    if profile.get("regime_attribution_lag") == "prior_completed_day":
+    if profile.get("regime_attribution_lag") in {"prior_complete_day", "prior_completed_day"}:
         coverage_tags = [
             {"direction": "uncertain", "volatility": "uncertain"},
             *tags[:-1],
@@ -17752,6 +17989,20 @@ def command_coverage(args: argparse.Namespace):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
     exact_event_coverage: dict[str, Any] = {}
+    if profile.get("engine_id") == "tx-regime-opening-countermove-failure-intraday":
+        exact_event_coverage = opening_countermove_failure_event_coverage(
+            series,
+            coverage_tags,
+            minute_coverage_days,
+            profile,
+            evaluation_start,
+            evaluation_end,
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         exact_event_coverage = total_turnover_participation_event_coverage(
             series,
@@ -18232,6 +18483,7 @@ def command_coverage(args: argparse.Namespace):
                 if count < minimum_each_window
             )
         if profile.get("engine_id") in {
+            "tx-regime-opening-countermove-failure-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
@@ -18304,6 +18556,7 @@ def command_coverage(args: argparse.Namespace):
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
         if profile.get("engine_id") in {
+            "tx-regime-opening-countermove-failure-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
@@ -18337,6 +18590,7 @@ def command_coverage(args: argparse.Namespace):
             item["sha256"]
             for item in [
                 *market_evidence,
+                *minute_coverage_evidence,
                 *turnover_evidence,
                 *down_turnover_evidence,
                 *breadth_evidence,
@@ -18404,6 +18658,7 @@ def command_coverage(args: argparse.Namespace):
                 "sha256": product_spec_hash,
             },
             *market_evidence,
+            *minute_coverage_evidence,
             *turnover_evidence,
             *down_turnover_evidence,
             *breadth_evidence,

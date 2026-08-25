@@ -128,6 +128,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   與前一 Regime 日相隔不超過四個日曆日且到期至少三個交易日時，才計為同日日盤空方事件。
   星期五休市不前移星期四，其他星期、其他 Regime、缺價或到期不安全都保持現金。Coverage 分列
   old_stress 與兩段近期窗口，不讀取當日損益，也不產生 Signal 或交易效果。
+- `tx-regime-opening-countermove-failure-intraday` 是 coverage-only Research Engine，分開檢查 Bull-long
+  與 Bear-short。它只使用完整 300 根的 TXFR1 日盤：Bull 必須是前一完成日 Bull、09:00 close 嚴格低於
+  08:46 open，且 09:15 close 嚴格重新高於同一 open；Bear 為完全鏡像。等於邊界、缺少完整日、
+  Sideway／uncertain 或方向不符都保持現金。每條 specialist 分別要求總事件 40、2020–2022 與
+  2023–2025 各 15；Coverage 不讀 PnL、勝率或 Sharpe，並只載入 request end 不晚於 2025-08-19 的
+  bounded daily/minute snapshots。目前不支援 `run`、Signal、Paper 或 Live。
 - `tx-taiwan-market-cap-leadership-bull-continuation-intraday` 先以 `coverage` 檢查 Bull 權值領導事件。
   前一完整日的四碼證券市值加權日內報酬必須嚴格大於零且嚴格高於橫截面中位數，prior-completed
   Regime 必須是 Bull Low／Normal／High；不使用 TX 訊號日方向。下一完整日必須維持同一明確契約、

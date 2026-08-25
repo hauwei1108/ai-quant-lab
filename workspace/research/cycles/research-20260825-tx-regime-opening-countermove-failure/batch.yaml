@@ -2,10 +2,10 @@ research_batch_schema_version: 1
 cycle_id: research-20260825-tx-regime-opening-countermove-failure
 created_at: 2026-08-25T19:10:00+08:00
 owner: Research Agent
-status: frozen_before_coverage
+status: completed_rejected_before_performance
 context:
   path: workspace/context/tmf-regime-opening-countermove-failure-research-1.0.0.yaml
-  sha256: 3bfef7334737aef0fe8159299ef2fc0d39a1a802a999a7b91bca6916d6c520b5
+  sha256: cb035838d866fe4ffb3cbb1db9ed6306f2907741fe8f5d5139c46925f1a25b14
 sampling_rule: rules/research-sample-recency.md
 objective: 驗證前一完成日Bull／Bear下，前15分鐘逆勢但第30分鐘跨回當日開盤價的失敗逆勢，是否預告09:16至13:45的原Regime方向延續。
 research_family: tx-regime-opening-countermove-failure
@@ -70,4 +70,23 @@ data_contract:
   evaluation_end: 2025-08-19
   later_snapshot_content_access: forbidden
 evidence_use: {local_result: exploratory_only, qualification_requires_exact_aws_development_rerun: true}
+coverage_results:
+  bull_long:
+    decision: coverage_insufficient
+    artifact: coverage/bull-recent-pre-holdout-coverage.json
+    sha256: 95e7de665a31321caa31d1abadd46d7108adaf48468dd0cd58a4f5142e1f5139
+    total_events: 48
+    recent_oos_1_events: 5
+    recent_oos_2_events: 43
+    failed_gates: [minimum_recent_oos_1_events]
+  bear_short:
+    decision: coverage_insufficient
+    artifact: coverage/bear-recent-pre-holdout-coverage.json
+    sha256: a6c77bf9a898a2fa7f8e572a5562106ca5c2f7a474a4fc220e1b77f11716e1d3
+    total_events: 36
+    recent_oos_1_events: 26
+    recent_oos_2_events: 10
+    failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_2_events]
+performance_results: {bull_long: not_run_due_coverage, bear_short: not_run_due_coverage}
+outputs: {conclusion: conclusion.yaml}
 effects: {strategy_library: none, performance: not_opened, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

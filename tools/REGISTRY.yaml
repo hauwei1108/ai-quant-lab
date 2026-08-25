@@ -704,6 +704,12 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          tx-regime-opening-countermove-failure-intraday:
+            specialists: [bull_long, bear_short]
+            total_minimum_events_each: 40
+            recent_window_minimums_each: {recent_oos_1: 15, recent_oos_2: 15}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-taiwan-market-cap-leadership-bull-continuation-intraday:
             total_and_long_minimum_events: 120
             short_minimum_and_actual_events: 0
@@ -783,6 +789,7 @@ tools:
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-twse-sector-five-day-leadership-sideway-continuation-intraday
     coverage_only_engines:
+      - tx-regime-opening-countermove-failure-intraday
       - tx-bear-friday-de-risking-intraday
       - tx-taiwan-down-turnover-dominance-sideway-continuation-intraday
       - tx-twse-limit-imbalance-regime-continuation-intraday
@@ -801,7 +808,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.89.0
+    engine_version: 1.90.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -1190,6 +1197,13 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-regime-opening-countermove-failure-intraday:
+          source_product: TXFR1 complete 300-bar day
+          signal: prior_completed_regime_plus_strict_0900_countermove_and_0915_open_recross
+          specialists: Bull_below_then_above_long_and_Bear_above_then_below_short
+          recent_window_minimums: recent_oos_1_15_recent_oos_2_15_total_40_per_specialist
+          sealed_evaluation_end: '2025-08-19'
+          performance_support: false
         tx-taiwan-market-cap-leadership-bull-continuation-intraday:
           source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
           signal: market_cap_weighted_return_positive_and_strictly_above_cross_sectional_median
