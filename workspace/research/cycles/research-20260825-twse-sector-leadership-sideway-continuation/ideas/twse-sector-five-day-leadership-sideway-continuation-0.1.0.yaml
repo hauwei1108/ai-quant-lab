@@ -1,0 +1,93 @@
+research_idea_schema_version: 1
+idea_id: twse-sector-five-day-leadership-sideway-continuation-0.1.0
+created_at: 2026-08-25T15:16:00+08:00
+owner: Research Agent
+status: frozen_for_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: twse-sector-five-day-leadership-sideway-continuation
+hypothesis: Sideway Low 或 Normal 中，最近五個完整交易日電子類若比金融保險類強，下一完整 TX 日盤可能延續上漲；金融較強則可能延續下跌。
+economic_mechanism: 電子與金融是台股兩個主要產業群。盤整市場中，五日累積領先可能比單日極端更能代表資金持續偏向；電子領先代表風險偏好較強，金融領先代表電子主導的大盤風險偏好較弱。
+frontier_distinction:
+  rejected_predecessor: tx-twse-electronic-financial-relative-strength-sideway-reversal@0.1.0
+  predecessor_failure: 單日相對報酬進入 prior-only 252 日極端後反轉，舊窗口只有 27 次，未達 30 次，未看績效。
+  exact_difference: 本輪不看極端分位、不做反轉；只比較固定五日累積報酬的正負領先，測延續。
+  no_rescue: 不得在看見本輪 Coverage 或績效後改成三日、十日、極端門檻、反轉或只留有利方向。
+market: {signal_market: TWSE sector total-return indices, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-25/memory-index-fd6386446de4431619f5.json
+  english_artifact: workspace/memory/recalls/2026-08-25/memory-recall-89ade5e909d3ddc34a0b.json
+  english_sha256: 1d6c834523b891ceed5412764a53cf75f52e8e8bebd3a33eef9f96386213bb99
+  chinese_artifact: workspace/memory/recalls/2026-08-25/memory-recall-1a7a7944218226833137.json
+  chinese_sha256: 0329e722aac273652ec2ee1cdee7e4611748aa05ceadfc1dab0bc9df615c4e15
+  result_count: 0
+strategy_library_snapshot:
+  command_run_id: e881ce85dd3a49cba470ceb8b39cf3a6
+  strategy_count: 23
+  matching_family_count: 0
+data_contract:
+  provider: TWSE official
+  provider_report: EFTRI
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  required_fields: [date, electronic_total_return_index, financial_insurance_total_return_index]
+  one_row_per_trading_date: required
+  positive_index_values: required
+  decision_usable_from: next_trading_day_only
+  missing_or_duplicate_date: cash_or_integrity_failure
+  qualification_eligible: false_until_exact_aws_development_rerun
+  local_exploratory_snapshot:
+    data_start: 2021-01-04
+    data_end: 2025-08-19
+    record_count: 1123
+    data_sha256: f1714d39df230d5e39008616dfb494a0bea61d3ac842a24b501b178b994b7a85
+    manifest_sha256: 16071bab162927349dc07826856bbd87597b1ec022e9fb3e47c3be8753a0605d
+    immutable: true
+    use: coverage_and_local_exploration_only
+frozen_event_rule:
+  lookback_complete_observations: 5
+  electronic_five_day_return: electronic_index_on_signal_day / electronic_index_four_observations_before - 1
+  financial_five_day_return: financial_index_on_signal_day / financial_index_four_observations_before - 1
+  relative_leadership: electronic_five_day_return - financial_five_day_return
+  long: relative_leadership > 0 and prior-completed Regime is Sideway Low or Normal
+  short: relative_leadership < 0 and prior-completed Regime is Sideway Low or Normal
+  equality_or_conflict: cash
+  all_sector_observations_complete_and_consecutive: required
+  future_observations: forbidden
+regime_eligibility:
+  applicable: {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  forbidden: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  missing_or_low_confidence_regime: cash
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  warmup_data: 2021-01-04 through 2021-01-08
+  recent_oos_1: 2021-01-11 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  minimum_total_exact_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change lookback, direction, Regime, event minimums, dates or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - combined pre-holdout net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - net points after removing the largest winner must remain positive
+  - long and short results must be disclosed separately
+  - all integrity counters must be zero
+evidence_use:
+  local_result: exploratory_only
+  independent_historical_qualification_allowed: false
+  prospective_shadow_or_experimental_paper_required_if_local_result_survives: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

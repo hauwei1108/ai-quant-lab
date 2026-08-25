@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-twse-sector-five-day-leadership-sideway-continuation",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-25T15:28:55.746844+08:00",
+      "evidence": "6ccc3db398e3dc42bfa95312ed851d200cb19e0cabc70f36c716979560c1b305"
+    }
+  ]
+}

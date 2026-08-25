@@ -61,6 +61,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-taiwan-total-turnover-participation-bull-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
+    "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -491,6 +492,53 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_recent_window_events": dict(recent_minimums),
             "recent_windows": normalized_windows,
         }
+    if candidate.get("engine_id") == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+            "electronic_field": "electronic_total_return_index",
+            "financial_field": "financial_insurance_total_return_index",
+            "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+            "lookback_complete_observations": 5,
+            "threshold": 0.0,
+            "threshold_comparison": "strict",
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_follow_sector_five_day_leadership",
+            "regime_direction": "Sideway",
+            "regime_volatility": ["Low", "Normal"],
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        recent_minimums = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_total_events") != minimum
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 1
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(recent_minimums, dict)
+            or list(recent_minimums) != ["recent_oos_1", "recent_oos_2"]
+            or any(not isinstance(value, int) or isinstance(value, bool) or value < 1 for value in recent_minimums.values())
+            or any(date.fromisoformat(item["start"]) > date.fromisoformat(item["end"]) for item in normalized_windows)
+        ):
+            raise CliError(2, "research_coverage_event_filter_invalid", "TWSE 五日類股領先 Coverage 必須固定官方報酬指數、五日比較、Sideway 延續與兩段近期門檻")
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_total_events": minimum,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_recent_window_events": dict(recent_minimums),
+            "recent_windows": normalized_windows,
+        }
     if candidate.get("engine_id") == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
@@ -635,6 +683,44 @@ def sideway_range_contraction_coverage_evidence_valid(
     )
 
 
+def sector_five_day_leadership_coverage_evidence_valid(
+    profile: dict[str, Any],
+    artifact_coverage: dict[str, Any],
+) -> bool:
+    """Require exact event counts for the two-sided sector-leadership engine."""
+
+    if profile.get("engine_id") != "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        return True
+    event_filter = profile.get("event_filter")
+    if not isinstance(event_filter, dict):
+        return False
+    eligible_long = artifact_coverage.get("eligible_long_events")
+    eligible_short = artifact_coverage.get("eligible_short_events")
+    recent_counts = artifact_coverage.get("recent_window_event_counts")
+    recent_minimums = event_filter["minimum_recent_window_events"]
+    return bool(
+        isinstance(eligible_long, int)
+        and not isinstance(eligible_long, bool)
+        and eligible_long >= event_filter["minimum_long_events"]
+        and isinstance(eligible_short, int)
+        and not isinstance(eligible_short, bool)
+        and eligible_short >= event_filter["minimum_short_events"]
+        and artifact_coverage.get("eligible_regime_observations") == eligible_long + eligible_short
+        and artifact_coverage.get("minimum_long_events") == event_filter["minimum_long_events"]
+        and artifact_coverage.get("minimum_short_events") == event_filter["minimum_short_events"]
+        and artifact_coverage.get("minimum_recent_window_events") == recent_minimums
+        and isinstance(recent_counts, dict)
+        and list(recent_counts) == list(recent_minimums)
+        and all(
+            isinstance(recent_counts[name], int)
+            and not isinstance(recent_counts[name], bool)
+            and recent_counts[name] >= minimum
+            for name, minimum in recent_minimums.items()
+        )
+        and artifact_coverage.get("failed_gates") == []
+    )
+
+
 def verify_research_coverage(candidate: dict[str, Any]) -> None:
     if candidate.get("engine_id") == "tx-day-price-shock-cross-session-reversal":
         raise CliError(
@@ -699,6 +785,7 @@ def verify_research_coverage(candidate: dict[str, Any]) -> None:
         or not bull_total_turnover_coverage_evidence_valid(profile, artifact_coverage)
         or not sideway_failed_breakout_coverage_evidence_valid(profile, artifact_coverage)
         or not sideway_range_contraction_coverage_evidence_valid(profile, artifact_coverage)
+        or not sector_five_day_leadership_coverage_evidence_valid(profile, artifact_coverage)
         or (
             profile.get("engine_id") == "tx-day-price-shock-night-reversal"
             and (

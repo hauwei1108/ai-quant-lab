@@ -980,6 +980,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.config.update(
             {
                 "start_date": dates[0].isoformat(),
+                "data_start_date": dates[0].isoformat(),
                 "end_date": dates[-1].isoformat(),
                 "evaluation_start_date": dates[6].isoformat(),
                 "evaluation_end_date": dates[18].isoformat(),
@@ -1413,6 +1414,129 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(
             coverage["minimum_recent_window_events"],
             {"ai_era_oos_1": 6, "ai_era_oos_2": 5},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
+
+    def test_twse_sector_five_day_leadership_coverage_counts_only_exact_sideway_continuations(self):
+        dates = [date(2021, 1, 1) + timedelta(days=offset) for offset in range(18)]
+        windows = [
+            {
+                "name": "recent_oos_1",
+                "start": dates[4].isoformat(),
+                "end": dates[10].isoformat(),
+            },
+            {
+                "name": "recent_oos_2",
+                "start": dates[10].isoformat(),
+                "end": dates[17].isoformat(),
+            },
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                        "electronic_field": "electronic_total_return_index",
+                        "financial_field": "financial_insurance_total_return_index",
+                        "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+                        "lookback_complete_observations": 5,
+                        "threshold": 0.0,
+                        "threshold_comparison": "strict",
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Sideway_follow_sector_five_day_leadership",
+                        "regime_direction": "Sideway",
+                        "regime_volatility": ["Low", "Normal"],
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 6,
+                        "minimum_short_events": 6,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 6,
+                            "recent_oos_2": 6,
+                        },
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "data_start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[4].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                "electronic_field": "electronic_total_return_index",
+                "financial_field": "financial_insurance_total_return_index",
+                "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+                "lookback_complete_observations": 5,
+                "threshold": 0.0,
+                "threshold_comparison": "strict",
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 100.0,
+            }
+            for trading_day in dates
+        ]
+        electronic_levels = [1000.0] * 4
+        for index in range(4, len(dates)):
+            direction = 1.0 if index % 2 == 0 else -1.0
+            electronic_levels.append(electronic_levels[index - 4] * (1.0 + 0.01 * direction))
+        sector_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "electronic_total_return_index": electronic_levels[index],
+                "financial_insurance_total_return_index": 1000.0,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Normal"}
+            for _ in dates
+        ]
+        BACKTEST.load_twse_sector_total_return = lambda *_args, **_kwargs: (
+            sector_rows,
+            [{"type": "market_manifest", "sha256": "sector-total-return-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("sector-five-day-leadership.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 13)
+        self.assertEqual(coverage["eligible_long_events"], 7)
+        self.assertEqual(coverage["eligible_short_events"], 6)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 6, "recent_oos_2": 7},
         )
         self.assertEqual(coverage["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])
@@ -3896,6 +4020,186 @@ class SidewayRangeContractionResearchRunTests(unittest.TestCase):
                     "net_pnl_points": -2.0,
                 },
             },
+        )
+        self.assertTrue(all(item["end_of_day_position"] == 0 for item in artifact["result"]["period_log"]))
+        self.assertEqual(artifact["paper_effect"], "none")
+        self.assertEqual(artifact["risk_effect"], "none")
+        self.assertEqual(artifact["broker_effect"], "none")
+        self.assertEqual(artifact["live_effect"], "none")
+
+
+class TwseSectorFiveDayLeadershipResearchRunTests(unittest.TestCase):
+    def test_hypothesis_run_follows_prior_only_sector_leadership_next_day_and_stays_day_flat(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_market": BACKTEST.load_market,
+            "load_twse_sector_total_return": BACKTEST.load_twse_sector_total_return,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(8)]
+            series = [
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202512",
+                    "open": 100.0,
+                    "high": 112.0,
+                    "low": 88.0,
+                    "close": 110.0 if index in (5, 7) else 90.0 if index == 6 else 100.0,
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            electronic_levels = [100.0, 100.0, 100.0, 100.0, 110.0, 90.0, 110.0, 9999.0]
+            sector_rows = [
+                {
+                    "date": trading_day.isoformat(),
+                    "electronic_total_return_index": electronic_levels[index],
+                    "financial_insurance_total_return_index": 100.0,
+                }
+                for index, trading_day in enumerate(dates)
+            ]
+            hypothesis = {
+                "research_hypothesis_schema_version": 1,
+                "hypothesis_id": "twse-sector-five-day-leadership-sideway-continuation",
+                "version": "0.1.0",
+                "status": "frozen",
+                "mode": "research",
+                "engine_id": "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+                "market": {"product": "TX", "execution_session": "day", "frequency": "daily"},
+                "parameters": {
+                    "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                    "source_dataset": "TwseSectorTotalReturn",
+                    "electronic_field": "electronic_total_return_index",
+                    "financial_field": "financial_insurance_total_return_index",
+                    "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+                    "lookback_complete_observations": 5,
+                    "threshold": 0.0,
+                    "threshold_comparison": "strict",
+                    "minimum_trading_days_to_expiry": 3,
+                    "maximum_calendar_gap_days": 4,
+                    "maximum_round_trips_per_day": 1,
+                    "end_of_day_flat": True,
+                },
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "regime_spec": {
+                    "id": "tx-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+                },
+                "product_spec": {
+                    "id": "taifex-tx-monthly-contract",
+                    "version": "1.0.0",
+                    "path": "rules/product-specs/tx-1.0.0.json",
+                },
+                "signal_effect": "none",
+                "paper_effect": "none",
+                "risk_effect": "none",
+                "broker_effect": "none",
+                "live_effect": "none",
+            }
+            config = {
+                "backtest_config_schema_version": 1,
+                "status": "frozen",
+                "mode": "research",
+                "product": "TX",
+                "session": "day",
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[4].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "sector_data_start_date": dates[0].isoformat(),
+                "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                "electronic_field": "electronic_total_return_index",
+                "financial_field": "financial_insurance_total_return_index",
+                "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+                "lookback_complete_observations": 5,
+                "threshold": 0.0,
+                "threshold_comparison": "strict",
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "cost_points_per_side": 6,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "recent_oos_windows": [
+                    {"name": "recent_oos_1", "start": dates[4].isoformat(), "end": dates[5].isoformat()},
+                    {"name": "recent_oos_2", "start": dates[6].isoformat(), "end": dates[7].isoformat()},
+                ],
+            }
+            hypothesis_path = root / "hypothesis.yaml"
+            config_path = root / "config.yaml"
+            hypothesis_path.write_text(yaml.safe_dump(hypothesis, sort_keys=False), encoding="utf-8")
+            config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+            BACKTEST.load_market = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            BACKTEST.front_series = lambda *_args: series
+            regime_tags = [
+                {"date": trading_day.isoformat(), "direction": "Sideway", "volatility": "Normal"}
+                for trading_day in dates
+            ]
+            BACKTEST.tag_regimes = lambda *_args: regime_tags
+            BACKTEST.apply_contract_expiry_calendar = lambda observations, _spec: [
+                observation.update(
+                    {"verified_last_trading_day": "2025-12-17", "trading_days_to_last_trading_day": 100}
+                )
+                for observation in observations
+            ]
+            BACKTEST.load_twse_sector_total_return = lambda *_args, **_kwargs: (
+                sector_rows,
+                [{"type": "market_manifest", "sha256": "sector-hash"}],
+            )
+            try:
+                payload, code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+                future_mutation = [dict(row) for row in sector_rows]
+                future_mutation[-1]["electronic_total_return_index"] = 0.01
+                mutated = BACKTEST.evaluate_sector_five_day_leadership_intraday(
+                    series,
+                    future_mutation,
+                    regime_tags,
+                    config,
+                    hypothesis,
+                )
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(artifact["engine_id"], hypothesis["engine_id"])
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 3)
+        self.assertEqual(artifact["result"]["metrics"]["long_round_trips"], 2)
+        self.assertEqual(artifact["result"]["metrics"]["short_round_trips"], 1)
+        self.assertEqual(artifact["result"]["metrics"]["gross_pnl_points"], 30.0)
+        self.assertEqual(artifact["result"]["metrics"]["net_pnl_points"], -6.0)
+        self.assertEqual(
+            [trade["direction"] for trade in artifact["result"]["round_trip_log"]],
+            ["long", "short", "long"],
+        )
+        self.assertEqual(
+            artifact["result"]["round_trip_log"],
+            mutated["round_trip_log"],
         )
         self.assertTrue(all(item["end_of_day_position"] == 0 for item in artifact["result"]["period_log"]))
         self.assertEqual(artifact["paper_effect"], "none")

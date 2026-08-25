@@ -1,0 +1,100 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-twse-sector-leadership-sideway-continuation
+created_at: 2026-08-25T15:16:00+08:00
+owner: Research Agent
+status: rejected_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中，TWSE 官方電子與金融保險類五日領先關係，是否對下一完整 TX 日盤具有延續 Edge。
+research_family: twse-sector-five-day-leadership-sideway-continuation
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: e881ce85dd3a49cba470ceb8b39cf3a6
+  strategy_count: 23
+  matching_registered_family_count: 0
+memory_recall:
+  index: workspace/memory/indexes/2026-08-25/memory-index-fd6386446de4431619f5.json
+  artifacts:
+    - {path: workspace/memory/recalls/2026-08-25/memory-recall-89ade5e909d3ddc34a0b.json, sha256: 1d6c834523b891ceed5412764a53cf75f52e8e8bebd3a33eef9f96386213bb99, result_count: 0}
+    - {path: workspace/memory/recalls/2026-08-25/memory-recall-1a7a7944218226833137.json, sha256: 0329e722aac273652ec2ee1cdee7e4611748aa05ceadfc1dab0bc9df615c4e15, result_count: 0}
+idea: ideas/twse-sector-five-day-leadership-sideway-continuation-0.1.0.yaml
+hypothesis: hypotheses/twse-sector-five-day-leadership-sideway-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-twse-sector-five-day-leadership-sideway-continuation-0.1.0.yaml
+sample_plan:
+  warmup_data: 2021-01-04 through 2021-01-08
+  recent_oos_1: 2021-01-11 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance_without_changing_rule
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_preholdout_net_positive_at_both_costs: required
+  recent_oos_2_net_positive_at_baseline: required
+  pnl_without_best_trade_positive_at_baseline: required
+  sealed_final_holdout_open_condition: all_preholdout_gates_pass
+  qualification_effect: prospective_required_even_if_local_history_survives
+capability_precheck:
+  market_cli_dataset: available_research_only
+  exact_coverage_engine: available_coverage_only
+  exact_performance_engine: available_research_only
+  prior_sector_index_values_seen: true
+  new_exact_event_count_seen: true
+  new_exact_performance_seen: false
+  final_holdout_accessed: false
+tool_gap: resolved_and_removed_after_target_tests
+coverage_outcome:
+  decision: coverage_sufficient
+  artifact: coverage/pre-holdout-coverage.json
+  sha256: 586d823f29b417cf390ac2703a3b3a2278bbbede28752f223b580c99a9eaf43e
+  precheck_id: coverage-50569d34d5cba099bfd9
+  command_run_id: 3295d417e3f54bc5b7033e8cbbae50b5
+  total_events: 234
+  long_events: 122
+  short_events: 112
+  recent_oos_1_events: 81
+  recent_oos_2_events: 152
+  applicable_regimes: {Sideway|Low: 112, Sideway|Normal: 122}
+  failed_gates: []
+  performance_backtest: allowed
+  final_holdout_accessed: false
+invalidated_precheck:
+  reason: TX Regime history began at 2021-01-04, so 2021 lacked the pre-existing observations required by the frozen Regime specification.
+  performance_seen: false
+  exact_rule_or_threshold_changed: false
+  retained_artifact: false
+strategy_registration:
+  command_run_id: 0ab14121294f461e8c1d1ca9377f1257
+  strategy_id: tx-twse-sector-five-day-leadership-sideway-continuation
+  version: 0.1.0
+  stage: idea
+  library_sha256: 3739a454b3b4e475aa63d30bbb8b40d0a2bb1a044f5e475faa055b41e86f6620
+performance_outcome:
+  decision: rejected
+  baseline_run_id: bt-42b384460d4233fa5862
+  baseline_run_sha256: 528d1e2633443d41e2efb3cd873c571240e7823a4acda3c870ea4fa9a7fbec45
+  round_trips: 234
+  gross_pnl_points: -930.0
+  cost_points: 2808.0
+  net_pnl_points: -3738.0
+  largest_winner_pnl_points: 326.0
+  net_without_largest_winner_points: -4064.0
+  recent_oos_1_net_pnl_points: 1098.0
+  recent_oos_2_net_pnl_points: -4644.0
+  long_net_pnl_points: -486.0
+  short_net_pnl_points: -3252.0
+  sideway_low_net_pnl_points: -623.0
+  sideway_normal_net_pnl_points: -3115.0
+  stress_8_run_executed: false
+  inferred_stress_8_net_pnl_points: -4674.0
+  short_circuit_reason: baseline gross PnL is already negative; higher deterministic costs cannot improve the result
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,150 @@
+registration:
+  registered_at: '2026-08-25T15:28:55.741039+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260825-twse-sector-leadership-sideway-continuation\candidates\tx-twse-sector-five-day-leadership-sideway-continuation-0.1.0.yaml
+  source_sha256: 6ccc3db398e3dc42bfa95312ed851d200cb19e0cabc70f36c716979560c1b305
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-twse-sector-five-day-leadership-sideway-continuation
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-25 15:17:00+08:00
+  owner: Research Agent
+  engine_id: tx-twse-sector-five-day-leadership-sideway-continuation-intraday
+  strategy_role: regime_specialist
+  hypothesis: Sideway Low／Normal 中，電子類相對金融保險類的五日累積領先方向，下一完整 TX 日盤延續。
+  falsifiable_claim: 封存前樣本至少 120 次、多空各至少 30 次、兩個固定窗口各至少 40 次；通過才看績效，失敗不改規則救援。
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: completed signal-day electronic five-observation return minus financial-insurance
+      five-observation return while prior-completed Regime is Sideway Low or Normal
+    direction: positive means long; negative means short; equality or any other state
+      means cash
+    entry: next complete day-session open of the signal-day explicit near contract
+    exit: same contract at day-session close
+    contract_change: cash
+    unsafe_expiry: cash
+  parameters:
+    source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+    source_dataset: TwseSectorTotalReturn
+    electronic_field: electronic_total_return_index
+    financial_field: financial_insurance_total_return_index
+    signal_field: electronic_five_day_return_minus_financial_five_day_return
+    lookback_complete_observations: 5
+    threshold: 0.0
+    threshold_comparison: strict
+    regime_gate_enabled: true
+    regime_attribution_lag: prior_completed_day
+  parameter_space:
+    lookback_complete_observations:
+    - 5
+    threshold:
+    - 0.0
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - only official TWSE electronic and financial-insurance total-return index levels
+    enter the signal
+  - each date must be unique and both index levels must be positive
+  - five-observation returns use the signal-day level and the level four complete
+    observations earlier
+  - electronic five-day return strictly above financial means long; strictly below
+    means short
+  - equality, missing data or any non-applicable Regime results in cash
+  - only prior-completed Sideway Low or Normal permits exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe
+    expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+  regime_attribution_lag: prior_completed_day
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - Bull
+      - Bear
+      - uncertain
+      volatility:
+      - High
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    stress_points_per_side: 8
+    current_scope: not_calculated
+  failure_conditions:
+  - fewer than 120 exact executable events across both pre-holdout windows
+  - fewer than 30 exact long events or fewer than 30 exact short events
+  - fewer than 40 exact executable events in either fixed recent window
+  - combined pre-holdout net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+  research_lineage:
+    family_id: twse-sector-five-day-leadership-sideway-continuation
+    cycle_id: research-20260825-twse-sector-leadership-sideway-continuation
+    hypothesis_fingerprint: d34475a1ea42e37d48890f6e44a6d17badeb7bbd279e7b5147009023ae52e919
+    predecessor: tx-twse-electronic-financial-relative-strength-sideway-reversal@0.1.0
+    prior_result_access: family_results_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_coverage: true
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 使用者選擇電子與金融領先方向；固定五日累積領先的延續，不調整前一條被淘汰的極端反轉門檻。
+    data_reuse_disclosure: TX、Regime 與官方類股資料曾用於不同的單日極端反轉規則；本精確五日延續規則未看過事件數或績效。
+  research_coverage:
+    minimum_eligible_regime_observations: 120
+    event_filter:
+      source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+      electronic_field: electronic_total_return_index
+      financial_field: financial_insurance_total_return_index
+      signal_field: electronic_five_day_return_minus_financial_five_day_return
+      lookback_complete_observations: 5
+      threshold: 0.0
+      threshold_comparison: strict
+      maximum_calendar_gap_days: 4
+      direction_alignment: Sideway_follow_sector_five_day_leadership
+      regime_direction: Sideway
+      regime_volatility:
+      - Low
+      - Normal
+      minimum_total_events: 120
+      minimum_long_events: 30
+      minimum_short_events: 30
+      minimum_recent_window_events:
+        recent_oos_1: 40
+        recent_oos_2: 40
+      recent_windows:
+      - name: recent_oos_1
+        start: '2021-01-11'
+        end: '2022-12-30'
+      - name: recent_oos_2
+        start: '2023-01-03'
+        end: '2025-08-19'
+    evidence:
+      path: workspace/research/cycles/research-20260825-twse-sector-leadership-sideway-continuation/coverage/pre-holdout-coverage.json
+      sha256: 586d823f29b417cf390ac2703a3b3a2278bbbede28752f223b580c99a9eaf43e

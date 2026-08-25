@@ -1,0 +1,71 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260825-twse-sector-leadership-sideway-continuation
+created_at: 2026-08-25T15:37:00+08:00
+owner: Research Agent
+decision: rejected_performance
+plain_language: 五觀察電子／金融領先訊號雖然有足夠事件，但連未扣成本都虧損；2021–2022 的獲利在 2023–2025 完全反轉，不能成為 AI 時代策略。
+frozen_hypothesis: Sideway Low／Normal 中，最近五個完整觀察電子類領先則下一完整 TX 日盤做多，金融領先則做空。
+coverage_evidence:
+  path: coverage/pre-holdout-coverage.json
+  sha256: 586d823f29b417cf390ac2703a3b3a2278bbbede28752f223b580c99a9eaf43e
+  total_events: 234
+  long_events: 122
+  short_events: 112
+  recent_oos_1_events: 81
+  recent_oos_2_events: 152
+performance_evidence_summary:
+  run_id: bt-42b384460d4233fa5862
+  source_artifact_sha256: 528d1e2633443d41e2efb3cd873c571240e7823a4acda3c870ea4fa9a7fbec45
+  source_artifact_retained: false
+  reason_not_retained: Repository 不保存逐次 Backtest Runtime Artifact；結論只保存必要摘要，詳細歷史仍可由 Git 與凍結輸入重現。
+  cost_points_per_side: 6
+  round_trips: 234
+  gross_pnl_points: -930.0
+  total_cost_points: 2808.0
+  net_pnl_points: -3738.0
+  largest_winner_pnl_points: 326.0
+  net_without_largest_winner_points: -4064.0
+  win_rate: 0.47435897435897434
+  sharpe_zero_rate: -0.8680494299132745
+  max_drawdown: -0.24252675708060634
+window_results:
+  recent_oos_1: {period: '2021-01-11 through 2022-12-30', round_trips: 81, net_pnl_points: 1098.0}
+  recent_oos_2: {period: '2023-01-03 through 2025-08-19', round_trips: 152, net_pnl_points: -4644.0}
+  boundary_unassigned: {round_trips: 1, net_pnl_points: -192.0}
+direction_results:
+  long: {round_trips: 122, net_pnl_points: -486.0, win_rate: 0.5245901639344263}
+  short: {round_trips: 112, net_pnl_points: -3252.0, win_rate: 0.41964285714285715}
+regime_results:
+  Sideway|Low: {round_trips: 112, net_pnl_points: -623.0, win_rate: 0.4732142857142857}
+  Sideway|Normal: {round_trips: 122, net_pnl_points: -3115.0, win_rate: 0.47540983606557374}
+stress_short_circuit:
+  stress_cost_points_per_side: 8
+  executed: false
+  additional_deterministic_cost_points: 936.0
+  inferred_net_pnl_points: -4674.0
+  reason: 6 點基準連 gross 都是 -930 點；提高成本不可能改善或通過。
+integrity:
+  future_sector_observations_used: 0
+  duplicate_sector_dates: 0
+  held_contract_substitutions: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+  forbidden_regime_exposures: 0
+  final_holdout_accessed: false
+interpretation:
+  fact: 舊窗口為正、AI 時代窗口大幅為負，多空與兩種 Sideway 波動狀態合計都未通過成本後標準。
+  inference: 五觀察產業領先不是穩定延續 Edge；近年產業輪動或權重集中可能讓簡單領先方向成為錯誤訊號。
+  no_rescue: 不改成反轉、不改三日或十日、不只保留某方向，也不打開 final holdout。
+  future_revisit_condition: 只能提出不同且事前具經濟理由的新機制，不能調整本輪規則救援。
+lifecycle:
+  strategy_stage: idea
+  strategy_library_effect: registered_for_reproducibility_only
+  backtested_transition: forbidden
+  validation_effect: none
+  experimental_paper_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  deployment_effect: none
+  live_effect: none

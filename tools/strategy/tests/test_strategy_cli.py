@@ -78,6 +78,48 @@ def autonomous_candidate():
 
 
 class CandidateSchemaTests(unittest.TestCase):
+    def test_schema_v5_accepts_registered_sector_five_day_leadership_engine_before_evidence(self):
+        value = autonomous_candidate()
+        value.update(
+            {
+                "candidate_schema_version": 5,
+                "engine_id": "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+                "market": {"product": "TX"},
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 120,
+                    "event_filter": {
+                        "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+                        "electronic_field": "electronic_total_return_index",
+                        "financial_field": "financial_insurance_total_return_index",
+                        "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+                        "lookback_complete_observations": 5,
+                        "threshold": 0.0,
+                        "threshold_comparison": "strict",
+                        "maximum_calendar_gap_days": 4,
+                        "direction_alignment": "Sideway_follow_sector_five_day_leadership",
+                        "regime_direction": "Sideway",
+                        "regime_volatility": ["Low", "Normal"],
+                        "minimum_total_events": 120,
+                        "minimum_long_events": 30,
+                        "minimum_short_events": 30,
+                        "minimum_recent_window_events": {
+                            "recent_oos_1": 40,
+                            "recent_oos_2": 40,
+                        },
+                        "recent_windows": [
+                            {"name": "recent_oos_1", "start": "2021-01-11", "end": "2022-12-30"},
+                            {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+                        ],
+                    },
+                },
+            }
+        )
+
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+
+        self.assertEqual(error.exception.error_code, "research_coverage_evidence_missing")
+
     def test_evaluate_requests_prospective_extension_only_for_operational_purpose(self):
         originals = {
             "get_registered": STRATEGY.get_registered,

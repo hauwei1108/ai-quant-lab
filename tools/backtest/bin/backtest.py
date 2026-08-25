@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.82.0"
+ENGINE_VERSION = "1.84.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
@@ -82,6 +82,7 @@ SUPPORTED_STRATEGIES = [
     "tx-dealer-hedging-pressure-intraday",
     "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
+    "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -108,6 +109,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
+    "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -132,6 +134,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
+    "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -197,6 +200,10 @@ from tools.backtest.lib.total_turnover_intraday import (
 from tools.backtest.lib.range_contraction_intraday import (
     RangeContractionIntradayError,
     evaluate_range_contraction_sideway_reversal,
+)
+from tools.backtest.lib.sector_leadership_intraday import (
+    SectorLeadershipIntradayError,
+    evaluate_sector_five_day_leadership_intraday,
 )
 from tools.backtest.lib.gap_rejection_intraday import (
     GapRejectionIntradayError,
@@ -1361,6 +1368,56 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             **expected_fixed,
             **{field: event_filter[field] for field in integer_fields},
             "minimum_recent_window_events": dict(minimum_recent_window_events),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+            "electronic_field": "electronic_total_return_index",
+            "financial_field": "financial_insurance_total_return_index",
+            "signal_field": "electronic_five_day_return_minus_financial_five_day_return",
+            "lookback_complete_observations": 5,
+            "threshold": 0.0,
+            "threshold_comparison": "strict",
+            "maximum_calendar_gap_days": 4,
+            "direction_alignment": "Sideway_follow_sector_five_day_leadership",
+            "regime_direction": "Sideway",
+            "regime_volatility": ["Low", "Normal"],
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        recent_minimums = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        integer_fields = ("minimum_total_events", "minimum_long_events", "minimum_short_events")
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or any(
+                not isinstance(event_filter.get(field), int)
+                or isinstance(event_filter.get(field), bool)
+                or event_filter[field] < 1
+                for field in integer_fields
+            )
+            or event_filter["minimum_total_events"] != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or not isinstance(recent_minimums, dict)
+            or list(recent_minimums) != ["recent_oos_1", "recent_oos_2"]
+            or any(not isinstance(value, int) or isinstance(value, bool) or value < 1 for value in recent_minimums.values())
+            or any(parse_day(item["start"], "近期窗口開始日期") > parse_day(item["end"], "近期窗口結束日期") for item in normalized_windows)
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TWSE 五日類股領先 Coverage 必須固定官方報酬指數、五日比較、Sideway 延續與兩段近期門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            **{field: event_filter[field] for field in integer_fields},
+            "minimum_recent_window_events": dict(recent_minimums),
             "recent_windows": normalized_windows,
         }
     if engine_id == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
@@ -2994,6 +3051,115 @@ def twse_sector_relative_strength_event_coverage(
         "reference_ready_observations": reference_ready,
         "lower_relative_return_extreme_observations": lower_extreme_observations,
         "upper_relative_return_extreme_observations": upper_extreme_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def twse_sector_five_day_leadership_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    sector_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact Sideway five-observation sector-leadership continuations without P&L."""
+
+    event_filter = profile["event_filter"]
+    lookback = int(event_filter["lookback_complete_observations"])
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    ordered_rows = sorted(sector_rows, key=lambda row: str(row["date"]))
+    sector_index = {str(row["date"]): index for index, row in enumerate(ordered_rows)}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    signal_field_ready = 0
+    lookback_ready = 0
+    positive_leadership_observations = 0
+    negative_leadership_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        relative_index = sector_index.get(observation_date.isoformat())
+        signal_field_ready += int(relative_index is not None)
+        if relative_index is None or relative_index < lookback - 1:
+            continue
+        window_rows = ordered_rows[relative_index - lookback + 1 : relative_index + 1]
+        if len(window_rows) != lookback:
+            continue
+        window_days = [parse_day(row["date"], "TWSE 類股報酬日期") for row in window_rows]
+        if any((right - left).days > maximum_gap_days for left, right in zip(window_days, window_days[1:])):
+            continue
+        try:
+            electronic_start = float(window_rows[0]["electronic_total_return_index"])
+            electronic_end = float(window_rows[-1]["electronic_total_return_index"])
+            financial_start = float(window_rows[0]["financial_insurance_total_return_index"])
+            financial_end = float(window_rows[-1]["financial_insurance_total_return_index"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CliError(4, "twse_sector_total_return_invalid", "TWSE 類股報酬指數缺少有效數值") from exc
+        if min(electronic_start, electronic_end, financial_start, financial_end) <= 0:
+            raise CliError(4, "twse_sector_total_return_invalid", "TWSE 類股報酬指數必須為正數")
+        lookback_ready += 1
+        relative_leadership = electronic_end / electronic_start - financial_end / financial_start
+        direction = 1 if relative_leadership > 0.0 else -1 if relative_leadership < 0.0 else 0
+        positive_leadership_observations += int(direction > 0)
+        negative_leadership_observations += int(direction < 0)
+        if direction == 0 or series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(item.get(field) is None for item in (observation, next_observation) for field in ("open", "close")):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        if direction > 0:
+            long_events += 1
+        else:
+            short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_recent_window_events": dict(event_filter["minimum_recent_window_events"]),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "lookback_ready_observations": lookback_ready,
+        "positive_leadership_observations": positive_leadership_observations,
+        "negative_leadership_observations": negative_leadership_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -15903,6 +16069,7 @@ def command_coverage(args: argparse.Namespace):
         "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
         "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
         "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
+        "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
     }:
         market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
         if market_start > start:
@@ -16463,6 +16630,41 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "TWSE 五日類股領先 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "source_product": event_filter["source_product"],
+            "electronic_field": event_filter["electronic_field"],
+            "financial_field": event_filter["financial_field"],
+            "signal_field": event_filter["signal_field"],
+            "lookback_complete_observations": event_filter["lookback_complete_observations"],
+            "threshold": event_filter["threshold"],
+            "threshold_comparison": event_filter["threshold_comparison"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(2, "research_coverage_event_config_mismatch", "TWSE 五日類股領先 Coverage Config 必須與 Candidate 凍結規則一致")
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "TWSE 五日類股領先 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(2, "research_coverage_recent_window_invalid", "TWSE 五日類股領先 Coverage Config 必須與 Candidate 凍結近期窗口一致")
+        sector_total_return_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        sector_total_return_rows, sector_total_return_evidence = load_twse_sector_total_return(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if start <= parse_day(observation.get("date"), "資料日期") <= evaluation_end
+            },
+        )
     if profile.get("engine_id") == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TAIEX/TPEx 相對風險偏好 Coverage 必須驗證 TX 到期安全")
@@ -16917,6 +17119,19 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        exact_event_coverage = twse_sector_five_day_leadership_event_coverage(
+            series,
+            coverage_tags,
+            sector_total_return_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            sector_total_return_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(int, exact_event_coverage["applicable_regime_observations"])
     if profile.get("engine_id") == "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday":
         exact_event_coverage = taiex_tpex_relative_risk_appetite_event_coverage(
             series,
@@ -17183,6 +17398,7 @@ def command_coverage(args: argparse.Namespace):
             )
         if profile.get("engine_id") in {
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
+            "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
             "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
@@ -17246,6 +17462,7 @@ def command_coverage(args: argparse.Namespace):
             )
         if profile.get("engine_id") in {
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
+            "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
             "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
             "tx-taiwan-government-bank-support-sideway-rebound-intraday",
             "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
@@ -17657,6 +17874,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-sbl-short-pressure-intraday",
         "tx-dealer-hedging-pressure-intraday",
         "tx-prior-day-range-contraction-sideway-reversal-intraday",
+        "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
     }:
         if product_spec is None:
             raise CliError(
@@ -17686,6 +17904,7 @@ def command_run(args: argparse.Namespace):
     gap_rejection_rows: list[dict[str, Any]] | None = None
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
     dealer_hedging_rows: list[dict[str, Any]] | None = None
+    sector_leadership_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -17851,6 +18070,28 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *dealer_hedging_evidence]
+    if engine_id == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        sector_start = parse_day(config.get("sector_data_start_date"), "TWSE 類股資料開始日期")
+        if not start <= sector_start <= parse_day(
+            config.get("evaluation_start_date", config.get("start_date")),
+            "評估開始日期",
+        ):
+            raise CliError(2, "sector_leadership_config_invalid", "TWSE 類股資料開始日必須位於 TX 暖身開始與評估開始之間")
+        sector_leadership_rows, sector_leadership_evidence = load_twse_sector_total_return(
+            sector_start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if sector_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= parse_day(
+                    config.get("evaluation_end_date", config.get("end_date")),
+                    "評估結束日期",
+                )
+            },
+        )
+        data_evidence = [*data_evidence, *sector_leadership_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -17933,6 +18174,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "range_contraction_intraday.py").resolve()
+        )
+    elif engine_id == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "sector_leadership_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -18150,6 +18395,19 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except RangeContractionIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "TWSE sector leadership requires a versioned Regime specification")
+            try:
+                result = evaluate_sector_five_day_leadership_intraday(
+                    series,
+                    sector_leadership_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except SectorLeadershipIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:
