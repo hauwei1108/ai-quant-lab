@@ -56,6 +56,19 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 
 狀態、日誌、資料同步、Development Tool、Host Tool 與 export 優先 dispatch `.github/workflows/cloud-operations.yml`。輸入必須符合固定 SSM 參數與 Tool JSON 契約；不得新增自由格式 Shell escape hatch。CloudFormation 一律使用 change set；一般白名單內開發使用 `ai-quant-lab-codex-development`，IAM、Secret、SSM remote control、Stack 保護或其他高權限變更使用短期 AWS SSO 與精確 Owner 決定。
 
+## Owner 手機 SSO
+
+只有現行邊界確實要求短期 Owner SSO，且既有 `ai-quant-lab` session 已失效時，才啟動裝置授權；一般開發與例行狀態查詢不得因此要求 Owner 登入。
+
+Owner 使用手機時，Agent 必須自行啟動 AWS IAM Identity Center 的 device authorization，並在私人 Owner Thread 直接提供：
+
+- 可點擊、已包含當次 `user_code` 的 `verificationUriComplete` 完整網址。
+- 同一組 `user_code` 純文字，作為網址無法直接開啟時的備用。
+
+不得只給 AWS Start URL、一般裝置授權首頁、要求 Owner 自己在電腦執行 CLI，或讓 Owner 尋找授權碼。網址與代碼都是當次短期 Capability；只能在目前私人 Thread 交付，不得寫入 Repository、log、報告、截圖或其他 Artifact。
+
+非互動終端無法即時顯示 `aws sso login --use-device-code --no-browser` 輸出時，可改用 AWS 官方 SSO OIDC device authorization 取得 `verificationUriComplete`；`deviceCode`、OIDC client secret 與交換後 token 只可留在程序記憶體、stdin 或 AWS CLI 原有 SSO cache，不得建立自訂明文暫存檔。Owner 完成授權後，以 `aws sts get-caller-identity --profile ai-quant-lab --region ap-east-2` 驗證身分，再繼續原任務。
+
 ## 完成回報
 
 回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Operational／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。
