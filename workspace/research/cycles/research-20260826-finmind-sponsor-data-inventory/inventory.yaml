@@ -1,0 +1,94 @@
+finmind_data_inventory_schema_version: 1
+cycle_id: research-20260826-finmind-sponsor-data-inventory
+created_at: 2026-08-26T00:08:00+08:00
+owner: Research Agent
+status: completed_initial_ranking
+decision: selective_use_not_bulk_download
+scoring_dimensions: [historical_depth, point_in_time_safety, unique_research_mechanism, query_efficiency, storage_cost]
+official_sources:
+  overview: https://finmind.github.io/en/
+  chip: https://finmind.github.io/en/tutor/TaiwanMarket/Chip/
+  derivatives: https://finmind.github.io/en/tutor/TaiwanMarket/Derivative/
+  fundamentals: https://finmind.github.io/tutor/TaiwanMarket/Fundamental/
+  others: https://finmind.github.io/en/tutor/TaiwanMarket/Others/
+ranked_candidates:
+  - rank: 1
+    provider_dataset: TaiwanStockMarginMaintenance
+    membership: sponsor_only
+    documented_history: 2001-01-05 through current; TPEx begins 2007-01-04
+    documented_update: Monday through Saturday around 22:30; actual API data controls
+    all_market_single_date_request: supported_for_sponsor
+    fields: [date, stock_id, margin_balance, margin_cost, margin_ratio, margin_maintenance]
+    unique_mechanism: cross-sectional forced-margin stress and distance to financed cost line
+    point_in_time_use: next_trading_day_only
+    caveats:
+      - only rows with positive margin balance and a trade that day
+      - includes TWSE and TPEx stocks plus ETF／ETN／TDR-like instruments; emerging market excluded
+      - margin_cost is adjusted nominal cost, not original investor purchase price
+      - historical market membership unavailable without another point-in-time source
+    decision: approved_for_single_day_market_cli_probe
+  - rank: 2
+    provider_dataset: TaiwanStockSecuritiesLending
+    membership: standard_token_with_sponsor_all_market_single_date
+    documented_history: 2001-05-01 through current
+    documented_update: Monday through Friday around 15:00; actual API data controls
+    unique_mechanism: securities-lending transaction flow rather than credit-limit balance
+    point_in_time_use: next_trading_day_only_until_exact_intraday_finalization_is_proven
+    decision: retain_for_second_contract_after_rank_1_probe
+  - rank: 3
+    provider_datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily]
+    documented_history: 2021-04-01 through current
+    documented_update: futures19:00_options18:00
+    unique_mechanism: broker-level volume concentration across day and after-hours
+    limitation: volume has no signed buy／sell direction and history is shorter
+    decision: later_research
+  - rank: 4
+    provider_dataset: TaiwanFuturesTick
+    membership: backer_or_sponsor_per_contract_one_day
+    documented_history: 2011-01-03 through current
+    documented_update: around06:00
+    unique_mechanism: exact trade-time microstructure
+    limitation: very high API／storage cost; SponsorPro required for all-market parquet route
+    decision: defer_until_specific_hypothesis
+  - rank: 5
+    provider_dataset: TaiwanBusinessIndicator
+    membership: backer_or_sponsor
+    documented_history: 1982-01-01 through current
+    unique_mechanism: monthly macro regime
+    limitation: exact historical publication timestamp not documented in current contract
+    decision: blocked_point_in_time_timestamp
+  - rank: 6
+    provider_dataset: TaiwanOptionVix
+    membership: backer_or_sponsor
+    documented_history: 2026-03-01 through current
+    documented_update: Monday through Saturday around18:00
+    unique_mechanism: official TAIEX option volatility index
+    limitation: history far too short for historical qualification
+    decision: prospective_observation_only
+rejected_despite_availability:
+  - provider_dataset: TaiwanStockMonthRevenue
+    reason: pre-2026 history lacks trustworthy observation／announcement timestamps; existing lookahead rejection remains authoritative
+  - class: indiscriminate_all_dataset_download
+    reason: consumes quota and storage without improving point-in-time validity or research independence
+first_probe:
+  provider_dataset: TaiwanStockMarginMaintenance
+  requested_scope: one complete historical date all available securities
+  required_contract:
+    - exact requested date only
+    - unique stock_id
+    - finite nonnegative margin_balance and positive margin_cost／ratio／maintenance
+    - raw provider rows preserved in immutable research artifact
+    - no current stock-info join and no claim of ordinary-stock or TWSE-only universe
+    - qualification_eligible false and no trading effects
+  result:
+    status: passed
+    requested_date: 2026-08-19
+    record_count: 2032
+    data_sha256: 1f14889f9a379a4863bfcac20ac792114af46401c031c13e53df93122a2d9028
+    manifest_sha256: 7153c2ee20248b1e139e3dbc6cebc2e12cf527a45c5d33196ba8e073b44756be
+    snapshot_index_sha256: ad5e918c3e07abe191063891178d8ccd246de38ce1b42fa8aa46c388a0087091
+    market_cli_contract_verified: true
+    sponsor_all_market_mode_verified: true
+    paper_or_trading_effect: none
+  storage_next_step: one-day probe remains immutable ignored source data; any approved historical expansion must use the local research DuckDB rather than thousands of JSONL partitions
+effects: {strategy: none, paper: none, risk: none, broker: none, aws: none, automation: none, deployment: none, live: none}

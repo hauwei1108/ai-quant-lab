@@ -9,6 +9,7 @@ market health
 market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <same-date> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
@@ -486,3 +487,11 @@ TXO 的本機研究資料唯一保存於 `workspace/data/market/research-history
 才移除舊 JSONL、Manifest 與 `latest-index.json`。DuckDB 仍是研究用途，不是 Runtime SQLite，也不會
 授予 Qualification、Paper、Risk、Broker 或 Live 權限；缺少 DuckDB 套件時請安裝
 `tools/research-requirements.txt`。
+
+`margin-maintenance-all` 只接受 `TAIWAN-MARGIN-MAINTENANCE-ALL` 與單一日期。它使用 FinMind Sponsor
+`TaiwanStockMarginMaintenance` 的全市場單日模式，保存當日所有可用列的股票代碼、融資餘額、調整後
+融資成本線、融資成數與融資維持率。日期混入、代碼重複、非有限數值、負餘額或非正成本／成數／
+維持率一律拒絕。來源只涵蓋有融資餘額且當日有交易的上市／上櫃標的，並可能包含 ETF、ETN、TDR
+等工具；不得冒充全體普通股、TWSE-only或固定歷史成分。官方文件標示約22:30更新，因此研究固定只從
+下一交易日使用。Artifact為本機Research-only、`qualification_eligible=false`，沒有Signal、Paper、
+Risk、Broker、Automation或Live效果。

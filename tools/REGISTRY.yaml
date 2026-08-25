@@ -45,6 +45,28 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_margin_maintenance_all:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockMarginMaintenance
+      dataset: margin-maintenance-all
+      product: TAIWAN-MARGIN-MAINTENANCE-ALL
+      request_scope: one_specific_date_all_available_margin_securities
+      sponsor_only: true
+      documented_history_start: 2001-01-05
+      documented_tpex_history_start: 2007-01-04
+      documented_update_time: Monday_to_Saturday_22_30_actual_API_data_controls
+      included_fields: [margin_balance, margin_cost, margin_ratio, margin_maintenance]
+      universe: positive_margin_balance_and_traded_TWSE_TPEx_mixed_instruments
+      historical_market_membership: unavailable
+      decision_usable_from: next_trading_day_only
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_all_stock_daily:
       command: data sync
       source: finmind
@@ -729,6 +751,13 @@ tools:
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
+          txo-oi-strike-magnet-sideway-reversion-intraday:
+            total_minimum_events: 120
+            long_minimum_events: 30
+            short_minimum_events: 30
+            recent_window_minimums: {recent_oos_1: 40, recent_oos_2: 40}
+            candidate_profile_artifact_parity: exact
+            failed_gates: empty
           tx-regime-opening-vwap-acceptance-intraday:
             specialists: [bull_long, bear_short]
             total_minimum_events_each: 100
@@ -821,6 +850,7 @@ tools:
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-twse-sector-five-day-leadership-sideway-continuation-intraday
     coverage_only_engines:
+      - txo-oi-strike-magnet-sideway-reversion-intraday
       - txo-atm-implied-move-bear-continuation-intraday
       - txo-downside-skew-bear-continuation-intraday
       - tx-regime-opening-countermove-failure-intraday
@@ -842,7 +872,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.94.0
+    engine_version: 1.95.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -873,6 +903,25 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      txo-oi-strike-magnet-sideway-reversion-intraday:
+        capability: coverage_only
+        run_runtime: unsupported_until_exact_coverage_passes_and_separately_approved
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        provider_dataset: TaiwanOptionDaily
+        provider_product: TXO
+        option_scope: nearest_monthly_position_session_5_to_20_calendar_days_to_third_wednesday
+        strike_scope: minimum_10_strikes_each_with_call_and_put
+        magnet: unique_maximum_call_plus_put_open_interest_strike
+        tied_maximum_effect: cash
+        minimum_absolute_distance_fraction: 0.005
+        regime_gate: required_prior_completed_Sideway_Low_Normal
+        direction: toward_magnet_strike_long_or_short
+        execution_intersection: next_complete_day_same_contract_TX_open_stop_or_close
+        protective_stop_points_frozen_for_future_performance_only: 380
+        sealed_evaluation_end: '2025-08-19'
+        qualification_eligible: false
+        overnight_exposure: forbidden
       txo-atm-implied-move-bear-continuation-intraday:
         capability: coverage_only
         run_runtime: unsupported_until_exact_coverage_passes_and_separately_approved
@@ -1281,6 +1330,19 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        txo-oi-strike-magnet-sideway-reversion-intraday:
+          source_product: TXO-OPTION-DAILY
+          option_contract: nearest_monthly_5_to_20_calendar_days_to_third_wednesday
+          futures_reference: corresponding_same_month_TX_positive_settlement_else_positive_close
+          strike_scope: minimum_10_strikes_each_with_call_and_put
+          magnet: unique_maximum_call_plus_put_open_interest_strike
+          tied_maximum_effect: cash
+          minimum_absolute_distance_fraction: 0.005
+          direction_alignment: prior_completed_Sideway_Low_Normal_toward_magnet
+          recent_window_minimums: recent_oos_1_40_recent_oos_2_40_total_120_long_30_short_30
+          next_day_execution: complete_same_explicit_TX_contract_and_expiry_safe_day_flat
+          sealed_evaluation_end: '2025-08-19'
+          performance_support: false_until_coverage_passes_and_separate_approval
         txo-atm-implied-move-bear-continuation-intraday:
           source_product: TXO-OPTION-DAILY
           option_contract: nearest_monthly_15_to_45_calendar_days_to_third_wednesday

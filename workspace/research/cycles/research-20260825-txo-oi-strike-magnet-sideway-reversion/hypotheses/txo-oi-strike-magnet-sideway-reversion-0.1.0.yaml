@@ -1,0 +1,52 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: txo-oi-strike-magnet-sideway-reversion
+version: 0.1.0
+created_at: 2026-08-25T23:49:10+08:00
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: txo-oi-strike-magnet-sideway-reversion-intraday
+market: {signal_product: TXO, execution_product: TX, execution_session: day, frequency: daily}
+claim: Sideway Low／Normal 中，接近到期的最近月 TXO 唯一最大合計未平倉履約價距 TX 至少0.5%時，下一完整 TX 日盤朝該履約價交易至停損或收盤具有成本後 Edge。
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  minimum_calendar_days_to_expiry: 5
+  maximum_calendar_days_to_expiry: 20
+  require_call_and_put_same_strike: true
+  minimum_distinct_strikes: 10
+  strike_open_interest_formula: call_plus_put
+  dominant_strike_rule: unique_maximum_combined_open_interest
+  minimum_absolute_distance_fraction: 0.005
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  entry: next_complete_day_open
+  protective_stop_points: 380
+  exit: stop_then_same_contract_day_close
+regime_contract:
+  attribution_lag: prior_complete_day
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}]
+  all_other_regimes: cash
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+coverage_gate: {minimum_total: 120, minimum_long: 30, minimum_short: 30, recent_oos_1: 40, recent_oos_2: 40}
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  total_net_positive_at_both_costs: true
+  long_and_short_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  recent_oos_1_result: disclose_not_independent_gate
+  net_without_largest_winner_positive_at_6: true
+  stop_plus_stress_cost_tmf_twd_not_above: 4000
+  integrity_all_zero: true
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_and_prospective_confirmation: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

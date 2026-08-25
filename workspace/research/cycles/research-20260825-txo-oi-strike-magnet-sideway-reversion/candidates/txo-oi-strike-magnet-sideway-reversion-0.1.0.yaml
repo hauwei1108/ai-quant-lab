@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: txo-oi-strike-magnet-sideway-reversion
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T23:49:10+08:00
+owner: Research Agent
+engine_id: txo-oi-strike-magnet-sideway-reversion-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中，接近到期的最近月 TXO 唯一最大合計未平倉履約價距 TX 至少0.5%時，下一完整日盤往該履約價反轉。
+falsifiable_claim: 封存前至少120次事件、多空各至少30次、2019–2022與2023–2025各至少40次；通過後在6與8點單邊成本下總體均為正、6點成本下多空各為正、2023–2025為正且移除最大贏家後仍為正。
+market: {product: TX, signal_product: TXO, execution_product: TX, session: day, frequency: daily}
+rules:
+  signal: prior Sideway Low or Normal plus unique maximum combined Call-and-Put open-interest strike at least0.5% away from TX reference
+  direction: long toward a higher magnet strike, short toward a lower magnet strike; all missing, tied, non-Sideway or close-distance cases are cash
+  entry: next complete TX day-session explicit near-month contract open
+  stop: 380 points against position
+  exit: stop first, otherwise same-contract day-session close
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 5, maximum: 20}
+  require_call_and_put_same_strike: true
+  minimum_distinct_strikes: 10
+  strike_open_interest_formula: call_plus_put
+  dominant_strike_rule: unique_maximum_combined_open_interest
+  minimum_absolute_distance_fraction: 0.005
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  protective_stop_points: 380
+parameter_space:
+  expiry_calendar_days: [{minimum: 5, maximum: 20}]
+  minimum_distinct_strikes: [10]
+  minimum_absolute_distance_fraction: [0.005]
+  protective_stop_points: [380]
+  direction: [toward_unique_magnet_strike]
+parameter_constraints:
+  - monthly TXO contracts and position session only
+  - corresponding same-month TX settlement or positive close is required
+  - every eligible strike must have both Call and Put rows; fewer than10 distinct strikes means cash
+  - the maximum combined open interest strike must be unique; ties mean cash
+  - previous complete Regime must be Sideway Low or Normal
+  - entry is next complete day open; stop or day close flat is mandatory
+  - same explicit TX contract is required and unsafe expiry means cash
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}]
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than120 exact executable events or fewer than30 in either direction
+  - fewer than40 events in either recent window
+  - total net points nonpositive at either6 or8 points per side
+  - long or short net points nonpositive at6 points per side
+  - 2023–2025 net points nonpositive at6 points per side
+  - net without largest winner nonpositive at6 points per side
+  - stop plus stress cost exceedsTWD4,000 when transferred unchanged to oneTMF contract
+  - any future data, ambiguous magnet, contract substitution, forbidden Regime, overnight or day-close integrity failure
+research_lineage:
+  family_id: txo-oi-strike-magnet-sideway-reversion
+  cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+  hypothesis_fingerprint: 96d5352643ef9c6a42af20be14d2d5297b753dd192de71c4580a113c73f55553
+  fingerprint_method: frozen_hypothesis_file_sha256
+  prior_result_access: full_library_seen
+  prior_result_disclosure: rejected TXO ratio, positioning, price-skew and premium families seen; exact strike-distribution magnet rule not previously tested
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者選擇A；履約價未平倉橫截面是現有資料中尚未測試、可日盤歸零且與恐慌保費不同的Sideway機制。
+  data_reuse_disclosure: TX、TXO與Sideway歷史已被多次查看；本地結果只能探索，任何升級必須相同凍結規則在AWS Development重跑並取得前瞻證據。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    minimum_total_events: 120
+    minimum_long_events: 30
+    minimum_short_events: 30
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+  evidence:
+    path: workspace/research/cycles/research-20260825-txo-oi-strike-magnet-sideway-reversion/coverage/recent-pre-holdout.json
+    sha256: 7a3c0762cf852e1875e96c5becfb87e34a23b7dad58b4e7c68d0e6c34f210927

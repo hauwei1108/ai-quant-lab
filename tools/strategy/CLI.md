@@ -42,6 +42,11 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
   Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／`recent_oos_2` 各至少 40。
   Candidate 與 Coverage Artifact 的收縮比較、方向、窗口、事件數合計、SHA 與空的 `failed_gates`
   必須完全一致；任一不足或被改寫都拒絕。登錄只建立 `idea`，不代表績效或交易權限。
+- `txo-oi-strike-magnet-sideway-reversion-intraday` 的登錄只接受凍結的 TXO 最近月履約價未平倉磁吸
+  Profile：距到期5–20日、至少10個同時有Call與Put的履約價、唯一最大Call＋Put未平倉履約價、
+  與TX距離至少0.5%、Sideway Low／Normal朝magnet方向。總事件至少120、多空各至少30，
+  `recent_oos_1`／`recent_oos_2`各至少40；Candidate Profile、Artifact事件數、窗口、SHA與空的
+  `failed_gates`必須完全一致。登錄只建立`idea`，不代表績效、Signal或Paper資格。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 的登錄只接受凍結的 TWSE 官方電子／
   金融五觀察累積領先 Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／
   `recent_oos_2` 各至少 40。Candidate 與 Coverage Artifact 的五日規則、Sideway 延續方向、窗口、

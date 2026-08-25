@@ -1,0 +1,13 @@
+{
+  "strategy_id": "txo-oi-strike-magnet-sideway-reversion",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-26T00:12:02.599149+08:00",
+      "evidence": "7fca9f783104e6b4825149c2f14297ddce9775545ec2b927b13aa9ad24d69857"
+    }
+  ]
+}

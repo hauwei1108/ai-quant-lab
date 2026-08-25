@@ -1,0 +1,26 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+created_at: 2026-08-25T23:49:10+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-25/memory-index-556299c0534ecb1e5741.json
+  sha256: 69916aab6a4ef40eccb8602f19178ac4bd44e38ca0f0cdb58ffbc583570a3d8e
+  source_count: 461
+query:
+  text: TXO option open interest strike pinning magnet max pain Sideway next day reversion
+  artifact: workspace/memory/recalls/2026-08-25/memory-recall-32aad5a1a39fda353923.json
+  sha256: 35e61c3a1b1da063024486bb730eaf9db81e8d585136f8c822698c6c8ac35801
+  result_count: 0
+repository_deduplication:
+  exact_registered_family_found: false
+  exact_research_family_found: false
+  related_rejected_families:
+    - market-wide TXO put-call open-interest ratio
+    - large-trader and dealer TXO positioning
+    - TXO downside price skew and ATM total-premium fear
+  distinction: 本規則使用每個履約價的Call加Put未平倉量橫截面分布與唯一最大履約價，不使用市場總Put／Call比、法人身分或選擇權價格
+prior_information_effect:
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+  parameter_or_direction_change_after_result: forbidden
+authority_effect: none

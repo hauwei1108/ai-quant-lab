@@ -1168,6 +1168,70 @@ def fetch_finmind_option_daily(
     return rows
 
 
+def fetch_finmind_margin_maintenance_all(
+    token: str,
+    trading_date: date,
+    *,
+    expected_fields: Iterable[str],
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-market margin-maintenance observation day."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockMarginMaintenance",
+            "start_date": trading_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the all-market margin-maintenance request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind margin-maintenance data is unavailable",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind margin-maintenance response is not valid JSON",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind response is not an object")
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind did not return a data array")
+    if not rows:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no margin-maintenance rows")
+    if not all(isinstance(row, dict) for row in rows):
+        raise MarketSourceError(4, "invalid_dataset", "FinMind margin-maintenance rows are invalid")
+    missing = set(expected_fields) - set(rows[0])
+    if missing:
+        raise MarketSourceError(
+            4,
+            "schema_mismatch",
+            "FinMind margin-maintenance fields do not match the contract",
+            {"missing_fields": sorted(missing)},
+        )
+    return rows
+
+
 def fetch_finmind_taiex_tpex_total_return(
     token: str,
     start_date: date,

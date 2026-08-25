@@ -1011,6 +1011,60 @@ class CandidateSchemaTests(unittest.TestCase):
             "research_coverage_evidence_invalid",
         )
 
+    def test_register_accepts_exact_oi_strike_magnet_coverage_and_rejects_direction_shortfall(self):
+        repository_root = Path(__file__).resolve().parents[3]
+        source_candidate = repository_root / "workspace" / "research" / "cycles" / "research-20260825-txo-oi-strike-magnet-sideway-reversion" / "candidates" / "txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml"
+        source_coverage = repository_root / "workspace" / "research" / "cycles" / "research-20260825-txo-oi-strike-magnet-sideway-reversion" / "coverage" / "recent-pre-holdout.json"
+        value = STRATEGY.yaml.safe_load(source_candidate.read_text(encoding="utf-8"))
+        artifact = json.loads(source_coverage.read_text(encoding="utf-8"))
+        originals = {
+            "ROOT": STRATEGY.ROOT,
+            "LIBRARY": STRATEGY.LIBRARY,
+            "STATE_ROOT": STRATEGY.STATE_ROOT,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            STRATEGY.LIBRARY = root / "strategies" / "library"
+            STRATEGY.STATE_ROOT = root / "strategies" / "state"
+            coverage_path = root / "workspace" / "research" / "cycles" / "test" / "coverage.json"
+            coverage_path.parent.mkdir(parents=True)
+            coverage_path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+            value["research_coverage"]["evidence"] = {
+                "path": "workspace/research/cycles/test/coverage.json",
+                "sha256": STRATEGY.hashlib.sha256(coverage_path.read_bytes()).hexdigest(),
+            }
+            candidate_path = root / "candidate.yaml"
+            candidate_path.write_text(
+                STRATEGY.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                encoding="utf-8",
+            )
+            try:
+                payload, code = STRATEGY.command_register(Namespace(file=str(candidate_path)))
+                artifact["coverage"]["eligible_long_events"] = 111
+                artifact["coverage"]["eligible_short_events"] = 29
+                artifact["coverage"]["eligible_regime_observations"] = 140
+                coverage_path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+                value["research_coverage"]["evidence"]["sha256"] = (
+                    STRATEGY.hashlib.sha256(coverage_path.read_bytes()).hexdigest()
+                )
+                candidate_path.write_text(
+                    STRATEGY.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(STRATEGY.CliError) as invalid_short_count:
+                    STRATEGY.command_register(Namespace(file=str(candidate_path)))
+            finally:
+                for name, original in originals.items():
+                    setattr(STRATEGY, name, original)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["strategy_id"], value["strategy_id"])
+        self.assertEqual(
+            invalid_short_count.exception.error_code,
+            "research_coverage_evidence_invalid",
+        )
+
     def test_schema_v5_rejects_missing_night_session_intersection_declaration(self):
         value = autonomous_candidate()
         value.update(

@@ -1,0 +1,32 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+updated_at: 2026-08-26T00:12:45+08:00
+status: coverage_sufficient_registered_idea
+context: workspace/context/txo-oi-strike-magnet-sideway-reversion-research-1.0.0.yaml
+idea: ideas/txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml
+hypothesis: hypotheses/txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml
+candidate_draft: candidates/txo-oi-strike-magnet-sideway-reversion-0.1.0.yaml
+coverage_config: configs/recent-pre-holdout-coverage.yaml
+memory_recall: memory-recall.yaml
+coverage_attempt:
+  command: backtest coverage
+  initial_result: research_coverage_engine_invalid
+  human_tool_decision: A_coverage_only_approved
+  final_result: coverage_sufficient
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 7a3c0762cf852e1875e96c5becfb87e34a23b7dad58b4e7c68d0e6c34f210927
+  performance_metrics_calculated: false
+  signal_generated: false
+strategy_registration:
+  run_id: d90a8ca729214200afc3a6c935f4e512
+  strategy: txo-oi-strike-magnet-sideway-reversion@0.1.0
+  stage: idea
+  artifact: strategies/library/txo-oi-strike-magnet-sideway-reversion/0.1.0.yaml
+  artifact_sha256: 278a21abb68596b17a419279ee67348af5ab33a3c089dea7cf1d22ff21071384
+decision: ready_for_backtest_handoff_without_performance_authority
+handoff: handoff.yaml
+current_paper_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

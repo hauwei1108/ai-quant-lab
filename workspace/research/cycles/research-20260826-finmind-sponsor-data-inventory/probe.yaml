@@ -1,0 +1,32 @@
+finmind_data_probe_schema_version: 1
+cycle_id: research-20260826-finmind-sponsor-data-inventory
+created_at: 2026-08-26T00:12:45+08:00
+owner: Market Agent
+status: passed
+provider: FinMind
+membership: sponsor
+dataset: TaiwanStockMarginMaintenance
+product: TAIWAN-MARGIN-MAINTENANCE-ALL
+requested_scope: one_date_all_available_margin_securities
+requested_date: 2026-08-19
+record_count: 2032
+artifact:
+  local_ignored_path: workspace/data/market/finmind/TaiwanStockMarginMaintenance/TAIWAN-MARGIN-MAINTENANCE-ALL/2026-08-19_2026-08-19.20bcf7659c6a47dfa002218650a0e28a.jsonl
+  sha256: 1f14889f9a379a4863bfcac20ac792114af46401c031c13e53df93122a2d9028
+manifest:
+  local_ignored_path: workspace/data/market/finmind/TaiwanStockMarginMaintenance/TAIWAN-MARGIN-MAINTENANCE-ALL/2026-08-19_2026-08-19.20bcf7659c6a47dfa002218650a0e28a.manifest.json
+  sha256: 7153c2ee20248b1e139e3dbc6cebc2e12cf527a45c5d33196ba8e073b44756be
+contract_checks:
+  exact_requested_date_only: passed
+  unique_stock_id: passed
+  finite_numeric_fields: passed
+  nonnegative_balance_and_positive_cost_ratio_maintenance: passed
+  token_or_account_identity_exposed: false
+  qualification_eligible: false
+limitations:
+  - rows only exist for instruments with margin balance and a trade on the date
+  - TWSE／TPEx market membership and ordinary-stock identity are not available in this dataset
+  - margin_cost is an adjusted nominal cost line, not original investor purchase price
+  - one day proves the provider contract, not a strategy or historical Edge
+next_step: freeze one margin-stress breadth hypothesis before any historical expansion; if approved, migrate this dataset family into the local research DuckDB and keep the one-day JSONL only as probe provenance until exact parity
+effects: {strategy: none, paper: none, risk: none, broker: none, automation: none, aws: none, deployment: none, live: none}

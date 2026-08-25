@@ -91,6 +91,25 @@ OPTION_SAMPLE_ROWS = [
     },
 ]
 
+MARGIN_MAINTENANCE_SAMPLE_ROWS = [
+    {
+        "date": "2026-08-19",
+        "stock_id": "2330",
+        "margin_balance": 12000,
+        "margin_cost": 1010.5,
+        "margin_ratio": 0.6,
+        "margin_maintenance": 145.2,
+    },
+    {
+        "date": "2026-08-19",
+        "stock_id": "2317",
+        "margin_balance": 8000,
+        "margin_cost": 210.0,
+        "margin_ratio": 0.6,
+        "margin_maintenance": 128.4,
+    },
+]
+
 
 class FakeHttpResponse:
     def __init__(self, payload: bytes) -> None:
@@ -2185,6 +2204,49 @@ class MarketCliTest(unittest.TestCase):
             with self.assertRaises(market_cli.CliError) as raised:
                 market_cli.command_data_sync(args)
         self.assertEqual(raised.exception.error_code, "option_daily_duplicate_identity")
+
+    def test_finmind_margin_maintenance_all_sync_persists_one_exact_research_day(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="margin-maintenance-all",
+                product="TAIWAN-MARGIN-MAINTENANCE-ALL",
+                start="2026-08-19",
+                end="2026-08-19",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_margin_maintenance_all",
+                        return_value=MARGIN_MAINTENANCE_SAMPLE_ROWS,
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(args)
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TaiwanStockMarginMaintenance")
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertEqual(envelope["data"]["data_start"], "2026-08-19")
+                self.assertEqual(envelope["data"]["data_end"], "2026-08-19")
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertNotIn("test-token", json.dumps(envelope))
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual([row["stock_id"] for row in rows], ["2317", "2330"])
+                self.assertEqual(rows[0]["margin_maintenance"], 128.4)
+            finally:
+                market_cli.DATA_ROOT = original_root
 
     def test_finmind_option_daily_accepts_official_friday_weekly_contract_code(self) -> None:
         row = dict(OPTION_SAMPLE_ROWS[0])

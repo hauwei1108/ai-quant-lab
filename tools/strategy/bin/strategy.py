@@ -62,6 +62,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+    "txo-oi-strike-magnet-sideway-reversion-intraday",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -206,7 +207,10 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "最低適用 Regime 觀察數必須是至少 12 的整數",
         )
     regime_attribution_lag = candidate.get("regime_attribution_lag")
-    if regime_attribution_lag not in (None, "prior_completed_day"):
+    allowed_regime_lags = (None, "prior_completed_day")
+    if candidate.get("engine_id") == "txo-oi-strike-magnet-sideway-reversion-intraday":
+        allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
+    if regime_attribution_lag not in allowed_regime_lags:
         raise CliError(
             2,
             "research_coverage_regime_lag_invalid",
@@ -224,6 +228,76 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if candidate.get("engine_id") == "txo-oi-strike-magnet-sideway-reversion-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        expected_parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 5, "maximum": 20},
+            "require_call_and_put_same_strike": True,
+            "minimum_distinct_strikes": 10,
+            "strike_open_interest_formula": "call_plus_put",
+            "dominant_strike_rule": "unique_maximum_combined_open_interest",
+            "minimum_absolute_distance_fraction": 0.005,
+            "minimum_trading_days_to_expiry": 3,
+            "maximum_calendar_gap_days": 4,
+            "protective_stop_points": 380,
+        }
+        expected_eligibility = [
+            {
+                "direction": "Sideway",
+                "volatility": ["Low", "Normal"],
+                "allowed_positions": ["long", "short"],
+            }
+        ]
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in windows
+            ]
+            if isinstance(windows, list) and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        recent_minimums = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            parameters != expected_parameters
+            or eligibility.get("applicable") != expected_eligibility
+            or not isinstance(event_filter, dict)
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 30
+            or event_filter.get("minimum_short_events") != 30
+            or recent_minimums != {"recent_oos_1": 40, "recent_oos_2": 40}
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows]
+            != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                date.fromisoformat(item["start"]) > date.fromisoformat(item["end"])
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TXO OI strike-magnet Coverage 必須固定月契約、唯一 magnet、Sideway 多空與近期門檻",
+            )
+        profile["parameters"] = expected_parameters
+        profile["event_filter"] = {
+            "minimum_total_events": minimum,
+            "minimum_long_events": 30,
+            "minimum_short_events": 30,
+            "minimum_recent_window_events": dict(recent_minimums),
+            "recent_windows": normalized_windows,
+        }
     if candidate.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
         event_filter = coverage.get("event_filter")
         expected_fixed = {
@@ -721,6 +795,47 @@ def sector_five_day_leadership_coverage_evidence_valid(
     )
 
 
+def oi_strike_magnet_coverage_evidence_valid(
+    profile: dict[str, Any],
+    artifact_coverage: dict[str, Any],
+) -> bool:
+    """Require the frozen two-sided OI magnet counts and clean gate result."""
+
+    if profile.get("engine_id") != "txo-oi-strike-magnet-sideway-reversion-intraday":
+        return True
+    event_filter = profile.get("event_filter")
+    if not isinstance(event_filter, dict):
+        return False
+    eligible_long = artifact_coverage.get("eligible_long_events")
+    eligible_short = artifact_coverage.get("eligible_short_events")
+    recent_counts = artifact_coverage.get("recent_window_event_counts")
+    recent_minimums = event_filter["minimum_recent_window_events"]
+    return bool(
+        isinstance(eligible_long, int)
+        and not isinstance(eligible_long, bool)
+        and eligible_long >= event_filter["minimum_long_events"]
+        and isinstance(eligible_short, int)
+        and not isinstance(eligible_short, bool)
+        and eligible_short >= event_filter["minimum_short_events"]
+        and artifact_coverage.get("eligible_regime_observations")
+        == eligible_long + eligible_short
+        and artifact_coverage.get("minimum_long_events")
+        == event_filter["minimum_long_events"]
+        and artifact_coverage.get("minimum_short_events")
+        == event_filter["minimum_short_events"]
+        and artifact_coverage.get("minimum_recent_window_events") == recent_minimums
+        and isinstance(recent_counts, dict)
+        and list(recent_counts) == list(recent_minimums)
+        and all(
+            isinstance(recent_counts[name], int)
+            and not isinstance(recent_counts[name], bool)
+            and recent_counts[name] >= minimum
+            for name, minimum in recent_minimums.items()
+        )
+        and artifact_coverage.get("failed_gates") == []
+    )
+
+
 def verify_research_coverage(candidate: dict[str, Any]) -> None:
     if candidate.get("engine_id") == "tx-day-price-shock-cross-session-reversal":
         raise CliError(
@@ -785,6 +900,7 @@ def verify_research_coverage(candidate: dict[str, Any]) -> None:
         or not bull_total_turnover_coverage_evidence_valid(profile, artifact_coverage)
         or not sideway_failed_breakout_coverage_evidence_valid(profile, artifact_coverage)
         or not sideway_range_contraction_coverage_evidence_valid(profile, artifact_coverage)
+        or not oi_strike_magnet_coverage_evidence_valid(profile, artifact_coverage)
         or not sector_five_day_leadership_coverage_evidence_valid(profile, artifact_coverage)
         or (
             profile.get("engine_id") == "tx-day-price-shock-night-reversal"

@@ -1,0 +1,32 @@
+research_handoff_schema_version: 1
+cycle_id: research-20260825-txo-oi-strike-magnet-sideway-reversion
+created_at: 2026-08-26T00:12:45+08:00
+from: Research Agent
+to: Backtest Agent
+status: ready_awaiting_performance_authorization
+strategy: txo-oi-strike-magnet-sideway-reversion@0.1.0
+strategy_stage: idea
+coverage:
+  decision: coverage_sufficient
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 7a3c0762cf852e1875e96c5becfb87e34a23b7dad58b4e7c68d0e6c34f210927
+  total_events: 140
+  long_events: 91
+  short_events: 49
+  recent_oos_1_events: 60
+  recent_oos_2_events: 79
+  Sideway_Low_events: 75
+  Sideway_Normal_events: 65
+performance_boundary:
+  authorized: false
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  protective_stop_points: 380
+  required_if_authorized:
+    - total net positive at6 and8 points per side
+    - long and short net each positive at6 points per side
+    - 2023–2025 net positive at6 points per side
+    - net without largest winner positive at6 points per side
+    - all integrity counters zero
+    - final unseen history remains sealed unless every pre-holdout gate passes
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, aws: none, live: none}

@@ -102,6 +102,14 @@ OPTION_DAILY_EXPECTED_FIELDS = {
     "open_interest",
     "trading_session",
 }
+MARGIN_MAINTENANCE_EXPECTED_FIELDS = {
+    "date",
+    "stock_id",
+    "margin_balance",
+    "margin_cost",
+    "margin_ratio",
+    "margin_maintenance",
+}
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -548,6 +556,13 @@ def require_read_only_shioaji_context(
 def product_root(product: str) -> Path:
     if product.upper() == "TXO-OPTION-DAILY":
         return DATA_ROOT / "finmind" / "TaiwanOptionDaily" / "TXO-OPTION-DAILY"
+    if product.upper() == "TAIWAN-MARGIN-MAINTENANCE-ALL":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockMarginMaintenance"
+            / "TAIWAN-MARGIN-MAINTENANCE-ALL"
+        )
     if product.upper() == "TAIWAN-MARKET-CAP-NARROW-LEADERSHIP":
         return (
             DATA_ROOT
@@ -908,6 +923,75 @@ def request_finmind_option_daily(
         )
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_margin_maintenance_all(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_margin_maintenance_all(
+            token,
+            trading_date,
+            expected_fields=MARGIN_MAINTENANCE_EXPECTED_FIELDS,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def normalize_finmind_margin_maintenance_rows(
+    rows: list[dict[str, Any]],
+    *,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows:
+        missing = MARGIN_MAINTENANCE_EXPECTED_FIELDS - set(row)
+        if missing:
+            raise CliError(
+                4,
+                "margin_maintenance_schema_mismatch",
+                "融資維持率資料欄位與契約不符",
+                {"missing_fields": sorted(missing)},
+            )
+        if str(row.get("date")) != trading_date.isoformat():
+            raise CliError(4, "margin_maintenance_date_mismatch", "融資維持率資料包含非指定日期")
+        stock_id = str(row.get("stock_id", "")).strip()
+        if not stock_id or stock_id in seen:
+            raise CliError(4, "margin_maintenance_identity_invalid", "融資維持率股票代碼空白或重複")
+        seen.add(stock_id)
+        values: dict[str, float] = {}
+        for field in (
+            "margin_balance",
+            "margin_cost",
+            "margin_ratio",
+            "margin_maintenance",
+        ):
+            value = numeric(row[field])
+            if value is None or not math.isfinite(value):
+                raise CliError(4, "margin_maintenance_numeric_invalid", f"{field}不是有效有限數值")
+            values[field] = value
+        if (
+            values["margin_balance"] < 0
+            or values["margin_cost"] <= 0
+            or values["margin_ratio"] <= 0
+            or values["margin_maintenance"] <= 0
+        ):
+            raise CliError(4, "margin_maintenance_numeric_invalid", "融資維持率數值超出允許範圍")
+        normalized.append(
+            {
+                "date": trading_date.isoformat(),
+                "stock_id": stock_id,
+                "margin_balance": values["margin_balance"],
+                "margin_cost": values["margin_cost"],
+                "margin_ratio": values["margin_ratio"],
+                "margin_maintenance": values["margin_maintenance"],
+            }
+        )
+    if not normalized:
+        raise CliError(4, "margin_maintenance_data_unavailable", "沒有完整融資維持率資料")
+    return sorted(normalized, key=lambda item: item["stock_id"])
 
 
 def normalize_finmind_option_daily_rows(
@@ -4815,6 +4899,82 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "margin-maintenance-all":
+        product = args.product.upper()
+        if product != "TAIWAN-MARGIN-MAINTENANCE-ALL":
+            raise CliError(
+                2,
+                "margin_maintenance_product_invalid",
+                "FinMind margin-maintenance-all只接受TAIWAN-MARGIN-MAINTENANCE-ALL",
+            )
+        start_date = parse_date(args.start, "開始日期")
+        end_date = parse_date(args.end, "結束日期")
+        if start_date != end_date:
+            raise CliError(2, "margin_maintenance_date_range_invalid", "全市場融資維持率每次只接受一個日期")
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockMarginMaintenance",
+                    "product": product,
+                    "date": start_date.isoformat(),
+                    "request_scope": "one_date_all_available_margin_securities",
+                    "finmind_token": "可用" if bool(os.environ.get("FINMIND_TOKEN")) else "不可用",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+        raw_rows = request_finmind_margin_maintenance_all(token, start_date)
+        rows = normalize_finmind_margin_maintenance_rows(
+            raw_rows,
+            trading_date=start_date,
+        )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockMarginMaintenance",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "request_scope": "one_date_all_available_margin_securities",
+                "provider_update_time": "Monday_to_Saturday_22_30_actual_API_data_controls",
+                "decision_usable_from": "next_trading_day_only",
+                "universe": "positive_margin_balance_and_traded_TWSE_TPEx_mixed_instruments",
+                "historical_market_membership": "unavailable",
+                "research_only": True,
+                "qualification_eligible": False,
+                "account_queries": False,
+            },
+        )
+        data.update(
+            {
+                "request_scope": "one_date_all_available_margin_securities",
+                "research_only": True,
+                "qualification_eligible": False,
+                "account_queries": False,
+            }
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data=data,
+            evidence=evidence,
+        ), 0
+
     if args.source == "finmind" and args.dataset == "option-daily":
         product = args.product.upper()
         if product != "TXO-OPTION-DAILY":

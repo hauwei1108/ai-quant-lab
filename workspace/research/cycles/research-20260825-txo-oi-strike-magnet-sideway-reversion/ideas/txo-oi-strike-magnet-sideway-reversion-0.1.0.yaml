@@ -1,0 +1,53 @@
+research_idea_schema_version: 1
+idea_id: txo-oi-strike-magnet-sideway-reversion-0.1.0
+created_at: 2026-08-25T23:49:10+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: txo-oi-strike-magnet-sideway-reversion
+hypothesis: Sideway Low／Normal 中，接近到期的最近月 TXO 若有唯一的 Call＋Put 合計未平倉量最大履約價，且 TX 距該履約價至少0.5%，避險與結算部位可能使下一完整 TX 日盤往該履約價靠近。
+economic_mechanism: 大量選擇權部位集中在同一履約價時，接近到期的避險與結算活動可能使標的價格在缺乏趨勢的市場中往集中價靠攏。公開未平倉量不知道交易者方向，因此這只是可否證的磁吸假設，不把最大未平倉履約價當成必然支撐或壓力。
+fixed_option_measure:
+  provider_product: TXO-OPTION-DAILY
+  session: position
+  contract: nearest monthly TXO contract with 5 through 20 calendar days to third-Wednesday expiry
+  underlying_reference: same-contract TX settlement, falling back to positive close only when settlement is zero
+  eligible_strike: same strike has both Call and Put rows with nonnegative open interest
+  minimum_distinct_strikes: 10
+  strike_open_interest: call_open_interest + put_open_interest
+  magnet_strike: unique strike with maximum combined open interest; tied maximum means cash
+  minimum_absolute_distance_fraction: 0.005
+fixed_signal:
+  long: prior complete Regime is Sideway Low or Normal and magnet strike is at least0.5% above TX reference
+  short: prior complete Regime is Sideway Low or Normal and magnet strike is at least0.5% below TX reference
+  cash: missing or ambiguous pair, fewer than10 strikes, tied maximum, distance below threshold, non-Sideway, contract mismatch or unsafe expiry
+execution:
+  entry: next complete TX day-session explicit near-month contract open
+  protective_stop: 380 points against position
+  exit: protective stop or same-contract day-session close
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+  failure_effect: reject_before_performance
+performance_gate_if_coverage_passes:
+  costs_points_per_side: [6, 8]
+  total_net_positive_at_both_costs: true
+  long_and_short_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  maximum_stop_loss_plus_stress_cost_tmf_twd: 4000
+  integrity_all_zero: true
+anti_rescue:
+  - no expiry window, strike count, distance, direction, Regime, stop, cost, date or holding-time change after coverage or performance
+  - no continuation or Bear conclusion may be inferred from this Sideway magnet test
+  - no final unseen history access unless every pre-holdout gate passes
+  - no local positive result may authorize Strategy Library, Paper, Risk, Broker or Live
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, aws: none, deployment: none, live: none}
