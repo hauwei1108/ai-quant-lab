@@ -1,0 +1,79 @@
+candidate_schema_version: 5
+strategy_id: tx-bull-opening-countermove-failure-long
+version: 0.1.0
+stage: idea
+created_at: 2026-08-25T19:08:00+08:00
+owner: Research Agent
+engine_id: tx-regime-opening-countermove-failure-intraday
+strategy_role: regime_specialist
+hypothesis: Bull中前15分鐘逆勢下跌、但第30分鐘重新站上當日開盤價時，09:16做多至日盤收盤。
+falsifiable_claim: 封存前至少40次Bull-long事件，2020–2022與2023–2025各至少15次；通過後在6與8點單邊成本下均為正，兩段歷史在6點成本下均為正且移除最大贏家後仍為正。
+market: {product: TX, session: day, frequency: 1m}
+rules:
+  signal: prior complete Regime Bull; 09:00 close below 08:46 open; 09:15 close above 08:46 open
+  direction: long only; equality, missing bar, Sideway, Bear or uncertain means cash
+  entry: 09:16 bar open
+  exit: 13:45 bar close
+parameters:
+  mechanism: opening_countermove_failure
+  specialist: bull_long
+  opening_reference_timestamp: '08:46'
+  first_half_close_timestamp: '09:00'
+  full_observation_close_timestamp: '09:15'
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+parameter_space:
+  specialist: [bull_long]
+  opening_reference_timestamp: ['08:46']
+  first_half_close_timestamp: ['09:00']
+  full_observation_close_timestamp: ['09:15']
+  entry_timestamp: ['09:16']
+  exit_timestamp: ['13:45']
+parameter_constraints:
+  - no magnitude, percentile, volume, gap, volatility-subtype, stop-loss, take-profit or holding-time variant
+  - signal requires strict crossing from below to above the same 08:46 open; equality means cash
+  - Regime is the previous complete day and only Bull permits long exposure
+  - entry occurs only after the 09:15 bar is complete; day close is mandatory
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 40 exact executable events
+  - fewer than 15 events in either recent_oos window
+  - net points are nonpositive at either 6 or 8 points per side
+  - either recent_oos window is nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any future-Regime, early-entry, forbidden-Regime, overnight or end-of-day integrity failure
+research_lineage:
+  family_id: tx-regime-opening-countermove-failure
+  cycle_id: research-20260825-tx-regime-opening-countermove-failure
+  hypothesis_fingerprint: 9b2b448f1f5b8f90a660f5c1791a10ece7c83cc8fcbb042684c7f0562fd73ba8
+  prior_result_access: Same-direction opening impulse and one-hour failed-drive results were read; this strict 15-minute counter-Regime then 30-minute open-price recapture rule was not previously tested.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 2
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: User selected the failed counter-Regime opening path before event counts or performance were inspected.
+  data_reuse_disclosure: TX minute and Regime history were used by prior families; exact events and PnL are unseen, so local evidence can only reject or support an AWS rerun.
+research_coverage:
+  minimum_eligible_regime_observations: 40
+  event_filter:
+    specialist: bull_long
+    minimum_total_events: 40
+    minimum_long_events: 40
+    minimum_short_events: 0
+    minimum_recent_window_events: {recent_oos_1: 15, recent_oos_2: 15}
+    recent_windows:
+      - {name: recent_oos_1, start: '2020-03-23', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+

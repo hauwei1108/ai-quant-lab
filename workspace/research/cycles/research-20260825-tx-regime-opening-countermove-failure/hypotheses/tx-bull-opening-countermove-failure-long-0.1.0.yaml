@@ -1,0 +1,64 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bull-opening-countermove-failure-long
+version: 0.1.0
+created_at: 2026-08-25T19:07:00+08:00
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: tx-regime-opening-countermove-failure-intraday
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+idea_sha256: d84ecef05d00a425683e6e30535317b8d9d479ff12764c49179cf544fe0f6764
+claim: 前一完成日為Bull時，前15分鐘收在當日開盤價下、但第30分鐘收回開盤價上，09:16做多至13:45在固定6與8點單邊成本後具有不依賴單一贏家的正Edge。
+information_cutoff: completed 09:15 bar plus prior complete day Regime; entry must be the 09:16 bar open
+parameters:
+  mechanism: opening_countermove_failure
+  specialist: bull_long
+  opening_reference_timestamp: '08:46'
+  first_half_close_timestamp: '09:00'
+  full_observation_close_timestamp: '09:15'
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+  opening_reference_field: open
+  observation_field: close
+  equality_result: cash
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_contract:
+  event: 09:00 close strictly below 08:46 open and 09:15 close strictly above 08:46 open
+  direction: long
+  missing_or_equality_result: cash
+regime_contract:
+  attribution_lag: prior_complete_day
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  all_other_regimes: cash
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+execution_contract:
+  entry: 09:16 bar open after completed 09:15 bar
+  exit: 13:45 bar close
+  stop_loss: none
+  take_profit: none
+  overnight_exposure: forbidden
+  end_of_day_position: 0
+coverage_gate: {minimum_total: 40, recent_oos_1: 15, recent_oos_2: 15}
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+sample_plan:
+  data_start: 2020-03-23
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+qualification_requires_exact_aws_development_rerun: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+

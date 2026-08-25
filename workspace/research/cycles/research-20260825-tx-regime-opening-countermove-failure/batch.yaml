@@ -1,0 +1,73 @@
+research_batch_schema_version: 1
+cycle_id: research-20260825-tx-regime-opening-countermove-failure
+created_at: 2026-08-25T19:10:00+08:00
+owner: Research Agent
+status: frozen_before_coverage
+context:
+  path: workspace/context/tmf-regime-opening-countermove-failure-research-1.0.0.yaml
+  sha256: 3bfef7334737aef0fe8159299ef2fc0d39a1a802a999a7b91bca6916d6c520b5
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證前一完成日Bull／Bear下，前15分鐘逆勢但第30分鐘跨回當日開盤價的失敗逆勢，是否預告09:16至13:45的原Regime方向延續。
+research_family: tx-regime-opening-countermove-failure
+selection_completed_before_coverage_and_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 2
+strategy_library_snapshot: {command_run_id: 3cad4d0d6b5945b0af6de6d3894557fb, strategy_count: 24, matching_registered_family_count: 0}
+memory_before_selection:
+  cutoff: 2026-08-25T18:55:00+08:00
+  index: {artifact: workspace/memory/indexes/2026-08-25/memory-index-8c02df27d1eab1f3e2bd.json, sha256: 06a47a7ee4fc8e689645b35d2e5952cd0fbcd552f2b6880dc469d874c643cad0, source_count: 427, excluded_unknown_time: 273}
+  english_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-1dce5a6042f0e1b5137d.json, sha256: a87256b003e2ca4c7a0276c43c8a24ce560987ec53e3ee3c3f714f41da27b715, result_count: 0}
+  chinese_recall: {artifact: workspace/memory/recalls/2026-08-25/memory-recall-00258f5a34c58b021968.json, sha256: 056f6af06983001002468fe358403a5105736915203d69a265c4b915da307b97, result_count: 0}
+  direct_repository_deduplication_required_despite_zero_recall: true
+frontier_selection:
+  user_selected_direction: failed counter-Regime opening move rather than simple same-direction opening confirmation
+  direct_duplicate_found: false
+  prior_nearby_rejections:
+    - tx-opening-impulse-15m-continuation was negative after cost without Regime
+    - Bull regime-gated same-direction impulse was negative and Bear had only 18 trades concentrated in 2022
+    - one-hour failed opening drive was sparse and negative after cost
+    - global plus night Regime-shock flip was over-filtered and nearly never traded
+  novelty_boundary: strict 15-minute counter-Regime path followed by a 30-minute cross back through the same 08:46 open, with no percentile or magnitude threshold
+idea:
+  path: ideas/tx-regime-opening-countermove-failure-0.1.0.yaml
+  sha256: d84ecef05d00a425683e6e30535317b8d9d479ff12764c49179cf544fe0f6764
+hypotheses:
+  bull_long: {path: hypotheses/tx-bull-opening-countermove-failure-long-0.1.0.yaml, sha256: 9b2b448f1f5b8f90a660f5c1791a10ece7c83cc8fcbb042684c7f0562fd73ba8}
+  bear_short: {path: hypotheses/tx-bear-opening-countermove-failure-short-0.1.0.yaml, sha256: b2b4a2398763562b31aeea7aa31242f8735346a25e3a332cc69d9746e79033b8}
+candidates:
+  bull_long: {path: candidates/tx-bull-opening-countermove-failure-long-0.1.0.yaml, sha256: 8c3e9b897024e18d8f17a3517e8befb6d9930cad57755000e08adb198316468b}
+  bear_short: {path: candidates/tx-bear-opening-countermove-failure-short-0.1.0.yaml, sha256: f3c5b63ad6b7d2f9ec7dbaef3c07cc8cb072732983d8b28e713ff374355d1c83}
+configs:
+  bull_coverage: {path: configs/bull-recent-pre-holdout-coverage.yaml, sha256: 75dab3e67cc6d8672de76a9ba306d39973e1818a85da1d91ea6d77f7ce7787e2}
+  bull_baseline: {path: configs/bull-recent-pre-holdout-baseline.yaml, sha256: d371d1fbf81879c4e25de79b0f919ae8620d6bfc381e6efc0f818780878becec}
+  bull_stress: {path: configs/bull-recent-pre-holdout-stress.yaml, sha256: 3bc8fcd41ee4726685d698835359a277667006c0d491d0d03eec4b3a3d827852}
+  bear_coverage: {path: configs/bear-recent-pre-holdout-coverage.yaml, sha256: c1b37591dd0b0fa5f16b69e88ce68dde9c9287bb43cd4875dd012bf803c4b1d2}
+  bear_baseline: {path: configs/bear-recent-pre-holdout-baseline.yaml, sha256: d90876259c54aed3ebd1d194bd82b27e326d7149702295d6383bcf8be96fd796}
+  bear_stress: {path: configs/bear-recent-pre-holdout-stress.yaml, sha256: 5c422f9224bb14e82a6468337718dd974e2e2ce79bf7fbc2c0ae8b25f39d61f9}
+sample_plan:
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, content_forbidden_for_this_cycle
+coverage_gate_per_specialist:
+  minimum_total_events: 40
+  minimum_recent_window_events: {recent_oos_1: 15, recent_oos_2: 15}
+  failure_effect: reject_only_that_specialist_before_performance_without_threshold_filter_regime_direction_or_date_rescue
+performance_gate_per_coverage_survivor:
+  minimum_round_trips: 40
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_baseline: true
+  recent_oos_2_net_positive_at_baseline: true
+  net_without_largest_winner_positive_at_baseline: true
+  integrity_all_zero: true
+  failure_effect: reject_that_specialist_without_signal_exit_or_holdout_rescue
+data_contract:
+  source: shioaji immutable FuturesKbars1m snapshots
+  product: TX
+  signal_contract: TXFR1
+  complete_day_requirement: exactly 300 continuous day-session bars from 08:46 through 13:45
+  evaluation_end: 2025-08-19
+  later_snapshot_content_access: forbidden
+evidence_use: {local_result: exploratory_only, qualification_requires_exact_aws_development_rerun: true}
+effects: {strategy_library: none, performance: not_opened, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

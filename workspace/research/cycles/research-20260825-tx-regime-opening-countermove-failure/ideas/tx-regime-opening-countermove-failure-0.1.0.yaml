@@ -1,0 +1,49 @@
+research_idea_schema_version: 1
+idea_id: tx-regime-opening-countermove-failure-0.1.0
+created_at: 2026-08-25T19:05:00+08:00
+owner: Research Agent
+status: selected_before_coverage
+family_id: tx-regime-opening-countermove-failure
+hypothesis: 前一完成日已是Bull或Bear時，日盤前15分鐘若先逆著Regime走、但第30分鐘收盤已穿回當日開盤價的Regime方向，代表逆勢嘗試失敗；09:16後原Regime方向可能延續到日盤收盤。
+economic_mechanism: 慢速Regime先描述市場偏向，早盤逆勢成交則提供一次反證機會。若逆勢力量在30分鐘內無法守住當日開盤價，逆勢部位可能回補，而原Regime方向重新取得控制。訊號不是直接追逐開盤同向動能，也不要求極端波動。
+distinct_from_prior_rejections:
+  same_day_opening_impulse: 舊規則追逐開盤直接同向的極端15分鐘動能；本規則要求先逆勢、再跨回當日開盤價，且Bull與Bear分開判定。
+  failed_opening_drive: 舊規則要求前30分鐘極端、後30分鐘回撤並再持有60分鐘；本規則不用極端分位或一小時觀察，只檢查15分鐘逆勢是否在30分鐘內被完全否決。
+  regime_gated_opening_impulse: 舊Bull-long直接失敗、Bear-short僅18筆且集中2022；本規則不使用80百分位與停損停利，測的是不同的早盤路徑。
+  regime_shock_flip: 舊規則同時要求美股、夜盤與Regime翻向，事件過度稀少；本規則不讀美股或夜盤，也不反做Regime。
+fixed_signal_path:
+  opening_reference: 08:46 bar open
+  first_half_observation: 09:00 bar close after 15 complete one-minute bars
+  full_observation: 09:15 bar close after 30 complete one-minute bars
+  bull_long: prior complete Regime is Bull, 09:00 close is below 08:46 open, and 09:15 close is above 08:46 open
+  bear_short: prior complete Regime is Bear, 09:00 close is above 08:46 open, and 09:15 close is below 08:46 open
+  equality_missing_sideway_or_uncertain: cash
+execution:
+  entry: 09:16 bar open after the 09:15 information cutoff
+  exit: same day-session 13:45 bar close
+  stop_loss: none
+  take_profit: none
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+sample_plan:
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_gate_per_specialist:
+  minimum_total_events: 40
+  minimum_recent_oos_1_events: 15
+  minimum_recent_oos_2_events: 15
+  failure_effect: reject_that_specialist_before_performance
+performance_gate_if_coverage_passes_per_specialist:
+  costs_points_per_side: [6, 8]
+  net_positive_at_both_costs: true
+  recent_oos_1_net_positive_at_6: true
+  recent_oos_2_net_positive_at_6: true
+  net_without_largest_winner_positive_at_6: true
+  integrity_all_zero: true
+anti_rescue:
+  - no magnitude, percentile, volume, gap, volatility subtype, stop, target, holding-time or date change after coverage or performance
+  - Bull and Bear specialists are judged separately and may not hide each other's loss
+  - coverage failure forbids performance inspection for that specialist
+  - the final unseen period remains unopened for this cycle
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

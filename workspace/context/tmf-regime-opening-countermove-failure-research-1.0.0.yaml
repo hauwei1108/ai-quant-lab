@@ -1,0 +1,61 @@
+context_schema_version: 3
+context_id: tmf-regime-opening-countermove-failure-research
+version: 1.0.0
+task_id: tmf-regime-opening-countermove-failure-research-20260825
+mode: research
+status: active
+created_at: 2026-08-25T19:05:00+08:00
+owner: AI Quant Team
+objective: 驗證前一完成日Regime下，日盤前15分鐘逆勢但第30分鐘收復開盤價時，原Regime方向是否恢復
+base_context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+scope:
+  objective_product: TMF
+  discovery_product: TX
+  signal_information_cutoff: execution_day_completed_09_15_bar_plus_prior_complete_day_regime
+  execution_session: day
+  maximum_total_contracts: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+  directions: [long, short]
+historical_data:
+  minute_bars:
+    source: shioaji
+    dataset: futures-kbars
+    product: TX
+    signal_contract: TXFR1
+    use: local_exploration_and_rejection_only
+  regime:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    attribution: prior_complete_day
+  permitted_period: 2020-03-23 through 2025-08-19
+  final_unseen_history:
+    period: 2025-08-20 through 2026-08-19
+    access: forbidden_for_this_cycle
+research_controls:
+  maximum_ideas: 1
+  maximum_formal_candidates: 2
+  formal_selection_before_coverage_or_performance: true
+  parameter_search: forbidden
+  local_result_use: exploratory_only
+  formal_upgrade_requires_exact_aws_development_rerun: true
+permissions:
+  market_data_read_and_sync: true
+  strategy_research: true
+  deterministic_backtest: true
+  independent_validation: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  account_query: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes: [zero_survivors, bull_only_survivor, bear_only_survivor, two_survivors]
+  required_output: coverage-first evidence-backed conclusion with the final unseen period remaining unopened
