@@ -1209,6 +1209,26 @@ def dealer_volume_summary(rows: list[dict[str, Any]], instrument_id: str) -> dic
     }
 
 
+def select_expiry_safe_tick_contract(contracts: set[str], trading_date: date) -> str:
+    """Select the earliest listed monthly TX contract with >3 verified trading days left."""
+    tx_rows, _ = load_rows("TX")
+    trading_dates = sorted({parse_date(str(row["date"]), "TX交易日期") for row in tx_rows if row.get("trading_session") == "position"})
+    candidates: list[tuple[date, str]] = []
+    for contract in sorted(contracts):
+        if not re.fullmatch(r"\d{6}", contract):
+            continue
+        nominal = third_wednesday(int(contract[:4]), int(contract[4:]))
+        adjusted = next((day for day in trading_dates if day >= nominal), None)
+        if adjusted is None:
+            continue
+        remaining = sum(trading_date < day <= adjusted for day in trading_dates)
+        if remaining > 3:
+            candidates.append((adjusted, contract))
+    if not candidates:
+        raise CliError(4, "futures_tick_expiry_safe_contract_unavailable", "沒有到期安全的近月TX Tick契約")
+    return min(candidates)[1]
+
+
 def taiwan_research_request_dates(start_date: date, end_date: date) -> list[date]:
     """Use the verified TX history as the bounded Taiwan trading-day calendar."""
 
@@ -5159,10 +5179,11 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 raise CliError(4, "futures_tick_value_invalid", "Tick價格、數量或契約無效", {"contract_date": str(row.get("contract_date")), "price": row.get("price"), "volume": row.get("volume")})
             rows.append({"date": timestamp.isoformat(sep=" "), "futures_id": "TX", "contract_date": str(row["contract_date"]), "price": price, "volume": int(volume)})
         if not rows: raise CliError(4, "futures_tick_early_session_empty", "早盤30分鐘沒有可用TX Tick")
-        rows.sort(key=lambda item: (item["date"], item["contract_date"], item["price"], item["volume"]))
+        selected_contract = select_expiry_safe_tick_contract({str(row["contract_date"]) for row in rows}, start_date)
+        rows = [row for row in rows if row["contract_date"] == selected_contract]
+        rows.sort(key=lambda item: (item["date"], item["price"], item["volume"]))
         data = persist_immutable_snapshot(run_id=run_id, source="finmind", dataset="TaiwanFuturesTick", product="TX-TICK-EARLY-PROBE", start_date=start_date, end_date=end_date, rows=rows, evidence=evidence, manifest_extra={"futures_id": "TX", "session": "08:45_to_09:15", "tick_volume_basis": "double_sided", "directional_information": "none", "research_only": True, "qualification_eligible": False})
-        contracts = sorted({row["contract_date"] for row in rows})
-        data.update({"tick_count": len(rows), "contracts": contracts, "first_timestamp": rows[0]["date"], "last_timestamp": rows[-1]["date"], "tick_volume_basis": "double_sided", "directional_information": "none", "research_only": True, "qualification_eligible": False})
+        data.update({"tick_count": len(rows), "selected_contract": selected_contract, "first_timestamp": rows[0]["date"], "last_timestamp": rows[-1]["date"], "tick_volume_basis": "double_sided", "directional_information": "none", "research_only": True, "qualification_eligible": False})
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "tx-txo-dealer-volume":
         product = args.product.upper()
