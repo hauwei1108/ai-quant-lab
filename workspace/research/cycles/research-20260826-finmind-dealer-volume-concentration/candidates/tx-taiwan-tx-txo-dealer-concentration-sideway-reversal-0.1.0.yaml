@@ -74,6 +74,7 @@ research_coverage:
     percentile_method: nearest_rank
     require_both_markets_at_or_above: true
     direction_alignment: Sideway_reverse_nonzero_tx_return
+    maximum_execution_calendar_gap_days: 4
     minimum_long_events: 15
     minimum_short_events: 15
     minimum_events_each_recent_window: 20

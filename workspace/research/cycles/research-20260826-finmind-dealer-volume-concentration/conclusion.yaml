@@ -1,0 +1,27 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260826-finmind-dealer-volume-concentration
+created_at: 2026-08-26T16:15:45+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-tx-txo-dealer-concentration-sideway-reversal@0.1.0
+plain_language_conclusion: TX與TXO券商成交量同時集中在少數券商的日子不少，但再加上Sideway Low／Normal、價格反轉方向、同契約與到期安全後，2021至2025只有25筆，兩段近期更只有16與9筆。樣本不足，所以不看損益、不降低門檻。
+data: {provider: FinMind, datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily], period: 2021-04-01 through 2025-08-19, record_count: 216176, observation_dates: 1074, storage_format: duckdb}
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 4f8b15a220d1ae427817adf42c24f04a40741bcea7b3666bb2e1db33da24c898
+  concentration_signal_observations_before_regime_and_execution: 206
+  exact_events: 25
+  long_events: 13
+  short_events: 12
+  recent_oos_1: {events: 16, minimum: 20, passed: false}
+  recent_oos_2: {events: 9, minimum: 20, passed: false}
+  total_gate: {events: 25, minimum: 60, passed: false}
+performance: {backtest_run_executed: false, metrics_calculated: false, reason: coverage failed before performance}
+sealed_data_policy: {final_holdout_2025_08_20_through_2026_08_19_accessed: false}
+no_rescue: {percentile_changed: false, hhi_formula_changed: false, require_both_markets_changed: false, regime_expanded: false, direction_inverted: false, event_minimum_lowered: false}
+research_implication:
+  rejected_claim: 雙市場券商集中度能在兩段近期Sideway市場提供足量隔日反轉機會。
+  not_proven: 這個規則一定虧損；本輪沒有計算績效。
+  next_frontier: 不再疊加雙市場集中條件；下一個方向改找2021後自然頻率較高、具明確方向或避險結構的衍生品資料。
+effects: {strategy_library: none, experimental_paper: none, risk: none, broker: none, automation: none, live: none}

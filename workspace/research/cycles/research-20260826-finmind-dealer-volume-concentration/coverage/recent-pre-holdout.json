@@ -1,0 +1,263 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
+    "event_filter": {
+      "direction_alignment": "Sideway_reverse_nonzero_tx_return",
+      "maximum_execution_calendar_gap_days": 4,
+      "metric": "dealer_volume_hhi",
+      "minimum_events_each_recent_window": 20,
+      "minimum_long_events": 15,
+      "minimum_positive_tx_dealers": 20,
+      "minimum_positive_txo_dealers": 20,
+      "minimum_prior_observations": 126,
+      "minimum_short_events": 15,
+      "percentile_method": "nearest_rank",
+      "recent_windows": [
+        {
+          "end": "2023-12-29",
+          "name": "recent_oos_1",
+          "start": "2021-10-01"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2024-01-02"
+        }
+      ],
+      "reference_observations": 252,
+      "require_both_markets_at_or_above": true,
+      "signal_session": "day_only",
+      "source_product": "TX-TXO-DEALER-VOLUME",
+      "upper_percentile": 0.6
+    },
+    "minimum_eligible_regime_observations": 60,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long",
+            "short"
+          ],
+          "direction": "Sideway",
+          "volatility": [
+            "Low",
+            "Normal"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Bear",
+          "uncertain"
+        ],
+        "volatility": [
+          "High",
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "76bbe10b64859417ed37a5caf482f5eb148c6bb5dd4cf92021f65b9dfba5cc9a",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-finmind-dealer-volume-concentration\\candidates\\tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0.yaml",
+    "sha256": "d74f6473230f351818cc707fd9c3a9ef600fe9df02c9aee0c0525e44be1efd36"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2021-10-01",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-finmind-dealer-volume-concentration\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "84a7abff34c77554ebc9420f08605a69266031b895a6f8a285881df9d0303c86",
+    "start_date": "2021-04-01"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Sideway|Low": 9,
+      "Sideway|Normal": 16
+    },
+    "classification_ready_observations": 795,
+    "dealer_concentration_signal_observations": 206,
+    "eligible_long_events": 13,
+    "eligible_regime_observations": 25,
+    "eligible_regime_ratio": 0.026511134676564158,
+    "eligible_short_events": 12,
+    "evaluation_observations": 943,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_long_events",
+      "minimum_short_events",
+      "minimum_recent_oos_1_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "market_day_observations": 1068,
+    "minimum_eligible_regime_observations": 60,
+    "minimum_events_each_recent_window": 20,
+    "minimum_long_events": 15,
+    "minimum_short_events": 15,
+    "recent_window_event_counts": {
+      "recent_oos_1": 16,
+      "recent_oos_2": 9
+    },
+    "session_intersection_observations": 943
+  },
+  "created_at": "2026-08-26T16:15:35.500666+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-finmind-dealer-volume-concentration\\candidates\\tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0.yaml",
+      "sha256": "d74f6473230f351818cc707fd9c3a9ef600fe9df02c9aee0c0525e44be1efd36",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-finmind-dealer-volume-concentration\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "84a7abff34c77554ebc9420f08605a69266031b895a6f8a285881df9d0303c86",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "batch_id": "7c645f10586b4025b7c363434e552a9f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-04-01",
+      "sha256": "2ee9cf632ece7b7e85aa9b867f30f24f5b7e22cf8d57c5605843cdf4cb94b2c0",
+      "type": "dealer_volume_market_database_batch"
+    },
+    {
+      "batch_id": "a9597995bfa24e2997190b24e5ba717b",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-01-01",
+      "sha256": "c9f4abfefc3ee45de819264cb7cf540c7b3171f18fb5f96c3231fe48e526bb8d",
+      "type": "dealer_volume_market_database_batch"
+    },
+    {
+      "batch_id": "2ad50d24469f441893154b8215d1bee2",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-12-31",
+      "requested_start": "2023-01-01",
+      "sha256": "86d5163fbe88182790873364c0aa02b86c8682f2c2a07971187269c53b1e6295",
+      "type": "dealer_volume_market_database_batch"
+    },
+    {
+      "batch_id": "edb54d0855f849ef81085ee018d7f4e7",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-12-31",
+      "requested_start": "2024-01-01",
+      "sha256": "974b1d3ed3642f53e25f9ac9ece5092fbda22af6c49ce617aed4d7516994f75e",
+      "type": "dealer_volume_market_database_batch"
+    },
+    {
+      "batch_id": "ba6538669a3e4f8dacba4bb200fc14eb",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-08-19",
+      "requested_start": "2025-01-01",
+      "sha256": "88c7c46ba603ae090e900da1d7dbce49072fe2709b80fabed7401b4916e0729c",
+      "type": "dealer_volume_market_database_batch"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-36756771ab0aff9514f9",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}
