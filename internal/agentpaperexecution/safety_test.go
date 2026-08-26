@@ -175,9 +175,9 @@ func TestHostToolFailureReportsOnlyTheBoundedErrorCode(t *testing.T) {
 	}
 }
 
-func TestBrokerAuthorizationTimeIsPython39CompatibleMicrosecondISO8601(t *testing.T) {
+func TestBrokerAuthorizationTimeUsesCrossVersionWholeSecondISO8601(t *testing.T) {
 	value := time.Date(2026, 8, 26, 11, 30, 18, 604064653, time.FixedZone("Asia/Taipei", 8*60*60))
-	if got := brokerAuthorizationTime(value); got != "2026-08-26T11:30:18.604064+08:00" {
+	if got := brokerAuthorizationTime(value); got != "2026-08-26T11:30:18+08:00" {
 		t.Fatalf("got=%s", got)
 	}
 }

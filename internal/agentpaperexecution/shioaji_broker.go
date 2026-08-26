@@ -327,7 +327,7 @@ func (b *ShioajiBroker) ensureAuthorization(path string, order AuthorizedOrder) 
 }
 
 func brokerAuthorizationTime(value time.Time) string {
-	return value.Truncate(time.Microsecond).Format("2006-01-02T15:04:05.999999Z07:00")
+	return value.Truncate(time.Second).Format("2006-01-02T15:04:05Z07:00")
 }
 
 type brokerResult struct {
