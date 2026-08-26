@@ -23,7 +23,8 @@ var (
 )
 
 var brokerStateRetryDelay = time.Second
-var brokerSnapshotRetryDelay = time.Second
+var brokerSnapshotRetryDelay = 20 * time.Second
+var brokerSnapshotRetryAttempts = 4
 
 type Side string
 type PositionEffect string
@@ -168,7 +169,7 @@ func verifiedOrderState(ctx context.Context, broker Broker, clientOrderID string
 func retryBrokerOrderState(ctx context.Context, operation func() (OrderStatus, error), valid func(OrderStatus) bool) (OrderStatus, error) {
 	var status OrderStatus
 	var err error
-	for attempt := 1; attempt <= 3; attempt++ {
+	for attempt := 1; attempt <= brokerSnapshotRetryAttempts; attempt++ {
 		status, err = operation()
 		if err == nil && valid(status) {
 			return status, nil
@@ -176,7 +177,7 @@ func retryBrokerOrderState(ctx context.Context, operation func() (OrderStatus, e
 		if err == nil {
 			err = ErrBrokerStateUnknown
 		}
-		if attempt == 3 {
+		if attempt == brokerSnapshotRetryAttempts {
 			break
 		}
 		timer := time.NewTimer(brokerStateRetryDelay)

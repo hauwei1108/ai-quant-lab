@@ -100,6 +100,9 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 }
 
 func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t *testing.T) {
+	previousDelay := brokerSnapshotRetryDelay
+	brokerSnapshotRetryDelay = time.Millisecond
+	t.Cleanup(func() { brokerSnapshotRetryDelay = previousDelay })
 	for _, stage := range []string{"broker_create", "recovery", "snapshot", "close", "reconcile"} {
 		t.Run(stage, func(t *testing.T) {
 			now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
