@@ -440,7 +440,9 @@ func (e *AgentExecutor) Reconcile(ctx context.Context) (bool, error) {
 		return false, ErrInvalidRequest
 	}
 	e.record("broker.final_reconcile", "started", "", nil)
-	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
+	snapshot, err := retryBrokerSnapshot(ctx, func() (AccountSnapshot, error) {
+		return e.config.Broker.Snapshot(ctx, e.config.CycleID)
+	}, func(value AccountSnapshot) bool { return validSnapshot(value, e.now()) })
 	if err != nil {
 		e.record("broker.final_reconcile", "failed", "broker_snapshot_invalid", nil)
 		return false, errors.Join(ErrBrokerStateUnknown, err)

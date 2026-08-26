@@ -195,7 +195,7 @@ func (b *failingAgentSafetyBroker) Snapshot(context.Context, string) (AccountSna
 		}
 		return snapshotFixture(b.now, 1, 0), nil
 	case "reconcile":
-		if b.snapshotCalls == 2 {
+		if b.snapshotCalls >= 2 {
 			return AccountSnapshot{}, b.sentinel
 		}
 	}

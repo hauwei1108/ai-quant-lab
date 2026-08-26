@@ -171,6 +171,25 @@ func TestAgentExecutorCanAdoptAndFlattenVerifiedPositionWithoutEntryDecision(t *
 	}
 }
 
+func TestAgentExecutorFinalReconcileRetriesOnlyTheReadOnlySnapshot(t *testing.T) {
+	at := time.Date(2026, 8, 26, 14, 45, 0, 0, taipei())
+	broker := &recordingBroker{snapshotFailures: 1, snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0)}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-replay-20260826-retryflat", TaskID: "agent-paper-entry-replay", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousDelay := brokerSnapshotRetryDelay
+	brokerSnapshotRetryDelay = time.Millisecond
+	t.Cleanup(func() { brokerSnapshotRetryDelay = previousDelay })
+	flat, err := executor.Reconcile(context.Background())
+	if err != nil || !flat {
+		t.Fatalf("flat=%v err=%v", flat, err)
+	}
+	if len(broker.operations) != 2 || broker.operations[0] != "snapshot" || broker.operations[1] != "snapshot" {
+		t.Fatalf("operations=%v", broker.operations)
+	}
+}
+
 func TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition(t *testing.T) {
 	at := time.Date(2026, 8, 21, 13, 46, 0, 0, taipei())
 	broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, -1, 0)}}
@@ -210,6 +229,7 @@ const agentTestSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 
 type recordingBroker struct {
 	snapshots         []AccountSnapshot
+	snapshotFailures  int
 	orders            []AuthorizedOrder
 	operations        []string
 	opening           OpeningObservation
@@ -230,6 +250,10 @@ func (b *recordingBroker) OpeningObservation(context.Context, string, string) (O
 }
 func (b *recordingBroker) Snapshot(context.Context, string) (AccountSnapshot, error) {
 	b.operations = append(b.operations, "snapshot")
+	if b.snapshotFailures > 0 {
+		b.snapshotFailures--
+		return AccountSnapshot{}, errors.New("transient snapshot failure")
+	}
 	if len(b.snapshots) == 0 {
 		return AccountSnapshot{}, errors.New("no snapshot")
 	}
