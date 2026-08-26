@@ -507,6 +507,12 @@ Resources:
                 return 1
               }
 
+              reclaim_unused_docker_images() {
+                # Containers retain every image they still need. Remove only
+                # unreferenced historical images and incomplete pull layers.
+                docker image prune --all --force >/dev/null
+              }
+
               deploy_container() {
                 local environment="$1" image="$2" name base restart memory current previous initialize
                 local -a secret_mounts=() host_mounts=()
@@ -632,6 +638,8 @@ Resources:
                 require_image_digest "$image"
                 test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires approved Broker reconciliation" >&2; return 1; }
                 test ! -s /srv/aiql/deployments/operational.current || previous=$(cat /srv/aiql/deployments/operational.current)
+
+                reclaim_unused_docker_images
 
                 if ! validate_shioaji_candidate "$image"; then
                   release_alert "AI Quant Lab candidate validation failed; current operational release was not changed."

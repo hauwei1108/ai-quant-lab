@@ -213,6 +213,19 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("AWS_RELEASE_DOCUMENT_NAME", self.workflow)
         self.assertIn("environment: runtime-release", self.workflow)
         self.assertNotIn("AWS-RunShellScript", self.workflow)
+
+    def test_release_reclaims_only_unused_docker_images_before_candidate_pull(self) -> None:
+        script = self.host_control_script
+        self.assertIn("reclaim_unused_docker_images()", script)
+        reclaim = script.split("reclaim_unused_docker_images()", 1)[1].split("deploy_container()", 1)[0]
+        self.assertIn("docker image prune --all --force", reclaim)
+        self.assertNotIn("docker container prune", reclaim)
+        self.assertNotIn("/srv/aiql", reclaim)
+        release = script.split("release_candidate()", 1)[1].split("action=", 1)[0]
+        self.assertLess(
+            release.index("reclaim_unused_docker_images"),
+            release.index('validate_shioaji_candidate "$image"'),
+        )
         self.assertNotIn("AWS_ACCESS_KEY_ID", self.workflow)
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
         trust = self.resources["GitHubDeployRole"]["Properties"]["AssumeRolePolicyDocument"]
