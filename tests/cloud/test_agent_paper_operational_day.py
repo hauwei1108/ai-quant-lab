@@ -173,7 +173,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("paper-day timeline", source)
         self.assertIn("operation-log.sqlite3", source)
 
-    def test_replay_is_manual_isolated_simulation_and_after_operating_day(self):
+    def test_replay_is_manual_isolated_simulation_and_requires_safe_pause(self):
         source = paper_runtime_source()
         workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
         self.assertIn("agent-paper-replay-entry", workflow)
@@ -181,7 +181,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("load_control replay", source)
         self.assertIn("--confirm-simulation", source)
         self.assertIn("agent-paper-replay-", source)
-        self.assertIn('test "$current_hhmm" -ge 1400', source)
+        self.assertIn("require_agent_paper_runtime_safe_paused", source)
+        self.assertNotIn('test "$current_hhmm" -ge 1400', source)
         self.assertIn("/replays/$replay_id.sqlite3", source)
 
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):

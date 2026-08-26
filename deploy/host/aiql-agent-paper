@@ -830,8 +830,7 @@ status)
     ;;
   replay-entry)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper replay-entry OBJECT_KEY" >&2; exit 2; }
-    current_hhmm=$(TZ=Asia/Taipei date +%H%M)
-    test "$current_hhmm" -ge 1400 || { echo "Agent Paper replay is only allowed after the operating day" >&2; exit 1; }
+    require_agent_paper_runtime_safe_paused || { echo "Agent Paper replay requires safe-paused timers and no active Context" >&2; exit 1; }
     test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != activating
     test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != active
     trap cleanup_control EXIT
