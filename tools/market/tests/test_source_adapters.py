@@ -26,6 +26,31 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_dealer_volume_requests_exact_product_and_range(self) -> None:
+        rows = [
+            {"date": "2025-08-19", "dealer_code": "F001000", "dealer_name": "甲期貨", "futures_id": "TX", "volume": 100, "is_after_hour": False}
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ) as urlopen:
+            result = sources.fetch_finmind_dealer_trading_volume(
+                "test-token",
+                dataset="TaiwanFuturesDealerTradingVolumeDaily",
+                product_id="TX",
+                start_date=date(2025, 8, 19),
+                end_date=date(2025, 8, 19),
+                expected_fields=set(rows[0]),
+            )
+
+        self.assertEqual(result, rows)
+        request = urlopen.call_args.args[0]
+        self.assertIn("dataset=TaiwanFuturesDealerTradingVolumeDaily", request.full_url)
+        self.assertIn("data_id=TX", request.full_url)
+        self.assertIn("start_date=2025-08-19", request.full_url)
+        self.assertIn("end_date=2025-08-19", request.full_url)
+
     def test_finmind_securities_lending_all_requests_one_exact_date(self) -> None:
         rows = [
             {

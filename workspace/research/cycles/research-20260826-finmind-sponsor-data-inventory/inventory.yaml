@@ -52,7 +52,8 @@ ranked_candidates:
     documented_update: futures19:00_options18:00
     unique_mechanism: broker-level volume concentration across day and after-hours
     limitation: volume has no signed buy／sell direction and history is shorter
-    decision: next_contract_requires_human_decision
+    decision: probe_passed_hypothesis_frozen_tool_gap_open
+    research_cycle: workspace/research/cycles/research-20260826-finmind-dealer-volume-concentration/batch.yaml
   - rank: 4
     provider_dataset: TaiwanFuturesTick
     membership: backer_or_sponsor_per_contract_one_day

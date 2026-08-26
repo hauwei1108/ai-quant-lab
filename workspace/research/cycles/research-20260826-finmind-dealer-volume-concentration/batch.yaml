@@ -1,0 +1,22 @@
+research_batch_schema_version: 1
+cycle_id: research-20260826-finmind-dealer-volume-concentration
+created_at: 2026-08-26T16:01:20+08:00
+owner: Research Agent
+status: hypothesis_frozen_tool_gap_open
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-26-finmind-dealer-volume-concentration-research.md
+objective: 驗證Sideway Low／Normal中TX與TXO券商成交量同時集中時，隔日TX反轉事件是否自然足量。
+research_family: taiwan-tx-txo-dealer-concentration-sideway-reversal
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 30eb31cb0a9447429b926405b5caa800, strategy_count: 27, matching_family_count: 0}
+memory_recall: workspace/research/cycles/research-20260826-finmind-dealer-volume-concentration/memory-recall.yaml
+probe: probe.yaml
+idea: ideas/taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0.yaml
+hypothesis: hypotheses/taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0.yaml
+config: configs/recent-pre-holdout-coverage.yaml
+tool_gap: tool-gaps/dealer-volume-duckdb-coverage.md
+stop_rule: 總數少於60、任一窗口少於20、或多空任一少於15即不看績效；不改門檻與方向救援。
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,18 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260826-finmind-dealer-volume-concentration
+created_at: 2026-08-26T15:58:40+08:00
+owner: Research Agent
+index: {path: workspace/memory/indexes/2026-08-26/memory-index-e3e34e9862ad7f17f159.json, sha256: 1cc2abae5afaf01bb150d48fdd9b1e83127d2223300b66787b78050bee9f76d3, source_count: 495}
+queries:
+  exact_family: {artifact: workspace/memory/recalls/2026-08-26/memory-recall-0026685af44e7efeada4.json, sha256: a9be1481b519fe548df3e16e0a21d0eca6b9fef2017a701cfe0aa3698d7b95fa, result_count: 0}
+  rejected_concentration: {artifact: workspace/memory/recalls/2026-08-26/memory-recall-ada346b16d4ed9f38896.json, sha256: 28e446fc9a617cb1d85b928f4d6aaae9fc781287b16730fb560bd72d55750eed, result_count: 2}
+repository_deduplication:
+  exact_registered_family_found: false
+  exact_research_family_found: false
+  related_rejected_family:
+    family: taiwan-top10-turnover-concentration-regime-continuation
+    artifact: workspace/research/cycles/research-20260821-finmind-top10-turnover-concentration/conclusion.yaml
+    result: 現貨前十大成交集中後Bull／Bear隔日延續在成本前已虧2756點，禁止同資料家族反向救援
+  distinction: 新規則使用TX與TXO券商橫截面HHI的雙市場同時擁擠，在Sideway檢驗價格反轉；不使用現貨前十大、成交金額或Bull／Bear延續
+prior_information_effect: {independent_oos_claim: forbidden, evaluation_use: exploratory_only, parameter_or_direction_change_after_result: forbidden}
+authority_effect: none

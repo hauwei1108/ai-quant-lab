@@ -1,0 +1,82 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-tx-txo-dealer-concentration-sideway-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-26T16:01:20+08:00
+owner: Research Agent
+engine_id: tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal中TX與TXO券商成交量同時集中後，下一完整TX日盤反轉訊號日方向。
+falsifiable_claim: 總事件至少60、兩段近期各20且多空各15才允許績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: TX and TXO day-session dealer-volume HHI are each at or above their own prior-only 60th percentile in prior-completed Sideway Low or Normal
+  direction: signal-day TX up maps short; down maps long; doji or other Regime is cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: 380-point stop first, otherwise same-contract day close
+parameters:
+  source_product: TX-TXO-DEALER-VOLUME
+  minimum_positive_tx_dealers: 20
+  minimum_positive_txo_dealers: 20
+  metric: dealer_volume_hhi
+  signal_session: day_only
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.60
+  percentile_method: nearest_rank
+  require_both_markets_at_or_above: true
+  direction: reverse_nonzero_signal_day_tx_open_to_close
+  maximum_execution_calendar_gap_days: 4
+  protective_stop_points: 380
+parameter_space: {upper_percentile: [0.60], protective_stop_points: [380], direction: [reversal]}
+parameter_constraints:
+  - TX and TXO day-session positive dealer volumes only; after-hours excluded from signal
+  - each market requires at least20 positive-volume dealers
+  - HHI equals sum of squared positive dealer volume shares
+  - each threshold uses only up to252 prior eligible observations with at least126
+  - both TX and TXO must meet their own threshold
+  - dealer data has no directional information; direction uses TX signal-day open-to-close reversal only
+  - prior-completed Sideway Low or Normal only
+  - same explicit contract, expiry-safe next-day open to stop-or-close, then flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}]
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions: [fewer than60 total events, fewer than20 in either recent window, fewer than15 long or short events, any integrity failure]
+research_lineage:
+  family_id: taiwan-tx-txo-dealer-concentration-sideway-reversal
+  cycle_id: research-20260826-finmind-dealer-volume-concentration
+  hypothesis_fingerprint: d1c8279a8080be1d061876a9faa63e44d9625d4af8016a779a047aa8a6e62caa
+  prior_result_access: family_results_seen
+  prior_result_disclosure: stock top10 turnover concentration continuation rejection reviewed; new provider, Sideway regime and reversal mechanism
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+  trial_declared_before_backtest: true
+trial_governance: {ideas_considered: 1, formal_candidates_selected: 1, formal_candidate_rank: 1, family_trial_number: 1, selection_basis: derivative dealer concentration measures temporary cross-market flow crowding without inventing direction, data_reuse_disclosure: related concentration results seen; exact provider result unseen and local use remains exploratory}
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TX-TXO-DEALER-VOLUME
+    minimum_positive_tx_dealers: 20
+    minimum_positive_txo_dealers: 20
+    metric: dealer_volume_hhi
+    signal_session: day_only
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.60
+    percentile_method: nearest_rank
+    require_both_markets_at_or_above: true
+    direction_alignment: Sideway_reverse_nonzero_tx_return
+    minimum_long_events: 15
+    minimum_short_events: 15
+    minimum_events_each_recent_window: 20
+    recent_windows:
+      - {name: recent_oos_1, start: '2021-10-01', end: '2023-12-29'}
+      - {name: recent_oos_2, start: '2024-01-02', end: '2025-08-19'}

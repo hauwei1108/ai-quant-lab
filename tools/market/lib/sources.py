@@ -1296,6 +1296,61 @@ def fetch_finmind_securities_lending_all(
     return rows
 
 
+def fetch_finmind_dealer_trading_volume(
+    token: str,
+    *,
+    dataset: str,
+    product_id: str,
+    start_date: date,
+    end_date: date,
+    expected_fields: Iterable[str],
+) -> list[dict[str, Any]]:
+    """Fetch dealer-level futures or options volume for one exact product."""
+
+    allowed = {
+        "TaiwanFuturesDealerTradingVolumeDaily": "TX",
+        "TaiwanOptionDealerTradingVolumeDaily": "TXO",
+    }
+    if allowed.get(dataset) != product_id or end_date < start_date:
+        raise MarketSourceError(2, "dealer_volume_request_invalid", "Dealer-volume request is invalid")
+    query = urllib.parse.urlencode(
+        {
+            "dataset": dataset,
+            "data_id": product_id,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(6, "finmind_http_error", "FinMind rejected dealer-volume request", {"http_status": exc.code}) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(6, "finmind_unavailable", "FinMind dealer-volume data is unavailable") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind dealer-volume response is not valid JSON") from exc
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind did not return a data array")
+    if not rows:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no dealer-volume rows")
+    if not all(isinstance(row, dict) for row in rows):
+        raise MarketSourceError(4, "invalid_dataset", "FinMind dealer-volume rows are invalid")
+    missing = set(expected_fields) - set(rows[0])
+    if missing:
+        raise MarketSourceError(4, "schema_mismatch", "FinMind dealer-volume fields do not match contract", {"missing_fields": sorted(missing)})
+    return rows
+
+
 def fetch_finmind_taiex_tpex_total_return(
     token: str,
     start_date: date,

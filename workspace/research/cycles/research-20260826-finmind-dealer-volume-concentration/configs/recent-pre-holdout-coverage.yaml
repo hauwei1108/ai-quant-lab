@@ -1,0 +1,33 @@
+backtest_config_schema_version: 1
+config_id: taiwan-tx-txo-dealer-concentration-sideway-reversal-coverage
+status: frozen
+mode: research
+product: TX
+session: day
+start_date: 2021-04-01
+end_date: 2025-08-19
+evaluation_start_date: 2021-10-01
+evaluation_end_date: 2025-08-19
+source_product: TX-TXO-DEALER-VOLUME
+minimum_positive_tx_dealers: 20
+minimum_positive_txo_dealers: 20
+metric: dealer_volume_hhi
+signal_session: day_only
+reference_observations: 252
+minimum_prior_observations: 126
+upper_percentile: 0.60
+percentile_method: nearest_rank
+require_both_markets_at_or_above: true
+maximum_execution_calendar_gap_days: 4
+minimum_trading_days_to_expiry: 3
+protective_stop_points: 380
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2021-10-01', end: '2023-12-29'}
+  - {name: recent_oos_2, start: '2024-01-02', end: '2025-08-19'}
+final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: sealed}
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -1,0 +1,23 @@
+finmind_data_probe_schema_version: 1
+cycle_id: research-20260826-finmind-dealer-volume-concentration
+created_at: 2026-08-26T16:01:09+08:00
+owner: Market Agent
+status: passed
+provider: FinMind
+datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily]
+product: TX-TXO-DEALER-VOLUME
+requested_date: 2025-08-19
+record_count: 198
+day_session:
+  TX: {positive_dealer_count: 47, total_volume: 211380, hhi: 0.13248976979387472}
+  TXO: {positive_dealer_count: 39, total_volume: 669854, hhi: 0.1279895380864474}
+artifact: {local_ignored_path: workspace/data/market/finmind/TaiwanFuturesDaily/TX-TXO-DEALER-VOLUME/2025-08-19_2025-08-19.17a666eee4ac4852acb9e31f12dfb67f.jsonl, sha256: 0c07743746b34d3f6405e26444074d72ab8f2d92bce27a5ff809fa7cd2ff2d64}
+manifest: {local_ignored_path: workspace/data/market/finmind/TaiwanFuturesDaily/TX-TXO-DEALER-VOLUME/2025-08-19_2025-08-19.17a666eee4ac4852acb9e31f12dfb67f.manifest.json, sha256: 2bcb8f0ab1862e81d3b3b5845ed2e0ad23d9089749a3e0cbf6d6ddf3940b5aca}
+contract_checks:
+  exact_date_and_product: passed
+  unique_dealer_product_session: passed
+  nonnegative_integer_volume: passed
+  day_after_hour_separable: passed
+  directional_information: none
+  qualification_eligible: false
+effects: {strategy: none, paper: none, risk: none, broker: none, aws: none, automation: none, deployment: none, live: none}

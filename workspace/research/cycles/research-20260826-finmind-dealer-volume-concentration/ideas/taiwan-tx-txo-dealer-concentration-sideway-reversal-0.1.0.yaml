@@ -1,0 +1,64 @@
+research_idea_schema_version: 1
+idea_id: taiwan-tx-txo-dealer-concentration-sideway-reversal-0.1.0
+created_at: 2026-08-26T16:01:20+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-tx-txo-dealer-concentration-sideway-reversal
+hypothesis: Sideway Low／Normal中，TX與TXO日盤成交量同時比平常更集中在少數券商時，訊號日價格移動較可能是暫時性大額流量或避險壓力；下一完整TX日盤可能反轉。
+economic_mechanism: 雙市場券商集中代表期貨與選擇權交易同時由少數中介主導，但資料無買賣方向；因此只把集中度當成擁擠／暫時壓力過濾器，方向完全由TX訊號日價格反向決定。
+frontier_distinction:
+  rejected_stock_turnover_concentration: 舊規則用現貨前十大成交金額、Bull／Bear與同向延續；本規則用衍生品券商HHI、Sideway與反轉。
+  rejected_prior_return_reversal: 本規則必須TX與TXO雙市場券商集中同時達門檻，不是單純前日漲跌反轉。
+market: {signal_market: TX and TXO dealer volume, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall: {artifact: workspace/research/cycles/research-20260826-finmind-dealer-volume-concentration/memory-recall.yaml, exact_result_count: 0}
+data_contract:
+  provider: FinMind
+  datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily]
+  source_product: TX-TXO-DEALER-VOLUME
+  instruments: {futures: TX, options: TXO}
+  signal_session: day_only
+  after_hour_rows: preserved_but_excluded_from_signal
+  per_market_metric: HHI of positive dealer volume shares
+  minimum_positive_dealers: {TX: 20, TXO: 20}
+  directional_information: none
+  decision_usable_from: next_trading_day_only
+  qualification_eligible: false
+frozen_event_rule:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  concentration_percentile: 0.60
+  percentile_method: nearest_rank
+  current_day_excluded_from_threshold: true
+  both_markets_required: TX HHI and TXO HHI each at or above its own prior-only 60th percentile
+  regime: prior-completed Sideway Low or Normal only
+  direction: TX signal-day close above open maps to short; close below open maps to long; doji is cash
+  otherwise: cash
+execution:
+  entry: next complete TX day-session open of signal-day explicit near contract
+  protective_stop_points: 380
+  exit: stop first, otherwise same-contract day close
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  data_warmup: 2021-04-01 through 2021-09-30
+  recent_oos_1: 2021-10-01 through 2023-12-29
+  recent_oos_2: 2024-01-02 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  minimum_total_events: 60
+  minimum_each_recent_window: 20
+  minimum_long_events: 15
+  minimum_short_events: 15
+  insufficient_effect: reject_without_performance
+  no_rescue: do not change percentile, HHI formula, require-both rule, Regime, direction, event minimums or holdout
+later_performance_falsification_if_coverage_passes:
+  - combined net points positive at 6 and 8 points per side
+  - net without largest winner positive at 6 and 8 points per side
+  - both windows and both directions disclosed; no requirement every window profitable
+  - all integrity counters zero
+data_reuse: {related_concentration_result_seen: true, exact_provider_result_seen: false, independent_oos_claim: forbidden, evaluation_use: exploratory_only}
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

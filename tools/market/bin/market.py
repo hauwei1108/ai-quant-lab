@@ -120,6 +120,12 @@ SECURITIES_LENDING_EXPECTED_FIELDS = {
     "original_return_date",
     "original_lending_period",
 }
+FUTURES_DEALER_VOLUME_EXPECTED_FIELDS = {
+    "date", "dealer_code", "dealer_name", "futures_id", "volume", "is_after_hour",
+}
+OPTION_DEALER_VOLUME_EXPECTED_FIELDS = {
+    "date", "dealer_code", "dealer_name", "option_id", "volume", "is_after_hour",
+}
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -963,6 +969,28 @@ def request_finmind_securities_lending_all(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_dealer_trading_volume(
+    token: str,
+    *,
+    dataset: str,
+    product_id: str,
+    start_date: date,
+    end_date: date,
+    expected_fields: set[str],
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_dealer_trading_volume(
+            token,
+            dataset=dataset,
+            product_id=product_id,
+            start_date=start_date,
+            end_date=end_date,
+            expected_fields=expected_fields,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def normalize_finmind_margin_maintenance_rows(
     rows: list[dict[str, Any]],
     *,
@@ -1101,6 +1129,76 @@ def normalize_finmind_securities_lending_rows(
             item["original_lending_period"],
         ),
     )
+
+
+def normalize_finmind_dealer_volume_rows(
+    rows: list[dict[str, Any]],
+    *,
+    trading_date: date,
+    instrument_type: str,
+    instrument_id: str,
+) -> list[dict[str, Any]]:
+    id_field = "futures_id" if instrument_type == "futures" else "option_id"
+    expected = FUTURES_DEALER_VOLUME_EXPECTED_FIELDS if instrument_type == "futures" else OPTION_DEALER_VOLUME_EXPECTED_FIELDS
+    normalized: list[dict[str, Any]] = []
+    seen: set[tuple[str, bool]] = set()
+    for row in rows:
+        missing = expected - set(row)
+        if missing:
+            raise CliError(4, "dealer_volume_schema_mismatch", "券商成交量欄位與契約不符", {"missing_fields": sorted(missing)})
+        if str(row.get("date")) != trading_date.isoformat() or str(row.get(id_field)) != instrument_id:
+            raise CliError(4, "dealer_volume_identity_invalid", "券商成交量日期或商品不符")
+        dealer_code = str(row.get("dealer_code", "")).strip()
+        dealer_name = str(row.get("dealer_name", "")).strip()
+        raw_after_hour = row.get("is_after_hour")
+        if raw_after_hour not in (False, True, 0, 1):
+            raise CliError(4, "dealer_volume_session_invalid", "券商成交量日夜盤欄位無效")
+        after_hour = bool(raw_after_hour)
+        volume = numeric(row.get("volume"))
+        key = (dealer_code, after_hour)
+        if (
+            not dealer_code
+            or not dealer_name
+            or key in seen
+            or volume is None
+            or not math.isfinite(volume)
+            or volume < 0
+            or not volume.is_integer()
+        ):
+            raise CliError(4, "dealer_volume_row_invalid", "券商成交量資料列無效或重複")
+        seen.add(key)
+        normalized.append(
+            {
+                "date": trading_date.isoformat(),
+                "dealer_code": dealer_code,
+                "dealer_name": dealer_name,
+                "instrument_type": instrument_type,
+                "instrument_id": instrument_id,
+                "volume": int(volume),
+                "is_after_hour": after_hour,
+            }
+        )
+    if not normalized:
+        raise CliError(4, "dealer_volume_data_unavailable", "沒有完整券商成交量資料")
+    return sorted(normalized, key=lambda item: (item["instrument_id"], item["is_after_hour"], item["dealer_code"]))
+
+
+def dealer_volume_summary(rows: list[dict[str, Any]], instrument_id: str) -> dict[str, Any]:
+    positive = [
+        int(row["volume"])
+        for row in rows
+        if row["instrument_id"] == instrument_id
+        and row["is_after_hour"] is False
+        and int(row["volume"]) > 0
+    ]
+    total = sum(positive)
+    if total <= 0:
+        raise CliError(4, "dealer_volume_day_session_unavailable", f"{instrument_id}日盤沒有正成交量")
+    return {
+        "positive_dealer_count": len(positive),
+        "total_volume": total,
+        "hhi": sum((volume / total) ** 2 for volume in positive),
+    }
 
 
 def taiwan_research_request_dates(start_date: date, end_date: date) -> list[date]:
@@ -5025,6 +5123,92 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "tx-txo-dealer-volume":
+        product = args.product.upper()
+        if product != "TX-TXO-DEALER-VOLUME":
+            raise CliError(2, "dealer_volume_product_invalid", "券商成交量契約只接受TX-TXO-DEALER-VOLUME")
+        start_date = parse_date(args.start, "開始日期")
+        end_date = parse_date(args.end, "結束日期")
+        if start_date != end_date:
+            raise CliError(2, "dealer_volume_probe_range_invalid", "券商成交量探針每次只接受一個日期")
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "datasets": ["TaiwanFuturesDealerTradingVolumeDaily", "TaiwanOptionDealerTradingVolumeDaily"],
+                    "product": product,
+                    "date": start_date.isoformat(),
+                    "directional_information": "none",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+        futures_rows = request_finmind_dealer_trading_volume(
+            token,
+            dataset="TaiwanFuturesDealerTradingVolumeDaily",
+            product_id="TX",
+            start_date=start_date,
+            end_date=end_date,
+            expected_fields=FUTURES_DEALER_VOLUME_EXPECTED_FIELDS,
+        )
+        option_rows = request_finmind_dealer_trading_volume(
+            token,
+            dataset="TaiwanOptionDealerTradingVolumeDaily",
+            product_id="TXO",
+            start_date=start_date,
+            end_date=end_date,
+            expected_fields=OPTION_DEALER_VOLUME_EXPECTED_FIELDS,
+        )
+        rows = [
+            *normalize_finmind_dealer_volume_rows(
+                futures_rows, trading_date=start_date, instrument_type="futures", instrument_id="TX"
+            ),
+            *normalize_finmind_dealer_volume_rows(
+                option_rows, trading_date=start_date, instrument_type="options", instrument_id="TXO"
+            ),
+        ]
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanFuturesDealerTradingVolumeDaily+TaiwanOptionDealerTradingVolumeDaily",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "instrument_ids": ["TX", "TXO"],
+                "signal_session": "day_only",
+                "after_hour_rows_preserved_but_not_signal": True,
+                "directional_information": "none",
+                "decision_usable_from": "next_trading_day_only",
+                "research_only": True,
+                "qualification_eligible": False,
+            },
+        )
+        data.update(
+            {
+                "day_session": {
+                    "TX": dealer_volume_summary(rows, "TX"),
+                    "TXO": dealer_volume_summary(rows, "TXO"),
+                },
+                "directional_information": "none",
+                "research_only": True,
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "securities-lending-all":
         product = args.product.upper()
         if product != "TAIWAN-SECURITIES-LENDING-ALL":

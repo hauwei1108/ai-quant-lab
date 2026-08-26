@@ -133,6 +133,17 @@ SECURITIES_LENDING_SAMPLE_ROWS = [
     },
 ]
 
+FUTURES_DEALER_SAMPLE_ROWS = [
+    {"date": "2025-08-19", "dealer_code": "F001000", "dealer_name": "甲期貨", "futures_id": "TX", "volume": 100, "is_after_hour": False},
+    {"date": "2025-08-19", "dealer_code": "F002000", "dealer_name": "乙期貨", "futures_id": "TX", "volume": 300, "is_after_hour": False},
+    {"date": "2025-08-19", "dealer_code": "F001000", "dealer_name": "甲期貨", "futures_id": "TX", "volume": 50, "is_after_hour": True},
+]
+
+OPTION_DEALER_SAMPLE_ROWS = [
+    {"date": "2025-08-19", "dealer_code": "F001000", "dealer_name": "甲期貨", "option_id": "TXO", "volume": 200, "is_after_hour": False},
+    {"date": "2025-08-19", "dealer_code": "F002000", "dealer_name": "乙期貨", "option_id": "TXO", "volume": 200, "is_after_hour": False},
+]
+
 
 class FakeHttpResponse:
     def __init__(self, payload: bytes) -> None:
@@ -2342,6 +2353,42 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(status_exit, 0)
                 self.assertEqual(status["data"]["record_count"], 4)
                 self.assertEqual(status["data"]["observation_date_count"], 2)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_tx_txo_dealer_volume_probe_is_direction_neutral(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="tx-txo-dealer-volume",
+                product="TX-TXO-DEALER-VOLUME",
+                start="2025-08-19",
+                end="2025-08-19",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_dealer_trading_volume",
+                        side_effect=[FUTURES_DEALER_SAMPLE_ROWS, OPTION_DEALER_SAMPLE_ROWS],
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(args)
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 5)
+                self.assertEqual(envelope["data"]["day_session"]["TX"]["positive_dealer_count"], 2)
+                self.assertAlmostEqual(envelope["data"]["day_session"]["TX"]["hhi"], 0.625)
+                self.assertAlmostEqual(envelope["data"]["day_session"]["TXO"]["hhi"], 0.5)
+                self.assertEqual(envelope["data"]["directional_information"], "none")
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertNotIn("test-token", json.dumps(envelope))
             finally:
                 market_cli.DATA_ROOT = original_root
 
