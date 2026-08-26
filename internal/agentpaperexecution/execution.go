@@ -22,7 +22,8 @@ var (
 	sha256Pattern           = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-var brokerStateRetryDelay = time.Second
+var brokerStateRetryDelay = 20 * time.Second
+var brokerStateRetryAttempts = 4
 var brokerSnapshotRetryDelay = 20 * time.Second
 var brokerSnapshotRetryAttempts = 4
 
@@ -194,7 +195,7 @@ func retryBrokerOrderState(ctx context.Context, operation func() (OrderStatus, e
 func retryBrokerSnapshot(ctx context.Context, operation func() (AccountSnapshot, error), valid func(AccountSnapshot) bool) (AccountSnapshot, error) {
 	var snapshot AccountSnapshot
 	var err error
-	for attempt := 1; attempt <= 3; attempt++ {
+	for attempt := 1; attempt <= brokerStateRetryAttempts; attempt++ {
 		snapshot, err = operation()
 		if err == nil && valid(snapshot) {
 			return snapshot, nil
@@ -202,7 +203,7 @@ func retryBrokerSnapshot(ctx context.Context, operation func() (AccountSnapshot,
 		if err == nil {
 			err = ErrBrokerStateUnknown
 		}
-		if attempt == 3 {
+		if attempt == brokerStateRetryAttempts {
 			break
 		}
 		timer := time.NewTimer(brokerSnapshotRetryDelay)
