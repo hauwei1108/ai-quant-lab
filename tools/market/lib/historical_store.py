@@ -106,6 +106,11 @@ def canonical_dealer_volume_rows(rows: list[dict[str, Any]]) -> bytes:
     return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
 
 
+def canonical_tick_time_burst_rows(rows: list[dict[str, Any]]) -> bytes:
+    ordered = sorted(rows, key=lambda row: (str(row.get("date", "")), str(row.get("contract_date", ""))))
+    return ("\n".join(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for row in ordered) + "\n").encode("utf-8") if ordered else b""
+
+
 def database_path(data_root: Path) -> Path:
     return data_root / STORE_FILE_NAME
 
@@ -298,6 +303,43 @@ class HistoricalStore:
             )
             """
         )
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS tick_time_burst_observations (
+                dataset VARCHAR NOT NULL, product VARCHAR NOT NULL, observation_date DATE NOT NULL,
+                contract_date VARCHAR NOT NULL, row_json VARCHAR NOT NULL,
+                PRIMARY KEY (dataset, product, observation_date, contract_date)
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS tick_time_burst_batch_membership (
+                batch_id VARCHAR NOT NULL, dataset VARCHAR NOT NULL, product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL, contract_date VARCHAR NOT NULL,
+                PRIMARY KEY (batch_id, dataset, product, observation_date, contract_date)
+            )
+        """)
+
+    def ingest_tick_time_burst(self, *, batch_id: str, source: str, dataset: str, product: str,
+                               requested_start: date, requested_end: date, fetched_at: str,
+                               rows: list[dict[str, Any]], safety_contract: dict[str, Any]) -> StoredBatch:
+        raw = canonical_tick_time_burst_rows(rows); digest = hashlib.sha256(raw).hexdigest()
+        dates = sorted({str(row["date"]) for row in rows}); connection = self._connect(); inserted = 0
+        try:
+            connection.execute("BEGIN TRANSACTION")
+            if connection.execute("SELECT 1 FROM historical_batches WHERE batch_id=?", [batch_id]).fetchone(): raise HistoricalStoreError("historical batch identity already exists")
+            for row in rows:
+                row_json = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                key = [dataset, product, str(row["date"]), str(row["contract_date"])]
+                existing = connection.execute("SELECT row_json FROM tick_time_burst_observations WHERE dataset=? AND product=? AND observation_date=? AND contract_date=?", key).fetchone()
+                if existing is not None and existing[0] != row_json: raise HistoricalStoreError("an existing observation has different values")
+                if existing is None:
+                    connection.execute("INSERT INTO tick_time_burst_observations VALUES (?, ?, ?, ?, ?)", [*key, row_json]); inserted += 1
+                connection.execute("INSERT INTO tick_time_burst_batch_membership VALUES (?, ?, ?, ?, ?)", [batch_id, *key])
+            connection.execute("INSERT INTO historical_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [batch_id, source, dataset, product, requested_start.isoformat(), requested_end.isoformat(), dates[0] if dates else None, dates[-1] if dates else None, fetched_at, len(rows), digest, json.dumps(safety_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"))])
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK"); raise
+        finally: connection.close()
+        return StoredBatch(batch_id, len(rows), inserted, requested_start.isoformat(), requested_end.isoformat(), dates[0] if dates else None, dates[-1] if dates else None, digest, self.path)
 
     def ingest_dealer_volume(self, *, batch_id: str, source: str, dataset: str, product: str,
                              requested_start: date, requested_end: date, fetched_at: str,

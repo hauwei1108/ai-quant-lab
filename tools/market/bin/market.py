@@ -1229,6 +1229,31 @@ def select_expiry_safe_tick_contract(contracts: set[str], trading_date: date) ->
     return min(candidates)[1]
 
 
+def summarize_tick_time_burst(raw_rows: list[dict[str, Any]], trading_date: date) -> dict[str, Any]:
+    normalized: list[tuple[datetime, str, float]] = []
+    for row in raw_rows:
+        try:
+            timestamp = datetime.fromisoformat(str(row["date"])); price = float(row["price"]); volume = float(row["volume"])
+        except (KeyError, TypeError, ValueError):
+            raise CliError(4, "futures_tick_value_invalid", "Tick時間或數值無效")
+        contract = str(row.get("contract_date", ""))
+        if timestamp.date() != trading_date or not re.fullmatch(r"\d{6}", contract):
+            continue
+        if not math.isfinite(price) or price <= 0 or not math.isfinite(volume) or volume <= 0 or not volume.is_integer():
+            continue
+        if time(8, 45) <= timestamp.time() <= time(13, 44, 59): normalized.append((timestamp, contract, price))
+    if not normalized: raise CliError(4, "futures_tick_day_session_empty", "指定日期沒有可用日盤TX單腿Tick")
+    selected = select_expiry_safe_tick_contract({contract for _, contract, _ in normalized}, trading_date)
+    selected_ticks = sorted((timestamp, price) for timestamp, contract, price in normalized if contract == selected)
+    early = [(timestamp, price) for timestamp, price in selected_ticks if time(8,45) <= timestamp.time() < time(9,15)]
+    if not early: raise CliError(4, "futures_tick_early_session_empty", "近月契約早盤30分鐘沒有Tick")
+    minute_counts: dict[str, int] = defaultdict(int)
+    for timestamp, _ in early: minute_counts[timestamp.strftime("%H:%M")] += 1
+    entry = next((price for timestamp, price in selected_ticks if timestamp.time() >= time(9,15)), None)
+    exit_price = next((price for timestamp, price in reversed(selected_ticks) if timestamp.time() <= time(13,44,59)), None)
+    return {"date": trading_date.isoformat(), "contract_date": selected, "early_tick_count": len(early), "max_minute_tick_count": max(minute_counts.values()), "burst_share": max(minute_counts.values()) / len(early), "early_open": early[0][1], "early_close": early[-1][1], "early_absolute_return": abs(early[-1][1] / early[0][1] - 1.0), "post_0915_entry_price": entry, "day_exit_price": exit_price, "observation_status": "complete", "decision_usable_from": "same_day_after_09_15"}
+
+
 def taiwan_research_request_dates(start_date: date, end_date: date) -> list[date]:
     """Use the verified TX history as the bounded Taiwan trading-day calendar."""
 
@@ -5151,6 +5176,25 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "futures-tick-time-burst":
+        if args.product.upper() != "TX-TICK-TIME-BURST": raise CliError(2, "futures_tick_product_invalid", "Tick時間擠壓只接受TX-TICK-TIME-BURST")
+        start_date = parse_date(args.start, "開始日期"); end_date = parse_date(args.end, "結束日期")
+        if end_date < start_date or (end_date-start_date).days > 31: raise CliError(2, "futures_tick_range_invalid", "Tick時間擠壓每批最多32個日曆日")
+        dates = taiwan_research_request_dates(start_date, end_date); run_id = uuid.uuid4().hex
+        if args.dry_run: return make_envelope("data sync", run_id=run_id, data={"dry_run": True, "dataset": "TaiwanFuturesTick", "product": "TX-TICK-TIME-BURST", "trading_date_count": len(dates), "research_only": True, "qualification_eligible": False}, evidence=evidence), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token: raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+        summaries=[]; missing=[]
+        for day in dates:
+            try: summaries.append(summarize_tick_time_burst(request_finmind_futures_tick(token, "TX", day), day))
+            except CliError as exc:
+                if exc.error_code in {"empty_dataset", "futures_tick_day_session_empty", "futures_tick_early_session_empty", "futures_tick_expiry_safe_contract_unavailable"}: missing.append(day.isoformat()); continue
+                raise
+        if not summaries: raise CliError(4, "futures_tick_data_unavailable", "本批沒有可用Tick時間擠壓摘要")
+        contract={"request_scope":"selected_near_month_tick_time_burst", "contract_rule":"verified_expiry_safe_more_than_3_trading_days", "session":"08:45_to_13:44:59", "burst_metric":"max_one_minute_tick_count_divided_by_early_tick_count", "tick_volume_basis":"double_sided_not_used", "immutable":True,"read_only":True,"qualification_eligible":False,"account_queries":False,"order_effect":"none","paper_effect":"none","live_effect":"none"}
+        try: stored=historical_store.HistoricalStore(historical_store.database_path(DATA_ROOT)).ingest_tick_time_burst(batch_id=run_id, source="finmind", dataset="TaiwanFuturesTickTimeBurst", product="TX-TICK-TIME-BURST", requested_start=start_date, requested_end=end_date, fetched_at=now_iso(), rows=summaries, safety_contract=contract)
+        except historical_store.HistoricalStoreError as exc: raise CliError(4, "futures_tick_store_invalid", str(exc)) from exc
+        return make_envelope("data sync", run_id=run_id, data={"dataset":"TaiwanFuturesTickTimeBurst","product":"TX-TICK-TIME-BURST","record_count":stored.record_count,"data_start":stored.data_start,"data_end":stored.data_end,"missing_dates":missing,"artifact":str(stored.database_path),"storage_format":"duckdb","sha256":stored.data_sha256,"research_only":True,"qualification_eligible":False,"order_effect":"none"}, evidence=evidence),0
     if args.source == "finmind" and args.dataset == "futures-tick-early-probe":
         if args.product.upper() != "TX-TICK-EARLY-PROBE":
             raise CliError(2, "futures_tick_product_invalid", "Tick探針只接受TX-TICK-EARLY-PROBE")
