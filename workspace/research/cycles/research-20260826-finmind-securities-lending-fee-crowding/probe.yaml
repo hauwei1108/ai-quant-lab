@@ -1,0 +1,33 @@
+finmind_data_probe_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T08:28:50+08:00
+owner: Market Agent
+status: passed
+provider: FinMind
+dataset: TaiwanStockSecuritiesLending
+product: TAIWAN-SECURITIES-LENDING-ALL
+requested_date: 2025-08-19
+record_count: 808
+unique_stock_count: 330
+transaction_types: [競價, 議借]
+fee_rate_range: {minimum: 0.01, maximum: 16.0}
+artifact:
+  local_ignored_path: workspace/data/market/finmind/TaiwanFuturesDaily/TAIWAN-SECURITIES-LENDING-ALL/2025-08-19_2025-08-19.0e274b18a43b4e81bf2f59080594cf28.jsonl
+  sha256: 6a74f65209243a9426d2e5e4cf8e23a6b3c7bcd628588afacbce649bcf33ca80
+manifest:
+  local_ignored_path: workspace/data/market/finmind/TaiwanFuturesDaily/TAIWAN-SECURITIES-LENDING-ALL/2025-08-19_2025-08-19.0e274b18a43b4e81bf2f59080594cf28.manifest.json
+  sha256: 2c392f46bc478cc97e6bd58bb94d205f32938ca0522d98d124d22cffe8c3648a
+contract_checks:
+  exact_requested_date_only: passed
+  required_fields_and_finite_values: passed
+  positive_volume_close_and_lending_period: passed
+  nonnegative_fee_rate: passed
+  original_return_date_field_present_in_probe: passed
+  token_or_account_identity_exposed: false
+  qualification_eligible: false
+limitations:
+  - a lending transaction is not proof that the borrowed security was immediately sold short
+  - multiple rows for the same stock are legitimate separate transactions
+  - current market membership cannot be used to backfill historical membership
+  - original_return_date may be blank or earlier than transaction date in history and is preserved without interpretation
+effects: {strategy: none, paper: none, risk: none, broker: none, aws: none, automation: none, deployment: none, live: none}

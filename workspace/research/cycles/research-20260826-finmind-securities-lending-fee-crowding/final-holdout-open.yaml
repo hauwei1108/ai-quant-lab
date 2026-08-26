@@ -1,0 +1,26 @@
+final_holdout_open_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T09:03:00+08:00
+owner: Research Agent
+status: authorized_once_by_predeclared_rule
+period: 2025-08-20 through 2026-08-19
+reason: Pre-holdout Coverage passed 110／44／65 events; baseline and stress combined net were positive and remained positive without the largest winner, so the unchanged rule may open the final unseen year once under research-sample-recency.md.
+pre_holdout_evidence:
+  coverage: {artifact: coverage/recent-pre-holdout.json, sha256: 5ac55a8c8a1b3d4688386e61d05ef1e3fc236e8d43f4bd9a9b22bcf18f8857d5}
+  baseline: {run_id: bt-a62f0b19bdbadb018799, sha256: b1002912dbcb1d53a6f3aee3f70cd4d125dd6dc62247230e96b568af278456e2, net_points: 862, net_without_largest: 487}
+  stress: {run_id: bt-e2caa3618048c89e8a1c, sha256: 3983e5fd423b8f057879dcecce227743e00181a91d415d6870c5ef7b003ba4f9, net_points: 422, net_without_largest: 51}
+unchanged_contract:
+  hypothesis_fingerprint: 1b4dca0fcc1a4bf3d0c4fb9c8fbc77541bc5e4218869a3e9184543f7a9ab5e69
+  parameters_changed: false
+  direction_changed: false
+  regime_changed: false
+  cost_changed: false
+holdout_falsification:
+  minimum_round_trips: 12
+  baseline_net_positive: required
+  stress_net_positive: required
+  baseline_net_without_largest_positive: required
+  stress_net_without_largest_positive: required
+  all_integrity_counters_zero: required
+failure_effect: no AWS Development promotion; retain only as historical exploratory observation and require prospective evidence for any future revisit
+effects: {strategy: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

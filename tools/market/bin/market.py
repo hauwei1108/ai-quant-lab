@@ -110,6 +110,16 @@ MARGIN_MAINTENANCE_EXPECTED_FIELDS = {
     "margin_ratio",
     "margin_maintenance",
 }
+SECURITIES_LENDING_EXPECTED_FIELDS = {
+    "date",
+    "stock_id",
+    "transaction_type",
+    "volume",
+    "fee_rate",
+    "close",
+    "original_return_date",
+    "original_lending_period",
+}
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -939,6 +949,20 @@ def request_finmind_margin_maintenance_all(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_securities_lending_all(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_securities_lending_all(
+            token,
+            trading_date,
+            expected_fields=SECURITIES_LENDING_EXPECTED_FIELDS,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def normalize_finmind_margin_maintenance_rows(
     rows: list[dict[str, Any]],
     *,
@@ -994,7 +1018,92 @@ def normalize_finmind_margin_maintenance_rows(
     return sorted(normalized, key=lambda item: item["stock_id"])
 
 
-def margin_maintenance_request_dates(start_date: date, end_date: date) -> list[date]:
+def normalize_finmind_securities_lending_rows(
+    rows: list[dict[str, Any]],
+    *,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for row in rows:
+        missing = SECURITIES_LENDING_EXPECTED_FIELDS - set(row)
+        if missing:
+            raise CliError(
+                4,
+                "securities_lending_schema_mismatch",
+                "借券成交資料欄位與契約不符",
+                {"missing_fields": sorted(missing)},
+            )
+        if str(row.get("date")) != trading_date.isoformat():
+            raise CliError(4, "securities_lending_date_mismatch", "借券成交資料包含非指定日期")
+        stock_id = str(row.get("stock_id", "")).strip()
+        transaction_type = str(row.get("transaction_type", "")).strip()
+        return_date = row.get("original_return_date")
+        volume = numeric(row.get("volume"))
+        fee_rate = numeric(row.get("fee_rate"))
+        close = numeric(row.get("close"))
+        lending_period = numeric(row.get("original_lending_period"))
+        if not stock_id or not transaction_type:
+            raise CliError(4, "securities_lending_identity_invalid", "借券成交股票或交易類型空白")
+        invalid_fields: list[str] = []
+        if volume is None or not math.isfinite(volume) or volume <= 0 or not volume.is_integer():
+            invalid_fields.append("volume")
+        if fee_rate is None or not math.isfinite(fee_rate) or fee_rate < 0:
+            invalid_fields.append("fee_rate")
+        if close is None or not math.isfinite(close) or close <= 0:
+            invalid_fields.append("close")
+        if (
+            lending_period is None
+            or not math.isfinite(lending_period)
+            or lending_period < 0
+            or not lending_period.is_integer()
+        ):
+            invalid_fields.append("original_lending_period")
+        if invalid_fields:
+            raise CliError(
+                4,
+                "securities_lending_numeric_invalid",
+                "借券成交數值或約定日期不合理",
+                {
+                    "date": trading_date.isoformat(),
+                    "stock_id": stock_id,
+                    "invalid_fields": invalid_fields,
+                    "values": {
+                        "volume": row.get("volume"),
+                        "fee_rate": row.get("fee_rate"),
+                        "close": row.get("close"),
+                        "original_return_date": return_date,
+                        "original_lending_period": row.get("original_lending_period"),
+                    },
+                },
+            )
+        normalized.append(
+            {
+                "date": trading_date.isoformat(),
+                "stock_id": stock_id,
+                "transaction_type": transaction_type,
+                "volume": int(volume),
+                "fee_rate": fee_rate,
+                "close": close,
+                "original_return_date": return_date,
+                "original_lending_period": int(lending_period),
+            }
+        )
+    if not normalized:
+        raise CliError(4, "securities_lending_data_unavailable", "沒有完整借券成交資料")
+    return sorted(
+        normalized,
+        key=lambda item: (
+            item["stock_id"],
+            item["transaction_type"],
+            item["fee_rate"],
+            item["volume"],
+            item["original_return_date"],
+            item["original_lending_period"],
+        ),
+    )
+
+
+def taiwan_research_request_dates(start_date: date, end_date: date) -> list[date]:
     """Use the verified TX history as the bounded Taiwan trading-day calendar."""
 
     rows, _ = load_rows("TX")
@@ -4916,6 +5025,135 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "securities-lending-all":
+        product = args.product.upper()
+        if product != "TAIWAN-SECURITIES-LENDING-ALL":
+            raise CliError(
+                2,
+                "securities_lending_product_invalid",
+                "FinMind securities-lending-all只接受TAIWAN-SECURITIES-LENDING-ALL",
+            )
+        start_date = parse_date(args.start, "開始日期")
+        end_date = parse_date(args.end, "結束日期")
+        if end_date < start_date or (end_date - start_date).days > 366:
+            raise CliError(2, "securities_lending_date_range_invalid", "借券成交每批必須是正向且不超過367個日曆日")
+        request_dates = taiwan_research_request_dates(start_date, end_date)
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockSecuritiesLending",
+                    "product": product,
+                    "requested_start": start_date.isoformat(),
+                    "requested_end": end_date.isoformat(),
+                    "trading_date_count": len(request_dates),
+                    "request_scope": "trading_dates_all_securities_lending_transactions",
+                    "finmind_token": "可用" if bool(os.environ.get("FINMIND_TOKEN")) else "不可用",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+        rows: list[dict[str, Any]] = []
+        missing_provider_dates: list[str] = []
+        for trading_date in request_dates:
+            try:
+                raw_rows = request_finmind_securities_lending_all(token, trading_date)
+            except CliError as exc:
+                if exc.error_code != "empty_dataset":
+                    raise
+                missing_provider_dates.append(trading_date.isoformat())
+                continue
+            rows.extend(normalize_finmind_securities_lending_rows(raw_rows, trading_date=trading_date))
+        safety_contract = {
+            "request_scope": "trading_dates_all_securities_lending_transactions",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "per_stock_fee_aggregation": "volume_weighted_mean",
+            "daily_market_fee_aggregation": "cross_sectional_median",
+            "transaction_type_filter": "none",
+            "provider_update_time": "Monday_to_Friday_15_00_actual_API_data_controls",
+            "decision_usable_from": "next_trading_day_only",
+            "duplicates_may_be_distinct_transactions": True,
+            "missing_provider_dates": missing_provider_dates,
+            "immutable": True,
+            "read_only": True,
+            "research_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        path = historical_store.database_path(DATA_ROOT)
+        store = historical_store.HistoricalStore(path)
+        try:
+            stored = store.ingest_securities_lending(
+                batch_id=run_id,
+                source="finmind",
+                dataset="TaiwanStockSecuritiesLending",
+                product=product,
+                requested_start=start_date,
+                requested_end=end_date,
+                fetched_at=now_iso(),
+                rows=rows,
+                safety_contract=safety_contract,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "securities_lending_store_invalid", str(exc)) from exc
+        fee_rates = [float(row["fee_rate"]) for row in rows]
+        data = {
+            "source": "finmind",
+            "dataset": "TaiwanStockSecuritiesLending",
+            "product": product,
+            "requested_start": stored.requested_start,
+            "requested_end": stored.requested_end,
+            "data_start": stored.data_start,
+            "data_end": stored.data_end,
+            "trading_date_count": len(request_dates),
+            "observed_trading_date_count": len(request_dates) - len(missing_provider_dates),
+            "missing_provider_dates": missing_provider_dates,
+            "record_count": stored.record_count,
+            "inserted_record_count": stored.inserted_record_count,
+            "sha256": stored.data_sha256,
+            "artifact": str(stored.database_path),
+            "storage_format": "duckdb",
+            "request_scope": safety_contract["request_scope"],
+            "unique_stock_count": len({str(row["stock_id"]) for row in rows}),
+            "transaction_types": sorted({str(row["transaction_type"]) for row in rows}),
+            "fee_rate_min": min(fee_rates),
+            "fee_rate_max": max(fee_rates),
+            "research_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        evidence.append(
+            {
+                "type": "research_database_batch",
+                "path": str(stored.database_path),
+                "batch_id": run_id,
+                "sha256": stored.data_sha256,
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data=data,
+            evidence=evidence,
+        ), 0
     if args.source == "finmind" and args.dataset == "margin-maintenance-all":
         product = args.product.upper()
         if product != "TAIWAN-MARGIN-MAINTENANCE-ALL":
@@ -4928,7 +5166,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         end_date = parse_date(args.end, "結束日期")
         if end_date < start_date or (end_date - start_date).days > 366:
             raise CliError(2, "margin_maintenance_date_range_invalid", "融資維持率每批必須是正向且不超過367個日曆日")
-        request_dates = margin_maintenance_request_dates(start_date, end_date)
+        request_dates = taiwan_research_request_dates(start_date, end_date)
         run_id = uuid.uuid4().hex
         if args.dry_run:
             return make_envelope(
@@ -5436,6 +5674,44 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         try:
             status = store.margin_maintenance_status(
                 dataset="TaiwanStockMarginMaintenance",
+                product=product,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "data_unavailable", str(exc)) from exc
+        latest = date.fromisoformat(status["data_end"])
+        days_old = (datetime.now(TAIPEI).date() - latest).days
+        warnings = []
+        if days_old > 5:
+            warnings.append("最新資料距今天超過五個日曆日，使用前需確認交易日")
+        evidence.append(
+            {
+                "type": "research_database",
+                "path": str(path),
+                "storage_format": "duckdb",
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope(
+            "data status",
+            data={
+                "product": product,
+                **status,
+                "partition_count": status["batch_count"],
+                "days_old": days_old,
+                "sessions": [],
+                "storage_format": "duckdb",
+                "artifact": str(path),
+                "qualification_eligible": False,
+            },
+            evidence=evidence,
+            warnings=warnings,
+        ), 0
+    if product == "TAIWAN-SECURITIES-LENDING-ALL":
+        path = historical_store.database_path(DATA_ROOT)
+        store = historical_store.HistoricalStore(path)
+        try:
+            status = store.securities_lending_status(
+                dataset="TaiwanStockSecuritiesLending",
                 product=product,
             )
         except historical_store.HistoricalStoreError as exc:

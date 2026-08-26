@@ -47,6 +47,10 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
   與TX距離至少0.5%、Sideway Low／Normal朝magnet方向。總事件至少120、多空各至少30，
   `recent_oos_1`／`recent_oos_2`各至少40；Candidate Profile、Artifact事件數、窗口、SHA與空的
   `failed_gates`必須完全一致。登錄只建立`idea`，不代表績效、Signal或Paper資格。
+- `tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday` 的登錄只接受凍結的四碼證券借券
+  成交量加權費率、跨股票中位數、prior-only 70% 分位與 Sideway Low／Normal 多方 Profile；總事件
+  至少100、`recent_oos_1`／`recent_oos_2`各至少40、空方固定為0且 `failed_gates` 必須為空。
+  登錄只建立 `idea`，不代表目前 Edge、AWS Qualification、Paper 或交易權限。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 的登錄只接受凍結的 TWSE 官方電子／
   金融五觀察累積領先 Profile：總事件至少 120、多方與空方各至少 30，`recent_oos_1`／
   `recent_oos_2` 各至少 40。Candidate 與 Coverage Artifact 的五日規則、Sideway 延續方向、窗口、

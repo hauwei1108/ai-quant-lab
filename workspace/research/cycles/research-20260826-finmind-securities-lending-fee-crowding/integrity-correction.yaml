@@ -1,0 +1,19 @@
+research_integrity_correction_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T09:01:00+08:00
+owner: Backtest Agent
+status: corrected_before_accepted_performance
+failed_run:
+  run_id: bt-9be60c469d491cb0bbce
+  artifact_sha256: 2de8bd6224a902f6203f9ab3819a010cf302d929d27e56e90440529cc7613143
+  observed_round_trips: 0
+  accepted_as_performance: false
+root_cause: Run path selected one bounded TX snapshot ending 2018-12-28 for a 2018-06-01 through 2025-08-19 config, leaving no evaluation-period series; Coverage correctly used merged verified TX batches and counted 110 events.
+correction: The securities-lending fee engine now uses the same merged, date-bounded TX loader as Coverage; a new engine-source hash and run ID are required.
+strategy_math_changed: false
+hypothesis_changed: false
+sample_or_threshold_changed: false
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -63,6 +63,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
+    "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -296,6 +297,58 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": 30,
             "minimum_short_events": 30,
             "minimum_recent_window_events": dict(recent_minimums),
+            "recent_windows": normalized_windows,
+        }
+    if candidate.get("engine_id") == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-SECURITIES-LENDING-ALL",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "minimum_unique_security_count": 100,
+            "per_stock_fee_aggregation": "volume_weighted_mean",
+            "daily_market_fee_aggregation": "cross_sectional_median",
+            "transaction_type_filter": "none",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.70,
+            "percentile_method": "nearest_rank",
+            "threshold_comparison": "at_or_above",
+            "maximum_execution_calendar_gap_days": 4,
+            "protective_stop_points": 380,
+            "direction_alignment": "Sideway_Low_Normal_long",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+                for item in windows
+            ]
+            if isinstance(windows, list) and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_long_events") != minimum
+            or event_filter.get("minimum_short_events") != 0
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(date.fromisoformat(item["start"]) > date.fromisoformat(item["end"]) for item in normalized_windows)
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "借券費率擁擠 Coverage 必須固定費率聚合、Sideway多方與兩段近期門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": minimum,
+            "minimum_short_events": 0,
+            "minimum_events_each_recent_window": minimum_each_window,
             "recent_windows": normalized_windows,
         }
     if candidate.get("engine_id") == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
@@ -836,6 +889,41 @@ def oi_strike_magnet_coverage_evidence_valid(
     )
 
 
+def securities_lending_fee_coverage_evidence_valid(
+    profile: dict[str, Any],
+    artifact_coverage: dict[str, Any],
+) -> bool:
+    """Require exact long-only lending-fee counts and both recent windows."""
+
+    if profile.get("engine_id") != "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
+        return True
+    event_filter = profile.get("event_filter")
+    if not isinstance(event_filter, dict):
+        return False
+    eligible_long = artifact_coverage.get("eligible_long_events")
+    recent_counts = artifact_coverage.get("recent_window_event_counts")
+    minimum_each = event_filter["minimum_events_each_recent_window"]
+    return bool(
+        isinstance(eligible_long, int)
+        and not isinstance(eligible_long, bool)
+        and eligible_long >= event_filter["minimum_long_events"]
+        and artifact_coverage.get("eligible_short_events") == 0
+        and artifact_coverage.get("eligible_regime_observations") == eligible_long
+        and artifact_coverage.get("minimum_long_events") == event_filter["minimum_long_events"]
+        and artifact_coverage.get("minimum_short_events") == 0
+        and artifact_coverage.get("minimum_events_each_recent_window") == minimum_each
+        and isinstance(recent_counts, dict)
+        and list(recent_counts) == ["recent_oos_1", "recent_oos_2"]
+        and all(
+            isinstance(recent_counts[name], int)
+            and not isinstance(recent_counts[name], bool)
+            and recent_counts[name] >= minimum_each
+            for name in ("recent_oos_1", "recent_oos_2")
+        )
+        and artifact_coverage.get("failed_gates") == []
+    )
+
+
 def verify_research_coverage(candidate: dict[str, Any]) -> None:
     if candidate.get("engine_id") == "tx-day-price-shock-cross-session-reversal":
         raise CliError(
@@ -901,6 +989,7 @@ def verify_research_coverage(candidate: dict[str, Any]) -> None:
         or not sideway_failed_breakout_coverage_evidence_valid(profile, artifact_coverage)
         or not sideway_range_contraction_coverage_evidence_valid(profile, artifact_coverage)
         or not oi_strike_magnet_coverage_evidence_valid(profile, artifact_coverage)
+        or not securities_lending_fee_coverage_evidence_valid(profile, artifact_coverage)
         or not sector_five_day_leadership_coverage_evidence_valid(profile, artifact_coverage)
         or (
             profile.get("engine_id") == "tx-day-price-shock-night-reversal"

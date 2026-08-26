@@ -26,6 +26,39 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_securities_lending_all_requests_one_exact_date(self) -> None:
+        rows = [
+            {
+                "date": "2025-08-19",
+                "stock_id": "2330",
+                "transaction_type": "議借",
+                "volume": 1000,
+                "fee_rate": 0.25,
+                "close": 1180.0,
+                "original_return_date": "2026-02-17",
+                "original_lending_period": 182,
+            }
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ) as urlopen:
+            result = sources.fetch_finmind_securities_lending_all(
+                "test-token",
+                date(2025, 8, 19),
+                expected_fields=set(rows[0]),
+            )
+
+        self.assertEqual(result, rows)
+        request = urlopen.call_args.args[0]
+        query = request.full_url
+        self.assertIn("dataset=TaiwanStockSecuritiesLending", query)
+        self.assertIn("start_date=2025-08-19", query)
+        self.assertNotIn("data_id=", query)
+        self.assertNotIn("end_date=", query)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
     def test_finmind_taiex_tpex_total_return_adapter_returns_exact_paired_dates(self) -> None:
         taiex_payload = {
             "msg": "success",

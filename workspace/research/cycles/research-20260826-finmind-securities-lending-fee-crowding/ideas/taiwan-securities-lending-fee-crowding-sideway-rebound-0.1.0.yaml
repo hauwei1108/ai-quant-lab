@@ -1,0 +1,77 @@
+research_idea_schema_version: 1
+idea_id: taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0
+created_at: 2026-08-26T08:29:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-securities-lending-fee-crowding-sideway-rebound
+hypothesis: 已確認Sideway Low／Normal中，如果發生借券成交的四碼股票之典型借券費率進入過去一年的高檔，代表放空需求普遍擁擠；下一個完整TX日盤可能出現回補反彈。
+economic_mechanism: 借券費率是借券需求與可借券源稀缺程度的價格。當多檔股票的成交量加權費率普遍升高，但大盤仍是Sideway而非已確認Bear，擁擠空單可能更容易在下一日回補。
+measurement_limit: 借券成交可用於放空、避險、套利、交割或其他用途；本研究只能稱為借券成本擁擠代理，不能宣稱每筆都是方向性空單。
+frontier_distinction:
+  rejected_sbl_short_pressure: 舊規則用TaiwanDailyShortSaleBalances的借券賣出淨壓力、Bear／High、TX下跌與隔日做空；本規則用TaiwanStockSecuritiesLending實際成交費率、Sideway Low／Normal與隔日做多。
+  rejected_margin_short_covering: 舊規則用融券新增與回補家數；本規則不使用融券欄位。
+market: {signal_market: Taiwan securities-lending transactions, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  artifact: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/memory-recall.yaml
+  exact_result_count: 0
+data_contract:
+  provider: FinMind
+  provider_dataset: TaiwanStockSecuritiesLending
+  source_product: TAIWAN-SECURITIES-LENDING-ALL
+  required_fields: [date, stock_id, transaction_type, volume, fee_rate, close, original_return_date, original_lending_period]
+  security_universe: stock_id matching ^[1-9][0-9]{3}$ within provider transaction rows
+  multiple_rows_per_stock_date: allowed and preserved
+  minimum_unique_security_count: 100
+  per_stock_fee_rate: sum(volume * fee_rate) divided by sum(volume) for all valid transactions of that stock and date
+  daily_market_fee_rate: cross-sectional median of per-stock fee rates
+  transaction_type_filter: none; all nonempty provider transaction types included
+  ignored_provider_fields: [close, original_return_date, original_lending_period]
+  decision_usable_from: next_trading_day_only
+  provider_update_time: weekdays_15_00_actual_API_data_controls
+  qualification_eligible: false
+frozen_event_rule:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  percentile_method: nearest_rank
+  reference_excludes_signal_day_and_future: true
+  long: daily_market_fee_rate at or above its prior-only 70th percentile and prior-completed Regime is Sideway Low or Normal
+  otherwise: cash
+  tx_signal_day_direction_filter: none
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  protective_stop_points: 380
+  exit: protective stop if reached, otherwise same contract at day-session close
+  same_bar_stop_priority: stop_first
+  contract_change: cash
+  missing_open_high_low_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  older_history: not accessed unless recent coverage and performance pass; mechanism stress only
+coverage_falsification:
+  recent_minimum_exact_events: 100
+  recent_minimum_exact_events_each_window: 40
+  short_events_required: 0
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change percentile, fee aggregation, Regime, direction, event minimums, holding period or final holdout after a failed gate
+later_performance_falsification_if_coverage_passes:
+  - combined recent pre-holdout net points must be positive after both 6 and 8 points per side
+  - net points after removing the largest winner must remain positive
+  - both recent windows must be disclosed; no requirement that every window be profitable
+  - Sideway Low and Normal concentration must be disclosed
+  - all integrity counters must be zero
+data_reuse:
+  exact_provider_dataset_result_seen: false
+  related_sbl_balance_result_seen: true
+  independent_oos_claim: forbidden
+  final_unseen_history_must_remain_sealed_until_prior_rule_passes: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

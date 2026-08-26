@@ -1,0 +1,38 @@
+backtest_config_schema_version: 1
+config_id: taiwan-securities-lending-fee-crowding-recent-pre-holdout-2019-2025
+status: frozen
+mode: research
+product: TX
+session: day
+start_date: 2018-06-01
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+source_product: TAIWAN-SECURITIES-LENDING-ALL
+stock_id_pattern: '^[1-9][0-9]{3}$'
+minimum_unique_security_count: 100
+per_stock_fee_aggregation: volume_weighted_mean
+daily_market_fee_aggregation: cross_sectional_median
+transaction_type_filter: none
+reference_observations: 252
+minimum_prior_observations: 126
+upper_percentile: 0.70
+percentile_method: nearest_rank
+threshold_comparison: at_or_above
+maximum_execution_calendar_gap_days: 4
+minimum_trading_days_to_expiry: 3
+protective_stop_points: 380
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+  - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+final_unseen_history:
+  start: '2025-08-20'
+  end: '2026-08-19'
+  access: sealed
+point_value_twd: 200
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

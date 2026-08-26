@@ -1,0 +1,31 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T08:25:30+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-26/memory-index-d7f45147d2562e783827.json
+  sha256: 035fdb1decf2aefad5ce42f9b9ac1b5ee95b914360e0b5147b3b290c3ce0a3c1
+  source_count: 483
+queries:
+  exact_family:
+    artifact: workspace/memory/recalls/2026-08-26/memory-recall-f54289cbf2eaf03711fb.json
+    sha256: 2898961386374cdfd3f3d0f2a5a78470f79fa6d2e971ce377d4e6c4b371cfa1b
+    result_count: 0
+  rejected_short_pressure:
+    artifact: workspace/memory/recalls/2026-08-26/memory-recall-2ec6b598ea14b7811ad0.json
+    sha256: 96e1220a54358ec8b36f3bd8325cf4ac68f74c2f3ff8374205707e56d4635f6a
+    result_count: 0
+repository_deduplication:
+  exact_registered_family_found: false
+  exact_research_family_found: false
+  related_rejected_family:
+    family: taiwan-sbl-short-pressure
+    artifact: workspace/research/cycles/research-20260821-finmind-sbl-short-pressure/conclusion.yaml
+    result: Bear／High借券賣出淨壓力延續只有29筆，gross -1305點、net -1653點，已禁止同家族救援
+  distinction: 本規則不使用借券賣出餘額、淨賣出流量、TX下跌或Bear延續；改用實際借券成交費率的跨股票中位數，在Sideway Low／Normal檢驗隔日多方回補
+prior_information_effect:
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+  rescue_of_rejected_family: forbidden
+  parameter_or_direction_change_after_result: forbidden
+authority_effect: none

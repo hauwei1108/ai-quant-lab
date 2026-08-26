@@ -73,6 +73,27 @@ def canonical_margin_rows(rows: list[dict[str, Any]]) -> bytes:
     return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
 
 
+def canonical_securities_lending_rows(rows: list[dict[str, Any]]) -> bytes:
+    ordered = sorted(
+        rows,
+        key=lambda row: (
+            str(row.get("date", "")),
+            str(row.get("stock_id", "")),
+            str(row.get("transaction_type", "")),
+            float(row.get("fee_rate", 0.0)),
+            int(row.get("volume", 0)),
+            str(row.get("original_return_date", "")),
+            int(row.get("original_lending_period", 0)),
+            float(row.get("close", 0.0)),
+        ),
+    )
+    lines = [
+        json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        for row in ordered
+    ]
+    return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
+
+
 def database_path(data_root: Path) -> Path:
     return data_root / STORE_FILE_NAME
 
@@ -209,6 +230,237 @@ class HistoricalStore:
                 PRIMARY KEY (batch_id, dataset, product, observation_date, stock_id)
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS securities_lending_observations (
+                dataset VARCHAR NOT NULL,
+                product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL,
+                row_sha256 VARCHAR NOT NULL,
+                occurrence_index INTEGER NOT NULL,
+                stock_id VARCHAR NOT NULL,
+                volume BIGINT NOT NULL,
+                fee_rate DOUBLE NOT NULL,
+                row_json VARCHAR NOT NULL,
+                PRIMARY KEY (
+                    dataset, product, observation_date, row_sha256, occurrence_index
+                )
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS securities_lending_batch_membership (
+                batch_id VARCHAR NOT NULL,
+                dataset VARCHAR NOT NULL,
+                product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL,
+                row_sha256 VARCHAR NOT NULL,
+                occurrence_index INTEGER NOT NULL,
+                PRIMARY KEY (
+                    batch_id, dataset, product, observation_date,
+                    row_sha256, occurrence_index
+                )
+            )
+            """
+        )
+
+    def ingest_securities_lending(
+        self,
+        *,
+        batch_id: str,
+        source: str,
+        dataset: str,
+        product: str,
+        requested_start: date,
+        requested_end: date,
+        fetched_at: str,
+        rows: list[dict[str, Any]],
+        safety_contract: dict[str, Any],
+    ) -> StoredBatch:
+        raw = canonical_securities_lending_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        dates = sorted({str(row["date"]) for row in rows})
+        data_start = dates[0] if dates else None
+        data_end = dates[-1] if dates else None
+        connection = self._connect()
+        inserted = 0
+        temporary_path: Path | None = None
+        try:
+            connection.execute("BEGIN TRANSACTION")
+            if connection.execute(
+                "SELECT 1 FROM historical_batches WHERE batch_id = ?", [batch_id]
+            ).fetchone():
+                raise HistoricalStoreError("historical batch identity already exists")
+            occurrence_counts: dict[tuple[str, str], int] = {}
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                suffix=".jsonl",
+                prefix=f".{batch_id}.",
+                dir=self.path.parent,
+                delete=False,
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                for row in sorted(
+                    rows,
+                    key=lambda item: (
+                        str(item["date"]),
+                        str(item["stock_id"]),
+                        str(item["transaction_type"]),
+                        float(item["fee_rate"]),
+                        int(item["volume"]),
+                        str(item["original_return_date"]),
+                        int(item["original_lending_period"]),
+                        float(item["close"]),
+                    ),
+                ):
+                    row_json = json.dumps(
+                        row, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                    )
+                    row_hash = hashlib.sha256(row_json.encode("utf-8")).hexdigest()
+                    occurrence_key = (str(row["date"]), row_hash)
+                    occurrence_index = occurrence_counts.get(occurrence_key, 0)
+                    occurrence_counts[occurrence_key] = occurrence_index + 1
+                    temporary.write(
+                        json.dumps(
+                            {
+                                "dataset": dataset,
+                                "product": product,
+                                "observation_date": str(row["date"]),
+                                "row_sha256": row_hash,
+                                "occurrence_index": occurrence_index,
+                                "stock_id": str(row["stock_id"]),
+                                "volume": int(row["volume"]),
+                                "fee_rate": float(row["fee_rate"]),
+                                "row_json": row_json,
+                            },
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                        + "\n"
+                    )
+            connection.execute(
+                """
+                CREATE TEMP TABLE incoming_securities_lending AS
+                SELECT
+                    CAST(dataset AS VARCHAR) AS dataset,
+                    CAST(product AS VARCHAR) AS product,
+                    CAST(observation_date AS DATE) AS observation_date,
+                    CAST(row_sha256 AS VARCHAR) AS row_sha256,
+                    CAST(occurrence_index AS INTEGER) AS occurrence_index,
+                    CAST(stock_id AS VARCHAR) AS stock_id,
+                    CAST(volume AS BIGINT) AS volume,
+                    CAST(fee_rate AS DOUBLE) AS fee_rate,
+                    CAST(row_json AS VARCHAR) AS row_json
+                FROM read_json_auto(?)
+                """,
+                [str(temporary_path)],
+            )
+            overlap_dates = connection.execute(
+                """
+                SELECT DISTINCT incoming.observation_date
+                FROM incoming_securities_lending AS incoming
+                JOIN securities_lending_observations AS existing USING (
+                    dataset, product, observation_date
+                )
+                ORDER BY incoming.observation_date
+                """
+            ).fetchall()
+            for (overlap_date,) in overlap_dates:
+                incoming_json = [
+                    row[0]
+                    for row in connection.execute(
+                        """
+                        SELECT row_json FROM incoming_securities_lending
+                        WHERE observation_date = ? ORDER BY row_json, occurrence_index
+                        """,
+                        [overlap_date],
+                    ).fetchall()
+                ]
+                existing_json = [
+                    row[0]
+                    for row in connection.execute(
+                        """
+                        SELECT row_json FROM securities_lending_observations
+                        WHERE dataset = ? AND product = ? AND observation_date = ?
+                        ORDER BY row_json, occurrence_index
+                        """,
+                        [dataset, product, overlap_date],
+                    ).fetchall()
+                ]
+                if incoming_json != existing_json:
+                    raise HistoricalStoreError("an existing observation date has different values")
+            existing_before = int(
+                connection.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM securities_lending_observations AS existing
+                    JOIN incoming_securities_lending AS incoming USING (
+                        dataset, product, observation_date, row_sha256, occurrence_index
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            inserted = len(rows) - existing_before
+            connection.execute(
+                """
+                INSERT INTO securities_lending_observations
+                SELECT incoming.*
+                FROM incoming_securities_lending AS incoming
+                LEFT JOIN securities_lending_observations AS existing USING (
+                    dataset, product, observation_date, row_sha256, occurrence_index
+                )
+                WHERE existing.dataset IS NULL
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO securities_lending_batch_membership
+                SELECT ?, dataset, product, observation_date, row_sha256, occurrence_index
+                FROM incoming_securities_lending
+                """,
+                [batch_id],
+            )
+            connection.execute(
+                """
+                INSERT INTO historical_batches
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    batch_id,
+                    source,
+                    dataset,
+                    product,
+                    requested_start.isoformat(),
+                    requested_end.isoformat(),
+                    data_start,
+                    data_end,
+                    fetched_at,
+                    len(rows),
+                    digest,
+                    json.dumps(safety_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                ],
+            )
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            connection.close()
+        return StoredBatch(
+            batch_id=batch_id,
+            record_count=len(rows),
+            inserted_record_count=inserted,
+            requested_start=requested_start.isoformat(),
+            requested_end=requested_end.isoformat(),
+            data_start=data_start,
+            data_end=data_end,
+            data_sha256=digest,
+            database_path=self.path,
         )
 
     def ingest_margin_maintenance(
@@ -618,6 +870,205 @@ class HistoricalStore:
             "data_end": observations[3].isoformat(),
             "sources": [str(batch[3])],
         }
+
+    def securities_lending_status(self, *, dataset: str, product: str) -> dict[str, Any]:
+        connection = self._connect(read_only=True)
+        try:
+            batch = connection.execute(
+                """
+                SELECT COUNT(*), MIN(requested_start), MAX(requested_end), MIN(source)
+                FROM historical_batches WHERE dataset = ? AND product = ?
+                """,
+                [dataset, product],
+            ).fetchone()
+            observations = connection.execute(
+                """
+                SELECT COUNT(*), COUNT(DISTINCT observation_date),
+                       MIN(observation_date), MAX(observation_date)
+                FROM securities_lending_observations
+                WHERE dataset = ? AND product = ?
+                """,
+                [dataset, product],
+            ).fetchone()
+        finally:
+            connection.close()
+        if batch is None or int(batch[0]) == 0 or observations is None or int(observations[0]) == 0:
+            raise HistoricalStoreError("historical dataset is unavailable")
+        return {
+            "batch_count": int(batch[0]),
+            "record_count": int(observations[0]),
+            "observation_date_count": int(observations[1]),
+            "data_start": observations[2].isoformat(),
+            "data_end": observations[3].isoformat(),
+            "sources": [str(batch[3])],
+        }
+
+    @staticmethod
+    def _validate_securities_lending_contract(source: str, contract_raw: str) -> None:
+        try:
+            contract = json.loads(contract_raw)
+        except json.JSONDecodeError as exc:
+            raise HistoricalStoreError("historical batch contract is invalid") from exc
+        if (
+            source != "finmind"
+            or contract.get("request_scope")
+            != "trading_dates_all_securities_lending_transactions"
+            or contract.get("stock_id_pattern") != "^[1-9][0-9]{3}$"
+            or contract.get("per_stock_fee_aggregation") != "volume_weighted_mean"
+            or contract.get("daily_market_fee_aggregation") != "cross_sectional_median"
+            or contract.get("decision_usable_from") != "next_trading_day_only"
+            or contract.get("immutable") is not True
+            or contract.get("read_only") is not True
+            or contract.get("qualification_eligible") is not False
+            or contract.get("account_queries") is not False
+            or contract.get("order_effect") != "none"
+            or contract.get("paper_effect") != "none"
+            or contract.get("live_effect") != "none"
+        ):
+            raise HistoricalStoreError("historical batch safety contract is invalid")
+
+    @staticmethod
+    def _select_securities_lending_batches(
+        connection: Any,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+    ) -> list[Any]:
+        available = connection.execute(
+            """
+            SELECT batch_id, source, requested_start, requested_end,
+                   record_count, data_sha256, safety_contract_json
+            FROM historical_batches
+            WHERE dataset = ? AND product = ? AND requested_end <= ?
+            ORDER BY requested_start, requested_end, batch_id
+            """,
+            [dataset, product, end.isoformat()],
+        ).fetchall()
+        selected: list[Any] = []
+        cursor = start
+        while cursor <= end:
+            candidates = [row for row in available if row[2] <= cursor <= row[3]]
+            if not candidates:
+                raise HistoricalStoreError("bounded historical batches do not cover the research window")
+            chosen = max(candidates, key=lambda row: (row[3], row[2], row[0]))
+            selected.append(chosen)
+            cursor = chosen[3] + timedelta(days=1)
+        return selected
+
+    @staticmethod
+    def _verify_securities_lending_batch(
+        connection: Any,
+        *,
+        batch_id: str,
+        expected_count: int,
+        expected_digest: str,
+    ) -> None:
+        raw_rows = connection.execute(
+            """
+            SELECT observations.row_json
+            FROM securities_lending_batch_membership AS membership
+            JOIN securities_lending_observations AS observations USING (
+                dataset, product, observation_date, row_sha256, occurrence_index
+            )
+            WHERE membership.batch_id = ?
+            """,
+            [batch_id],
+        ).fetchall()
+        decoded = [json.loads(row[0]) for row in raw_rows]
+        if len(decoded) != expected_count:
+            raise HistoricalStoreError(f"historical batch row count is invalid: {batch_id}")
+        if hashlib.sha256(canonical_securities_lending_rows(decoded)).hexdigest() != expected_digest:
+            raise HistoricalStoreError(f"historical batch hash check failed: {batch_id}")
+
+    def load_securities_lending_fee_crowding(
+        self,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+        stock_id_pattern: str,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if stock_id_pattern != "^[1-9][0-9]{3}$":
+            raise HistoricalStoreError("securities-lending fee contract is invalid")
+        connection = self._connect(read_only=True)
+        try:
+            batches = self._select_securities_lending_batches(
+                connection, dataset=dataset, product=product, start=start, end=end
+            )
+            batch_ids: list[str] = []
+            evidence: list[dict[str, Any]] = []
+            for batch in batches:
+                batch_id, source, requested_start, requested_end, count, digest, contract_raw = batch
+                self._validate_securities_lending_contract(source, contract_raw)
+                self._verify_securities_lending_batch(
+                    connection,
+                    batch_id=str(batch_id),
+                    expected_count=int(count),
+                    expected_digest=str(digest),
+                )
+                batch_ids.append(str(batch_id))
+                evidence.append(
+                    {
+                        "type": "securities_lending_market_database_batch",
+                        "path": str(self.path),
+                        "batch_id": str(batch_id),
+                        "requested_start": requested_start.isoformat(),
+                        "requested_end": requested_end.isoformat(),
+                        "sha256": str(digest),
+                        "bounded_research_snapshot": True,
+                        "qualification_eligible": False,
+                    }
+                )
+            placeholders = ",".join("?" for _ in batch_ids)
+            grouped = connection.execute(
+                f"""
+                WITH selected AS (
+                    SELECT DISTINCT observations.observation_date,
+                           observations.row_sha256,
+                           observations.occurrence_index,
+                           observations.stock_id,
+                           observations.volume,
+                           observations.fee_rate
+                    FROM securities_lending_batch_membership AS membership
+                    JOIN securities_lending_observations AS observations USING (
+                        dataset, product, observation_date, row_sha256, occurrence_index
+                    )
+                    WHERE membership.batch_id IN ({placeholders})
+                      AND observations.observation_date BETWEEN ? AND ?
+                      AND regexp_full_match(observations.stock_id, ?)
+                ), per_stock AS (
+                    SELECT observation_date, stock_id,
+                           SUM(volume * fee_rate) / SUM(volume) AS stock_fee_rate
+                    FROM selected
+                    GROUP BY observation_date, stock_id
+                )
+                SELECT observation_date,
+                       COUNT(*) AS unique_security_count,
+                       MEDIAN(stock_fee_rate) AS median_stock_fee_rate
+                FROM per_stock
+                GROUP BY observation_date
+                ORDER BY observation_date
+                """,
+                [*batch_ids, start.isoformat(), end.isoformat(), stock_id_pattern],
+            ).fetchall()
+        finally:
+            connection.close()
+        rows = [
+            {
+                "date": observation_date.isoformat(),
+                "unique_security_count": int(unique_count),
+                "median_stock_fee_rate": float(median_fee),
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for observation_date, unique_count, median_fee in grouped
+        ]
+        if not rows:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return rows, evidence
 
     @staticmethod
     def _validate_margin_contract(source: str, contract_raw: str) -> None:

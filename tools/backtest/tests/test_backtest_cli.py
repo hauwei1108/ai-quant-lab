@@ -1157,6 +1157,101 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
 
+    def test_securities_lending_fee_crowding_coverage_counts_sideway_long_events(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(145)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[126].isoformat(), "end": dates[135].isoformat()},
+            {"name": "recent_oos_2", "start": dates[135].isoformat(), "end": dates[144].isoformat()},
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [{"direction": "Sideway", "volatility": ["Low", "Normal"], "allowed_positions": ["long"]}]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 18,
+                    "event_filter": {
+                        "source_product": "TAIWAN-SECURITIES-LENDING-ALL",
+                        "stock_id_pattern": "^[1-9][0-9]{3}$",
+                        "minimum_unique_security_count": 100,
+                        "per_stock_fee_aggregation": "volume_weighted_mean",
+                        "daily_market_fee_aggregation": "cross_sectional_median",
+                        "transaction_type_filter": "none",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.70,
+                        "percentile_method": "nearest_rank",
+                        "threshold_comparison": "at_or_above",
+                        "maximum_execution_calendar_gap_days": 4,
+                        "protective_stop_points": 380,
+                        "direction_alignment": "Sideway_Low_Normal_long",
+                        "minimum_long_events": 18,
+                        "minimum_short_events": 0,
+                        "minimum_events_each_recent_window": 9,
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "data_start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[126].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "source_product": "TAIWAN-SECURITIES-LENDING-ALL",
+                "stock_id_pattern": "^[1-9][0-9]{3}$",
+                "minimum_unique_security_count": 100,
+                "per_stock_fee_aggregation": "volume_weighted_mean",
+                "daily_market_fee_aggregation": "cross_sectional_median",
+                "transaction_type_filter": "none",
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.70,
+                "percentile_method": "nearest_rank",
+                "threshold_comparison": "at_or_above",
+                "maximum_execution_calendar_gap_days": 4,
+                "minimum_trading_days_to_expiry": 3,
+                "protective_stop_points": 380,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {"date": trading_day.isoformat(), "contract": "202512", "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5}
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Sideway", "volatility": "Normal"} for _ in dates]
+        lending_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "unique_security_count": 120,
+                "median_stock_fee_rate": float(index + 1),
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.load_taiwan_securities_lending_fee_crowding = lambda *_args: (
+            lending_rows,
+            [{"type": "securities_lending_market_database_batch", "sha256": "lending-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("securities-lending-fee.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 18)
+        self.assertEqual(coverage["eligible_long_events"], 18)
+        self.assertEqual(coverage["eligible_short_events"], 0)
+        self.assertEqual(coverage["recent_window_event_counts"], {"recent_oos_1": 9, "recent_oos_2": 9})
+        self.assertFalse(payload["data"]["backtest_executed"])
+
     def test_margin_short_covering_coverage_counts_only_executable_bear_long_events(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]
         windows = [

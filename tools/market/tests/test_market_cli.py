@@ -110,6 +110,29 @@ MARGIN_MAINTENANCE_SAMPLE_ROWS = [
     },
 ]
 
+SECURITIES_LENDING_SAMPLE_ROWS = [
+    {
+        "date": "2025-08-19",
+        "stock_id": "2330",
+        "transaction_type": "議借",
+        "volume": 1000,
+        "fee_rate": 0.25,
+        "close": 1180.0,
+        "original_return_date": "2026-02-17",
+        "original_lending_period": 182,
+    },
+    {
+        "date": "2025-08-19",
+        "stock_id": "2317",
+        "transaction_type": "競價",
+        "volume": 2000,
+        "fee_rate": 1.05,
+        "close": 210.0,
+        "original_return_date": "2026-02-17",
+        "original_lending_period": 182,
+    },
+]
+
 
 class FakeHttpResponse:
     def __init__(self, payload: bytes) -> None:
@@ -2231,7 +2254,7 @@ class MarketCliTest(unittest.TestCase):
                     patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
                     patch.object(
                         market_cli,
-                        "margin_maintenance_request_dates",
+                        "taiwan_research_request_dates",
                         return_value=[date(2026, 8, 18), date(2026, 8, 19), date(2026, 8, 20)],
                     ),
                     patch.object(
@@ -2269,6 +2292,71 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(status["data"]["observation_date_count"], 2)
             finally:
                 market_cli.DATA_ROOT = original_root
+
+    def test_finmind_securities_lending_all_sync_persists_bounded_range_in_duckdb(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="securities-lending-all",
+                product="TAIWAN-SECURITIES-LENDING-ALL",
+                start="2025-08-18",
+                end="2025-08-19",
+                dry_run=False,
+            )
+            try:
+                first_day = [{**row, "date": "2025-08-18"} for row in SECURITIES_LENDING_SAMPLE_ROWS]
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "taiwan_research_request_dates",
+                        return_value=[date(2025, 8, 18), date(2025, 8, 19)],
+                    ),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_securities_lending_all",
+                        side_effect=[first_day, SECURITIES_LENDING_SAMPLE_ROWS],
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(args)
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TaiwanStockSecuritiesLending")
+                self.assertEqual(envelope["data"]["record_count"], 4)
+                self.assertEqual(envelope["data"]["unique_stock_count"], 2)
+                self.assertEqual(envelope["data"]["transaction_types"], ["競價", "議借"])
+                self.assertEqual(envelope["data"]["fee_rate_min"], 0.25)
+                self.assertEqual(envelope["data"]["fee_rate_max"], 1.05)
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertNotIn("test-token", json.dumps(envelope))
+                self.assertEqual(envelope["data"]["storage_format"], "duckdb")
+                self.assertTrue(Path(envelope["data"]["artifact"]).is_file())
+                self.assertFalse(list(Path(temp_dir).rglob("*.jsonl")))
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TAIWAN-SECURITIES-LENDING-ALL")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 4)
+                self.assertEqual(status["data"]["observation_date_count"], 2)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_securities_lending_preserves_past_original_return_date_as_unused_provider_field(self) -> None:
+        row = dict(SECURITIES_LENDING_SAMPLE_ROWS[0])
+        row["original_return_date"] = ""
+        row["original_lending_period"] = 0
+
+        normalized = market_cli.normalize_finmind_securities_lending_rows(
+            [row],
+            trading_date=date(2025, 8, 19),
+        )
+
+        self.assertEqual(normalized[0]["original_return_date"], "")
+        self.assertEqual(normalized[0]["original_lending_period"], 0)
 
     def test_finmind_option_daily_accepts_official_friday_weekly_contract_code(self) -> None:
         row = dict(OPTION_SAMPLE_ROWS[0])

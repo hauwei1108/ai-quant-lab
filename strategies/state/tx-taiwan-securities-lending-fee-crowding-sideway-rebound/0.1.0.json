@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-taiwan-securities-lending-fee-crowding-sideway-rebound",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-26T08:55:50.419804+08:00",
+      "evidence": "d1fef4af03cd30ffe9260abb6c7a9f6d1d4c3f7d88d532534873bdff188ef9fd"
+    }
+  ]
+}

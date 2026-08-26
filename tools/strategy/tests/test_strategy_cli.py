@@ -78,6 +78,26 @@ def autonomous_candidate():
 
 
 class CandidateSchemaTests(unittest.TestCase):
+    def test_securities_lending_fee_candidate_accepts_exact_coverage_evidence(self):
+        candidate_path = (
+            STRATEGY.ROOT
+            / "workspace"
+            / "research"
+            / "cycles"
+            / "research-20260826-finmind-securities-lending-fee-crowding"
+            / "candidates"
+            / "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml"
+        )
+        value, _, _ = STRATEGY.load_yaml(str(candidate_path))
+
+        profile = STRATEGY.research_coverage_profile(value)
+        STRATEGY.verify_research_coverage(value)
+
+        self.assertEqual(
+            profile["engine_id"],
+            "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+        )
+        self.assertEqual(profile["event_filter"]["minimum_long_events"], 100)
     def test_schema_v5_accepts_registered_sector_five_day_leadership_engine_before_evidence(self):
         value = autonomous_candidate()
         value.update(

@@ -112,5 +112,96 @@ class MarginMaintenanceHistoricalStoreTests(unittest.TestCase):
             )
 
 
+class SecuritiesLendingHistoricalStoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.store = HistoricalStore(Path(self.temporary.name) / "research-history.duckdb")
+        self.contract = {
+            "request_scope": "trading_dates_all_securities_lending_transactions",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "per_stock_fee_aggregation": "volume_weighted_mean",
+            "daily_market_fee_aggregation": "cross_sectional_median",
+            "decision_usable_from": "next_trading_day_only",
+            "immutable": True,
+            "read_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    @staticmethod
+    def rows(day: str, *, second_fee: float = 1.5) -> list[dict[str, object]]:
+        return [
+            {
+                "date": day,
+                "stock_id": "2330",
+                "transaction_type": "議借",
+                "volume": 100,
+                "fee_rate": 0.5,
+                "close": 1000.0,
+                "original_return_date": "2025-07-03",
+                "original_lending_period": 182,
+            },
+            {
+                "date": day,
+                "stock_id": "2330",
+                "transaction_type": "競價",
+                "volume": 100,
+                "fee_rate": second_fee,
+                "close": 1000.0,
+                "original_return_date": "2025-07-03",
+                "original_lending_period": 182,
+            },
+            {
+                "date": day,
+                "stock_id": "2317",
+                "transaction_type": "議借",
+                "volume": 200,
+                "fee_rate": 2.0,
+                "close": 200.0,
+                "original_return_date": "2025-07-03",
+                "original_lending_period": 182,
+            },
+        ]
+
+    def test_securities_lending_rows_are_hash_verified_and_aggregated(self) -> None:
+        stored = self.store.ingest_securities_lending(
+            batch_id="lending-202501",
+            source="finmind",
+            dataset="TaiwanStockSecuritiesLending",
+            product="TAIWAN-SECURITIES-LENDING-ALL",
+            requested_start=date(2025, 1, 2),
+            requested_end=date(2025, 1, 3),
+            fetched_at="2026-08-26T08:30:00+08:00",
+            rows=[*self.rows("2025-01-02"), *self.rows("2025-01-03", second_fee=3.5)],
+            safety_contract=self.contract,
+        )
+
+        self.assertEqual(stored.record_count, 6)
+        status = self.store.securities_lending_status(
+            dataset="TaiwanStockSecuritiesLending",
+            product="TAIWAN-SECURITIES-LENDING-ALL",
+        )
+        self.assertEqual(status["record_count"], 6)
+        self.assertEqual(status["observation_date_count"], 2)
+        rows, evidence = self.store.load_securities_lending_fee_crowding(
+            dataset="TaiwanStockSecuritiesLending",
+            product="TAIWAN-SECURITIES-LENDING-ALL",
+            start=date(2025, 1, 2),
+            end=date(2025, 1, 3),
+            stock_id_pattern="^[1-9][0-9]{3}$",
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["unique_security_count"], 2)
+        self.assertAlmostEqual(rows[0]["median_stock_fee_rate"], 1.5)
+        self.assertAlmostEqual(rows[1]["median_stock_fee_rate"], 2.0)
+        self.assertEqual(evidence[0]["sha256"], stored.data_sha256)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -39,14 +39,20 @@ ranked_candidates:
     documented_update: Monday through Friday around 15:00; actual API data controls
     unique_mechanism: securities-lending transaction flow rather than credit-limit balance
     point_in_time_use: next_trading_day_only_until_exact_intraday_finalization_is_proven
-    decision: next_contract_requires_human_decision
+    decision: historical_edge_found_but_current_regime_evidence_absent_prospective_required
+    research_result:
+      cycle: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/conclusion.yaml
+      pre_holdout_net_points_6_per_side: 862
+      final_holdout_applicable_events: 0
+      strategy_stage: idea
+      aws_or_paper_promotion: false
   - rank: 3
     provider_datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily]
     documented_history: 2021-04-01 through current
     documented_update: futures19:00_options18:00
     unique_mechanism: broker-level volume concentration across day and after-hours
     limitation: volume has no signed buy／sell direction and history is shorter
-    decision: later_research
+    decision: next_contract_requires_human_decision
   - rank: 4
     provider_dataset: TaiwanFuturesTick
     membership: backer_or_sponsor_per_contract_one_day

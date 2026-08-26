@@ -483,6 +483,17 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   此 Engine 不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、Risk、Broker、
   Automation、Deployment 或 Live 能力。
 
+`tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday` 是 Research-only 的 Sideway 借券費率擁擠反彈計算器：
+
+- Market CLI DuckDB 先將每檔同日借券成交依成交量加權費率，再取至少 100 檔四碼證券的跨股票中位數。
+- 每日門檻只使用前 252 個合格觀察、至少 126 個，訊號日與未來不進參考；中位費率達 nearest-rank
+  prior-only 70% 分位才形成原始訊號。
+- 只有 prior-completed Sideway Low／Normal 允許下一完整 TX 日盤做多；其他 Regime、換月、到期
+  不安全、日期缺口或 OHLC 不完整都保持現金。
+- 進場為次日日盤 open，380 點停損優先，否則同日 close 歸零；成本固定由 Config 指定每邊 6 或 8 點。
+- Coverage 與 Run 保存兩段近期事件、成本後損益、最大贏家剔除、Regime 分解與零隔夜完整性。本機結果
+  只供探索；不提供 Signal、Paper、Risk、Broker、Automation、Deployment 或 Live 能力。
+
 `tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday` 是 Coverage-only 的 Bear 融券回補反彈計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券融券回補廣度；每檔只比較

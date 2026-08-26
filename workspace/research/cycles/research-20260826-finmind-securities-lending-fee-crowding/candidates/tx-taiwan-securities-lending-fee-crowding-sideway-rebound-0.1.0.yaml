@@ -1,0 +1,107 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-securities-lending-fee-crowding-sideway-rebound
+version: 0.1.0
+stage: idea
+created_at: 2026-08-26T08:29:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal中全市場典型借券成交費率進入過去一年高檔後，下一完整TX日盤做多。
+falsifiable_claim: 2019至2025至少100個、兩段近期窗口各至少40個真正可執行事件，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: daily cross-sectional median of per-stock volume-weighted lending fee is at or above its prior-only 70th percentile while prior-completed Regime is Sideway Low or Normal
+  direction: long; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: 380-point protective stop if reached, otherwise same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-SECURITIES-LENDING-ALL
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  minimum_unique_security_count: 100
+  per_stock_fee_aggregation: volume_weighted_mean
+  daily_market_fee_aggregation: cross_sectional_median
+  transaction_type_filter: none
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  percentile_method: nearest_rank
+  threshold_comparison: at_or_above
+  maximum_execution_calendar_gap_days: 4
+  protective_stop_points: 380
+parameter_space:
+  upper_percentile: [0.70]
+  minimum_unique_security_count: [100]
+  minimum_trading_days_to_expiry: [3]
+  protective_stop_points: [380]
+parameter_constraints:
+  - daily universe only includes provider transaction rows whose stock_id matches ^[1-9][0-9]{3}$
+  - each date must have at least 100 unique eligible securities
+  - all nonempty transaction types are included; multiple rows per stock and date are legitimate transactions
+  - each stock fee is volume-weighted across its same-day transactions, then the market metric is the equal-stock median
+  - threshold uses only the previous 252 eligible observations with at least 126, excluding signal day and future data
+  - only prior-completed Sideway Low or Normal permits a long position
+  - no TX signal-day direction filter is allowed
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing OHLC, execution gap over four days, or unsafe expiry results in cash
+  - protective stop is 380 points; otherwise exit at the same day close
+  - overnight exposure is forbidden
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable events across both recent windows
+  - fewer than 40 exact executable events in either recent window
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-securities-lending-fee-crowding-sideway-rebound
+  cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+  hypothesis_fingerprint: 1b4dca0fcc1a4bf3d0c4fb9c8fbc77541bc5e4218869a3e9184543f7a9ab5e69
+  prior_result_access: family_results_seen
+  prior_result_disclosure: rejected Bear-High SBL net short-pressure continuation was reviewed and is not rescued; this rule uses transaction fees, Sideway and long exposure
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Lending fee is the price of borrow scarcity; a market-wide median in Sideway tests crowded-short rebound without reusing the rejected Bear continuation rule.
+  data_reuse_disclosure: Exact provider-history results have not been viewed; related short-balance results have been viewed, so local evidence remains exploratory and formal upgrade requires an exact AWS Development rerun.
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    source_product: TAIWAN-SECURITIES-LENDING-ALL
+    stock_id_pattern: '^[1-9][0-9]{3}$'
+    minimum_unique_security_count: 100
+    per_stock_fee_aggregation: volume_weighted_mean
+    daily_market_fee_aggregation: cross_sectional_median
+    transaction_type_filter: none
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.70
+    percentile_method: nearest_rank
+    threshold_comparison: at_or_above
+    maximum_execution_calendar_gap_days: 4
+    protective_stop_points: 380
+    direction_alignment: Sideway_Low_Normal_long
+    minimum_long_events: 100
+    minimum_short_events: 0
+    minimum_events_each_recent_window: 40
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+  evidence:
+    path: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/coverage/recent-pre-holdout.json
+    sha256: 5ac55a8c8a1b3d4688386e61d05ef1e3fc236e8d43f4bd9a9b22bcf18f8857d5

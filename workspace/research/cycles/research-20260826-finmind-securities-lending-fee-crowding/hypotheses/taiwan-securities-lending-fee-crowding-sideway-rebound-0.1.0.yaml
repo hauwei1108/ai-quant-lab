@@ -1,0 +1,53 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-securities-lending-fee-crowding-sideway-rebound
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-26T08:29:00+08:00
+owner: Research Agent
+family_id: taiwan-securities-lending-fee-crowding-sideway-rebound
+strategy_role: regime_specialist
+engine_id: tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday
+hypothesis: Sideway Low／Normal中，四碼股票借券成交費率的跨股票中位數進入prior-only 70%分位高檔時，下一個TX日盤偏多。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/ideas/taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml
+  sha256: 1b4dca0fcc1a4bf3d0c4fb9c8fbc77541bc5e4218869a3e9184543f7a9ab5e69
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-SECURITIES-LENDING-ALL
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  minimum_unique_security_count: 100
+  per_stock_fee_aggregation: volume_weighted_mean
+  daily_market_fee_aggregation: cross_sectional_median
+  transaction_type_filter: none
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  percentile_method: nearest_rank
+  threshold_comparison: at_or_above
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  protective_stop_points: 380
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  recent_minimum_total_events: 100
+  recent_minimum_events_each_window: 40
+  minimum_short_events: 0
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

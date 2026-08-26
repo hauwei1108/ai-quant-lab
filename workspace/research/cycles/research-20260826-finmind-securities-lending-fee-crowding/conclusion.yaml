@@ -1,0 +1,85 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T09:08:00+08:00
+owner: Research Agent
+status: completed
+decision: historical_edge_prospective_required
+hypothesis: taiwan-securities-lending-fee-crowding-sideway-rebound@0.1.0
+plain_language_conclusion: 借券費率普遍偏高後的Sideway隔日反彈，在2019至2025合計成本後有正Edge且不依賴單一最大贏家；但2023至2025已小虧，最後未看一年雖有131次費率高檔訊號，卻完全沒有Sideway Low／Normal適用事件。因此保留為歷史上有價值的idea，等待前瞻適用Regime觀察，不升AWS、不進Paper。
+mechanism_limit: 借券成交可用於放空、避險、套利或交割；借券費率只作借券需求與券源稀缺代理，不代表每筆都是方向性空單。
+data:
+  provider: FinMind
+  provider_dataset: TaiwanStockSecuritiesLending
+  product: TAIWAN-SECURITIES-LENDING-ALL
+  pre_holdout_period: 2018-06-01 through 2025-08-19
+  final_holdout_period: 2025-08-20 through 2026-08-19
+  total_batch_count: 10
+  pre_holdout_record_count: 916554
+  storage_format: duckdb
+  missing_provider_dates: ['2023-08-03', '2024-07-24', '2024-07-25', '2024-10-02', '2024-10-03', '2024-10-31', '2026-07-10']
+  missing_date_effect: cash; no fill and no prior-value carry-forward
+  unused_historical_anomaly: original_return_date may be blank or earlier than transaction date; preserved but excluded from every signal and threshold
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 5ac55a8c8a1b3d4688386e61d05ef1e3fc236e8d43f4bd9a9b22bcf18f8857d5
+  exact_events: 110
+  recent_oos_1: {events: 44, minimum: 40, passed: true}
+  recent_oos_2: {events: 65, minimum: 40, passed: true}
+  regime_breakdown: {Sideway_Low: 54, Sideway_Normal: 56}
+  decision: coverage_sufficient
+pre_holdout_performance:
+  baseline_6_points_per_side:
+    run_id: bt-a62f0b19bdbadb018799
+    artifact_sha256: b1002912dbcb1d53a6f3aee3f70cd4d125dd6dc62247230e96b568af278456e2
+    round_trips: 110
+    gross_points: 2182
+    total_cost_points: 1320
+    net_points: 862
+    net_without_largest_winner_points: 487
+    win_rate: 0.5454545454545454
+    recent_oos_1_net_points: 752
+    recent_oos_2_net_points: -58
+    by_regime_net_points: {Sideway_Low: 682, Sideway_Normal: 180}
+  stress_8_points_per_side:
+    run_id: bt-e2caa3618048c89e8a1c
+    artifact_sha256: 3983e5fd423b8f057879dcecce227743e00181a91d415d6870c5ef7b003ba4f9
+    net_points: 422
+    net_without_largest_winner_points: 51
+    recent_oos_1_net_points: 576
+    recent_oos_2_net_points: -318
+    by_regime_net_points: {Sideway_Low: 466, Sideway_Normal: -44}
+  protective_stop_exits: 0
+  interpretation: 合計與最大贏家剔除Gate通過，但近期Edge衰退且8點成本安全邊際很薄；不要求每個窗口獲利，但不能據此宣稱目前仍有效。
+final_holdout:
+  authorization: final-holdout-open.yaml
+  evaluation_days: 241
+  fee_crowding_signal_days: 131
+  applicable_sideway_low_normal_events: 0
+  baseline_run: {run_id: bt-35fdf4fcee435485cb3d, artifact_sha256: cd9ca7ce57d04004f4acd147350fcbb53e7ea725ea2f784e397fbe27c77d7ce6}
+  stress_run: {run_id: bt-162ad68c84bc730c0e4b, artifact_sha256: 9ac0a4cc10e141099215b376efb2009f57cd999e8da26ff23afcbc0d5801f691}
+  interpretation: 費率訊號存在，但市場狀態不適用；這不是虧損證據，也不是目前Edge證據。
+integrity:
+  accepted_runs_future_reference_observations_used: 0
+  post_sealed_history_used_before_holdout_open: 0
+  forbidden_regime_exposures: 0
+  contract_substitutions: 0
+  multiple_round_trips_same_day: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+  corrected_zero_trade_run: {run_id: bt-9be60c469d491cb0bbce, accepted_as_performance: false, artifact: integrity-correction.yaml}
+candidate_status:
+  strategy_library_stage: idea
+  local_historical_value: retained
+  current_edge_status: unproven
+  evidence_use: prospective_required
+  aws_development_rerun: not_authorized_by_holdout_gate
+  experimental_paper: not_eligible
+no_rescue:
+  percentile_changed: false
+  fee_aggregation_changed: false
+  regime_expanded: false
+  direction_inverted: false
+  event_minimum_lowered: false
+  final_holdout_reopened: false
+next_frontier: FinMind Sponsor盤點第三順位的期貨／選擇權券商別成交量集中度；它不依賴借券家族，但新增資料契約前需人類決定。
+effects: {validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

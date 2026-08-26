@@ -1,0 +1,75 @@
+research_batch_schema_version: 1
+cycle_id: research-20260826-finmind-securities-lending-fee-crowding
+created_at: 2026-08-26T08:29:00+08:00
+owner: Research Agent
+status: completed_historical_edge_prospective_required
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-26-finmind-securities-lending-research.md
+objective: 驗證Sideway Low／Normal中全市場典型借券成交費率進入過去一年高檔時，下一個TX日盤多方回補事件是否在兩段近期市場自然足量。
+research_family: taiwan-securities-lending-fee-crowding-sideway-rebound
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 5667cdc7aee540109ce1efe7b62eae8e, strategy_count: 26, matching_family_count: 0}
+memory_recall: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/memory-recall.yaml
+probe: probe.yaml
+idea: ideas/taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml
+hypothesis: hypotheses/taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml
+config: configs/recent-pre-holdout-coverage.yaml
+performance_configs:
+  baseline: configs/recent-pre-holdout-baseline.yaml
+  stress: configs/recent-pre-holdout-stress.yaml
+final_holdout:
+  authorization: final-holdout-open.yaml
+  baseline_config: configs/final-holdout-baseline.yaml
+  stress_config: configs/final-holdout-stress.yaml
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+stop_rule: 近期合計少於100次或任一近期窗口少於40次即淘汰；不看績效、不改70%分位、不改費率聚合、不擴張Regime、不反向。
+data_contract_revision:
+  timing: before historical event counts or performance
+  reason: 2018歷史列出現早於成交日的original_return_date，2020歷史列出現非標準日期；兩欄與original_lending_period均不進訊號，故原值保留但不解讀，訊號欄位volume與fee_rate仍嚴格驗證
+data_snapshot:
+  provider: FinMind
+  dataset: TaiwanStockSecuritiesLending
+  product: TAIWAN-SECURITIES-LENDING-ALL
+  period: 2018-06-01 through 2026-08-19
+  batch_count: 10
+  storage_format: duckdb
+  qualification_eligible: false
+coverage_result:
+  run_id: 438d67aaef55414ea1bc456c33eb9177
+  precheck_id: coverage-d51dd530c32a49583a15
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 5ac55a8c8a1b3d4688386e61d05ef1e3fc236e8d43f4bd9a9b22bcf18f8857d5
+  events: {total: 110, recent_oos_1: 44, recent_oos_2: 65, Sideway_Low: 54, Sideway_Normal: 56}
+  decision: coverage_sufficient
+strategy_registration:
+  run_id: f5dfd132279443f7b14a165a311297a3
+  stage: idea
+  artifact: strategies/library/tx-taiwan-securities-lending-fee-crowding-sideway-rebound/0.1.0.yaml
+pre_holdout_performance:
+  baseline: {run_id: bt-a62f0b19bdbadb018799, sha256: b1002912dbcb1d53a6f3aee3f70cd4d125dd6dc62247230e96b568af278456e2, net_points: 862, net_without_largest: 487}
+  stress: {run_id: bt-e2caa3618048c89e8a1c, sha256: 3983e5fd423b8f057879dcecce227743e00181a91d415d6870c5ef7b003ba4f9, net_points: 422, net_without_largest: 51}
+  recent_oos_2_baseline_net_points: -58
+  decision: pre_holdout_gate_passed_but_current_edge_not_supported
+final_holdout_result:
+  period: 2025-08-20 through 2026-08-19
+  evaluation_days: 241
+  fee_crowding_signal_days: 131
+  applicable_sideway_low_normal_events: 0
+  baseline_run: {run_id: bt-35fdf4fcee435485cb3d, sha256: cd9ca7ce57d04004f4acd147350fcbb53e7ea725ea2f784e397fbe27c77d7ce6}
+  stress_run: {run_id: bt-162ad68c84bc730c0e4b, sha256: 9ac0a4cc10e141099215b376efb2009f57cd999e8da26ff23afcbc0d5801f691}
+  decision: no_applicable_regime_observations_prospective_required
+candidate_handling:
+  strategy_stage: idea
+  aws_development_promotion: false
+  experimental_paper: false
+  reason: 歷史合計通過但2023至2025為負，最後一年又沒有任何適用Regime事件，無法證明目前Edge；依事前holdout gate不升級。
+outputs:
+  conclusion: conclusion.yaml
+  decision: historical_edge_prospective_required
+effects: {strategy_library: idea_registered, performance: local_exploratory_only, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
