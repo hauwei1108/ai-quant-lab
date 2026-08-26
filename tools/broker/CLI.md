@@ -29,6 +29,7 @@ broker paper-aggregate-snapshots --context <task_context> --snapshot <day.json> 
 broker simulation-capabilities --context <task_context>
 broker simulation-snapshot --context <task_context> --output <workspace/risk/snapshots/*.json> [--dry-run]
 broker simulation-instrument --context <task_context> --contract TXFR1|TMFR1
+broker simulation-recovery-order --context <task_context> --client-order-id <agent-paper-replay-...-entry|exit> --confirm-simulation
 broker simulation-test-futures-order --context <task_context> --contract TXFR1 --quantity 1 --client-order-id <id> [--dry-run] [--confirm-simulation]
 ```
 
@@ -164,6 +165,13 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - 回傳合約代碼、交割月份、參考價、漲跌停、契約單位等白名單欄位。
 - 只提供資料，不替 Agent 選擇委託價格。
 - 使用 `simulation=True`，不啟用 CA、不訂閱行情。
+
+### `broker simulation-recovery-order`
+
+- 只接受一筆精確綁定的 `agent-paper-replay-*` Simulation 委託與 `--confirm-simulation`。
+- 以不可逆 `custom_field` 唯一找到該委託；仍掛單時只取消該單，已成交時不反向送單並回報 `filled`。
+- 找不到、對應不唯一或取消後仍是活動狀態時 fail closed。
+- 輸出不含帳號、券商委託 ID 或 `custom_field`，不得用於日常進場或 Live。
 
 ### `broker simulation-test-futures-order`
 

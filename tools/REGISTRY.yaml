@@ -1781,6 +1781,7 @@ tools:
       - simulation-capabilities
       - simulation-snapshot
       - simulation-instrument
+      - simulation-recovery-order
       - simulation-test-futures-order
       - paper-settle
       - paper-monitor-stops
@@ -1797,6 +1798,11 @@ tools:
       quantity: 1
       result: Submitted
       status_code: "00"
+    simulation_recovery:
+      exact_replay_order_only: true
+      active_order_effect: cancel_only
+      filled_order_effect: report_without_resubmit
+      production_accessed: false
     production_read_only:
       login: passed
       futures_account_count: 1

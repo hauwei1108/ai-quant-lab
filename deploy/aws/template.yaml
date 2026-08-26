@@ -1306,6 +1306,7 @@ Resources:
               - agent-paper-timeline
               - agent-paper-replay-entry
               - agent-paper-recovery-status
+              - agent-paper-recovery-order
               - agent-paper-rehearse
               - agent-paper-prepare-release
               - agent-paper-rehearse-premarket-input
@@ -1360,6 +1361,7 @@ Resources:
                       agent-paper-timeline) sudo /usr/local/bin/aiql-agent-paper timeline "$SSM_RelativePath" ;;
                       agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper-service replay replay-entry "$SSM_ObjectKey" ;;
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
+                      agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;
                       agent-paper-rehearse-premarket-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" premarket ;;

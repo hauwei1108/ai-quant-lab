@@ -93,7 +93,7 @@ func ReplayAgentEntry(ctx context.Context, config ReplayEntryConfig) (ReplayEntr
 		return result, err
 	}
 	result.EntryAttempted = true
-	_, replayErr := executor.Open(ctx, replayDecision)
+	fills, replayErr := executor.Open(ctx, replayDecision)
 	if replayErr != nil {
 		result.ReproducedFailure = true
 		result.ErrorCode = operationErrorCode(replayErr)
@@ -107,10 +107,14 @@ func ReplayAgentEntry(ctx context.Context, config ReplayEntryConfig) (ReplayEntr
 	result.ReplayOrderKnown = broker.KnownOrder(replayOrderID)
 	var cleanupErr error
 	if result.ReplayOrderKnown {
-		if replayErr == nil {
+		if replayErr == nil && fills > 0 {
 			_, cleanupErr = executor.Close(context.WithoutCancel(ctx), "replay_cleanup")
 		} else {
-			cleanupErr = executor.RecoverPendingForRiskReduction(context.WithoutCancel(ctx))
+			if replayErr == nil {
+				cleanupErr = executor.CancelPending(context.WithoutCancel(ctx), "replay_cleanup")
+			} else {
+				cleanupErr = executor.RecoverPendingForRiskReduction(context.WithoutCancel(ctx))
+			}
 			position, snapshotErr := broker.Snapshot(context.WithoutCancel(ctx), config.ReplayID)
 			if snapshotErr != nil {
 				cleanupErr = errors.Join(cleanupErr, snapshotErr)

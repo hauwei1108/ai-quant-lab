@@ -210,6 +210,35 @@ class HostBrokerGatewayTest(unittest.TestCase):
             )
             self.assertEqual(denied["exit_code"], 2)
 
+    def test_recovery_cancel_allows_only_one_exact_replay_order(self) -> None:
+        context = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
+        client_order_id = "agent-paper-replay-20260826-0322015021bb45cd39-entry"
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "simulation-recovery-order",
+                    "--context",
+                    context,
+                    "--client-order-id",
+                    client_order_id,
+                    "--confirm-simulation",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+        self.assertEqual(self.calls[-1][1][0], "simulation-recovery-order")
+
+        for invalid in (
+            ["simulation-recovery-order", "--context", context, "--client-order-id", client_order_id, "--format", "json"],
+            ["simulation-recovery-order", "--context", context, "--client-order-id", "agent-paper-20260826-entry", "--confirm-simulation", "--format", "json"],
+        ):
+            denied = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": invalid})
+            self.assertEqual(denied["exit_code"], 2)
+
     def test_snapshot_uses_the_active_daily_paper_cycle(self) -> None:
         context = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
         accepted = self.gateway.execute(

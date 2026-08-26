@@ -50,6 +50,7 @@ SIMULATION_TEST_COMMANDS = (
     "simulation-capabilities",
     "simulation-snapshot",
     "simulation-instrument",
+    "simulation-recovery-order",
     "simulation-test-futures-order",
 )
 AUTHORIZED_EXECUTION_COMMANDS = (
@@ -3763,6 +3764,75 @@ def command_simulation_instrument(
     )
 
 
+def command_simulation_recovery_order(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], int]:
+    context_data, evidence = validate_context(args.context, required=True)
+    require_simulation_context(context_data)
+    if not re.fullmatch(
+        r"agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24}-(entry|exit)",
+        args.client_order_id,
+    ):
+        raise CliError(
+            2,
+            "simulation_recovery_order_id_invalid",
+            "Simulation Recovery 只接受精確的 Agent Paper Replay 委託",
+        )
+    if not args.confirm_simulation:
+        raise CliError(
+            2,
+            "simulation_confirmation_required",
+            "取消模擬掛單前必須指定 --confirm-simulation",
+        )
+    validate_simulation_test_window(
+        taiwan_ip_confirmed=args.confirm_taiwan_ip,
+    )
+    custom_field = hashlib.sha256(
+        args.client_order_id.encode("utf-8")
+    ).hexdigest()[:6].upper()
+    with simulation_session(fetch_contract=False) as (api, _, accounts, version):
+        account = default_futures_account(api, accounts)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            api.update_status(account=account, timeout=5000)
+            trade = unique_simulation_trade(
+                list(api.list_trades() or []),
+                custom_field,
+            )
+            api.update_status(trade=trade, timeout=5000)
+            state_before = safe_execution_state(simulation_order_status(trade))
+            cancel_sent = state_before == "submitted"
+            if cancel_sent:
+                api.cancel_order(trade, timeout=5000)
+                api.update_status(trade=trade, timeout=5000)
+        state = safe_execution_state(simulation_order_status(trade))
+    if state not in {"cancelled", "filled", "rejected"}:
+        raise CliError(
+            7,
+            "simulation_recovery_order_state_unknown",
+            "Simulation Recovery 無法確認委託已停止建立新風險",
+        )
+    return (
+        make_envelope(
+            "simulation-recovery-order",
+            data={
+                "context_mode": "simulation",
+                "state_before": state_before,
+                "state": state,
+                "active": False,
+                "cancel_sent": cancel_sent,
+                "external_state_verified": True,
+                "simulation": True,
+                "production_accessed": False,
+                "identifiers_redacted": True,
+                "shioaji_version": version,
+            },
+            evidence=evidence,
+        ),
+        0,
+    )
+
+
 def command_simulation_capabilities(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
@@ -4251,6 +4321,19 @@ def build_parser() -> argparse.ArgumentParser:
     simulation_snapshot.set_defaults(
         handler=command_simulation_snapshot,
         command_label="simulation-snapshot",
+    )
+
+    simulation_recovery_order = commands.add_parser(
+        "simulation-recovery-order",
+        help="確認並取消精確 Agent Paper Replay 模擬掛單",
+    )
+    add_common_options(simulation_recovery_order, context_required=True)
+    simulation_recovery_order.add_argument("--client-order-id", required=True)
+    simulation_recovery_order.add_argument("--confirm-simulation", action="store_true")
+    simulation_recovery_order.add_argument("--confirm-taiwan-ip", action="store_true")
+    simulation_recovery_order.set_defaults(
+        handler=command_simulation_recovery_order,
+        command_label="simulation-recovery-order",
     )
 
     simulation_instrument = commands.add_parser(

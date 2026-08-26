@@ -83,6 +83,38 @@ func TestReplayAgentEntryClosesSuccessfulEntryWithoutRedundantRecoveryLookups(t 
 	}
 }
 
+func TestReplayAgentEntryCancelsSubmittedEntryBeforeDeclaringFlat(t *testing.T) {
+	root := t.TempDir()
+	writeReplayStrategy(t, root)
+	issued := time.Date(2026, 8, 26, 8, 18, 0, 0, taipei())
+	decision := replayDecision(t, root, issued)
+	decisionPath := filepath.Join(t.TempDir(), "premarket.json")
+	raw, _ := json.Marshal(decision)
+	if err := os.WriteFile(decisionPath, append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replayAt := time.Date(2026, 8, 26, 14, 15, 0, 0, taipei())
+	base := &replayTestBroker{recordingBroker: &recordingBroker{
+		opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: time.Date(2026, 8, 26, 8, 46, 0, 0, taipei()), EvaluatedAt: replayAt, Open: 45_000, Close: 45_010, Completed: true},
+		snapshots: []AccountSnapshot{
+			snapshotFixture(replayAt, 0, 0),
+			snapshotFixture(replayAt, 0, 0),
+			snapshotFixture(replayAt, 0, 0),
+		},
+	}}
+	broker := &pendingReplayBroker{replayTestBroker: base, state: "submitted"}
+	result, err := ReplayAgentEntry(context.Background(), ReplayEntryConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(t.TempDir(), "workspace"), DecisionPath: decisionPath, ReplayID: "agent-paper-replay-20260826-cancelpending", Now: func() time.Time { return replayAt }, newBroker: func(ShioajiBrokerConfig) (replayBroker, error) { return broker, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.FinalFlat || !result.Reconciled || result.ReproducedFailure || broker.state != "cancelled" {
+		t.Fatalf("result=%+v state=%s", result, broker.state)
+	}
+	if len(broker.orders) != 1 || broker.orders[0].PositionEffect != Open {
+		t.Fatalf("orders=%+v", broker.orders)
+	}
+}
+
 type replayTestBroker struct {
 	*recordingBroker
 	cleaned bool
@@ -96,6 +128,30 @@ func (b *replayTestBroker) KnownOrder(id string) bool {
 		}
 	}
 	return false
+}
+
+type pendingReplayBroker struct {
+	*replayTestBroker
+	state string
+}
+
+func (b *pendingReplayBroker) Submit(_ context.Context, order AuthorizedOrder) (OrderStatus, error) {
+	b.operations = append(b.operations, "submit:"+order.ClientOrderID)
+	b.orders = append(b.orders, order)
+	return OrderStatus{ClientOrderID: order.ClientOrderID, State: b.state}, nil
+}
+func (b *pendingReplayBroker) Status(_ context.Context, id string) (OrderStatus, error) {
+	b.operations = append(b.operations, "status:"+id)
+	return OrderStatus{ClientOrderID: id, State: b.state, Filled: b.state == "filled", ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}, nil
+}
+func (b *pendingReplayBroker) Reconcile(ctx context.Context, id string) (OrderStatus, error) {
+	b.operations = append(b.operations, "reconcile:"+id)
+	return b.Status(ctx, id)
+}
+func (b *pendingReplayBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
+	b.operations = append(b.operations, "cancel:"+id)
+	b.state = "cancelled"
+	return OrderStatus{ClientOrderID: id, State: b.state, ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}, nil
 }
 
 func writeReplayStrategy(t *testing.T, root string) {

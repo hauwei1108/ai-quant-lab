@@ -19,6 +19,7 @@ on:
           - agent-paper-timeline
           - agent-paper-replay-entry
           - agent-paper-recovery-status
+          - agent-paper-recovery-order
           - agent-paper-rehearse
           - agent-paper-prepare-release
           - agent-paper-rehearse-premarket-input

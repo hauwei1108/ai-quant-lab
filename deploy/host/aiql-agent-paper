@@ -605,6 +605,49 @@ RECOVERY_CONTEXT
   printf '%s' "$output" | jq -e '.data.current_total_contracts == 0 and .data.position_count == 0' >/dev/null
 )
 
+recovery_order() (
+  local client_order_id="$1" recovery_context request encoded output
+  [[ "$client_order_id" =~ ^agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24}-(entry|exit)$ ]] || {
+    echo "Agent Paper recovery requires one exact Replay order id" >&2
+    return 2
+  }
+  require_agent_paper_runtime_safe_paused
+  ensure_agent_paper_host_broker
+  recovery_context="$CONTROL_ROOT/../workspace/automation/agent-paper-broker-context.json"
+  test ! -e "$recovery_context" || {
+    echo "Agent Paper recovery context unexpectedly exists" >&2
+    return 1
+  }
+  cleanup_recovery_order() { rm -f "$recovery_context"; }
+  trap cleanup_recovery_order EXIT
+  install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$recovery_context")"
+  cat >"$recovery_context" <<'RECOVERY_CONTEXT'
+task_id: agent-paper-recovery-order
+mode: simulation
+status: active
+test_only: true
+products:
+  - TMF
+trading: false
+execution_authorization_ttl_minutes: 15
+RECOVERY_CONTEXT
+  chown 10001:aiql-runtime "$recovery_context"
+  chmod 0640 "$recovery_context"
+  request=$(jq -nc --arg client_order_id "$client_order_id" '{schema_version:1,tool:"broker",arguments:["simulation-recovery-order","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--client-order-id",$client_order_id,"--confirm-simulation","--format","json"]}')
+  encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
+  output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
+  output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
+  printf '%s' "$output" | jq -e '
+    .schema_version == "1" and .status == "ok" and
+    .data.simulation == true and .data.production_accessed == false and
+    .data.identifiers_redacted == true and
+    .data.external_state_verified == true and .data.active == false and
+    (.data.state == "cancelled" or .data.state == "rejected" or .data.state == "filled")
+  ' >/dev/null
+  printf '%s' "$output" | jq -c '{status:"verified",state:.data.state,cancel_sent:.data.cancel_sent,active:.data.active,simulation:.data.simulation,production_accessed:.data.production_accessed,live_effect:"none"}'
+  printf '%s' "$output" | jq -e '.data.state == "cancelled" or .data.state == "rejected"' >/dev/null
+)
+
 run_safety() {
   local failure_triggered="$1" trading_date
   local -a extra_args=()
@@ -778,7 +821,7 @@ case "$action" in
     test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_operational
     ;;
-  eod-safety|failure-safety|safe-close|recovery-status)
+  eod-safety|failure-safety|safe-close|recovery-status|recovery-order)
     # The independent flatten must never queue behind a hung
     # continuous session or a reconciliation-control lock. Both
     # safety triggers share only this risk-reduction mutex.
@@ -801,7 +844,7 @@ decide-premarket|decide-intraday|prepare-input)
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -975,5 +1018,9 @@ status)
   recovery-status)
     test "$#" -eq 0 || exit 2
     recovery_status
+    ;;
+  recovery-order)
+    test "$#" -eq 1 || exit 2
+    recovery_order "$1"
     ;;
 esac

@@ -717,6 +717,24 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)
         self.assertNotIn("systemctl enable", recovery_function)
 
+    def test_agent_paper_recovery_can_cancel_only_one_exact_replay_order(self) -> None:
+        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
+        allowed = operations["parameters"]["Action"]["allowedValues"]
+        self.assertIn("agent-paper-recovery-order", allowed)
+        self.assertIn(
+            'agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey"',
+            str(operations),
+        )
+        self.assertIn("agent-paper-recovery-order", self.operations_workflow_path.read_text(encoding="utf-8"))
+        script = self.agent_paper_script
+        self.assertIn("recovery_order()", script)
+        recovery = script.split("recovery_order()", 1)[1].split("run_safety()", 1)[0]
+        self.assertIn("simulation-recovery-order", recovery)
+        self.assertIn("--confirm-simulation", recovery)
+        self.assertIn("external_state_verified == true", recovery)
+        self.assertIn("production_accessed == false", recovery)
+        self.assertNotIn("systemctl enable", recovery)
+
     def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition
         self.assertEqual(definition["paper_day_plan_schema_version"], 1)

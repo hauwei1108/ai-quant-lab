@@ -35,6 +35,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 - `run-host-tool`
 - `upload-artifact`
 - `agent-paper-recovery-status`：只有在四個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
+- `agent-paper-recovery-order`：只有在四個 Paper timer 均為安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託的外部狀態；仍掛單時只取消該單，已成交時回報失敗並改走既有安全平倉，不得送出新風險或清除 Recovery Gate。
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
 - `agent-paper-timeline`：依交易日讀取旁路 Operation Log，回傳從決策到收盤對帳的去敏時間線；它不改變 Runtime 或交易狀態。
 - `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、四個 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。

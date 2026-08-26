@@ -30,6 +30,7 @@ ALLOWED_COMMANDS = {
         "reconcile",
         "simulation-instrument",
         "simulation-snapshot",
+        "simulation-recovery-order",
         "execution-submit",
         "execution-cancel",
         "execution-status",
@@ -48,6 +49,7 @@ PATH_OPTIONS = {
 AGENT_PAPER_COMMANDS = {
     "simulation-instrument",
     "simulation-snapshot",
+    "simulation-recovery-order",
     "execution-submit",
     "execution-cancel",
     "execution-status",
@@ -167,7 +169,15 @@ class Gateway:
         client_order_id = options.get("--client-order-id", "")
         if not AGENT_PAPER_ORDER_ID.fullmatch(client_order_id):
             raise ProtocolError("Agent Paper client order id is invalid")
-        if command == "execution-submit":
+        if command == "simulation-recovery-order":
+            if not re.fullmatch(
+                r"agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24}-(entry|exit)",
+                client_order_id,
+            ):
+                raise ProtocolError("only an isolated Replay order may be recovered")
+            if "--confirm-simulation" not in options:
+                raise ProtocolError("simulation confirmation is required")
+        elif command == "execution-submit":
             expected = (
                 "/opt/aiql/workspace/execution/authorizations/"
                 f"{client_order_id}.json"

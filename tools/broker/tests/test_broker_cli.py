@@ -2354,6 +2354,37 @@ class BrokerCliTest(unittest.TestCase):
         self.assertTrue(reconciled["data"]["matched"])
         self.assertTrue(reconciled["data"]["external_state_verified"])
 
+    def test_simulation_recovery_cancels_one_exact_active_replay_order_without_local_artifacts(self) -> None:
+        account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)
+        api = FakeSimulationApi(account)
+        client_order_id = "agent-paper-replay-20260826-0322015021bb45cd39-entry"
+        custom_field = hashlib.sha256(client_order_id.encode("utf-8")).hexdigest()[:6].upper()
+        trade = SimpleNamespace(
+            order=SimpleNamespace(custom_field=custom_field),
+            status=SimpleNamespace(status="Submitted", status_code="00", order_quantity=1, deal_quantity=0, cancel_quantity=0),
+        )
+        api.trades.append(trade)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            args = SimpleNamespace(
+                context=str(context),
+                client_order_id=client_order_id,
+                confirm_simulation=True,
+                confirm_taiwan_ip=False,
+            )
+            with (
+                patch.object(broker_cli, "validate_simulation_test_window", return_value=datetime(2026, 8, 26, 14, 15, tzinfo=ZoneInfo("Asia/Taipei"))),
+                patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)),
+            ):
+                result, exit_code = broker_cli.command_simulation_recovery_order(args)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(api.cancel_order_calls, 1)
+        self.assertEqual(result["data"]["state_before"], "submitted")
+        self.assertEqual(result["data"]["state"], "cancelled")
+        self.assertTrue(result["data"]["cancel_sent"])
+        self.assertFalse(result["data"]["active"])
+        self.assertFalse(result["data"]["production_accessed"])
+
 
 if __name__ == "__main__":
     unittest.main()
