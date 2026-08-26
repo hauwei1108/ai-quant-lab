@@ -1,0 +1,14 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260826-tx-tick-time-burst-sideway-reversal
+created_at: 2026-08-26T16:20:20+08:00
+owner: Research Agent
+index: {path: workspace/memory/indexes/2026-08-26/memory-index-449ea6636ab0832d4919.json, sha256: 0906f1ba456dae892ae33fd959ba331b777d7608288d5fa5cec4af8f0315a09f, source_count: 504}
+queries:
+  time_burst: {artifact: workspace/memory/recalls/2026-08-26/memory-recall-b36fb54a931faef0c425.json, sha256: 64a4146a2b7854ede01c9a9b743d8ee4296ab983fb31e76ae9539659f88f6de0, result_count: 0}
+  rejected_microstructure: {artifact: workspace/memory/recalls/2026-08-26/memory-recall-7a7b7004f074da22b34a.json, sha256: cc7972318a9d56ac01c93a117b52f346190a1cc349145c5cb0c3f864c0bf4604, result_count: 0}
+repository_deduplication:
+  related_rejected: {family: tx-high-volume-absorption-reversal, result: 470 trades gross -285.483 and net -5925.483, artifact: workspace/research/cycles/research-20260811-tx-intraday-mechanisms/results.yaml}
+  distinction: 本規則使用每秒Tick到達時間的最密集60秒占比與事前選定近月契約，09:15後同日進場；不使用單分鐘成交量、突破後收回或吸收確認
+  rescue_of_rejected_family: forbidden
+authority_effect: none
+

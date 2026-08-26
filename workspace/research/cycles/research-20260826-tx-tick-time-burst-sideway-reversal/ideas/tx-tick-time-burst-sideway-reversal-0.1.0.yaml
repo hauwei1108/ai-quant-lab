@@ -1,0 +1,38 @@
+research_idea_schema_version: 1
+idea_id: tx-tick-time-burst-sideway-reversal-0.1.0
+created_at: 2026-08-26T16:23:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: tx-tick-time-burst-sideway-reversal
+hypothesis: Sideway Low／Normal中，近月TX在早盤30分鐘的成交筆數異常集中於單一60秒、但整段價格位移偏低時，09:15後的流量壓力可能反轉。
+market: {product: TX, execution_session: day, frequency: intraday_tick}
+economic_mechanism: 時間擠壓代表交易在極短時間湧入；若30分鐘結果卻幾乎未位移，可能是暫時性流動性需求而非持續方向資訊。
+data_contract:
+  provider: FinMind
+  dataset: TaiwanFuturesTick
+  futures_id: TX
+  contract_rule: earliest standard monthly contract with more than3 trading days to expiry
+  excluded_contracts: multi_month_spreads
+  observation_window: 08:45 through 09:15 Asia/Taipei
+  tick_volume_basis: double_sided; only time-count ratios are used
+frozen_event_rule:
+  burst_metric: maximum one-minute tick-count divided by all tick-counts in 08:45-09:15
+  displacement_metric: absolute 08:45-to-09:15 return
+  reference_observations: 126
+  minimum_prior_observations: 63
+  burst_upper_percentile: 0.70
+  displacement_lower_percentile: 0.30
+  reference_excludes_current_and_future: true
+  regime: prior-completed Sideway Low or Normal
+  direction: positive 30-minute return maps short; negative maps long; zero is cash
+execution: {entry: first selected-contract Tick at or after 09:15, exit: last selected-contract Tick at or before 13:44:59, protective_stop_points: 380, overnight_exposure: forbidden}
+sample_plan:
+  data_warmup: 2021-04-01 through 2021-07-30
+  recent_oos_1: 2021-08-02 through 2023-12-29
+  recent_oos_2: 2024-01-02 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification: {minimum_total_events: 30, minimum_each_recent_window: 10, minimum_long_events: 8, minimum_short_events: 8, insufficient_effect: reject_without_performance}
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+
