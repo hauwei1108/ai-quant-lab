@@ -14,7 +14,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 )
 
-func TestReplayAgentEntryUsesIsolatedCycleAndReportsExactFailure(t *testing.T) {
+func TestReplayAgentEntryAllowsHistoricalOpeningEvaluationAndReportsNextFailure(t *testing.T) {
 	root := t.TempDir()
 	writeReplayStrategy(t, root)
 	issued := time.Date(2026, 8, 26, 8, 18, 0, 0, taipei())
@@ -25,13 +25,13 @@ func TestReplayAgentEntryUsesIsolatedCycleAndReportsExactFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	replayAt := time.Date(2026, 8, 26, 14, 10, 0, 0, taipei())
-	broker := &replayTestBroker{recordingBroker: &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: time.Date(2026, 8, 26, 8, 46, 0, 0, taipei()), EvaluatedAt: replayAt, Open: 45_000, Close: 45_010, Completed: true}, snapshots: []AccountSnapshot{snapshotFixture(replayAt, 0, 0)}}}
+	broker := &replayTestBroker{recordingBroker: &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: time.Date(2026, 8, 26, 8, 46, 0, 0, taipei()), EvaluatedAt: replayAt, Open: 45_000, Close: 45_010, Completed: true}, snapshots: []AccountSnapshot{{}, snapshotFixture(replayAt, 0, 0)}}}
 	capture := operationlog.NewCaptureRecorder()
 	result, err := ReplayAgentEntry(context.Background(), ReplayEntryConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(t.TempDir(), "workspace"), DecisionPath: decisionPath, ReplayID: "agent-paper-replay-20260826-identity", OperationLog: capture, Now: func() time.Time { return replayAt }, newBroker: func(ShioajiBrokerConfig) (replayBroker, error) { return broker, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.ReproducedFailure || result.FailureStage != "market.opening_observation" || result.ErrorCode != "opening_observation_identity" || !result.FinalFlat || !result.Reconciled || result.ReplayOrderKnown {
+	if !result.ReproducedFailure || result.FailureStage != "broker.snapshot.initial" || result.ErrorCode != "broker_snapshot_invalid" || !result.FinalFlat || !result.Reconciled || result.ReplayOrderKnown {
 		t.Fatalf("unexpected replay result: %+v", result)
 	}
 	if len(broker.orders) != 0 || broker.cleaned != true {

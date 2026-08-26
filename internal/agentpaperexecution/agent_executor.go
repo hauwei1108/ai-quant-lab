@@ -67,7 +67,11 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		return 0, fmt.Errorf("%w: completed opening observation", ErrBrokerStateUnknown)
 	}
 	expectedObservation := e.config.OpeningObservationAt.In(agentTaipei())
-	if expectedObservation.IsZero() || expectedObservation.Format(time.DateOnly) != decision.TradingDate || observation.Contract != "TMFR1" || !observation.Completed || !observation.ObservedAt.Equal(expectedObservation) || observation.EvaluatedAt.Before(expectedObservation.Add(time.Minute)) || !observation.EvaluatedAt.Before(expectedObservation.Add(2*time.Minute)) || observation.EvaluatedAt.After(e.now().Add(5*time.Second)) || observation.Open <= 0 || observation.Close <= 0 {
+	evaluationValid := !observation.EvaluatedAt.Before(expectedObservation.Add(time.Minute)) && !observation.EvaluatedAt.After(e.now().Add(5*time.Second))
+	if !e.config.Replay {
+		evaluationValid = evaluationValid && observation.EvaluatedAt.Before(expectedObservation.Add(2*time.Minute))
+	}
+	if expectedObservation.IsZero() || expectedObservation.Format(time.DateOnly) != decision.TradingDate || observation.Contract != "TMFR1" || !observation.Completed || !observation.ObservedAt.Equal(expectedObservation) || !evaluationValid || observation.Open <= 0 || observation.Close <= 0 {
 		e.record("market.opening_observation", "failed", "opening_observation_identity", map[string]any{"observed_at": observation.ObservedAt, "evaluated_at": observation.EvaluatedAt})
 		return 0, fmt.Errorf("%w: completed opening observation identity", ErrBrokerStateUnknown)
 	}
@@ -76,8 +80,12 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	if decision.Side == agentpaper.SideSell {
 		direction = -1
 	}
+	guardEvaluatedAt := observation.EvaluatedAt
+	if e.config.Replay {
+		guardEvaluatedAt = expectedObservation.Add(time.Minute)
+	}
 	guard := decision.Signal.OpeningGapGuard
-	guarded := traderuntime.ApplyOpeningGapGuards([]traderuntime.StrategySignal{{StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, Direction: direction, RawSignal: decision.Signal.RawSignal, EffectiveSignal: decision.Signal.EffectiveSignal, OpeningGapGuard: &traderuntime.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}}}, traderuntime.OpeningObservation{Contract: observation.DeliveryMonth, ObservedAt: observation.ObservedAt, Open: observation.Open, Completed: observation.Completed, EvaluatedAt: observation.EvaluatedAt})
+	guarded := traderuntime.ApplyOpeningGapGuards([]traderuntime.StrategySignal{{StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, Direction: direction, RawSignal: decision.Signal.RawSignal, EffectiveSignal: decision.Signal.EffectiveSignal, OpeningGapGuard: &traderuntime.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}}}, traderuntime.OpeningObservation{Contract: observation.DeliveryMonth, ObservedAt: observation.ObservedAt, Open: observation.Open, Completed: observation.Completed, EvaluatedAt: guardEvaluatedAt})
 	if len(guarded) != 1 || guarded[0].Direction == 0 {
 		reason := "opening_gap_guard_failed"
 		if len(guarded) == 1 && guarded[0].EntryGuardResult != nil {
