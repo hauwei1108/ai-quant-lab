@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-margin-maintenance-stress-breadth-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-26T07:43:30+08:00
+owner: Research Agent
+engine_id: tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear中低於130%維持率的四碼股票占比擴大且TX同日下跌後，下一完整TX日盤做空。
+falsifiable_claim: 2019至2025至少100個、兩段近期窗口各至少40個真正可執行事件，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: eligible four-digit margin-maintenance stress share is strictly greater than its immediately prior eligible observation, signal-day TX is down, and prior-completed Regime is Bear
+  direction: short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-MARGIN-MAINTENANCE-ALL
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  minimum_eligible_security_count: 100
+  stress_threshold_percent: 130.0
+  threshold_comparison: strictly_less_than
+  require_stress_share_increase: true
+  prior_observation_maximum_calendar_gap_days: 4
+  require_negative_tx_signal_day_open_to_close: true
+  maximum_execution_calendar_gap_days: 4
+parameter_space:
+  stress_threshold_percent: [130.0]
+  minimum_eligible_security_count: [100]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - daily universe only includes provider rows whose stock_id matches ^[1-9][0-9]{3}$
+  - each date must have at least 100 eligible securities and no duplicate stock_id
+  - margin_maintenance must be positive and finite; stress means strictly less than 130.0
+  - daily stress share is an equal-security count share, not balance-weighted
+  - immediately prior eligible observation must be within four calendar days
+  - no percentile or extreme-event threshold is allowed
+  - signal-day explicit near-contract close must be below open
+  - only prior-completed Bear permits a short position
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, execution gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable events across both recent windows
+  - fewer than 40 exact executable events in either recent window
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-margin-maintenance-stress-breadth-bear-continuation
+  cycle_id: research-20260826-finmind-margin-maintenance-stress-breadth
+  hypothesis_fingerprint: bce4f70f28f2b4061ffed2c8a4bef5268c90268ed7ba73ca9120a68095e1b00a
+  prior_result_access: total-margin deleveraging and total-margin crowding rejections were reviewed; neither used per-security maintenance stress breadth
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 130% has an official rule anchor, stress expansion is a direct breadth mechanism, and the rule avoids selecting a historical percentile after looking at results.
+  data_reuse_disclosure: Exact provider-history performance has not been viewed; related financing families have been viewed, so local evidence remains exploratory and formal upgrade requires an exact AWS Development rerun.
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    source_product: TAIWAN-MARGIN-MAINTENANCE-ALL
+    stock_id_pattern: '^[1-9][0-9]{3}$'
+    minimum_eligible_security_count: 100
+    stress_threshold_percent: 130.0
+    threshold_comparison: strictly_less_than
+    require_stress_share_increase: true
+    prior_observation_maximum_calendar_gap_days: 4
+    require_negative_tx_signal_day_open_to_close: true
+    maximum_execution_calendar_gap_days: 4
+    direction_alignment: Bear_short
+    minimum_long_events: 0
+    minimum_short_events: 100
+    minimum_events_each_recent_window: 40
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

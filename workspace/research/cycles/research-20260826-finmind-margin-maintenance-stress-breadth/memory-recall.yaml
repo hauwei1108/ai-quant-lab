@@ -1,0 +1,33 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260826-finmind-margin-maintenance-stress-breadth
+created_at: 2026-08-26T07:43:30+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-26/memory-index-11be1e38ee96f48982b0.json
+  sha256: 51626dd7208cc3327ee9c95a7d062063685317f8b7a53171384c9d0767f42b9b
+  source_count: 476
+queries:
+  exact_family:
+    text: TaiwanStockMarginMaintenance margin maintenance below 130 stress breadth Bear next day intraday continuation
+    artifact: workspace/memory/recalls/2026-08-26/memory-recall-90c52e0f9d335abc0c84.json
+    sha256: 70566204f55053966cde6c6c97beae546497fea09bef34e6d4422c4324ef8715
+    result_count: 0
+  rejected_bear_breadth:
+    text: rejected Bear breadth margin financing forced selling deleveraging continuation
+    artifact: workspace/memory/recalls/2026-08-26/memory-recall-ced6c4b4204b5a22e0d0.json
+    sha256: b865e66a646cbcdb8d6a2179ed483582453d33ad74714f945e388c746ee19fb6
+    result_count: 0
+repository_deduplication:
+  exact_registered_family_found: false
+  exact_research_family_found: false
+  related_rejected_family:
+    family: taiwan-total-margin-deleveraging-bear-continuation
+    artifact: workspace/research/cycles/research-20260824-finmind-margin-deleveraging/conclusion.yaml
+    rejection: 2019至2025只有95筆、2023至2025只有20筆精確事件，Coverage不足且未看績效
+  distinction: 舊規則看全市場融資總額五日收縮；本規則看個股融資維持率低於官方130%壓力線的家數比例是否擴大，並要求TX訊號日下跌
+prior_information_effect:
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+  rescue_of_rejected_family: forbidden
+  parameter_or_direction_change_after_result: forbidden
+authority_effect: none

@@ -469,6 +469,20 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 此 Engine 不計算 PnL、不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、
   Risk、Broker、Automation、Deployment 或 Live 能力。
 
+`tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday` 是 Coverage-only 的 Bear 融資維持率壓力廣度計算器：
+
+- 唯一現貨輸入是 Market CLI 研究 DuckDB 中 `TaiwanStockMarginMaintenance` 的逐檔完整列；Universe 固定為
+  `^[1-9][0-9]{3}$` 四碼證券，每日至少 100 檔，不使用目前市場別回填歷史成分。
+- 每日壓力廣度固定為融資維持率嚴格低於 130% 的家數除以合格家數。只有廣度嚴格高於前一個合格觀察，
+  且兩個觀察相距不超過四個日曆日，才形成原始壓力擴大事件；不使用分位數或事後極端門檻。
+- 只有訊號日明確 TX near 契約 close 低於 open，且 prior-completed Regime 是 Bear，才計為下一完整 TX
+  日盤空方機會。Bull、Sideway、uncertain、換月、到期不安全、日期缺口或價格不完整都不計入。
+- Coverage 分列兩段事前凍結的近期窗口，只計同一明確契約、次日日盤可進出且收盤歸零的事件，不計損益；
+  Provider 缺日不補值且固定空手。
+- FinMind 逐檔維持率不是投資人整戶信用帳戶維持率，只能作壓力代理值，不得宣稱實際追繳戶數或立即斷頭。
+  此 Engine 不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、Risk、Broker、
+  Automation、Deployment 或 Live 能力。
+
 `tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday` 是 Coverage-only 的 Bear 融券回補反彈計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券融券回補廣度；每檔只比較

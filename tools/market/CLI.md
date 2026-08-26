@@ -9,7 +9,7 @@ market health
 market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
-market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <same-date> [--dry-run]
+market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
@@ -37,7 +37,7 @@ market data sync --source twse --dataset sector-total-return --product TWSE-ELEC
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset market-cap-narrow-leadership --product TAIWAN-MARKET-CAP-NARROW-LEADERSHIP --start <date> --end <date> [--dry-run]
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE|TAIWAN-MARKET-CAP-NARROW-LEADERSHIP|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOUR-DIGIT-WEAK-CLOSE-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-MARGIN-MAINTENANCE-ALL|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE|TAIWAN-MARGIN-SHORT-COVERING-BREADTH|TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION|TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -488,10 +488,12 @@ TXO 的本機研究資料唯一保存於 `workspace/data/market/research-history
 授予 Qualification、Paper、Risk、Broker 或 Live 權限；缺少 DuckDB 套件時請安裝
 `tools/research-requirements.txt`。
 
-`margin-maintenance-all` 只接受 `TAIWAN-MARGIN-MAINTENANCE-ALL` 與單一日期。它使用 FinMind Sponsor
-`TaiwanStockMarginMaintenance` 的全市場單日模式，保存當日所有可用列的股票代碼、融資餘額、調整後
-融資成本線、融資成數與融資維持率。日期混入、代碼重複、非有限數值、負餘額或非正成本／成數／
-維持率一律拒絕。來源只涵蓋有融資餘額且當日有交易的上市／上櫃標的，並可能包含 ETF、ETN、TDR
-等工具；不得冒充全體普通股、TWSE-only或固定歷史成分。官方文件標示約22:30更新，因此研究固定只從
-下一交易日使用。Artifact為本機Research-only、`qualification_eligible=false`，沒有Signal、Paper、
-Risk、Broker、Automation或Live效果。
+`margin-maintenance-all` 只接受 `TAIWAN-MARGIN-MAINTENANCE-ALL`，每批最多 367 個日曆日。它以已驗證
+TX 歷史取得台灣交易日期，再逐日使用 FinMind Sponsor `TaiwanStockMarginMaintenance` 的全市場模式，
+把股票代碼、融資餘額、調整後融資成本線、融資成數與融資維持率寫入唯一的本機研究 DuckDB。
+日期混入、代碼重複、非有限數值、負餘額、非正成本／成數／維持率、既有主鍵內容衝突或批次雜湊錯誤
+一律拒絕。Provider 對已驗證交易日回傳空資料時，批次明列 `missing_provider_dates`，該日不補值且研究
+固定空手。來源只涵蓋有融資餘額且當日有交易的上市／上櫃標的，並可能包含 ETF、ETN、TDR 等工具；
+不得冒充全體普通股、TWSE-only或固定歷史成分。官方文件標示約22:30更新，因此研究只從下一交易日
+使用。DuckDB batch 為本機Research-only、`qualification_eligible=false`，沒有Signal、Paper、Risk、
+Broker、Automation或Live效果；`data status`回報批次數、唯一列數、日期數及範圍。

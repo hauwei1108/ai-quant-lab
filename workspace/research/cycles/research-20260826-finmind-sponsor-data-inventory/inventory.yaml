@@ -2,7 +2,7 @@ finmind_data_inventory_schema_version: 1
 cycle_id: research-20260826-finmind-sponsor-data-inventory
 created_at: 2026-08-26T00:08:00+08:00
 owner: Research Agent
-status: completed_initial_ranking
+status: completed_rank_1_research_next_contract_pending
 decision: selective_use_not_bulk_download
 scoring_dimensions: [historical_depth, point_in_time_safety, unique_research_mechanism, query_efficiency, storage_cost]
 official_sources:
@@ -26,7 +26,12 @@ ranked_candidates:
       - includes TWSE and TPEx stocks plus ETF／ETN／TDR-like instruments; emerging market excluded
       - margin_cost is adjusted nominal cost, not original investor purchase price
       - historical market membership unavailable without another point-in-time source
-    decision: approved_for_single_day_market_cli_probe
+    decision: historical_contract_verified_hypothesis_rejected_before_performance
+    research_result:
+      cycle: workspace/research/cycles/research-20260826-finmind-margin-maintenance-stress-breadth/conclusion.yaml
+      exact_events: 55
+      recent_oos_2_events: 14
+      reason: failed predeclared 100 total and 40 per recent-window coverage gates
   - rank: 2
     provider_dataset: TaiwanStockSecuritiesLending
     membership: standard_token_with_sponsor_all_market_single_date
@@ -34,7 +39,7 @@ ranked_candidates:
     documented_update: Monday through Friday around 15:00; actual API data controls
     unique_mechanism: securities-lending transaction flow rather than credit-limit balance
     point_in_time_use: next_trading_day_only_until_exact_intraday_finalization_is_proven
-    decision: retain_for_second_contract_after_rank_1_probe
+    decision: next_contract_requires_human_decision
   - rank: 3
     provider_datasets: [TaiwanFuturesDealerTradingVolumeDaily, TaiwanOptionDealerTradingVolumeDaily]
     documented_history: 2021-04-01 through current

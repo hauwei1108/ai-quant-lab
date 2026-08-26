@@ -1,0 +1,77 @@
+research_idea_schema_version: 1
+idea_id: taiwan-margin-maintenance-stress-breadth-bear-continuation-0.1.0
+created_at: 2026-08-26T07:43:30+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-margin-maintenance-stress-breadth-bear-continuation
+hypothesis: 已確認 Bear 中，若維持率低於130%的四碼股票占比比前一個完整交易日增加，而且TX當日下跌，代表融資壓力正在擴散；下一個完整TX日盤可能延續偏空。
+economic_mechanism: 130%是證交所規則中的追繳壓力線。個股壓力範圍擴大，代表更多融資部位接近補繳或減碼壓力；再用Bear與TX當日下跌確認市場方向，檢驗隔日是否仍有賣壓延續。
+measurement_limit: FinMind欄位是逐檔估計維持率，不是投資人整戶信用帳戶維持率；低於130%只能視為市場壓力代理值，不能宣稱實際追繳戶數或必然斷頭。
+official_anchor:
+  rule: 整戶擔保維持率低於130%時通知補繳，不代表隔日立即處分擔保品
+  source: https://www.twse.com.tw/staticFiles/news/news/tsecnews/ff808081887092ae01887b23a2a1004d.pdf
+frontier_distinction:
+  rejected_total_margin_deleveraging: 舊規則用全市場融資總額五日下降；本規則不使用總額趨勢，改看逐檔低於130%的壓力廣度擴大。
+  rejected_total_margin_crowding: 舊規則用融資總額極端增加；本規則不用融資總額或分位數。
+  rejected_sbl_pressure: 本規則不使用借券賣出或融券欄位。
+market: {signal_market: Taiwan margin-financed securities, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  artifact: workspace/research/cycles/research-20260826-finmind-margin-maintenance-stress-breadth/memory-recall.yaml
+  exact_result_count: 0
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockMarginMaintenance
+  source_product: TAIWAN-MARGIN-MAINTENANCE-ALL
+  required_fields: [date, stock_id, margin_balance, margin_cost, margin_ratio, margin_maintenance]
+  security_universe: stock_id matching ^[1-9][0-9]{3}$ within provider daily rows
+  universe_limit: provider only includes instruments with positive margin balance and a trade on that date; historical market membership is unavailable
+  duplicate_stock_id_per_date: reject_batch
+  minimum_eligible_security_count: 100
+  threshold_percent: 130.0
+  threshold_comparison: strictly_less_than
+  decision_usable_from: next_trading_day_only
+  provider_update_time: Monday_to_Saturday_about_22_30_actual_API_data_controls
+  qualification_eligible: false
+frozen_event_rule:
+  daily_stress_share: count of eligible four-digit rows with margin_maintenance < 130 divided by eligible four-digit row count
+  prior_comparison: current daily_stress_share must be strictly greater than the immediately prior eligible observation
+  prior_observation_maximum_calendar_gap_days: 4
+  tx_confirmation: signal-day explicit near-contract close must be below its open
+  short: stress share expands, TX confirms down, and prior-completed Regime is Bear
+  otherwise: cash
+  percentile_or_extreme_threshold: none
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  historical_mechanism_stress: 2005-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  recent_minimum_exact_events: 100
+  recent_minimum_exact_events_each_window: 40
+  long_events_required: 0
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change 130%, add a percentile, lower event minimums, remove TX confirmation, invert direction, expand Regime, or open final holdout after a failed gate
+later_performance_falsification_if_coverage_passes:
+  - combined recent pre-holdout net points must be positive after both 6 and 8 points per side
+  - net points after removing the largest winner must remain positive
+  - both recent windows must be disclosed; no requirement that every window be profitable
+  - Bear Low, Normal and High concentration must be disclosed
+  - all integrity counters must be zero
+data_reuse:
+  exact_provider_dataset_result_seen: false
+  related_total_margin_dataset_result_seen: true
+  independent_oos_claim: forbidden
+  final_unseen_history_must_remain_sealed_until_prior_rule_passes: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

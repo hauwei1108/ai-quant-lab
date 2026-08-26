@@ -994,6 +994,23 @@ def normalize_finmind_margin_maintenance_rows(
     return sorted(normalized, key=lambda item: item["stock_id"])
 
 
+def margin_maintenance_request_dates(start_date: date, end_date: date) -> list[date]:
+    """Use the verified TX history as the bounded Taiwan trading-day calendar."""
+
+    rows, _ = load_rows("TX")
+    dates = sorted(
+        {
+            parse_date(str(row.get("date")), "TX交易日期")
+            for row in rows
+            if str(row.get("futures_id", "")).upper() == "TX"
+            and start_date <= parse_date(str(row.get("date")), "TX交易日期") <= end_date
+        }
+    )
+    if not dates:
+        raise CliError(4, "margin_maintenance_trading_dates_unavailable", "指定期間沒有可驗證的TX交易日")
+    return dates
+
+
 def normalize_finmind_option_daily_rows(
     rows: list[dict[str, Any]],
     *,
@@ -4909,8 +4926,9 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             )
         start_date = parse_date(args.start, "開始日期")
         end_date = parse_date(args.end, "結束日期")
-        if start_date != end_date:
-            raise CliError(2, "margin_maintenance_date_range_invalid", "全市場融資維持率每次只接受一個日期")
+        if end_date < start_date or (end_date - start_date).days > 366:
+            raise CliError(2, "margin_maintenance_date_range_invalid", "融資維持率每批必須是正向且不超過367個日曆日")
+        request_dates = margin_maintenance_request_dates(start_date, end_date)
         run_id = uuid.uuid4().hex
         if args.dry_run:
             return make_envelope(
@@ -4921,8 +4939,10 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     "source": "finmind",
                     "dataset": "TaiwanStockMarginMaintenance",
                     "product": product,
-                    "date": start_date.isoformat(),
-                    "request_scope": "one_date_all_available_margin_securities",
+                    "requested_start": start_date.isoformat(),
+                    "requested_end": end_date.isoformat(),
+                    "trading_date_count": len(request_dates),
+                    "request_scope": "trading_dates_all_available_margin_securities",
                     "finmind_token": "可用" if bool(os.environ.get("FINMIND_TOKEN")) else "不可用",
                     "research_only": True,
                     "qualification_eligible": False,
@@ -4935,37 +4955,87 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         token = os.environ.get("FINMIND_TOKEN")
         if not token:
             raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
-        raw_rows = request_finmind_margin_maintenance_all(token, start_date)
-        rows = normalize_finmind_margin_maintenance_rows(
-            raw_rows,
-            trading_date=start_date,
-        )
-        data = persist_immutable_snapshot(
-            run_id=run_id,
-            source="finmind",
-            dataset="TaiwanStockMarginMaintenance",
-            product=product,
-            start_date=start_date,
-            end_date=end_date,
-            rows=rows,
-            evidence=evidence,
-            manifest_extra={
-                "request_scope": "one_date_all_available_margin_securities",
-                "provider_update_time": "Monday_to_Saturday_22_30_actual_API_data_controls",
-                "decision_usable_from": "next_trading_day_only",
-                "universe": "positive_margin_balance_and_traded_TWSE_TPEx_mixed_instruments",
-                "historical_market_membership": "unavailable",
-                "research_only": True,
-                "qualification_eligible": False,
-                "account_queries": False,
-            },
-        )
-        data.update(
+        rows: list[dict[str, Any]] = []
+        missing_provider_dates: list[str] = []
+        for trading_date in request_dates:
+            try:
+                raw_rows = request_finmind_margin_maintenance_all(token, trading_date)
+            except CliError as exc:
+                if exc.error_code != "empty_dataset":
+                    raise
+                missing_provider_dates.append(trading_date.isoformat())
+                continue
+            rows.extend(
+                normalize_finmind_margin_maintenance_rows(
+                    raw_rows,
+                    trading_date=trading_date,
+                )
+            )
+        safety_contract = {
+            "request_scope": "trading_dates_all_available_margin_securities",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "stress_threshold_percent": 130.0,
+            "provider_update_time": "Monday_to_Saturday_22_30_actual_API_data_controls",
+            "decision_usable_from": "next_trading_day_only",
+            "universe": "positive_margin_balance_and_traded_TWSE_TPEx_mixed_instruments",
+            "historical_market_membership": "unavailable",
+            "immutable": True,
+            "read_only": True,
+            "research_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+            "missing_provider_dates": missing_provider_dates,
+        }
+        path = historical_store.database_path(DATA_ROOT)
+        store = historical_store.HistoricalStore(path)
+        try:
+            stored = store.ingest_margin_maintenance(
+                batch_id=run_id,
+                source="finmind",
+                dataset="TaiwanStockMarginMaintenance",
+                product=product,
+                requested_start=start_date,
+                requested_end=end_date,
+                fetched_at=now_iso(),
+                rows=rows,
+                safety_contract=safety_contract,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "margin_maintenance_store_invalid", str(exc)) from exc
+        data = {
+            "source": "finmind",
+            "dataset": "TaiwanStockMarginMaintenance",
+            "product": product,
+            "requested_start": stored.requested_start,
+            "requested_end": stored.requested_end,
+            "data_start": stored.data_start,
+            "data_end": stored.data_end,
+            "trading_date_count": len(request_dates),
+            "observed_trading_date_count": len(request_dates) - len(missing_provider_dates),
+            "missing_provider_dates": missing_provider_dates,
+            "record_count": stored.record_count,
+            "inserted_record_count": stored.inserted_record_count,
+            "sha256": stored.data_sha256,
+            "artifact": str(stored.database_path),
+            "storage_format": "duckdb",
+            "request_scope": safety_contract["request_scope"],
+            "research_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        evidence.append(
             {
-                "request_scope": "one_date_all_available_margin_securities",
-                "research_only": True,
+                "type": "research_database_batch",
+                "path": str(stored.database_path),
+                "batch_id": run_id,
+                "sha256": stored.data_sha256,
                 "qualification_eligible": False,
-                "account_queries": False,
             }
         )
         return make_envelope(
@@ -5353,6 +5423,44 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "partition_count": status["batch_count"],
                 "days_old": days_old,
                 "sessions": ["position"],
+                "storage_format": "duckdb",
+                "artifact": str(path),
+                "qualification_eligible": False,
+            },
+            evidence=evidence,
+            warnings=warnings,
+        ), 0
+    if product == "TAIWAN-MARGIN-MAINTENANCE-ALL":
+        path = historical_store.database_path(DATA_ROOT)
+        store = historical_store.HistoricalStore(path)
+        try:
+            status = store.margin_maintenance_status(
+                dataset="TaiwanStockMarginMaintenance",
+                product=product,
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "data_unavailable", str(exc)) from exc
+        latest = date.fromisoformat(status["data_end"])
+        days_old = (datetime.now(TAIPEI).date() - latest).days
+        warnings = []
+        if days_old > 5:
+            warnings.append("最新資料距今天超過五個日曆日，使用前需確認交易日")
+        evidence.append(
+            {
+                "type": "research_database",
+                "path": str(path),
+                "storage_format": "duckdb",
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope(
+            "data status",
+            data={
+                "product": product,
+                **status,
+                "partition_count": status["batch_count"],
+                "days_old": days_old,
+                "sessions": [],
                 "storage_format": "duckdb",
                 "artifact": str(path),
                 "qualification_eligible": False,

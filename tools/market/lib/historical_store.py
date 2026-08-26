@@ -61,6 +61,18 @@ def canonical_rows(rows: list[dict[str, Any]]) -> bytes:
     return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
 
 
+def canonical_margin_rows(rows: list[dict[str, Any]]) -> bytes:
+    ordered = sorted(
+        rows,
+        key=lambda row: (str(row.get("date", "")), str(row.get("stock_id", ""))),
+    )
+    lines = [
+        json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        for row in ordered
+    ]
+    return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
+
+
 def database_path(data_root: Path) -> Path:
     return data_root / STORE_FILE_NAME
 
@@ -172,6 +184,198 @@ class HistoricalStore:
                 )
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS margin_maintenance_observations (
+                dataset VARCHAR NOT NULL,
+                product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL,
+                stock_id VARCHAR NOT NULL,
+                margin_maintenance DOUBLE NOT NULL,
+                row_json VARCHAR NOT NULL,
+                PRIMARY KEY (dataset, product, observation_date, stock_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS margin_maintenance_batch_membership (
+                batch_id VARCHAR NOT NULL,
+                dataset VARCHAR NOT NULL,
+                product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL,
+                stock_id VARCHAR NOT NULL,
+                PRIMARY KEY (batch_id, dataset, product, observation_date, stock_id)
+            )
+            """
+        )
+
+    def ingest_margin_maintenance(
+        self,
+        *,
+        batch_id: str,
+        source: str,
+        dataset: str,
+        product: str,
+        requested_start: date,
+        requested_end: date,
+        fetched_at: str,
+        rows: list[dict[str, Any]],
+        safety_contract: dict[str, Any],
+    ) -> StoredBatch:
+        raw = canonical_margin_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        dates = sorted({str(row["date"]) for row in rows})
+        data_start = dates[0] if dates else None
+        data_end = dates[-1] if dates else None
+        connection = self._connect()
+        inserted = 0
+        temporary_path: Path | None = None
+        try:
+            connection.execute("BEGIN TRANSACTION")
+            if connection.execute(
+                "SELECT 1 FROM historical_batches WHERE batch_id = ?", [batch_id]
+            ).fetchone():
+                raise HistoricalStoreError("historical batch identity already exists")
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                suffix=".jsonl",
+                prefix=f".{batch_id}.",
+                dir=self.path.parent,
+                delete=False,
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                for row in rows:
+                    row_json = json.dumps(
+                        row, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                    )
+                    temporary.write(
+                        json.dumps(
+                            {
+                                "dataset": dataset,
+                                "product": product,
+                                "observation_date": str(row["date"]),
+                                "stock_id": str(row["stock_id"]),
+                                "margin_maintenance": float(row["margin_maintenance"]),
+                                "row_json": row_json,
+                            },
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                        + "\n"
+                    )
+            connection.execute(
+                """
+                CREATE TEMP TABLE incoming_margin_maintenance AS
+                SELECT
+                    CAST(dataset AS VARCHAR) AS dataset,
+                    CAST(product AS VARCHAR) AS product,
+                    CAST(observation_date AS DATE) AS observation_date,
+                    CAST(stock_id AS VARCHAR) AS stock_id,
+                    CAST(margin_maintenance AS DOUBLE) AS margin_maintenance,
+                    CAST(row_json AS VARCHAR) AS row_json
+                FROM read_json_auto(?)
+                """,
+                [str(temporary_path)],
+            )
+            duplicate = connection.execute(
+                """
+                SELECT 1 FROM incoming_margin_maintenance
+                GROUP BY dataset, product, observation_date, stock_id
+                HAVING COUNT(*) > 1 LIMIT 1
+                """
+            ).fetchone()
+            if duplicate is not None:
+                raise HistoricalStoreError("a batch contains duplicate observations")
+            conflict = connection.execute(
+                """
+                SELECT 1
+                FROM incoming_margin_maintenance AS incoming
+                JOIN margin_maintenance_observations AS existing USING (
+                    dataset, product, observation_date, stock_id
+                )
+                WHERE incoming.row_json <> existing.row_json
+                LIMIT 1
+                """
+            ).fetchone()
+            if conflict is not None:
+                raise HistoricalStoreError("an existing observation has different values")
+            existing_before = int(
+                connection.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM margin_maintenance_observations AS existing
+                    JOIN incoming_margin_maintenance AS incoming USING (
+                        dataset, product, observation_date, stock_id
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            inserted = len(rows) - existing_before
+            connection.execute(
+                """
+                INSERT INTO margin_maintenance_observations
+                SELECT incoming.*
+                FROM incoming_margin_maintenance AS incoming
+                LEFT JOIN margin_maintenance_observations AS existing USING (
+                    dataset, product, observation_date, stock_id
+                )
+                WHERE existing.dataset IS NULL
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO margin_maintenance_batch_membership
+                SELECT ?, dataset, product, observation_date, stock_id
+                FROM incoming_margin_maintenance
+                """,
+                [batch_id],
+            )
+            connection.execute(
+                """
+                INSERT INTO historical_batches
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    batch_id,
+                    source,
+                    dataset,
+                    product,
+                    requested_start.isoformat(),
+                    requested_end.isoformat(),
+                    data_start,
+                    data_end,
+                    fetched_at,
+                    len(rows),
+                    digest,
+                    json.dumps(
+                        safety_contract,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                ],
+            )
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            connection.close()
+        return StoredBatch(
+            batch_id=batch_id,
+            record_count=len(rows),
+            inserted_record_count=inserted,
+            requested_start=requested_start.isoformat(),
+            requested_end=requested_end.isoformat(),
+            data_start=data_start,
+            data_end=data_end,
+            data_sha256=digest,
+            database_path=self.path,
         )
 
     def ingest_option_daily(
@@ -381,6 +585,274 @@ class HistoricalStore:
             "data_end": observations[2].isoformat(),
             "sources": [str(batch[5])],
         }
+
+    def margin_maintenance_status(self, *, dataset: str, product: str) -> dict[str, Any]:
+        connection = self._connect(read_only=True)
+        try:
+            batch = connection.execute(
+                """
+                SELECT COUNT(*), MIN(requested_start), MAX(requested_end), MIN(source)
+                FROM historical_batches
+                WHERE dataset = ? AND product = ?
+                """,
+                [dataset, product],
+            ).fetchone()
+            observations = connection.execute(
+                """
+                SELECT COUNT(*), COUNT(DISTINCT observation_date),
+                       MIN(observation_date), MAX(observation_date)
+                FROM margin_maintenance_observations
+                WHERE dataset = ? AND product = ?
+                """,
+                [dataset, product],
+            ).fetchone()
+        finally:
+            connection.close()
+        if batch is None or int(batch[0]) == 0 or observations is None or int(observations[0]) == 0:
+            raise HistoricalStoreError("historical dataset is unavailable")
+        return {
+            "batch_count": int(batch[0]),
+            "record_count": int(observations[0]),
+            "observation_date_count": int(observations[1]),
+            "data_start": observations[2].isoformat(),
+            "data_end": observations[3].isoformat(),
+            "sources": [str(batch[3])],
+        }
+
+    @staticmethod
+    def _validate_margin_contract(source: str, contract_raw: str) -> None:
+        try:
+            contract = json.loads(contract_raw)
+        except json.JSONDecodeError as exc:
+            raise HistoricalStoreError("historical batch contract is invalid") from exc
+        if (
+            source != "finmind"
+            or contract.get("request_scope")
+            != "trading_dates_all_available_margin_securities"
+            or contract.get("stock_id_pattern") != "^[1-9][0-9]{3}$"
+            or float(contract.get("stress_threshold_percent", 0.0)) != 130.0
+            or contract.get("decision_usable_from") != "next_trading_day_only"
+            or contract.get("immutable") is not True
+            or contract.get("read_only") is not True
+            or contract.get("qualification_eligible") is not False
+            or contract.get("account_queries") is not False
+            or contract.get("order_effect") != "none"
+            or contract.get("paper_effect") != "none"
+            or contract.get("live_effect") != "none"
+        ):
+            raise HistoricalStoreError("historical batch safety contract is invalid")
+
+    @staticmethod
+    def _verify_margin_batch(
+        connection: Any,
+        *,
+        batch_id: str,
+        expected_count: int,
+        expected_digest: str,
+    ) -> None:
+        rows = connection.execute(
+            """
+            SELECT observations.row_json
+            FROM margin_maintenance_batch_membership AS membership
+            JOIN margin_maintenance_observations AS observations USING (
+                dataset, product, observation_date, stock_id
+            )
+            WHERE membership.batch_id = ?
+            ORDER BY observation_date, stock_id
+            """,
+            [batch_id],
+        ).fetchall()
+        if len(rows) != expected_count:
+            raise HistoricalStoreError(f"historical batch row count is invalid: {batch_id}")
+        digest = hashlib.sha256()
+        for (row_json,) in rows:
+            digest.update(str(row_json).encode("utf-8"))
+            digest.update(b"\n")
+        if digest.hexdigest() != expected_digest:
+            raise HistoricalStoreError(f"historical batch hash check failed: {batch_id}")
+
+    @staticmethod
+    def _select_margin_batches(
+        connection: Any,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+    ) -> list[Any]:
+        raw_batches = connection.execute(
+            """
+            SELECT batch_id, source, requested_start, requested_end,
+                   record_count, data_sha256, safety_contract_json
+            FROM historical_batches
+            WHERE dataset = ? AND product = ? AND requested_end <= ?
+            ORDER BY requested_start, requested_end, batch_id
+            """,
+            [dataset, product, end.isoformat()],
+        ).fetchall()
+        available = [row for row in raw_batches if row[2] <= row[3] and row[3] >= start]
+        selected: list[Any] = []
+        cursor = start
+        while cursor <= end:
+            candidates = [row for row in available if row[2] <= cursor <= row[3]]
+            if not candidates:
+                raise HistoricalStoreError(
+                    "bounded historical batches do not cover the research window"
+                )
+            chosen = max(candidates, key=lambda row: (row[3], row[2], row[0]))
+            selected.append(chosen)
+            cursor = chosen[3] + timedelta(days=1)
+        return selected
+
+    def load_margin_maintenance(
+        self,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        connection = self._connect(read_only=True)
+        try:
+            batches = self._select_margin_batches(
+                connection, dataset=dataset, product=product, start=start, end=end
+            )
+            evidence: list[dict[str, Any]] = []
+            batch_ids: list[str] = []
+            for batch in batches:
+                batch_id, source, requested_start, requested_end, count, digest, contract_raw = batch
+                self._validate_margin_contract(source, contract_raw)
+                self._verify_margin_batch(
+                    connection,
+                    batch_id=batch_id,
+                    expected_count=int(count),
+                    expected_digest=str(digest),
+                )
+                batch_ids.append(str(batch_id))
+                evidence.append(
+                    {
+                        "type": "margin_maintenance_market_database_batch",
+                        "path": str(self.path),
+                        "batch_id": str(batch_id),
+                        "requested_start": requested_start.isoformat(),
+                        "requested_end": requested_end.isoformat(),
+                        "sha256": str(digest),
+                        "bounded_research_snapshot": True,
+                        "qualification_eligible": False,
+                    }
+                )
+            placeholders = ",".join("?" for _ in batch_ids)
+            raw_rows = connection.execute(
+                f"""
+                SELECT DISTINCT observations.row_json
+                FROM margin_maintenance_batch_membership AS membership
+                JOIN margin_maintenance_observations AS observations USING (
+                    dataset, product, observation_date, stock_id
+                )
+                WHERE membership.batch_id IN ({placeholders})
+                  AND observations.observation_date BETWEEN ? AND ?
+                ORDER BY observations.observation_date, observations.stock_id
+                """,
+                [*batch_ids, start.isoformat(), end.isoformat()],
+            ).fetchall()
+            rows = [json.loads(row[0]) for row in raw_rows]
+        finally:
+            connection.close()
+        if not rows:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return rows, evidence
+
+    def load_margin_maintenance_stress_breadth(
+        self,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+        stock_id_pattern: str,
+        stress_threshold_percent: float,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if stock_id_pattern != "^[1-9][0-9]{3}$" or stress_threshold_percent != 130.0:
+            raise HistoricalStoreError("margin-maintenance breadth contract is invalid")
+        connection = self._connect(read_only=True)
+        try:
+            batches = self._select_margin_batches(
+                connection, dataset=dataset, product=product, start=start, end=end
+            )
+            evidence: list[dict[str, Any]] = []
+            batch_ids: list[str] = []
+            for batch in batches:
+                batch_id, source, requested_start, requested_end, count, digest, contract_raw = batch
+                self._validate_margin_contract(source, contract_raw)
+                self._verify_margin_batch(
+                    connection,
+                    batch_id=str(batch_id),
+                    expected_count=int(count),
+                    expected_digest=str(digest),
+                )
+                batch_ids.append(str(batch_id))
+                evidence.append(
+                    {
+                        "type": "margin_maintenance_market_database_batch",
+                        "path": str(self.path),
+                        "batch_id": str(batch_id),
+                        "requested_start": requested_start.isoformat(),
+                        "requested_end": requested_end.isoformat(),
+                        "sha256": str(digest),
+                        "bounded_research_snapshot": True,
+                        "qualification_eligible": False,
+                    }
+                )
+            placeholders = ",".join("?" for _ in batch_ids)
+            grouped = connection.execute(
+                f"""
+                WITH selected AS (
+                    SELECT DISTINCT observations.observation_date,
+                           observations.stock_id,
+                           observations.margin_maintenance
+                    FROM margin_maintenance_batch_membership AS membership
+                    JOIN margin_maintenance_observations AS observations USING (
+                        dataset, product, observation_date, stock_id
+                    )
+                    WHERE membership.batch_id IN ({placeholders})
+                      AND observations.observation_date BETWEEN ? AND ?
+                      AND regexp_full_match(observations.stock_id, ?)
+                )
+                SELECT observation_date,
+                       COUNT(*) AS eligible_security_count,
+                       SUM(CASE WHEN margin_maintenance < ? THEN 1 ELSE 0 END)
+                           AS stress_security_count
+                FROM selected
+                GROUP BY observation_date
+                ORDER BY observation_date
+                """,
+                [
+                    *batch_ids,
+                    start.isoformat(),
+                    end.isoformat(),
+                    stock_id_pattern,
+                    stress_threshold_percent,
+                ],
+            ).fetchall()
+        finally:
+            connection.close()
+        rows = [
+            {
+                "date": observation_date.isoformat(),
+                "eligible_security_count": int(eligible_count),
+                "stress_security_count": int(stress_count),
+                "stress_share": int(stress_count) / int(eligible_count),
+                "stress_threshold_percent": stress_threshold_percent,
+                "threshold_comparison": "strictly_less_than",
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for observation_date, eligible_count, stress_count in grouped
+            if int(eligible_count) > 0
+        ]
+        if not rows:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return rows, evidence
 
     def load_option_daily(
         self,

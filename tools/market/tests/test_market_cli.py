@@ -2205,7 +2205,7 @@ class MarketCliTest(unittest.TestCase):
                 market_cli.command_data_sync(args)
         self.assertEqual(raised.exception.error_code, "option_daily_duplicate_identity")
 
-    def test_finmind_margin_maintenance_all_sync_persists_one_exact_research_day(self) -> None:
+    def test_finmind_margin_maintenance_all_sync_persists_bounded_range_in_duckdb(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             original_root = market_cli.DATA_ROOT
             market_cli.DATA_ROOT = Path(temp_dir)
@@ -2214,17 +2214,34 @@ class MarketCliTest(unittest.TestCase):
                 source="finmind",
                 dataset="margin-maintenance-all",
                 product="TAIWAN-MARGIN-MAINTENANCE-ALL",
-                start="2026-08-19",
-                end="2026-08-19",
+                start="2026-08-18",
+                end="2026-08-20",
                 dry_run=False,
             )
             try:
+                first_day = [
+                    {**row, "date": "2026-08-18"}
+                    for row in MARGIN_MAINTENANCE_SAMPLE_ROWS
+                ]
+                second_day = [
+                    {**row, "date": "2026-08-20"}
+                    for row in MARGIN_MAINTENANCE_SAMPLE_ROWS
+                ]
                 with (
                     patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
                     patch.object(
                         market_cli,
+                        "margin_maintenance_request_dates",
+                        return_value=[date(2026, 8, 18), date(2026, 8, 19), date(2026, 8, 20)],
+                    ),
+                    patch.object(
+                        market_cli,
                         "request_finmind_margin_maintenance_all",
-                        return_value=MARGIN_MAINTENANCE_SAMPLE_ROWS,
+                        side_effect=[
+                            first_day,
+                            market_cli.CliError(4, "empty_dataset", "沒有資料"),
+                            second_day,
+                        ],
                         create=True,
                     ),
                 ):
@@ -2232,19 +2249,24 @@ class MarketCliTest(unittest.TestCase):
 
                 self.assertEqual(exit_code, 0)
                 self.assertEqual(envelope["data"]["dataset"], "TaiwanStockMarginMaintenance")
-                self.assertEqual(envelope["data"]["record_count"], 2)
-                self.assertEqual(envelope["data"]["data_start"], "2026-08-19")
-                self.assertEqual(envelope["data"]["data_end"], "2026-08-19")
+                self.assertEqual(envelope["data"]["record_count"], 4)
+                self.assertEqual(envelope["data"]["data_start"], "2026-08-18")
+                self.assertEqual(envelope["data"]["data_end"], "2026-08-20")
+                self.assertEqual(envelope["data"]["missing_provider_dates"], ["2026-08-19"])
                 self.assertFalse(envelope["data"]["qualification_eligible"])
                 self.assertNotIn("test-token", json.dumps(envelope))
-                rows = [
-                    json.loads(line)
-                    for line in Path(envelope["data"]["artifact"])
-                    .read_text(encoding="utf-8")
-                    .splitlines()
-                ]
-                self.assertEqual([row["stock_id"] for row in rows], ["2317", "2330"])
-                self.assertEqual(rows[0]["margin_maintenance"], 128.4)
+                self.assertEqual(envelope["data"]["storage_format"], "duckdb")
+                self.assertTrue(Path(envelope["data"]["artifact"]).is_file())
+                self.assertFalse(list(Path(temp_dir).rglob("*.jsonl")))
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TAIWAN-MARGIN-MAINTENANCE-ALL",
+                    )
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 4)
+                self.assertEqual(status["data"]["observation_date_count"], 2)
             finally:
                 market_cli.DATA_ROOT = original_root
 
