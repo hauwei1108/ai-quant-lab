@@ -26,6 +26,13 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_futures_tick_requests_one_contract_one_day(self) -> None:
+        rows = [{"date": "2025-08-19 08:45:01", "futures_id": "TX", "contract_date": "202508", "price": 24000, "volume": 2}]
+        with patch.object(sources.urllib.request, "urlopen", return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8"))) as urlopen:
+            result = sources.fetch_finmind_futures_tick("test-token", "TX", date(2025, 8, 19), set(rows[0]))
+        self.assertEqual(result, rows)
+        self.assertIn("dataset=TaiwanFuturesTick", urlopen.call_args.args[0].full_url)
+        self.assertIn("data_id=TX", urlopen.call_args.args[0].full_url)
     def test_finmind_dealer_volume_requests_exact_product_and_range(self) -> None:
         rows = [
             {"date": "2025-08-19", "dealer_code": "F001000", "dealer_name": "甲期貨", "futures_id": "TX", "volume": 100, "is_after_hour": False}

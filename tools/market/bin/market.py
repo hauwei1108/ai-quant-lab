@@ -126,6 +126,7 @@ FUTURES_DEALER_VOLUME_EXPECTED_FIELDS = {
 OPTION_DEALER_VOLUME_EXPECTED_FIELDS = {
     "date", "dealer_code", "dealer_name", "option_id", "volume", "is_after_hour",
 }
+FUTURES_TICK_EXPECTED_FIELDS = {"date", "futures_id", "contract_date", "price", "volume"}
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -987,6 +988,13 @@ def request_finmind_dealer_trading_volume(
             end_date=end_date,
             expected_fields=expected_fields,
         )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_futures_tick(token: str, futures_id: str, trading_date: date) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_futures_tick(token, futures_id, trading_date, FUTURES_TICK_EXPECTED_FIELDS)
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
@@ -5123,6 +5131,39 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "futures-tick-early-probe":
+        if args.product.upper() != "TX-TICK-EARLY-PROBE":
+            raise CliError(2, "futures_tick_product_invalid", "Tick探針只接受TX-TICK-EARLY-PROBE")
+        start_date = parse_date(args.start, "開始日期"); end_date = parse_date(args.end, "結束日期")
+        if start_date != end_date:
+            raise CliError(2, "futures_tick_probe_range_invalid", "Tick探針每次只接受一個日期")
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope("data sync", run_id=run_id, data={"dry_run": True, "source": "finmind", "dataset": "TaiwanFuturesTick", "product": "TX-TICK-EARLY-PROBE", "date": start_date.isoformat(), "session": "08:45_to_09:15", "research_only": True, "qualification_eligible": False, "order_effect": "none"}, evidence=evidence), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token: raise CliError(3, "secret_unavailable", "FINMIND_TOKEN不可用")
+        raw_rows = request_finmind_futures_tick(token, "TX", start_date)
+        rows=[]
+        for row in raw_rows:
+            if FUTURES_TICK_EXPECTED_FIELDS - set(row) or str(row.get("futures_id")) != "TX":
+                raise CliError(4, "futures_tick_schema_invalid", "Tick欄位或商品不符")
+            try:
+                timestamp = datetime.fromisoformat(str(row["date"])); price=float(row["price"]); volume=float(row["volume"])
+            except (ValueError, TypeError):
+                raise CliError(4, "futures_tick_value_invalid", "Tick時間或數值無效")
+            if timestamp.date() != start_date or not (time(8,45) <= timestamp.time() < time(9,15)):
+                continue
+            if not re.fullmatch(r"\d{6}", str(row["contract_date"])):
+                continue
+            if not math.isfinite(price) or price <= 0 or not math.isfinite(volume) or volume <= 0 or not volume.is_integer():
+                raise CliError(4, "futures_tick_value_invalid", "Tick價格、數量或契約無效", {"contract_date": str(row.get("contract_date")), "price": row.get("price"), "volume": row.get("volume")})
+            rows.append({"date": timestamp.isoformat(sep=" "), "futures_id": "TX", "contract_date": str(row["contract_date"]), "price": price, "volume": int(volume)})
+        if not rows: raise CliError(4, "futures_tick_early_session_empty", "早盤30分鐘沒有可用TX Tick")
+        rows.sort(key=lambda item: (item["date"], item["contract_date"], item["price"], item["volume"]))
+        data = persist_immutable_snapshot(run_id=run_id, source="finmind", dataset="TaiwanFuturesTick", product="TX-TICK-EARLY-PROBE", start_date=start_date, end_date=end_date, rows=rows, evidence=evidence, manifest_extra={"futures_id": "TX", "session": "08:45_to_09:15", "tick_volume_basis": "double_sided", "directional_information": "none", "research_only": True, "qualification_eligible": False})
+        contracts = sorted({row["contract_date"] for row in rows})
+        data.update({"tick_count": len(rows), "contracts": contracts, "first_timestamp": rows[0]["date"], "last_timestamp": rows[-1]["date"], "tick_volume_basis": "double_sided", "directional_information": "none", "research_only": True, "qualification_eligible": False})
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "tx-txo-dealer-volume":
         product = args.product.upper()
         if product != "TX-TXO-DEALER-VOLUME":
