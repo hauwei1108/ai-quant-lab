@@ -152,11 +152,13 @@ class FakeSimulationApi:
 
     def update_status(
         self,
+        account: object | None = None,
         *,
-        account: object,
         trade: object | None = None,
         timeout: int,
     ) -> None:
+        if account is not None and trade is not None:
+            raise RuntimeError("Shioaji accepts either account or trade for one refresh")
         self.update_status_calls += 1
 
     def list_trades(self) -> list[SimpleNamespace]:

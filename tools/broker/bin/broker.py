@@ -1757,7 +1757,7 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
             output = io.StringIO()
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 trade = api.place_order(contract=contract, order=order, timeout=30000)
-                api.update_status(account=account, trade=trade, timeout=5000)
+                api.update_status(trade=trade, timeout=5000)
             status = simulation_order_status(trade)
             state = safe_execution_state(status)
     except Exception as exc:
@@ -1832,7 +1832,7 @@ def command_execution_status(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     list(api.list_trades() or []),
                     request["custom_field"],
                 )
-                api.update_status(account=account, trade=trade, timeout=5000)
+                api.update_status(trade=trade, timeout=5000)
             external_status = simulation_order_status(trade)
         external_state = safe_execution_state(external_status)
         execution_dir, _ = execution_paths(args.context, args.client_order_id)
@@ -1961,7 +1961,7 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 request["custom_field"],
             )
             api.cancel_order(trade, timeout=5000)
-            api.update_status(account=account, trade=trade, timeout=5000)
+            api.update_status(trade=trade, timeout=5000)
         status = simulation_order_status(trade)
     event_path, event_hash = append_execution_event(
         execution_dir,
@@ -2042,7 +2042,7 @@ def command_execution_reconcile(
                     list(api.list_trades() or []),
                     request["custom_field"],
                 )
-                api.update_status(account=account, trade=trade, timeout=5000)
+                api.update_status(trade=trade, timeout=5000)
             external_status = simulation_order_status(trade)
         external_state = safe_execution_state(external_status)
         checks.append(
@@ -3926,7 +3926,7 @@ def command_simulation_test_futures_order(
             output = io.StringIO()
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 trade = api.place_order(contract=contract, order=order, timeout=30000)
-                api.update_status(account=account, trade=trade, timeout=5000)
+                api.update_status(trade=trade, timeout=5000)
             status = simulation_order_status(trade)
             result = {
                 **request_view,
