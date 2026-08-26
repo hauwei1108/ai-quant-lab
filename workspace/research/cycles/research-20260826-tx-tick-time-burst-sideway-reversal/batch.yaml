@@ -1,0 +1,10 @@
+research_batch_schema_version: 1
+cycle_id: research-20260826-tx-tick-time-burst-sideway-reversal
+status: completed_rejected_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證早盤Tick時間擠壓且低位移時，Sideway同日反轉是否自然足量。
+coverage: {artifact: coverage/recent-pre-holdout.json, sha256: 95d50958454c4c9aacc76eab4be7acf3906f2652352bacaaffb22bcd50c42fa2, total_events: 6, recent_oos_1: 3, recent_oos_2: 3, long_events: 4, short_events: 2, decision: coverage_insufficient}
+performance: {executed: false, reason: predeclared coverage gates failed}
+final_holdout_accessed: false
+effects: {strategy_library: none, paper: none, risk: none, broker: none, aws: none, automation: none, live: none}
+

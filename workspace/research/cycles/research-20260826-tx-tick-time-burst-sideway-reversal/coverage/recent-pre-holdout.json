@@ -1,0 +1,502 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-tick-time-burst-sideway-reversal-intraday",
+    "event_filter": {
+      "burst_upper_percentile": 0.7,
+      "displacement_lower_percentile": 0.3,
+      "minimum_events_each_recent_window": 10,
+      "minimum_long_events": 8,
+      "minimum_prior_observations": 63,
+      "minimum_short_events": 8,
+      "recent_windows": [
+        {
+          "end": "2023-12-29",
+          "name": "recent_oos_1",
+          "start": "2021-08-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2024-01-02"
+        }
+      ],
+      "reference_observations": 126,
+      "source_product": "TX-TICK-TIME-BURST"
+    },
+    "minimum_eligible_regime_observations": 30,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long",
+            "short"
+          ],
+          "direction": "Sideway",
+          "volatility": [
+            "Low",
+            "Normal"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Bear",
+          "uncertain"
+        ],
+        "volatility": [
+          "High",
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "c61c916ce0e0f3136ba3f8d28420245f8062e2dac7a2f3f8745a6bcce306c5d6",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-tx-tick-time-burst-sideway-reversal\\candidates\\tx-tick-time-burst-sideway-reversal-0.1.0.yaml",
+    "sha256": "531e18e5b3c507ba2c554741305407b407da4bf2a8a18ba2f1a0371d8d76e461"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2021-08-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-tx-tick-time-burst-sideway-reversal\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "bffc44f946d3f277eeb0d7a644bf449861a456c62a1a57ba74639e8bdea68925",
+    "start_date": "2021-04-01"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Sideway|Low": 2,
+      "Sideway|Normal": 4
+    },
+    "classification_ready_observations": 795,
+    "eligible_long_events": 4,
+    "eligible_regime_observations": 6,
+    "eligible_regime_ratio": 0.006091370558375634,
+    "eligible_short_events": 2,
+    "evaluation_observations": 985,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_long_events",
+      "minimum_short_events",
+      "minimum_recent_oos_1_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "market_day_observations": 1068,
+    "minimum_eligible_regime_observations": 30,
+    "minimum_events_each_recent_window": 10,
+    "minimum_long_events": 8,
+    "minimum_short_events": 8,
+    "recent_window_event_counts": {
+      "recent_oos_1": 3,
+      "recent_oos_2": 3
+    },
+    "session_intersection_observations": 985,
+    "tick_time_burst_signal_observations": 87
+  },
+  "created_at": "2026-08-26T18:16:19.512340+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-tx-tick-time-burst-sideway-reversal\\candidates\\tx-tick-time-burst-sideway-reversal-0.1.0.yaml",
+      "sha256": "531e18e5b3c507ba2c554741305407b407da4bf2a8a18ba2f1a0371d8d76e461",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260826-tx-tick-time-burst-sideway-reversal\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "bffc44f946d3f277eeb0d7a644bf449861a456c62a1a57ba74639e8bdea68925",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "batch_id": "e71d243464254a39bd60335117da4890",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "7b6ea18f19c71211420efb7ac8ae82c30d2ea045e7b503cf54647f9d896c393b",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "344b91dad4624c199b12e926bc29f4fa",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "1f85f034d36bbe34aa5b92fc236698e4e89af204307b89dbb6ece6137738b65c",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "53477eace01444ebb84d4f6874090b63",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "b69752833348d83270c086f9456b7c0450d1a212ebe1d6738c360775a6618cf0",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "d1b37bb981444be1bfedb8914cb8ccd0",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "9708f12840ab371f0b12523c2fd038710b1c84af7a54e8dd88c6ba23eac51ed1",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "e0fff4bfe17f4e77a2d6cfa197f2d1c7",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "9b93c6ec245e71299271c213eb24352ffc3acc6b3949341c6ccd40389458db6d",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "91561954d28e4e8fa0581952cafdcaac",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "04cfe7d447dd26b52ae4442579bfd1ce5b507e93c333620c1096246f4ea1158a",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "6ac98d5a5fd34517b51c86bda9893ba0",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "13d7b2a24511dae74b8a3b43a261815783d1f373e227de8d803e88ebb3e11629",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "aa70640fce3042c686be590a89e78afb",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "1a90dc4b66e753ad27aff787a68d1f67e630a72f6be3755c4506fb196e3e510e",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "a57678bdd0a348c2a59b7e4548096a53",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "e6b6d79bfabd8d677ac773032e7da62dbfb0f2dddb67adfe99f62128dc488ed4",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "2f4d7c68410b4441b4344a84a89c4e4f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "2a39f3f72f90b5c7a76b37128d6c7eb86253d4cc3d792d2b27f6ce2bee331feb",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "34f0d1078b8c4ad5848f87717a5eba47",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "b12fd12483bd9585f3b14598f84c9784e98b20b742718e613b738623d32ffe3b",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "a81b0644566f49208a13e60f16a2bf12",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "6c11da0a0f0f9a6f01ac03a678b6dfcf01f5e9554844f7412cf5dd4119229364",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "efd955ccd9194925bf83389c81adef77",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "42d765c021986b48a10590f42ab81acf2adf6553c800d0878b5d8826109b80d1",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "06ac1ce6c9314e58bc2cb5c1fdcc914d",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "fe8d3177289f6a281658960301e426af1d03880a4508412e1c702c39acb2cc01",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "4f26ada3c0ed42fa958a676485c049a3",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "e4487191e06e585c4e4849129f77653911289f0024718fac2a7a58f8ffdd2305",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "06c572c633c04d0984a9d41a20310cb9",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "bf760c79d13a0d3914efa0b3cf64695cc2673bfda2f8a67fc92277354b57d492",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "2518e8a92c0e43d1910cc6706d3dbfcb",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "e90fbfd648f03d15e2114d83e717e16a648e36d686904edcfc36e00d9b085fa2",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "6e11c47a27544c6786f45e17b07322ed",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "08245d1765723793c642c73187fbd524c17a332bc01eda11832bc066c15cbb01",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "d301b5a90f8640bdaf6ee0d4b08cc16a",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "5f7a384fb4db38718688fa5b49d8d09233dd27d0e15897cb44eb772e566f5134",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "e8d4d06da0a84f1b87e77ffb8a3db3cf",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "1c6d467902a6eb6b07f8d1dfa51a0c6e2b3263d21972b095fd4a834a9a5095d2",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "59e67c34a42e4cd39df246bb350686fc",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "4d2d9a2ef34ac49f493a4bf8df0aae2c2f50fd77d574a23e4edf0997c195c2d1",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "c0d7f0f30f6b40518f2d9fcbdab53d73",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "dcf513885520706af452390835a585b8bdaaf4cd345ebae9b367f74b939bd5e6",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "ae62e483a6fc428887dc44bc4e71a42c",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "deb775a2d1e6d5e5e0a7ec8dcc52c7528bfdc05972a0ad6867171e9c59fb50f2",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "6f4dbf0881434f90a5a3d177e1da2586",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "a63f3b55bd2100c42a2680cb60a03084b7f7e43cf19f11a2c9ca53194a51d554",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "9c7681d36a3c42bfb5929b607d0d6ad2",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "4d7c7976d640a7de663bab2e233b4218174ab3e767e28e1be5e876001f8a2e08",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "b0386ccb668b44bca8df942e458ec747",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "0afb14f3a82062af85c541831bc103be6cda9aaea9106070849dc3606491b3aa",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "9627ca54ddcc4daa97daaf31611a569a",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "c9efc277921b877e3d1f340dfe1903512dd3e87f1da92c6a13227c127d35ac22",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "fa8c445df70440fa80052e14c7587196",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "1d1f31dde7b411b0f9bb9997e1e3cf32f1b2d8862929ec897644b55a6e330b7b",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "0e659124f6ef4485a879db9090c660eb",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "76aa14922be45ea0fa83dcb20229635fd30e6271abad521c240bae9d0b378548",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "c01b25effc754324922df1f261af14ed",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "8536ee219c649d59daa0578534034dd7236638122ea7392147e796ffe4130f74",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "30b4ceb015de4e1e9d059cb68743663f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "3ce0e71050e650684402d7087ab2dad9846518b521308ef8faa453d4f081bf60",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "63ff512e454d4049bc1ea0abf74a5f5e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "33484e2fa603081f310b486d33a4c224e0413193293d1d13dbab263037eff8b0",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "f1e53caaab154c649bf9c88477e3118a",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "8ee8f5b700de289f911627d656def9bc015f49e70efb403c304142a26ee55eba",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "488bfa35d80e4fbda11e1c5c9572d69d",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "e715f920fea2ec7d228943e495ab556f3e03332f44c87d73239f4f4713daf34c",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "26d58200abb048cbb9766c96f6746eae",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "927d9e21656f732a3b12312e8d56fe13871050220ca7c370ab3d5bdeac463c39",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "a512c9dee3fd4ef89f65fcdf4914d0a8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "63fedf47c192007212843823108f00f0d918f5b222060ea04bd41f24cfc6ece8",
+      "type": "tick_time_burst_database_batch"
+    },
+    {
+      "batch_id": "b2f1a9c567fa4abbaf829006b1a1e7b3",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "sha256": "012c8d9a8d052165582b2a4b845749948433e454ebe6067e988b72fe8c3a5860",
+      "type": "tick_time_burst_database_batch"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-b28480700723d6b898cb",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

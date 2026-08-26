@@ -1,0 +1,25 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260826-tx-tick-time-burst-sideway-reversal
+status: completed
+decision: rejected_before_performance
+hypothesis: tx-tick-time-burst-sideway-reversal@0.1.0
+plain_language_conclusion: 早盤30分鐘Tick異常集中於單一60秒、但30分鐘價格位移偏低的日子本身有87次；加上Sideway Low／Normal、到期安全近月與同日可進出後，只剩6筆，兩段近期各3筆。樣本不足，故不看損益、不降低門檻。
+data: {provider: FinMind, dataset: TaiwanFuturesTick, product: TX-TICK-TIME-BURST, period: 2021-04-01 through 2025-08-19, storage_format: duckdb, contract_rule: verified_expiry_safe_more_than_3_trading_days}
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 95d50958454c4c9aacc76eab4be7acf3906f2652352bacaaffb22bcd50c42fa2
+  time_burst_signal_observations: 87
+  exact_events: 6
+  long_events: 4
+  short_events: 2
+  recent_oos_1: {events: 3, minimum: 10, passed: false}
+  recent_oos_2: {events: 3, minimum: 10, passed: false}
+  total_gate: {events: 6, minimum: 30, passed: false}
+performance: {backtest_run_executed: false, metrics_calculated: false}
+sealed_data_policy: {final_holdout_2025_08_20_through_2026_08_19_accessed: false}
+no_rescue: {burst_percentile_changed: false, displacement_percentile_changed: false, contract_rule_changed: false, regime_expanded: false, direction_inverted: false, event_minimum_lowered: false}
+research_implication:
+  rejected_claim: Tick時間擠壓與低位移能在兩段近期Sideway市場提供足量同日反轉事件。
+  not_proven: 這條規則一定虧損；本輪沒有計算績效。
+  next_frontier: Tick時間擠壓加上低位移與Sideway的交集過窄；不得調參救援，應轉向不同資訊來源或前瞻觀察。
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, live: none}

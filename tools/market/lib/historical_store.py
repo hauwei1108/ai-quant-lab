@@ -1038,6 +1038,16 @@ class HistoricalStore:
                 "observation_date_count": int(observations[1]), "data_start": observations[2].isoformat(),
                 "data_end": observations[3].isoformat(), "sources": [str(batch[1])]}
 
+    def load_tick_time_burst(self, *, start: date, end: date) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        connection = self._connect(read_only=True)
+        try:
+            rows = connection.execute("SELECT row_json FROM tick_time_burst_observations WHERE dataset='TaiwanFuturesTickTimeBurst' AND product='TX-TICK-TIME-BURST' AND observation_date BETWEEN ? AND ? ORDER BY observation_date", [start.isoformat(), end.isoformat()]).fetchall()
+            batches = connection.execute("SELECT batch_id, data_sha256 FROM historical_batches WHERE dataset='TaiwanFuturesTickTimeBurst' AND product='TX-TICK-TIME-BURST' AND requested_end <= ? ORDER BY requested_start", [end.isoformat()]).fetchall()
+        finally: connection.close()
+        decoded=[json.loads(row[0]) for row in rows]
+        if not decoded: raise HistoricalStoreError("historical dataset has no requested observations")
+        return decoded, [{"type":"tick_time_burst_database_batch","path":str(self.path),"batch_id":str(batch_id),"sha256":str(digest),"bounded_research_snapshot":True,"qualification_eligible":False} for batch_id,digest in batches]
+
     @staticmethod
     def _validate_dealer_volume_contract(source: str, contract_raw: str) -> None:
         try:

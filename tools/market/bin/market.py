@@ -5179,7 +5179,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.source == "finmind" and args.dataset == "futures-tick-time-burst":
         if args.product.upper() != "TX-TICK-TIME-BURST": raise CliError(2, "futures_tick_product_invalid", "Tick時間擠壓只接受TX-TICK-TIME-BURST")
         start_date = parse_date(args.start, "開始日期"); end_date = parse_date(args.end, "結束日期")
-        if end_date < start_date or (end_date-start_date).days > 31: raise CliError(2, "futures_tick_range_invalid", "Tick時間擠壓每批最多32個日曆日")
+        if end_date < start_date or (end_date-start_date).days > 62: raise CliError(2, "futures_tick_range_invalid", "Tick時間擠壓每批最多63個日曆日")
         dates = taiwan_research_request_dates(start_date, end_date); run_id = uuid.uuid4().hex
         if args.dry_run: return make_envelope("data sync", run_id=run_id, data={"dry_run": True, "dataset": "TaiwanFuturesTick", "product": "TX-TICK-TIME-BURST", "trading_date_count": len(dates), "research_only": True, "qualification_eligible": False}, evidence=evidence), 0
         token = os.environ.get("FINMIND_TOKEN")
