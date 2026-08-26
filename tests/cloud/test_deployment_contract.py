@@ -189,7 +189,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("AS host-python-deps", self.dockerfile)
         self.assertIn("quant-host-tool", self.dockerfile)
         self.assertIn("sed -i 's/\\r$//'", self.dockerfile)
-        self.assertIn("shioaji==1.7.2", self.host_requirements)
+        self.assertIn("shioaji==1.7.3", self.host_requirements)
         self.assertNotIn('"shioaji==', self.dockerfile)
         self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
