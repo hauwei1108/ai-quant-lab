@@ -6892,13 +6892,21 @@ def aggregate_complete_day_kbars(
     }
 
 
-def completed_opening_observation(value: Any, *, trading_date: date, evaluated_at: datetime) -> dict[str, Any]:
+def completed_opening_observation(
+    value: Any,
+    *,
+    trading_date: date,
+    evaluated_at: datetime,
+    required_normalization: str | None = None,
+) -> dict[str, Any]:
     """Return only the completed 08:46 bar; later session data is irrelevant."""
     raw = kbars_dict(value)
     expected = datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI)
     candidates: list[dict[str, Any]] = []
     for index, source_timestamp in enumerate(raw["ts"]):
         for normalization, observed_at in historical_bar_time_candidates(source_timestamp).items():
+            if required_normalization is not None and normalization != required_normalization:
+                continue
             if observed_at != expected:
                 continue
             values = {
@@ -6974,7 +6982,12 @@ def command_opening_observation(args: argparse.Namespace) -> tuple[dict[str, Any
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
         contract_info = futures_contract_info(api, contract)
-    observation = completed_opening_observation(kbars, trading_date=trading_date, evaluated_at=evaluated_at)
+    observation = completed_opening_observation(
+        kbars,
+        trading_date=trading_date,
+        evaluated_at=evaluated_at,
+        required_normalization="taipei_wall_clock_epoch_repaired",
+    )
     delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return (
         make_envelope(

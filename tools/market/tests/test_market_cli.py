@@ -5890,6 +5890,33 @@ class MarketCliTest(unittest.TestCase):
             )
         self.assertEqual(raised.exception.error_code, "opening_observation_not_unique")
 
+    def test_opening_observation_uses_authoritative_shioaji_taipei_wall_clock(self) -> None:
+        trading_date = date(2026, 7, 30)
+        values = {
+            "ts": [
+                datetime(2026, 7, 30, 0, 46, tzinfo=market_cli.UTC).timestamp(),
+                datetime(2026, 7, 30, 8, 46, tzinfo=market_cli.UTC).timestamp(),
+            ],
+            "Open": [11000, 22000],
+            "High": [11010, 22010],
+            "Low": [10990, 21990],
+            "Close": [11004, 22004],
+            "Volume": [50, 100],
+            "Amount": [550200, 2200400],
+        }
+        observation = market_cli.completed_opening_observation(
+            values,
+            trading_date=trading_date,
+            evaluated_at=datetime(2026, 7, 30, 8, 47, tzinfo=market_cli.TAIPEI),
+            required_normalization="taipei_wall_clock_epoch_repaired",
+        )
+        self.assertEqual(observation["open"], 22000.0)
+        self.assertEqual(observation["close"], 22004.0)
+        self.assertEqual(
+            observation["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired"],
+        )
+
     def test_reconciliation_critical_price_mismatch_stops_future_new_risk(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
