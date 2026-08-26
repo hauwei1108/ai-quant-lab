@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 )
 
 func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *testing.T) {
@@ -68,6 +69,24 @@ func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T)
 	}
 	if len(journal.states) != 1 || journal.states[0] != "agent_entry_reduced_to_cash" {
 		t.Fatalf("journal states=%v", journal.states)
+	}
+}
+
+func TestAgentExecutorTracePinpointsInitialBrokerSnapshotFailure(t *testing.T) {
+	at := time.Date(2026, 8, 26, 8, 47, 0, 0, taipei())
+	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 45_000, Close: 45_000, Completed: true}}
+	trace := &recordingOperationLog{}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260826", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), TradingDate: "2026-08-26", OperationLog: trace, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-26", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-26", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	if _, err = executor.Open(context.Background(), decision); err == nil {
+		t.Fatal("missing Broker snapshot must fail the entry")
+	}
+	last := trace.events[len(trace.events)-1]
+	if last.Stage != "broker.snapshot.initial" || last.Status != "failed" || last.ErrorCode != "broker_snapshot_invalid" {
+		t.Fatalf("trace did not pinpoint failure: %+v", trace.events)
 	}
 }
 
@@ -228,6 +247,10 @@ func (j *recordingJournal) Record(_ context.Context, state string, _ map[string]
 	j.states = append(j.states, state)
 	return nil
 }
+
+type recordingOperationLog struct{ events []operationlog.Event }
+
+func (r *recordingOperationLog) Record(event operationlog.Event) { r.events = append(r.events, event) }
 
 func snapshotFixture(at time.Time, position int, pnl float64) AccountSnapshot {
 	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 200_000 + pnl, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000 + pnl, Position: position, DailyRealizedPNLTWD: pnl}

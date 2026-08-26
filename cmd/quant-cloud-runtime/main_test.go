@@ -2,13 +2,39 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 )
+
+func TestPaperDayTimelineReturnsOneOrderedDay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	recorder, err := operationlog.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Record(operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: time.Now()})
+	if err = recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"paper-day", "timeline", "--operation-log-db", path, "--trading-date", "2026-08-26", "--mode", "paper"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+	var result struct {
+		EventCount int                  `json:"event_count"`
+		Events     []operationlog.Event `json:"events"`
+	}
+	if err = json.Unmarshal(stdout.Bytes(), &result); err != nil || result.EventCount != 1 || result.Events[0].Stage != "agent.decision" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
 
 func TestPaperDayNotificationUsesCanonicalSQLiteEvidence(t *testing.T) {
 	originalNow := runtimeNow

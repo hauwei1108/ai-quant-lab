@@ -36,6 +36,8 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 - `upload-artifact`
 - `agent-paper-recovery-status`：只有在四個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
+- `agent-paper-timeline`：依交易日讀取旁路 Operation Log，回傳從決策到收盤對帳的去敏時間線；它不改變 Runtime 或交易狀態。
+- `agent-paper-replay-entry`：只在營運日結束後，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不得取得 Live 權限或寫入正式 Paper Evidence。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。
 
@@ -45,7 +47,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 operational inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
 
-Codex decision container 使用與 Operational 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container log 送 CloudWatch 並保留 30 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。
+Codex decision container 使用與 Operational 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
 
 Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。
 

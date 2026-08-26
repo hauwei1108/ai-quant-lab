@@ -151,6 +151,39 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("notify_agent_paper eod safe || true", eod_source)
         self.assertLess(eod_source.index("notify_agent_paper eod safe || true"), eod_source.index("cleanup_agent_paper_day"))
 
+    def test_structured_operation_log_is_forwarded_without_controlling_paper(self):
+        source = paper_runtime_source()
+        self.assertIn("agent-paper-operation-log", source)
+        self.assertIn("sed -n 's/^AIQL_OPERATION_LOG //p'", source)
+        self.assertIn('aws logs put-log-events', source)
+        put_start = source.index('aws logs put-log-events')
+        self.assertIn('|| true', source[put_start:put_start + 350])
+
+    def test_cloudwatch_diagnostic_retention_is_ninety_days(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        start = template.index("  RuntimeLogGroup:")
+        end = template.index("\n  AlertTopic:", start)
+        self.assertIn("RetentionInDays: 90", template[start:end])
+
+    def test_formal_control_plane_exposes_one_day_paper_timeline(self):
+        source = paper_runtime_source()
+        workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
+        self.assertIn("agent-paper-timeline", workflow)
+        self.assertIn("agent-paper-timeline", source)
+        self.assertIn("paper-day timeline", source)
+        self.assertIn("operation-log.sqlite3", source)
+
+    def test_replay_is_manual_isolated_simulation_and_after_operating_day(self):
+        source = paper_runtime_source()
+        workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
+        self.assertIn("agent-paper-replay-entry", workflow)
+        self.assertIn("agent-paper-replay-entry", source)
+        self.assertIn("load_control replay", source)
+        self.assertIn("--confirm-simulation", source)
+        self.assertIn("agent-paper-replay-", source)
+        self.assertIn('test "$current_hhmm" -ge 1400', source)
+        self.assertIn("/replays/$replay_id.sqlite3", source)
+
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
         template = paper_runtime_source()
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)

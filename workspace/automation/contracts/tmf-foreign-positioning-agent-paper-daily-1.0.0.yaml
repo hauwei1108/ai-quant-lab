@@ -8,7 +8,7 @@ timezone: Asia/Taipei
 purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260825-r11
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260826-r12
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
@@ -16,6 +16,7 @@ runtime_release:
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
+operation_log_decision: workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
   - AWS 隔離 Codex container 只讀去識別輸入；不持有 AWS、Broker、Risk、SQLite 或 Live 權限。
@@ -126,7 +127,27 @@ daily_acceptance:
   trace_available: required
   automatic_qualification_promotion: forbidden
   live_effect: none
-  cloudwatch_log_retention_days: 30
+  cloudwatch_log_retention_days: 90
+operation_log:
+  interface: passive_structured_sidecar
+  modes: [paper, live, replay]
+  live_enabled: false
+  sqlite_path: /var/lib/aiql/operation-log.sqlite3
+  cloudwatch_stream: agent-paper-operation-log
+  transaction_control_effect: none
+  sensitive_values: redacted
+  hidden_reasoning: forbidden
+  timeline_query: by_mode_and_trading_date
+replay:
+  trigger: manual_only_after_operating_day
+  schedule_dependency: none
+  mode: simulation
+  isolated_cycle: required
+  isolated_sqlite: required
+  isolated_order_id: required
+  operational_evidence_write: forbidden
+  final_flat_and_reconcile: required
+  live_effect: none
 activation:
   source_complete_is_activation: false
   entry_gate: lightweight_experimental_paper

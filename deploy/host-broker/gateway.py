@@ -55,7 +55,7 @@ AGENT_PAPER_COMMANDS = {
 }
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^agent-paper-[0-9]{8}-(entry|exit)$"
+    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit)$"
 )
 
 
@@ -159,7 +159,7 @@ class Gateway:
         if command == "simulation-snapshot":
             output = options.get("--output", "")
             if not re.fullmatch(
-                r"/opt/aiql/workspace/risk/snapshots/agent-paper-[0-9]{8}-simulation-[0-9T.]+\.json",
+                r"/opt/aiql/workspace/risk/snapshots/(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-simulation-[0-9T.]+\.json",
                 output,
             ):
                 raise ProtocolError("Agent Paper snapshot path is invalid")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
@@ -26,6 +27,9 @@ type AgentSessionConfig struct {
 	newSafetyBroker        func(ShioajiBrokerConfig) (agentSafetyBroker, error)
 	TradingDates           []string
 	Now                    func() time.Time
+	OperationLog           operationlog.Recorder
+	OperationMode          string
+	Replay                 bool
 }
 
 type agentSafetyBroker interface {
@@ -96,7 +100,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), Now: config.Now})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}

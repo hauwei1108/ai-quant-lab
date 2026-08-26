@@ -16,6 +16,7 @@ CONTROL_ROOT=/srv/aiql/operational/runtime
 CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
 CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
 CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
+REPLAY_DECISION_HOST="$CONTROL_ROOT/agent-paper-replay-decision.pending.json"
 OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
 
 require_healthy_operational() {
@@ -53,7 +54,7 @@ run_ops() {
 }
 
 cleanup_control() {
-  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST"
+  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$REPLAY_DECISION_HOST"
   if test -n "$CONTROL_OBJECT_KEY"; then
     aws s3api delete-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$CONTROL_OBJECT_KEY" >/dev/null 2>&1 || true
   fi
@@ -70,8 +71,7 @@ load_control() {
   jq -e --arg purpose "$expected_purpose" '
     .control_schema_version == 2 and .purpose == $purpose and
     (.release_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
-    (.runtime_context | type == "object") and
-    .runtime_context.operational_release_id == .release_id and
+    (if $purpose == "replay" then .runtime_context == null else (.runtime_context | type == "object") and .runtime_context.operational_release_id == .release_id end) and
     (if $purpose == "activate" then
       .manifest_path == null and .manifest == null and
       (.entry_path | type == "string" and test("^workspace/automation/runtime-control/experimental-paper-entries/[A-Za-z0-9._-]+[.]json$")) and
@@ -80,13 +80,22 @@ load_control() {
       (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
       (.manifest | type == "object") and
       .entry_path == null and .entry == null
+    elif $purpose == "replay" then
+      .manifest_path == null and .manifest == null and .entry_path == null and .entry == null and
+      (.replay_decision | type == "object")
     else
       .manifest_path == null and .manifest == null and .entry_path == null and .entry == null
     end)
   ' "$CONTROL_ENVELOPE" >/dev/null
-  jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
-  chown 10001:10001 "$CONTROL_CONTEXT_HOST"
-  chmod 0600 "$CONTROL_CONTEXT_HOST"
+  if test "$expected_purpose" = replay; then
+    jq -c '.replay_decision' "$CONTROL_ENVELOPE" >"$REPLAY_DECISION_HOST"
+    chown 10001:aiql-runtime "$REPLAY_DECISION_HOST"
+    chmod 0440 "$REPLAY_DECISION_HOST"
+  else
+    jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
+    chown 10001:10001 "$CONTROL_CONTEXT_HOST"
+    chmod 0600 "$CONTROL_CONTEXT_HOST"
+  fi
 }
 
 prepare_experimental_paper_release() {
@@ -254,6 +263,7 @@ accept_decision() {
   local phase="$1" decision_container="$2" trading_date accept_args
   trading_date=$(TZ=Asia/Taipei date +%F)
   accept_args=(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day accept-decision
+    --environment operational
     --repository-root /opt/aiql
     --decision "$decision_container"
     --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"
@@ -620,7 +630,21 @@ install_systemd() {
 set -euo pipefail
 component="$1"
 shift
-if ! /usr/local/bin/aiql-agent-paper "$@"; then
+source /etc/aiql/agent-paper.env
+output=$(mktemp)
+cleanup_service_log() { rm -f "$output"; }
+trap cleanup_service_log EXIT
+set +e
+/usr/local/bin/aiql-agent-paper "$@" > >(tee -a "$output") 2> >(tee -a "$output" >&2)
+service_status=$?
+set -e
+aws logs create-log-stream --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name agent-paper-operation-log >/dev/null 2>&1 || true
+log_events=$(sed -n 's/^AIQL_OPERATION_LOG //p' "$output" | jq -Rsc --argjson timestamp "$(date +%s%3N)" 'split("\n")[:-1] | to_entries | map({timestamp:($timestamp + .key),message:.value})')
+if test "$(printf '%s' "$log_events" | jq 'length')" -gt 0; then
+  aws logs put-log-events --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name agent-paper-operation-log --log-events "$log_events" >/dev/null 2>&1 || true
+fi
+if test "$service_status" -ne 0; then
+  test "$component" = replay || \
   /usr/local/bin/aiql-agent-paper alert "$component" || true
   exit 1
 fi
@@ -765,7 +789,7 @@ case "$action" in
 decide-premarket|decide-intraday|prepare-input)
     require_healthy_operational
     ;;
-  rehearse|rehearse-input|prepare-release|activate)
+  rehearse|rehearse-input|prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
@@ -775,9 +799,9 @@ decide-premarket|decide-intraday|prepare-input)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     ;;
-  alert|status) ;;
+  alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, status, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -797,6 +821,31 @@ status)
     else
       echo '{"status":"paused","context":"missing","simulation":true,"live_effect":"none"}'
     fi
+    ;;
+  timeline)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper timeline YYYY-MM-DD" >&2; exit 2; }
+    [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "invalid Paper timeline trading date" >&2; exit 2; }
+    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day timeline \
+      --operation-log-db /var/lib/aiql/operation-log.sqlite3 --trading-date "$1" --mode paper
+    ;;
+  replay-entry)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper replay-entry OBJECT_KEY" >&2; exit 2; }
+    current_hhmm=$(TZ=Asia/Taipei date +%H%M)
+    test "$current_hhmm" -ge 1400 || { echo "Agent Paper replay is only allowed after the operating day" >&2; exit 1; }
+    test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != activating
+    test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != active
+    trap cleanup_control EXIT
+    load_control replay "$1"
+    trading_date=$(jq -er '.replay_decision.trading_date' "$CONTROL_ENVELOPE")
+    [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+    decision_sha=$(sha256sum "$REPLAY_DECISION_HOST" | awk '{print $1}')
+    replay_id="agent-paper-replay-$(printf '%s' "$trading_date" | tr -d '-')-${decision_sha:0:12}"
+    install -d -o 10001 -g aiql-runtime -m 0770 "$CONTROL_ROOT/replays"
+    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day replay-entry \
+      --environment operational --repository-root /opt/aiql \
+      --decision /var/lib/aiql/agent-paper-replay-decision.pending.json \
+      --operation-log-db "/var/lib/aiql/replays/$replay_id.sqlite3" \
+      --replay-id "$replay_id" --confirm-simulation
     ;;
   alert)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper alert premarket|intraday|session|eod" >&2; exit 2; }

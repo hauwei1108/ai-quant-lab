@@ -164,6 +164,52 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(accepted["exit_code"], 0)
         self.assertEqual(self.calls[0][1][0], "execution-cancel")
 
+    def test_allows_only_isolated_simulation_replay_ids(self) -> None:
+        replay_id = "agent-paper-replay-20260826-abcdef123456"
+        client_order_id = replay_id + "-entry"
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "execution-submit",
+                    "--context",
+                    "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
+                    "--authorization",
+                    f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
+                    "--client-order-id",
+                    client_order_id,
+                    "--confirm-simulation",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+
+        for invalid in (
+            "agent-paper-live-20260826-entry",
+            "agent-paper-replay-20260826-entry",
+            "agent-paper-replay-20260826-abcdef123456-extra-entry",
+        ):
+            denied = self.gateway.execute(
+                {
+                    "schema_version": 1,
+                    "tool": "broker",
+                    "arguments": [
+                        "execution-status",
+                        "--context",
+                        "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
+                        "--client-order-id",
+                        invalid,
+                        "--refresh",
+                        "--format",
+                        "json",
+                    ],
+                }
+            )
+            self.assertEqual(denied["exit_code"], 2)
+
     def test_snapshot_uses_the_active_daily_paper_cycle(self) -> None:
         context = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
         accepted = self.gateway.execute(

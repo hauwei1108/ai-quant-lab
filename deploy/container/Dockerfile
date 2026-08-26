@@ -8,7 +8,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go test ./internal/paperday ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
+RUN go test ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \
@@ -86,6 +86,7 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     PYTHONIOENCODING=utf-8 \
     AIQL_REPOSITORY_ROOT=/opt/aiql \
     AIQL_DB_PATH=/var/lib/aiql/runtime.sqlite3 \
+    AIQL_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
     AIQL_HEALTH_PATH=/run/aiql/health.json
 
 USER 10001:10001

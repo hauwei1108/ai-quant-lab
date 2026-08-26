@@ -169,7 +169,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       LogGroupName: !Sub /${ProjectName}/runtime
-      RetentionInDays: 30
+      RetentionInDays: 90
 
   AlertTopic:
     Type: AWS::SNS::Topic
@@ -1295,6 +1295,8 @@ Resources:
               - run-host-tool
               - upload-artifact
               - agent-paper-status
+              - agent-paper-timeline
+              - agent-paper-replay-entry
               - agent-paper-recovery-status
               - agent-paper-rehearse
               - agent-paper-prepare-release
@@ -1347,6 +1349,8 @@ Resources:
                       run-host-tool) sudo /usr/local/bin/aiql-host run-host-tool "$SSM_Request" ;;
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
                       agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
+                      agent-paper-timeline) sudo /usr/local/bin/aiql-agent-paper timeline "$SSM_RelativePath" ;;
+                      agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper-service replay replay-entry "$SSM_ObjectKey" ;;
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;

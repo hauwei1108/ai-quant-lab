@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
@@ -24,9 +27,9 @@ var runtimeNow = time.Now
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-func run(arguments []string, stdout, stderr io.Writer) int {
+func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|rehearse-control|activate|session|eod-safety>")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
 		return 2
 	}
 	command := arguments[0]
@@ -39,7 +42,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
-			"status": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
+			"status": true, "timeline": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
 		if !actions[dispatchCommand] {
@@ -76,11 +79,53 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	notificationOperation := flags.String("notification-operation", "", "check or mark one Paper day notification")
 	notificationComponent := flags.String("notification-component", "", "Paper day notification component")
 	notificationStatus := flags.String("notification-status", "", "Paper day notification status")
+	operationLogPath := flags.String("operation-log-db", "", "passive Paper/Live operation log SQLite path")
+	tradingDateValue := flags.String("trading-date", "", "Paper/Live operation trading date")
+	operationMode := flags.String("mode", "paper", "paper, live, or replay operation log mode")
+	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
+	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var operationSQLite *operationlog.SQLiteRecorder
+	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
+	if command == "paper-day" && dispatchCommand != "timeline" && *environment == "operational" {
+		path := *operationLogPath
+		if path == "" {
+			path = os.Getenv("AIQL_OPERATION_LOG_DB")
+		}
+		if path == "" && *dbPath != "" {
+			path = filepath.Join(filepath.Dir(*dbPath), "operation-log.sqlite3")
+		}
+		operationSQLite = operationlog.OpenBestEffort(path)
+		operationRecorder = operationlog.Fanout(operationRecorder, operationSQLite)
+		at := runtimeNow().In(paperday.Taipei())
+		logMode := "paper"
+		if dispatchCommand == "replay-entry" {
+			logMode = "replay"
+		}
+		cycleID := "paper-day-" + at.Format("20060102")
+		if logMode == "replay" && *replayID != "" {
+			cycleID = *replayID
+		}
+		operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: at.Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: "started", OccurredAt: at, Replay: logMode == "replay"})
+		if operationSQLite != nil {
+			defer func() {
+				closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = operationSQLite.Close(closeCtx)
+			}()
+		}
+		defer func() {
+			status, code := "succeeded", ""
+			if exitCode != 0 {
+				status, code = "failed", "action_failed"
+			}
+			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: runtimeNow().In(paperday.Taipei()).Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
+		}()
+	}
 
 	switch dispatchCommand {
 	case "plan":
@@ -197,6 +242,13 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "Paper day decision failed closed:", err)
 			return 1
 		}
+		decision, decisionErr := agentpaper.LoadDecision(*decisionPath)
+		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", "agent-paper-"+string(receipt.Phase)+"-1.2.0.md")
+		promptSHA, promptErr := runtimeFileSHA256(promptPath)
+		decisionSHA, digestErr := runtimeFileSHA256(*decisionPath)
+		if decisionErr == nil && promptErr == nil && digestErr == nil {
+			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": "1.2.0", "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
+		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 	case "notification":
 		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true}
@@ -304,6 +356,29 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return encode(stdout, stderr, map[string]any{"status": "observed", "observation": observation, "task_context_sha256": contextSHA, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "control": status, "task_context_sha256": contextSHA, "simulation": true, "live_effect": "none"})
+	case "timeline":
+		if *operationLogPath == "" || *tradingDateValue == "" {
+			fmt.Fprintln(stderr, "Paper/Live operation timeline configuration is incomplete")
+			return 2
+		}
+		events, err := operationlog.Timeline(ctx, *operationLogPath, *operationMode, *tradingDateValue)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper/Live operation timeline is unavailable")
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "events": events, "live_effect": "none"})
+	case "replay-entry":
+		if *environment != "operational" || *repositoryRoot == "" || *decisionPath == "" || *operationLogPath == "" || *replayID == "" || !*confirmSimulation {
+			fmt.Fprintln(stderr, "Agent Paper entry replay configuration is incomplete")
+			return 2
+		}
+		replayResult, err := agentpaperexecution.ReplayAgentEntry(ctx, agentpaperexecution.ReplayEntryConfig{RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DecisionPath: *decisionPath, ReplayID: *replayID, OperationLog: operationRecorder, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "Agent Paper entry replay failed safely:", err)
+			_ = encode(stdout, stderr, replayResult)
+			return 1
+		}
+		return encode(stdout, stderr, replayResult)
 	case "session":
 		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
@@ -329,7 +404,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
 			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, PremarketInputSnapshot: *inputSnapshotPath,
 			IntradayDecision: *intradayDecisionPath, IntradayInputSnapshot: *intradayInputSnapshotPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), TradingDates: tradingDates, Now: runtimeNow,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), TradingDates: tradingDates, OperationLog: operationRecorder, OperationMode: "paper", Now: runtimeNow,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper session failed closed:", err)
@@ -345,7 +420,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		result, err := agentpaperexecution.RunAgentEODSafety(ctx, agentpaperexecution.AgentSessionConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
 			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, IntradayDecision: *intradayDecisionPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), FailureTriggered: *failureTriggered, Now: runtimeNow,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), FailureTriggered: *failureTriggered, OperationLog: operationRecorder, OperationMode: "paper", Now: runtimeNow,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety failed closed:", err)
@@ -424,4 +499,13 @@ func encode(stdout, stderr io.Writer, value any) int {
 		return 1
 	}
 	return 0
+}
+
+func runtimeFileSHA256(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	value := sha256.Sum256(raw)
+	return hex.EncodeToString(value[:]), nil
 }

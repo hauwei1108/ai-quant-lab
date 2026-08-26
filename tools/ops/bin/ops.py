@@ -2984,6 +2984,7 @@ def validate_release_semantic_cross_bindings(
         }
         expected_paths = {
             "decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
+            "operation_log_decision": "workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md",
             "entry_rule": "rules/experimental-paper-entry.md",
             "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
@@ -3029,6 +3030,7 @@ def validate_release_semantic_cross_bindings(
             and contract.get("runtime_release", {}).get("release_id") == release_id
             and contract.get("entry_rule") == expected_paths["entry_rule"]
             and contract.get("decision") == expected_paths["decision"]
+            and contract.get("operation_log_decision") == expected_paths["operation_log_decision"]
             and contract.get("operating_scope") == expected_scope
             and contract.get("activation", {}).get("entry_gate") == "lightweight_experimental_paper"
             and contract.get("activation", {}).get("cloud_zero_order_rehearsal_required") is True

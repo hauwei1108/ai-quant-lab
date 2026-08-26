@@ -16,6 +16,8 @@ on:
           - run-host-tool
           - upload-artifact
           - agent-paper-status
+          - agent-paper-timeline
+          - agent-paper-replay-entry
           - agent-paper-recovery-status
           - agent-paper-rehearse
           - agent-paper-prepare-release
@@ -45,7 +47,7 @@ on:
         default: "200"
         type: string
       relative_path:
-        description: Development export path
+        description: Development export path or Paper timeline trading date
         required: false
         default: result.json
         type: string
