@@ -44,12 +44,59 @@ func TestReplayAgentEntryAllowsHistoricalOpeningEvaluationAndReportsNextFailure(
 	}
 }
 
+func TestReplayAgentEntryClosesSuccessfulEntryWithoutRedundantRecoveryLookups(t *testing.T) {
+	root := t.TempDir()
+	writeReplayStrategy(t, root)
+	issued := time.Date(2026, 8, 26, 8, 18, 0, 0, taipei())
+	decision := replayDecision(t, root, issued)
+	decisionPath := filepath.Join(t.TempDir(), "premarket.json")
+	raw, _ := json.Marshal(decision)
+	if err := os.WriteFile(decisionPath, append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replayAt := time.Date(2026, 8, 26, 13, 0, 0, 0, taipei())
+	broker := &replayTestBroker{recordingBroker: &recordingBroker{
+		opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: time.Date(2026, 8, 26, 8, 46, 0, 0, taipei()), EvaluatedAt: replayAt, Open: 45_000, Close: 45_010, Completed: true},
+		snapshots: []AccountSnapshot{
+			snapshotFixture(replayAt, 0, 0),
+			snapshotFixture(replayAt, -1, 0),
+			snapshotFixture(replayAt, -1, 0),
+			snapshotFixture(replayAt, 0, 0),
+			snapshotFixture(replayAt, 0, 0),
+		},
+	}}
+	capture := operationlog.NewCaptureRecorder()
+	result, err := ReplayAgentEntry(context.Background(), ReplayEntryConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(t.TempDir(), "workspace"), DecisionPath: decisionPath, ReplayID: "agent-paper-replay-20260826-directclose", OperationLog: capture, Now: func() time.Time { return replayAt }, newBroker: func(ShioajiBrokerConfig) (replayBroker, error) { return broker, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.EntryAttempted || !result.ReplayOrderKnown || !result.FinalFlat || !result.Reconciled || result.ReproducedFailure {
+		t.Fatalf("unexpected replay result: %+v", result)
+	}
+	if len(broker.orders) != 2 || broker.orders[0].PositionEffect != Open || broker.orders[1].PositionEffect != Close {
+		t.Fatalf("orders=%+v", broker.orders)
+	}
+	for _, event := range capture.Events() {
+		if event.Stage == "journal.agent_position_adopted_for_risk_reducing_close" {
+			t.Fatal("successful replay entry took the crash-recovery path")
+		}
+	}
+}
+
 type replayTestBroker struct {
 	*recordingBroker
 	cleaned bool
 }
 
 func (b *replayTestBroker) Cleanup() error { b.cleaned = true; return nil }
+func (b *replayTestBroker) KnownOrder(id string) bool {
+	for _, order := range b.orders {
+		if order.ClientOrderID == id {
+			return true
+		}
+	}
+	return false
+}
 
 func writeReplayStrategy(t *testing.T, root string) {
 	t.Helper()

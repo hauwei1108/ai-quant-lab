@@ -107,15 +107,19 @@ func ReplayAgentEntry(ctx context.Context, config ReplayEntryConfig) (ReplayEntr
 	result.ReplayOrderKnown = broker.KnownOrder(replayOrderID)
 	var cleanupErr error
 	if result.ReplayOrderKnown {
-		cleanupErr = executor.RecoverPendingForRiskReduction(context.WithoutCancel(ctx))
-		position, snapshotErr := broker.Snapshot(context.WithoutCancel(ctx), config.ReplayID)
-		if snapshotErr != nil {
-			cleanupErr = errors.Join(cleanupErr, snapshotErr)
-		} else if position.Position != 0 {
-			if adoptErr := executor.AdoptForRiskReducingClose(context.WithoutCancel(ctx), replayDecision); adoptErr != nil {
-				cleanupErr = errors.Join(cleanupErr, adoptErr)
-			} else if _, closeErr := executor.Close(context.WithoutCancel(ctx), "replay_cleanup"); closeErr != nil {
-				cleanupErr = errors.Join(cleanupErr, closeErr)
+		if replayErr == nil {
+			_, cleanupErr = executor.Close(context.WithoutCancel(ctx), "replay_cleanup")
+		} else {
+			cleanupErr = executor.RecoverPendingForRiskReduction(context.WithoutCancel(ctx))
+			position, snapshotErr := broker.Snapshot(context.WithoutCancel(ctx), config.ReplayID)
+			if snapshotErr != nil {
+				cleanupErr = errors.Join(cleanupErr, snapshotErr)
+			} else if position.Position != 0 {
+				if adoptErr := executor.AdoptForRiskReducingClose(context.WithoutCancel(ctx), replayDecision); adoptErr != nil {
+					cleanupErr = errors.Join(cleanupErr, adoptErr)
+				} else if _, closeErr := executor.Close(context.WithoutCancel(ctx), "replay_cleanup"); closeErr != nil {
+					cleanupErr = errors.Join(cleanupErr, closeErr)
+				}
 			}
 		}
 	}
