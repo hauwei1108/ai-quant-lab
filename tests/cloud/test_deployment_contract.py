@@ -214,6 +214,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("environment: runtime-release", self.workflow)
         self.assertNotIn("AWS-RunShellScript", self.workflow)
 
+    def test_runtime_release_waits_for_the_full_bounded_ssm_operation(self) -> None:
+        self.assertNotIn("aws ssm wait command-executed", self.workflow)
+        self.assertIn("for attempt in $(seq 1 90)", self.workflow)
+        self.assertIn('case "$command_status" in', self.workflow)
+        self.assertIn("Success) break", self.workflow)
+        self.assertIn("Cancelled|Cancelling|Failed|TimedOut) break", self.workflow)
+
     def test_release_reclaims_only_unused_docker_images_before_candidate_pull(self) -> None:
         script = self.host_control_script
         self.assertIn("reclaim_unused_docker_images()", script)
