@@ -5843,6 +5843,53 @@ class MarketCliTest(unittest.TestCase):
             )
         self.assertEqual(raised.exception.error_code, "opening_observation_incomplete")
 
+    def test_opening_observation_deduplicates_the_same_bar_across_timestamp_normalizations(self) -> None:
+        trading_date = date(2026, 7, 30)
+        unix_source = datetime(2026, 7, 30, 0, 46, tzinfo=market_cli.UTC).timestamp()
+        wall_clock_source = datetime(2026, 7, 30, 8, 46, tzinfo=market_cli.UTC).timestamp()
+        values = {
+            "ts": [unix_source, wall_clock_source],
+            "Open": [22000, 22000],
+            "High": [22010, 22010],
+            "Low": [21990, 21990],
+            "Close": [22004, 22004],
+            "Volume": [100, 100],
+            "Amount": [2200400, 2200400],
+        }
+        observation = market_cli.completed_opening_observation(
+            values,
+            trading_date=trading_date,
+            evaluated_at=datetime(2026, 7, 30, 8, 47, tzinfo=market_cli.TAIPEI),
+        )
+        self.assertEqual(observation["observed_at"], "2026-07-30T08:46:00+08:00")
+        self.assertEqual(observation["close"], 22004.0)
+        self.assertEqual(
+            observation["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired", "unix_epoch"],
+        )
+
+    def test_opening_observation_rejects_conflicting_bars_across_timestamp_normalizations(self) -> None:
+        trading_date = date(2026, 7, 30)
+        values = {
+            "ts": [
+                datetime(2026, 7, 30, 0, 46, tzinfo=market_cli.UTC).timestamp(),
+                datetime(2026, 7, 30, 8, 46, tzinfo=market_cli.UTC).timestamp(),
+            ],
+            "Open": [22000, 22001],
+            "High": [22010, 22011],
+            "Low": [21990, 21991],
+            "Close": [22004, 22005],
+            "Volume": [100, 101],
+            "Amount": [2200400, 2222505],
+        }
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.completed_opening_observation(
+                values,
+                trading_date=trading_date,
+                evaluated_at=datetime(2026, 7, 30, 8, 47, tzinfo=market_cli.TAIPEI),
+            )
+        self.assertEqual(raised.exception.error_code, "opening_observation_not_unique")
+
     def test_reconciliation_critical_price_mismatch_stops_future_new_risk(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

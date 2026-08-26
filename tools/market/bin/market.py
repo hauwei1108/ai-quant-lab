@@ -6923,13 +6923,35 @@ def completed_opening_observation(value: Any, *, trading_date: date, evaluated_a
                     "timestamp_normalization": normalization,
                 }
             )
-    unique = {
-        json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":")): item
-        for item in candidates
-    }
+    unique: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        identity = {
+            key: value
+            for key, value in candidate.items()
+            if key not in {"source_timestamp_raw", "timestamp_normalization"}
+        }
+        identity_key = json.dumps(
+            identity,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        grouped = unique.setdefault(
+            identity_key,
+            {
+                "observation": identity,
+                "source_timestamps_raw": set(),
+                "timestamp_normalizations": set(),
+            },
+        )
+        grouped["source_timestamps_raw"].add(candidate["source_timestamp_raw"])
+        grouped["timestamp_normalizations"].add(candidate["timestamp_normalization"])
     if len(unique) != 1:
         raise CliError(4, "opening_observation_not_unique", "無法唯一驗證已完成的 08:46 開盤觀察")
-    observation = next(iter(unique.values()))
+    grouped = next(iter(unique.values()))
+    observation = dict(grouped["observation"])
+    observation["source_timestamps_raw"] = sorted(grouped["source_timestamps_raw"])
+    observation["timestamp_normalizations"] = sorted(grouped["timestamp_normalizations"])
     if evaluated_at.astimezone(TAIPEI) < expected + timedelta(minutes=1):
         raise CliError(4, "opening_observation_incomplete", "08:46 一分鐘 K 棒尚未完成")
     return observation
