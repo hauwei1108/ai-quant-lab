@@ -136,9 +136,9 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	e.record("broker.submit", "started", "", map[string]any{"client_order_id": clientOrderID})
 	status, submitErr := e.config.Broker.Submit(ctx, order)
 	if submitErr != nil || !validOrderIdentity(status, clientOrderID) {
-		e.record("broker.submit", "failed", "broker_submit_unknown", map[string]any{"client_order_id": clientOrderID})
+		e.record("broker.submit", "failed", boundedExecutionCause(submitErr, "broker_submit_unknown"), map[string]any{"client_order_id": clientOrderID})
 		if _, err = verifiedOrderState(ctx, e.config.Broker, clientOrderID); err != nil {
-			e.record("broker.order_state", "failed", "broker_order_state_unknown", map[string]any{"client_order_id": clientOrderID})
+			e.record("broker.order_state", "failed", boundedExecutionCause(err, "broker_order_state_unknown"), map[string]any{"client_order_id": clientOrderID})
 			return 0, fmt.Errorf("%w: entry submit result", ErrBrokerStateUnknown)
 		}
 	} else {
@@ -147,7 +147,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	e.record("broker.order_state", "started", "", map[string]any{"client_order_id": clientOrderID})
 	verified, err := verifiedOrderState(ctx, e.config.Broker, clientOrderID)
 	if err != nil {
-		e.record("broker.order_state", "failed", "broker_order_state_unknown", map[string]any{"client_order_id": clientOrderID})
+		e.record("broker.order_state", "failed", boundedExecutionCause(err, "broker_order_state_unknown"), map[string]any{"client_order_id": clientOrderID})
 		return 0, err
 	}
 	e.record("broker.order_state", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "state": verified.State})

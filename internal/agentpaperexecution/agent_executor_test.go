@@ -94,6 +94,9 @@ func TestBoundedExecutionCauseKeepsOnlyRegisteredToolCode(t *testing.T) {
 	if got := boundedExecutionCause(errors.New("market opening-observation failed: opening_observation_incomplete"), "opening_observation_unavailable"); got != "opening_observation_incomplete" {
 		t.Fatalf("got=%s", got)
 	}
+	if got := boundedExecutionCause(errors.New("broker execution-submit failed: execution_authorization_invalid"), "broker_submit_unknown"); got != "execution_authorization_invalid" {
+		t.Fatalf("broker code lost: %s", got)
+	}
 	if got := boundedExecutionCause(errors.New("provider failed: unsafe value with spaces"), "opening_observation_unavailable"); got != "opening_observation_unavailable" {
 		t.Fatalf("unsafe cause escaped: %s", got)
 	}
