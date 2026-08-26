@@ -11,7 +11,7 @@ market data sync --source finmind --dataset futures-daily --product TX|TMF --sta
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
-market data sync --source finmind --dataset tx-txo-dealer-volume --product TX-TXO-DEALER-VOLUME --start <date> --end <same-date> [--dry-run]
+market data sync --source finmind --dataset tx-txo-dealer-volume --product TX-TXO-DEALER-VOLUME --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
@@ -508,7 +508,8 @@ FinMind `TaiwanStockSecuritiesLending` 的全市場模式，把每筆借券成�
 跨股票中位數；不得把借券成交直接稱為借券賣出或方向性空單。資料為Research-only、
 `qualification_eligible=false`，沒有Signal、Paper、Risk、Broker、Automation或Live效果。
 
-`tx-txo-dealer-volume` 是一日 Research-only 探針，配對 FinMind 的 TX 期貨與 TXO 選擇權券商每日
-成交量。它驗證券商代碼、商品、日期、非負整數成交量與日夜盤唯一性，保存原始日盤／夜盤列，並只對
-日盤正成交量計算券商家數、總量與 HHI。資料沒有買賣方向，CLI 固定輸出
+`tx-txo-dealer-volume` 配對 FinMind 的 TX 期貨與 TXO 選擇權券商每日成交量，每批最多367個日曆日，
+以已驗證TX交易日請求並保存到本機研究 DuckDB。它驗證券商代碼、商品、日期、非負整數成交量與
+日夜盤唯一性，保存原始日盤／夜盤列，並只對日盤正成交量計算券商家數、總量與 HHI；缺日固定空手。
+資料沒有買賣方向，CLI 固定輸出
 `directional_information=none`；不得由成交量猜多空，也不得授予 Signal、Paper、Risk、Broker 或 Live。

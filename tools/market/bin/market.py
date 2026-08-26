@@ -5129,8 +5129,9 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             raise CliError(2, "dealer_volume_product_invalid", "券商成交量契約只接受TX-TXO-DEALER-VOLUME")
         start_date = parse_date(args.start, "開始日期")
         end_date = parse_date(args.end, "結束日期")
-        if start_date != end_date:
-            raise CliError(2, "dealer_volume_probe_range_invalid", "券商成交量探針每次只接受一個日期")
+        if end_date < start_date or (end_date - start_date).days > 366:
+            raise CliError(2, "dealer_volume_range_invalid", "券商成交量每批必須是正向且不超過367個日曆日")
+        request_dates = taiwan_research_request_dates(start_date, end_date)
         run_id = uuid.uuid4().hex
         if args.dry_run:
             return make_envelope(
@@ -5141,7 +5142,9 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     "source": "finmind",
                     "datasets": ["TaiwanFuturesDealerTradingVolumeDaily", "TaiwanOptionDealerTradingVolumeDaily"],
                     "product": product,
-                    "date": start_date.isoformat(),
+                    "requested_start": start_date.isoformat(),
+                    "requested_end": end_date.isoformat(),
+                    "trading_date_count": len(request_dates),
                     "directional_information": "none",
                     "research_only": True,
                     "qualification_eligible": False,
@@ -5158,56 +5161,58 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             token,
             dataset="TaiwanFuturesDealerTradingVolumeDaily",
             product_id="TX",
-            start_date=start_date,
-            end_date=end_date,
+            start_date=start_date, end_date=end_date,
             expected_fields=FUTURES_DEALER_VOLUME_EXPECTED_FIELDS,
         )
         option_rows = request_finmind_dealer_trading_volume(
             token,
             dataset="TaiwanOptionDealerTradingVolumeDaily",
             product_id="TXO",
-            start_date=start_date,
-            end_date=end_date,
+            start_date=start_date, end_date=end_date,
             expected_fields=OPTION_DEALER_VOLUME_EXPECTED_FIELDS,
         )
-        rows = [
-            *normalize_finmind_dealer_volume_rows(
-                futures_rows, trading_date=start_date, instrument_type="futures", instrument_id="TX"
-            ),
-            *normalize_finmind_dealer_volume_rows(
-                option_rows, trading_date=start_date, instrument_type="options", instrument_id="TXO"
-            ),
-        ]
-        data = persist_immutable_snapshot(
-            run_id=run_id,
-            source="finmind",
-            dataset="TaiwanFuturesDealerTradingVolumeDaily+TaiwanOptionDealerTradingVolumeDaily",
-            product=product,
-            start_date=start_date,
-            end_date=end_date,
-            rows=rows,
-            evidence=evidence,
-            manifest_extra={
-                "instrument_ids": ["TX", "TXO"],
-                "signal_session": "day_only",
-                "after_hour_rows_preserved_but_not_signal": True,
-                "directional_information": "none",
-                "decision_usable_from": "next_trading_day_only",
-                "research_only": True,
-                "qualification_eligible": False,
-            },
-        )
-        data.update(
-            {
-                "day_session": {
-                    "TX": dealer_volume_summary(rows, "TX"),
-                    "TXO": dealer_volume_summary(rows, "TXO"),
-                },
-                "directional_information": "none",
-                "research_only": True,
-                "qualification_eligible": False,
-            }
-        )
+        futures_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        options_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in futures_rows:
+            futures_by_date[str(row.get("date"))].append(row)
+        for row in option_rows:
+            options_by_date[str(row.get("date"))].append(row)
+        rows: list[dict[str, Any]] = []
+        missing_provider_dates: list[str] = []
+        for trading_date in request_dates:
+            day_text = trading_date.isoformat()
+            if not futures_by_date.get(day_text) or not options_by_date.get(day_text):
+                missing_provider_dates.append(day_text)
+                continue
+            rows.extend(normalize_finmind_dealer_volume_rows(futures_by_date[day_text], trading_date=trading_date, instrument_type="futures", instrument_id="TX"))
+            rows.extend(normalize_finmind_dealer_volume_rows(options_by_date[day_text], trading_date=trading_date, instrument_type="options", instrument_id="TXO"))
+        if not rows:
+            raise CliError(4, "dealer_volume_data_unavailable", "沒有完整的TX與TXO券商成交量配對日期")
+        safety_contract = {
+            "request_scope": "paired_tx_txo_dealer_volume_range", "signal_session": "day_only",
+            "metric": "dealer_volume_hhi", "directional_information": "none",
+            "decision_usable_from": "next_trading_day_only", "immutable": True, "read_only": True,
+            "research_only": True, "qualification_eligible": False, "account_queries": False,
+            "order_effect": "none", "paper_effect": "none", "live_effect": "none",
+            "missing_provider_dates": missing_provider_dates,
+        }
+        path = historical_store.database_path(DATA_ROOT)
+        try:
+            stored = historical_store.HistoricalStore(path).ingest_dealer_volume(
+                batch_id=run_id, source="finmind", dataset="TaiwanDealerTradingVolumePair", product=product,
+                requested_start=start_date, requested_end=end_date, fetched_at=now_iso(), rows=rows, safety_contract=safety_contract)
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "dealer_volume_store_invalid", str(exc)) from exc
+        latest_rows = [row for row in rows if row["date"] == stored.data_end]
+        data = {"source": "finmind", "dataset": "TaiwanDealerTradingVolumePair", "product": product,
+                "requested_start": stored.requested_start, "requested_end": stored.requested_end,
+                "data_start": stored.data_start, "data_end": stored.data_end, "record_count": stored.record_count,
+                "inserted_record_count": stored.inserted_record_count, "sha256": stored.data_sha256,
+                "artifact": str(stored.database_path), "storage_format": "duckdb", "trading_date_count": len(request_dates),
+                "missing_provider_dates": missing_provider_dates, "day_session": {"TX": dealer_volume_summary(latest_rows, "TX"), "TXO": dealer_volume_summary(latest_rows, "TXO")},
+                "directional_information": "none", "research_only": True, "qualification_eligible": False,
+                "order_effect": "none", "paper_effect": "none", "live_effect": "none"}
+        evidence.append({"type": "research_database_batch", "path": str(stored.database_path), "batch_id": run_id, "sha256": stored.data_sha256, "qualification_eligible": False})
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "securities-lending-all":
         product = args.product.upper()
@@ -5928,6 +5933,19 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             evidence=evidence,
             warnings=warnings,
         ), 0
+    if product == "TX-TXO-DEALER-VOLUME":
+        path = historical_store.database_path(DATA_ROOT)
+        try:
+            status = historical_store.HistoricalStore(path).dealer_volume_status(
+                dataset="TaiwanDealerTradingVolumePair", product=product
+            )
+        except historical_store.HistoricalStoreError as exc:
+            raise CliError(4, "data_unavailable", str(exc)) from exc
+        latest = date.fromisoformat(status["data_end"])
+        evidence.append({"type": "research_database", "path": str(path), "storage_format": "duckdb", "qualification_eligible": False})
+        return make_envelope("data status", data={"product": product, **status, "partition_count": status["batch_count"],
+            "days_old": (datetime.now(TAIPEI).date() - latest).days, "sessions": ["day", "after_hour"],
+            "storage_format": "duckdb", "artifact": str(path), "qualification_eligible": False}, evidence=evidence), 0
     manifests = load_manifests(product)
     observed_manifests = [
         item

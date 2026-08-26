@@ -2356,7 +2356,7 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
-    def test_finmind_tx_txo_dealer_volume_probe_is_direction_neutral(self) -> None:
+    def test_finmind_tx_txo_dealer_volume_sync_persists_range_in_duckdb(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             original_root = market_cli.DATA_ROOT
             market_cli.DATA_ROOT = Path(temp_dir)
@@ -2365,13 +2365,18 @@ class MarketCliTest(unittest.TestCase):
                 source="finmind",
                 dataset="tx-txo-dealer-volume",
                 product="TX-TXO-DEALER-VOLUME",
-                start="2025-08-19",
+                start="2025-08-18",
                 end="2025-08-19",
                 dry_run=False,
             )
             try:
                 with (
                     patch.dict(os.environ, {"FINMIND_TOKEN": "test-token"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "taiwan_research_request_dates",
+                        return_value=[date(2025, 8, 18), date(2025, 8, 19)],
+                    ),
                     patch.object(
                         market_cli,
                         "request_finmind_dealer_trading_volume",
@@ -2387,6 +2392,7 @@ class MarketCliTest(unittest.TestCase):
                 self.assertAlmostEqual(envelope["data"]["day_session"]["TX"]["hhi"], 0.625)
                 self.assertAlmostEqual(envelope["data"]["day_session"]["TXO"]["hhi"], 0.5)
                 self.assertEqual(envelope["data"]["directional_information"], "none")
+                self.assertEqual(envelope["data"]["storage_format"], "duckdb")
                 self.assertFalse(envelope["data"]["qualification_eligible"])
                 self.assertNotIn("test-token", json.dumps(envelope))
             finally:

@@ -94,6 +94,18 @@ def canonical_securities_lending_rows(rows: list[dict[str, Any]]) -> bytes:
     return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
 
 
+def canonical_dealer_volume_rows(rows: list[dict[str, Any]]) -> bytes:
+    ordered = sorted(
+        rows,
+        key=lambda row: (
+            str(row.get("date", "")), str(row.get("instrument_id", "")),
+            bool(row.get("is_after_hour")), str(row.get("dealer_code", "")),
+        ),
+    )
+    lines = [json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for row in ordered]
+    return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
+
+
 def database_path(data_root: Path) -> Path:
     return data_root / STORE_FILE_NAME
 
@@ -265,6 +277,103 @@ class HistoricalStore:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dealer_volume_observations (
+                dataset VARCHAR NOT NULL, product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL, instrument_id VARCHAR NOT NULL,
+                dealer_code VARCHAR NOT NULL, is_after_hour BOOLEAN NOT NULL,
+                volume BIGINT NOT NULL, row_json VARCHAR NOT NULL,
+                PRIMARY KEY (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dealer_volume_batch_membership (
+                batch_id VARCHAR NOT NULL, dataset VARCHAR NOT NULL, product VARCHAR NOT NULL,
+                observation_date DATE NOT NULL, instrument_id VARCHAR NOT NULL,
+                dealer_code VARCHAR NOT NULL, is_after_hour BOOLEAN NOT NULL,
+                PRIMARY KEY (batch_id, dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+            )
+            """
+        )
+
+    def ingest_dealer_volume(self, *, batch_id: str, source: str, dataset: str, product: str,
+                             requested_start: date, requested_end: date, fetched_at: str,
+                             rows: list[dict[str, Any]], safety_contract: dict[str, Any]) -> StoredBatch:
+        raw = canonical_dealer_volume_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        dates = sorted({str(row["date"]) for row in rows})
+        connection = self._connect()
+        temporary_path: Path | None = None
+        inserted = 0
+        try:
+            connection.execute("BEGIN TRANSACTION")
+            if connection.execute("SELECT 1 FROM historical_batches WHERE batch_id = ?", [batch_id]).fetchone():
+                raise HistoricalStoreError("historical batch identity already exists")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".jsonl", prefix=f".{batch_id}.", dir=self.path.parent, delete=False) as temporary:
+                temporary_path = Path(temporary.name)
+                for row in rows:
+                    row_json = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    temporary.write(json.dumps({
+                        "dataset": dataset, "product": product, "observation_date": str(row["date"]),
+                        "instrument_id": str(row["instrument_id"]), "dealer_code": str(row["dealer_code"]),
+                        "is_after_hour": bool(row["is_after_hour"]), "volume": int(row["volume"]),
+                        "row_json": row_json,
+                    }, ensure_ascii=False, separators=(",", ":")) + "\n")
+            connection.execute("""
+                CREATE TEMP TABLE incoming_dealer_volume AS SELECT
+                    CAST(dataset AS VARCHAR) dataset, CAST(product AS VARCHAR) product,
+                    CAST(observation_date AS DATE) observation_date, CAST(instrument_id AS VARCHAR) instrument_id,
+                    CAST(dealer_code AS VARCHAR) dealer_code, CAST(is_after_hour AS BOOLEAN) is_after_hour,
+                    CAST(volume AS BIGINT) volume, CAST(row_json AS VARCHAR) row_json
+                FROM read_json_auto(?)
+            """, [str(temporary_path)])
+            duplicate = connection.execute("""
+                SELECT 1 FROM incoming_dealer_volume
+                GROUP BY dataset, product, observation_date, instrument_id, dealer_code, is_after_hour
+                HAVING COUNT(*) > 1 LIMIT 1
+            """).fetchone()
+            if duplicate is not None:
+                raise HistoricalStoreError("a batch contains duplicate observations")
+            conflict = connection.execute("""
+                SELECT 1 FROM incoming_dealer_volume incoming JOIN dealer_volume_observations existing USING
+                (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+                WHERE incoming.row_json <> existing.row_json LIMIT 1
+            """).fetchone()
+            if conflict is not None:
+                raise HistoricalStoreError("an existing observation has different values")
+            existing_before = int(connection.execute("""
+                SELECT COUNT(*) FROM dealer_volume_observations existing JOIN incoming_dealer_volume incoming USING
+                (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+            """).fetchone()[0])
+            inserted = len(rows) - existing_before
+            connection.execute("""
+                INSERT INTO dealer_volume_observations SELECT incoming.* FROM incoming_dealer_volume incoming
+                LEFT JOIN dealer_volume_observations existing USING
+                (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+                WHERE existing.dataset IS NULL
+            """)
+            connection.execute("""
+                INSERT INTO dealer_volume_batch_membership SELECT ?, dataset, product, observation_date, instrument_id, dealer_code, is_after_hour
+                FROM incoming_dealer_volume
+            """, [batch_id])
+            connection.execute("INSERT INTO historical_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                batch_id, source, dataset, product, requested_start.isoformat(), requested_end.isoformat(),
+                dates[0] if dates else None, dates[-1] if dates else None, fetched_at, len(rows), digest,
+                json.dumps(safety_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            ])
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            connection.close()
+        return StoredBatch(batch_id, len(rows), inserted, requested_start.isoformat(), requested_end.isoformat(),
+                           dates[0] if dates else None, dates[-1] if dates else None, digest, self.path)
 
     def ingest_securities_lending(
         self,
@@ -870,6 +979,88 @@ class HistoricalStore:
             "data_end": observations[3].isoformat(),
             "sources": [str(batch[3])],
         }
+
+    def dealer_volume_status(self, *, dataset: str, product: str) -> dict[str, Any]:
+        connection = self._connect(read_only=True)
+        try:
+            batch = connection.execute("SELECT COUNT(*), MIN(source) FROM historical_batches WHERE dataset = ? AND product = ?", [dataset, product]).fetchone()
+            observations = connection.execute("""
+                SELECT COUNT(*), COUNT(DISTINCT observation_date), MIN(observation_date), MAX(observation_date)
+                FROM dealer_volume_observations WHERE dataset = ? AND product = ?
+            """, [dataset, product]).fetchone()
+        finally:
+            connection.close()
+        if batch is None or int(batch[0]) == 0 or observations is None or int(observations[0]) == 0:
+            raise HistoricalStoreError("historical dataset is unavailable")
+        return {"batch_count": int(batch[0]), "record_count": int(observations[0]),
+                "observation_date_count": int(observations[1]), "data_start": observations[2].isoformat(),
+                "data_end": observations[3].isoformat(), "sources": [str(batch[1])]}
+
+    @staticmethod
+    def _validate_dealer_volume_contract(source: str, contract_raw: str) -> None:
+        try:
+            contract = json.loads(contract_raw)
+        except json.JSONDecodeError as exc:
+            raise HistoricalStoreError("historical batch contract is invalid") from exc
+        if (source != "finmind" or contract.get("request_scope") != "paired_tx_txo_dealer_volume_range"
+                or contract.get("signal_session") != "day_only" or contract.get("metric") != "dealer_volume_hhi"
+                or contract.get("directional_information") != "none" or contract.get("decision_usable_from") != "next_trading_day_only"
+                or contract.get("immutable") is not True or contract.get("read_only") is not True
+                or contract.get("qualification_eligible") is not False or contract.get("account_queries") is not False
+                or contract.get("order_effect") != "none" or contract.get("paper_effect") != "none" or contract.get("live_effect") != "none"):
+            raise HistoricalStoreError("historical batch safety contract is invalid")
+
+    def load_dealer_volume_concentration(self, *, dataset: str, product: str, start: date, end: date) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        connection = self._connect(read_only=True)
+        try:
+            batches = self._select_margin_batches(connection, dataset=dataset, product=product, start=start, end=end)
+            batch_ids: list[str] = []
+            evidence: list[dict[str, Any]] = []
+            for batch_id, source, requested_start, requested_end, count, digest, contract_raw in batches:
+                self._validate_dealer_volume_contract(source, contract_raw)
+                raw_rows = connection.execute("""
+                    SELECT observations.row_json FROM dealer_volume_batch_membership membership
+                    JOIN dealer_volume_observations observations USING (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+                    WHERE membership.batch_id = ?
+                """, [batch_id]).fetchall()
+                decoded = [json.loads(row[0]) for row in raw_rows]
+                if len(decoded) != int(count) or hashlib.sha256(canonical_dealer_volume_rows(decoded)).hexdigest() != digest:
+                    raise HistoricalStoreError(f"historical batch integrity invalid: {batch_id}")
+                batch_ids.append(str(batch_id))
+                evidence.append({"type": "dealer_volume_market_database_batch", "path": str(self.path), "batch_id": str(batch_id),
+                                 "requested_start": requested_start.isoformat(), "requested_end": requested_end.isoformat(),
+                                 "sha256": str(digest), "bounded_research_snapshot": True, "qualification_eligible": False})
+            placeholders = ",".join("?" for _ in batch_ids)
+            grouped = connection.execute(f"""
+                WITH selected AS (
+                    SELECT DISTINCT observations.observation_date, observations.instrument_id, observations.dealer_code, observations.volume
+                    FROM dealer_volume_batch_membership membership JOIN dealer_volume_observations observations USING
+                    (dataset, product, observation_date, instrument_id, dealer_code, is_after_hour)
+                    WHERE membership.batch_id IN ({placeholders}) AND observations.observation_date BETWEEN ? AND ?
+                    AND observations.is_after_hour = FALSE AND observations.volume > 0
+                ), totals AS (
+                    SELECT observation_date, instrument_id, SUM(volume) total_volume, COUNT(*) dealer_count
+                    FROM selected GROUP BY observation_date, instrument_id
+                ), hhi AS (
+                    SELECT selected.observation_date, selected.instrument_id, totals.dealer_count,
+                    SUM(POWER(selected.volume::DOUBLE / totals.total_volume, 2)) hhi
+                    FROM selected JOIN totals USING (observation_date, instrument_id)
+                    GROUP BY selected.observation_date, selected.instrument_id, totals.dealer_count
+                )
+                SELECT tx.observation_date, tx.dealer_count, tx.hhi, txo.dealer_count, txo.hhi
+                FROM hhi tx JOIN hhi txo ON tx.observation_date = txo.observation_date
+                WHERE tx.instrument_id = 'TX' AND txo.instrument_id = 'TXO'
+                ORDER BY tx.observation_date
+            """, [*batch_ids, start.isoformat(), end.isoformat()]).fetchall()
+        finally:
+            connection.close()
+        rows = [{"date": day.isoformat(), "tx_positive_dealer_count": int(tx_count), "tx_hhi": float(tx_hhi),
+                 "txo_positive_dealer_count": int(txo_count), "txo_hhi": float(txo_hhi),
+                 "observation_status": "complete", "decision_usable_from": "next_trading_day_only"}
+                for day, tx_count, tx_hhi, txo_count, txo_hhi in grouped]
+        if not rows:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return rows, evidence
 
     def securities_lending_status(self, *, dataset: str, product: str) -> dict[str, Any]:
         connection = self._connect(read_only=True)

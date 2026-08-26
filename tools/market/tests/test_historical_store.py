@@ -203,5 +203,61 @@ class SecuritiesLendingHistoricalStoreTests(unittest.TestCase):
         self.assertEqual(evidence[0]["sha256"], stored.data_sha256)
 
 
+class DealerVolumeHistoricalStoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.store = HistoricalStore(Path(self.temporary.name) / "research-history.duckdb")
+        self.contract = {
+            "request_scope": "paired_tx_txo_dealer_volume_range",
+            "signal_session": "day_only",
+            "metric": "dealer_volume_hhi",
+            "directional_information": "none",
+            "decision_usable_from": "next_trading_day_only",
+            "immutable": True,
+            "read_only": True,
+            "qualification_eligible": False,
+            "account_queries": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    @staticmethod
+    def rows(day: str) -> list[dict[str, object]]:
+        return [
+            {"date": day, "dealer_code": "F001", "dealer_name": "A", "instrument_type": "futures", "instrument_id": "TX", "volume": 100, "is_after_hour": False},
+            {"date": day, "dealer_code": "F002", "dealer_name": "B", "instrument_type": "futures", "instrument_id": "TX", "volume": 300, "is_after_hour": False},
+            {"date": day, "dealer_code": "F001", "dealer_name": "A", "instrument_type": "options", "instrument_id": "TXO", "volume": 200, "is_after_hour": False},
+            {"date": day, "dealer_code": "F002", "dealer_name": "B", "instrument_type": "options", "instrument_id": "TXO", "volume": 200, "is_after_hour": False},
+        ]
+
+    def test_dealer_rows_produce_paired_daily_hhi(self) -> None:
+        stored = self.store.ingest_dealer_volume(
+            batch_id="dealer-202501",
+            source="finmind",
+            dataset="TaiwanDealerTradingVolumePair",
+            product="TX-TXO-DEALER-VOLUME",
+            requested_start=date(2025, 1, 2),
+            requested_end=date(2025, 1, 2),
+            fetched_at="2026-08-26T16:10:00+08:00",
+            rows=self.rows("2025-01-02"),
+            safety_contract=self.contract,
+        )
+        metrics, evidence = self.store.load_dealer_volume_concentration(
+            dataset="TaiwanDealerTradingVolumePair",
+            product="TX-TXO-DEALER-VOLUME",
+            start=date(2025, 1, 2),
+            end=date(2025, 1, 2),
+        )
+        self.assertEqual(stored.record_count, 4)
+        self.assertEqual(metrics[0]["tx_positive_dealer_count"], 2)
+        self.assertAlmostEqual(metrics[0]["tx_hhi"], 0.625)
+        self.assertAlmostEqual(metrics[0]["txo_hhi"], 0.5)
+        self.assertEqual(evidence[0]["sha256"], stored.data_sha256)
+
+
 if __name__ == "__main__":
     unittest.main()
