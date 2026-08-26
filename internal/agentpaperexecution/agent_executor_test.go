@@ -164,6 +164,11 @@ func TestAgentExecutorCanAdoptAndFlattenVerifiedPositionWithoutEntryDecision(t *
 	if len(broker.orders) != 1 || broker.orders[0].PositionEffect != Close || broker.orders[0].Side != Buy {
 		t.Fatalf("orders=%+v", broker.orders)
 	}
+	for _, operation := range broker.operations {
+		if operation == "instrument" {
+			t.Fatal("risk-reducing market close must not depend on an instrument reference")
+		}
+	}
 }
 
 func TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition(t *testing.T) {

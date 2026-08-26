@@ -429,13 +429,9 @@ func (e *AgentExecutor) AdoptForRiskReducingClose(ctx context.Context, decision 
 	if snapshot.Position > 0 && decision.Side != agentpaper.SideBuy || snapshot.Position < 0 && decision.Side != agentpaper.SideSell {
 		return fmt.Errorf("%w: risk-reducing side does not match verified position", ErrBrokerStateUnknown)
 	}
-	reference, err := e.config.Broker.ReferencePrice(ctx, "TMFR1")
-	if err != nil || reference <= 0 {
-		return fmt.Errorf("%w: instrument reference", ErrBrokerStateUnknown)
-	}
 	copy := decision
 	e.current = &copy
-	e.reference = reference
+	e.reference = 0
 	return e.config.Journal.Record(ctx, "agent_position_adopted_for_risk_reducing_close", map[string]any{"strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version}, e.now())
 }
 
