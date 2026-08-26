@@ -90,6 +90,15 @@ func TestAgentExecutorTracePinpointsInitialBrokerSnapshotFailure(t *testing.T) {
 	}
 }
 
+func TestBoundedExecutionCauseKeepsOnlyRegisteredToolCode(t *testing.T) {
+	if got := boundedExecutionCause(errors.New("market opening-observation failed: opening_observation_incomplete"), "opening_observation_unavailable"); got != "opening_observation_incomplete" {
+		t.Fatalf("got=%s", got)
+	}
+	if got := boundedExecutionCause(errors.New("provider failed: unsafe value with spaces"), "opening_observation_unavailable"); got != "opening_observation_unavailable" {
+		t.Fatalf("unsafe cause escaped: %s", got)
+	}
+}
+
 func TestAgentExecutorRejectsLateOpeningObservationInsteadOfBackfillingEntry(t *testing.T) {
 	at := time.Date(2026, 8, 14, 8, 48, 0, 0, taipei())
 	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-2 * time.Minute), EvaluatedAt: at, Open: 45_000, Close: 45_010, Completed: true}}

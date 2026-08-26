@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -62,7 +63,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	e.record("market.opening_observation", "started", "", nil)
 	observation, err := e.config.Broker.OpeningObservation(ctx, "TMFR1", decision.TradingDate)
 	if err != nil {
-		e.record("market.opening_observation", "failed", "opening_observation_unavailable", nil)
+		e.record("market.opening_observation", "failed", boundedExecutionCause(err, "opening_observation_unavailable"), nil)
 		return 0, fmt.Errorf("%w: completed opening observation", ErrBrokerStateUnknown)
 	}
 	expectedObservation := e.config.OpeningObservationAt.In(agentTaipei())
@@ -198,6 +199,19 @@ func operationErrorCode(err error) string {
 	default:
 		return "execution_error"
 	}
+}
+
+func boundedExecutionCause(err error, fallback string) string {
+	if err == nil {
+		return fallback
+	}
+	message := err.Error()
+	if separator := strings.LastIndex(message, ": "); separator >= 0 {
+		if candidate := safeToolErrorCode(message[separator+2:]); candidate != "unknown" {
+			return candidate
+		}
+	}
+	return fallback
 }
 
 func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
