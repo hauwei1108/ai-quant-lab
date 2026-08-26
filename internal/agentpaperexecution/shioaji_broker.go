@@ -318,12 +318,16 @@ func (b *ShioajiBroker) ensureAuthorization(path string, order AuthorizedOrder) 
 	now := b.now().In(time.FixedZone("Asia/Taipei", 8*60*60))
 	payload := map[string]any{
 		"schema_version": 1, "authorization_id": "go-risk-" + digestText(order.ClientOrderID)[:20], "source_tool": "risk", "authorized": true, "overridable": false,
-		"issued_at": now.Format(time.RFC3339Nano), "expires_at": now.Add(15 * time.Minute).Format(time.RFC3339Nano), "task_id": b.taskID, "mode": "simulation",
+		"issued_at": brokerAuthorizationTime(now), "expires_at": brokerAuthorizationTime(now.Add(15 * time.Minute)), "task_id": b.taskID, "mode": "simulation",
 		"order": map[string]any{"product": "TMF", "contract": order.Contract, "action": string(order.Side), "position_effect": string(order.PositionEffect), "quantity": 1, "price_type": order.PriceType, "price": order.LimitPrice, "time_in_force": order.TimeInForce, "estimated_margin": 31_800},
 		"risk":  map[string]any{"reason_code": order.RiskDecision.ReasonCode(), "state": string(order.RiskDecision.RiskState()), "evidence": map[string]any{"kind": order.RiskDecision.Evidence().Kind(), "path": order.RiskDecision.Evidence().Path(), "sha256": order.RiskDecision.Evidence().SHA256()}},
 	}
 	requestPath := filepath.Join(b.workspaceRoot, "broker", "executions", order.ClientOrderID, "request.json")
 	return writeRefreshableAuthorization(path, requestPath, payload, now)
+}
+
+func brokerAuthorizationTime(value time.Time) string {
+	return value.Truncate(time.Microsecond).Format("2006-01-02T15:04:05.999999Z07:00")
 }
 
 type brokerResult struct {
