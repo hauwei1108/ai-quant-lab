@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,24 @@ func TestBrokerAuthorizationTimeIsPython39CompatibleMicrosecondISO8601(t *testin
 	value := time.Date(2026, 8, 26, 11, 30, 18, 604064653, time.FixedZone("Asia/Taipei", 8*60*60))
 	if got := brokerAuthorizationTime(value); got != "2026-08-26T11:30:18.604064+08:00" {
 		t.Fatalf("got=%s", got)
+	}
+}
+
+func TestVerifiedOrderStateRetriesStatusAndReconciliationWithoutResubmit(t *testing.T) {
+	originalDelay := brokerStateRetryDelay
+	brokerStateRetryDelay = 0
+	t.Cleanup(func() { brokerStateRetryDelay = originalDelay })
+	broker := &recordingBroker{statusFailures: 1, reconcileFailures: 1}
+	status, err := verifiedOrderState(context.Background(), broker, "agent-paper-20260826-entry")
+	if err != nil || status.State != "filled" {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+	if len(broker.orders) != 0 {
+		t.Fatalf("status retry resubmitted an order: %+v", broker.orders)
+	}
+	want := []string{"status:agent-paper-20260826-entry", "status:agent-paper-20260826-entry", "reconcile:agent-paper-20260826-entry", "reconcile:agent-paper-20260826-entry"}
+	if !slices.Equal(broker.operations, want) {
+		t.Fatalf("operations=%v", broker.operations)
 	}
 }
 

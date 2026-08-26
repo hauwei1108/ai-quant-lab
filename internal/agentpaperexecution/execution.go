@@ -22,6 +22,8 @@ var (
 	sha256Pattern           = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+var brokerStateRetryDelay = time.Second
+
 type Side string
 type PositionEffect string
 
@@ -134,36 +136,57 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 }
 
 func verifiedOrder(ctx context.Context, broker Broker, clientOrderID string) (OrderStatus, error) {
-	status, err := broker.Status(ctx, clientOrderID)
-	if err != nil || !validFilled(status, clientOrderID) {
+	status, err := retryBrokerOrderState(ctx, func() (OrderStatus, error) { return broker.Status(ctx, clientOrderID) }, func(value OrderStatus) bool { return validFilled(value, clientOrderID) })
+	if err != nil {
 		return status, fmt.Errorf("%w: status", ErrBrokerStateUnknown)
 	}
-	reconciled, err := broker.Reconcile(ctx, clientOrderID)
-	if err != nil || !validFilled(reconciled, clientOrderID) {
+	reconciled, err := retryBrokerOrderState(ctx, func() (OrderStatus, error) { return broker.Reconcile(ctx, clientOrderID) }, func(value OrderStatus) bool { return validFilled(value, clientOrderID) })
+	if err != nil {
 		return reconciled, fmt.Errorf("%w: reconciliation", ErrBrokerStateUnknown)
 	}
 	return reconciled, nil
 }
 
 func verifiedOrderState(ctx context.Context, broker Broker, clientOrderID string) (OrderStatus, error) {
-	status, err := broker.Status(ctx, clientOrderID)
+	status, err := retryBrokerOrderState(ctx, func() (OrderStatus, error) { return broker.Status(ctx, clientOrderID) }, func(value OrderStatus) bool { return validOrderIdentity(value, clientOrderID) })
 	if err != nil {
 		return status, errors.Join(ErrBrokerStateUnknown, err)
 	}
-	if !validOrderIdentity(status, clientOrderID) {
-		return status, fmt.Errorf("%w: status", ErrBrokerStateUnknown)
-	}
-	reconciled, err := broker.Reconcile(ctx, clientOrderID)
+	reconciled, err := retryBrokerOrderState(ctx, func() (OrderStatus, error) { return broker.Reconcile(ctx, clientOrderID) }, func(value OrderStatus) bool {
+		return validOrderIdentity(value, clientOrderID) && value.ExternalVerified
+	})
 	if err != nil {
 		return reconciled, errors.Join(ErrBrokerStateUnknown, err)
-	}
-	if !validOrderIdentity(reconciled, clientOrderID) || !reconciled.ExternalVerified {
-		return reconciled, fmt.Errorf("%w: reconciliation", ErrBrokerStateUnknown)
 	}
 	if reconciled.State != "submitted" && reconciled.State != "filled" && reconciled.State != "cancelled" {
 		return reconciled, fmt.Errorf("%w: unsafe order state", ErrBrokerStateUnknown)
 	}
 	return reconciled, nil
+}
+
+func retryBrokerOrderState(ctx context.Context, operation func() (OrderStatus, error), valid func(OrderStatus) bool) (OrderStatus, error) {
+	var status OrderStatus
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		status, err = operation()
+		if err == nil && valid(status) {
+			return status, nil
+		}
+		if err == nil {
+			err = ErrBrokerStateUnknown
+		}
+		if attempt == 3 {
+			break
+		}
+		timer := time.NewTimer(brokerStateRetryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return status, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return status, err
 }
 
 func validSnapshot(snapshot AccountSnapshot, at time.Time) bool {

@@ -204,10 +204,12 @@ func TestDeferredAgentJournalDoesNotBlockSafetyAndFlushesInOrder(t *testing.T) {
 const agentTestSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type recordingBroker struct {
-	snapshots  []AccountSnapshot
-	orders     []AuthorizedOrder
-	operations []string
-	opening    OpeningObservation
+	snapshots         []AccountSnapshot
+	orders            []AuthorizedOrder
+	operations        []string
+	opening           OpeningObservation
+	statusFailures    int
+	reconcileFailures int
 }
 
 func (b *recordingBroker) ReferencePrice(context.Context, string) (float64, error) {
@@ -237,10 +239,18 @@ func (b *recordingBroker) Submit(_ context.Context, order AuthorizedOrder) (Orde
 }
 func (b *recordingBroker) Status(_ context.Context, id string) (OrderStatus, error) {
 	b.operations = append(b.operations, "status:"+id)
+	if b.statusFailures > 0 {
+		b.statusFailures--
+		return OrderStatus{}, errors.New("transient status failure")
+	}
 	return verifiedStatus(id), nil
 }
 func (b *recordingBroker) Reconcile(_ context.Context, id string) (OrderStatus, error) {
 	b.operations = append(b.operations, "reconcile:"+id)
+	if b.reconcileFailures > 0 {
+		b.reconcileFailures--
+		return OrderStatus{}, errors.New("transient reconciliation failure")
+	}
 	return verifiedStatus(id), nil
 }
 func (b *recordingBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
