@@ -185,6 +185,15 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn('test "$current_hhmm" -ge 1400', source)
         self.assertIn("/replays/$replay_id.sqlite3", source)
 
+    def test_each_replay_attempt_gets_a_unique_broker_identity(self):
+        source = paper_runtime_source()
+        replay_start = source.index("  replay-entry)\n")
+        replay_end = source.index("  alert)\n", replay_start)
+        replay_source = source[replay_start:replay_end]
+        self.assertIn("/proc/sys/kernel/random/uuid", replay_source)
+        self.assertIn('${decision_sha:0:6}${replay_nonce:0:12}', replay_source)
+        self.assertNotIn('${decision_sha:0:12}"', replay_source)
+
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
         template = paper_runtime_source()
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)

@@ -838,7 +838,9 @@ status)
     trading_date=$(jq -er '.replay_decision.trading_date' "$CONTROL_ENVELOPE")
     [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
     decision_sha=$(sha256sum "$REPLAY_DECISION_HOST" | awk '{print $1}')
-    replay_id="agent-paper-replay-$(printf '%s' "$trading_date" | tr -d '-')-${decision_sha:0:12}"
+    replay_nonce=$(tr -d '-' </proc/sys/kernel/random/uuid)
+    [[ "$replay_nonce" =~ ^[0-9a-f]{32}$ ]]
+    replay_id="agent-paper-replay-$(printf '%s' "$trading_date" | tr -d '-')-${decision_sha:0:6}${replay_nonce:0:12}"
     install -d -o 10001 -g aiql-runtime -m 0770 "$CONTROL_ROOT/replays"
     docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day replay-entry \
       --environment operational --repository-root /opt/aiql \
