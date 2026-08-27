@@ -669,6 +669,22 @@ run_safety() {
 
 install_systemd() {
   local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
+  local preserve_daily_schedule=true unit
+  local -a timer_units=(
+    aiql-agent-paper-decision-premarket.timer
+    aiql-agent-paper-decision-intraday.timer
+    aiql-agent-paper-session.timer
+    aiql-agent-paper-eod.timer
+  )
+  test -s "$RUNTIME_CONTEXT" || preserve_daily_schedule=false
+  if test "$preserve_daily_schedule" = true; then
+    for unit in "${timer_units[@]}"; do
+      if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
+        preserve_daily_schedule=false
+        break
+      fi
+    done
+  fi
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
@@ -805,7 +821,11 @@ AGENT_PAPER_EOD_TIMER
     /etc/systemd/system/aiql-agent-paper-*.timer
   sed -i "s|__AIQL_SESSION_TIMEOUT_SECONDS__|$session_timeout_seconds|" /etc/systemd/system/aiql-agent-paper-session.service
   systemctl daemon-reload
-  disable_agent_paper_runtime
+  if test "$preserve_daily_schedule" = true; then
+    systemctl enable --now "${timer_units[@]}"
+  else
+    disable_agent_paper_runtime
+  fi
 }
 
 CONTROL_OBJECT_KEY=""

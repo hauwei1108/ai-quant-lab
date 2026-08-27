@@ -754,6 +754,22 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("prepare_experimental_paper_release()", self.agent_paper_installer)
         self.assertNotIn("aiql-agent-paper-session.service <<", self.agent_paper_installer)
 
+    def test_agent_paper_install_preserves_only_a_complete_daily_activation(self) -> None:
+        install = self.agent_paper_script.split("install_systemd() {", 1)[1].split('CONTROL_OBJECT_KEY=""', 1)[0]
+        self.assertIn('preserve_daily_schedule=true', install)
+        self.assertIn('test -s "$RUNTIME_CONTEXT" || preserve_daily_schedule=false', install)
+        for unit in (
+            "aiql-agent-paper-decision-premarket.timer",
+            "aiql-agent-paper-decision-intraday.timer",
+            "aiql-agent-paper-session.timer",
+            "aiql-agent-paper-eod.timer",
+        ):
+            self.assertIn(unit, install)
+        self.assertIn('systemctl is-enabled --quiet "$unit"', install)
+        self.assertIn('systemctl is-active --quiet "$unit"', install)
+        self.assertIn('systemctl enable --now "${timer_units[@]}"', install)
+        self.assertIn("else\n    disable_agent_paper_runtime", install)
+
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
         allowed = operations["parameters"]["Action"]["allowedValues"]
