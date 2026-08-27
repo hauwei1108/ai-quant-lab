@@ -674,8 +674,9 @@ Resources:
                 if docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper" "$temporary" >/dev/null 2>&1; then
                   chmod 0755 "$temporary"
                   if "$temporary" install; then
-                    mv -f "$temporary" /usr/local/bin/aiql-agent-paper
-                    return 0
+                    if mv -f "$temporary" /usr/local/bin/aiql-agent-paper; then
+                      return 0
+                    fi
                   fi
                 fi
                 rm -f "$temporary"

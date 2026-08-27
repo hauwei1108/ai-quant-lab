@@ -222,7 +222,7 @@ activate_release() {
 
 disable_agent_paper_runtime() {
   local unit enabled_state active_state
-  systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || return 1
+  systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || true
   for unit in "${AGENT_PAPER_TIMER_UNITS[@]}"; do
     enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
@@ -813,7 +813,10 @@ AGENT_PAPER_EOD_TIMER
   systemctl daemon-reload
   if test "$preserve_daily_schedule" = true; then
     if ! systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}" || ! agent_paper_runtime_fully_active; then
-      disable_agent_paper_runtime || true
+      if ! disable_agent_paper_runtime; then
+        touch "$RECOVERY_GATE"
+        echo "Agent Paper timer restoration could not prove safe-paused state" >&2
+      fi
       return 1
     fi
   else

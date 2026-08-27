@@ -750,6 +750,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("install_agent_paper_host_control required", self.host_control_script)
         installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("release_alert()", 1)[0]
         self.assertLess(installer.index('"$temporary" install'), installer.index('mv -f "$temporary" /usr/local/bin/aiql-agent-paper'))
+        self.assertIn('if mv -f "$temporary" /usr/local/bin/aiql-agent-paper; then', installer)
         rollback = self.host_control_script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
         rollback = rollback.split('if test -n "$previous"', 1)[1]
         self.assertNotIn("install_agent_paper_host_control", rollback)
@@ -781,7 +782,9 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('systemctl is-enabled --quiet "$unit"', active_check)
         self.assertIn('systemctl is-active --quiet "$unit"', active_check)
         self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', install)
-        self.assertIn('disable_agent_paper_runtime || true', install)
+        self.assertIn('if ! disable_agent_paper_runtime; then', install)
+        self.assertIn('touch "$RECOVERY_GATE"', install)
+        self.assertIn('timer restoration could not prove safe-paused state', install)
         self.assertIn("else\n    disable_agent_paper_runtime", install)
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
