@@ -25,6 +25,49 @@
 11. Go Runtime 的 Paper、Risk、Broker、Reconciliation 與 Review 營運紀錄以 SQLite 為主資料源；不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次才匯出，目的完成後移除目前工作樹中的匯出物。
 12. 策略研究可在本機使用不含秘密與帳戶能力的歷史資料快速回測，用於探索與淘汰想法；本機結果不得授予 Strategy 升級、Qualification、Signal、Paper、Risk、Broker 或 Live 權限。任何準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結的資料契約、參數、成本與樣本切分在 AWS Development 重跑，只有 AWS 結果可作為正式 Qualification Evidence。
 
+## Model Routing Gate
+
+### 執行時機與輸出
+
+1. 每個使用者新提出的實作、研究、Debug、Architecture、AWS Runtime、Strategy、Risk、Broker、Paper、Live 或 Review 任務，在大量讀檔、全庫搜尋、外部研究、長測試或修改前，先依錯誤後果、證據模糊度、狀態／並行複雜度與驗證深度選擇能可靠、安全完成任務的最低必要模型。任務很大或 SOL 最強都不是自動升級理由。
+2. 輸出一行 `Model Recommendation: <LUNA|TERRA|SOL> / <reasoning> / <Lean|Standard|Deep> - <風險與複雜度；簡短原因>`。現行模型適合時不再要求確認，直接工作。
+3. 現行模型層級高於最低必要層級時，只說明降級建議與成本原因後暫停。現行模型層級低於安全門檻時，停止擴大工作，說明能力缺口後暫停。等使用者切換後才繼續。
+4. Reasoning 低於高風險／極高風險任務的建議值，或與建議相差兩級以上時，視為明顯不適配並暫停；其餘只回報建議後繼續。
+5. Gate 只在新任務，或目標、範圍、交易副作、證據不確定性或狀態複雜度實質改變時重跑；不得在同一穩定任務的每個小步驟重複要求切換。
+
+### AI Quant Lab 任務路由
+
+| 任務 | 最低必要路由 |
+| --- | --- |
+| README、文字整理、無行為變更文件 | LUNA / low / Lean |
+| Dashboard、UI、無權限變更的 CRUD、Read-only API | LUNA / medium / Lean |
+| 一般 Coding、Tests、已定契約內 Refactor | TERRA / medium / Standard |
+| 可重現的有界 Debug、明確效能回歸 | TERRA / high / Standard |
+| Strategy hypothesis 初篩、可否證條件整理、明顯無效 Idea 淘汰 | LUNA / medium / Lean |
+| 凍結契約下的機械性 Backtest 執行與結果整理 | TERRA / medium / Standard |
+| 正式 Strategy Research、OOS／成本／穩定性綜合、影響候選生命週期的 Backtest 結論 | SOL / high / Standard |
+| Qualification、獨立 Validation、正式證據充足性判斷 | SOL / xhigh / Deep |
+| 無 Incident 的 AWS 唯讀健康檢查與固定 Runbook 狀態整合 | TERRA / high / Standard |
+| Architecture、共享 Seam／Contract、Migration | SOL / high / Deep |
+| AWS Paper Runtime、State／Concurrency、跨服務 Debug | SOL / xhigh / Deep |
+| Risk、Broker、Order／Fill／Position Reconciliation、Paper／Live isolation、Release／Rollback／fail-closed、Live-critical implementation | SOL / xhigh / Deep |
+| Live 前最終 Safety／Adversarial Review 與重大異常後重啟審查 | SOL / max / Deep |
+
+一個任務同時命中多列時，依使用者已授權範圍內的最高錯誤後果路由；不得因次要工作擴大主任務。Dashboard、CRUD 或 API 只要涉及認證、權限、Secret、寫入 Runtime 或交易狀態，必須依實際高風險部分升級。
+
+### 工作深度／Token Budget
+
+- `Lean`：只讀取直接入口與必要參考，修改直接檔案，執行一組目標驗證；不全庫掃描、不跑全套測試、不預先重構。
+- `Standard`：只展開本次 Module、直接依賴、契約與相關測試；先跑目標測試，只在失敗或里程碑要求時擴大。
+- `Deep`：只對實際受影響圖、狀態轉移、失敗回復、回滾與對抗情境深入驗證；不因 Deep 就無界讀取所有歷史 Evidence 或非本 Exposure Scope 資料。
+
+### 安全與權限不變
+
+1. 本 Gate 只管理使用者互動式 Codex 任務；不改變 `rules/active-model-routing-policy.yaml` 中既有 Agent、Automation、AWS Paper Runtime 或正式控制面的固定路由。
+2. Model Recommendation 不授予 Strategy、Qualification、Risk、Broker、Execution、Paper 或 Live 權限，也不得覆寫 Tool Gate、Risk 拒絕、Broker 唯一出口、Operational QA 獨立性或 fail-closed。
+3. 高風險任務寧可升級模型或 Reasoning，不得以成本降低 Risk、Broker、Reconciliation、Paper／Live isolation 或 fail-closed 驗證品質。
+4. 取消、停損、降低部位、強制歸零、Snapshot、Reconciliation 與 Kill Switch 可使用目前可用模型先降低風險，不得等待切換；安全後才重跑 Gate。
+
 ## 新需求與設計變動 Grill 鐵律
 
 1. 使用者提出新需求，或需求會改變目標、範圍、行為、Interface、資料契約、Runtime、風險、完成標準或營運方式時，Agent 必須先調查現況，再主動 Grill 使用者。會實質改變結果的選擇尚未釐清前，不得直接進入設計或實作。
