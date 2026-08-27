@@ -1,0 +1,1751 @@
+package dashboard
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
+	_ "modernc.org/sqlite"
+)
+
+var (
+	ErrInvalidConfig       = errors.New("dashboard configuration is invalid")
+	ErrInvalidTradingDate  = errors.New("dashboard trading date is invalid")
+	ErrDatabaseUnavailable = errors.New("dashboard database is unavailable")
+)
+
+var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
+
+type Reader struct {
+	db                 *sql.DB
+	operationLogDBPath string
+	mode               Mode
+	now                func() time.Time
+	closeOnce          sync.Once
+	closeErr           error
+}
+
+// Open opens only existing SQLite files in SQLite's explicit read-only mode.
+// It does not run migrations, create directories, set persistent PRAGMAs, or
+// expose the underlying database handle.
+func Open(ctx context.Context, config Config) (*Reader, error) {
+	if ctx == nil || (config.Mode != ModePaper && config.Mode != ModeLive) || strings.TrimSpace(config.RuntimeDBPath) == "" {
+		return nil, ErrInvalidConfig
+	}
+	db, err := openReadOnly(ctx, config.RuntimeDBPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: runtime store", ErrDatabaseUnavailable)
+	}
+	if err = verifyDashboardSchema(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	now := config.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Reader{db: db, operationLogDBPath: config.OperationLogDBPath, mode: config.Mode, now: now}, nil
+}
+
+func (r *Reader) Close() error {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	r.closeOnce.Do(func() { r.closeErr = r.db.Close() })
+	return r.closeErr
+}
+
+func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return TodayResponse{}, err
+	}
+	pnl := data.pnl()
+	position := data.positionView()
+	status, source := data.todayStatus()
+	unknown := append([]string{}, positionUnknownFields(data.position)...)
+	if status == nil {
+		unknown = append(unknown, "today.status")
+	}
+	result := TodayResponse{
+		ResponseMeta: data.meta(unknown),
+		Status:       status,
+		StatusSource: source,
+		CycleID:      data.latestCycleID(),
+		Decision:     data.decision,
+		Position:     position,
+		System:       data.systemStatus(pnl),
+	}
+	return result, nil
+}
+
+func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return PositionResponse{}, err
+	}
+	return PositionResponse{
+		ResponseMeta: data.meta(positionUnknownFields(data.position)),
+		Position:     data.positionView(),
+	}, nil
+}
+
+func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return TradesResponse{}, err
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		return TradesResponse{}, fmt.Errorf("%w: trade limit", ErrInvalidConfig)
+	}
+	trades := data.trades()
+	if len(trades) > limit {
+		trades = trades[:limit]
+	}
+	unknown := []string{}
+	for _, trade := range trades {
+		if trade.PriceTWD == nil {
+			unknown = appendUnique(unknown, "trades.price_twd")
+		}
+		if trade.RealizedPNLTWD == nil {
+			unknown = appendUnique(unknown, "trades.realized_pnl_twd")
+		}
+	}
+	return TradesResponse{
+		ResponseMeta: data.meta(unknown),
+		Trades:       trades,
+	}, nil
+}
+
+func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return PNLResponse{}, err
+	}
+	pnl := data.pnl()
+	unknown := pnlUnknownFields(pnl)
+	return PNLResponse{
+		ResponseMeta:             data.meta(unknown),
+		TodayRealizedPNLTWD:      pnl.todayRealized,
+		CumulativeRealizedPNLTWD: pnl.cumulativeRealized,
+		TodayFeesTWD:             pnl.todayFees,
+		CumulativeFeesTWD:        pnl.cumulativeFees,
+		TodayNetPNLTWD:           pnl.todayNet,
+		CumulativePNLTWD:         pnl.cumulative,
+		CurrentUnrealizedPNLTWD:  pnl.currentUnrealized,
+		AsOf:                     pnl.asOf,
+	}, nil
+}
+
+func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return TimelineResponse{}, err
+	}
+	events := data.timeline()
+	seen := map[TimelineStage]bool{}
+	for _, event := range events {
+		seen[event.Stage] = true
+	}
+	missing := make([]TimelineStage, 0, len(ExpectedTimelineStages))
+	for _, stage := range ExpectedTimelineStages {
+		if !seen[stage] {
+			missing = append(missing, stage)
+		}
+	}
+	unknown := []string{}
+	if !data.operationAvailable {
+		unknown = append(unknown, "timeline.operation_log")
+	}
+	return TimelineResponse{
+		ResponseMeta:   data.meta(unknown),
+		ExpectedStages: append([]TimelineStage(nil), ExpectedTimelineStages...),
+		MissingStages:  missing,
+		Events:         events,
+	}, nil
+}
+
+func (r *Reader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
+	data, err := r.load(ctx, tradingDate)
+	if err != nil {
+		return SystemStatusResponse{}, err
+	}
+	pnl := data.pnl()
+	unknown := append([]string{}, systemUnknownFields(data)...)
+	return SystemStatusResponse{
+		ResponseMeta:     data.meta(unknown),
+		SystemStatusView: data.systemStatus(pnl),
+	}, nil
+}
+
+type dashboardData struct {
+	mode               Mode
+	tradingDate        string
+	runtimeEvents      []runtimeEvent
+	runtimeChainValid  bool
+	warnings           []string
+	cycles             []cycleRow
+	schedules          []scheduleRow
+	openAlerts         int
+	audits             auditData
+	operationEvents    []operationEvent
+	operationAvailable bool
+	decision           *DecisionSummary
+	position           positionEvidence
+	agent              agentData
+}
+
+func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, error) {
+	if ctx == nil {
+		return dashboardData{}, ErrInvalidConfig
+	}
+	date, err := r.resolveTradingDate(tradingDate)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	events, chainValid, warnings, err := readRuntimeEvents(ctx, r.db)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	cycles, cycleWarnings, err := readCycles(ctx, r.db, date)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	schedules, scheduleWarnings, err := readSchedules(ctx, r.db, date)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	openAlerts, alertWarnings, err := readOpenAlerts(ctx, r.db)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	operations, operationAvailable, operationWarnings := readOperationEvents(ctx, r.operationLogDBPath, r.mode, date)
+	configured := strings.TrimSpace(r.operationLogDBPath) != ""
+	warnings = append(warnings, cycleWarnings...)
+	warnings = append(warnings, scheduleWarnings...)
+	warnings = append(warnings, alertWarnings...)
+	warnings = append(warnings, operationWarnings...)
+	if len(events) == 0 {
+		warnings = appendUnique(warnings, "no_runtime_evidence")
+	}
+	if !configured {
+		warnings = appendUnique(warnings, "operation_log_not_configured")
+	}
+	audits, auditWarnings := extractAudits(events)
+	warnings = append(warnings, auditWarnings...)
+	data := dashboardData{
+		mode:               r.mode,
+		tradingDate:        date,
+		runtimeEvents:      events,
+		runtimeChainValid:  chainValid,
+		warnings:           uniqueStrings(warnings),
+		cycles:             cycles,
+		schedules:          schedules,
+		openAlerts:         openAlerts,
+		audits:             audits,
+		operationEvents:    operations,
+		operationAvailable: operationAvailable,
+	}
+	data.agent = extractAgentData(events, operations, date)
+	data.decision = data.agent.decision
+	data.position = data.choosePosition()
+	return data, nil
+}
+
+func (r *Reader) resolveTradingDate(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		now := r.now()
+		if now.IsZero() {
+			return "", ErrInvalidTradingDate
+		}
+		value = now.In(taipei).Format(time.DateOnly)
+	}
+	parsed, err := time.Parse(time.DateOnly, value)
+	if err != nil || parsed.Format(time.DateOnly) != value {
+		return "", ErrInvalidTradingDate
+	}
+	return value, nil
+}
+
+func (d dashboardData) meta(unknown []string) ResponseMeta {
+	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown)}
+}
+
+func (d dashboardData) latestCycleID() string {
+	latestAt := time.Time{}
+	latest := ""
+	for _, cycle := range d.cycles {
+		if cycle.updatedAt.After(latestAt) || cycle.updatedAt.Equal(latestAt) && cycle.cycleID > latest {
+			latestAt, latest = cycle.updatedAt, cycle.cycleID
+		}
+	}
+	for _, event := range d.runtimeEvents {
+		if event.cycleID == "" || event.createdAt.IsZero() || event.createdAt.Before(latestAt) {
+			continue
+		}
+		if event.createdAt.After(latestAt) || event.createdAt.Equal(latestAt) && event.cycleID > latest {
+			latestAt, latest = event.createdAt, event.cycleID
+		}
+	}
+	for _, event := range d.operationEvents {
+		if event.cycleID == "" || event.at.Before(latestAt) {
+			continue
+		}
+		if event.at.After(latestAt) || event.at.Equal(latestAt) && event.cycleID > latest {
+			latestAt, latest = event.at, event.cycleID
+		}
+	}
+	return latest
+}
+
+func (d dashboardData) todayStatus() (*TodayStatus, string) {
+	if d.completed() {
+		value := StatusCompleted
+		return &value, "runtime_evidence"
+	}
+	if d.position.known {
+		if d.position.contracts != 0 {
+			value := StatusHolding
+			return &value, d.position.source
+		}
+		value := StatusCash
+		return &value, d.position.source
+	}
+	if d.decision != nil {
+		switch strings.ToLower(d.decision.Action) {
+		case "cash", "flat", "flatten":
+			value := StatusCash
+			return &value, d.decision.Source
+		case "hold", "holding":
+			value := StatusHolding
+			return &value, d.decision.Source
+		case "enter", "long", "short":
+			if strings.EqualFold(d.decision.Side, "Buy") || strings.EqualFold(d.decision.Side, "long") {
+				value := StatusLong
+				return &value, d.decision.Source
+			}
+			if strings.EqualFold(d.decision.Side, "Sell") || strings.EqualFold(d.decision.Side, "short") {
+				value := StatusShort
+				return &value, d.decision.Source
+			}
+		}
+	}
+	if d.agent.explicitCash {
+		value := StatusCash
+		return &value, "runtime_evidence"
+	}
+	return nil, "unknown"
+}
+
+func (d dashboardData) completed() bool {
+	if d.agent.completed {
+		return true
+	}
+	for _, cycle := range d.cycles {
+		if cycle.state == "completed" && cycle.tradingDate == d.tradingDate {
+			return true
+		}
+	}
+	for _, schedule := range d.schedules {
+		if schedule.state != "terminal" || schedule.transactionState == "unsafe_or_unknown" {
+			continue
+		}
+		if schedule.outcome == "safe_cash" || schedule.outcome == "flat_reconciled" || schedule.transactionState == "flat_reconciled" || schedule.transactionState == "safe_cash" {
+			return true
+		}
+	}
+	for _, cycle := range d.audits.cycles {
+		if cycle.latestDate == d.tradingDate && cycle.completed {
+			return true
+		}
+	}
+	return false
+}
+
+func (d dashboardData) choosePosition() positionEvidence {
+	latestByCycle := map[string]positionEvidence{}
+	for _, cycle := range d.audits.cycles {
+		if cycle.latestDate <= d.tradingDate {
+			candidate := cycle.positionEvidence()
+			key := positionKey(candidate)
+			latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
+		}
+	}
+	for _, candidate := range d.agent.positions {
+		key := positionKey(candidate)
+		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
+	}
+	candidates := make([]positionEvidence, 0, len(latestByCycle))
+	for _, candidate := range latestByCycle {
+		candidates = append(candidates, candidate)
+	}
+	active := 0
+	for _, candidate := range candidates {
+		if candidate.known && candidate.contracts != 0 {
+			active++
+		}
+	}
+	if active > 1 {
+		return positionEvidence{source: "unknown", conflict: true}
+	}
+	var selected positionEvidence
+	for _, candidate := range candidates {
+		if !candidate.known || candidate.at.IsZero() {
+			continue
+		}
+		if selected.at == nil || candidate.at.After(*selected.at) || candidate.at.Equal(*selected.at) && candidate.source == "runtime_evidence" {
+			selected = candidate
+		}
+	}
+	if selected.known {
+		return selected
+	}
+	return positionEvidence{source: "unknown", conflict: active > 1}
+}
+
+func positionKey(value positionEvidence) string {
+	if value.cycleID != "" {
+		return value.cycleID
+	}
+	return "unknown:" + value.source
+}
+
+func newerPosition(previous, candidate positionEvidence) positionEvidence {
+	if !previous.known || previous.at == nil || candidate.at == nil || candidate.at.After(*previous.at) || candidate.at.Equal(*previous.at) && candidate.source == "runtime_evidence" {
+		return candidate
+	}
+	return previous
+}
+
+func (d dashboardData) positionView() PositionView {
+	p := d.position
+	return PositionView{
+		Product:          p.product,
+		Contract:         p.contract,
+		Direction:        p.direction,
+		Contracts:        p.contractsPtr(),
+		EntryPriceTWD:    p.entryPrice,
+		CurrentPriceTWD:  p.currentPrice,
+		UnrealizedPNLTWD: p.unrealized,
+		StopPriceTWD:     p.stopPrice,
+		AsOf:             p.asOf,
+		Verified:         p.verified,
+		Source:           p.source,
+	}
+}
+
+func (d dashboardData) trades() []TradeView {
+	trades := make([]TradeView, 0)
+	auditKeys := map[string]bool{}
+	for _, cycle := range d.audits.cycles {
+		for _, event := range cycle.events {
+			if event.TradingDate() != d.tradingDate {
+				continue
+			}
+			if event.Kind() != paperbroker.TMFAuditFilled && event.Kind() != paperbroker.TMFAuditStopFilled && event.Kind() != paperbroker.TMFAuditForceFlat {
+				continue
+			}
+			if event.Kind() != paperbroker.TMFAuditFilled {
+				// A force-flat receipt with no exposure is a lifecycle record, not a trade.
+				if event.PositionAfter() == 0 && !auditHadPositionBefore(cycle.events, event.Sequence()) {
+					continue
+				}
+			}
+			effect := "entry"
+			if event.Kind() != paperbroker.TMFAuditFilled {
+				effect = "exit"
+			}
+			product := "TMF"
+			side := string(event.Side())
+			direction := sideDirection(side)
+			quantity := event.Quantity()
+			price := event.FillPriceTWD()
+			realized := event.RealizedPNLDeltaTWD()
+			fee := event.FeeDeltaTWD()
+			trade := TradeView{
+				ID:             event.CycleID() + ":" + strconv.FormatUint(event.Sequence(), 10),
+				Product:        &product,
+				Effect:         effect,
+				Side:           &side,
+				Direction:      &direction,
+				Quantity:       &quantity,
+				PriceTWD:       &price,
+				RealizedPNLTWD: &realized,
+				FeeTWD:         &fee,
+				Status:         "filled",
+				At:             event.EventAt(),
+				CycleID:        event.CycleID(),
+				Source:         "runtime_evidence",
+			}
+			trades = append(trades, trade)
+			auditKeys[event.CycleID()+"\x00"+effect] = true
+		}
+	}
+	for _, trade := range d.agent.trades {
+		if !auditKeys[trade.CycleID+"\x00"+trade.Effect] {
+			trades = append(trades, trade)
+		}
+	}
+	sort.SliceStable(trades, func(i, j int) bool {
+		if trades[i].At.Equal(trades[j].At) {
+			return trades[i].ID > trades[j].ID
+		}
+		return trades[i].At.After(trades[j].At)
+	})
+	return trades
+}
+
+func (d dashboardData) pnl() pnlData {
+	var result pnlData
+	var todayRealized, todayFees, cumulativeRealized, cumulativeFees float64
+	todayKnown, cumulativeKnown := false, false
+	for _, cycle := range d.audits.cycles {
+		for _, event := range cycle.events {
+			if event.TradingDate() > d.tradingDate {
+				continue
+			}
+			cumulativeKnown = true
+			cumulativeRealized += event.RealizedPNLDeltaTWD()
+			cumulativeFees += event.FeeDeltaTWD()
+			if event.TradingDate() == d.tradingDate {
+				todayKnown = true
+				todayRealized += event.RealizedPNLDeltaTWD()
+				todayFees += event.FeeDeltaTWD()
+			}
+		}
+	}
+	if d.agent.hasObservedFill && d.observedFillUnmatched() {
+		// The current Agent Paper path records order/position evidence but not
+		// fill price, fees, or realized P&L. Do not combine partial sources into
+		// a number that looks authoritative.
+		todayKnown = false
+		cumulativeKnown = false
+	}
+	if !todayKnown && d.agent.dayResult != nil && d.agent.dayResult.complete && d.agent.dayResult.fillCount == 0 {
+		todayKnown = true
+		todayRealized, todayFees = 0, 0
+	}
+	if todayKnown {
+		result.todayRealized = float64Ptr(todayRealized)
+		result.todayFees = float64Ptr(todayFees)
+	}
+	if cumulativeKnown && !d.observedFillUnmatched() {
+		result.cumulativeRealized = float64Ptr(cumulativeRealized)
+		result.cumulativeFees = float64Ptr(cumulativeFees)
+	}
+	if d.position.known {
+		if d.position.contracts == 0 {
+			result.currentUnrealized = float64Ptr(0)
+		} else if d.position.unrealized != nil {
+			result.currentUnrealized = d.position.unrealized
+		}
+	}
+	if result.todayRealized != nil && result.todayFees != nil && result.currentUnrealized != nil {
+		result.todayNet = float64Ptr(*result.todayRealized - *result.todayFees + *result.currentUnrealized)
+	}
+	if result.cumulativeRealized != nil && result.cumulativeFees != nil && result.currentUnrealized != nil {
+		result.cumulative = float64Ptr(*result.cumulativeRealized - *result.cumulativeFees + *result.currentUnrealized)
+	}
+	result.asOf = d.position.asOf
+	if result.asOf == nil {
+		for _, cycle := range d.audits.cycles {
+			if cycle.asOf != nil && (result.asOf == nil || cycle.asOf.After(*result.asOf)) {
+				result.asOf = cycle.asOf
+			}
+		}
+	}
+	return result
+}
+
+func (d dashboardData) observedFillUnmatched() bool {
+	if !d.agent.hasObservedFill {
+		return false
+	}
+	if len(d.agent.trades) == 0 {
+		return true
+	}
+	for _, trade := range d.agent.trades {
+		matched := false
+		for _, cycle := range d.audits.cycles {
+			if cycle.cycleID != trade.CycleID {
+				continue
+			}
+			for _, event := range cycle.events {
+				if trade.Effect == "entry" && event.Kind() == paperbroker.TMFAuditFilled || trade.Effect == "exit" && (event.Kind() == paperbroker.TMFAuditStopFilled || event.Kind() == paperbroker.TMFAuditForceFlat) {
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched {
+			return true
+		}
+	}
+	return false
+}
+
+func (d dashboardData) systemStatus(pnl pnlData) SystemStatusView {
+	reasons := append([]string{}, d.warnings...)
+	if !d.runtimeChainValid {
+		reasons = appendUnique(reasons, "runtime_event_chain_invalid")
+	}
+	if d.openAlerts > 0 {
+		reasons = appendUnique(reasons, "open_alerts")
+	}
+	if d.position.conflict {
+		reasons = appendUnique(reasons, "multiple_active_positions")
+	}
+	if !d.position.known {
+		reasons = appendUnique(reasons, "position_observation_unavailable")
+	}
+	if pnl.todayRealized == nil || pnl.cumulative == nil {
+		reasons = appendUnique(reasons, "pnl_observation_unavailable")
+	}
+	for _, schedule := range d.schedules {
+		if schedule.outcome == "failed_closed" || schedule.transactionState == "unsafe_or_unknown" || schedule.governanceState == "failed_closed" {
+			reasons = appendUnique(reasons, "runtime_failed_closed")
+		}
+	}
+	reasons = uniqueStrings(reasons)
+	status := SystemNormal
+	if len(reasons) > 0 {
+		status = SystemWarning
+	}
+	return SystemStatusView{Status: status, Reasons: reasons}
+}
+
+func systemUnknownFields(d dashboardData) []string {
+	unknown := []string{}
+	if !d.position.known {
+		unknown = append(unknown, "position")
+	}
+	if !d.operationAvailable {
+		unknown = append(unknown, "timeline.operation_log")
+	}
+	return unknown
+}
+
+func positionUnknownFields(p positionEvidence) []string {
+	if !p.known {
+		return []string{"position"}
+	}
+	unknown := []string{}
+	if p.product == nil {
+		unknown = append(unknown, "position.product")
+	}
+	if p.contract == nil {
+		unknown = append(unknown, "position.contract")
+	}
+	if p.contracts != 0 {
+		if p.direction == nil {
+			unknown = append(unknown, "position.direction")
+		}
+		if p.entryPrice == nil {
+			unknown = append(unknown, "position.entry_price_twd")
+		}
+		if p.currentPrice == nil {
+			unknown = append(unknown, "position.current_price_twd")
+		}
+		if p.unrealized == nil {
+			unknown = append(unknown, "position.unrealized_pnl_twd")
+		}
+		if p.stopPrice == nil {
+			unknown = append(unknown, "position.stop_price_twd")
+		}
+	}
+	return unknown
+}
+
+type pnlData struct {
+	todayRealized, cumulativeRealized *float64
+	todayFees, cumulativeFees         *float64
+	todayNet, cumulative              *float64
+	currentUnrealized                 *float64
+	asOf                              *time.Time
+}
+
+func pnlUnknownFields(p pnlData) []string {
+	unknown := []string{}
+	if p.todayRealized == nil {
+		unknown = append(unknown, "pnl.today_realized_pnl_twd")
+	}
+	if p.cumulativeRealized == nil {
+		unknown = append(unknown, "pnl.cumulative_realized_pnl_twd")
+	}
+	if p.todayFees == nil {
+		unknown = append(unknown, "pnl.today_fees_twd")
+	}
+	if p.cumulativeFees == nil {
+		unknown = append(unknown, "pnl.cumulative_fees_twd")
+	}
+	if p.todayNet == nil {
+		unknown = append(unknown, "pnl.today_net_pnl_twd")
+	}
+	if p.cumulative == nil {
+		unknown = append(unknown, "pnl.cumulative_pnl_twd")
+	}
+	if p.currentUnrealized == nil {
+		unknown = append(unknown, "pnl.current_unrealized_pnl_twd")
+	}
+	return unknown
+}
+
+type runtimeEvent struct {
+	sequence          int64
+	eventID           string
+	eventType         string
+	releaseID         string
+	cycleID           string
+	scheduleID        string
+	payload           string
+	previousEventHash string
+	eventHash         string
+	createdAt         time.Time
+	createdRaw        string
+}
+
+type cycleRow struct {
+	cycleID, releaseID, state, runtimeMode, tradingDate string
+	updatedAt                                           time.Time
+}
+
+type scheduleRow struct {
+	cycleID, scheduleID, state, outcome, transactionState, governanceState string
+}
+
+type operationEvent struct {
+	sequence                        int64
+	eventID, cycleID, stage, status string
+	errorCode                       string
+	at                              time.Time
+	replay                          bool
+	details                         map[string]any
+}
+
+func openReadOnly(ctx context.Context, path string) (*sql.DB, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, ErrInvalidConfig
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrDatabaseUnavailable
+	}
+	dsn := "file:" + filepath.ToSlash(path) + "?mode=ro"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if err = db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func verifyDashboardSchema(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name IN ('runtime_events','cycles','schedule_runs','alerts')`)
+	if err != nil {
+		return fmt.Errorf("%w: schema", ErrDatabaseUnavailable)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return fmt.Errorf("%w: schema", ErrDatabaseUnavailable)
+		}
+		seen[name] = true
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("%w: schema", ErrDatabaseUnavailable)
+	}
+	for _, name := range []string{"runtime_events", "cycles", "schedule_runs", "alerts"} {
+		if !seen[name] {
+			return fmt.Errorf("%w: schema", ErrDatabaseUnavailable)
+		}
+	}
+	return nil
+}
+
+func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, []string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT event_sequence,event_id,event_type,COALESCE(release_id,''),COALESCE(cycle_id,''),COALESCE(schedule_id,''),payload_json,COALESCE(previous_event_hash,''),event_hash,created_at FROM runtime_events ORDER BY event_sequence`)
+	if err != nil {
+		return nil, false, nil, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+	}
+	defer rows.Close()
+	events := []runtimeEvent{}
+	warnings := []string{}
+	for rows.Next() {
+		var event runtimeEvent
+		if err = rows.Scan(&event.sequence, &event.eventID, &event.eventType, &event.releaseID, &event.cycleID, &event.scheduleID, &event.payload, &event.previousEventHash, &event.eventHash, &event.createdRaw); err != nil {
+			return nil, false, warnings, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+		}
+		event.createdAt, err = time.Parse(time.RFC3339Nano, event.createdRaw)
+		if err != nil {
+			warnings = appendUnique(warnings, "runtime_event_timestamp_invalid")
+		}
+		events = append(events, event)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, false, warnings, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+	}
+	valid := verifyRuntimeEventChain(events)
+	if !valid {
+		warnings = appendUnique(warnings, "runtime_event_chain_invalid")
+	}
+	return events, valid, warnings, nil
+}
+
+func verifyRuntimeEventChain(events []runtimeEvent) bool {
+	previous := ""
+	for index, event := range events {
+		if event.sequence <= 0 || index > 0 && event.sequence <= events[index-1].sequence || event.createdAt.IsZero() || event.previousEventHash != previous {
+			return false
+		}
+		if eventDigest(event, previous) != event.eventHash {
+			return false
+		}
+		previous = event.eventHash
+	}
+	return true
+}
+
+func eventDigest(event runtimeEvent, previous string) string {
+	value := map[string]any{
+		"event_id": event.eventID, "event_type": event.eventType,
+		"release_id": nullableString(event.releaseID), "cycle_id": nullableString(event.cycleID),
+		"schedule_id": nullableString(event.scheduleID), "payload_json": event.payload,
+		"previous_event_hash": nullableString(previous), "created_at": event.createdRaw,
+	}
+	encoded := encodeJSONWithoutHTML(value)
+	sum := sha256.Sum256(encoded)
+	return fmt.Sprintf("%x", sum[:])
+}
+
+func readCycles(ctx context.Context, db *sql.DB, date string) ([]cycleRow, []string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT cycle_id,release_id,state,runtime_mode,trading_date,updated_at FROM cycles WHERE trading_date=? ORDER BY updated_at,cycle_id`, date)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: cycles", ErrDatabaseUnavailable)
+	}
+	defer rows.Close()
+	result := []cycleRow{}
+	warnings := []string{}
+	for rows.Next() {
+		var cycle cycleRow
+		var updated string
+		if err = rows.Scan(&cycle.cycleID, &cycle.releaseID, &cycle.state, &cycle.runtimeMode, &cycle.tradingDate, &updated); err != nil {
+			return nil, warnings, fmt.Errorf("%w: cycles", ErrDatabaseUnavailable)
+		}
+		cycle.updatedAt, err = time.Parse(time.RFC3339Nano, updated)
+		if err != nil {
+			warnings = appendUnique(warnings, "cycle_timestamp_invalid")
+		}
+		result = append(result, cycle)
+	}
+	return result, warnings, rows.Err()
+}
+
+func readSchedules(ctx context.Context, db *sql.DB, date string) ([]scheduleRow, []string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT sr.cycle_id,sr.schedule_id,sr.state,COALESCE(sr.outcome,''),COALESCE(sr.transaction_state,''),COALESCE(sr.governance_state,'') FROM schedule_runs sr JOIN cycles c ON c.cycle_id=sr.cycle_id WHERE c.trading_date=? ORDER BY sr.updated_at,sr.schedule_id,sr.attempt`, date)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: schedules", ErrDatabaseUnavailable)
+	}
+	defer rows.Close()
+	result := []scheduleRow{}
+	for rows.Next() {
+		var schedule scheduleRow
+		if err = rows.Scan(&schedule.cycleID, &schedule.scheduleID, &schedule.state, &schedule.outcome, &schedule.transactionState, &schedule.governanceState); err != nil {
+			return nil, nil, fmt.Errorf("%w: schedules", ErrDatabaseUnavailable)
+		}
+		result = append(result, schedule)
+	}
+	return result, nil, rows.Err()
+}
+
+func readOpenAlerts(ctx context.Context, db *sql.DB) (int, []string, error) {
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(1) FROM alerts WHERE status='open'`).Scan(&count); err != nil {
+		return 0, nil, fmt.Errorf("%w: alerts", ErrDatabaseUnavailable)
+	}
+	if count > 0 {
+		return count, []string{"open_alerts"}, nil
+	}
+	return 0, nil, nil
+}
+
+func readOperationEvents(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
+	if strings.TrimSpace(path) == "" {
+		return nil, false, []string{}
+	}
+	db, err := openReadOnly(ctx, path)
+	if err != nil {
+		return nil, false, []string{"operation_log_unavailable"}
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT event_sequence,event_id,cycle_id,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json FROM operation_log_events WHERE mode=? AND trading_date=? ORDER BY event_sequence`, string(mode), date)
+	if err != nil {
+		return nil, false, []string{"operation_log_unavailable"}
+	}
+	defer rows.Close()
+	result := []operationEvent{}
+	warnings := []string{}
+	for rows.Next() {
+		var event operationEvent
+		var occurred, details string
+		var duration int64
+		var replay int
+		if err = rows.Scan(&event.sequence, &event.eventID, &event.cycleID, &event.stage, &event.status, &event.errorCode, &occurred, &duration, &replay, &details); err != nil {
+			return nil, false, []string{"operation_log_unavailable"}
+		}
+		event.at, err = time.Parse(time.RFC3339Nano, occurred)
+		if err != nil {
+			warnings = appendUnique(warnings, "operation_log_timestamp_invalid")
+			continue
+		}
+		if err = json.Unmarshal([]byte(details), &event.details); err != nil {
+			warnings = appendUnique(warnings, "operation_log_details_invalid")
+			continue
+		}
+		event.replay = replay == 1
+		if event.replay {
+			warnings = appendUnique(warnings, "operation_log_mode_mismatch")
+			continue
+		}
+		result = append(result, event)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, false, []string{"operation_log_unavailable"}
+	}
+	return result, true, warnings
+}
+
+type tmfAuditPayload struct {
+	SchemaVersion int                        `json:"tmf_audit_schema_version"`
+	Identity      string                     `json:"identity"`
+	Record        paperbroker.TMFAuditRecord `json:"record"`
+}
+
+type persistedPaperCyclePayload struct {
+	SchemaVersion   int                          `json:"paper_cycle_schema_version"`
+	Runtime         persistedRuntime             `json:"runtime"`
+	BrokerEvents    []paperbroker.TMFAuditRecord `json:"broker_events"`
+	FinalReconciled bool                         `json:"final_reconciled"`
+}
+
+type persistedRuntime struct {
+	Outcome string `json:"outcome"`
+	Cycle   struct {
+		CycleID string `json:"cycle_id"`
+		State   string `json:"state"`
+	} `json:"cycle"`
+}
+
+type auditData struct {
+	cycles       []*auditCycle
+	hasAny       bool
+	invalid      bool
+	completedIDs map[string]bool
+}
+
+type auditRecordEntry struct {
+	eventID  string
+	sequence int64
+	event    paperbroker.TMFAuditEvent
+}
+
+type auditCycle struct {
+	cycleID, latestDate, source string
+	events                      []paperbroker.TMFAuditEvent
+	completed                   bool
+	position                    int
+	direction                   *string
+	entryPrice, currentPrice    *float64
+	unrealized                  *float64
+	asOf                        *time.Time
+	at, entryAt                 time.Time
+	realized, fees              float64
+}
+
+func extractAudits(events []runtimeEvent) (auditData, []string) {
+	result := auditData{completedIDs: map[string]bool{}}
+	tmfGrouped := map[string][]auditRecordEntry{}
+	fallbackGrouped := map[string][]auditRecordEntry{}
+	warnings := []string{}
+	for _, event := range events {
+		switch event.eventType {
+		case "tmf.audit":
+			result.hasAny = true
+			var payload tmfAuditPayload
+			if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.SchemaVersion != 1 {
+				result.invalid = true
+				continue
+			}
+			audit, err := paperbroker.ParseTMFAuditRecord(payload.Record)
+			if err != nil || event.cycleID == "" || audit.CycleID() != event.cycleID {
+				result.invalid = true
+				continue
+			}
+			if payload.Identity != "" && payload.Identity != audit.CycleID()+"|"+audit.CurrentSHA256() {
+				result.invalid = true
+				continue
+			}
+			tmfGrouped[event.cycleID] = append(tmfGrouped[event.cycleID], auditRecordEntry{eventID: event.eventID, sequence: event.sequence, event: audit})
+		case "paper.cycle":
+			var payload persistedPaperCyclePayload
+			if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.SchemaVersion != 1 {
+				result.invalid = true
+				continue
+			}
+			cycleID := event.cycleID
+			if cycleID == "" {
+				cycleID = payload.Runtime.Cycle.CycleID
+			}
+			if cycleID != "" && (payload.FinalReconciled || payload.Runtime.Cycle.State == "completed") {
+				result.completedIDs[cycleID] = true
+			}
+			if cycleID == "" || len(payload.BrokerEvents) == 0 {
+				continue
+			}
+			result.hasAny = true
+			for _, record := range payload.BrokerEvents {
+				audit, err := paperbroker.ParseTMFAuditRecord(record)
+				if err != nil || audit.CycleID() != cycleID {
+					result.invalid = true
+					continue
+				}
+				fallbackGrouped[cycleID] = append(fallbackGrouped[cycleID], auditRecordEntry{eventID: event.eventID, sequence: event.sequence, event: audit})
+			}
+		}
+	}
+	cycleIDs := map[string]bool{}
+	for cycleID := range tmfGrouped {
+		cycleIDs[cycleID] = true
+	}
+	for cycleID := range fallbackGrouped {
+		cycleIDs[cycleID] = true
+	}
+	for cycleID := range cycleIDs {
+		entries := tmfGrouped[cycleID]
+		if len(entries) == 0 {
+			entries = fallbackGrouped[cycleID]
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].event.Sequence() < entries[j].event.Sequence() })
+		chain := make([]paperbroker.TMFAuditEvent, 0, len(entries))
+		for _, entry := range entries {
+			chain = append(chain, entry.event)
+		}
+		if err := paperbroker.ValidateTMFAuditChain(chain); err != nil {
+			result.invalid = true
+			continue
+		}
+		cycle, err := buildAuditCycle(cycleID, chain)
+		if err != nil {
+			result.invalid = true
+			continue
+		}
+		cycle.completed = result.completedIDs[cycleID]
+		result.cycles = append(result.cycles, cycle)
+	}
+	if result.invalid {
+		warnings = append(warnings, "tmf_audit_invalid")
+	}
+	sort.Slice(result.cycles, func(i, j int) bool { return result.cycles[i].at.Before(result.cycles[j].at) })
+	return result, warnings
+}
+
+func buildAuditCycle(cycleID string, events []paperbroker.TMFAuditEvent) (*auditCycle, error) {
+	mark := 1.0
+	cycle := &auditCycle{cycleID: cycleID, source: "runtime_evidence", events: append([]paperbroker.TMFAuditEvent(nil), events...)}
+	position := 0
+	entryPrice := 0.0
+	entryAt := time.Time{}
+	lastSnapshotAt := time.Time{}
+	lastSnapshotPrice := 0.0
+	var direction string
+	for _, event := range events {
+		if event.EventAt().After(cycle.at) {
+			cycle.at = event.EventAt()
+		}
+		if event.TradingDate() > cycle.latestDate {
+			cycle.latestDate = event.TradingDate()
+		}
+		cycle.realized += event.RealizedPNLDeltaTWD()
+		cycle.fees += event.FeeDeltaTWD()
+		if event.FillPriceTWD() > 0 {
+			mark = event.FillPriceTWD()
+		}
+		switch event.Kind() {
+		case paperbroker.TMFAuditFilled:
+			position = event.PositionAfter()
+			entryPrice = event.FillPriceTWD()
+			at := event.EventAt()
+			entryAt = at
+			value := sideDirection(string(event.Side()))
+			direction = value
+		case paperbroker.TMFAuditStopFilled, paperbroker.TMFAuditForceFlat:
+			position = event.PositionAfter()
+			if position == 0 {
+				entryPrice = 0
+				entryAt = time.Time{}
+			}
+		case paperbroker.TMFAuditSnapshot:
+			lastSnapshotAt = event.ObservedAt()
+			lastSnapshotPrice = event.FillPriceTWD()
+		}
+	}
+	projection, err := paperbroker.ProjectTMFAuditEvents(events, mark, paperbroker.TMFInitialEquityTWD)
+	if err != nil {
+		return nil, err
+	}
+	cycle.realized = projection.RealizedPNLTWD()
+	cycle.fees = projection.CumulativeFeesTWD()
+	cycle.position = position
+	if position != 0 {
+		entry := entryPrice
+		cycle.entryPrice = &entry
+		if entryAt.After(lastSnapshotAt) || lastSnapshotAt.IsZero() {
+			// A snapshot older than the current entry cannot be used as the
+			// current mark for an active position.
+			cycle.currentPrice = nil
+		} else if lastSnapshotPrice > 0 {
+			current := lastSnapshotPrice
+			cycle.currentPrice = &current
+			unrealized := float64(position) * (current - entryPrice) * paperbroker.TMFContractMultiplier
+			cycle.unrealized = &unrealized
+		}
+	} else {
+		zero := 0.0
+		cycle.unrealized = &zero
+		direction = "flat"
+	}
+	if direction != "" {
+		cycle.direction = stringPtr(direction)
+	}
+	if !lastSnapshotAt.IsZero() {
+		at := lastSnapshotAt
+		cycle.asOf = &at
+	} else if !cycle.at.IsZero() {
+		at := cycle.at
+		cycle.asOf = &at
+	}
+	if cycle.at.IsZero() {
+		return nil, errors.New("audit cycle has no event time")
+	}
+	return cycle, nil
+}
+
+func (c *auditCycle) positionEvidence() positionEvidence {
+	if c == nil || c.at.IsZero() {
+		return positionEvidence{source: "unknown"}
+	}
+	return positionEvidence{
+		known: true, contracts: c.position, product: stringPtr("TMF"), direction: c.direction,
+		entryPrice: c.entryPrice, currentPrice: c.currentPrice, unrealized: c.unrealized,
+		asOf: c.asOf, at: timePtr(c.at), cycleID: c.cycleID, source: c.source, verified: true,
+	}
+}
+
+type positionEvidence struct {
+	known             bool
+	contracts         int
+	cycleID           string
+	product, contract *string
+	direction         *string
+	entryPrice        *float64
+	currentPrice      *float64
+	unrealized        *float64
+	stopPrice         *float64
+	asOf, at          *time.Time
+	source            string
+	verified          bool
+	conflict          bool
+}
+
+func (p positionEvidence) contractsPtr() *int {
+	if !p.known {
+		return nil
+	}
+	value := p.contracts
+	return &value
+}
+
+type dayResultEvidence struct {
+	fillCount int
+	complete  bool
+}
+
+type agentData struct {
+	decision        *DecisionSummary
+	positions       []positionEvidence
+	trades          []TradeView
+	dayResult       *dayResultEvidence
+	completed       bool
+	explicitCash    bool
+	hasObservedFill bool
+	entrySide       map[string]string
+	exitSide        map[string]string
+	quantity        map[string]int
+	entryOrder      map[string]string
+	exitOrder       map[string]string
+	contract        map[string]string
+}
+
+type agentEvent struct {
+	id, cycleID, stage, state, status string
+	at                                time.Time
+	source                            string
+	details                           map[string]any
+	sequence                          int64
+}
+
+func extractAgentData(events []runtimeEvent, operations []operationEvent, date string) agentData {
+	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
+	agentEvents := []agentEvent{}
+	for _, event := range operations {
+		agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, stage: event.stage, status: event.status, at: event.at, source: "operation_log", details: event.details, sequence: event.sequence})
+	}
+	for _, event := range events {
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			continue
+		}
+		switch event.eventType {
+		case "paper.agent_session.state":
+			var payload struct {
+				SchemaVersion int            `json:"agent_paper_state_schema_version"`
+				State         string         `json:"state"`
+				Details       map[string]any `json:"details"`
+			}
+			if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.SchemaVersion == 1 {
+				agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, state: payload.State, at: event.createdAt, source: "runtime_evidence", details: payload.Details, sequence: event.sequence})
+			}
+		case "paper.agent_session.day_result":
+			var payload struct {
+				SchemaVersion int `json:"agent_paper_day_result_schema_version"`
+				Result        struct {
+					TradingDate       string `json:"trading_date"`
+					IntradayRechecked bool   `json:"intraday_rechecked"`
+					EndOfDayFlat      bool   `json:"end_of_day_flat"`
+					Reconciled        bool   `json:"reconciled"`
+					FillCount         int    `json:"fill_count"`
+				} `json:"result"`
+			}
+			if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.SchemaVersion == 1 && payload.Result.TradingDate == date {
+				data.dayResult = &dayResultEvidence{fillCount: payload.Result.FillCount, complete: payload.Result.IntradayRechecked && payload.Result.EndOfDayFlat && payload.Result.Reconciled}
+				if data.dayResult.complete {
+					data.completed = true
+				}
+			}
+		case "paper.agent_decision":
+			var payload struct {
+				SchemaVersion int `json:"agent_decision_schema_version"`
+				Decision      struct {
+					Decision        string `json:"decision"`
+					StrategyID      string `json:"strategy_id"`
+					StrategyVersion string `json:"strategy_version"`
+				} `json:"decision"`
+			}
+			if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.SchemaVersion == 1 {
+				agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, stage: "agent.decision", state: payload.Decision.Decision, at: event.createdAt, source: "runtime_evidence", sequence: event.sequence})
+			}
+		case "paper.cycle":
+			var payload persistedPaperCyclePayload
+			if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.SchemaVersion == 1 && payload.Runtime.Cycle.State == "completed" {
+				data.completed = true
+			}
+		}
+	}
+	sort.SliceStable(agentEvents, func(i, j int) bool {
+		if agentEvents[i].at.Equal(agentEvents[j].at) {
+			return agentEvents[i].sequence < agentEvents[j].sequence
+		}
+		return agentEvents[i].at.Before(agentEvents[j].at)
+	})
+	for _, event := range agentEvents {
+		data.collectIntent(event)
+	}
+	for _, event := range agentEvents {
+		data.collectObservation(event)
+	}
+	return data
+}
+
+func (d *agentData) collectIntent(event agentEvent) {
+	if event.cycleID == "" {
+		return
+	}
+	action := stringValue(event.details, "action")
+	side := stringValue(event.details, "side")
+	strategyID := stringValue(event.details, "strategy_id")
+	strategyVersion := stringValue(event.details, "strategy_version")
+	if event.stage == "agent.decision" || event.state == "premarket_decision_accepted" || event.state == "intraday_decision_applied" {
+		if action == "" {
+			action = event.state
+		}
+		if event.stage == "agent.decision" && action == "" {
+			action = event.state
+		}
+		if event.state == "premarket_decision_accepted" && action == "cash" {
+			d.explicitCash = true
+		}
+		if action == "cash" || action == "flat" {
+			d.explicitCash = true
+		}
+		decision := &DecisionSummary{Action: action, Side: side, StrategyID: strategyID, StrategyVersion: strategyVersion}
+		decision.At = timePtr(event.at)
+		decision.Source = event.source
+		if d.decision == nil || decision.At.After(*d.decision.At) || decision.At.Equal(*d.decision.At) {
+			d.decision = decision
+		}
+		if side == "Buy" || strings.EqualFold(side, "long") {
+			d.entrySide[event.cycleID] = "Buy"
+		} else if side == "Sell" || strings.EqualFold(side, "short") {
+			d.entrySide[event.cycleID] = "Sell"
+		}
+	}
+	if event.stage == "order.intent" {
+		if side != "" {
+			d.entrySide[event.cycleID] = normalizeSide(side)
+		}
+		if quantity := intValue(event.details, "quantity"); quantity > 0 {
+			d.quantity[event.cycleID] = quantity
+		}
+		if orderID := stringValue(event.details, "client_order_id"); orderID != "" {
+			d.entryOrder[event.cycleID] = orderID
+		}
+	}
+	if event.stage == "order.exit_intent" {
+		if side != "" {
+			d.exitSide[event.cycleID] = normalizeSide(side)
+		}
+		if orderID := stringValue(event.details, "client_order_id"); orderID != "" {
+			d.exitOrder[event.cycleID] = orderID
+		}
+	}
+	if strings.Contains(event.stage, "opening_observation") {
+		if contract := stringValue(event.details, "contract"); contract != "" {
+			d.contract[event.cycleID] = contract
+		}
+	}
+}
+
+func (d *agentData) collectObservation(event agentEvent) {
+	if event.cycleID == "" {
+		return
+	}
+	if event.source == "operation_log" && event.status != "succeeded" {
+		return
+	}
+	if position, ok := intValueOK(event.details, "position"); ok {
+		d.positions = append(d.positions, d.positionEvidence(event, position))
+	}
+	state := event.state
+	if state == "" {
+		state = event.stage
+	}
+	orderState := stringValue(event.details, "state")
+	if event.stage == "entry.result" && orderState == "filled" {
+		d.hasObservedFill = true
+		position := intSign(d.entrySide[event.cycleID])
+		if _, ok := intValueOK(event.details, "position"); !ok && position != 0 {
+			d.positions = append(d.positions, d.positionEvidence(event, position))
+		}
+		d.addTrade(event, "entry", d.entryOrder[event.cycleID], d.entrySide[event.cycleID])
+	}
+	if event.stage == "broker.exit_reconcile" && orderState == "filled" {
+		d.hasObservedFill = true
+		d.positions = append(d.positions, d.positionEvidence(event, 0))
+		d.addTrade(event, "exit", d.exitOrder[event.cycleID], d.exitSide[event.cycleID])
+	}
+	switch state {
+	case "agent_entry_reconciled", "agent_entry_fill_observed":
+		if orderState == "filled" {
+			d.hasObservedFill = true
+			position := intSign(d.entrySide[event.cycleID])
+			if position != 0 {
+				d.positions = append(d.positions, d.positionEvidence(event, position))
+			}
+			d.addTrade(event, "entry", stringValue(event.details, "client_order_id"), d.entrySide[event.cycleID])
+		}
+	case "agent_exit_reconciled":
+		if orderState == "filled" {
+			d.hasObservedFill = true
+			d.positions = append(d.positions, d.positionEvidence(event, 0))
+			d.addTrade(event, "exit", stringValue(event.details, "client_order_id"), d.exitSide[event.cycleID])
+		}
+	case "agent_entry_reduced_to_cash":
+		d.explicitCash = true
+	case "agent_end_of_day_safety_completed":
+		if boolValue(event.details, "reconciled") {
+			d.positions = append(d.positions, d.positionEvidence(event, 0))
+			d.completed = true
+		}
+	}
+	if strings.HasSuffix(event.stage, "final_reconcile") && event.status == "succeeded" {
+		d.completed = true
+	}
+}
+
+func (d agentData) positionEvidence(event agentEvent, position int) positionEvidence {
+	var direction *string
+	if position > 0 {
+		value := "long"
+		direction = &value
+	} else if position < 0 {
+		value := "short"
+		direction = &value
+	} else {
+		value := "flat"
+		direction = &value
+	}
+	contract := d.contract[event.cycleID]
+	var contractPtr *string
+	if contract != "" {
+		contractPtr = &contract
+	}
+	return positionEvidence{known: true, contracts: position, cycleID: event.cycleID, direction: direction, contract: contractPtr, at: timePtr(event.at), asOf: timePtr(event.at), source: event.source, verified: event.source == "runtime_evidence"}
+}
+
+func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide string) {
+	if orderID == "" {
+		orderID = stringValue(event.details, "client_order_id")
+	}
+	key := event.cycleID + "\x00" + effect
+	for _, existing := range d.trades {
+		if existing.CycleID+"\x00"+existing.Effect == key {
+			return
+		}
+	}
+	var side *string
+	if exposureSide != "" {
+		value := normalizeSide(exposureSide)
+		side = &value
+	}
+	var direction *string
+	if side != nil {
+		value := sideDirection(*side)
+		direction = &value
+	}
+	quantity := d.quantity[event.cycleID]
+	var quantityPtr *int
+	if quantity > 0 {
+		quantityPtr = &quantity
+	}
+	id := event.id
+	if id == "" {
+		id = orderID
+	}
+	d.trades = append(d.trades, TradeView{ID: id, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
+}
+
+func (d dashboardData) timeline() []TimelineEvent {
+	items := []timelineItem{}
+	for _, event := range d.operationEvents {
+		stage, ok := operationTimelineStage(event.stage, event.details)
+		if !ok {
+			continue
+		}
+		items = append(items, timelineItem{at: event.at, sequence: event.sequence, event: TimelineEvent{ID: event.eventID, Stage: stage, Source: "operation_log", OriginalStage: event.stage, CycleID: event.cycleID, Status: event.status, ErrorCode: event.errorCode, At: event.at}})
+	}
+	for _, event := range d.runtimeEvents {
+		stage, at, status, original, ok := runtimeTimelineStage(event, d.tradingDate)
+		if !ok {
+			continue
+		}
+		items = append(items, timelineItem{at: at, sequence: event.sequence, event: TimelineEvent{ID: event.eventID, Stage: stage, Source: "runtime_evidence", OriginalStage: original, CycleID: event.cycleID, Status: status, At: at}})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].at.Equal(items[j].at) {
+			return items[i].sequence < items[j].sequence
+		}
+		return items[i].at.Before(items[j].at)
+	})
+	result := make([]TimelineEvent, 0, len(items))
+	for _, item := range items {
+		result = append(result, item.event)
+	}
+	return result
+}
+
+type timelineItem struct {
+	at       time.Time
+	sequence int64
+	event    TimelineEvent
+}
+
+func operationTimelineStage(stage string, details map[string]any) (TimelineStage, bool) {
+	lower := strings.ToLower(stage)
+	switch {
+	case lower == "agent.decision" || lower == "decision" || strings.Contains(lower, "accept-decision"):
+		return StageDecision, true
+	case strings.Contains(lower, "opening_gap_guard"):
+		return StageGapCheck, true
+	case strings.HasPrefix(lower, "risk."):
+		return StageRisk, true
+	case lower == "entry.result":
+		if strings.EqualFold(stringValue(details, "state"), "filled") {
+			return StageFill, true
+		}
+		return StageOrder, true
+	case lower == "broker.order_state" && strings.EqualFold(stringValue(details, "state"), "filled"):
+		return StageFill, true
+	case strings.Contains(lower, "final_reconcile") || lower == "broker.exit_reconcile" || lower == "broker.snapshot.final":
+		return StageReconcile, true
+	case strings.Contains(lower, "eod") || strings.Contains(lower, "end_of_day"):
+		return StageEOD, true
+	case strings.Contains(lower, "exit") || lower == "broker.snapshot.close":
+		return StageExit, true
+	case strings.Contains(lower, "order") || strings.Contains(lower, "submit"):
+		return StageOrder, true
+	default:
+		return "", false
+	}
+}
+
+func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.Time, string, string, bool) {
+	at := event.createdAt
+	switch event.eventType {
+	case "tmf.audit":
+		var payload tmfAuditPayload
+		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.SchemaVersion != 1 {
+			return "", time.Time{}, "", "", false
+		}
+		audit, err := paperbroker.ParseTMFAuditRecord(payload.Record)
+		if err != nil || audit.TradingDate() != date {
+			return "", time.Time{}, "", "", false
+		}
+		at = audit.EventAt()
+		original := string(audit.Kind())
+		switch audit.Kind() {
+		case paperbroker.TMFAuditSubmitted, paperbroker.TMFAuditExpired:
+			return StageOrder, at, "succeeded", original, true
+		case paperbroker.TMFAuditFilled:
+			return StageFill, at, "succeeded", original, true
+		case paperbroker.TMFAuditStopChecked:
+			return StageRisk, at, "succeeded", original, true
+		case paperbroker.TMFAuditStopFilled, paperbroker.TMFAuditForceFlat:
+			return StageExit, at, "succeeded", original, true
+		case paperbroker.TMFAuditSnapshot:
+			return StageReconcile, at, "succeeded", original, true
+		}
+	case "paper.agent_session.state":
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			return "", time.Time{}, "", "", false
+		}
+		var payload struct {
+			SchemaVersion int            `json:"agent_paper_state_schema_version"`
+			State         string         `json:"state"`
+			Details       map[string]any `json:"details"`
+		}
+		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.SchemaVersion != 1 {
+			return "", time.Time{}, "", "", false
+		}
+		stage, _, status, original, ok := stateTimelineStage(payload.State)
+		if !ok {
+			return "", time.Time{}, "", "", false
+		}
+		if payload.State == "agent_entry_reconciled" && !strings.EqualFold(stringValue(payload.Details, "state"), "filled") {
+			stage = StageOrder
+		}
+		return stage, at, status, original, true
+	case "paper.agent_session.day_result":
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			return "", time.Time{}, "", "", false
+		}
+		var payload struct {
+			SchemaVersion int `json:"agent_paper_day_result_schema_version"`
+			Result        struct {
+				TradingDate string `json:"trading_date"`
+			} `json:"result"`
+		}
+		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.SchemaVersion != 1 || payload.Result.TradingDate != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageReconcile, at, "succeeded", "day_result", true
+	case "paper.agent_decision":
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageDecision, at, "succeeded", "agent.decision", true
+	case "paper.cycle":
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageReconcile, at, "succeeded", "paper.cycle", true
+	case "schedule.terminal":
+		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageReconcile, at, "succeeded", event.eventType, true
+	}
+	return "", time.Time{}, "", "", false
+}
+
+func stateTimelineStage(state string) (TimelineStage, time.Time, string, string, bool) {
+	// This helper is completed by runtimeTimelineStage, which supplies the
+	// timestamp. The zero timestamp is replaced by its caller below.
+	switch state {
+	case "premarket_decision_accepted":
+		return StageDecision, time.Time{}, "succeeded", state, true
+	case "agent_entry_reduced_to_cash":
+		return StageGapCheck, time.Time{}, "succeeded", state, true
+	case "agent_risk_approved":
+		return StageRisk, time.Time{}, "succeeded", state, true
+	case "agent_entry_submitted", "agent_pending_entry_cancelled":
+		return StageOrder, time.Time{}, "succeeded", state, true
+	case "agent_entry_reconciled", "agent_entry_fill_observed":
+		return StageFill, time.Time{}, "succeeded", state, true
+	case "agent_exit_submitted", "agent_position_adopted_for_risk_reducing_close":
+		return StageExit, time.Time{}, "succeeded", state, true
+	case "agent_exit_reconciled":
+		return StageExit, time.Time{}, "succeeded", state, true
+	case "agent_end_of_day_safety_completed":
+		return StageEOD, time.Time{}, "succeeded", state, true
+	}
+	return "", time.Time{}, "", "", false
+}
+
+func sideDirection(side string) string {
+	if strings.EqualFold(side, "buy") || strings.EqualFold(side, "long") {
+		return "long"
+	}
+	return "short"
+}
+
+func normalizeSide(side string) string {
+	if strings.EqualFold(side, "buy") || strings.EqualFold(side, "long") {
+		return "Buy"
+	}
+	if strings.EqualFold(side, "sell") || strings.EqualFold(side, "short") {
+		return "Sell"
+	}
+	return side
+}
+
+func intSign(side string) int {
+	if strings.EqualFold(side, "Buy") || strings.EqualFold(side, "long") {
+		return 1
+	}
+	if strings.EqualFold(side, "Sell") || strings.EqualFold(side, "short") {
+		return -1
+	}
+	return 0
+}
+
+func auditHadPositionBefore(events []paperbroker.TMFAuditEvent, sequence uint64) bool {
+	position := 0
+	for _, event := range events {
+		if event.Sequence() >= sequence {
+			break
+		}
+		position = event.PositionAfter()
+	}
+	return position != 0
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func encodeJSONWithoutHTML(value any) []byte {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
+}
+
+func stringValue(values map[string]any, key string) string {
+	if values == nil {
+		return ""
+	}
+	value, ok := values[key]
+	if !ok {
+		return ""
+	}
+	if typed, ok := value.(string); ok {
+		return typed
+	}
+	return ""
+}
+
+func intValue(values map[string]any, key string) int {
+	value, ok := intValueOK(values, key)
+	if !ok {
+		return 0
+	}
+	return value
+}
+
+func intValueOK(values map[string]any, key string) (int, bool) {
+	if values == nil {
+		return 0, false
+	}
+	switch value := values[key].(type) {
+	case int:
+		return value, true
+	case int64:
+		return int(value), int64(int(value)) == value
+	case float64:
+		return int(value), value == float64(int(value))
+	case json.Number:
+		parsed, err := strconv.Atoi(string(value))
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func boolValue(values map[string]any, key string) bool {
+	value, ok := values[key].(bool)
+	return ok && value
+}
+
+func timePtr(value time.Time) *time.Time {
+	if value.IsZero() {
+		return nil
+	}
+	return &value
+}
+
+func float64Ptr(value float64) *float64 { return &value }
+func stringPtr(value string) *string    { return &value }
+
+func appendUnique(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
+}
+
+func uniqueStrings(values []string) []string {
+	result := []string{}
+	for _, value := range values {
+		if value != "" {
+			result = appendUnique(result, value)
+		}
+	}
+	sort.Strings(result)
+	return result
+}

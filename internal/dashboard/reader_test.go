@@ -1,0 +1,342 @@
+package dashboard
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
+	_ "modernc.org/sqlite"
+)
+
+func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	records := validAuditRecords(t)
+	insertRuntimeAuditRecords(t, runtimeDB, records)
+	operationDB := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	writeOperationFixture(t, operationDB, "paper")
+
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	today, err := reader.Today(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.Mode != ModePaper || today.Status == nil || *today.Status != StatusCompleted || today.Position.Contracts == nil || *today.Position.Contracts != 0 {
+		t.Fatalf("today=%+v", today)
+	}
+	if today.System.Status != SystemNormal {
+		t.Fatalf("system=%+v", today.System)
+	}
+
+	pnl, err := reader.PNL(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1500 || pnl.CumulativePNLTWD == nil || *pnl.CumulativePNLTWD != 1420 {
+		t.Fatalf("pnl=%+v", pnl)
+	}
+
+	trades, err := reader.Trades(context.Background(), "2026-08-26", 20)
+	if err != nil || len(trades.Trades) != 2 {
+		t.Fatalf("trades=%+v err=%v", trades, err)
+	}
+	if trades.Trades[0].Effect != "exit" || trades.Trades[1].Effect != "entry" || trades.Trades[0].PriceTWD == nil {
+		t.Fatalf("trades=%+v", trades.Trades)
+	}
+
+	timeline, err := reader.Timeline(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(timeline.Events) == 0 || !timelineHasStage(timeline.Events, StageDecision) || !timelineHasStage(timeline.Events, StageGapCheck) || !timelineHasStage(timeline.Events, StageEOD) || !timelineHasStage(timeline.Events, StageReconcile) {
+		t.Fatalf("timeline=%+v", timeline)
+	}
+
+	if _, err = reader.db.ExecContext(context.Background(), "CREATE TABLE dashboard_write_probe(value TEXT)"); err == nil {
+		t.Fatal("dashboard reader unexpectedly accepted a write")
+	}
+}
+
+func TestReaderKeepsAgentPaperPnlAndExecutionFieldsUnknown(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	operationDB := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	recorder, err := operationlog.OpenSQLite(operationDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 8, 26, 9, 0, 0, 0, taipei)
+	for _, event := range []operationlog.Event{
+		{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: at, Details: map[string]any{"action": "enter", "side": "Buy"}},
+		{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Component: "market", Stage: "market.opening_observation", Status: "succeeded", OccurredAt: at.Add(time.Minute), Details: map[string]any{"contract": "TMFR1"}},
+		{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Component: "execution", Stage: "broker.snapshot.entry", Status: "succeeded", OccurredAt: at.Add(2 * time.Minute), Details: map[string]any{"position": 1}},
+		{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Component: "execution", Stage: "broker.position_poll", Status: "succeeded", OccurredAt: at.Add(3 * time.Minute), Details: map[string]any{"position": 1}},
+	} {
+		recorder.Record(event)
+	}
+	if err = recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	position, err := reader.Position(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if position.Position.Contracts == nil || *position.Position.Contracts != 1 || position.Position.Direction == nil || *position.Position.Direction != "long" || position.Position.EntryPriceTWD != nil || position.Position.CurrentPriceTWD != nil || position.Position.UnrealizedPNLTWD != nil || position.Position.StopPriceTWD != nil {
+		t.Fatalf("position=%+v", position)
+	}
+	if !contains(position.UnknownFields, "position.entry_price_twd") || !contains(position.UnknownFields, "position.stop_price_twd") {
+		t.Fatalf("unknown fields=%v", position.UnknownFields)
+	}
+	pnl, err := reader.PNL(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pnl.TodayRealizedPNLTWD != nil || pnl.CumulativePNLTWD != nil {
+		t.Fatalf("Agent Paper P&L should remain unknown: %+v", pnl)
+	}
+	if status, err := reader.SystemStatus(context.Background(), "2026-08-26"); err != nil || status.Status != SystemWarning {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}
+
+func TestReaderShowsVerifiedActiveAuditPosition(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	records := validAuditRecords(t)
+	insertRuntimeAuditRecords(t, runtimeDB, records[:3])
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	today, err := reader.Today(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if today.Status == nil || *today.Status != StatusHolding {
+		t.Fatalf("status=%v", today.Status)
+	}
+	position := today.Position
+	if position.Product == nil || *position.Product != "TMF" || position.Direction == nil || *position.Direction != "long" || position.Contracts == nil || *position.Contracts != 1 || position.EntryPriceTWD == nil || *position.EntryPriceTWD != 45_000 || position.CurrentPriceTWD == nil || *position.CurrentPriceTWD != 45_100 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 1_000 || position.StopPriceTWD != nil {
+		t.Fatalf("position=%+v", position)
+	}
+	pnl, err := reader.PNL(context.Background(), "2026-08-26")
+	if err != nil || pnl.CumulativePNLTWD == nil || *pnl.CumulativePNLTWD != 960 {
+		t.Fatalf("pnl=%+v err=%v", pnl, err)
+	}
+}
+
+func TestHandlerIsGETOnlyAndDoesNotAcceptModeOverride(t *testing.T) {
+	query := &fakeQuery{}
+	server := httptest.NewServer(Handler(query))
+	defer server.Close()
+
+	response, err := http.Get(server.URL + "/today?trading_date=2026-08-26&mode=live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", response.StatusCode)
+	}
+	if query.todayCalls != 1 {
+		t.Fatalf("unexpected query calls=%d", query.todayCalls)
+	}
+
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/today", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusMethodNotAllowed || query.todayCalls != 1 {
+		t.Fatalf("status=%d calls=%d", response.StatusCode, query.todayCalls)
+	}
+}
+
+func TestOpenDoesNotCreateMissingRuntimeDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "runtime.sqlite3")
+	if _, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: path}); !errors.Is(err, ErrDatabaseUnavailable) {
+		t.Fatalf("err=%v, want ErrDatabaseUnavailable", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dashboard created a missing database: %v", err)
+	}
+}
+
+type fakeQuery struct{ todayCalls int }
+
+func (q *fakeQuery) Today(_ context.Context, date string) (TodayResponse, error) {
+	q.todayCalls++
+	value := StatusCash
+	return TodayResponse{ResponseMeta: ResponseMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, TradingDate: date, UnknownFields: []string{}}, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}, nil
+}
+func (*fakeQuery) Position(context.Context, string) (PositionResponse, error) {
+	return PositionResponse{}, nil
+}
+func (*fakeQuery) Trades(context.Context, string, int) (TradesResponse, error) {
+	return TradesResponse{}, nil
+}
+func (*fakeQuery) PNL(context.Context, string) (PNLResponse, error) { return PNLResponse{}, nil }
+func (*fakeQuery) Timeline(context.Context, string) (TimelineResponse, error) {
+	return TimelineResponse{}, nil
+}
+func (*fakeQuery) SystemStatus(context.Context, string) (SystemStatusResponse, error) {
+	return SystemStatusResponse{}, nil
+}
+
+func newCanonicalRuntimeDB(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func insertRuntimeAuditRecords(t *testing.T, path string, records []paperbroker.TMFAuditRecord) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	previous := ""
+	for index, record := range records {
+		payload := tmfAuditPayload{SchemaVersion: 1, Identity: record.CycleID + "|" + record.CurrentSHA256, Record: record}
+		raw := string(encodeJSONWithoutHTML(payload))
+		event := runtimeEvent{sequence: int64(index + 1), eventID: fmt.Sprintf("tmf-event-%d", index+1), eventType: "tmf.audit", cycleID: record.CycleID, payload: raw, previousEventHash: previous, createdRaw: record.EventAt}
+		event.eventHash = eventDigest(event, previous)
+		_, err = db.Exec(`INSERT INTO runtime_events(event_sequence,event_id,event_type,cycle_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?)`, event.sequence, event.eventID, event.eventType, event.cycleID, event.payload, nullableString(event.previousEventHash), event.eventHash, event.createdRaw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous = event.eventHash
+	}
+}
+
+func writeOperationFixture(t *testing.T, path, mode string) {
+	t.Helper()
+	recorder, err := operationlog.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 8, 26, 8, 15, 0, 0, taipei)
+	events := []operationlog.Event{
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: at, Details: map[string]any{"action": "enter", "side": "Buy"}},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "strategy", Stage: "strategy.opening_gap_guard", Status: "succeeded", OccurredAt: at.Add(time.Minute)},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "risk", Stage: "risk.evaluate", Status: "succeeded", OccurredAt: at.Add(2 * time.Minute)},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: at.Add(3 * time.Minute), Details: map[string]any{"client_order_id": "entry", "side": "Buy", "quantity": 1}},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: at.Add(4 * time.Minute), Details: map[string]any{"state": "filled", "position": 1}},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "broker.exit_submit", Status: "succeeded", OccurredAt: at.Add(5 * time.Minute), Details: map[string]any{"state": "filled"}},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "runtime", Stage: "paper-day.eod-safety", Status: "succeeded", OccurredAt: at.Add(6 * time.Minute)},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "broker.final_reconcile", Status: "succeeded", OccurredAt: at.Add(7 * time.Minute), Details: map[string]any{"position": 0}},
+	}
+	for _, event := range events {
+		recorder.Record(event)
+	}
+	if err = recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validAuditRecords(t *testing.T) []paperbroker.TMFAuditRecord {
+	t.Helper()
+	at := time.Date(2026, 8, 26, 9, 0, 0, 0, taipei)
+	evidence, err := paperrisk.NewEvidenceIdentity("risk_decision", "sqlite://risk/fixture", strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := paperrisk.TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
+	risk, err := paperrisk.EvaluateTMFPolicy13(context.Background(), paperrisk.TMFPolicy13Request{
+		Context: identity, Proposal: identity,
+		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000},
+		Order:       paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSideBuy, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800},
+		EvaluatedAt: at, Evidence: evidence,
+	})
+	if err != nil || !risk.Allowed() {
+		t.Fatalf("risk=%+v err=%v", risk, err)
+	}
+	ledger := paperbroker.NewLocalLedger()
+	_, err = ledger.SubmitTMF(context.Background(), paperbroker.TMFSubmitRequest{CommandID: "fixture-entry", CycleID: "paper-cycle-20260826", Session: paperbroker.TMFSessionDay, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: 31_800, RiskAuthorization: risk, EventAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orderID := "tmf-fixture-entry"
+	_, err = ledger.SettleTMF(context.Background(), paperbroker.TMFSettleRequest{OrderID: orderID, RequestedQuantity: 1, Market: paperbroker.TMFMarketSummary{EvidenceID: "market-fill", Contract: "TMFR1", Session: paperbroker.TMFSessionDay, ObservedAt: at.Add(time.Minute), Low: 44_900, High: 45_050, Close: 45_000, Completed: true}, EventAt: at.Add(2 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ledger.SnapshotTMF(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: "paper-cycle-20260826", Market: paperbroker.TMFMarketSummary{EvidenceID: "market-mark", Contract: "TMFR1", Session: paperbroker.TMFSessionDay, ObservedAt: at.Add(3 * time.Minute), Low: 45_000, High: 45_100, Close: 45_100, Completed: true}, EventAt: at.Add(4 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ledger.MonitorTMFStop(context.Background(), paperbroker.TMFStopRequest{OrderID: orderID, Market: paperbroker.TMFMarketSummary{EvidenceID: "market-stop", Contract: "TMFR1", Session: paperbroker.TMFSessionDay, ObservedAt: at.Add(time.Hour), Low: 45_050, High: 45_200, Close: 45_100, Completed: true}, EventAt: at.Add(time.Hour + time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ledger.ForceFlatTMF(context.Background(), paperbroker.TMFForceFlatRequest{CommandID: "fixture-exit", OrderID: orderID, Market: paperbroker.TMFMarketSummary{EvidenceID: "market-stop", Contract: "TMFR1", Session: paperbroker.TMFSessionDay, ObservedAt: time.Date(2026, 8, 26, 13, 45, 0, 0, taipei), Low: 45_100, High: 45_200, Close: 45_150, Completed: true}, EventAt: time.Date(2026, 8, 26, 13, 45, 0, 0, taipei)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ledger.SnapshotTMF(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: "paper-cycle-20260826", Market: paperbroker.TMFMarketSummary{EvidenceID: "market-final", Contract: "TMFR1", Session: paperbroker.TMFSessionDay, ObservedAt: time.Date(2026, 8, 26, 13, 45, 30, 0, taipei), Low: 45_100, High: 45_200, Close: 45_150, Completed: true}, EventAt: time.Date(2026, 8, 26, 13, 46, 0, 0, taipei)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := ledger.TMFAuditEvents()
+	records := make([]paperbroker.TMFAuditRecord, 0, len(events))
+	for _, event := range events {
+		records = append(records, event.Record())
+	}
+	return records
+}
+
+func fixedNow() time.Time { return time.Date(2026, 8, 26, 14, 0, 0, 0, taipei) }
+
+func timelineHasStage(events []TimelineEvent, stage TimelineStage) bool {
+	for _, event := range events {
+		if event.Stage == stage {
+			return true
+		}
+	}
+	return false
+}
+
+func contains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+var _ Query = (*Reader)(nil)
