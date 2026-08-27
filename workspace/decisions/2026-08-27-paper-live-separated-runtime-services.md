@@ -44,7 +44,7 @@ live_effect: none
 
 ## Completion Contract
 
-- Repository、CloudFormation、Host control、Workflows、Skills 與文件的正式環境介面使用 `paper`；歷史 `operational` 名稱只允許存在於一次性資料／pointer 遷移、`operational_release` domain term，或由 Host control 隱藏且只為 exact-digest rollback 相容保留的 Docker 私有名稱／Container health identity。
+- Repository、CloudFormation、Host control、Workflows、Skills 與文件的正式環境介面使用 `paper`；歷史 `operational` 名稱只允許存在於一次性資料／pointer 遷移、`operational_release` domain term，或由 Host control 隱藏且只為 exact-digest rollback 相容保留的 Docker 私有名稱、Container health identity、Host Broker filesystem adapter 與同步 digest pointer。這些私有相容面不得被 Live 掛載或成為新 caller 的正式介面。
 - `status` 可同時回報 `paper`、`live`、`development`；Paper healthy、Live stopped、Development stopped 是第一階段正常終態。
 - Live Container 有獨立目錄與 SQLite mount，不掛 Broker socket或 Secret，不能經 Host control 啟動。
 - `live-runtime-promotion.yml` 只呼叫固定 Live Promotion Document，該 Document 只把目前 Paper exact digest 建立為停止的零權限 Live 骨架。
