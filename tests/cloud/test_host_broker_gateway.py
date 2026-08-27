@@ -20,15 +20,15 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         root = pathlib.Path(self.temporary.name)
         self.release = root / "release"
-        self.operational = root / "operational"
+        self.paper = root / "paper"
         (self.release / "workspace/contexts").mkdir(parents=True)
-        (self.operational / "workspace/data").mkdir(parents=True)
-        (self.operational / "workspace/broker").mkdir(parents=True)
-        (self.operational / "runtime").mkdir(parents=True)
+        (self.paper / "workspace/data").mkdir(parents=True)
+        (self.paper / "workspace/broker").mkdir(parents=True)
+        (self.paper / "runtime").mkdir(parents=True)
         self.calls: list[tuple[str, list[str]]] = []
         self.gateway = gateway_module.Gateway(
             self.release,
-            self.operational,
+            self.paper,
             root / "secrets",
             runner=self._run,
         )
@@ -91,7 +91,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
         translated = self.calls[0][1]
         self.assertEqual(
             pathlib.Path(translated[translated.index("--authorization") + 1]),
-            self.operational / f"workspace/execution/authorizations/{client_order_id}.json",
+            self.paper / f"workspace/execution/authorizations/{client_order_id}.json",
         )
 
         rejected_arguments = [
@@ -302,7 +302,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(self.calls[0][0], "market")
         self.assertEqual(self.calls[0][1][0], "opening-observation")
 
-    def test_maps_persistent_outputs_to_operational_ebs(self) -> None:
+    def test_maps_persistent_outputs_to_paper_ebs(self) -> None:
         response = self.gateway.execute(
             {
                 "schema_version": 1,
@@ -324,7 +324,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
             arguments,
         )
         output = pathlib.Path(arguments[arguments.index("--output") + 1])
-        self.assertEqual(output, self.operational / "workspace/data/market/contracts.json")
+        self.assertEqual(output, self.paper / "workspace/data/market/contracts.json")
 
     def test_rejects_host_paths_text_output_and_unknown_fields(self) -> None:
         requests = [
@@ -372,7 +372,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
         self.assertEqual(environment["SJ_LOG_PATH"], "/run/aiql-broker/shioaji.log")
         self.assertEqual(
             environment["AIQL_MARKET_RUNTIME_ROOT"],
-            str(self.operational),
+            str(self.paper),
         )
         self.assertNotIn("AIQL_MARKET_CONTEXT_ROOT", environment)
 

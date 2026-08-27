@@ -1,0 +1,35 @@
+name: Promote Current Paper Image to Stopped Live
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: live-runtime-promotion
+  cancel-in-progress: false
+
+jobs:
+  stage-stopped-live:
+    runs-on: ubuntu-latest
+    environment: live-release
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_LIVE_PROMOTION_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Stage exact current Paper digest without activating Live
+        env:
+          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
+          DOCUMENT_NAME: ${{ vars.AWS_LIVE_PROMOTION_DOCUMENT_NAME }}
+        run: |
+          set -euo pipefail
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$DOCUMENT_NAME" --query Command.CommandId --output text)
+          if ! aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"; then
+            aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'
+            exit 1
+          fi
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'

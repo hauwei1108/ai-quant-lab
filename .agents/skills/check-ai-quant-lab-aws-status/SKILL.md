@@ -69,7 +69,7 @@ Runtime、Host Broker、Paper timers 與服務狀態只透過 `.github/workflows
    `failed` 說成無狀態。
 5. 從固定 status output 擷取：
    - Host Broker active／inactive、local socket、exact digest。
-   - Operational／Development Container running／stopped／absent 與 health。
+   - Paper／Live／Development Container running／stopped／absent 與 health；第一階段正常 Live 必須是 stopped。
    - 每個 Agent Paper timer 的 load、enabled／disabled、active／inactive、`safe_paused`。
    - Codex decision、session、failure-safety 與 eod service 的最後 result、exit status 與進出時間。
    - Recovery Gate 或讀取失敗訊號。
@@ -95,7 +95,7 @@ Runtime、Host Broker、Paper timers 與服務狀態只透過 `.github/workflows
 - `analysis_as_of`
 - AWS identity 與主 Stack
 - Host Broker
-- Operational／Development
+- Paper／Live／Development
 - Paper timers 與主要 services
 - CloudWatch Alarms
 - Workflow run URL、SHA、conclusion

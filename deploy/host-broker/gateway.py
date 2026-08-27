@@ -77,12 +77,12 @@ class Gateway:
     def __init__(
         self,
         release_root: pathlib.Path,
-        operational_root: pathlib.Path = pathlib.Path("/srv/aiql/operational"),
+        paper_root: pathlib.Path = pathlib.Path("/srv/aiql/paper"),
         secret_root: pathlib.Path = pathlib.Path("/run/aiql-secrets"),
         runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None,
     ) -> None:
         self.release_root = release_root.resolve()
-        self.operational_root = operational_root.resolve()
+        self.paper_root = paper_root.resolve()
         self.secret_root = secret_root.resolve()
         self._runner = runner or self._run_tool
 
@@ -250,7 +250,7 @@ class Gateway:
         runtime = pathlib.PurePosixPath("/var/lib/aiql")
         if source == runtime or runtime in source.parents:
             relative = source.relative_to(runtime)
-            target = self.operational_root / "runtime" / pathlib.Path(*relative.parts)
+            target = self.paper_root / "runtime" / pathlib.Path(*relative.parts)
         elif source == workspace or workspace in source.parents:
             relative = source.relative_to(workspace)
             persistent = relative.parts and relative.parts[0] in {
@@ -262,18 +262,18 @@ class Gateway:
                 "exports",
             }
             if persistent:
-                target = self.operational_root / "workspace" / pathlib.Path(*relative.parts)
+                target = self.paper_root / "workspace" / pathlib.Path(*relative.parts)
             elif mode == "read":
                 target = self.release_root / "workspace" / pathlib.Path(*relative.parts)
             else:
                 raise ProtocolError("output path is not persistent")
         else:
-            raise ProtocolError("path leaves the operational workspace")
+            raise ProtocolError("path leaves the Paper workspace")
 
         resolved_parent = target.parent.resolve(strict=False)
         allowed_roots = [
-            (self.operational_root / "runtime").resolve(strict=False),
-            (self.operational_root / "workspace").resolve(strict=False),
+            (self.paper_root / "runtime").resolve(strict=False),
+            (self.paper_root / "workspace").resolve(strict=False),
             (self.release_root / "workspace").resolve(strict=False),
         ]
         if not any(_inside(resolved_parent, root) or resolved_parent == root for root in allowed_roots):
@@ -292,7 +292,7 @@ class Gateway:
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
             "AIQL_REPOSITORY_ROOT": str(self.release_root),
-            "AIQL_MARKET_RUNTIME_ROOT": str(self.operational_root),
+            "AIQL_MARKET_RUNTIME_ROOT": str(self.paper_root),
             "SJ_LOG_PATH": "/run/aiql-broker/shioaji.log",
             "SHIOAJI_API_KEY": self._read_secret("SHIOAJI_API_KEY"),
             "SHIOAJI_SECRET_KEY": self._read_secret("SHIOAJI_SECRET_KEY"),

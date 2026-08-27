@@ -156,7 +156,7 @@ activation:
   cloud_zero_order_rehearsal_required: true
   exact_image_digest_context_required: true
   timers_safe_paused_before_activation_required: true
-  isolated_rehearsal_prefix: /srv/aiql/operational/exports/agent-paper-inputs/qa/<release-id>/
+  isolated_rehearsal_prefix: /srv/aiql/paper/exports/agent-paper-inputs/qa/<release-id>/
   rehearsal_runtime_consumption: forbidden
   activation_failure_release_effect: retire_without_timer_or_context
   missing_requirement_effect: paused_failed_closed

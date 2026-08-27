@@ -66,6 +66,14 @@ Agent 不是常駐交易迴圈的同義詞。Workflow 描述 Agent 與組織的�
 
 Go Operational Runtime 承接需要長時間、低歧義、狀態化、可恢復與可稽核的營運工作。
 
+AWS Runtime 在同一台 Linux 主機上分成三個明確環境：
+
+- `development`：按需工具與候選驗證，不掛 Broker socket。
+- `paper`：日常 Experimental Paper，獨立 SQLite、Context、排程與 Simulation Broker socket。
+- `live`：獨立 SQLite 與工作目錄；目前只有預設停止、零權限、無 Secret／Broker socket 的骨架。
+
+Paper release 可以建置新的 immutable Image；Live promotion 不能重建，只能在 Owner 人工批准後接收目前 Paper 使用的同一 exact digest。Live 啟用、獨立 Broker、風險設定及日常排程仍需未來另案批准。
+
 目前架構演進包含：
 
 - Runtime Cycle 與狀態基礎。

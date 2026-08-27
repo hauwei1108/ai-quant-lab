@@ -114,15 +114,15 @@ func TestSimulationTMFPositionRejectsOtherProducts(t *testing.T) {
 	}
 }
 
-func TestOperationalArtifactPathAcceptsOnlyTheGatewayTranslation(t *testing.T) {
+func TestPaperArtifactPathAcceptsOnlyTheGatewayTranslation(t *testing.T) {
 	workspace := filepath.FromSlash("/opt/aiql/workspace")
 	output := filepath.Join(workspace, "risk", "snapshots", "agent-paper-20260821-simulation-1.json")
-	hostArtifact := filepath.FromSlash("/srv/aiql/operational/workspace/risk/snapshots/agent-paper-20260821-simulation-1.json")
-	if !matchesOperationalArtifactPath(hostArtifact, output, workspace) {
+	hostArtifact := filepath.FromSlash("/srv/aiql/paper/workspace/risk/snapshots/agent-paper-20260821-simulation-1.json")
+	if !matchesPaperArtifactPath(hostArtifact, output, workspace) {
 		t.Fatal("registered host gateway translation must be accepted")
 	}
-	if matchesOperationalArtifactPath(filepath.FromSlash("/tmp/agent-paper.json"), output, workspace) {
-		t.Fatal("artifact outside the operational workspace must fail closed")
+	if matchesPaperArtifactPath(filepath.FromSlash("/tmp/agent-paper.json"), output, workspace) {
+		t.Fatal("artifact outside the Paper workspace must fail closed")
 	}
 }
 

@@ -45,15 +45,17 @@ func TestDecodeRejectsUnknownToolTrailingJSONAndNUL(t *testing.T) {
 	}
 }
 
-func TestRunRefusesOperationalEnvironment(t *testing.T) {
+func TestRunRefusesPaperAndLiveEnvironments(t *testing.T) {
 	root := fakeRepository(t)
 	runner, err := New(root, pythonExecutable())
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := runner.Run(context.Background(), "operational", Request{SchemaVersion: 1, Tool: "market", Arguments: []string{"status"}}, &bytes.Buffer{}, &bytes.Buffer{})
-	if code != 1 || err != ErrEnvironment {
-		t.Fatalf("code=%d err=%v", code, err)
+	for _, environment := range []string{"paper", "live", "operational"} {
+		code, runErr := runner.Run(context.Background(), environment, Request{SchemaVersion: 1, Tool: "market", Arguments: []string{"status"}}, &bytes.Buffer{}, &bytes.Buffer{})
+		if code != 1 || runErr != ErrEnvironment {
+			t.Fatalf("environment=%s code=%d err=%v", environment, code, runErr)
+		}
 	}
 }
 

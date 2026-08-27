@@ -1,6 +1,6 @@
 // Package cloudtool is the development-only container execution seam for the
 // deterministic Python Tools and the registered read-only daily Paper entry.
-// It never invokes a shell and cannot run in the operational container.
+// It never invokes a shell and cannot run in Paper or Live containers.
 package cloudtool
 
 import (

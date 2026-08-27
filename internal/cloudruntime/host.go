@@ -19,6 +19,12 @@ import (
 
 const healthSchemaVersion = 1
 
+const (
+	EnvironmentDevelopment = "development"
+	EnvironmentPaper       = "paper"
+	EnvironmentLive        = "live"
+)
+
 var (
 	ErrIntegrity             = errors.New("cloud runtime SQLite integrity is invalid")
 	ErrMissingDatabase       = errors.New("cloud runtime SQLite database is missing")
@@ -46,8 +52,8 @@ type Health struct {
 type Host struct{ config Config }
 
 func New(config Config) (*Host, error) {
-	if config.Environment != "development" && config.Environment != "operational" {
-		return nil, fmt.Errorf("cloud runtime environment must be development or operational")
+	if config.Environment != EnvironmentDevelopment && config.Environment != EnvironmentPaper && config.Environment != EnvironmentLive {
+		return nil, fmt.Errorf("cloud runtime environment must be development, paper, or live")
 	}
 	if strings.TrimSpace(config.DBPath) == "" || strings.TrimSpace(config.HealthPath) == "" {
 		return nil, fmt.Errorf("cloud runtime database and health paths are required")

@@ -41,7 +41,7 @@ func TestPaperDayNotificationUsesCanonicalSQLiteEvidence(t *testing.T) {
 	runtimeNow = func() time.Time { return time.Date(2026, 8, 25, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60)) }
 	t.Cleanup(func() { runtimeNow = originalNow })
 	database := filepath.Join(t.TempDir(), "runtime.sqlite3")
-	arguments := []string{"paper-day", "notification", "--environment", "operational", "--db", database, "--notification-component", "premarket", "--notification-status", "codex"}
+	arguments := []string{"paper-day", "notification", "--environment", "paper", "--db", database, "--notification-component", "premarket", "--notification-status", "codex"}
 
 	var stdout, stderr bytes.Buffer
 	if code := run(append(arguments, "--notification-operation", "check"), &stdout, &stderr); code != 0 {

@@ -56,7 +56,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	environment := flags.String("environment", "", "development or operational")
+	environment := flags.String("environment", "", "development, paper, or live")
 	dbPath := flags.String("db", "", "canonical SQLite path")
 	healthPath := flags.String("health", "/run/aiql/health.json", "ephemeral health path")
 	initializeIfMissing := flags.Bool("initialize-if-missing", false, "create canonical SQLite on explicit first boot")
@@ -91,7 +91,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	defer stop()
 	var operationSQLite *operationlog.SQLiteRecorder
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	if command == "paper-day" && dispatchCommand != "timeline" && *environment == "operational" {
+	if command == "paper-day" && dispatchCommand != "timeline" && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
 			path = os.Getenv("AIQL_OPERATION_LOG_DB")
@@ -188,7 +188,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		return encode(stdout, stderr, result)
 	case "capture-input":
-		if *environment != "operational" || *repositoryRoot == "" || *taskContextPath == "" || *outputPath == "" {
+		if *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *taskContextPath == "" || *outputPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper input capture configuration is incomplete")
 			return 2
 		}
@@ -253,7 +253,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	case "notification":
 		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true}
 		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true}
-		if *environment != "operational" || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
 			fmt.Fprintln(stderr, "Paper day notification configuration is invalid")
 			return 2
 		}
@@ -279,7 +279,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		return encode(stdout, stderr, map[string]any{"status": "observed", "trading_date": tradingDate, "component": *notificationComponent, "notification_status": *notificationStatus, "delivered": delivered, "simulation": true, "live_effect": "none"})
 	case "status", "rehearse-control", "activate":
-		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" {
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper control configuration is incomplete")
 			return 2
 		}
@@ -295,7 +295,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
 		if err != nil {
-			fmt.Fprintln(stderr, "Agent Paper operational SQLite is unavailable")
+			fmt.Fprintln(stderr, "Agent Paper SQLite is unavailable")
 			return 1
 		}
 		defer store.Close()
@@ -368,7 +368,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "events": events, "live_effect": "none"})
 	case "replay-entry":
-		if *environment != "operational" || *repositoryRoot == "" || *decisionPath == "" || *operationLogPath == "" || *replayID == "" || !*confirmSimulation {
+		if *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *decisionPath == "" || *operationLogPath == "" || *replayID == "" || !*confirmSimulation {
 			fmt.Fprintln(stderr, "Agent Paper entry replay configuration is incomplete")
 			return 2
 		}
@@ -380,7 +380,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		return encode(stdout, stderr, replayResult)
 	case "session":
-		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
 			return 2
 		}
@@ -413,7 +413,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		return encode(stdout, stderr, result)
 	case "eod-safety":
-		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *taskContextPath == "" {
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety configuration is incomplete")
 			return 2
 		}

@@ -200,7 +200,7 @@ Resources:
     DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
-      Description: SHIOAJI_API_KEY for AI Quant Lab operational runtime.
+      Description: SHIOAJI_API_KEY for AI Quant Lab Paper runtime.
       Name: !Sub /${ProjectName}/SHIOAJI_API_KEY
       Tags:
         - Key: Project
@@ -211,7 +211,7 @@ Resources:
     DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
-      Description: SHIOAJI_SECRET_KEY for AI Quant Lab operational runtime.
+      Description: SHIOAJI_SECRET_KEY for AI Quant Lab Paper runtime.
       Name: !Sub /${ProjectName}/SHIOAJI_SECRET_KEY
       Tags:
         - Key: Project
@@ -371,6 +371,31 @@ Resources:
           install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
 
+  RuntimeLayoutAssociation:
+    Type: AWS::SSM::Association
+    DependsOn: RuntimeInstance
+    Properties:
+      AssociationName: !Sub ${ProjectName}-runtime-layout
+      Name: AWS-RunShellScript
+      Targets:
+        - Key: InstanceIds
+          Values:
+            - !Ref RuntimeInstance
+      WaitForSuccessTimeoutSeconds: 300
+      Parameters:
+        commands:
+          - |
+              set -euo pipefail
+              if test -d /srv/aiql/operational && ! test -e /srv/aiql/paper; then
+                ln -s /srv/aiql/operational /srv/aiql/paper
+              fi
+              if test -s /srv/aiql/deployments/operational.current && ! test -s /srv/aiql/deployments/paper.current; then
+                cp -f /srv/aiql/deployments/operational.current /srv/aiql/deployments/paper.current
+              fi
+              install -d -m 0755 /srv/aiql/paper/runtime /srv/aiql/paper/workspace/{data,risk,execution,broker,automation} /srv/aiql/paper/exports
+              install -d -m 0755 /srv/aiql/live/runtime /srv/aiql/live/workspace/{data,risk,execution,broker,automation} /srv/aiql/live/exports
+              chown -R 10001:10001 /srv/aiql/paper /srv/aiql/live
+
   HostControlAssociation:
     Type: AWS::SSM::Association
     DependsOn: ShioajiValidationAssociation
@@ -395,12 +420,12 @@ Resources:
               SECRET_PREFIX="/${ProjectName}"
               RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
               CONTROL_LOCK="/var/lib/aiql-host/control.lock"
-              HOST_BROKER_REQUIRED="/srv/aiql/deployments/operational.host-broker-required"
+              HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
               install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
               install -d -m 0700 /var/lib/aiql-host
 
               require_environment() {
-                case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
+                case "$1" in development|paper|live) ;; *) echo "environment must be development, paper, or live" >&2; exit 2;; esac
               }
 
               require_image_digest() {
@@ -410,7 +435,12 @@ Resources:
                 fi
               }
 
-              container_name() { printf 'aiql-%s' "$1"; }
+              container_name() {
+                case "$1" in
+                  paper) printf 'aiql-operational' ;;
+                  *) printf 'aiql-%s' "$1" ;;
+                esac
+              }
 
               report_agent_paper_timer() {
                 local unit="$1" load_state=unknown unit_file_state=unknown active_state=unknown safe_paused query_failed
@@ -469,6 +499,21 @@ Resources:
                   "$unit" "$load_state" "$active_state" "$service_result" "$exec_main_status" "$active_enter" "$inactive_enter"
               }
 
+              require_paper_services_idle() {
+                local unit
+                for unit in \
+                  aiql-agent-paper-decision-premarket.service \
+                  aiql-agent-paper-decision-intraday.service \
+                  aiql-agent-paper-session.service \
+                  aiql-agent-paper-failure-safety.service \
+                  aiql-agent-paper-eod.service; do
+                  if systemctl is-active --quiet "$unit"; then
+                    echo "Paper release refused while $unit is active" >&2
+                    return 1
+                  fi
+                done
+              }
+
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
@@ -522,8 +567,8 @@ Resources:
                 base="/srv/aiql/$environment"
                 current="/srv/aiql/deployments/$environment.current"
                 previous="/srv/aiql/deployments/$environment.previous"
-                if test "$environment" = operational && test -e "$RECOVERY_GATE"; then
-                  echo "operational recovery requires approved Broker reconciliation" >&2
+                if test "$environment" = paper && test -e "$RECOVERY_GATE"; then
+                  echo "Paper recovery requires approved Broker reconciliation" >&2
                   exit 1
                 fi
                 docker pull "$image" >/dev/null
@@ -533,16 +578,19 @@ Resources:
                   test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
                   initialize=true
                 fi
-                if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+                if test "$environment" != live && fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
                   secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
                 fi
-                if test "$environment" = operational; then
+                if test "$environment" = paper; then
                   test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
                   fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
                   fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
                   /usr/local/bin/aiql-install-host-broker "$image"
                   host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
                   restart=unless-stopped
+                  memory=512m
+                elif test "$environment" = live; then
+                  restart=no
                   memory=512m
                 else
                   restart=no
@@ -551,6 +599,9 @@ Resources:
                 if test -s "$current" && test "$(cat "$current")" != "$image"; then cp -f "$current" "$previous"; fi
                 printf '%s\n' "$image" >"$current.tmp"
                 mv -f "$current.tmp" "$current"
+                if test "$environment" = paper; then
+                  docker stop -t 20 "$(container_name paper)" >/dev/null 2>&1 || true
+                fi
                 docker rm -f "$name" >/dev/null 2>&1 || true
                 docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
                   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -569,7 +620,7 @@ Resources:
                   --mount "type=bind,source=$base/workspace/qa,target=/opt/aiql/workspace/qa" \
                   --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
                   "${!secret_mounts[@]}" "${!host_mounts[@]}" "$image" >/dev/null
-              if test "$environment" = operational; then
+              if test "$environment" = paper; then
                 docker start "$name" >/dev/null
                 touch "$HOST_BROKER_REQUIRED"
               fi
@@ -578,6 +629,7 @@ Resources:
               start_container() {
                 local environment="$1" name current
                 require_environment "$environment"
+                test "$environment" != live || { echo "live activation is not implemented; explicit Owner approval and a separate Live release are required" >&2; exit 1; }
                 name=$(container_name "$environment")
                 if docker start "$name" >/dev/null 2>&1; then return 0; fi
                 current="/srv/aiql/deployments/$environment.current"
@@ -592,7 +644,7 @@ Resources:
                 for attempt in $(seq 1 24); do
                   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null || true)
                   if test "$state" = "running healthy"; then
-                    if test "$environment" != operational || { systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; }; then
+                    if test "$environment" != paper || { systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; }; then
                       return 0
                     fi
                   fi
@@ -604,7 +656,7 @@ Resources:
               install_agent_paper_host_control() {
                 local requirement="$1" temporary
                 temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-XXXXXX)
-                if docker cp aiql-operational:/opt/aiql/host-control/aiql-agent-paper "$temporary" >/dev/null 2>&1; then
+                if docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper" "$temporary" >/dev/null 2>&1; then
                   chmod 0755 "$temporary"
                   mv -f "$temporary" /usr/local/bin/aiql-agent-paper
                   /usr/local/bin/aiql-agent-paper install
@@ -612,10 +664,10 @@ Resources:
                 fi
                 rm -f "$temporary"
                 if test "$requirement" = optional; then
-                  echo "Agent Paper Host control installation deferred; current operational image does not provide it."
+                  echo "Agent Paper Host control installation deferred; current Paper image does not provide it."
                   return 0
                 fi
-                echo "Agent Paper Host control is missing from the exact operational image" >&2
+                echo "Agent Paper Host control is missing from the exact Paper image" >&2
                 return 1
               }
 
@@ -633,54 +685,73 @@ Resources:
                 /usr/local/bin/aiql-validate-shioaji "$image"
               }
 
-              release_candidate() {
+              release_paper_candidate() {
                 local image="$1" previous=""
                 require_image_digest "$image"
-                test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires approved Broker reconciliation" >&2; return 1; }
-                test ! -s /srv/aiql/deployments/operational.current || previous=$(cat /srv/aiql/deployments/operational.current)
+                require_paper_services_idle
+                test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires approved Broker reconciliation" >&2; return 1; }
+                test ! -s /srv/aiql/deployments/paper.current || previous=$(cat /srv/aiql/deployments/paper.current)
 
                 reclaim_unused_docker_images
 
                 if ! validate_shioaji_candidate "$image"; then
-                  release_alert "AI Quant Lab candidate validation failed; current operational release was not changed."
+                  release_alert "AI Quant Lab candidate validation failed; current Paper release was not changed."
                   return 1
                 fi
                 if ! deploy_container development "$image" || ! start_container development; then
-                  release_alert "AI Quant Lab development deployment failed; current operational release was not changed."
+                  release_alert "AI Quant Lab development deployment failed; current Paper release was not changed."
                   return 1
                 fi
                 if ! wait_healthy development; then
                   docker rm -f aiql-development >/dev/null 2>&1 || true
-                  release_alert "AI Quant Lab development health check failed; current operational release was not changed."
+                  release_alert "AI Quant Lab development health check failed; current Paper release was not changed."
                   return 1
                 fi
                 docker stop -t 20 aiql-development >/dev/null 2>&1 || true
 
-                if deploy_container operational "$image" && wait_healthy operational && install_agent_paper_host_control required; then
-                  echo "release succeeded image=$image transaction_authority=false live_effect=none"
+                require_paper_services_idle
+                if deploy_container paper "$image" && wait_healthy paper && install_agent_paper_host_control required; then
+                  rm -f /srv/aiql/deployments/operational.current /srv/aiql/deployments/operational.previous
+                  echo "Paper release succeeded image=$image transaction_authority=false live_effect=none"
                   return 0
                 fi
 
-                if test -n "$previous" && deploy_container operational "$previous" && wait_healthy operational && install_agent_paper_host_control optional; then
+                if test -n "$previous" && deploy_container paper "$previous" && wait_healthy paper && install_agent_paper_host_control optional; then
                   release_alert "AI Quant Lab release failed; automatic rollback succeeded."
                   echo "rollback succeeded image=$previous transaction_authority=false live_effect=none" >&2
                   return 1
                 fi
 
-                docker rm -f aiql-operational >/dev/null 2>&1 || true
+                docker rm -f "$(container_name paper)" >/dev/null 2>&1 || true
                 systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
                 touch "$RECOVERY_GATE"
                 aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
-                  --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=${ProjectName}}],Value=0,Unit=Count" >/dev/null 2>&1 || true
-                release_alert "AI Quant Lab automatic rollback failed; operational stopped and reconciliation is required."
-                echo "automatic rollback failed; operational stopped transaction_authority=false live_effect=none" >&2
+                  --metric-data "MetricName=PaperContainerHealthy,Dimensions=[{Name=Project,Value=${ProjectName}}],Value=0,Unit=Count" >/dev/null 2>&1 || true
+                release_alert "AI Quant Lab automatic rollback failed; Paper stopped and reconciliation is required."
+                echo "automatic rollback failed; paper stopped transaction_authority=false live_effect=none" >&2
                 return 1
+              }
+
+              stage_live_from_paper() {
+                local image paper_container paper_image paper_state state
+                test -s /srv/aiql/deployments/paper.current || { echo "no current exact Paper digest" >&2; return 1; }
+                image=$(cat /srv/aiql/deployments/paper.current)
+                require_image_digest "$image"
+                paper_container=$(container_name paper)
+                paper_state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+                paper_image=$(docker inspect --format '{{.Config.Image}}' "$paper_container" 2>/dev/null || true)
+                test "$paper_state" = "running healthy" || { echo "current Paper runtime is not healthy" >&2; return 1; }
+                test "$paper_image" = "$image" || { echo "Paper runtime digest does not match paper.current" >&2; return 1; }
+                deploy_container live "$image"
+                state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+                test "$state" = created || test "$state" = exited || { echo "Live skeleton must remain stopped" >&2; return 1; }
+                echo "Live skeleton staged from Paper image=$image state=$state transaction_authority=false live_effect=none"
               }
 
               action="$1"
               shift
               case "$action" in
-                status|logs) ;;
+                status|logs|container-name) ;;
                 run-host-tool)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
@@ -701,15 +772,20 @@ Resources:
               case "$action" in
                 deploy)
                   test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
+                  test "$1" != live || { echo "direct Live deployment is forbidden; use stage-live" >&2; exit 2; }
                   deploy_container "$1" "$2"
-                  if test "$1" = operational; then
-                    wait_healthy operational
+                  if test "$1" = paper; then
+                    wait_healthy paper
                     install_agent_paper_host_control required
                   fi
                   ;;
                 release)
                   test "$#" -eq 1 || { echo "usage: aiql-host release IMAGE_DIGEST" >&2; exit 2; }
-                  release_candidate "$1"
+                  release_paper_candidate "$1"
+                  ;;
+                stage-live)
+                  test "$#" -eq 0 || { echo "usage: aiql-host stage-live" >&2; exit 2; }
+                  stage_live_from_paper
                   ;;
                 validate-shioaji)
                   test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
@@ -719,6 +795,11 @@ Resources:
                   test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
                   install_agent_paper_host_control optional
                   ;;
+                container-name)
+                  test "$#" -eq 1 || { echo "usage: aiql-host container-name ENV" >&2; exit 2; }
+                  require_environment "$1"
+                  container_name "$1"
+                  ;;
                 status)
                   if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
                     host_digest=$(basename "$(readlink -f /opt/aiql/host-broker/current)")
@@ -726,10 +807,11 @@ Resources:
                   else
                     echo "host-broker inactive socket=local"
                   fi
-                  for environment in operational development; do
+                  for environment in paper live development; do
                     name=$(container_name "$environment")
                     docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
                   done
+                  live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
                   report_agent_paper_timer "aiql-agent-paper-session.timer"
                   report_agent_paper_timer "aiql-agent-paper-decision-premarket.timer"
                   report_agent_paper_timer "aiql-agent-paper-decision-intraday.timer"
@@ -739,12 +821,13 @@ Resources:
                   report_agent_paper_service "aiql-agent-paper-session.service"
                   report_agent_paper_service "aiql-agent-paper-failure-safety.service"
                   report_agent_paper_service "aiql-agent-paper-eod.service"
+                  test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
                   ;;
                 start|stop)
                   test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
                   require_environment "$1"
-                  if test "$action" = start && test "$1" = operational && test -e "$RECOVERY_GATE"; then
-                    echo "operational recovery requires approved Broker reconciliation" >&2
+                  if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then
+                    echo "Paper recovery requires approved Broker reconciliation" >&2
                     exit 1
                   fi
                   if test "$action" = start; then
@@ -758,7 +841,7 @@ Resources:
                   test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
                   systemctl start aiql-watchdog.timer
                   rm -f "$RECOVERY_GATE"
-                  echo "recovery gate cleared; operational remains stopped"
+                  echo "recovery gate cleared; Paper remains stopped"
                   ;;
                 logs)
                   test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
@@ -774,8 +857,8 @@ Resources:
                   ;;
                 run-host-tool)
                   test "$#" -eq 1 || { echo "usage: aiql-host run-host-tool REQUEST_BASE64URL" >&2; exit 2; }
-                  test -s /srv/aiql/deployments/operational.current || { echo "no current operational exact digest" >&2; exit 1; }
-                  image=$(cat /srv/aiql/deployments/operational.current)
+                  test -s /srv/aiql/deployments/paper.current || { echo "no current Paper exact digest" >&2; exit 1; }
+                  image=$(cat /srv/aiql/deployments/paper.current)
                   fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
                   fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
                   /usr/local/bin/aiql-install-host-broker "$image"
@@ -795,7 +878,7 @@ Resources:
                   aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
                   ;;
                 *)
-                  echo "action must be deploy, release, validate-shioaji, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+                  echo "action must be deploy, release, stage-live, validate-shioaji, install-agent-paper, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
                   exit 2
                   ;;
               esac
@@ -808,23 +891,25 @@ Resources:
               REGION="${AWS::Region}"
               PROJECT="${ProjectName}"
               metric=0
+              live_metric=1
+              paper_container=$(/usr/local/bin/aiql-host container-name paper)
               recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
-              host_broker_required=/srv/aiql/deployments/operational.host-broker-required
+              host_broker_required=/srv/aiql/deployments/paper.host-broker-required
               if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"; then
                 metric=1
               fi
-              if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
+              if test "$metric" -eq 1 && test -s /srv/aiql/deployments/paper.current; then
                 if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
-                  image=$(cat /srv/aiql/deployments/operational.current)
-                  /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
+                  image=$(cat /srv/aiql/deployments/paper.current)
+                  /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
                 fi
-                state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
                 if test "$state" != "running healthy"; then
-                  image=$(cat /srv/aiql/deployments/operational.current)
-                  /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
+                  image=$(cat /srv/aiql/deployments/paper.current)
+                  /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
                   for attempt in $(seq 1 18); do
                     sleep 5
-                    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
                     test "$state" = "running healthy" && break
                   done
                 fi
@@ -833,14 +918,21 @@ Resources:
                   systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || metric=0
                 fi
               fi
+              live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+              if test "$live_state" = running; then
+                live_metric=0
+                docker stop -t 20 aiql-live >/dev/null 2>&1 || true
+              fi
               aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
-                --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
-              test "$metric" -eq 1
+                --metric-data "MetricName=PaperContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
+              aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+                --metric-data "MetricName=LiveSkeletonStopped,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$live_metric,Unit=Count"
+              test "$metric" -eq 1 && test "$live_metric" -eq 1
               AIQL_WATCHDOG
               chmod 0755 /usr/local/bin/aiql-watchdog
               cat >/etc/systemd/system/aiql-watchdog.service <<'WATCHDOG_SERVICE'
               [Unit]
-              Description=AI Quant Lab operational container watchdog
+              Description=AI Quant Lab Paper container watchdog
               After=docker.service network-online.target
               [Service]
               Type=oneshot
@@ -848,7 +940,7 @@ Resources:
               WATCHDOG_SERVICE
               cat >/etc/systemd/system/aiql-watchdog.timer <<'WATCHDOG_TIMER'
               [Unit]
-              Description=Check AI Quant Lab operational container every five minutes
+              Description=Check AI Quant Lab Paper container every five minutes
               [Timer]
               OnBootSec=3min
               OnUnitActiveSec=5min
@@ -861,7 +953,7 @@ Resources:
 
   ShioajiValidationAssociation:
     Type: AWS::SSM::Association
-    DependsOn: RuntimeInstance
+    DependsOn: RuntimeLayoutAssociation
     Properties:
       AssociationName: !Sub ${ProjectName}-shioaji-validation
       Name: AWS-RunShellScript
@@ -879,8 +971,8 @@ Resources:
               id aiql-broker >/dev/null 2>&1 || useradd --uid 10002 --gid aiql-broker --groups aiql-runtime --home-dir /var/lib/aiql-broker --shell /sbin/nologin --system aiql-broker
               install -d -o aiql-broker -g aiql-broker -m 0700 /var/lib/aiql-broker
               install -d -o root -g root -m 0755 /opt/aiql/host-broker/releases
-              chgrp -R aiql-runtime /srv/aiql/operational
-              chmod -R g+rwX /srv/aiql/operational
+              chgrp -R aiql-runtime /srv/aiql/paper
+              chmod -R g+rwX /srv/aiql/paper
 
               cat >/etc/systemd/system/aiql-host-broker.service <<'HOST_BROKER_SERVICE'
               [Unit]
@@ -906,7 +998,7 @@ Resources:
               PrivateTmp=true
               ProtectHome=true
               ProtectSystem=strict
-              ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/operational /var/lib/aiql-broker
+              ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/paper /var/lib/aiql-broker
               RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
               LockPersonality=true
               MemoryDenyWriteExecute=true
@@ -967,20 +1059,20 @@ Resources:
               #!/bin/bash
               set -euo pipefail
               request="$1"
-              image=$(cat /srv/aiql/deployments/operational.current)
+              image=$(cat /srv/aiql/deployments/paper.current)
               docker rm -f aiql-host-tool >/dev/null 2>&1 || true
               cleanup_host_tool() { docker rm -f aiql-host-tool >/dev/null 2>&1 || true; }
               trap cleanup_host_tool EXIT
               docker run --rm --name aiql-host-tool --network none --memory 128m --cpus 0.5 \
                 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
-                --mount type=bind,source=/srv/aiql/operational/runtime,target=/var/lib/aiql \
-                --mount type=bind,source=/srv/aiql/operational/workspace/data,target=/opt/aiql/workspace/data \
-                --mount type=bind,source=/srv/aiql/operational/workspace/risk,target=/opt/aiql/workspace/risk \
-                --mount type=bind,source=/srv/aiql/operational/workspace/execution,target=/opt/aiql/workspace/execution \
-                --mount type=bind,source=/srv/aiql/operational/workspace/broker,target=/opt/aiql/workspace/broker \
-                --mount type=bind,source=/srv/aiql/operational/workspace/automation,target=/opt/aiql/workspace/automation \
-                --mount type=bind,source=/srv/aiql/operational/exports,target=/opt/aiql/workspace/exports \
+                --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql \
+                --mount type=bind,source=/srv/aiql/paper/workspace/data,target=/opt/aiql/workspace/data \
+                --mount type=bind,source=/srv/aiql/paper/workspace/risk,target=/opt/aiql/workspace/risk \
+                --mount type=bind,source=/srv/aiql/paper/workspace/execution,target=/opt/aiql/workspace/execution \
+                --mount type=bind,source=/srv/aiql/paper/workspace/broker,target=/opt/aiql/workspace/broker \
+                --mount type=bind,source=/srv/aiql/paper/workspace/automation,target=/opt/aiql/workspace/automation \
+                --mount type=bind,source=/srv/aiql/paper/exports,target=/opt/aiql/workspace/exports \
                 --tmpfs /tmp:rw,noexec,nosuid,size=16m --tmpfs /home/aiql:rw,noexec,nosuid,size=16m \
                 "$image" quant-host-tool --request "$request"
               HOST_TOOL_RUNNER
@@ -1006,10 +1098,10 @@ Resources:
                 exit 2
               fi
               prior_image=""
-              test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
-              validation_dir=/srv/aiql/operational/runtime/candidate-validation
-              market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
-              agent_paper_context=/srv/aiql/operational/workspace/automation/agent-paper-broker-context.json
+              test ! -s /srv/aiql/deployments/paper.current || prior_image=$(cat /srv/aiql/deployments/paper.current)
+              validation_dir=/srv/aiql/paper/runtime/candidate-validation
+              market_artifact=/srv/aiql/paper/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
+              agent_paper_context=/srv/aiql/paper/workspace/automation/agent-paper-broker-context.json
               agent_paper_context_created=false
               cleanup_validation() {
                 local cleanup_secrets=false
@@ -1072,7 +1164,7 @@ Resources:
               broker_status=0
               broker_output=$(timeout 180s docker run --rm --name aiql-shioaji-broker-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=operational-validation \
+                --env AIQL_ENVIRONMENT=paper-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
@@ -1084,7 +1176,7 @@ Resources:
               market_status=0
               market_output=$(timeout 180s docker run --rm --name aiql-shioaji-market-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=operational-validation \
+                --env AIQL_ENVIRONMENT=paper-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
@@ -1096,7 +1188,7 @@ Resources:
               simulation_status=0
               simulation_output=$(timeout 180s docker run --rm --name aiql-shioaji-simulation-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=operational-validation \
+                --env AIQL_ENVIRONMENT=paper-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
                 "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json) || simulation_status=$?
@@ -1193,23 +1285,41 @@ Resources:
       Threshold: 1
       TreatMissingData: breaching
 
-  OperationalContainerAlarm:
+  PaperContainerAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmActions:
         - !Ref AlertTopic
-      AlarmDescription: Operational container remained unhealthy after watchdog restart.
+      AlarmDescription: Paper container remained unhealthy after watchdog restart.
       ComparisonOperator: LessThanThreshold
       Dimensions:
         - Name: Project
           Value: !Ref ProjectName
       EvaluationPeriods: 1
-      MetricName: OperationalContainerHealthy
+      MetricName: PaperContainerHealthy
       Namespace: AIQuantLab
       Period: 300
       Statistic: Minimum
       Threshold: 1
       TreatMissingData: breaching
+
+  LiveSkeletonAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions:
+        - !Ref AlertTopic
+      AlarmDescription: Stopped zero-authority Live skeleton was unexpectedly running.
+      ComparisonOperator: LessThanThreshold
+      Dimensions:
+        - Name: Project
+          Value: !Ref ProjectName
+      EvaluationPeriods: 1
+      MetricName: LiveSkeletonStopped
+      Namespace: AIQuantLab
+      Period: 300
+      Statistic: Minimum
+      Threshold: 1
+      TreatMissingData: notBreaching
 
   BackupRole:
     Type: AWS::IAM::Role
@@ -1264,10 +1374,11 @@ Resources:
     Properties:
       DocumentType: Command
       Name: !Sub ${ProjectName}-release-runtime
+      UpdateMethod: NewVersion
       TargetType: /AWS::EC2::Instance
       Content:
         schemaVersion: "2.2"
-        description: Validate and release one exact immutable image with automatic fail-closed rollback.
+        description: Validate and release one exact immutable Paper image with automatic fail-closed rollback.
         parameters:
           ImageDigest:
             type: String
@@ -1279,6 +1390,22 @@ Resources:
             inputs:
               runCommand:
                 - sudo /usr/local/bin/aiql-host release "$SSM_ImageDigest"
+
+  LivePromotionDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      Name: !Sub ${ProjectName}-stage-live-runtime
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "2.2"
+        description: Stage the exact current Paper image as a stopped zero-authority Live skeleton.
+        mainSteps:
+          - action: aws:runShellScript
+            name: stageLiveRuntime
+            inputs:
+              runCommand:
+                - sudo /usr/local/bin/aiql-host stage-live
 
   CloudOperationsDocument:
     Type: AWS::SSM::Document
@@ -1327,7 +1454,8 @@ Resources:
             interpolationType: ENV_VAR
             allowedValues:
               - development
-              - operational
+              - paper
+              - live
           Lines:
             type: String
             default: "200"
@@ -1421,6 +1549,36 @@ Resources:
                   - ssm:GetCommandInvocation
                 Resource: "*"
 
+  GitHubLivePromotionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:live-release
+      Policies:
+        - PolicyName: StageExactPaperDigestAsStoppedLive
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${LivePromotionDocument}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${RuntimeInstance}
+              - Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+
   GitHubOperationsRole:
     Type: AWS::IAM::Role
     Properties:
@@ -1460,12 +1618,16 @@ Outputs:
     Value: !GetAtt RuntimeRepository.RepositoryUri
   GitHubDeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
+  GitHubLivePromotionRoleArn:
+    Value: !GetAtt GitHubLivePromotionRole.Arn
   GitHubOperationsRoleArn:
     Value: !GetAtt GitHubOperationsRole.Arn
   OpenAIPaperDecisionSecretArn:
     Value: !Ref OpenAIPaperDecisionSecret
   RuntimeReleaseDocumentName:
     Value: !Ref RuntimeReleaseDocument
+  LivePromotionDocumentName:
+    Value: !Ref LivePromotionDocument
   CloudOperationsDocumentName:
     Value: !Ref CloudOperationsDocument
   DataVolumeId:

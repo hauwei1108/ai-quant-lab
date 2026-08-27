@@ -205,7 +205,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
         template = paper_runtime_source()
-        self.assertIn('qa_root="/srv/aiql/operational/exports/agent-paper-inputs/qa/$release_id"', template)
+        self.assertIn('qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"', template)
         self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', template)
         self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"\n                  stage_decision', template)
         self.assertIn("agent-paper-rehearse-premarket-input", template)

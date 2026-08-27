@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// InputSnapshot is the sanitized, immutable bridge from the operational AWS
+// InputSnapshot is the sanitized, immutable bridge from the Paper AWS
 // runtime to the decision-only GitHub job. It never contains credentials,
-// account identifiers, orders, or the operational SQLite database.
+// account identifiers, orders, or the Paper SQLite database.
 type InputSnapshot struct {
 	SchemaVersion           int             `json:"agent_paper_input_schema_version"`
 	TradingDate             string          `json:"trading_date"`

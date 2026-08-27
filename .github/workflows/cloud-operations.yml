@@ -41,7 +41,8 @@ on:
         type: choice
         options:
           - development
-          - operational
+          - paper
+          - live
       lines:
         description: Log line count
         required: false

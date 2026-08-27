@@ -17,7 +17,7 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 	directory := t.TempDir()
 	healthPath := filepath.Join(directory, "run", "health.json")
 	host, err := New(Config{
-		Environment:         "operational",
+		Environment:         EnvironmentPaper,
 		DBPath:              filepath.Join(directory, "runtime.sqlite3"),
 		HealthPath:          healthPath,
 		InitializeIfMissing: true,
@@ -61,7 +61,7 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 func TestCheckFailsClosedForCorruptEventChain(t *testing.T) {
 	directory := t.TempDir()
 	dbPath := filepath.Join(directory, "runtime.sqlite3")
-	host, err := New(Config{Environment: "development", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json"), InitializeIfMissing: true})
+	host, err := New(Config{Environment: EnvironmentDevelopment, DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json"), InitializeIfMissing: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestCheckFailsClosedForCorruptEventChain(t *testing.T) {
 func TestCheckFailsClosedWhenDatabaseIsMissing(t *testing.T) {
 	directory := t.TempDir()
 	host, err := New(Config{
-		Environment: "operational",
+		Environment: EnvironmentPaper,
 		DBPath:      filepath.Join(directory, "runtime.sqlite3"),
 		HealthPath:  filepath.Join(directory, "health.json"),
 	})
@@ -105,13 +105,33 @@ func TestCheckFailsClosedWhenDatabaseIsMissing(t *testing.T) {
 	}
 }
 
+func TestLiveHealthNeverGrantsTransactionAuthority(t *testing.T) {
+	directory := t.TempDir()
+	host, err := New(Config{
+		Environment:         EnvironmentLive,
+		DBPath:              filepath.Join(directory, "runtime.sqlite3"),
+		HealthPath:          filepath.Join(directory, "health.json"),
+		InitializeIfMissing: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := host.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health.Environment != EnvironmentLive || health.TransactionAuthority || health.LiveEffect != "none" {
+		t.Fatalf("live skeleton expanded authority: %+v", health)
+	}
+}
+
 func TestCheckFailsClosedForCorruptSQLiteFile(t *testing.T) {
 	directory := t.TempDir()
 	dbPath := filepath.Join(directory, "runtime.sqlite3")
 	if err := os.WriteFile(dbPath, []byte("not a sqlite database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	host, err := New(Config{Environment: "operational", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
+	host, err := New(Config{Environment: EnvironmentPaper, DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +159,7 @@ func TestCheckFailsClosedForEmptyOrUninitializedSQLite(t *testing.T) {
 		} else if err := os.WriteFile(dbPath, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		host, err := New(Config{Environment: "operational", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
+		host, err := New(Config{Environment: EnvironmentPaper, DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,9 +172,9 @@ func TestCheckFailsClosedForEmptyOrUninitializedSQLite(t *testing.T) {
 
 func TestNewRejectsUnknownEnvironmentAndMissingPaths(t *testing.T) {
 	for _, config := range []Config{
-		{Environment: "live", DBPath: "runtime.sqlite3", HealthPath: "health.json"},
-		{Environment: "development", HealthPath: "health.json"},
-		{Environment: "operational", DBPath: "runtime.sqlite3"},
+		{Environment: "operational", DBPath: "runtime.sqlite3", HealthPath: "health.json"},
+		{Environment: EnvironmentDevelopment, HealthPath: "health.json"},
+		{Environment: EnvironmentPaper, DBPath: "runtime.sqlite3"},
 	} {
 		if _, err := New(config); err == nil {
 			t.Fatalf("accepted config: %+v", config)

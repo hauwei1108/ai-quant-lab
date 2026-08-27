@@ -1,5 +1,5 @@
 // Package hosttool provides the narrow Unix-socket client used by the
-// operational container to invoke the host-native Shioaji Tool gateway.
+// Paper container to invoke the host-native Shioaji Tool gateway.
 package hosttool
 
 import (

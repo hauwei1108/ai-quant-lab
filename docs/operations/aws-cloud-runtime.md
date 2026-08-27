@@ -4,8 +4,8 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 ## 架構
 
-- `ap-east-2` 單一 ARM Linux EC2；Operational Container 常駐，Development Container 按需啟動。
-- Shioaji 只在同機 Linux Host Broker Gateway 執行，Container 經 Unix Socket 呼叫。
+- `ap-east-2` 單一 ARM Linux EC2；Paper Container 常駐，Live Container 是預設停止且零權限的獨立骨架，Development Container 按需啟動。
+- Shioaji 只在同機 Linux Paper Host Broker Gateway 執行，Paper Container 經 Unix Socket 呼叫；Live Container 不掛載該 Socket 或任何交易 Secret。
 - SQLite 與工作資料位於保留的加密 EBS；交換資料使用 S3；映像使用 ECR immutable exact digest。
 - EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。一般有界 CloudFormation 開發可使用 DPAPI 保護的專用 Codex development profile；超出白名單的 IAM、Secret、SSM remote control 或其他高權限變更只使用 AWS IAM Identity Center 短期 SSO。
 - CloudWatch 與 SNS 負責健康監控和告警。Repository 不含秘密、Runtime DB、log 或逐次 Evidence。
@@ -18,17 +18,21 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 2. 找出 ARM64 child digest；Critical 或 High 漏洞非零就停止。
 3. 在 AWS 以固定 Shioaji read-only 契約驗證候選，不啟用 CA、交易訂閱或委託。
 4. 啟動隔離的 Development Container 並驗證健康。
-5. 發布 Operational Container 與同 digest Host Gateway。
-6. 新版失敗時自動回復前一個 exact digest；回復也失敗時移除 Operational Container、停止 Host Broker、建立 Reconciliation Gate 並發 SNS 告警。
+5. 發布 Paper Container 與同 digest Host Gateway。
+6. 新版失敗時自動回復前一個 exact digest；回復也失敗時移除 Paper Container、停止 Host Broker、建立 Reconciliation Gate 並發 SNS 告警。
+
+驗證範圍在 dispatch 前依 tracked diff 決定：不進 Image 的 Dashboard／文件不發布 Runtime；只改旁路 Log 的 Image 仍做建置、掃描與 health，但不等待完整交易日；交易策略、Risk、Broker、Execution、委託或平倉行為改變時，才追加對應完整 Paper 週期與 Operational Release。
 
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
+
+Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建置 Image，只能把目前 Paper 使用的 exact digest 建立成停止的 Live Container，並由受保護的 GitHub `live-release` Environment 等待 Owner 人工批准。這個骨架沒有 Broker socket、交易 Secret、Live Context、排程或啟動介面。
 
 ## 雲端操作
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Host Broker、Operational／Development Container、四個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
-- `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Operational／Paper 不會因此啟動。
+- `status`：回報 Paper Host Broker、Paper／Live／Development Container、四個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Paper／Live 不會因此啟動。
 - `logs`
 - `sync-data`
 - `run-tool`
@@ -46,9 +50,9 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 operational inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
+啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
 
-Codex decision container 使用與 Operational 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
+Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
 
 Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。
 
@@ -57,6 +61,7 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 第一次 CloudFormation 更新後設定：
 
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
+- `live-release`: `AWS_LIVE_PROMOTION_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_LIVE_PROMOTION_DOCUMENT_NAME`；Environment 必須要求 Owner 人工批准。
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 
@@ -79,9 +84,9 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 ## Recovery
 
 - 一般程式發布由同一次 AWS release 自動回復。
-- Recovery Gate 存在時，Operational 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
-- EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Operational 保持停止直到 Reconciliation 完成。
-- Watchdog 每五分鐘檢查 Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。
+- Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
+- EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
+- Watchdog 每五分鐘檢查 Paper Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。Live skeleton 不受 Watchdog 啟動。
 
 ## 專案 Context
 

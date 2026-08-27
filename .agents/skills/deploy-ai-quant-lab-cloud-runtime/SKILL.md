@@ -31,7 +31,8 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - Shioaji 候選驗證固定 production read-only、`subscribe_trade=false`、無 CA、無委託；只能走已登錄 Tool。
 - Container、Host Gateway 與 wheelhouse 必須來自同一 exact digest。
 - ARM64 child image 的 Critical 或 High finding 非零時停止發布。
-- Release 失敗必須保持舊版；若已切換則自動回復。回復不健康時停止 Operational 與 Host Broker、建立 Reconciliation Gate 並由 SNS／CloudWatch 告警。
+- Paper Release 失敗必須保持舊版；若已切換則自動回復。回復不健康時停止 Paper 與 Host Broker、建立 Reconciliation Gate 並由 SNS／CloudWatch 告警。
+- Live promotion 只能經受保護的 `live-release` GitHub Environment 人工批准，使用目前 Paper exact digest 建立停止、零權限且不掛 Broker／Secret 的 Live skeleton；不得重建 Image 或啟動 Live。
 
 ## 修改與驗證
 
@@ -44,11 +45,17 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 
 ## 發布流程
 
+Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
+
+- 只改 Dashboard、Repository 文件或不進 Image 的旁路控制面：不 dispatch Runtime release，只做目標測試。
+- 改進 Image 的 Log／觀察性但不改變 Strategy、Risk、Broker、Execution、委託或平倉：執行 Image 建置、掃描、Development／Paper health 與目標測試，不要求完整交易日。
+- 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，必須完成對應完整 Paper 流程與 Operational Release。
+
 1. 在可驗證批次邊界 commit 並 push 候選分支；確認 CI 測試通過。
 2. 合併至 `main` 後，只有在任務明確需要發布時才 dispatch `.github/workflows/cloud-runtime.yml`；Workflow 建置 ARM64 image、掃描 child digest 並呼叫固定 `RuntimeReleaseDocument`。一般 push 不發布。
-3. AWS Host 依序做真實 Shioaji 唯讀驗證、Development health、Operational exact-digest health。
-4. 成功時確認 Development stopped、Operational healthy、Host Broker socket local、兩側 digest 一致、兩個 Alarm 正常。
-5. 失敗時確認 Workflow 為 failed，舊 Operational exact digest 仍 healthy；若 rollback 失敗，確認 Operational stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
+3. AWS Host 依序做真實 Shioaji 唯讀驗證、Development health、Paper exact-digest health。
+4. 成功時確認 Development stopped、Paper healthy、Live stopped、Host Broker socket 只掛 Paper、兩側 digest 一致、所有 Alarm 正常。
+5. 失敗時確認 Workflow 為 failed，舊 Paper exact digest 仍 healthy；若 rollback 失敗，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
 
 任何結果都不得宣稱 Paper 或 Live 已啟用。第一次 Live、提高硬風險上限或重大異常後重啟仍須本人批准。
 
@@ -71,4 +78,4 @@ Owner 使用手機時，Agent 必須自行啟動 AWS IAM Identity Center 的 dev
 
 ## 完成回報
 
-回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Operational／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。
+回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Paper／Live／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。

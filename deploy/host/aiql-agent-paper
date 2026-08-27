@@ -9,48 +9,49 @@ set -a
 source /etc/aiql/agent-paper.env
 set +a
 : "${REGION:?}" "${ARTIFACT_BUCKET:?}" "${ALERT_TOPIC:?}" "${LOG_GROUP:?}" "${OPENAI_SECRET:?}"
-INBOX_ROOT=/srv/aiql/operational/workspace/automation/agent-paper-inbox
+INBOX_ROOT=/srv/aiql/paper/workspace/automation/agent-paper-inbox
 DECISION_ROOT=/srv/aiql/agent-paper-decisions
 RUNTIME_CONTEXT=/var/lib/aiql/agent-paper-runtime-context.json
-CONTROL_ROOT=/srv/aiql/operational/runtime
+CONTROL_ROOT=/srv/aiql/paper/runtime
 CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
 CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
 CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
 REPLAY_DECISION_HOST="$CONTROL_ROOT/agent-paper-replay-decision.pending.json"
+PAPER_CONTAINER=$(/usr/local/bin/aiql-host container-name paper)
 OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
 
-require_healthy_operational() {
-  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
-  test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
+require_healthy_paper() {
+  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PAPER_CONTAINER" 2>/dev/null || true)
+  test "$state" = "running healthy" || { echo "Paper runtime is not healthy" >&2; exit 1; }
 }
 
 ensure_agent_paper_host_broker() {
   local image state
   if ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; then
-    test -s /srv/aiql/deployments/operational.current || {
-      echo "Agent Paper exact operational image is unavailable" >&2
+    test -s /srv/aiql/deployments/paper.current || {
+      echo "Agent Paper exact Paper image is unavailable" >&2
       return 1
     }
-    image=$(cat /srv/aiql/deployments/operational.current)
+    image=$(cat /srv/aiql/deployments/paper.current)
     /usr/local/bin/aiql-install-host-broker "$image"
   fi
-  if docker exec aiql-operational test -S /run/aiql-broker/broker.sock; then
+  if docker exec "$PAPER_CONTAINER" test -S /run/aiql-broker/broker.sock; then
     return 0
   fi
-  docker restart aiql-operational >/dev/null
+  docker restart "$PAPER_CONTAINER" >/dev/null
   for attempt in $(seq 1 24); do
-    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
-    if test "$state" = "running healthy" && docker exec aiql-operational test -S /run/aiql-broker/broker.sock; then
+    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PAPER_CONTAINER" 2>/dev/null || true)
+    if test "$state" = "running healthy" && docker exec "$PAPER_CONTAINER" test -S /run/aiql-broker/broker.sock; then
       return 0
     fi
     sleep 5
   done
-  echo "Agent Paper operational Broker socket is unavailable" >&2
+  echo "Agent Paper Broker socket is unavailable" >&2
   return 1
 }
 
 run_ops() {
-  docker exec aiql-operational "${OPS[@]}" "$@"
+  docker exec "$PAPER_CONTAINER" "${OPS[@]}" "$@"
 }
 
 cleanup_control() {
@@ -103,7 +104,7 @@ prepare_experimental_paper_release() {
   local -a amendment_args amendment_bindings
   release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
   manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
-  manifest_host_path="/srv/aiql/operational/$manifest_path"
+  manifest_host_path="/srv/aiql/paper/$manifest_path"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$manifest_host_path")"
   release_missing=false
   release_probe_status=0
@@ -188,7 +189,7 @@ activate_release() {
   local release_id entry_path entry_host_path activation_output context_output
   release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
   entry_path=$(jq -r '.entry_path' "$CONTROL_ENVELOPE")
-  entry_host_path="/srv/aiql/operational/$entry_path"
+  entry_host_path="/srv/aiql/paper/$entry_path"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$entry_host_path")"
   jq -c '.entry' "$CONTROL_ENVELOPE" >"$entry_host_path.pending"
   chown 10001:aiql-runtime "$entry_host_path.pending"
@@ -204,8 +205,8 @@ activate_release() {
     echo "Experimental Paper entry activation failed: $activation_output" >&2
     return 1
   fi
-  if ! context_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day activate \
-    --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+  if ! context_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day activate \
+    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
     --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT" 2>&1); then
     echo "Experimental Paper context installation failed: $context_output" >&2
     return 1
@@ -262,8 +263,8 @@ rollback_agent_paper_activation() {
 accept_decision() {
   local phase="$1" decision_container="$2" trading_date accept_args
   trading_date=$(TZ=Asia/Taipei date +%F)
-  accept_args=(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day accept-decision
-    --environment operational
+  accept_args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day accept-decision
+    --environment paper
     --repository-root /opt/aiql
     --decision "$decision_container"
     --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"
@@ -293,20 +294,20 @@ prepare_input() {
   case "$phase" in premarket|intraday) ;; *) echo "invalid Agent Paper input phase" >&2; exit 2;; esac
   trading_date=$(TZ=Asia/Taipei date +%F)
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
-  export_root=/srv/aiql/operational/exports/agent-paper-inputs
+  export_root=/srv/aiql/paper/exports/agent-paper-inputs
   input_target="$INBOX_ROOT/$trading_date/$phase.input.json"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$input_target")"
   if test -s "$input_target"; then
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
       --repository-root /opt/aiql \
       --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json" >/dev/null
     return 0
   fi
   install -d -o 10001 -g aiql-runtime -m 0770 "$export_root"
   if test "$phase" = premarket; then
-    docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset futures-daily --product TMF --start 2024-07-29 --end "$previous_date" >/dev/null
-    docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start 2024-07-29 --end "$previous_date" >/dev/null
   else
     premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"
@@ -314,13 +315,13 @@ prepare_input() {
   bundle="$export_root/market-data-$phase-$$.tar.gz"
   snapshot="$input_target.pending"
   trap 'rm -f "$bundle" "$snapshot"' RETURN
-  tar -C /srv/aiql/operational -czf "$bundle" \
+  tar -C /srv/aiql/paper -czf "$bundle" \
     workspace/data/market/finmind/TaiwanFuturesDaily/TMF \
     workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL
   bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
-    --environment operational --repository-root /opt/aiql
+    --environment paper --repository-root /opt/aiql
     --task-context "$context_path" --phase "$phase"
     --market-bundle-sha256 "$bundle_sha"
     --output "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"
@@ -329,10 +330,10 @@ prepare_input() {
     capture_args+=(--preserve-broker-context)
     capture_args+=(--decision "$premarket_decision_container")
   fi
-  docker exec aiql-operational "${capture_args[@]}" >/dev/null
+  docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
   chown 10001:aiql-runtime "$snapshot"
   chmod 0440 "$snapshot"
-  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
     --repository-root /opt/aiql \
     --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending" >/dev/null
   mv "$snapshot" "$input_target"
@@ -346,35 +347,35 @@ rehearse_agent_paper_decision() {
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   trading_date=$(TZ=Asia/Taipei date +%F)
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
-  qa_root="/srv/aiql/operational/exports/agent-paper-inputs/qa/$release_id"
+  qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"
   input_host="$qa_root/$phase.input.json"
   output_root="$qa_root/$phase-output"
   premarket_host="$qa_root/premarket-output/paper-decision.json"
   install -d -o 10001 -g aiql-runtime -m 0770 "$qa_root" "$output_root"
   if test "$phase" = premarket; then
-    docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset futures-daily --product TMF --start 2024-07-29 --end "$previous_date" >/dev/null
-    docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start 2024-07-29 --end "$previous_date" >/dev/null
   else
     test -s "$premarket_host"
     premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/premarket-output/paper-decision.json"
   fi
   bundle="$qa_root/market-data-$phase.tar.gz"
-  tar -C /srv/aiql/operational -czf "$bundle" \
+  tar -C /srv/aiql/paper -czf "$bundle" \
     workspace/data/market/finmind/TaiwanFuturesDaily/TMF \
     workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL
   bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
-    --environment operational --repository-root /opt/aiql
+    --environment paper --repository-root /opt/aiql
     --task-context "$context_path" --phase "$phase"
     --market-bundle-sha256 "$bundle_sha"
     --output "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then capture_args+=(--decision "$premarket_container"); fi
   rm -f "$input_host.pending"
-  docker exec aiql-operational "${capture_args[@]}" >/dev/null
+  docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
   chown 10001:aiql-runtime "$input_host.pending"
   chmod 0440 "$input_host.pending"
   mv "$input_host.pending" "$input_host"
@@ -393,14 +394,14 @@ cleanup_agent_paper_day() {
 }
 
 trading_day_state() {
-  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
     --repository-root /opt/aiql --phase trading-day | jq -er '.market'
 }
 
 decision_deadline_open() {
   local phase="$1"
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
-  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
     --repository-root /opt/aiql --phase "$phase" >/dev/null
 }
 
@@ -408,7 +409,7 @@ run_decision_container() {
   local phase="$1" mode="$2" trading_date image work_root output_root secret_value container_name input_host premarket_host container_status proxy_name proxy_pid=""
   local -a docker_args
   trading_date=$(TZ=Asia/Taipei date +%F)
-  image=$(cat /srv/aiql/deployments/operational.current)
+  image=$(cat /srv/aiql/deployments/paper.current)
   work_root="$DECISION_ROOT/$trading_date/$phase"
   input_host="${3:-$INBOX_ROOT/$trading_date/$phase.input.json}"
   output_root="${4:-$work_root/output}"
@@ -423,8 +424,8 @@ run_decision_container() {
     --env "AIQL_IMAGE_DIGEST=$image"
     --mount "type=bind,src=$input_host,dst=/opt/aiql/.paper-inputs/input.json,readonly"
     --mount "type=bind,src=$output_root,dst=/opt/aiql/.codex-output"
-    --mount "type=bind,src=/srv/aiql/operational/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,dst=/opt/aiql/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,readonly"
-    --mount "type=bind,src=/srv/aiql/operational/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,dst=/opt/aiql/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,readonly"
+    --mount "type=bind,src=/srv/aiql/paper/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,dst=/opt/aiql/workspace/data/market/finmind/TaiwanFuturesDaily/TMF,readonly"
+    --mount "type=bind,src=/srv/aiql/paper/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,dst=/opt/aiql/workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL,readonly"
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m
     --tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
     --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-decision-$phase")
@@ -518,8 +519,8 @@ notify_agent_paper() {
   lock=/var/lib/aiql-host/agent-paper-notification.lock
   exec 8>"$lock"
   flock -x 8
-  delivered=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day notification \
-    --environment operational \
+  delivered=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day notification \
+    --environment paper \
     --db /var/lib/aiql/runtime.sqlite3 \
     --notification-operation check \
     --notification-component "$component" \
@@ -527,8 +528,8 @@ notify_agent_paper() {
   test "$delivered" = false || return 0
   message="AI Quant Lab Agent Paper: date=$trading_date component=$component status=$status simulation=true live_effect=none"
   if aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1; then
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day notification \
-      --environment operational \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day notification \
+      --environment paper \
       --db /var/lib/aiql/runtime.sqlite3 \
       --notification-operation mark \
       --notification-component "$component" \
@@ -656,8 +657,8 @@ run_safety() {
     extra_args+=(--failure-triggered)
   fi
   ensure_agent_paper_host_broker
-  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day eod-safety \
-    --environment operational \
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day eod-safety \
+    --environment paper \
     --repository-root /opt/aiql \
     --db /var/lib/aiql/runtime.sqlite3 \
     --task-context "$RUNTIME_CONTEXT" \
@@ -694,7 +695,7 @@ fi
 AGENT_PAPER_SERVICE
   chmod 0755 /usr/local/bin/aiql-agent-paper-service
 
-  timer_plan=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
+  timer_plan=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
     --repository-root /opt/aiql --phase timer-specs)
   timer_calendar() {
     printf '%s' "$timer_plan" | jq -er --arg unit "$1" '.timers[] | select(.unit == $unit) | .on_calendar'
@@ -813,13 +814,13 @@ shift
 case "$action" in
   install)
     test "$#" -eq 0 || exit 2
-    require_healthy_operational
+    require_healthy_paper
     ;;
   run-session)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
-    test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
-    require_healthy_operational
+    test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
+    require_healthy_paper
     ;;
   eod-safety|failure-safety|safe-close|recovery-status|recovery-order)
     # The independent flatten must never queue behind a hung
@@ -827,16 +828,16 @@ case "$action" in
     # safety triggers share only this risk-reduction mutex.
     exec 7>"$SAFETY_LOCK"
     flock -x 7
-    require_healthy_operational
+    require_healthy_paper
     ;;
 decide-premarket|decide-intraday|prepare-input)
-    require_healthy_operational
+    require_healthy_paper
     ;;
   rehearse|rehearse-input|prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
-    test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
-    require_healthy_operational
+    test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
+    require_healthy_paper
     ;;
   deactivate)
     exec 9>"$CONTROL_LOCK"
@@ -858,8 +859,8 @@ status)
   if test -s "$CONTROL_ROOT/agent-paper-runtime-context.json"; then
     write_agent_paper_host_snapshot
     trap 'rm -f "$CONTROL_ROOT/agent-paper-host-snapshot.json"' EXIT
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day status \
-      --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day status \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$RUNTIME_CONTEXT" --host-snapshot /var/lib/aiql/agent-paper-host-snapshot.json
     else
       echo '{"status":"paused","context":"missing","simulation":true,"live_effect":"none"}'
@@ -868,7 +869,7 @@ status)
   timeline)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper timeline YYYY-MM-DD" >&2; exit 2; }
     [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "invalid Paper timeline trading date" >&2; exit 2; }
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day timeline \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day timeline \
       --operation-log-db /var/lib/aiql/operation-log.sqlite3 --trading-date "$1" --mode paper
     ;;
   replay-entry)
@@ -885,8 +886,8 @@ status)
     [[ "$replay_nonce" =~ ^[0-9a-f]{32}$ ]]
     replay_id="agent-paper-replay-$(printf '%s' "$trading_date" | tr -d '-')-${decision_sha:0:6}${replay_nonce:0:12}"
     install -d -o 10001 -g aiql-runtime -m 0770 "$CONTROL_ROOT/replays"
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day replay-entry \
-      --environment operational --repository-root /opt/aiql \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day replay-entry \
+      --environment paper --repository-root /opt/aiql \
       --decision /var/lib/aiql/agent-paper-replay-decision.pending.json \
       --operation-log-db "/var/lib/aiql/replays/$replay_id.sqlite3" \
       --replay-id "$replay_id" --confirm-simulation
@@ -911,8 +912,8 @@ status)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper rehearse OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
     load_control rehearsal "$1"
-    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
-      --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$CONTROL_CONTEXT"
     ;;
   rehearse-input)
@@ -969,8 +970,8 @@ status)
     test "$(trading_day_state)" != closed || exit 0
     stage_decision premarket
     trading_date=$(TZ=Asia/Taipei date +%F)
-    session_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day session \
-      --environment operational \
+    session_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day session \
+      --environment paper \
       --repository-root /opt/aiql \
       --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$RUNTIME_CONTEXT" \
