@@ -200,7 +200,7 @@ Resources:
     DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
-      Description: SHIOAJI_API_KEY for AI Quant Lab Paper runtime.
+      Description: SHIOAJI_API_KEY for AI Quant Lab operational runtime.
       Name: !Sub /${ProjectName}/SHIOAJI_API_KEY
       Tags:
         - Key: Project
@@ -211,7 +211,7 @@ Resources:
     DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
-      Description: SHIOAJI_SECRET_KEY for AI Quant Lab Paper runtime.
+      Description: SHIOAJI_SECRET_KEY for AI Quant Lab operational runtime.
       Name: !Sub /${ProjectName}/SHIOAJI_SECRET_KEY
       Tags:
         - Key: Project
@@ -1374,11 +1374,10 @@ Resources:
     Properties:
       DocumentType: Command
       Name: !Sub ${ProjectName}-release-runtime
-      UpdateMethod: NewVersion
       TargetType: /AWS::EC2::Instance
       Content:
         schemaVersion: "2.2"
-        description: Validate and release one exact immutable Paper image with automatic fail-closed rollback.
+        description: Validate and release one exact immutable image with automatic fail-closed rollback.
         parameters:
           ImageDigest:
             type: String
