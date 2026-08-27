@@ -362,6 +362,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
         deploy = script.split("deploy_container()", 1)[1].split("start_container()", 1)[0]
         self.assertIn('if test "$environment" = paper', deploy)
+        self.assertIn('container_environment=operational', deploy)
+        self.assertIn('--env "AIQL_ENVIRONMENT=$container_environment"', deploy)
         self.assertIn('elif test "$environment" = live', deploy)
         self.assertIn("AIQL_TRANSACTION_AUTHORITY=false", deploy)
         self.assertIn("AIQL_LIVE_EFFECT=none", deploy)
@@ -385,6 +387,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("environment: live-release", workflow)
         self.assertIn("github.actor == github.repository_owner", workflow)
+        self.assertIn("github.triggering_actor == github.repository_owner", workflow)
         self.assertIn("inputs.approval == 'stage-stopped-live'", workflow)
         self.assertIn("AWS_LIVE_PROMOTION_ROLE_ARN", workflow)
         self.assertIn("AWS_LIVE_PROMOTION_DOCUMENT_NAME", workflow)
@@ -719,7 +722,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn(".timeout_seconds", script)
         self.assertIn("TimeoutStartSec=__AIQL_SESSION_TIMEOUT_SECONDS__s", script)
         self.assertNotIn("run-session|eod-safety)", script)
-        self.assertIn('systemctl disable --now "${timer_units[@]}"', script)
+        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
 
@@ -731,7 +734,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("run_decision_container", script)
         self.assertNotIn("paper-decisions/$trading_date/$phase.json", script)
         self.assertIn("quant-cloud-runtime paper-day eod-safety", script)
-        self.assertIn('systemctl disable --now "${timer_units[@]}"', script)
+        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
         self.assertNotIn(".auto_pause == true", script)
         self.assertIn("eod-safety)\n", script)
         self.assertIn("failure-safety)\n", script)
@@ -745,6 +748,14 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             self.host_control_script,
         )
         self.assertIn("install_agent_paper_host_control required", self.host_control_script)
+        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("release_alert()", 1)[0]
+        self.assertLess(installer.index('"$temporary" install'), installer.index('mv -f "$temporary" /usr/local/bin/aiql-agent-paper'))
+        rollback = self.host_control_script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
+        rollback = rollback.split('if test -n "$previous"', 1)[1]
+        self.assertNotIn("install_agent_paper_host_control", rollback)
+        self.assertIn('daily_schedule_was_active', rollback)
+        self.assertIn('paper_daily_schedule_active', rollback)
+        self.assertIn('rollback restored image but daily Paper activation is paused', rollback)
         self.assertIn("/usr/local/bin/aiql-host install-agent-paper", self.agent_paper_installer)
         self.assertIn(
             "deploy/host/aiql-agent-paper /opt/aiql/host-control/aiql-agent-paper",
@@ -757,17 +768,20 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
     def test_agent_paper_install_preserves_only_a_complete_daily_activation(self) -> None:
         install = self.agent_paper_script.split("install_systemd() {", 1)[1].split('CONTROL_OBJECT_KEY=""', 1)[0]
         self.assertIn('preserve_daily_schedule=true', install)
-        self.assertIn('test -s "$RUNTIME_CONTEXT" || preserve_daily_schedule=false', install)
+        self.assertIn('agent_paper_runtime_fully_active || preserve_daily_schedule=false', install)
         for unit in (
             "aiql-agent-paper-decision-premarket.timer",
             "aiql-agent-paper-decision-intraday.timer",
             "aiql-agent-paper-session.timer",
             "aiql-agent-paper-eod.timer",
         ):
-            self.assertIn(unit, install)
-        self.assertIn('systemctl is-enabled --quiet "$unit"', install)
-        self.assertIn('systemctl is-active --quiet "$unit"', install)
-        self.assertIn('systemctl enable --now "${timer_units[@]}"', install)
+            self.assertIn(unit, self.agent_paper_script)
+        active_check = self.agent_paper_script.split("agent_paper_runtime_fully_active() {", 1)[1].split("rollback_agent_paper_activation()", 1)[0]
+        self.assertIn('test -s "$RUNTIME_CONTEXT_HOST"', active_check)
+        self.assertIn('systemctl is-enabled --quiet "$unit"', active_check)
+        self.assertIn('systemctl is-active --quiet "$unit"', active_check)
+        self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', install)
+        self.assertIn('disable_agent_paper_runtime || true', install)
         self.assertIn("else\n    disable_agent_paper_runtime", install)
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
@@ -806,7 +820,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("release activate-experimental-paper", script)
         self.assertNotIn("release activate-canary", script)
         self.assertIn("systemctl enable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
-        self.assertIn('systemctl disable --now "${timer_units[@]}"', script)
+        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
         self.assertEqual(self.agent_paper_script.count("Persistent=true"), 2)

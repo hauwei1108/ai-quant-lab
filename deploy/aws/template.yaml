@@ -514,6 +514,19 @@ Resources:
                 done
               }
 
+              paper_daily_schedule_active() {
+                local unit
+                test -s /srv/aiql/paper/runtime/agent-paper-runtime-context.json || return 1
+                for unit in \
+                  aiql-agent-paper-decision-premarket.timer \
+                  aiql-agent-paper-decision-intraday.timer \
+                  aiql-agent-paper-session.timer \
+                  aiql-agent-paper-eod.timer; do
+                  systemctl is-enabled --quiet "$unit" || return 1
+                  systemctl is-active --quiet "$unit" || return 1
+                done
+              }
+
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
@@ -559,10 +572,11 @@ Resources:
               }
 
               deploy_container() {
-                local environment="$1" image="$2" name base restart memory current previous initialize
+                local environment="$1" image="$2" name base restart memory current previous initialize container_environment
                 local -a secret_mounts=() host_mounts=()
                 require_environment "$environment"
                 require_image_digest "$image"
+                container_environment="$environment"
                 name=$(container_name "$environment")
                 base="/srv/aiql/$environment"
                 current="/srv/aiql/deployments/$environment.current"
@@ -582,6 +596,7 @@ Resources:
                   secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
                 fi
                 if test "$environment" = paper; then
+                  container_environment=operational
                   test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
                   fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
                   fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
@@ -606,7 +621,7 @@ Resources:
                 docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
                   --security-opt no-new-privileges:true --cap-drop ALL \
                   --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
-                  --env "AIQL_ENVIRONMENT=$environment" \
+                  --env "AIQL_ENVIRONMENT=$container_environment" \
                   --env "AIQL_INITIALIZE_DB=$initialize" \
                   --env "AIQL_IMAGE_DIGEST=$image" \
                   --env "AIQL_TRANSACTION_AUTHORITY=false" \
@@ -658,9 +673,10 @@ Resources:
                 temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-XXXXXX)
                 if docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper" "$temporary" >/dev/null 2>&1; then
                   chmod 0755 "$temporary"
-                  mv -f "$temporary" /usr/local/bin/aiql-agent-paper
-                  /usr/local/bin/aiql-agent-paper install
-                  return 0
+                  if "$temporary" install; then
+                    mv -f "$temporary" /usr/local/bin/aiql-agent-paper
+                    return 0
+                  fi
                 fi
                 rm -f "$temporary"
                 if test "$requirement" = optional; then
@@ -686,9 +702,10 @@ Resources:
               }
 
               release_paper_candidate() {
-                local image="$1" previous=""
+                local image="$1" previous="" daily_schedule_was_active=false
                 require_image_digest "$image"
                 require_paper_services_idle
+                if paper_daily_schedule_active; then daily_schedule_was_active=true; fi
                 test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires approved Broker reconciliation" >&2; return 1; }
                 test ! -s /srv/aiql/deployments/paper.current || previous=$(cat /srv/aiql/deployments/paper.current)
 
@@ -716,7 +733,12 @@ Resources:
                   return 0
                 fi
 
-                if test -n "$previous" && deploy_container paper "$previous" && wait_healthy paper && install_agent_paper_host_control optional; then
+                if test -n "$previous" && deploy_container paper "$previous" && wait_healthy paper; then
+                  if test "$daily_schedule_was_active" = true && ! paper_daily_schedule_active; then
+                    release_alert "AI Quant Lab image rollback succeeded but daily Paper activation was safely paused."
+                    echo "rollback restored image but daily Paper activation is paused image=$previous transaction_authority=false live_effect=none" >&2
+                    return 1
+                  fi
                   release_alert "AI Quant Lab release failed; automatic rollback succeeded."
                   echo "rollback succeeded image=$previous transaction_authority=false live_effect=none" >&2
                   return 1

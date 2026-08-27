@@ -125,6 +125,25 @@ func TestLiveHealthNeverGrantsTransactionAuthority(t *testing.T) {
 	}
 }
 
+func TestLegacyOperationalContainerIdentityNormalizesToPaper(t *testing.T) {
+	host, err := New(Config{
+		Environment:         environmentOperational,
+		DBPath:              filepath.Join(t.TempDir(), "runtime.sqlite3"),
+		HealthPath:          filepath.Join(t.TempDir(), "health.json"),
+		InitializeIfMissing: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := host.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health.Environment != EnvironmentPaper || health.TransactionAuthority || health.LiveEffect != "none" {
+		t.Fatalf("legacy Paper identity expanded authority: %+v", health)
+	}
+}
+
 func TestCheckFailsClosedForCorruptSQLiteFile(t *testing.T) {
 	directory := t.TempDir()
 	dbPath := filepath.Join(directory, "runtime.sqlite3")
@@ -172,7 +191,7 @@ func TestCheckFailsClosedForEmptyOrUninitializedSQLite(t *testing.T) {
 
 func TestNewRejectsUnknownEnvironmentAndMissingPaths(t *testing.T) {
 	for _, config := range []Config{
-		{Environment: "operational", DBPath: "runtime.sqlite3", HealthPath: "health.json"},
+		{Environment: "unknown", DBPath: "runtime.sqlite3", HealthPath: "health.json"},
 		{Environment: EnvironmentDevelopment, HealthPath: "health.json"},
 		{Environment: EnvironmentPaper, DBPath: "runtime.sqlite3"},
 	} {

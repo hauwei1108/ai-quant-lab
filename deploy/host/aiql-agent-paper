@@ -13,12 +13,19 @@ INBOX_ROOT=/srv/aiql/paper/workspace/automation/agent-paper-inbox
 DECISION_ROOT=/srv/aiql/agent-paper-decisions
 RUNTIME_CONTEXT=/var/lib/aiql/agent-paper-runtime-context.json
 CONTROL_ROOT=/srv/aiql/paper/runtime
+RUNTIME_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-runtime-context.json"
 CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
 CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
 CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
 REPLAY_DECISION_HOST="$CONTROL_ROOT/agent-paper-replay-decision.pending.json"
 PAPER_CONTAINER=$(/usr/local/bin/aiql-host container-name paper)
 OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
+AGENT_PAPER_TIMER_UNITS=(
+  aiql-agent-paper-decision-premarket.timer
+  aiql-agent-paper-decision-intraday.timer
+  aiql-agent-paper-session.timer
+  aiql-agent-paper-eod.timer
+)
 
 require_healthy_paper() {
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PAPER_CONTAINER" 2>/dev/null || true)
@@ -215,14 +222,8 @@ activate_release() {
 
 disable_agent_paper_runtime() {
   local unit enabled_state active_state
-  local -a timer_units=(
-    aiql-agent-paper-decision-premarket.timer
-    aiql-agent-paper-decision-intraday.timer
-    aiql-agent-paper-session.timer
-    aiql-agent-paper-eod.timer
-  )
-  systemctl disable --now "${timer_units[@]}" >/dev/null 2>&1 || return 1
-  for unit in "${timer_units[@]}"; do
+  systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || return 1
+  for unit in "${AGENT_PAPER_TIMER_UNITS[@]}"; do
     enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
     test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
@@ -233,18 +234,21 @@ disable_agent_paper_runtime() {
 
 require_agent_paper_runtime_safe_paused() {
   local unit enabled_state active_state
-  local -a timer_units=(
-    aiql-agent-paper-decision-premarket.timer
-    aiql-agent-paper-decision-intraday.timer
-    aiql-agent-paper-session.timer
-    aiql-agent-paper-eod.timer
-  )
-  for unit in "${timer_units[@]}"; do
+  for unit in "${AGENT_PAPER_TIMER_UNITS[@]}"; do
     enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
     test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
   done
   test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"
+}
+
+agent_paper_runtime_fully_active() {
+  local unit
+  test -s "$RUNTIME_CONTEXT_HOST" || return 1
+  for unit in "${AGENT_PAPER_TIMER_UNITS[@]}"; do
+    systemctl is-enabled --quiet "$unit" || return 1
+    systemctl is-active --quiet "$unit" || return 1
+  done
 }
 
 rollback_agent_paper_activation() {
@@ -669,22 +673,8 @@ run_safety() {
 
 install_systemd() {
   local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
-  local preserve_daily_schedule=true unit
-  local -a timer_units=(
-    aiql-agent-paper-decision-premarket.timer
-    aiql-agent-paper-decision-intraday.timer
-    aiql-agent-paper-session.timer
-    aiql-agent-paper-eod.timer
-  )
-  test -s "$RUNTIME_CONTEXT" || preserve_daily_schedule=false
-  if test "$preserve_daily_schedule" = true; then
-    for unit in "${timer_units[@]}"; do
-      if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
-        preserve_daily_schedule=false
-        break
-      fi
-    done
-  fi
+  local preserve_daily_schedule=true
+  agent_paper_runtime_fully_active || preserve_daily_schedule=false
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
@@ -822,7 +812,10 @@ AGENT_PAPER_EOD_TIMER
   sed -i "s|__AIQL_SESSION_TIMEOUT_SECONDS__|$session_timeout_seconds|" /etc/systemd/system/aiql-agent-paper-session.service
   systemctl daemon-reload
   if test "$preserve_daily_schedule" = true; then
-    systemctl enable --now "${timer_units[@]}"
+    if ! systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}" || ! agent_paper_runtime_fully_active; then
+      disable_agent_paper_runtime || true
+      return 1
+    fi
   else
     disable_agent_paper_runtime
   fi

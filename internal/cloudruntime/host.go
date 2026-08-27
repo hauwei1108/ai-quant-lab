@@ -23,6 +23,7 @@ const (
 	EnvironmentDevelopment = "development"
 	EnvironmentPaper       = "paper"
 	EnvironmentLive        = "live"
+	environmentOperational = "operational"
 )
 
 var (
@@ -52,6 +53,9 @@ type Health struct {
 type Host struct{ config Config }
 
 func New(config Config) (*Host, error) {
+	if config.Environment == environmentOperational {
+		config.Environment = EnvironmentPaper
+	}
 	if config.Environment != EnvironmentDevelopment && config.Environment != EnvironmentPaper && config.Environment != EnvironmentLive {
 		return nil, fmt.Errorf("cloud runtime environment must be development, paper, or live")
 	}

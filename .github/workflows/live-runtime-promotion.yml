@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   stage-stopped-live:
-    if: ${{ github.actor == github.repository_owner && inputs.approval == 'stage-stopped-live' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && inputs.approval == 'stage-stopped-live' }}
     runs-on: ubuntu-latest
     environment: live-release
     steps:
