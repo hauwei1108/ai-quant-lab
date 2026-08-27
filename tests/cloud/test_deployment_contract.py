@@ -223,7 +223,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_runtime_release_waits_for_the_full_bounded_ssm_operation(self) -> None:
         self.assertNotIn("aws ssm wait command-executed", self.workflow)
-        self.assertIn("for attempt in $(seq 1 90)", self.workflow)
+        self.assertIn("for attempt in $(seq 1 180)", self.workflow)
         self.assertIn('case "$command_status" in', self.workflow)
         self.assertIn("Success) break", self.workflow)
         self.assertIn("Cancelled|Cancelling|Failed|TimedOut) break", self.workflow)
