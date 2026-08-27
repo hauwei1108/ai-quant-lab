@@ -468,8 +468,15 @@ func matchesPaperArtifactPath(artifact, output, workspaceRoot string) bool {
 	if cleanArtifact == cleanOutput {
 		return true
 	}
-	hostWorkspace := filepath.FromSlash("/srv/aiql/paper/workspace")
-	return cleanArtifact == filepath.Join(hostWorkspace, relative)
+	for _, hostWorkspace := range []string{
+		"/srv/aiql/paper/workspace",
+		"/srv/aiql/operational/workspace",
+	} {
+		if cleanArtifact == filepath.Join(filepath.FromSlash(hostWorkspace), relative) {
+			return true
+		}
+	}
+	return false
 }
 
 func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, error) {

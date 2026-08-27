@@ -126,6 +126,15 @@ func TestPaperArtifactPathAcceptsOnlyTheGatewayTranslation(t *testing.T) {
 	}
 }
 
+func TestPaperArtifactPathAcceptsLegacyHostAdapterTranslation(t *testing.T) {
+	workspace := filepath.FromSlash("/opt/aiql/workspace")
+	output := filepath.Join(workspace, "risk", "snapshots", "agent-paper-20260827-simulation-1.json")
+	legacyHostArtifact := filepath.FromSlash("/srv/aiql/operational/workspace/risk/snapshots/agent-paper-20260827-simulation-1.json")
+	if !matchesPaperArtifactPath(legacyHostArtifact, output, workspace) {
+		t.Fatal("the private exact-digest Host Broker adapter translation must be accepted")
+	}
+}
+
 func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
