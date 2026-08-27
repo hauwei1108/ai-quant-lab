@@ -56,6 +56,10 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 		if err = os.WriteFile(output, append(raw, '\n'), 0o600); err != nil {
 			return nil, err
 		}
+		relative, relErr := filepath.Rel(workspace, output)
+		if relErr != nil {
+			return nil, relErr
+		}
 		envelope, err := json.Marshal(map[string]any{
 			"schema_version": "1",
 			"tool":           "broker",
@@ -63,7 +67,7 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 			"status":         "ok",
 			"data": map[string]any{
 				"production_accessed": false,
-				"artifact":            output,
+				"artifact":            filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative),
 			},
 		})
 		if err != nil {

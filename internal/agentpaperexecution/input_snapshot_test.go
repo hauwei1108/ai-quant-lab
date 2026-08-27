@@ -83,9 +83,13 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		if err = os.WriteFile(output, append(raw, '\n'), 0o600); err != nil {
 			return nil, err
 		}
+		relative, relErr := filepath.Rel(workspaceRoot, output)
+		if relErr != nil {
+			return nil, relErr
+		}
 		envelope, marshalErr := json.Marshal(map[string]any{
 			"schema_version": "1", "tool": "broker", "command": "simulation-snapshot", "status": "ok",
-			"data": map[string]any{"production_accessed": false, "artifact": output},
+			"data": map[string]any{"production_accessed": false, "artifact": filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)},
 		})
 		if marshalErr != nil {
 			return nil, marshalErr

@@ -135,6 +135,14 @@ func TestPaperArtifactPathAcceptsLegacyHostAdapterTranslation(t *testing.T) {
 	}
 }
 
+func TestPaperArtifactPathRejectsContainerLocalTranslation(t *testing.T) {
+	workspace := filepath.FromSlash("/opt/aiql/workspace")
+	output := filepath.Join(workspace, "risk", "snapshots", "agent-paper-20260827-simulation-1.json")
+	if matchesPaperArtifactPath(output, output, workspace) {
+		t.Fatal("Host Broker evidence must use one of the two approved Host roots")
+	}
+}
+
 func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
@@ -144,6 +152,12 @@ func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := `{"schema_version":"1","tool":"market","command":"quote","status":"ok","data":{"artifact":"` + filepath.ToSlash(output) + `","read_only":true,"account_queries":false,"order_effect":"none","observation":{"contract":"TMFR1","delivery_month":"202608","observed_at":"2026-08-20T11:00:00+08:00","open":321,"high":323,"low":320,"last":322,"fresh":true}}}`
+	relative, err := filepath.Rel(workspace, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostArtifact := filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)
+	payload = strings.Replace(payload, filepath.ToSlash(output), filepath.ToSlash(hostArtifact), 1)
 	if err := os.WriteFile(output, []byte(payload), 0o600); err != nil {
 		t.Fatal(err)
 	}

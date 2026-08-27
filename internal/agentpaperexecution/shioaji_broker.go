@@ -465,9 +465,6 @@ func matchesPaperArtifactPath(artifact, output, workspaceRoot string) bool {
 		return false
 	}
 	cleanArtifact := filepath.Clean(artifact)
-	if cleanArtifact == cleanOutput {
-		return true
-	}
 	for _, hostWorkspace := range []string{
 		"/srv/aiql/paper/workspace",
 		"/srv/aiql/operational/workspace",
