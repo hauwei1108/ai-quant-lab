@@ -398,7 +398,9 @@ Resources:
 
   HostControlAssociation:
     Type: AWS::SSM::Association
-    DependsOn: ShioajiValidationAssociation
+    DependsOn:
+      - RuntimeLayoutAssociation
+      - ShioajiValidationAssociation
     Properties:
       AssociationName: !Sub ${ProjectName}-host-control
       Name: AWS-RunShellScript
@@ -615,6 +617,7 @@ Resources:
                 printf '%s\n' "$image" >"$current.tmp"
                 mv -f "$current.tmp" "$current"
                 if test "$environment" = paper; then
+                  cp -f "$current" /srv/aiql/deployments/operational.current
                   docker stop -t 20 "$(container_name paper)" >/dev/null 2>&1 || true
                 fi
                 docker rm -f "$name" >/dev/null 2>&1 || true
@@ -729,7 +732,6 @@ Resources:
 
                 require_paper_services_idle
                 if deploy_container paper "$image" && wait_healthy paper && install_agent_paper_host_control required; then
-                  rm -f /srv/aiql/deployments/operational.current /srv/aiql/deployments/operational.previous
                   echo "Paper release succeeded image=$image transaction_authority=false live_effect=none"
                   return 0
                 fi
@@ -976,7 +978,7 @@ Resources:
 
   ShioajiValidationAssociation:
     Type: AWS::SSM::Association
-    DependsOn: RuntimeLayoutAssociation
+    DependsOn: RuntimeInstance
     Properties:
       AssociationName: !Sub ${ProjectName}-shioaji-validation
       Name: AWS-RunShellScript
@@ -994,8 +996,8 @@ Resources:
               id aiql-broker >/dev/null 2>&1 || useradd --uid 10002 --gid aiql-broker --groups aiql-runtime --home-dir /var/lib/aiql-broker --shell /sbin/nologin --system aiql-broker
               install -d -o aiql-broker -g aiql-broker -m 0700 /var/lib/aiql-broker
               install -d -o root -g root -m 0755 /opt/aiql/host-broker/releases
-              chgrp -R aiql-runtime /srv/aiql/paper
-              chmod -R g+rwX /srv/aiql/paper
+              chgrp -R aiql-runtime /srv/aiql/operational
+              chmod -R g+rwX /srv/aiql/operational
 
               cat >/etc/systemd/system/aiql-host-broker.service <<'HOST_BROKER_SERVICE'
               [Unit]
@@ -1021,7 +1023,7 @@ Resources:
               PrivateTmp=true
               ProtectHome=true
               ProtectSystem=strict
-              ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/paper /var/lib/aiql-broker
+              ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/operational /var/lib/aiql-broker
               RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
               LockPersonality=true
               MemoryDenyWriteExecute=true
@@ -1082,20 +1084,20 @@ Resources:
               #!/bin/bash
               set -euo pipefail
               request="$1"
-              image=$(cat /srv/aiql/deployments/paper.current)
+              image=$(cat /srv/aiql/deployments/operational.current)
               docker rm -f aiql-host-tool >/dev/null 2>&1 || true
               cleanup_host_tool() { docker rm -f aiql-host-tool >/dev/null 2>&1 || true; }
               trap cleanup_host_tool EXIT
               docker run --rm --name aiql-host-tool --network none --memory 128m --cpus 0.5 \
                 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
-                --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql \
-                --mount type=bind,source=/srv/aiql/paper/workspace/data,target=/opt/aiql/workspace/data \
-                --mount type=bind,source=/srv/aiql/paper/workspace/risk,target=/opt/aiql/workspace/risk \
-                --mount type=bind,source=/srv/aiql/paper/workspace/execution,target=/opt/aiql/workspace/execution \
-                --mount type=bind,source=/srv/aiql/paper/workspace/broker,target=/opt/aiql/workspace/broker \
-                --mount type=bind,source=/srv/aiql/paper/workspace/automation,target=/opt/aiql/workspace/automation \
-                --mount type=bind,source=/srv/aiql/paper/exports,target=/opt/aiql/workspace/exports \
+                --mount type=bind,source=/srv/aiql/operational/runtime,target=/var/lib/aiql \
+                --mount type=bind,source=/srv/aiql/operational/workspace/data,target=/opt/aiql/workspace/data \
+                --mount type=bind,source=/srv/aiql/operational/workspace/risk,target=/opt/aiql/workspace/risk \
+                --mount type=bind,source=/srv/aiql/operational/workspace/execution,target=/opt/aiql/workspace/execution \
+                --mount type=bind,source=/srv/aiql/operational/workspace/broker,target=/opt/aiql/workspace/broker \
+                --mount type=bind,source=/srv/aiql/operational/workspace/automation,target=/opt/aiql/workspace/automation \
+                --mount type=bind,source=/srv/aiql/operational/exports,target=/opt/aiql/workspace/exports \
                 --tmpfs /tmp:rw,noexec,nosuid,size=16m --tmpfs /home/aiql:rw,noexec,nosuid,size=16m \
                 "$image" quant-host-tool --request "$request"
               HOST_TOOL_RUNNER
@@ -1121,10 +1123,10 @@ Resources:
                 exit 2
               fi
               prior_image=""
-              test ! -s /srv/aiql/deployments/paper.current || prior_image=$(cat /srv/aiql/deployments/paper.current)
-              validation_dir=/srv/aiql/paper/runtime/candidate-validation
-              market_artifact=/srv/aiql/paper/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
-              agent_paper_context=/srv/aiql/paper/workspace/automation/agent-paper-broker-context.json
+              test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
+              validation_dir=/srv/aiql/operational/runtime/candidate-validation
+              market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
+              agent_paper_context=/srv/aiql/operational/workspace/automation/agent-paper-broker-context.json
               agent_paper_context_created=false
               cleanup_validation() {
                 local cleanup_secrets=false
@@ -1187,7 +1189,7 @@ Resources:
               broker_status=0
               broker_output=$(timeout 180s docker run --rm --name aiql-shioaji-broker-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=paper-validation \
+                --env AIQL_ENVIRONMENT=operational-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
@@ -1199,7 +1201,7 @@ Resources:
               market_status=0
               market_output=$(timeout 180s docker run --rm --name aiql-shioaji-market-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=paper-validation \
+                --env AIQL_ENVIRONMENT=operational-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
@@ -1211,7 +1213,7 @@ Resources:
               simulation_status=0
               simulation_output=$(timeout 180s docker run --rm --name aiql-shioaji-simulation-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
-                --env AIQL_ENVIRONMENT=paper-validation \
+                --env AIQL_ENVIRONMENT=operational-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
                 "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json) || simulation_status=$?

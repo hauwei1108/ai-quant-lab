@@ -144,7 +144,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         association = self.resources["HostControlAssociation"]
         self.assertEqual(association["Type"], "AWS::SSM::Association")
         self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 600)
-        self.assertEqual(association["DependsOn"], "ShioajiValidationAssociation")
+        self.assertSetEqual(
+            set(association["DependsOn"]),
+            {"RuntimeLayoutAssociation", "ShioajiValidationAssociation"},
+        )
         self.assertNotIn("cat >/usr/local/bin/aiql-host", user_data)
         self.assertIn("paper.host-broker-required", host_control)
         self.assertIn(
