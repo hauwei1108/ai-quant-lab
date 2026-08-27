@@ -384,6 +384,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         workflow = self.live_promotion_workflow_path.read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("environment: live-release", workflow)
+        self.assertIn("github.actor == github.repository_owner", workflow)
+        self.assertIn("inputs.approval == 'stage-stopped-live'", workflow)
         self.assertIn("AWS_LIVE_PROMOTION_ROLE_ARN", workflow)
         self.assertIn("AWS_LIVE_PROMOTION_DOCUMENT_NAME", workflow)
         self.assertNotIn("docker/build-push-action", workflow)

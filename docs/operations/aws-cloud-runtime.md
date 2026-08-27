@@ -25,7 +25,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
 
-Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建置 Image，只能把目前 Paper 使用的 exact digest 建立成停止的 Live Container，並由受保護的 GitHub `live-release` Environment 等待 Owner 人工批准。這個骨架沒有 Broker socket、交易 Secret、Live Context、排程或啟動介面。
+Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建置 Image，只能把目前 Paper 使用的 exact digest 建立成停止的 Live Container，並要求 `live-release` Environment、`main` branch policy、Repository Owner actor 及固定人工確認字串同時成立。這個骨架沒有 Broker socket、交易 Secret、Live Context、排程或啟動介面。
 
 ## 雲端操作
 
@@ -61,7 +61,7 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 第一次 CloudFormation 更新後設定：
 
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
-- `live-release`: `AWS_LIVE_PROMOTION_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_LIVE_PROMOTION_DOCUMENT_NAME`；Environment 必須要求 Owner 人工批准。
+- `live-release`: `AWS_LIVE_PROMOTION_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_LIVE_PROMOTION_DOCUMENT_NAME`；Environment 只允許 `main`，Workflow 只接受 Repository Owner 與固定確認字串。
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 

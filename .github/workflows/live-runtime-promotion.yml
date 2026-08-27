@@ -2,6 +2,11 @@ name: Promote Current Paper Image to Stopped Live
 
 on:
   workflow_dispatch:
+    inputs:
+      approval:
+        description: Type stage-stopped-live to confirm Owner-approved staging
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ concurrency:
 
 jobs:
   stage-stopped-live:
+    if: ${{ github.actor == github.repository_owner && inputs.approval == 'stage-stopped-live' }}
     runs-on: ubuntu-latest
     environment: live-release
     steps:

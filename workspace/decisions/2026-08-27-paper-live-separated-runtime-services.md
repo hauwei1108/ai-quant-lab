@@ -27,7 +27,7 @@ live_effect: none
 1. 同一台 AWS Linux 主機分別執行 `paper` 與 `live` Runtime；不再用一個含糊的 `operational` Container 同時代表兩者。
 2. Paper 與 Live 使用不同 Container、工作目錄、SQLite、Context、排程、Log 與 Release 指標。Paper 只能掛載現有 Simulation Broker socket；Live 不得掛載 Paper socket、Shioaji／FinMind Secret 或任何交易能力。
 3. 第一階段只建立預設停止的 Live 骨架，固定 `AIQL_TRANSACTION_AUTHORITY=false`、`AIQL_LIVE_EFFECT=none`。本決定不啟用 Live、不入金、不建立正式委託，也不批准 Live Risk／Broker／Execution。
-4. Paper Runtime 仍由明確 dispatch 建置、掃描、驗證與發布。Live promotion 不重建 Image，只能讀取目前 `paper.current` 的 immutable exact digest，並由受保護的 GitHub `live-release` Environment 人工批准後把同一 digest 建立成停止的 Live Container。
+4. Paper Runtime 仍由明確 dispatch 建置、掃描、驗證與發布。Live promotion 不重建 Image，只能讀取目前 `paper.current` 的 immutable exact digest，並由 GitHub `live-release` Environment、`main` branch policy、Repository Owner actor 與固定人工確認字串共同放行後，把同一 digest 建立成停止的 Live Container。私人 Repository 方案不支援 Environment required reviewer，因此不得把 Owner-only Workflow Gate 降為一般 dispatch。
 5. Paper 的程式、策略或設定不會自動修改 Live。未來 Live 風險上限使用獨立設定並另行取得 Owner 批准。
 6. 驗證依變更內容決定：Dashboard、Log 等旁路變更只做目標測試；策略、Risk、Broker、Execution、委託或平倉行為變更，才要求對應完整 Paper 流程及 Operational Release。
 7. 未來 Live 在版本與策略首次獲得明確批准後可每日自動運行，直到 Owner 暫停或安全失敗；目前不實作該啟用能力。
@@ -39,7 +39,7 @@ live_effect: none
 - Paper：既有固定策略、Simulation Broker、每日排程、最多一口、最大計畫損失 TWD 4,000、13:45／13:46 歸零行為不變。
 - Broker：現有 Host Broker 只屬 Paper，Live Container 不掛其 Unix socket。未來 Live Broker 必須另案建立獨立 socket、Context、Secret 注入與 QA。
 - Data：Paper 與 Live 各自保存 SQLite 與 workspace；不得複製 Paper 交易 Evidence 到 Live。只有 exact Image digest 可 promotion。
-- Deployment：Paper release 與 Live promotion 使用不同 GitHub Environment、OIDC Role 與固定 SSM Document；Live promotion 沒有 Image build／push 或 Paper release 權限。
+- Deployment：Paper release 與 Live promotion 使用不同 GitHub Environment、OIDC Role 與固定 SSM Document；Live promotion 沒有 Image build／push 或 Paper release 權限，且非 Repository Owner actor 或確認字串不符時 Job 不執行。
 - Recovery：Paper Watchdog、rollback 與 Reconciliation Gate 不會啟動 Live。Live skeleton 必須保持 stopped；任何意外 running 狀態視為失敗。
 
 ## Completion Contract

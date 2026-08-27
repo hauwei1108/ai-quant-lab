@@ -32,7 +32,7 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - Container、Host Gateway 與 wheelhouse 必須來自同一 exact digest。
 - ARM64 child image 的 Critical 或 High finding 非零時停止發布。
 - Paper Release 失敗必須保持舊版；若已切換則自動回復。回復不健康時停止 Paper 與 Host Broker、建立 Reconciliation Gate 並由 SNS／CloudWatch 告警。
-- Live promotion 只能經受保護的 `live-release` GitHub Environment 人工批准，使用目前 Paper exact digest 建立停止、零權限且不掛 Broker／Secret 的 Live skeleton；不得重建 Image 或啟動 Live。
+- Live promotion 只能經 `live-release` GitHub Environment、`main` branch policy、`github.actor == github.repository_owner` 與固定人工確認字串共同放行，使用目前 Paper exact digest 建立停止、零權限且不掛 Broker／Secret 的 Live skeleton；不得重建 Image 或啟動 Live。私人 Repository 方案不支援 required reviewer 時，不得刪除 Owner-only actor 與確認字串 Gate。
 
 ## 修改與驗證
 
