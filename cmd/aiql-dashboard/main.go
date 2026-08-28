@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -38,6 +40,11 @@ func run() int {
 	if strings.TrimSpace(*operationDB) == "" {
 		*operationDB = filepath.Join(filepath.Dir(*runtimeDB), "operation-log.sqlite3")
 	}
+	oauth, err := loadGoogleOAuthSecret(os.Stdin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
+		return 2
+	}
 	reader, err := dashboard.Open(context.Background(), dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard data source is unavailable")
@@ -47,9 +54,9 @@ func run() int {
 	app, err := dashboard.NewApp(reader, dashboard.AppConfig{
 		Mode:               mode,
 		PublicURL:          *publicURL,
-		GoogleClientID:     os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_ID"),
-		GoogleClientSecret: os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_SECRET"),
-		AllowedEmail:       os.Getenv("AIQL_DASHBOARD_ALLOWED_EMAIL"),
+		GoogleClientID:     oauth.GoogleClientID,
+		GoogleClientSecret: oauth.GoogleClientSecret,
+		AllowedEmail:       oauth.AllowedEmail,
 		CookieSecure:       true,
 	})
 	if err != nil {
@@ -77,6 +84,31 @@ func run() int {
 		return 1
 	}
 	return 0
+}
+
+type googleOAuthSecret struct {
+	GoogleClientID     string `json:"google_client_id"`
+	GoogleClientSecret string `json:"google_client_secret"`
+	AllowedEmail       string `json:"allowed_email"`
+}
+
+func loadGoogleOAuthSecret(stdin io.Reader) (googleOAuthSecret, error) {
+	if os.Getenv("AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN") != "true" {
+		return googleOAuthSecret{
+			GoogleClientID:     os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_ID"),
+			GoogleClientSecret: os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_SECRET"),
+			AllowedEmail:       os.Getenv("AIQL_DASHBOARD_ALLOWED_EMAIL"),
+		}, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(stdin, 64*1024+1))
+	if err != nil || len(raw) > 64*1024 {
+		return googleOAuthSecret{}, fmt.Errorf("dashboard OAuth configuration is invalid")
+	}
+	var secret googleOAuthSecret
+	if err = json.Unmarshal(raw, &secret); err != nil || strings.TrimSpace(secret.GoogleClientID) == "" || strings.TrimSpace(secret.GoogleClientSecret) == "" || strings.TrimSpace(secret.AllowedEmail) == "" {
+		return googleOAuthSecret{}, fmt.Errorf("dashboard OAuth configuration is invalid")
+	}
+	return secret, nil
 }
 
 func envOr(name, fallback string) string {

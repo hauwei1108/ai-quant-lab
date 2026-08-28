@@ -384,6 +384,26 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("MetricName=LiveSkeletonStopped", script)
         self.assertIn("docker stop -t 20 aiql-live", script)
 
+    def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
+        script = self.agent_paper_script
+        runner = script.split('cat >"$temporary" <<\'AIQL_DASHBOARD_PAPER_RUN\'\n', 1)[1].split(
+            "\nAIQL_DASHBOARD_PAPER_RUN", 1
+        )[0]
+        self.assertIn("aiql-dashboard.service", script)
+        self.assertIn("SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth", runner)
+        self.assertIn("--env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true", runner)
+        self.assertIn("--env AIQL_DASHBOARD_MODE=paper", runner)
+        self.assertIn("--env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088", runner)
+        self.assertIn("--env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com", runner)
+        self.assertIn("--env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3", runner)
+        self.assertIn("--env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3", runner)
+        self.assertIn("--mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly", runner)
+        self.assertIn("--network host", runner)
+        self.assertNotIn("0.0.0.0:8088", runner)
+        self.assertNotIn("google_client_secret", runner)
+        self.assertIn("aiql-dashboard-health endpoint=127.0.0.1:8088", self.host_control_script)
+        self.assertIn("dashboard/paper/google-oauth-*", self.template_text)
+
     def test_live_promotion_is_manual_and_reuses_the_exact_paper_digest(self) -> None:
         self.assertTrue(self.live_promotion_workflow_path.exists())
         workflow = self.live_promotion_workflow_path.read_text(encoding="utf-8")

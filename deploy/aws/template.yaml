@@ -263,6 +263,7 @@ Resources:
                   - !Ref ShioajiApiKeySecret
                   - !Ref ShioajiSecretKeySecret
                   - !Ref OpenAIPaperDecisionSecret
+                  - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:/${ProjectName}/dashboard/paper/google-oauth-*
               - Effect: Allow
                 Action:
                   - s3:ListBucket
@@ -499,6 +500,16 @@ Resources:
                 fi
                 printf 'agent-paper-service unit=%s load_state=%s active_state=%s service_result=%s exec_main_status=%s active_enter=%q inactive_enter=%q\n' \
                   "$unit" "$load_state" "$active_state" "$service_result" "$exec_main_status" "$active_enter" "$inactive_enter"
+              }
+
+              report_dashboard_health() {
+                local response
+                if response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8088/healthz 2>/dev/null) && \
+                   printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null 2>&1; then
+                  echo 'aiql-dashboard-health endpoint=127.0.0.1:8088 status=ok mode=paper read_only=true'
+                else
+                  echo 'aiql-dashboard-health endpoint=127.0.0.1:8088 status=unreachable mode=paper'
+                fi
               }
 
               require_paper_services_idle() {
@@ -846,6 +857,8 @@ Resources:
                   report_agent_paper_service "aiql-agent-paper-session.service"
                   report_agent_paper_service "aiql-agent-paper-failure-safety.service"
                   report_agent_paper_service "aiql-agent-paper-eod.service"
+                  report_agent_paper_service "aiql-dashboard.service"
+                  report_dashboard_health
                   test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
                   ;;
                 start|stop)

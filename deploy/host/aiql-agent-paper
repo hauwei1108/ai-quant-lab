@@ -1165,6 +1165,97 @@ AGENT_PAPER_GLOBAL_LOG_PATH
     return 0
   }
   install_agent_paper_logging || true
+  install_dashboard_paper_service() {
+    local temporary unit_temporary
+    temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null) || return 1
+    if ! cat >"$temporary" <<'AIQL_DASHBOARD_PAPER_RUN'
+#!/bin/bash
+set -euo pipefail
+readonly REGION=ap-east-2
+readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
+readonly RUNTIME_DIR=/srv/aiql/paper/runtime
+readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/paper.current
+export AWS_PAGER=""
+
+test -s "$DASHBOARD_IMAGE_FILE" || exit 1
+image=$(cat "$DASHBOARD_IMAGE_FILE")
+[[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || exit 1
+test -d "$RUNTIME_DIR" || exit 1
+test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
+
+aws secretsmanager get-secret-value \
+  --region "$REGION" \
+  --secret-id "$SECRET_NAME" \
+  --query SecretString \
+  --output text |
+  docker run --rm --interactive \
+    --name aiql-dashboard-paper \
+    --network host \
+    --user 10001:10001 \
+    --read-only \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --pids-limit 64 \
+    --memory 256m \
+    --cpus 0.5 \
+    --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
+    --env AIQL_DASHBOARD_MODE=paper \
+    --env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088 \
+    --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
+    --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
+    --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
+    --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
+    "$image" aiql-dashboard
+AIQL_DASHBOARD_PAPER_RUN
+    then
+      chmod 0755 "$temporary" >/dev/null 2>&1 || { rm -f "$temporary" >/dev/null 2>&1 || true; return 1; }
+      if ! mv -f "$temporary" /usr/local/bin/aiql-dashboard-paper-run >/dev/null 2>&1; then
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 1
+      fi
+    else
+      rm -f "$temporary" >/dev/null 2>&1 || true
+      return 1
+    fi
+
+    unit_temporary=$(mktemp /etc/systemd/system/.aiql-dashboard.service-XXXXXX 2>/dev/null) || return 1
+    if ! cat >"$unit_temporary" <<'AIQL_DASHBOARD_SERVICE'
+[Unit]
+Description=AI Quant Lab Paper read-only Dashboard
+After=docker.service network-online.target cloudflared.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f aiql-dashboard-paper
+ExecStart=/usr/local/bin/aiql-dashboard-paper-run
+ExecStop=-/usr/bin/docker stop -t 10 aiql-dashboard-paper
+Restart=on-failure
+RestartSec=10s
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+AIQL_DASHBOARD_SERVICE
+    then
+      chmod 0644 "$unit_temporary" >/dev/null 2>&1 || { rm -f "$unit_temporary" >/dev/null 2>&1 || true; return 1; }
+      if ! mv -f "$unit_temporary" /etc/systemd/system/aiql-dashboard.service >/dev/null 2>&1; then
+        rm -f "$unit_temporary" >/dev/null 2>&1 || true
+        return 1
+      fi
+    else
+      rm -f "$unit_temporary" >/dev/null 2>&1 || true
+      return 1
+    fi
+    return 0
+  }
+  install_dashboard_paper_service || true
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
@@ -1334,6 +1425,10 @@ AGENT_PAPER_EOD_TIMER
     fi
   else
     disable_agent_paper_runtime
+  fi
+  if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
+     ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
+    echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
   fi
 }
 
