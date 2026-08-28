@@ -1,0 +1,11 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260828-loan-collateral-deleveraging-breadth
+created_at: 2026-08-28T23:45:00+08:00
+owner: Research Agent
+index: {path: workspace/memory/indexes/2026-08-28/memory-index-9c99ef4478d55ee9cbd7.json, sha256: 41bc36f0ba29722b43f8f342dd03c619b17ca281713d6229c1f4ac4edc95d9aa}
+recalls:
+  exact: {artifact: workspace/memory/recalls/2026-08-28/memory-recall-14e3f09d79574693936c.json, sha256: 08efabbf5b4a6e2655e7551e8940b48c10f3a5f75742cb2e96138c56c2c378a6, result_count: 0}
+  related: {artifact: workspace/memory/recalls/2026-08-28/memory-recall-e8a2bbae397acfaf7b85.json, sha256: 45aa66b72735140c6fcf95af4ecf1d40a91b880a80bbb0120e21d89743b4baaa, result_count: 0}
+distinction: 舊融資去槓桿策略只用總融資餘額五日下降；本規則用五類實際擔保借款餘額的股票橫截面同步收縮廣度。
+authority_effect: none
+

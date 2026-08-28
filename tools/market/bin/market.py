@@ -999,6 +999,11 @@ def request_finmind_futures_tick(token: str, futures_id: str, trading_date: date
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_loan_collateral_all(token: str, trading_date: date) -> list[dict[str, Any]]:
+    try: return market_sources.fetch_finmind_loan_collateral_all(token, trading_date)
+    except market_sources.MarketSourceError as exc: raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def normalize_finmind_margin_maintenance_rows(
     rows: list[dict[str, Any]],
     *,
@@ -5176,6 +5181,20 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "loan-collateral-all-probe":
+        if args.product.upper() != "TAIWAN-LOAN-COLLATERAL-PROBE": raise CliError(2,"loan_collateral_product_invalid","擔保品探針只接受TAIWAN-LOAN-COLLATERAL-PROBE")
+        start_date=parse_date(args.start,"開始日期"); end_date=parse_date(args.end,"結束日期")
+        if start_date != end_date: raise CliError(2,"loan_collateral_probe_range_invalid","擔保品探針每次只接受一個日期")
+        run_id=uuid.uuid4().hex
+        if args.dry_run: return make_envelope("data sync",run_id=run_id,data={"dry_run":True,"dataset":"TaiwanStockLoanCollateralBalance","product":"TAIWAN-LOAN-COLLATERAL-PROBE","date":start_date.isoformat(),"request_scope":"all_market_without_stock_id","research_only":True,"qualification_eligible":False},evidence=evidence),0
+        token=os.environ.get("FINMIND_TOKEN")
+        if not token: raise CliError(3,"secret_unavailable","FINMIND_TOKEN不可用")
+        raw=request_finmind_loan_collateral_all(token,start_date)
+        if any(str(row.get("date")) != start_date.isoformat() for row in raw): raise CliError(4,"loan_collateral_date_mismatch","擔保品資料日期混入")
+        if not all(str(row.get("stock_id","")).strip() for row in raw): raise CliError(4,"loan_collateral_stock_id_missing","擔保品資料缺少股票代碼")
+        data=persist_immutable_snapshot(run_id=run_id,source="finmind",dataset="TaiwanStockLoanCollateralBalance",product="TAIWAN-LOAN-COLLATERAL-PROBE",start_date=start_date,end_date=end_date,rows=raw,evidence=evidence,manifest_extra={"request_scope":"all_market_without_stock_id","schema_unverified_probe":True,"decision_usable_from":"next_trading_day_only","research_only":True,"qualification_eligible":False})
+        data.update({"field_names":sorted(raw[0]),"unique_stock_count":len({str(row["stock_id"]) for row in raw}),"research_only":True,"qualification_eligible":False})
+        return make_envelope("data sync",run_id=run_id,data=data,evidence=evidence),0
     if args.source == "finmind" and args.dataset == "futures-tick-time-burst":
         if args.product.upper() != "TX-TICK-TIME-BURST": raise CliError(2, "futures_tick_product_invalid", "Tick時間擠壓只接受TX-TICK-TIME-BURST")
         start_date = parse_date(args.start, "開始日期"); end_date = parse_date(args.end, "結束日期")

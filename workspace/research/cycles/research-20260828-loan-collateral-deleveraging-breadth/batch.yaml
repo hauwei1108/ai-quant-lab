@@ -1,0 +1,9 @@
+research_batch_schema_version: 1
+cycle_id: research-20260828-loan-collateral-deleveraging-breadth
+status: hypothesis_frozen_tool_gap_open
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-28-finmind-loan-collateral-research.md
+objective: 驗證Bear中五類借貸擔保品餘額同步收縮廣度是否提供足量隔日空方事件。
+memory_recall: memory-recall.yaml
+idea: ideas/taiwan-loan-collateral-deleveraging-breadth-bear-continuation-0.1.0.yaml
+stop_rule: Coverage少於總100、近期任一40或空方100即不看績效，不調參救援。

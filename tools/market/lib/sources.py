@@ -1374,6 +1374,20 @@ def fetch_finmind_futures_tick(token: str, futures_id: str, trading_date: date, 
     return rows
 
 
+def fetch_finmind_loan_collateral_all(token: str, trading_date: date) -> list[dict[str, Any]]:
+    query = urllib.parse.urlencode({"dataset": "TaiwanStockLoanCollateralBalance", "start_date": trading_date.isoformat()})
+    request = urllib.request.Request(f"{FINMIND_API}?{query}", headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "AI-Quant-Lab-Market-Tool/1"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response: payload=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc: raise MarketSourceError(6,"finmind_http_error","FinMind rejected loan-collateral request",{"http_status":exc.code}) from exc
+    except (urllib.error.URLError, TimeoutError) as exc: raise MarketSourceError(6,"finmind_unavailable","FinMind loan-collateral data is unavailable") from exc
+    except (UnicodeDecodeError,json.JSONDecodeError) as exc: raise MarketSourceError(6,"finmind_invalid_response","FinMind loan-collateral response is invalid") from exc
+    rows=payload.get("data") if isinstance(payload,dict) else None
+    if not isinstance(rows,list) or not rows: raise MarketSourceError(4,"empty_dataset","FinMind returned no loan-collateral rows")
+    if not all(isinstance(row,dict) for row in rows): raise MarketSourceError(4,"invalid_dataset","FinMind loan-collateral rows are invalid")
+    return rows
+
+
 def fetch_finmind_taiex_tpex_total_return(
     token: str,
     start_date: date,
