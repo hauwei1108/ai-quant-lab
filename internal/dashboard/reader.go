@@ -113,7 +113,9 @@ func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (Tra
 	if limit > 100 {
 		return TradesResponse{}, fmt.Errorf("%w: trade limit", ErrInvalidConfig)
 	}
-	trades := data.trades()
+	allTrades := data.trades()
+	totalTrades := len(allTrades)
+	trades := allTrades
 	if len(trades) > limit {
 		trades = trades[:limit]
 	}
@@ -129,6 +131,7 @@ func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (Tra
 	return TradesResponse{
 		ResponseMeta: data.meta(unknown),
 		Trades:       trades,
+		TotalTrades:  totalTrades,
 	}, nil
 }
 
@@ -1294,6 +1297,7 @@ func (d *agentData) collectIntent(event agentEvent) {
 	side := stringValue(event.details, "side")
 	strategyID := stringValue(event.details, "strategy_id")
 	strategyVersion := stringValue(event.details, "strategy_version")
+	rationale := stringValue(event.details, "rationale")
 	if event.stage == "agent.decision" || event.state == "premarket_decision_accepted" || event.state == "intraday_decision_applied" {
 		if action == "" {
 			action = event.state
@@ -1307,7 +1311,7 @@ func (d *agentData) collectIntent(event agentEvent) {
 		if action == "cash" || action == "flat" {
 			d.explicitCash = true
 		}
-		decision := &DecisionSummary{Action: action, Side: side, StrategyID: strategyID, StrategyVersion: strategyVersion}
+		decision := &DecisionSummary{Action: action, Side: side, StrategyID: strategyID, StrategyVersion: strategyVersion, Rationale: rationale}
 		decision.At = timePtr(event.at)
 		decision.Source = event.source
 		if d.decision == nil || decision.At.After(*d.decision.At) || decision.At.Equal(*d.decision.At) {

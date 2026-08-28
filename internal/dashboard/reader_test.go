@@ -40,6 +40,9 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	if today.Mode != ModePaper || today.Status == nil || *today.Status != StatusCompleted || today.Position.Contracts == nil || *today.Position.Contracts != 0 {
 		t.Fatalf("today=%+v", today)
 	}
+	if today.Decision == nil || today.Decision.Rationale != "fixture rationale" {
+		t.Fatalf("decision=%+v", today.Decision)
+	}
 	if today.System.Status != SystemNormal {
 		t.Fatalf("system=%+v", today.System)
 	}
@@ -53,7 +56,7 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	}
 
 	trades, err := reader.Trades(context.Background(), "2026-08-26", 20)
-	if err != nil || len(trades.Trades) != 2 {
+	if err != nil || len(trades.Trades) != 2 || trades.TotalTrades != 2 {
 		t.Fatalf("trades=%+v err=%v", trades, err)
 	}
 	if trades.Trades[0].Effect != "exit" || trades.Trades[1].Effect != "entry" || trades.Trades[0].PriceTWD == nil {
@@ -251,7 +254,7 @@ func writeOperationFixture(t *testing.T, path, mode string) {
 	}
 	at := time.Date(2026, 8, 26, 8, 15, 0, 0, taipei)
 	events := []operationlog.Event{
-		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: at, Details: map[string]any{"action": "enter", "side": "Buy"}},
+		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: at, Details: map[string]any{"action": "enter", "side": "Buy", "rationale": "fixture rationale"}},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "strategy", Stage: "strategy.opening_gap_guard", Status: "succeeded", OccurredAt: at.Add(time.Minute)},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "risk", Stage: "risk.evaluate", Status: "succeeded", OccurredAt: at.Add(2 * time.Minute)},
 		{Mode: mode, TradingDate: "2026-08-26", CycleID: "paper-cycle-20260826", Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: at.Add(3 * time.Minute), Details: map[string]any{"client_order_id": "entry", "side": "Buy", "quantity": 1}},

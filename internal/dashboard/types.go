@@ -71,6 +71,7 @@ type DecisionSummary struct {
 	Side            string     `json:"side,omitempty"`
 	StrategyID      string     `json:"strategy_id,omitempty"`
 	StrategyVersion string     `json:"strategy_version,omitempty"`
+	Rationale       string     `json:"rationale,omitempty"`
 	At              *time.Time `json:"at,omitempty"`
 	Source          string     `json:"source"`
 }
@@ -113,7 +114,8 @@ type TradeView struct {
 
 type TradesResponse struct {
 	ResponseMeta
-	Trades []TradeView `json:"trades"`
+	Trades      []TradeView `json:"trades"`
+	TotalTrades int         `json:"total_trades"`
 }
 
 type PNLResponse struct {

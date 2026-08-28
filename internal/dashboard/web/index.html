@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Quant Lab {{.Mode}} Dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>AI Quant Lab <span class="mode">{{.Mode}}</span></h1><div class="muted">唯讀觀察 · <span id="simulation-label"></span></div></div>
+      <div class="toolbar"><label class="muted" for="trading-date">交易日</label><input id="trading-date" type="date"><button id="refresh" type="button">立即重新整理</button><a href="/auth/logout">登出</a></div>
+    </header>
+    <p id="notice" class="notice" aria-live="polite">載入中…</p>
+    <section class="grid" aria-label="今日摘要">
+      <article class="card"><h2>今日狀態</h2><div id="today-status" class="value unknown">UNKNOWN</div><div id="today-context" class="muted">—</div></article>
+      <article class="card"><h2>目前部位</h2><div id="position" class="value unknown">UNKNOWN</div><div id="position-context" class="muted">—</div></article>
+      <article class="card"><h2>今日損益</h2><div id="today-pnl" class="value unknown">UNKNOWN</div><div id="trade-count" class="muted">交易次數：UNKNOWN</div></article>
+      <article class="card"><h2>系統狀態</h2><div id="system-status" class="value unknown">UNKNOWN</div><div id="system-context" class="muted">—</div><details id="system-detail" hidden><summary>查看注意事項</summary><div id="system-reasons" class="muted"></div></details></article>
+    </section>
+    <section class="two">
+      <article class="card"><h2>Agent 決定</h2><dl id="decision"><dt>狀態</dt><dd>UNKNOWN</dd></dl></article>
+      <article id="position-card" class="card"><h2>目前部位明細</h2><dl id="position-detail"><dt>狀態</dt><dd>UNKNOWN</dd></dl></article>
+    </section>
+    <section class="card" aria-labelledby="timeline-title"><h2 id="timeline-title">今日交易流程</h2><div id="timeline-missing" class="muted"></div><div class="table-wrap"><table><thead><tr><th>時間</th><th>階段</th><th>狀態</th><th>錯誤</th></tr></thead><tbody id="timeline"><tr><td colspan="4" class="empty">尚未讀到資料</td></tr></tbody></table></div></section>
+    <section class="two section-gap"><article class="card"><h2>績效</h2><div class="range" role="group" aria-label="績效期間"><button type="button" aria-pressed="true" data-range="Today">Today</button><button type="button" aria-pressed="false" data-range="1W">1W</button><button type="button" aria-pressed="false" data-range="1M">1M</button><button type="button" aria-pressed="false" data-range="3M">3M</button><button type="button" aria-pressed="false" data-range="ALL">ALL</button></div><div id="curve" class="curve" aria-live="polite">目前沒有可靠的 Equity 曲線資料，不填假資料。</div><dl id="pnl" class="meta-gap"><dt>累計淨損益</dt><dd>UNKNOWN</dd><dt>勝率</dt><dd>UNKNOWN</dd><dt>最大回撤</dt><dd>UNKNOWN</dd><dt>總交易次數</dt><dd>UNKNOWN</dd></dl></article><article class="card"><h2>最近交易</h2><div class="table-wrap"><table><thead><tr><th>日期</th><th>策略</th><th>商品</th><th>方向</th><th>損益</th></tr></thead><tbody id="trades"><tr><td colspan="5" class="empty">尚未讀到資料</td></tr></tbody></table></div></article></section>
+  </main>
+  <script src="/dashboard.js"></script>
+</body>
+</html>

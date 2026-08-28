@@ -10,7 +10,7 @@
 
 | Dashboard 資料 | 來源 | v1 語意 |
 |---|---|---|
-| Decision | Operation Log `agent.decision`、Runtime `paper.agent_session.state`／`paper.agent_decision` | 只取已保存的 action、side、strategy identity |
+| Decision | Operation Log `agent.decision`、Runtime `paper.agent_session.state`／`paper.agent_decision` | 只取已保存的 action、side、strategy identity 與可公開的白話 rationale；不暴露隱藏推理 |
 | Gap Check | Operation Log `strategy.opening_gap_guard`、Agent state `agent_entry_reduced_to_cash` | 只呈現事件，不重算 Strategy |
 | Risk | Operation Log `risk.*`、TMF audit `stop_checked` | 只呈現已保存的 Risk 結果，不重新執行 Risk |
 | Order / Fill / Exit | Operation Log 的 order／broker stage；可靠 TMF audit 的 `filled`、`stop_filled`、`force_flat` | audit chain 通過驗證時可顯示價格、費用與 realized P&L；Operation Log 只有 observed 欄位 |
@@ -40,7 +40,7 @@ GET /timeline
 GET /system-status
 ```
 
-`/trades` 回傳指定 trading date 的成交，依最新時間在前排序；`limit` 範圍為 1–100，省略時為 20。
+`/trades` 回傳指定 trading date 的成交，依最新時間在前排序；`limit` 範圍為 1–100，省略時為 20。`total_trades` 是該日可靠成交總數，不受頁面顯示的 `limit` 截斷影響。
 
 ### Today status
 

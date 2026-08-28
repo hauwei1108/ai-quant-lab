@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/dashboard"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	flags := flag.NewFlagSet("aiql-dashboard", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	modeValue := flags.String("mode", envOr("AIQL_DASHBOARD_MODE", ""), "fixed dashboard mode: paper or live")
+	listen := flags.String("listen", envOr("AIQL_DASHBOARD_LISTEN", "127.0.0.1:8088"), "listen address")
+	runtimeDB := flags.String("runtime-db", envOr("AIQL_DASHBOARD_RUNTIME_DB", ""), "existing canonical Runtime SQLite path")
+	operationDB := flags.String("operation-log-db", envOr("AIQL_DASHBOARD_OPERATION_LOG_DB", ""), "existing operation-log SQLite path")
+	publicURL := flags.String("public-url", envOr("AIQL_DASHBOARD_PUBLIC_URL", ""), "public HTTPS URL used for Google OAuth callback")
+	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
+		return 2
+	}
+	mode := dashboard.Mode(strings.ToLower(strings.TrimSpace(*modeValue)))
+	if mode != dashboard.ModePaper && mode != dashboard.ModeLive || strings.TrimSpace(*runtimeDB) == "" {
+		fmt.Fprintln(os.Stderr, "dashboard configuration is invalid")
+		return 2
+	}
+	if strings.TrimSpace(*operationDB) == "" {
+		*operationDB = filepath.Join(filepath.Dir(*runtimeDB), "operation-log.sqlite3")
+	}
+	reader, err := dashboard.Open(context.Background(), dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dashboard data source is unavailable")
+		return 1
+	}
+	defer reader.Close()
+	app, err := dashboard.NewApp(reader, dashboard.AppConfig{
+		Mode:               mode,
+		PublicURL:          *publicURL,
+		GoogleClientID:     os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_ID"),
+		GoogleClientSecret: os.Getenv("AIQL_DASHBOARD_GOOGLE_CLIENT_SECRET"),
+		AllowedEmail:       os.Getenv("AIQL_DASHBOARD_ALLOWED_EMAIL"),
+		CookieSecure:       true,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
+		return 2
+	}
+	server := &http.Server{
+		Addr:              *listen,
+		Handler:           app,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
+	if err = server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintln(os.Stderr, "dashboard server stopped")
+		return 1
+	}
+	return 0
+}
+
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
