@@ -1,0 +1,789 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday",
+    "event_filter": {
+      "direction_alignment": "Bear_short",
+      "metric": "daily_deleveraging_breadth",
+      "minimum_events_each_recent_window": 40,
+      "minimum_long_events": 0,
+      "minimum_prior_observations": 126,
+      "minimum_short_events": 100,
+      "percentile_method": "nearest_rank",
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ],
+      "reference_observations": 252,
+      "source_dataset": "TaiwanStockLoanCollateralBalance",
+      "source_product": "TAIWAN-LOAN-COLLATERAL-BREADTH",
+      "universe": "numeric_four_digit_common_stock",
+      "upper_percentile": 0.7
+    },
+    "minimum_eligible_regime_observations": 100,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "short"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "c18998b69dfabe782b8f51386b421fae14840c44a0aee25e763689e59bbf0fda",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260828-loan-collateral-deleveraging-breadth\\candidates\\tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-0.1.0.yaml",
+    "sha256": "b9f30c80787e3e988b313fdb3eaecdfcd1c131912b5264a0f6adba40a0a6aa18"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260828-loan-collateral-deleveraging-breadth\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "d90cf8c6e0f62b09b92dfc417eda78dc94755c4c319168fcdbf3a7d668ba25b1",
+    "start_date": "2018-01-01"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bear|High": 35,
+      "Bear|Normal": 15
+    },
+    "classification_ready_observations": 1584,
+    "eligible_long_events": 0,
+    "eligible_regime_observations": 50,
+    "eligible_regime_ratio": 0.031055900621118012,
+    "eligible_short_events": 50,
+    "evaluation_observations": 1610,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_short_events",
+      "minimum_recent_oos_1_events",
+      "minimum_recent_oos_2_events"
+    ],
+    "loan_collateral_signal_observations": 488,
+    "market_day_observations": 1857,
+    "minimum_eligible_regime_observations": 100,
+    "minimum_events_each_recent_window": 40,
+    "minimum_long_events": 0,
+    "minimum_short_events": 100,
+    "recent_window_event_counts": {
+      "recent_oos_1": 38,
+      "recent_oos_2": 12
+    },
+    "session_intersection_observations": 1610,
+    "signal_field_ready_observations": 1566
+  },
+  "created_at": "2026-08-29T02:26:04.625100+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260828-loan-collateral-deleveraging-breadth\\candidates\\tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-0.1.0.yaml",
+      "sha256": "b9f30c80787e3e988b313fdb3eaecdfcd1c131912b5264a0f6adba40a0a6aa18",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260828-loan-collateral-deleveraging-breadth\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "d90cf8c6e0f62b09b92dfc417eda78dc94755c4c319168fcdbf3a7d668ba25b1",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "batch_id": "48dd6d1f18fd421f998ac47987d63c4e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-02-28",
+      "requested_start": "2018-01-01",
+      "sha256": "f0c3042907cd256f3cf0c08d86dae04af2965cfb992139a6282ea9143b08f485",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "9148cab963a748328a841c9a77c74f2f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-04-30",
+      "requested_start": "2018-03-01",
+      "sha256": "2b5fcdd680953ab1572abfd40b77a25c0135e8a76e36952a65fc221720229621",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "45261600fc9843618ad38cba2bc561fe",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-06-30",
+      "requested_start": "2018-05-01",
+      "sha256": "c71a45e25574f4644bded8b3d1ffe69406bc369d05db8463741b5cd860b2010e",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "04ec819bdd6b4fdd837cd2d2051c0bc1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-08-31",
+      "requested_start": "2018-07-01",
+      "sha256": "13a3c9bc8b60f681df54d690d30850ba21975f98dcb126a1acac70ecab79f83f",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "4f4a1fed6efe4c56ae98390dee610e23",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-10-31",
+      "requested_start": "2018-09-01",
+      "sha256": "c5e8f60e369c511b47db9145bb291497fc3d17804aa1b5bf511941142fee74d2",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "1118ab12a72a4348b2b48025a4a3269c",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2018-12-31",
+      "requested_start": "2018-11-01",
+      "sha256": "850d7a46563586420ccb64462f1b5e7cd15f2a01a76efdcece7df644da046b87",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "7511b6a9c8034c7cb2d93f830fd6571d",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-01-31",
+      "requested_start": "2019-01-01",
+      "sha256": "e97e8458a0a85c8274dbfaeceedcd820635043b774981f84b5b5474cd0c4c796",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "39a15d460eba4447ba2ad2c3baf74d45",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-03-31",
+      "requested_start": "2019-02-01",
+      "sha256": "f401007f7aa83dc25187894cdc7f892c370fa6efa81de87089e76ffa323b7394",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "bbcdf852842846339ed5733a3e03cbbe",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-05-31",
+      "requested_start": "2019-04-01",
+      "sha256": "34cb81b8aabdacacf20c63fcad2ddbd692cdfd13d4200b27d33f21cb0e975d99",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "291d8b25dcf54119870c0e97da7e669f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-07-31",
+      "requested_start": "2019-06-01",
+      "sha256": "87f0dedbd8f130bacc60b479e3a80035825fa4cbeea52ae2136824bd6d22fbf4",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "70f686a30af44508942b806937c6989b",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-09-30",
+      "requested_start": "2019-08-01",
+      "sha256": "6cf7cff7503e100d0463d294bac56acacec9695f612196d3768469c996589775",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "688f606a4b634effabd2dcbd2d3b1d94",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-11-30",
+      "requested_start": "2019-10-01",
+      "sha256": "ffbdf8de3c11bf96292a45bd4e1e1418e481c0a363e9dc3a4e0532eda3ea402f",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "c162b4e435f74f64975891519327cc95",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-01-31",
+      "requested_start": "2019-12-01",
+      "sha256": "2a315a15887ed6dffab9a5c9daf7b6be72e1c2d27c74a7f828b455f9631fe105",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "ffe6eab74b72401fa115f935d8ed8ebe",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-03-31",
+      "requested_start": "2020-02-01",
+      "sha256": "73a796d9d0b0f4490f1f8845b970a1438435c6239739d0e3e6110e0d70ff1382",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "f9566a63cd8c45b4be730d7ea595dcf3",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-05-31",
+      "requested_start": "2020-04-01",
+      "sha256": "b33a0193e59611ee3a34e86e3846c88ba7e341091906a9b087a7edb54324674f",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "d8319bf3bb49478a97b4d6760e7b0595",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-07-31",
+      "requested_start": "2020-06-01",
+      "sha256": "fe7293eae2b20e064553385e85032b00a9eddbdc7b1f51c81a06c55da2df4f6a",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "22f0e81ec0c343b49dd77b59dfee0252",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-09-30",
+      "requested_start": "2020-08-01",
+      "sha256": "83b6dc2108496fd77822beeddee2e6fbb3d0d26e7af5d8e496454d82168b847e",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "ee70697d98304edc8abff0782e3f6a5e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-11-30",
+      "requested_start": "2020-10-01",
+      "sha256": "fd649f01e09207f842ed7c469502ed43c805f8640ce4cc4d7235c0c5842b0fdf",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "1a6bfa2211964b2f904d63f5b85353ad",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-01-31",
+      "requested_start": "2020-12-01",
+      "sha256": "ae262a3f8e20903910dd7ccd19743c23a023e67be23ec145d264c32977ad9692",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "c61a7e7deb1746198020946dbdac291a",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-03-31",
+      "requested_start": "2021-02-01",
+      "sha256": "51160ac562af15926fa7dc10cdc090527b3f0afa9114a84d1fafb85819002ba8",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "12d5e990103e494b90c36d45c0ef0ac3",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-05-31",
+      "requested_start": "2021-04-01",
+      "sha256": "22e8952cff462409b3817f1f74054dffda69ceebbc2e4600f34867e8c5a79b87",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "5d686258ce18495fad35f66e53791c7e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-05-31",
+      "requested_start": "2021-04-01",
+      "sha256": "22e8952cff462409b3817f1f74054dffda69ceebbc2e4600f34867e8c5a79b87",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "6b33b7f6a0c24e5ba8cd9cb6dfd84299",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-07-31",
+      "requested_start": "2021-06-01",
+      "sha256": "4d72f3f0e5d43e783b04ab05c3ed3ce46e7c84549109f95a8d484988c9a4240a",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "f2f9ce6fba6549ce98c0a78c58e0a1aa",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-07-31",
+      "requested_start": "2021-06-01",
+      "sha256": "4d72f3f0e5d43e783b04ab05c3ed3ce46e7c84549109f95a8d484988c9a4240a",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "ae9735ecd23946a98f632edc87dfc54e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-09-30",
+      "requested_start": "2021-08-01",
+      "sha256": "b31f224fb1173eb3bed0542eca40c1c30bf634243fb58170025390d0253a2321",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "d6c5587b611647f3940822461e81c637",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-09-30",
+      "requested_start": "2021-08-01",
+      "sha256": "b31f224fb1173eb3bed0542eca40c1c30bf634243fb58170025390d0253a2321",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "008fe5d231384d2581e4d42f471469a8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-11-30",
+      "requested_start": "2021-10-01",
+      "sha256": "5db82ddcae6b39168c08e398cd77740cae374cef640f67aaf4e10da5e19ad637",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "cfebae0b16294a4a8fe15fe39c141bfa",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-11-30",
+      "requested_start": "2021-10-01",
+      "sha256": "5db82ddcae6b39168c08e398cd77740cae374cef640f67aaf4e10da5e19ad637",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "3cb10fb5e4124411bb2ea9e0034bcacf",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-12-01",
+      "sha256": "ff506feca5403205f7de1d2dc9b1abb25a60c91f0ea33e76a2a625aee1071696",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "fc39880e7dff44c6801a2d2aee6e5839",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-12-01",
+      "sha256": "ff506feca5403205f7de1d2dc9b1abb25a60c91f0ea33e76a2a625aee1071696",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "517c676f0e1a4e7aab6724135fb5c5d1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-02-28",
+      "requested_start": "2022-01-01",
+      "sha256": "fda26b35dd054055e9b1aad5fd2e96ee804c96cd928fa54924ec9de19b873352",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "b65787021cca418882a3ea2d1002d495",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-02-28",
+      "requested_start": "2022-01-01",
+      "sha256": "fda26b35dd054055e9b1aad5fd2e96ee804c96cd928fa54924ec9de19b873352",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "0ea8970248b245b5888054fad91fea3b",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-04-30",
+      "requested_start": "2022-03-01",
+      "sha256": "eb41d528c43a24964d1a8d37e0e27be55583bd89954b6c83b483175ece4066d1",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "8ce5c4599f6e44319d96afe6491210d6",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-04-30",
+      "requested_start": "2022-03-01",
+      "sha256": "eb41d528c43a24964d1a8d37e0e27be55583bd89954b6c83b483175ece4066d1",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "3406621577db4dd882c34bf120edb80c",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-06-30",
+      "requested_start": "2022-05-01",
+      "sha256": "2a0e69b8d449bef2053b066a5bdf4044448c7576c74affc72e91e47e4b386cd8",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "a63994ca5e7d4d74bc9f9d0bc6e61b6d",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-06-30",
+      "requested_start": "2022-05-01",
+      "sha256": "2a0e69b8d449bef2053b066a5bdf4044448c7576c74affc72e91e47e4b386cd8",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "45536fc194e6447988027ed0e3f38643",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-08-31",
+      "requested_start": "2022-07-01",
+      "sha256": "2b4c3bca95d7347f9e5d5aa82269230768b182a8386616a44b28db82d82f60b0",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "c5835fa9a83945c892e57fbf5fe4287e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-08-31",
+      "requested_start": "2022-07-01",
+      "sha256": "2b4c3bca95d7347f9e5d5aa82269230768b182a8386616a44b28db82d82f60b0",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "4d730ed6a6c8461fb0201fd8a43f89c8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-10-31",
+      "requested_start": "2022-09-01",
+      "sha256": "400206bf63927b0555e0abcb61d78becfb045b4103c41f52774904539563e342",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "ff111ead089d4c3b948f7efca6e9cbf8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-10-31",
+      "requested_start": "2022-09-01",
+      "sha256": "400206bf63927b0555e0abcb61d78becfb045b4103c41f52774904539563e342",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "02f53406467a4f7eb75e356d707f216f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-11-01",
+      "sha256": "d28759a1e4012f9d25d047db2b636dd655be55a06d37928b4a12bdc23e653f01",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "8aabbd17a28a486395fab9739c8ae678",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-11-01",
+      "sha256": "d28759a1e4012f9d25d047db2b636dd655be55a06d37928b4a12bdc23e653f01",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "9e7570b70ecf466db692fcb4706f617f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-02-28",
+      "requested_start": "2023-01-01",
+      "sha256": "1df9be04692c6968b0e9b7ad9de6ce7dffae248c9668b7dd4968264e775d26c6",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "a4ad80824acf4878bab6d1105b07f094",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-04-30",
+      "requested_start": "2023-03-01",
+      "sha256": "8afc728f3e4bf773bbc6c7fc943b592c5cbc9917b704c6fc967a0cb2b9c29d83",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "88f31cb14f2b41a4a50b92f52d5e76c9",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-06-30",
+      "requested_start": "2023-05-01",
+      "sha256": "9e3d511b3c75ffe6b1c60e990a49e00df6fe7424a00bed91ac9c1fa597c0abcd",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "e87ac167e5234bafb5fe922475f15c07",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-08-31",
+      "requested_start": "2023-07-01",
+      "sha256": "373b1405b9259eb0455bce88de4b7dcc5f1de9c6392eb92b8b05efaf4b86204f",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "2626d5b25a1248e6b398d40fa17dcfe1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-10-31",
+      "requested_start": "2023-09-01",
+      "sha256": "c79d7df4300db325971ed5b4742451f494286d41f080e2045c01b94693204e4e",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "0f9f1351ec8341dd9960e45977fbe5aa",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-12-31",
+      "requested_start": "2023-11-01",
+      "sha256": "56ea893c5fdfed0d3395ff9f5811cb3c4754a01a372dcdf4ad29446574e76127",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "26120c77558d4435bcd8cc7c15384264",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-02-29",
+      "requested_start": "2024-01-01",
+      "sha256": "e52310c5fe7b06cca40f78cbd8d2d935f7f84ce3871a27e1f8fdb94d9013cdca",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "abc1ceab0f8d4d749a89c4d49e40f54e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-04-30",
+      "requested_start": "2024-03-01",
+      "sha256": "841252b084887b2d87fe089d94599e420a1021d91c956d10980eb275c97e7137",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "51a98aeac3c04746b9d32c7caa513c93",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-06-30",
+      "requested_start": "2024-05-01",
+      "sha256": "11959716a961f6fa49ee22485cfd9aa402b101e23a201178f6dcc88bffe79847",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "3f7130a1cd51403297c551590d93d6dd",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-08-31",
+      "requested_start": "2024-07-01",
+      "sha256": "f3a0c22669da752872f020961f55b022c611d6da632fb6daa3e91f9ee4e6df79",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "04ba52606fa6424b8a313d30a47f4ce8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-10-31",
+      "requested_start": "2024-09-01",
+      "sha256": "e92d334385fe5f75dc0d0ea5bb07fc63d0676816c1ed1d201737fe1c5ff8abe6",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "3d846c2b2c9c4be9a053134a1faf9134",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-12-31",
+      "requested_start": "2024-11-01",
+      "sha256": "274ece4fc7e915dc525870d052686c79c458161d5d0e29deb8314d47173de903",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "2f90be5959834d678115fca9beed731f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-02-28",
+      "requested_start": "2025-01-01",
+      "sha256": "d2f3cc418552e5c31d106ae331795117a3bd2d782a6955c8fc0ac1adb9734f9a",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "2051c66a68d2435aa19747805075315f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-04-30",
+      "requested_start": "2025-03-01",
+      "sha256": "e1eb1f5408c231006e88c0f7e6e10192a8e166d39841de09d68aacdcac65cf5a",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "86510e8b99a448de9027c8852acb6e67",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-06-30",
+      "requested_start": "2025-05-01",
+      "sha256": "6cd6e08744228df4e83095c134fde842908f17a670e9ee9a9ce5c7f8e73da559",
+      "type": "loan_collateral_database_batch"
+    },
+    {
+      "batch_id": "35c7b5799fc3453d930c997823056e74",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-08-19",
+      "requested_start": "2025-07-01",
+      "sha256": "aeca0d9e5c77f2ab1ed35c2d90438c19b6d1e1d7dd772b524fdbd5dff5c2504c",
+      "type": "loan_collateral_database_batch"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-2ea0b1f0399ad42cbf3e",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

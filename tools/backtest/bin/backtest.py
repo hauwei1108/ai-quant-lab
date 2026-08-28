@@ -39,6 +39,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+    "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday",
     "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday",
     "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
     "tx-tick-time-burst-sideway-reversal-intraday",
@@ -1742,6 +1743,55 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": 0,
             "minimum_short_events": event_filter["minimum_short_events"],
             "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-LOAN-COLLATERAL-BREADTH",
+            "source_dataset": "TaiwanStockLoanCollateralBalance",
+            "universe": "numeric_four_digit_common_stock",
+            "metric": "daily_deleveraging_breadth",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.70,
+            "percentile_method": "nearest_rank",
+            "direction_alignment": "Bear_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != 100
+            or minimum_each_window != 40
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "擔保借款去槓桿 Coverage 必須維持凍結廣度、prior-only 分位、Bear 空方與事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": 0,
+            "minimum_short_events": 100,
+            "minimum_events_each_recent_window": 40,
             "recent_windows": normalized_windows,
         }
     if engine_id == "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday":
@@ -7400,6 +7450,54 @@ def load_tx_tick_time_burst(start: date, end: date):
         raise CliError(4, "tick_time_burst_store_invalid", str(exc)) from exc
 
 
+def load_taiwan_loan_collateral_deleveraging_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load verified daily all-market loan-collateral deleveraging breadth."""
+
+    try:
+        rows, evidence = historical_store.HistoricalStore(
+            RESEARCH_HISTORY_DATABASE
+        ).load_loan_collateral_deleveraging_breadth(
+            dataset="TaiwanStockLoanCollateralBalance",
+            product="TAIWAN-LOAN-COLLATERAL-BREADTH",
+            start=start,
+            end=end,
+        )
+    except historical_store.HistoricalStoreError as exc:
+        raise CliError(4, "loan_collateral_store_invalid", str(exc)) from exc
+    for row in rows:
+        try:
+            row_day = parse_day(row.get("date"), "擔保借款廣度日期")
+            common_count = int(row["common_stock_count"])
+            deleveraging_count = int(row["deleveraging_stock_count"])
+            breadth = float(row["deleveraging_breadth"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise CliError(4, "loan_collateral_data_invalid", "擔保借款廣度資料無效") from exc
+        if (
+            not start <= row_day <= end
+            or common_count < 100
+            or deleveraging_count < 0
+            or deleveraging_count > common_count
+            or not math.isfinite(breadth)
+            or not math.isclose(
+                breadth,
+                deleveraging_count / common_count,
+                rel_tol=1e-12,
+                abs_tol=1e-12,
+            )
+            or row.get("observation_status") != "complete"
+            or row.get("decision_usable_from") != "next_trading_day_only"
+        ):
+            raise CliError(
+                4,
+                "loan_collateral_data_invalid",
+                "擔保借款廣度資料違反契約",
+            )
+    return rows, evidence
+
+
 def tick_time_burst_event_coverage(series, tags, tick_rows, profile, evaluation_start, evaluation_end, recent_windows):
     event_filter = profile["event_filter"]
     burst_history=[]; displacement_history=[]; signals={}
@@ -7426,6 +7524,98 @@ def tick_time_burst_event_coverage(series, tags, tick_rows, profile, evaluation_
         for name,(begin,finish) in windows.items():
             if begin <= day <= finish: counts[name]+=1
     return {"eligible_regime_observations":longs+shorts,"eligible_long_events":longs,"eligible_short_events":shorts,"minimum_long_events":int(event_filter["minimum_long_events"]),"minimum_short_events":int(event_filter["minimum_short_events"]),"tick_time_burst_signal_observations":len(signals),"minimum_events_each_recent_window":int(event_filter["minimum_events_each_recent_window"]),"recent_window_event_counts":counts,"applicable_regime_observations":dict(sorted(regimes.items()))}
+
+
+def loan_collateral_deleveraging_breadth_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    breadth_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact next-day Bear short opportunities without calculating P&L."""
+
+    event_filter = profile["event_filter"]
+    reference_observations = int(event_filter["reference_observations"])
+    minimum_prior_observations = int(event_filter["minimum_prior_observations"])
+    upper_percentile = float(event_filter["upper_percentile"])
+    history: list[float] = []
+    signals: set[str] = set()
+    observed_dates: set[str] = set()
+    for row in sorted(breadth_rows, key=lambda item: str(item["date"])):
+        breadth = float(row["deleveraging_breadth"])
+        observed_dates.add(str(row["date"]))
+        prior = history[-reference_observations:]
+        if (
+            len(prior) >= minimum_prior_observations
+            and breadth >= nearest_rank(prior, upper_percentile)
+        ):
+            signals.add(str(row["date"]))
+        history.append(breadth)
+
+    windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in recent_windows
+    }
+    window_counts = {name: 0 for name in windows}
+    short_events = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        signal_day = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= signal_day <= evaluation_end:
+            continue
+        signal_field_ready += int(signal_day.isoformat() in observed_dates)
+        if signal_day.isoformat() not in signals or index + 1 >= len(series):
+            continue
+        execution = series[index + 1]
+        execution_day = parse_day(execution["date"], "下一交易日期")
+        if execution_day > evaluation_end or (execution_day - signal_day).days > 4:
+            continue
+        if observation.get("contract") != execution.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, execution)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, execution)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in windows.items():
+            if window_start <= signal_day and execution_day <= window_end:
+                window_counts[name] += 1
+    return {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "loan_collateral_signal_observations": len(signals),
+        "signal_field_ready_observations": signal_field_ready,
+        "minimum_events_each_recent_window": int(
+            event_filter["minimum_events_each_recent_window"]
+        ),
+        "recent_window_event_counts": window_counts,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
 
 
 def load_taiwan_securities_lending_fee_crowding(
@@ -18550,6 +18740,9 @@ def command_coverage(args: argparse.Namespace):
     margin_deleveraging_rows: list[dict[str, Any]] = []
     margin_deleveraging_evidence: list[dict[str, Any]] = []
     margin_deleveraging_recent_windows: list[dict[str, Any]] | None = None
+    loan_collateral_rows: list[dict[str, Any]] = []
+    loan_collateral_evidence: list[dict[str, Any]] = []
+    loan_collateral_recent_windows: list[dict[str, Any]] | None = None
     margin_maintenance_rows: list[dict[str, Any]] = []
     margin_maintenance_evidence: list[dict[str, Any]] = []
     margin_maintenance_recent_windows: list[dict[str, Any]] | None = None
@@ -19004,6 +19197,39 @@ def command_coverage(args: argparse.Namespace):
         apply_contract_expiry_calendar(series, product_spec)
         margin_deleveraging_rows, margin_deleveraging_evidence = (
             load_taiwan_total_margin_purchase_money(start, end)
+        )
+    if profile.get("engine_id") == "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "擔保借款去槓桿 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+            "percentile_method",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "擔保借款去槓桿 Coverage Config 必須與 Candidate 凍結規則一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "擔保借款去槓桿 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "擔保借款去槓桿 Coverage 必須與 Candidate 凍結近期窗口一致",
+            )
+        loan_collateral_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        loan_collateral_rows, loan_collateral_evidence = (
+            load_taiwan_loan_collateral_deleveraging_breadth(start, end)
         )
     if profile.get("engine_id") == "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday":
         if product_spec is None:
@@ -20164,6 +20390,22 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday":
+        exact_event_coverage = loan_collateral_deleveraging_breadth_event_coverage(
+            series,
+            coverage_tags,
+            loan_collateral_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            loan_collateral_recent_windows or [],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday":
         exact_event_coverage = margin_short_covering_breadth_event_coverage(
             series,
@@ -20283,6 +20525,7 @@ def command_coverage(args: argparse.Namespace):
         if (
             profile.get("engine_id") in {
                 "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+                "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday",
                 "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday",
                 "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
                 "tx-tick-time-burst-sideway-reversal-intraday",
@@ -20366,6 +20609,7 @@ def command_coverage(args: argparse.Namespace):
         if (
             profile.get("engine_id") in {
                 "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+                "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday",
                 "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday",
                 "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
                 "tx-tick-time-burst-sideway-reversal-intraday",
@@ -20426,6 +20670,7 @@ def command_coverage(args: argparse.Namespace):
                 *gap_rejection_evidence,
                 *weak_close_evidence,
                 *margin_deleveraging_evidence,
+                *loan_collateral_evidence,
                 *margin_maintenance_evidence,
                 *dealer_concentration_evidence,
                 *tick_time_burst_evidence,
@@ -20499,6 +20744,7 @@ def command_coverage(args: argparse.Namespace):
             *gap_rejection_evidence,
             *weak_close_evidence,
             *margin_deleveraging_evidence,
+            *loan_collateral_evidence,
             *margin_maintenance_evidence,
             *dealer_concentration_evidence,
             *tick_time_burst_evidence,

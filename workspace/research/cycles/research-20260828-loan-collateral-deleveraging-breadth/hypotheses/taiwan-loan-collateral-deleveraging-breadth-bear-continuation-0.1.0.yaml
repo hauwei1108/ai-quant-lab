@@ -1,0 +1,48 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-loan-collateral-deleveraging-breadth-bear-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-29T02:30:00+08:00
+owner: Research Agent
+family_id: taiwan-loan-collateral-deleveraging-breadth-bear-continuation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday
+hypothesis: Bear 中全市場五類擔保借款餘額下降的股票比例達到自身近期高點時，下一個 TX 日盤偏空。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260828-loan-collateral-deleveraging-breadth/ideas/taiwan-loan-collateral-deleveraging-breadth-bear-continuation-0.1.0.yaml
+  sha256: 78b55ffaad51df578b6e42f893ec99a977e198a8066d770811690fd683d3d4d3
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-LOAN-COLLATERAL-BREADTH
+  source_dataset: TaiwanStockLoanCollateralBalance
+  universe: numeric_four_digit_common_stock
+  metric: daily_deleveraging_breadth
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  percentile_method: nearest_rank
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  recent_minimum_total_events: 100
+  recent_minimum_events_each_window: 40
+  recent_minimum_short_events: 100
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

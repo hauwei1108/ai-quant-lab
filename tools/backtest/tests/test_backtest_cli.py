@@ -735,6 +735,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_total_margin_purchase_money",
                 None,
             ),
+            "load_taiwan_loan_collateral_deleveraging_breadth": getattr(
+                BACKTEST,
+                "load_taiwan_loan_collateral_deleveraging_breadth",
+                None,
+            ),
             "load_taiwan_margin_short_covering_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_margin_short_covering_breadth",
@@ -1051,6 +1056,100 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(
             coverage["recent_window_event_counts"],
             {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_loan_collateral_coverage_counts_prior_only_executable_bear_short_events(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(230)]
+        windows = [
+            {"name": "recent_oos_1", "start": dates[126].isoformat(), "end": dates[177].isoformat()},
+            {"name": "recent_oos_2", "start": dates[178].isoformat(), "end": dates[-1].isoformat()},
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 100,
+                    "event_filter": {
+                        "source_product": "TAIWAN-LOAN-COLLATERAL-BREADTH",
+                        "source_dataset": "TaiwanStockLoanCollateralBalance",
+                        "universe": "numeric_four_digit_common_stock",
+                        "metric": "daily_deleveraging_breadth",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.70,
+                        "percentile_method": "nearest_rank",
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 100,
+                        "minimum_events_each_recent_window": 40,
+                        "recent_windows": windows,
+                        "direction_alignment": "Bear_short",
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "data_start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[126].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.70,
+                "percentile_method": "nearest_rank",
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = [
+            {"date": trading_day.isoformat(), "contract": "202509", "open": 100.0, "close": 99.0}
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bear", "volatility": "Normal"} for _ in dates]
+        breadth_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "common_stock_count": 100,
+                "deleveraging_stock_count": min(index, 100),
+                "deleveraging_breadth": min(index, 100) / 100,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.load_taiwan_loan_collateral_deleveraging_breadth = lambda *_args: (
+            breadth_rows,
+            [{"type": "loan_collateral_database_batch", "sha256": "loan-collateral-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("loan-collateral.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 103)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 51, "recent_oos_2": 51},
         )
         self.assertEqual(coverage["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])

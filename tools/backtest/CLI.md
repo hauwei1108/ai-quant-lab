@@ -469,6 +469,14 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 此 Engine 不計算 PnL、不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、
   Risk、Broker、Automation、Deployment 或 Live 能力。
 
+`tx-taiwan-loan-collateral-deleveraging-breadth-bear-continuation-intraday` 是 Coverage-only 的 Bear 擔保借款去槓桿廣度計算器：
+
+- 唯一輸入是 Market CLI 研究 DuckDB 中每日彙總的五類擔保借款餘額收縮廣度；每一日只比較共同存在的四碼股票，至少 100 檔，原始逐檔資料不由 Backtest 讀取。
+- 廣度門檻只使用訊號日前最近 252 個完整觀察，至少 126 個，不含訊號日或未來資料；達 prior-only nearest-rank 70% 分位才形成原始訊號。
+- 只有 prior-completed Bear Regime 才計為下一完整 TX 日盤空方機會。Bull、Sideway、uncertain、換月、到期不安全、日期缺口或價格不完整都不計入。
+- Coverage 分列兩段近期窗口，只計同一明確契約、次日日盤可進出且收盤歸零的事件，不計損益。重複下載的資料列不會增加事件數。
+- 此 Engine 不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、Risk、Broker、Automation、Deployment 或 Live 能力。
+
 `tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday` 是 Coverage-only 的 Bear 融資維持率壓力廣度計算器：
 
 - 唯一現貨輸入是 Market CLI 研究 DuckDB 中 `TaiwanStockMarginMaintenance` 的逐檔完整列；Universe 固定為

@@ -1071,6 +1071,120 @@ class HistoricalStore:
         return decoded, [{"type":"tick_time_burst_database_batch","path":str(self.path),"batch_id":str(batch_id),"sha256":str(digest),"bounded_research_snapshot":True,"qualification_eligible":False} for batch_id,digest in batches]
 
     @staticmethod
+    def _validate_loan_collateral_contract(source: str, contract_raw: str) -> None:
+        try:
+            contract = json.loads(contract_raw)
+        except json.JSONDecodeError as exc:
+            raise HistoricalStoreError("historical batch contract is invalid") from exc
+        expected_components = [
+            "MarginCurrentDayBalance",
+            "SecuritiesFirmLoanCurrentDayBalance",
+            "UnrestrictedLoanCurrentDayBalance",
+            "SecuritiesFinanceSecuredLoanCurrentDayBalance",
+            "SettlementMarginCurrentDayBalance",
+        ]
+        if (
+            source != "finmind"
+            or contract.get("components") != expected_components
+            or contract.get("universe") != "numeric_four_digit_common_stock"
+            or contract.get("metric") != "daily_deleveraging_breadth"
+            or contract.get("immutable") is not True
+            or contract.get("read_only") is not True
+            or contract.get("qualification_eligible") is not False
+            or contract.get("account_queries") is not False
+            or contract.get("order_effect") != "none"
+            or contract.get("paper_effect") != "none"
+            or contract.get("live_effect") != "none"
+        ):
+            raise HistoricalStoreError("loan-collateral batch safety contract is invalid")
+
+    def load_loan_collateral_deleveraging_breadth(
+        self,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Load and verify bounded daily loan-collateral breadth summaries."""
+
+        connection = self._connect(read_only=True)
+        try:
+            batches = connection.execute(
+                """
+                SELECT batch_id, source, requested_start, requested_end,
+                       data_start, data_end, record_count, data_sha256,
+                       safety_contract_json
+                FROM historical_batches
+                WHERE dataset = ? AND product = ?
+                  AND data_start <= ? AND data_end >= ?
+                ORDER BY requested_start, requested_end, batch_id
+                """,
+                [dataset, product, end.isoformat(), start.isoformat()],
+            ).fetchall()
+            if not batches:
+                raise HistoricalStoreError("historical dataset has no requested batches")
+            evidence: list[dict[str, Any]] = []
+            for batch in batches:
+                (
+                    batch_id,
+                    source,
+                    requested_start,
+                    requested_end,
+                    data_start,
+                    data_end,
+                    record_count,
+                    digest,
+                    contract_raw,
+                ) = batch
+                self._validate_loan_collateral_contract(str(source), str(contract_raw))
+                raw_rows = connection.execute(
+                    """
+                    SELECT row_json
+                    FROM loan_collateral_daily_summaries
+                    WHERE dataset = ? AND product = ?
+                      AND observation_date BETWEEN ? AND ?
+                    ORDER BY observation_date
+                    """,
+                    [dataset, product, data_start.isoformat(), data_end.isoformat()],
+                ).fetchall()
+                if len(raw_rows) != int(record_count):
+                    raise HistoricalStoreError("loan-collateral batch row count is invalid")
+                actual_digest = hashlib.sha256(
+                    ("\n".join(str(row[0]) for row in raw_rows) + "\n").encode("utf-8")
+                ).hexdigest()
+                if actual_digest != str(digest):
+                    raise HistoricalStoreError("loan-collateral batch hash check failed")
+                evidence.append(
+                    {
+                        "type": "loan_collateral_database_batch",
+                        "path": str(self.path),
+                        "batch_id": str(batch_id),
+                        "requested_start": requested_start.isoformat(),
+                        "requested_end": requested_end.isoformat(),
+                        "sha256": str(digest),
+                        "bounded_research_snapshot": True,
+                        "qualification_eligible": False,
+                    }
+                )
+            rows = connection.execute(
+                """
+                SELECT row_json
+                FROM loan_collateral_daily_summaries
+                WHERE dataset = ? AND product = ?
+                  AND observation_date BETWEEN ? AND ?
+                ORDER BY observation_date
+                """,
+                [dataset, product, start.isoformat(), end.isoformat()],
+            ).fetchall()
+        finally:
+            connection.close()
+        decoded = [json.loads(row[0]) for row in rows]
+        if not decoded:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return decoded, evidence
+
+    @staticmethod
     def _validate_dealer_volume_contract(source: str, contract_raw: str) -> None:
         try:
             contract = json.loads(contract_raw)

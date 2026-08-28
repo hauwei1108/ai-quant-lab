@@ -1,0 +1,27 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260828-loan-collateral-deleveraging-breadth
+concluded_at: 2026-08-29T02:26:04+08:00
+status: rejected
+hypothesis: taiwan-loan-collateral-deleveraging-breadth-bear-continuation@0.1.0
+decision: reject_without_performance
+reason: >-
+  事前固定的 Bear 空方可執行事件門檻未達標：近期 OOS 1 有 38 筆、近期 OOS 2 有 12 筆，合計 50 筆；
+  門檻分別是 40、40、100。不得降低門檻、調整分位或查看績效來救援。
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 0524c2c11c07fe28883420dcf8c940c4532a0d08a08dcfb5005f1f375134123a
+  decision: coverage_insufficient
+  eligible_short_events: 50
+  eligible_long_events: 0
+  recent_window_event_counts: {recent_oos_1: 38, recent_oos_2: 12}
+  failed_gates: [minimum_total_events, minimum_short_events, minimum_recent_oos_1_events, minimum_recent_oos_2_events]
+data_quality:
+  downloaded_summary_observations: 1807
+  unavailable_official_dates: ['2023-08-03', '2024-07-24', '2024-07-25', '2024-10-02', '2024-10-03', '2024-10-31']
+  treatment: unavailable dates remain excluded; no imputation
+  qualification_eligible: false
+sealed_history:
+  range: 2025-08-20 through 2026-08-19
+  accessed: false
+effects: {performance: none, strategy_library: none, paper: none, risk: none, broker: none, automation: none, live: none}
+next_research_frontier: seek a Bear or Sideway signal with naturally higher recent frequency; do not relax this hypothesis.
