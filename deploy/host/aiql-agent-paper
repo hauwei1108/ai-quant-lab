@@ -1166,7 +1166,7 @@ AGENT_PAPER_GLOBAL_LOG_PATH
   }
   install_agent_paper_logging || true
   install_dashboard_paper_service() {
-    local temporary unit_temporary
+    local temporary
     temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null) || return 1
     if ! cat >"$temporary" <<'AIQL_DASHBOARD_PAPER_RUN'
 #!/bin/bash
@@ -1218,8 +1218,8 @@ AIQL_DASHBOARD_PAPER_RUN
       return 1
     fi
 
-    unit_temporary=$(mktemp /etc/systemd/system/.aiql-dashboard.service-XXXXXX 2>/dev/null) || return 1
-    if ! cat >"$unit_temporary" <<'AIQL_DASHBOARD_SERVICE'
+    rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
+    if ! cat >/etc/systemd/system/aiql-dashboard.service.pending <<'AIQL_DASHBOARD_SERVICE'
 [Unit]
 Description=AI Quant Lab Paper read-only Dashboard
 After=docker.service network-online.target cloudflared.service
@@ -1244,13 +1244,16 @@ PrivateTmp=true
 WantedBy=multi-user.target
 AIQL_DASHBOARD_SERVICE
     then
-      chmod 0644 "$unit_temporary" >/dev/null 2>&1 || { rm -f "$unit_temporary" >/dev/null 2>&1 || true; return 1; }
-      if ! mv -f "$unit_temporary" /etc/systemd/system/aiql-dashboard.service >/dev/null 2>&1; then
-        rm -f "$unit_temporary" >/dev/null 2>&1 || true
+      chmod 0644 /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || {
+        rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
+        return 1
+      }
+      if ! mv -f /etc/systemd/system/aiql-dashboard.service.pending /etc/systemd/system/aiql-dashboard.service >/dev/null 2>&1; then
+        rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
         return 1
       fi
     else
-      rm -f "$unit_temporary" >/dev/null 2>&1 || true
+      rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
       return 1
     fi
     return 0

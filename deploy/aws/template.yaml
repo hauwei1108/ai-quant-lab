@@ -512,6 +512,13 @@ Resources:
                 fi
               }
 
+              report_dashboard_files() {
+                local runner=absent unit=absent
+                test -x /usr/local/bin/aiql-dashboard-paper-run && runner=present
+                test -s /etc/systemd/system/aiql-dashboard.service && unit=present
+                printf 'aiql-dashboard-files runner=%s unit=%s\n' "$runner" "$unit"
+              }
+
               require_paper_services_idle() {
                 local unit
                 for unit in \
@@ -858,6 +865,7 @@ Resources:
                   report_agent_paper_service "aiql-agent-paper-failure-safety.service"
                   report_agent_paper_service "aiql-agent-paper-eod.service"
                   report_agent_paper_service "aiql-dashboard.service"
+                  report_dashboard_files
                   report_dashboard_health
                   test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
                   ;;
