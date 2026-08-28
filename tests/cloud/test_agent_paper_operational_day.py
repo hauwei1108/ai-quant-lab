@@ -1,10 +1,24 @@
+import base64
+import json
+import os
 import pathlib
+import shutil
+import subprocess
+import time
 import unittest
 
 import yaml
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+TEST_WRAPPER_STDERR = "sensitive raw stderr must not be forwarded\nsecond diagnostic line\n"
+TEST_INNER_EVENTS = {
+    "succeeded": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded"}',
+    "failed": '{"operation_log_schema_version":1,"component":"broker","stage":"broker.snapshot","status":"failed","error_code":"broker_timeout"}',
+    "sensitive": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"secret_value":"must-not-reach-cloudwatch"},"unknown_top_level":"must-not-reach-cloudwatch"}',
+    "decision_details": '{"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"exit_code":0,"phase":"premarket","action":"enter","side":"Buy","strategy_id":"tmf-foreign-positioning","strategy_version":"1.0.0","rationale":"foreign positioning supports the bounded entry","model":"gpt-5.6-sol","prompt_version":"1.2.0","prompt_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","decision_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","input_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","secret_value":"must-not-reach-cloudwatch","unknown_detail":"must-not-reach-cloudwatch","nested":{"action":"enter"}}}',
+    "execution_details": '{"operation_log_schema_version":1,"component":"execution","stage":"entry.result","status":"succeeded","details":{"contract":"TMFR1","delivery_month":"202609","observed_at":"2026-08-28T08:46:00+08:00","evaluated_at":"2026-08-28T08:46:01+08:00","reason":"protective_stop","reason_code":"approved","position":1,"verified":true,"maximum_contracts":1,"maximum_planned_loss_twd":4000,"client_order_id":"agent-paper-20260828-entry","quantity":1,"position_effect":"Open","price_type":"LMT","state":"filled","filled":true,"order_state":"filled","loss_exceeded":false,"threshold_twd":3920,"external_verified":true,"request_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","last_event_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","unknown_detail":"must-not-reach-cloudwatch","nested":{"position":1}}}',
+}
 
 
 def paper_runtime_source() -> str:
@@ -12,6 +26,301 @@ def paper_runtime_source() -> str:
         (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         + "\n"
         + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    )
+
+
+def agent_paper_service_wrapper_source() -> str:
+    source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    marker = "cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'\n"
+    return source.split(marker, 1)[1].split("\nAGENT_PAPER_SERVICE", 1)[0]
+
+
+def agent_paper_log_uploader_source() -> str:
+    source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    marker = "if cat >\"$temporary\" <<'AGENT_PAPER_LOG_UPLOADER'\n"
+    return source.split(marker, 1)[1].split("\nAGENT_PAPER_LOG_UPLOADER", 1)[0]
+
+
+def run_agent_paper_service_wrapper(
+    command_status: int,
+    inner_status: str = "succeeded",
+    wrapper_component: str = "premarket",
+    aws_status: int = 0,
+    aws_delay_seconds: float = 0,
+    run_uploader_after_wrapper: bool = True,
+    jq_delay_seconds: float = 0,
+    safe_backlog_files: int = 0,
+    dispatch_status: int = 0,
+    preexisting_safe_target: bool = False,
+    lock_contention: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    wrapper = agent_paper_service_wrapper_source()
+    wrapper = wrapper.replace(
+        "source /etc/aiql/agent-paper.env",
+        'source "$AIQL_TEST_ENV_FILE"',
+    ).replace(
+        "/usr/local/bin/aiql-agent-paper-log-uploader",
+        '"$AIQL_TEST_UPLOADER_COMMAND"',
+    ).replace(
+        "/usr/local/bin/aiql-agent-paper",
+        '"$AIQL_TEST_PAPER_COMMAND"',
+    )
+    wrapper = wrapper.replace(
+        "/var/lib/aiql-host/agent-paper-log-version",
+        '"$AIQL_TEST_VERSION_FILE"',
+    )
+    dispatch_start = wrapper.index("timeout --signal=KILL 0.2s systemd-run")
+    dispatch_end = wrapper.index(" || true", dispatch_start) + len(" || true")
+    wrapper = wrapper[:dispatch_start] + 'aiql_test_dispatch capture "$batch_id" "$component" "$service_status" || true' + wrapper[dispatch_end:]
+    uploader = agent_paper_log_uploader_source()
+    inner_event = TEST_INNER_EVENTS.get(inner_status)
+    sqlite_event = json.loads(inner_event) if inner_event else None
+    harness = r"""
+set -euo pipefail
+test_tmp=$(mktemp -d)
+trap 'rm -rf "$test_tmp"' EXIT
+install -d "$test_tmp/bin"
+cat >"$test_tmp/agent-paper.env" <<'EOF'
+REGION=test-region
+LOG_GROUP=test-log-group
+EOF
+cat >"$test_tmp/agent-paper" <<'EOF'
+#!/bin/bash
+if test "${1:-}" = alert; then
+  exit 0
+fi
+printf '%s\n' 'wrapped stdout preserved'
+case "$AIQL_TEST_INNER_STATUS" in
+  succeeded)
+    printf '%s\n' 'AIQL_OPERATION_LOG {"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded"}' >&2
+    ;;
+  failed)
+    printf '%s\n' 'AIQL_OPERATION_LOG {"operation_log_schema_version":1,"component":"broker","stage":"broker.snapshot","status":"failed","error_code":"broker_timeout"}' >&2
+    ;;
+  sensitive)
+    printf '%s\n' 'AIQL_OPERATION_LOG {"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"secret_value":"must-not-reach-cloudwatch"},"unknown_top_level":"must-not-reach-cloudwatch"}' >&2
+    ;;
+  decision_details)
+    printf '%s\n' 'AIQL_OPERATION_LOG {"operation_log_schema_version":1,"component":"decision","stage":"agent.decision","status":"succeeded","details":{"exit_code":0,"phase":"premarket","action":"enter","side":"Buy","strategy_id":"tmf-foreign-positioning","strategy_version":"1.0.0","rationale":"foreign positioning supports the bounded entry","model":"gpt-5.6-sol","prompt_version":"1.2.0","prompt_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","decision_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","input_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","secret_value":"must-not-reach-cloudwatch","unknown_detail":"must-not-reach-cloudwatch","nested":{"action":"enter"}}}' >&2
+    ;;
+  execution_details)
+    printf '%s\n' 'AIQL_OPERATION_LOG {"operation_log_schema_version":1,"component":"execution","stage":"entry.result","status":"succeeded","details":{"contract":"TMFR1","delivery_month":"202609","observed_at":"2026-08-28T08:46:00+08:00","evaluated_at":"2026-08-28T08:46:01+08:00","reason":"protective_stop","reason_code":"approved","position":1,"verified":true,"maximum_contracts":1,"maximum_planned_loss_twd":4000,"client_order_id":"agent-paper-20260828-entry","quantity":1,"position_effect":"Open","price_type":"LMT","state":"filled","filled":true,"order_state":"filled","loss_exceeded":false,"threshold_twd":3920,"external_verified":true,"request_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","last_event_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","unknown_detail":"must-not-reach-cloudwatch","nested":{"position":1}}}' >&2
+    ;;
+  none) ;;
+  *) exit 98 ;;
+esac
+printf '%s\n' 'sensitive raw stderr must not be forwarded' 'second diagnostic line' >&2
+exit "$AIQL_TEST_COMMAND_STATUS"
+EOF
+cat >"$test_tmp/bin/aws" <<'EOF'
+#!/bin/bash
+printf 'call\n' >>"$AIQL_TEST_AWS_CALL_LOG"
+sleep "$AIQL_TEST_AWS_DELAY_SECONDS"
+if test "$AIQL_TEST_AWS_STATUS" -ne 0; then
+  exit "$AIQL_TEST_AWS_STATUS"
+fi
+if printf ' %s ' "$*" | grep -q ' put-log-events '; then
+  while test "$#" -gt 0; do
+    if test "$1" = --log-events; then
+      printf '%s' "$2" >"$AIQL_TEST_CAPTURE"
+      break
+    fi
+    shift
+  done
+fi
+exit 0
+EOF
+cat >"$test_tmp/fake_aws.py" <<'EOF'
+import os
+import sys
+import time
+
+with open(os.environ["AIQL_TEST_AWS_CALL_LOG_NATIVE"], "a", encoding="utf-8") as handle:
+    handle.write("call\n")
+time.sleep(float(os.environ["AIQL_TEST_AWS_DELAY_SECONDS"]))
+status = int(os.environ["AIQL_TEST_AWS_STATUS"])
+if status:
+    raise SystemExit(status)
+if "put-log-events" in sys.argv and "--log-events" in sys.argv:
+    value = sys.argv[sys.argv.index("--log-events") + 1]
+    with open(os.environ["AIQL_TEST_CAPTURE_NATIVE"], "w", encoding="utf-8") as handle:
+        handle.write(value)
+EOF
+cat >"$test_tmp/create_operation_db.py" <<'EOF'
+import base64
+import json
+import os
+import sqlite3
+import sys
+
+database = os.environ["AIQL_AGENT_PAPER_OPERATION_DB"]
+connection = sqlite3.connect(database)
+connection.execute('''CREATE TABLE operation_log_events (
+    event_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    mode TEXT NOT NULL,
+    trading_date TEXT NOT NULL,
+    cycle_id TEXT NOT NULL,
+    component TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_code TEXT,
+    occurred_at TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    replay INTEGER NOT NULL,
+    details_json TEXT NOT NULL
+)''')
+encoded = os.environ.get("AIQL_TEST_SQLITE_EVENT_B64", "")
+connection.execute(
+    '''INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
+    (
+        "event-older", "paper", "2026-08-27", "paper-cycle-20260827",
+        "decision", "agent.decision", "succeeded", None,
+        "2026-08-27T08:15:00+08:00", 1, 0, "{}",
+    ),
+)
+if encoded:
+    event = json.loads(base64.b64decode(encoded))
+    connection.execute(
+        '''INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
+        (
+            "event-1", "paper", "2026-08-28", "paper-cycle-20260828",
+            event["component"], event["stage"], event["status"], event.get("error_code"),
+            "2026-08-28T08:15:00+08:00", 1, 0, json.dumps(event.get("details", {})),
+        ),
+    )
+connection.commit()
+connection.close()
+EOF
+cat >"$test_tmp/fcntl.py" <<'EOF'
+LOCK_EX = 1
+LOCK_NB = 2
+LOCK_UN = 8
+
+def flock(_descriptor, operation):
+    import os
+    if operation == LOCK_EX | LOCK_NB and os.environ.get("AIQL_TEST_LOCK_CONTENTION") == "1":
+        raise BlockingIOError()
+    return None
+EOF
+printf '%s' "$AIQL_TEST_UPLOADER_B64" | base64 -d >"$test_tmp/uploader.py"
+chmod 0755 "$test_tmp/agent-paper" "$test_tmp/bin/aws" "$test_tmp/uploader.py"
+export PATH="$test_tmp/bin:$PATH"
+export PYTHONPATH="$test_tmp"
+export AIQL_TEST_ENV_FILE="$test_tmp/agent-paper.env"
+export REGION=test-region
+export LOG_GROUP=test-log-group
+export INVOCATION_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export AIQL_AGENT_PAPER_TRADING_DATE=2026-08-28
+export AIQL_TEST_PAPER_COMMAND="$test_tmp/agent-paper"
+export AIQL_TEST_CAPTURE="$test_tmp/capture.json"
+export AIQL_TEST_AWS_CALL_LOG="$test_tmp/aws-calls"
+export AIQL_TEST_DISPATCH_FILE="$test_tmp/dispatch"
+export AIQL_TEST_SPOOL_DIR="$test_tmp/spool"
+export AIQL_TEST_UPLOADER_COMMAND="$test_tmp/uploader.py"
+export AIQL_TEST_VERSION_FILE="$test_tmp/version"
+printf '%s\n' sqlite-v1 >"$AIQL_TEST_VERSION_FILE"
+if command -v cygpath >/dev/null 2>&1; then
+  export AIQL_AGENT_PAPER_LOG_SPOOL_DIR=$(cygpath -w "$AIQL_TEST_SPOOL_DIR")
+  export AIQL_AGENT_PAPER_AWS_TEST_COMMAND=$(cygpath -w "$test_tmp/fake_aws.py")
+  export AIQL_AGENT_PAPER_OPERATION_DB=$(cygpath -w "$test_tmp/operation-log.sqlite3")
+  export AIQL_TEST_AWS_CALL_LOG_NATIVE=$(cygpath -w "$AIQL_TEST_AWS_CALL_LOG")
+  export AIQL_TEST_CAPTURE_NATIVE=$(cygpath -w "$AIQL_TEST_CAPTURE")
+else
+  export AIQL_AGENT_PAPER_LOG_SPOOL_DIR="$AIQL_TEST_SPOOL_DIR"
+  export AIQL_AGENT_PAPER_AWS_TEST_COMMAND="$test_tmp/fake_aws.py"
+  export AIQL_AGENT_PAPER_OPERATION_DB="$test_tmp/operation-log.sqlite3"
+  export AIQL_TEST_AWS_CALL_LOG_NATIVE="$AIQL_TEST_AWS_CALL_LOG"
+  export AIQL_TEST_CAPTURE_NATIVE="$AIQL_TEST_CAPTURE"
+fi
+python "$test_tmp/create_operation_db.py"
+install -d "$AIQL_TEST_SPOOL_DIR"
+for backlog_index in $(seq 1 "$AIQL_TEST_SAFE_BACKLOG_FILES"); do
+  printf '[{"timestamp":1,"message":"{\"wrapper_log_schema_version\":1,\"batch_id\":\"backlog-%s\"}"}]' "$backlog_index" >"$AIQL_TEST_SPOOL_DIR/backlog-$backlog_index.json"
+done
+run_wrapper() {
+""" + wrapper + r"""
+}
+aiql_test_dispatch() {
+  test "$AIQL_TEST_DISPATCH_STATUS" -eq 0 || return "$AIQL_TEST_DISPATCH_STATUS"
+  printf '%s\n' "$@" >"$AIQL_TEST_DISPATCH_FILE"
+}
+set +e
+(run_wrapper "$AIQL_TEST_WRAPPER_COMPONENT" decide-premarket)
+wrapper_status=$?
+set -e
+uploader_arguments=()
+capture_status=not_run
+uploader_status=not_run
+if test "$AIQL_TEST_RUN_UPLOADER" = 1; then
+  mapfile -t uploader_arguments <"$AIQL_TEST_DISPATCH_FILE"
+  if test "$AIQL_TEST_PREEXISTING_SAFE_TARGET" = 1; then
+    printf '[{"timestamp":1,"message":"{\"wrapper_log_schema_version\":1,\"batch_id\":\"%s\"}"}]' "${uploader_arguments[1]}" >"$AIQL_TEST_SPOOL_DIR/${uploader_arguments[1]}.json"
+  fi
+  set +e
+  python "$AIQL_TEST_UPLOADER_COMMAND" "${uploader_arguments[@]}"
+  capture_status=$?
+  python "$AIQL_TEST_UPLOADER_COMMAND" upload
+  uploader_status=$?
+  set -e
+fi
+if test -s "$AIQL_TEST_CAPTURE"; then
+  printf 'AIQL_TEST_CAPTURE='
+  cat "$AIQL_TEST_CAPTURE"
+  printf '\n'
+fi
+if test -s "$AIQL_TEST_DISPATCH_FILE"; then printf 'AIQL_TEST_DISPATCHED=1\n'; else printf 'AIQL_TEST_DISPATCHED=0\n'; fi
+if test -s "$AIQL_TEST_DISPATCH_FILE"; then printf 'AIQL_TEST_DISPATCH_ARGS=%s\n' "$(tr '\n' ',' <"$AIQL_TEST_DISPATCH_FILE")"; fi
+aws_call_count=0
+if test -s "$AIQL_TEST_AWS_CALL_LOG"; then aws_call_count=$(wc -l <"$AIQL_TEST_AWS_CALL_LOG" | tr -d '[:space:]'); fi
+printf 'AIQL_TEST_AWS_CALL_COUNT=%s\n' "$aws_call_count"
+for spool_file in "$AIQL_TEST_SPOOL_DIR"/*.json; do
+  test -f "$spool_file" || continue
+  printf 'AIQL_TEST_SPOOL='
+  cat "$spool_file"
+  printf '\n'
+done
+safe_spool_count=$(find "$AIQL_TEST_SPOOL_DIR" -maxdepth 1 -name '*.json' -type f | wc -l | tr -d '[:space:]')
+safe_spool_bytes=$(find "$AIQL_TEST_SPOOL_DIR" -maxdepth 1 -name '*.json' -type f -printf '%s\n' | awk '{total += $1} END {print total + 0}')
+printf 'AIQL_TEST_SAFE_SPOOL_COUNT=%s\n' "$safe_spool_count"
+printf 'AIQL_TEST_SAFE_SPOOL_BYTES=%s\n' "$safe_spool_bytes"
+printf 'AIQL_TEST_CAPTURE_STATUS=%s\n' "$capture_status"
+printf 'AIQL_TEST_UPLOADER_STATUS=%s\n' "$uploader_status"
+exit "$wrapper_status"
+"""
+    if os.name == "nt":
+        bash = pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+        if not bash.exists():
+            raise AssertionError("Git Bash is required to exercise the generated Linux service wrapper")
+        bash_command = str(bash)
+    else:
+        bash_command = shutil.which("bash") or "bash"
+    environment = os.environ.copy()
+    environment["AIQL_TEST_COMMAND_STATUS"] = str(command_status)
+    environment["AIQL_TEST_INNER_STATUS"] = inner_status
+    environment["AIQL_TEST_WRAPPER_COMPONENT"] = wrapper_component
+    environment["AIQL_TEST_AWS_STATUS"] = str(aws_status)
+    environment["AIQL_TEST_AWS_DELAY_SECONDS"] = str(aws_delay_seconds)
+    environment["AIQL_TEST_RUN_UPLOADER"] = "1" if run_uploader_after_wrapper else "0"
+    environment["AIQL_TEST_JQ_DELAY_SECONDS"] = str(jq_delay_seconds)
+    environment["AIQL_TEST_SAFE_BACKLOG_FILES"] = str(safe_backlog_files)
+    environment["AIQL_TEST_DISPATCH_STATUS"] = str(dispatch_status)
+    environment["AIQL_TEST_UPLOADER_B64"] = base64.b64encode(uploader.encode()).decode()
+    environment["AIQL_TEST_PREEXISTING_SAFE_TARGET"] = "1" if preexisting_safe_target else "0"
+    environment["AIQL_TEST_LOCK_CONTENTION"] = "1" if lock_contention else "0"
+    environment["AIQL_TEST_SQLITE_EVENT_B64"] = (
+        base64.b64encode(json.dumps(sqlite_event).encode()).decode() if sqlite_event else ""
+    )
+    return subprocess.run(
+        [bash_command, "-s"],
+        cwd=ROOT,
+        env=environment,
+        input=harness,
+        text=True,
+        capture_output=True,
+        check=False,
     )
 
 
@@ -151,13 +460,293 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("notify_agent_paper eod safe || true", eod_source)
         self.assertLess(eod_source.index("notify_agent_paper eod safe || true"), eod_source.index("cleanup_agent_paper_day"))
 
-    def test_structured_operation_log_is_forwarded_without_controlling_paper(self):
-        source = paper_runtime_source()
-        self.assertIn("agent-paper-operation-log", source)
-        self.assertIn("sed -n 's/^AIQL_OPERATION_LOG //p'", source)
-        self.assertIn('aws logs put-log-events', source)
-        put_start = source.index('aws logs put-log-events')
-        self.assertIn('|| true', source[put_start:put_start + 350])
+    def test_structured_operation_log_is_uploaded_out_of_band(self):
+        wrapper = agent_paper_service_wrapper_source()
+        uploader = agent_paper_log_uploader_source()
+        self.assertIn("systemd-run", wrapper)
+        self.assertIn("--no-block", wrapper)
+        self.assertNotIn("aws logs", wrapper)
+        self.assertNotIn("jq ", wrapper)
+        self.assertIn("agent-paper-operation-log", uploader)
+        self.assertIn('"put-log-events"', uploader)
+        self.assertIn("sanitize_operation", uploader)
+
+    def test_wrapper_completion_is_separate_from_same_day_sqlite_mirror(self):
+        cases = (
+            (0, "succeeded", "wrapped_command_succeeded", "succeeded"),
+            (23, "succeeded", "wrapped_command_failed", "failed"),
+            (23, "failed", "wrapped_command_failed", "failed"),
+            (23, "none", "wrapped_command_failed", "failed"),
+            (23, "sensitive", "wrapped_command_failed", "failed"),
+        )
+        for command_status, inner_status, reason, status in cases:
+            with self.subTest(reason=reason):
+                result = run_agent_paper_service_wrapper(command_status=command_status, inner_status=inner_status)
+                self.assertEqual(result.returncode, 0 if command_status == 0 else 1, msg=result.stdout + result.stderr)
+                inner_event = TEST_INNER_EVENTS.get(inner_status)
+                expected_stderr = (f"AIQL_OPERATION_LOG {inner_event}\n" if inner_event else "") + TEST_WRAPPER_STDERR
+                self.assertEqual(result.stderr, "")
+                self.assertNotIn(expected_stderr, result.stdout)
+                self.assertNotIn("wrapped stdout preserved", result.stdout)
+                capture = next(
+                    line.removeprefix("AIQL_TEST_CAPTURE=")
+                    for line in result.stdout.splitlines()
+                    if line.startswith("AIQL_TEST_CAPTURE=")
+                )
+                messages = [json.loads(event["message"]) for event in json.loads(capture)]
+                mirrored = [message for message in messages if message.get("operation_log_schema_version") == 1]
+                self.assertEqual([message["event_id"] for message in mirrored], [] if inner_status == "none" else ["event-1"])
+                self.assertNotIn("event-older", capture)
+                wrapper_events = [
+                    message
+                    for message in messages
+                    if message.get("event_type") == "agent_paper_service_completed"
+                ]
+                self.assertEqual(len(wrapper_events), 1)
+                event = wrapper_events[0]
+                self.assertEqual(event["wrapper_log_schema_version"], 1)
+                self.assertEqual(event["batch_id"], "agent-paper-log-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                self.assertEqual(event["component"], "premarket")
+                self.assertEqual(event["status"], status)
+                self.assertEqual(event["service_status"], command_status)
+                self.assertEqual(event["reason"], reason)
+                self.assertRegex(event["occurred_at"], r"^\d{4}-\d{2}-\d{2}T")
+                diagnostics = event["diagnostics"]
+                self.assertEqual(diagnostics["mirrored_event_count"], 0 if inner_status == "none" else 1)
+                self.assertFalse(any(key.startswith("last_inner") for key in diagnostics))
+                self.assertNotIn("sensitive raw stderr", capture)
+                self.assertNotIn("second diagnostic line", capture)
+                self.assertNotIn("must-not-reach-cloudwatch", capture)
+
+        replay = run_agent_paper_service_wrapper(
+            command_status=23,
+            inner_status="succeeded",
+            wrapper_component="replay",
+        )
+        replay_capture = next(
+            line.removeprefix("AIQL_TEST_CAPTURE=")
+            for line in replay.stdout.splitlines()
+            if line.startswith("AIQL_TEST_CAPTURE=")
+        )
+        replay_messages = [json.loads(event["message"]) for event in json.loads(replay_capture)]
+        self.assertFalse(any(message.get("operation_log_schema_version") == 1 for message in replay_messages))
+        replay_completion = next(message for message in replay_messages if message.get("event_type") == "agent_paper_service_completed")
+        self.assertEqual(replay_completion["diagnostics"]["mirrored_event_count"], 0)
+
+    def test_cloudwatch_details_keep_safe_decision_and_execution_diagnostics_only(self):
+        expected_details = {
+            "decision_details": {
+                "exit_code": 0,
+                "phase": "premarket",
+                "action": "enter",
+                "side": "Buy",
+                "strategy_id": "tmf-foreign-positioning",
+                "strategy_version": "1.0.0",
+                "rationale": "foreign positioning supports the bounded entry",
+                "model": "gpt-5.6-sol",
+                "prompt_version": "1.2.0",
+                "prompt_sha256": "a" * 64,
+                "decision_sha256": "b" * 64,
+                "input_sha256": "c" * 64,
+            },
+            "execution_details": {
+                "contract": "TMFR1",
+                "delivery_month": "202609",
+                "observed_at": "2026-08-28T08:46:00+08:00",
+                "evaluated_at": "2026-08-28T08:46:01+08:00",
+                "reason": "protective_stop",
+                "reason_code": "approved",
+                "position": 1,
+                "verified": True,
+                "maximum_contracts": 1,
+                "maximum_planned_loss_twd": 4000,
+                "client_order_id": "agent-paper-20260828-entry",
+                "quantity": 1,
+                "position_effect": "Open",
+                "price_type": "LMT",
+                "state": "filled",
+                "filled": True,
+                "order_state": "filled",
+                "loss_exceeded": False,
+                "threshold_twd": 3920,
+                "external_verified": True,
+                "request_sha256": "d" * 64,
+                "last_event_sha256": "e" * 64,
+            },
+        }
+        for inner_status, expected in expected_details.items():
+            with self.subTest(inner_status=inner_status):
+                result = run_agent_paper_service_wrapper(command_status=0, inner_status=inner_status)
+                self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+                capture = next(
+                    line.removeprefix("AIQL_TEST_CAPTURE=")
+                    for line in result.stdout.splitlines()
+                    if line.startswith("AIQL_TEST_CAPTURE=")
+                )
+                messages = [json.loads(event["message"]) for event in json.loads(capture)]
+                operation_event = next(message for message in messages if message.get("operation_log_schema_version") == 1)
+                self.assertEqual(operation_event["details"], expected)
+                self.assertNotIn("must-not-reach-cloudwatch", capture)
+                self.assertNotIn("unknown_detail", operation_event["details"])
+                self.assertNotIn("nested", operation_event["details"])
+
+    def test_wrapper_logging_failure_cannot_fail_a_successful_paper_action(self):
+        logging_failures = (
+            {"aws_status": 19},
+        )
+        for failure in logging_failures:
+            with self.subTest(failure=failure):
+                result = run_agent_paper_service_wrapper(command_status=0, **failure)
+                self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        failed_result = run_agent_paper_service_wrapper(command_status=23, aws_status=19)
+        self.assertEqual(failed_result.returncode, 1, msg=failed_result.stdout + failed_result.stderr)
+        dispatch_failure = run_agent_paper_service_wrapper(
+            command_status=0,
+            dispatch_status=31,
+            run_uploader_after_wrapper=False,
+        )
+        self.assertEqual(dispatch_failure.returncode, 0, msg=dispatch_failure.stdout + dispatch_failure.stderr)
+        self.assertIn("AIQL_TEST_DISPATCHED=0", dispatch_failure.stdout)
+
+    def test_wrapper_cloudwatch_upload_is_out_of_band_and_preserves_service_result(self):
+        for command_status, expected_status in ((0, 0), (23, 1)):
+            with self.subTest(command_status=command_status):
+                started_at = time.monotonic()
+                result = run_agent_paper_service_wrapper(
+                    command_status=command_status,
+                    aws_delay_seconds=2,
+                    jq_delay_seconds=2,
+                    run_uploader_after_wrapper=False,
+                )
+                elapsed_seconds = time.monotonic() - started_at
+                self.assertEqual(result.returncode, expected_status, msg=result.stdout + result.stderr)
+                self.assertLess(elapsed_seconds, 3.5, msg=f"CloudWatch blocked wrapper for {elapsed_seconds:.2f}s")
+                self.assertIn("AIQL_TEST_AWS_CALL_COUNT=0", result.stdout)
+                self.assertIn("AIQL_TEST_DISPATCHED=1", result.stdout)
+                self.assertNotIn("wrapped stdout preserved", result.stdout)
+                self.assertEqual(result.stderr, "")
+
+        uploaded = run_agent_paper_service_wrapper(command_status=23)
+        self.assertEqual(uploaded.returncode, 1, msg=uploaded.stdout + uploaded.stderr)
+        capture = next(
+            line.removeprefix("AIQL_TEST_CAPTURE=")
+            for line in uploaded.stdout.splitlines()
+            if line.startswith("AIQL_TEST_CAPTURE=")
+        )
+        uploaded_messages = [json.loads(event["message"]) for event in json.loads(capture)]
+        self.assertTrue(
+            any(message.get("event_type") == "agent_paper_service_completed" for message in uploaded_messages)
+        )
+
+        retained = run_agent_paper_service_wrapper(
+            command_status=23,
+            inner_status="sensitive",
+            aws_status=19,
+        )
+        safe_spool = next(
+            line.removeprefix("AIQL_TEST_SPOOL=")
+            for line in retained.stdout.splitlines()
+            if line.startswith("AIQL_TEST_SPOOL=")
+        )
+        self.assertNotIn("sensitive raw stderr", safe_spool)
+        self.assertNotIn("must-not-reach-cloudwatch", safe_spool)
+        self.assertIn("AIQL_TEST_UPLOADER_STATUS=1", retained.stdout)
+
+        preexisting = run_agent_paper_service_wrapper(
+            command_status=23,
+            preexisting_safe_target=True,
+        )
+        self.assertEqual(preexisting.returncode, 1, msg=preexisting.stdout + preexisting.stderr)
+        self.assertIn("AIQL_TEST_CAPTURE_STATUS=0", preexisting.stdout)
+
+    def test_wrapper_uses_one_capture_and_one_global_retrying_uploader(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        wrapper = agent_paper_service_wrapper_source()
+        self.assertIn("systemd-run", wrapper)
+        self.assertIn("--no-block", wrapper)
+        self.assertIn("--collect", wrapper)
+        self.assertIn("TimeoutStartSec=", wrapper)
+        self.assertIn("Restart=on-failure", wrapper)
+        self.assertIn("RestartSec=1s", wrapper)
+        self.assertIn("StartLimitIntervalSec=30s", wrapper)
+        self.assertIn("StartLimitBurst=5", wrapper)
+        self.assertIn("Restart=on-failure", source)
+        self.assertIn("RestartSec=60s", source)
+        self.assertIn("StartLimitIntervalSec=0", source)
+        self.assertNotIn("tee -a", wrapper)
+        self.assertNotIn("\nwait ", wrapper)
+        self.assertIn("install_agent_paper_logging || true", source)
+        self.assertIn("aiql-agent-paper-log-uploader.path.pending", source)
+        self.assertIn("PathChanged=/var/lib/aiql-host/agent-paper-log-spool", source)
+        self.assertIn("PathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json", source)
+        self.assertIn("fcntl.LOCK_EX | fcntl.LOCK_NB", source)
+        self.assertIn("except BlockingIOError", source)
+        self.assertNotIn("/run/aiql-agent-paper-log-raw", wrapper)
+        self.assertNotIn("mktemp", wrapper)
+        self.assertIn("sqlite3.connect(uri, uri=True", source)
+        self.assertIn("?mode=ro", source)
+        self.assertIn("AIQL_AGENT_PAPER_OPERATION_DB", source)
+        self.assertIn("AIQL_AGENT_PAPER_TRADING_DATE", source)
+        self.assertIn("ZoneInfo(\"Asia/Taipei\")", source)
+        self.assertIn("events = [] if component == \"replay\" else sqlite_events()", source)
+        self.assertNotIn("last_inner_", source)
+        self.assertNotIn("journalctl", source)
+        self.assertIn('>/dev/null 2>&1', wrapper)
+        self.assertIn('glob("*.pending")', source)
+        self.assertIn("timeout --signal=KILL 2s systemctl", source)
+        remove_old = source.index("rm -f /usr/local/bin/aiql-agent-paper-log-uploader")
+        create_new = source.index("temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-log-uploader")
+        self.assertLess(remove_old, create_new)
+        self.assertIn('"batch_id": batch_id', source)
+        self.assertIn("PENDING_TTL_SECONDS", source)
+        self.assertIn("sqlite-v1", source)
+        self.assertLess(
+            source.index("systemctl is-active --quiet aiql-agent-paper-log-uploader.path"),
+            source.index("printf '%s\\n' sqlite-v1"),
+        )
+
+    def test_spool_lock_contention_is_retryable(self):
+        result = run_agent_paper_service_wrapper(
+            command_status=23,
+            lock_contention=True,
+        )
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertIn("AIQL_TEST_UPLOADER_STATUS=1", result.stdout)
+        self.assertIn("AIQL_TEST_CAPTURE_STATUS=1", result.stdout)
+        self.assertIn("AIQL_TEST_SAFE_SPOOL_COUNT=0", result.stdout)
+
+    def test_safe_spool_backlog_is_bounded_when_cloudwatch_is_unavailable(self):
+        result = run_agent_paper_service_wrapper(
+            command_status=0,
+            aws_status=19,
+            safe_backlog_files=24,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        count = int(
+            next(
+                line.removeprefix("AIQL_TEST_SAFE_SPOOL_COUNT=")
+                for line in result.stdout.splitlines()
+                if line.startswith("AIQL_TEST_SAFE_SPOOL_COUNT=")
+            )
+        )
+        total_bytes = int(
+            next(
+                line.removeprefix("AIQL_TEST_SAFE_SPOOL_BYTES=")
+                for line in result.stdout.splitlines()
+                if line.startswith("AIQL_TEST_SAFE_SPOOL_BYTES=")
+            )
+        )
+        self.assertLessEqual(count, 16)
+        self.assertLessEqual(total_bytes, 4 * 1024 * 1024)
+
+        draining = run_agent_paper_service_wrapper(
+            command_status=0,
+            safe_backlog_files=6,
+        )
+        self.assertEqual(draining.returncode, 0, msg=draining.stdout + draining.stderr)
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        self.assertIn("return 1 if remaining is True or remaining == 1 else 0", source)
+
 
     def test_cloudwatch_diagnostic_retention_is_ninety_days(self):
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")

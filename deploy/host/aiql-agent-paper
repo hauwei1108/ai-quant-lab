@@ -675,24 +675,537 @@ install_systemd() {
   local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
   local preserve_daily_schedule=true
   agent_paper_runtime_fully_active || preserve_daily_schedule=false
+  install_agent_paper_logging() {
+    local temporary
+    rm -f /var/lib/aiql-host/agent-paper-log-version /var/lib/aiql-host/agent-paper-log-version.pending >/dev/null 2>&1 || true
+    timeout --signal=KILL 2s systemctl disable --now aiql-agent-paper-log-uploader.path aiql-agent-paper-log-uploader.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/aiql-agent-paper-log-uploader.path /etc/systemd/system/aiql-agent-paper-log-uploader.service >/dev/null 2>&1 || true
+    timeout --signal=KILL 2s systemctl daemon-reload >/dev/null 2>&1 || true
+    rm -f /usr/local/bin/aiql-agent-paper-log-uploader >/dev/null 2>&1 || true
+    temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-log-uploader-XXXXXX 2>/dev/null) || return 0
+    if cat >"$temporary" <<'AGENT_PAPER_LOG_UPLOADER'
+#!/usr/bin/python3
+import datetime
+import fcntl
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+OPERATION_PREFIX = "AIQL_OPERATION_LOG "
+SAFE_SPOOL_DIR = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
+MAX_EVENTS = 256
+MAX_BATCH_BYTES = 900_000
+MAX_SPOOL_FILES = 16
+MAX_SPOOL_BYTES = 4 * 1024 * 1024
+MAX_DETAILS_BYTES = 16 * 1024
+MAX_FILES_PER_RUN = 4
+SPOOL_TTL_SECONDS = 7 * 24 * 60 * 60
+PENDING_TTL_SECONDS = 10 * 60
+TOKEN = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,127}$")
+SHA256 = re.compile(r"^[a-f0-9]{64}$")
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+TIMESTAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T")
+CONTRACT = re.compile(r"^[A-Z0-9]{1,16}$")
+DELIVERY_MONTH = re.compile(r"^[0-9]{6}$")
+COMPONENTS = {
+    "runtime", "decision", "market", "strategy", "risk", "broker",
+    "execution", "reconciliation", "notification", "evidence", "session",
+}
+STATUSES = {"started", "succeeded", "failed", "skipped"}
+WRAPPER_COMPONENTS = {"premarket", "intraday", "session", "eod", "replay", "unknown"}
+
+
+def is_token(value):
+    return isinstance(value, str) and TOKEN.fullmatch(value) is not None
+
+
+def is_sha256(value):
+    return isinstance(value, str) and SHA256.fullmatch(value) is not None
+
+
+def is_integer(value, minimum, maximum):
+    return type(value) is int and minimum <= value <= maximum
+
+
+def is_number(value, minimum, maximum):
+    return type(value) in (int, float) and minimum <= value <= maximum
+
+
+def is_text(value, maximum):
+    return isinstance(value, str) and 0 < len(value) <= maximum and "\n" not in value and "\r" not in value
+
+
+def add_if(output, source, key, predicate):
+    value = source.get(key)
+    if predicate(value):
+        output[key] = value
+
+
+def sanitize_details(details):
+    if not isinstance(details, dict):
+        return {}
+    safe = {}
+    add_if(safe, details, "exit_code", lambda value: is_integer(value, 0, 255))
+    add_if(safe, details, "phase", lambda value: value in {"premarket", "intraday"})
+    for key in (
+        "action", "strategy_id", "strategy_version", "model", "prompt_version",
+        "reason", "reason_code", "client_order_id", "state", "order_state",
+        "submission_result",
+    ):
+        add_if(safe, details, key, is_token)
+    add_if(safe, details, "side", lambda value: value in {"Buy", "Sell", "Flat"})
+    add_if(safe, details, "rationale", lambda value: is_text(value, 1024))
+    for key in (
+        "prompt_sha256", "decision_sha256", "input_sha256", "context_sha256",
+        "task_context_sha256", "assessment_sha256", "request_sha256",
+        "last_event_sha256",
+    ):
+        add_if(safe, details, key, is_sha256)
+    add_if(safe, details, "contract", lambda value: isinstance(value, str) and CONTRACT.fullmatch(value) is not None)
+    add_if(safe, details, "delivery_month", lambda value: isinstance(value, str) and DELIVERY_MONTH.fullmatch(value) is not None)
+    for key in ("observed_at", "evaluated_at"):
+        add_if(safe, details, key, lambda value: isinstance(value, str) and len(value) <= 64 and TIMESTAMP.match(value) is not None)
+    add_if(safe, details, "position", lambda value: is_integer(value, -100, 100))
+    add_if(safe, details, "maximum_contracts", lambda value: is_integer(value, 0, 100))
+    add_if(safe, details, "maximum_planned_loss_twd", lambda value: is_number(value, 0, 1_000_000_000))
+    add_if(safe, details, "quantity", lambda value: is_integer(value, 0, 100))
+    add_if(safe, details, "position_effect", lambda value: value in {"Open", "Close"})
+    add_if(safe, details, "price_type", lambda value: value in {"LMT", "MKT"})
+    add_if(safe, details, "threshold_twd", lambda value: is_number(value, 0, 1_000_000_000))
+    for key in (
+        "verified", "filled", "external_verified", "loss_exceeded",
+        "was_open", "flattened", "reconciled",
+    ):
+        add_if(safe, details, key, lambda value: type(value) is bool)
+    return safe
+
+
+def sanitize_operation(event):
+    if (
+        not isinstance(event, dict)
+        or event.get("operation_log_schema_version") != 1
+        or event.get("component") not in COMPONENTS
+        or not is_token(event.get("stage"))
+        or event.get("status") not in STATUSES
+    ):
+        return None
+    safe = {
+        "operation_log_schema_version": 1,
+        "component": event["component"],
+        "stage": event["stage"],
+        "status": event["status"],
+    }
+    add_if(safe, event, "event_sequence", lambda value: is_integer(value, 1, 9_223_372_036_854_775_807))
+    add_if(safe, event, "event_id", is_token)
+    add_if(safe, event, "mode", lambda value: value in {"paper", "live", "replay"})
+    add_if(safe, event, "trading_date", lambda value: isinstance(value, str) and DATE.fullmatch(value) is not None)
+    add_if(safe, event, "cycle_id", is_token)
+    add_if(safe, event, "error_code", is_token)
+    add_if(safe, event, "occurred_at", lambda value: isinstance(value, str) and len(value) <= 64 and TIMESTAMP.match(value) is not None)
+    add_if(safe, event, "duration_ms", lambda value: is_integer(value, 0, 86_400_000))
+    add_if(safe, event, "replay", lambda value: type(value) is bool)
+    details = sanitize_details(event.get("details"))
+    if details:
+        safe["details"] = details
+    return safe
+
+
+def completion_event(batch_id, component, service_status, events):
+    return {
+        "wrapper_log_schema_version": 1,
+        "event_type": "agent_paper_service_completed",
+        "batch_id": batch_id,
+        "component": component if component in WRAPPER_COMPONENTS else "unknown",
+        "status": "succeeded" if service_status == 0 else "failed",
+        "service_status": service_status,
+        "reason": "wrapped_command_succeeded" if service_status == 0 else "wrapped_command_failed",
+        "occurred_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "diagnostics": {"mirrored_event_count": len(events)},
+    }
+
+
+def trading_date():
+    injected = os.environ.get("AIQL_AGENT_PAPER_TRADING_DATE", "")
+    if DATE.fullmatch(injected):
+        return injected
+    return datetime.datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat()
+
+
+def sqlite_events():
+    database = os.environ.get(
+        "AIQL_AGENT_PAPER_OPERATION_DB",
+        "/srv/aiql/paper/runtime/operation-log.sqlite3",
+    )
+    try:
+        uri = f"file:{Path(database).resolve().as_posix()}?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=2)
+        connection.execute("PRAGMA query_only = ON")
+        rows = connection.execute(
+            """
+            SELECT event_sequence,event_id,mode,trading_date,cycle_id,component,stage,status,
+                   COALESCE(error_code,''),occurred_at,duration_ms,replay,
+                   CASE WHEN length(details_json) <= ? THEN details_json ELSE '{}' END
+            FROM operation_log_events
+            WHERE mode='paper' AND trading_date=?
+            ORDER BY event_sequence DESC
+            LIMIT ?
+            """,
+            (MAX_DETAILS_BYTES, trading_date(), MAX_EVENTS - 1),
+        ).fetchall()
+        connection.close()
+    except (OSError, sqlite3.Error):
+        return []
+    events = []
+    for row in reversed(rows):
+        (
+            sequence, event_id, mode, event_trading_date, cycle_id, component, stage,
+            status, error_code, occurred_at, duration_ms, replay, details_json,
+        ) = row
+        try:
+            details = json.loads(details_json)
+        except (TypeError, json.JSONDecodeError):
+            details = {}
+        event = sanitize_operation({
+            "operation_log_schema_version": 1,
+            "event_sequence": sequence,
+            "event_id": event_id,
+            "mode": mode,
+            "trading_date": event_trading_date,
+            "cycle_id": cycle_id,
+            "component": component,
+            "stage": stage,
+            "status": status,
+            "error_code": error_code,
+            "occurred_at": occurred_at,
+            "duration_ms": duration_ms,
+            "replay": bool(replay),
+            "details": details,
+        })
+        if event is not None:
+            events.append(event)
+    return events
+
+
+def safe_batch(batch_id, component, service_status):
+    events = [] if component == "replay" else sqlite_events()
+    wrapper = completion_event(batch_id, component, service_status, events)
+    events = events[-(MAX_EVENTS - 1):] + [wrapper]
+    timestamp = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+    batch = [
+        {"timestamp": timestamp + index, "message": json.dumps(event, separators=(",", ":"), ensure_ascii=False)}
+        for index, event in enumerate(events)
+    ]
+    raw = json.dumps(batch, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    if len(raw) > MAX_BATCH_BYTES:
+        raw = json.dumps(
+            [{"timestamp": timestamp, "message": json.dumps(wrapper, separators=(",", ":"), ensure_ascii=False)}],
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    return raw if len(raw) <= MAX_BATCH_BYTES else b""
+
+
+def safe_spool_files():
+    now = datetime.datetime.now().timestamp()
+    entries = []
+    try:
+        SAFE_SPOOL_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(SAFE_SPOOL_DIR, 0o700)
+    except OSError:
+        return []
+    for path in list(SAFE_SPOOL_DIR.glob("*.json")) + list(SAFE_SPOOL_DIR.glob("*.pending")):
+        try:
+            stat = path.stat()
+            ttl = PENDING_TTL_SECONDS if path.suffix == ".pending" else SPOOL_TTL_SECONDS
+            if stat.st_size > MAX_BATCH_BYTES or now - stat.st_mtime > ttl:
+                path.unlink(missing_ok=True)
+                continue
+            entries.append((stat.st_mtime, stat.st_size, path))
+        except OSError:
+            continue
+    entries.sort()
+    total = sum(size for _, size, _ in entries)
+    while len(entries) > MAX_SPOOL_FILES or total > MAX_SPOOL_BYTES:
+        _, size, path = entries.pop(0)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        total -= size
+    return [entry for entry in entries if entry[2].suffix == ".json"]
+
+
+def write_safe_spool(batch_id, raw):
+    if not raw:
+        return None
+    target = SAFE_SPOOL_DIR / f"{batch_id}.json"
+    pending = SAFE_SPOOL_DIR / f".{batch_id}.{os.getpid()}.pending"
+    try:
+        SAFE_SPOOL_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with pending.open("xb") as handle:
+            os.chmod(pending, 0o600)
+            handle.write(raw)
+        os.replace(pending, target)
+        os.chmod(target, 0o600)
+        return target
+    except OSError:
+        try:
+            pending.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def valid_batch(path):
+    try:
+        raw = path.read_bytes()
+        if not raw or len(raw) > MAX_BATCH_BYTES:
+            return None
+        batch = json.loads(raw)
+        if not isinstance(batch, list) or not 0 < len(batch) <= MAX_EVENTS:
+            return None
+        for item in batch:
+            if (
+                not isinstance(item, dict)
+                or type(item.get("timestamp")) is not int
+                or not isinstance(item.get("message"), str)
+                or len(item["message"].encode("utf-8")) > 262_144
+            ):
+                return None
+            event = json.loads(item["message"])
+            if not isinstance(event, dict) or event.get("operation_log_schema_version") != 1 and event.get("wrapper_log_schema_version") != 1:
+                return None
+            if event.get("wrapper_log_schema_version") == 1 and not is_token(event.get("batch_id")):
+                return None
+        return raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def aws_call(arguments):
+    test_command = os.environ.get("AIQL_AGENT_PAPER_AWS_TEST_COMMAND", "")
+    if test_command:
+        arguments = [sys.executable, test_command] + arguments[1:]
+    try:
+        return subprocess.run(
+            arguments,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        ).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def with_spool_lock(action, wait_seconds):
+    try:
+        SAFE_SPOOL_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = (SAFE_SPOOL_DIR / "upload.lock").open("a+")
+    except OSError:
+        return 1
+    deadline = time.monotonic() + wait_seconds
+    try:
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    return 1
+                time.sleep(0.05)
+        return action()
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+        except OSError:
+            pass
+
+
+def capture(batch_id, component, raw_status):
+    if not is_token(batch_id) or component not in WRAPPER_COMPONENTS:
+        return 0
+    try:
+        service_status = int(raw_status)
+    except ValueError:
+        return 0
+    if not 0 <= service_status <= 255:
+        return 0
+
+    def write():
+        safe_spool_files()
+        target = SAFE_SPOOL_DIR / f"{batch_id}.json"
+        if target.exists():
+            return 0
+        if write_safe_spool(batch_id, safe_batch(batch_id, component, service_status)) is None:
+            return 1
+        safe_spool_files()
+        return 0
+
+    return with_spool_lock(write, 2)
+
+
+def upload():
+    def select_batches():
+        selected = []
+        for _, _, path in safe_spool_files()[:MAX_FILES_PER_RUN]:
+            batch = valid_batch(path)
+            if batch is None:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
+            selected.append((path, batch))
+        return selected
+
+    selected = with_spool_lock(select_batches, 0)
+    if not isinstance(selected, list):
+        return 1
+    if not selected:
+        return 0
+    region = os.environ.get("REGION", "")
+    log_group = os.environ.get("LOG_GROUP", "")
+    if not region or not log_group:
+        return 1
+    aws_call([
+        "aws", "logs", "create-log-stream",
+        "--region", region,
+        "--log-group-name", log_group,
+        "--log-stream-name", "agent-paper-operation-log",
+    ])
+    for path, batch in selected:
+        result = aws_call([
+            "aws", "logs", "put-log-events",
+            "--region", region,
+            "--log-group-name", log_group,
+            "--log-stream-name", "agent-paper-operation-log",
+            "--log-events", batch,
+        ])
+        if result != 0:
+            return 1
+
+        def delete_uploaded():
+            try:
+                if path.read_text(encoding="utf-8") == batch:
+                    path.unlink(missing_ok=True)
+                return 0
+            except OSError:
+                return 1
+
+        if with_spool_lock(delete_uploaded, 0) != 0:
+            return 1
+
+    remaining = with_spool_lock(lambda: bool(safe_spool_files()), 0)
+    return 1 if remaining is True or remaining == 1 else 0
+
+def main():
+    if len(sys.argv) < 2:
+        return 0
+    if sys.argv[1] == "capture" and len(sys.argv) == 5:
+        return capture(*sys.argv[2:])
+    if sys.argv[1] == "upload" and len(sys.argv) == 2:
+        return upload()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+AGENT_PAPER_LOG_UPLOADER
+    then
+      chmod 0755 "$temporary" >/dev/null 2>&1 || true
+      mv -f "$temporary" /usr/local/bin/aiql-agent-paper-log-uploader >/dev/null 2>&1 || rm -f "$temporary" >/dev/null 2>&1 || true
+    else
+      rm -f "$temporary" >/dev/null 2>&1 || true
+    fi
+    test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
+    cat >/etc/systemd/system/aiql-agent-paper-log-uploader.service.pending <<'AGENT_PAPER_GLOBAL_LOG_SERVICE' || return 0
+[Unit]
+Description=Upload sanitized AI Quant Lab Agent Paper logs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/aiql/agent-paper.env
+ExecStart=/usr/local/bin/aiql-agent-paper-log-uploader upload
+Restart=on-failure
+RestartSec=60s
+TimeoutStartSec=30s
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+UMask=0077
+AGENT_PAPER_GLOBAL_LOG_SERVICE
+    cat >/etc/systemd/system/aiql-agent-paper-log-uploader.path.pending <<'AGENT_PAPER_GLOBAL_LOG_PATH' || return 0
+[Unit]
+Description=Watch sanitized AI Quant Lab Agent Paper log spool
+[Path]
+PathChanged=/var/lib/aiql-host/agent-paper-log-spool
+PathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json
+Unit=aiql-agent-paper-log-uploader.service
+[Install]
+WantedBy=multi-user.target
+AGENT_PAPER_GLOBAL_LOG_PATH
+    mv -f /etc/systemd/system/aiql-agent-paper-log-uploader.service.pending /etc/systemd/system/aiql-agent-paper-log-uploader.service >/dev/null 2>&1 || return 0
+    mv -f /etc/systemd/system/aiql-agent-paper-log-uploader.path.pending /etc/systemd/system/aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
+    timeout --signal=KILL 2s systemctl daemon-reload >/dev/null 2>&1 || return 0
+    timeout --signal=KILL 2s systemctl enable --now aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
+    timeout --signal=KILL 2s systemctl is-enabled --quiet aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
+    timeout --signal=KILL 2s systemctl is-active --quiet aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
+    printf '%s\n' sqlite-v1 >/var/lib/aiql-host/agent-paper-log-version.pending 2>/dev/null || return 0
+    mv -f /var/lib/aiql-host/agent-paper-log-version.pending /var/lib/aiql-host/agent-paper-log-version >/dev/null 2>&1 || return 0
+    return 0
+  }
+  install_agent_paper_logging || true
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
 component="$1"
 shift
 source /etc/aiql/agent-paper.env
-output=$(mktemp)
-cleanup_service_log() { rm -f "$output"; }
-trap cleanup_service_log EXIT
 set +e
-/usr/local/bin/aiql-agent-paper "$@" > >(tee -a "$output") 2> >(tee -a "$output" >&2)
+/usr/local/bin/aiql-agent-paper "$@" >/dev/null 2>&1
 service_status=$?
 set -e
-aws logs create-log-stream --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name agent-paper-operation-log >/dev/null 2>&1 || true
-log_events=$(sed -n 's/^AIQL_OPERATION_LOG //p' "$output" | jq -Rsc --argjson timestamp "$(date +%s%3N)" 'split("\n")[:-1] | to_entries | map({timestamp:($timestamp + .key),message:.value})')
-if test "$(printf '%s' "$log_events" | jq 'length')" -gt 0; then
-  aws logs put-log-events --region "$REGION" --log-group-name "$LOG_GROUP" --log-stream-name agent-paper-operation-log --log-events "$log_events" >/dev/null 2>&1 || true
-fi
+dispatch_service_log_capture() {
+  local invocation_id batch_id unit_name
+  test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
+  test -r /var/lib/aiql-host/agent-paper-log-version || return 0
+  test "$(cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)" = sqlite-v1 || return 0
+  invocation_id="${INVOCATION_ID:-}"
+  if [[ "$invocation_id" =~ ^[a-f0-9]{32}$ ]]; then
+    batch_id="agent-paper-log-$invocation_id"
+  else
+    invocation_id=""
+    batch_id="agent-paper-log-$$-$RANDOM"
+  fi
+  unit_name="aiql-agent-paper-capture-$batch_id"
+  timeout --signal=KILL 0.2s systemd-run \
+    --no-block \
+    --quiet \
+    --collect \
+    --unit "$unit_name" \
+    --property Type=oneshot \
+    --property TimeoutStartSec=30s \
+    --property Restart=on-failure \
+    --property RestartSec=1s \
+    --property StartLimitIntervalSec=30s \
+    --property StartLimitBurst=5 \
+    --setenv "REGION=$REGION" \
+    --setenv "LOG_GROUP=$LOG_GROUP" \
+    /usr/local/bin/aiql-agent-paper-log-uploader \
+    capture "$batch_id" "$component" "$service_status" >/dev/null 2>&1 || true
+  return 0
+}
+dispatch_service_log_capture || true
 if test "$service_status" -ne 0; then
   test "$component" = replay || \
   /usr/local/bin/aiql-agent-paper alert "$component" || true
