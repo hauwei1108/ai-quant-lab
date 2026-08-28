@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+readonly REGION=ap-east-2
+readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
+readonly RUNTIME_DIR=/srv/aiql/paper/runtime
+readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/paper.current
+export AWS_PAGER=""
+
+test -s "$DASHBOARD_IMAGE_FILE" || exit 1
+image=$(cat "$DASHBOARD_IMAGE_FILE")
+[[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || exit 1
+test -d "$RUNTIME_DIR" || exit 1
+test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
+
+aws secretsmanager get-secret-value \
+  --region "$REGION" \
+  --secret-id "$SECRET_NAME" \
+  --query SecretString \
+  --output text |
+  docker run --rm --interactive \
+    --name aiql-dashboard-paper \
+    --network host \
+    --user 10001:10001 \
+    --read-only \
+    --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --pids-limit 64 \
+    --memory 256m \
+    --cpus 0.5 \
+    --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
+    --env AIQL_DASHBOARD_MODE=paper \
+    --env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088 \
+    --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
+    --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
+    --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
+    --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
+    "$image" aiql-dashboard

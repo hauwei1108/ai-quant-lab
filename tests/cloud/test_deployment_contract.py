@@ -386,10 +386,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
         script = self.agent_paper_script
-        runner = script.split('cat >"$temporary" <<\'AIQL_DASHBOARD_PAPER_RUN\'\n', 1)[1].split(
-            "\nAIQL_DASHBOARD_PAPER_RUN", 1
-        )[0]
+        runner = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
+        unit = (ROOT / "deploy/host/aiql-dashboard.service").read_text(encoding="utf-8")
         self.assertIn("aiql-dashboard.service", script)
+        self.assertIn("aiql-dashboard-paper-run", script)
+        self.assertIn("aiql-dashboard.service", self.dockerfile)
+        self.assertIn("deploy/host/aiql-dashboard-paper-run", self.dockerfile)
         self.assertIn("SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth", runner)
         self.assertIn("--env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true", runner)
         self.assertIn("--env AIQL_DASHBOARD_MODE=paper", runner)
@@ -401,6 +403,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("--network host", runner)
         self.assertNotIn("0.0.0.0:8088", runner)
         self.assertNotIn("google_client_secret", runner)
+        self.assertIn("ExecStart=/usr/local/bin/aiql-dashboard-paper-run", unit)
+        self.assertIn("After=docker.service network-online.target cloudflared.service", unit)
+        self.assertNotIn("0.0.0.0:8088", unit)
         self.assertIn("aiql-dashboard-health endpoint=127.0.0.1:8088", self.host_control_script)
         self.assertIn("aiql-dashboard-files runner=", self.host_control_script)
         self.assertIn("root_avail_kib=", self.host_control_script)
@@ -785,7 +790,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('rollback restored image but daily Paper activation is paused', rollback)
         self.assertIn("/usr/local/bin/aiql-host install-agent-paper", self.agent_paper_installer)
         self.assertIn(
-            "deploy/host/aiql-agent-paper /opt/aiql/host-control/aiql-agent-paper",
+            "deploy/host/aiql-agent-paper deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/",
             self.dockerfile,
         )
         self.assertIn("prepare_experimental_paper_release()", self.agent_paper_script)

@@ -74,12 +74,13 @@ COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
-COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/aiql-agent-paper
+COPY --chown=root:root deploy/host/aiql-agent-paper deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/host-control/aiql-agent-paper && \
-    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/host-control/aiql-agent-paper
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/host-control/aiql-agent-paper /opt/aiql/host-control/aiql-dashboard-paper-run /opt/aiql/host-control/aiql-dashboard.service && \
+    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/host-control/aiql-agent-paper /opt/aiql/host-control/aiql-dashboard-paper-run && \
+    chmod 0644 /opt/aiql/host-control/aiql-dashboard.service
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     HOME=/home/aiql \
