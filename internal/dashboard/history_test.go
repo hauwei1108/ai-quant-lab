@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -70,6 +71,46 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	}
 	if day.Mode != ModePaper || day.DataStatus != HistoryDataComplete || day.Trades.TotalRecords == nil || *day.Trades.TotalRecords != 1 || day.Trades.Trades[0].Verified != true {
 		t.Fatalf("day=%+v", day)
+	}
+}
+
+func TestDailyAndHistoricalDayShareOneEvidenceProjection(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t))
+	operationDB := t.TempDir() + "/operation.sqlite3"
+	writeOperationFixture(t, operationDB, "paper")
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	today, err := reader.Today(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	position, err := reader.Position(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pnl, err := reader.PNL(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeline, err := reader.Timeline(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, err := reader.SystemStatus(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	historical, err := reader.HistoricalDay(context.Background(), "2026-08-26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(today, historical.Today) || !reflect.DeepEqual(position, historical.Position) || !reflect.DeepEqual(pnl, historical.PNL) || !reflect.DeepEqual(timeline, historical.Timeline) || !reflect.DeepEqual(system, historical.System) {
+		t.Fatalf("daily and historical views diverged: today=%+v historical=%+v", today, historical)
 	}
 }
 

@@ -2,7 +2,7 @@
 
 ## 範圍
 
-`internal/dashboard` 是 Paper／Live 的唯讀 observability seam。它不建立交易狀態副本、不執行 migration，也不呼叫 Strategy、Risk、Broker、Shioaji 或任何控制命令。每個 `Reader` 建立時固定一個 `mode`（`paper` 或 `live`）與一組 SQLite 路徑；HTTP request 不能切換 mode。
+`internal/dashboard` 是 Paper／Live 的唯讀 observability seam。它不建立交易狀態副本、不執行 migration，也不呼叫 Strategy、Risk、Broker、Shioaji 或任何控制命令。每個 `Reader` 建立時固定一個 `mode`（`paper` 或 `live`）與一組 SQLite 路徑；HTTP request 不能切換 mode。日常與歷史 view 都先取得同一個固定 mode 的 Evidence Snapshot，再各自投影，因此不會因為不同讀取路徑而替同一份 Evidence 賦予不同語意。
 
 目前只提供資料層與可掛載的 `net/http` Handler，不新增服務程序、排程、IAM、Secret、Container 或 deployment 行為。
 
@@ -22,7 +22,7 @@ Runtime SQLite 以 SQLite `mode=ro` 開啟。讀取器不會建立不存在的 D
 
 ## HTTP contract
 
-`Handler(reader)` 僅接受 `GET`。所有 response 都包含：
+`Handler(reader)` 使用完整的 `DashboardReadModel` interface，僅接受 `GET`。日常與歷史投影都不是可選 capability；任何 adapter 必須完整實作它們。所有 response 都包含：
 
 - `schema_version: 1`
 - 固定的 `mode`：`paper` 或 `live`

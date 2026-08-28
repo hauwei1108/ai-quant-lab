@@ -1,0 +1,259 @@
+{
+  "schema_version": 1,
+  "historical_day": {
+    "schema_version": 1,
+    "mode": "paper",
+    "trading_date": "2026-08-26",
+    "unknown_fields": [],
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "today": {
+      "schema_version": 1,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": ["position.stop_price_twd"],
+      "status": "holding",
+      "status_source": "runtime_evidence",
+      "cycle_id": "fixture-cycle",
+      "decision": {
+        "action": "enter",
+        "side": "Buy",
+        "strategy_id": "fixture-strategy",
+        "strategy_version": "1.0.0",
+        "rationale": "fixture only",
+        "at": "2026-08-26T09:00:00+08:00",
+        "source": "runtime_evidence"
+      },
+      "position": {
+        "product": "TMF",
+        "contract": null,
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": null,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      },
+      "system_status": {
+        "status": "warning",
+        "reasons": ["pnl_observation_unavailable"]
+      }
+    },
+    "position": {
+      "schema_version": 1,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": ["position.stop_price_twd"],
+      "position": {
+        "product": "TMF",
+        "contract": null,
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": null,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      }
+    },
+    "pnl": {
+      "schema_version": 1,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": ["pnl.today_realized_pnl_twd"],
+      "today_realized_pnl_twd": null,
+      "cumulative_realized_pnl_twd": null,
+      "today_fees_twd": null,
+      "cumulative_fees_twd": null,
+      "today_net_pnl_twd": null,
+      "cumulative_pnl_twd": null,
+      "current_unrealized_pnl_twd": 1000,
+      "as_of": "2026-08-26T09:04:00+08:00"
+    },
+    "trades": {
+      "schema_version": 1,
+      "mode": "paper",
+      "range": "custom",
+      "requested_from": "2026-08-26",
+      "requested_to": "2026-08-26",
+      "available_from": "2026-08-26",
+      "available_to": "2026-08-26",
+      "data_status": "partial",
+      "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+      "missing_dates": [],
+      "unknown_fields": ["history.partial_records"],
+      "trades": [
+        {
+          "id": "fixture-cycle:agent",
+          "trading_date": "2026-08-26",
+          "cycle_id": "fixture-cycle",
+          "strategy_id": "fixture-strategy",
+          "strategy_version": "1.0.0",
+          "product": "TMF",
+          "contract": null,
+          "side": "Buy",
+          "direction": "long",
+          "quantity": 1,
+          "entry_at": "2026-08-26T09:00:00+08:00",
+          "entry_price_twd": null,
+          "exit_at": null,
+          "exit_price_twd": null,
+          "realized_pnl_twd": null,
+          "fee_twd": null,
+          "result": null,
+          "completeness": "partial",
+          "verified": false,
+          "source": "observation",
+          "unknown_fields": ["entry_price_twd", "realized_pnl_twd"]
+        }
+      ],
+      "total_records": 1,
+      "verified_trades": 0,
+      "partial_records": 1
+    },
+    "timeline": {
+      "schema_version": 1,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [],
+      "expected_stages": [
+        "decision",
+        "gap_check",
+        "risk",
+        "order",
+        "fill",
+        "exit",
+        "eod",
+        "reconcile"
+      ],
+      "missing_stages": ["exit", "eod", "reconcile"],
+      "events": [
+        {
+          "id": "decision-1",
+          "stage": "decision",
+          "source": "runtime_evidence",
+          "cycle_id": "fixture-cycle",
+          "status": "succeeded",
+          "at": "2026-08-26T09:00:00+08:00"
+        }
+      ]
+    },
+    "system_status": {
+      "schema_version": 1,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [],
+      "status": "warning",
+      "reasons": ["pnl_observation_unavailable"]
+    }
+  },
+  "historical_performance": {
+    "schema_version": 1,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": ["performance.account_equity_twd"],
+    "metrics": {
+      "realized_pnl_twd": null,
+      "fees_twd": null,
+      "net_realized_pnl_twd": null,
+      "cumulative_realized_pnl_twd": null,
+      "cumulative_fees_twd": null,
+      "cumulative_net_realized_pnl_twd": null,
+      "current_unrealized_pnl_twd": 1000,
+      "total_trades": 0,
+      "verified_trades": 0,
+      "partial_records": 1,
+      "winning_trades": 0,
+      "losing_trades": 0,
+      "flat_trades": 0,
+      "win_rate": null,
+      "profit_factor": null,
+      "average_win_twd": null,
+      "average_loss_twd": null,
+      "realized_drawdown_twd": null,
+      "max_realized_drawdown_twd": null
+    },
+    "daily": [
+      {
+        "trading_date": "2026-08-26",
+        "data_status": "partial",
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": 0,
+        "partial_records": 1
+      }
+    ]
+  },
+  "historical_trades": {
+    "schema_version": 1,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": ["history.partial_records"],
+    "trades": [],
+    "total_records": 0,
+    "verified_trades": 0,
+    "partial_records": 0
+  },
+  "historical_strategies": {
+    "schema_version": 1,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": ["strategies.unknown_strategy"],
+    "strategies": [],
+    "unknown_strategy_records": 1
+  },
+  "historical_operations": {
+    "schema_version": 1,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": [],
+    "events": [
+      {
+        "id": "decision-1",
+        "trading_date": "2026-08-26",
+        "cycle_id": "fixture-cycle",
+        "stage": "decision",
+        "status": "succeeded",
+        "human_status": "已完成",
+        "at": "2026-08-26T09:00:00+08:00",
+        "source": "runtime_evidence"
+      }
+    ],
+    "total_records": 1
+  }
+}

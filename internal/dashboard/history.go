@@ -23,19 +23,6 @@ type historyWindow struct {
 	empty      bool
 }
 
-type historySnapshot struct {
-	mode               Mode
-	runtimeEvents      []runtimeEvent
-	runtimeChainValid  bool
-	warnings           []string
-	cycles             []cycleRow
-	schedules          []scheduleRow
-	openAlerts         int
-	audits             auditData
-	operationEvents    []operationEvent
-	operationAvailable bool
-}
-
 type historyDayProjection struct {
 	date     string
 	status   HistoryDataStatus
@@ -64,7 +51,7 @@ type strategyUse struct {
 // persisted Runtime or Operation Log evidence. It deliberately does not
 // infer market-open dates or manufacture zero-value days.
 func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoryBoundsResponse{}, err
 	}
@@ -83,7 +70,7 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 // account drawdown are intentionally absent from this contract because the
 // current Runtime has no such Evidence contract.
 func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
 	}
@@ -194,7 +181,7 @@ func performanceUnknownFields(metrics PerformanceMetrics) []string {
 // in the requested inclusive date range. Pagination limits the response but
 // total_records remains the count of the filtered range.
 func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (HistoricalTradesResponse, error) {
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalTradesResponse{}, err
 	}
@@ -230,7 +217,7 @@ func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (
 // outcomes. A strategy with a known decision but no reliable result keeps its
 // usage count while its P&L metrics stay null.
 func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryRequest) (HistoricalStrategiesResponse, error) {
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
@@ -346,7 +333,7 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 // separate from Overview-facing responses so internal error codes and source
 // details remain an Operations concern.
 func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
 	}
@@ -384,7 +371,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
-	snapshot, err := r.loadHistory(ctx)
+	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
@@ -456,43 +443,7 @@ func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNL
 	return today, position, pnl, timeline, system
 }
 
-func (r *Reader) loadHistory(ctx context.Context) (historySnapshot, error) {
-	if ctx == nil {
-		return historySnapshot{}, ErrInvalidConfig
-	}
-	events, chainValid, warnings, err := readRuntimeEvents(ctx, r.db)
-	if err != nil {
-		return historySnapshot{}, err
-	}
-	cycles, cycleWarnings, err := readAllCycles(ctx, r.db)
-	if err != nil {
-		return historySnapshot{}, err
-	}
-	schedules, scheduleWarnings, err := readAllSchedules(ctx, r.db)
-	if err != nil {
-		return historySnapshot{}, err
-	}
-	openAlerts, alertWarnings, err := readOpenAlerts(ctx, r.db)
-	if err != nil {
-		return historySnapshot{}, err
-	}
-	operations, operationAvailable, operationWarnings := readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
-	warnings = append(warnings, cycleWarnings...)
-	warnings = append(warnings, scheduleWarnings...)
-	warnings = append(warnings, alertWarnings...)
-	warnings = append(warnings, operationWarnings...)
-	if len(events) == 0 {
-		warnings = appendUnique(warnings, "no_runtime_evidence")
-	}
-	if strings.TrimSpace(r.operationLogDBPath) == "" {
-		warnings = appendUnique(warnings, "operation_log_not_configured")
-	}
-	audits, auditWarnings := extractAudits(events)
-	warnings = append(warnings, auditWarnings...)
-	return historySnapshot{mode: r.mode, runtimeEvents: events, runtimeChainValid: chainValid, warnings: uniqueStrings(warnings), cycles: cycles, schedules: schedules, openAlerts: openAlerts, audits: audits, operationEvents: operations, operationAvailable: operationAvailable}, nil
-}
-
-func (s historySnapshot) forDate(date string) dashboardData {
+func (s evidenceSnapshot) forDate(date string) dashboardData {
 	cycles := make([]cycleRow, 0)
 	cycleIDs := map[string]bool{}
 	for _, cycle := range s.cycles {
@@ -520,7 +471,7 @@ func (s historySnapshot) forDate(date string) dashboardData {
 	return data
 }
 
-func (s historySnapshot) observedDates() []string {
+func (s evidenceSnapshot) observedDates() []string {
 	seen := map[string]bool{}
 	for _, cycle := range s.cycles {
 		addHistoryDate(seen, cycle.tradingDate)
@@ -544,7 +495,7 @@ func (s historySnapshot) observedDates() []string {
 	return result
 }
 
-func (s historySnapshot) hasObservedDate(date string) bool {
+func (s evidenceSnapshot) hasObservedDate(date string) bool {
 	for _, observed := range s.observedDates() {
 		if observed == date {
 			return true
@@ -553,7 +504,7 @@ func (s historySnapshot) hasObservedDate(date string) bool {
 	return false
 }
 
-func (s historySnapshot) evidenceSources() []string {
+func (s evidenceSnapshot) evidenceSources() []string {
 	sources := []string{}
 	if len(s.runtimeEvents) > 0 {
 		sources = append(sources, "runtime_evidence")
@@ -568,7 +519,7 @@ func (s historySnapshot) evidenceSources() []string {
 	return sources
 }
 
-func (s historySnapshot) boundsMeta(dates []string) HistoryMeta {
+func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
 	var from, to *string
 	if len(dates) > 0 {
 		from = stringPtr(dates[0])
@@ -594,7 +545,7 @@ func (s historySnapshot) boundsMeta(dates []string) HistoryMeta {
 	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown)}
 }
 
-func (s historySnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
+func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
 	observed := map[string]bool{}
 	for _, date := range s.observedDates() {
 		observed[date] = true
@@ -638,7 +589,7 @@ func (s historySnapshot) historyMeta(window historyWindow, dates []string, parti
 	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: window.rangeValue, RequestedFrom: window.from, RequestedTo: window.to, AvailableFrom: availableFrom, AvailableTo: availableTo, DataStatus: status, DataMessage: message, MissingDates: missing, UnknownFields: uniqueStrings(unknown)}
 }
 
-func historyUnknownFields(s historySnapshot, projection historyDayProjection) []string {
+func historyUnknownFields(s evidenceSnapshot, projection historyDayProjection) []string {
 	unknown := []string{}
 	if projection.status == HistoryDataEmpty {
 		unknown = append(unknown, "history.day")
@@ -652,7 +603,7 @@ func historyUnknownFields(s historySnapshot, projection historyDayProjection) []
 	return unknown
 }
 
-func (r *Reader) resolveHistoryWindow(snapshot historySnapshot, request HistoryRequest) (historyWindow, error) {
+func (r *Reader) resolveHistoryWindow(snapshot evidenceSnapshot, request HistoryRequest) (historyWindow, error) {
 	rangeValue := HistoryRange(strings.ToLower(strings.TrimSpace(string(request.Range))))
 	if rangeValue == "" {
 		rangeValue = HistoryRangeAll
@@ -736,7 +687,7 @@ func parseHistoryDate(value string) (time.Time, error) {
 	return parsed, nil
 }
 
-func (s historySnapshot) historicalTrades() []HistoricalTrade {
+func (s evidenceSnapshot) historicalTrades() []HistoricalTrade {
 	identities := s.strategyIdentities()
 	result := make([]HistoricalTrade, 0)
 	auditIDs := map[string]bool{}
@@ -823,7 +774,7 @@ func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (Histori
 	return trade, true
 }
 
-func (s historySnapshot) historicalAgentTrades(identities map[string]strategyIdentity, auditIDs map[string]bool) []HistoricalTrade {
+func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyIdentity, auditIDs map[string]bool) []HistoricalTrade {
 	byCycle := map[string][]TradeView{}
 	dateSet := s.observedDates()
 	for _, date := range dateSet {
@@ -914,7 +865,7 @@ func (s historySnapshot) historicalAgentTrades(identities map[string]strategyIde
 	return result
 }
 
-func (s historySnapshot) strategyIdentities() map[string]strategyIdentity {
+func (s evidenceSnapshot) strategyIdentities() map[string]strategyIdentity {
 	result := map[string]strategyIdentity{}
 	add := func(cycleID, id, version string, at time.Time) {
 		if cycleID == "" || id == "" {
@@ -975,7 +926,7 @@ func (s historySnapshot) strategyIdentities() map[string]strategyIdentity {
 	return result
 }
 
-func (s historySnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) map[string]strategyUse {
+func (s evidenceSnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) map[string]strategyUse {
 	result := map[string]strategyUse{}
 	for cycleID, identity := range identities {
 		if identity.id == nil || identity.conflict {
@@ -996,7 +947,7 @@ func (s historySnapshot) strategyUses(identities map[string]strategyIdentity, wi
 	return result
 }
 
-func (s historySnapshot) cycleDate(cycleID string, at *time.Time) string {
+func (s evidenceSnapshot) cycleDate(cycleID string, at *time.Time) string {
 	date := ""
 	for _, cycle := range s.cycles {
 		if cycle.cycleID == cycleID && cycle.tradingDate > date {
@@ -1019,7 +970,7 @@ func (s historySnapshot) cycleDate(cycleID string, at *time.Time) string {
 	return date
 }
 
-func (s historySnapshot) projectDay(date string, rows []HistoricalTrade) historyDayProjection {
+func (s evidenceSnapshot) projectDay(date string, rows []HistoricalTrade) historyDayProjection {
 	data := s.forDate(date)
 	verified, partial := countTradeCompleteness(rows)
 	projection := historyDayProjection{date: date, status: HistoryDataEmpty, message: "這段期間沒有可用資料", trades: rows}

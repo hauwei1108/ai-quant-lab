@@ -213,6 +213,24 @@ type dashboardData struct {
 	agent              agentData
 }
 
+// evidenceSnapshot is the fixed-mode, read-only Evidence acquisition module.
+// It owns SQLite reads, integrity status, warnings, audits, cycles, schedules,
+// and Operation Log observations. Daily and historical projections share this
+// implementation so the same persisted Evidence cannot acquire divergent
+// meaning through separate loading paths.
+type evidenceSnapshot struct {
+	mode               Mode
+	runtimeEvents      []runtimeEvent
+	runtimeChainValid  bool
+	warnings           []string
+	cycles             []cycleRow
+	schedules          []scheduleRow
+	openAlerts         int
+	audits             auditData
+	operationEvents    []operationEvent
+	operationAvailable bool
+}
+
 func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, error) {
 	if ctx == nil {
 		return dashboardData{}, ErrInvalidConfig
@@ -221,23 +239,55 @@ func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, e
 	if err != nil {
 		return dashboardData{}, err
 	}
+	snapshot, err := r.loadEvidence(ctx, date)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	return snapshot.forDate(date), nil
+}
+
+// loadEvidence is the one SQLite acquisition implementation for the
+// Dashboard. An empty trading date loads retained historical Evidence; a
+// concrete trading date keeps the daily projection narrow without changing
+// the Evidence semantics.
+func (r *Reader) loadEvidence(ctx context.Context, tradingDate string) (evidenceSnapshot, error) {
+	if ctx == nil {
+		return evidenceSnapshot{}, ErrInvalidConfig
+	}
 	events, chainValid, warnings, err := readRuntimeEvents(ctx, r.db)
 	if err != nil {
-		return dashboardData{}, err
+		return evidenceSnapshot{}, err
 	}
-	cycles, cycleWarnings, err := readCycles(ctx, r.db, date)
-	if err != nil {
-		return dashboardData{}, err
+	var cycles []cycleRow
+	var cycleWarnings []string
+	var schedules []scheduleRow
+	var scheduleWarnings []string
+	if tradingDate == "" {
+		cycles, cycleWarnings, err = readAllCycles(ctx, r.db)
+		if err == nil {
+			schedules, scheduleWarnings, err = readAllSchedules(ctx, r.db)
+		}
+	} else {
+		cycles, cycleWarnings, err = readCycles(ctx, r.db, tradingDate)
+		if err == nil {
+			schedules, scheduleWarnings, err = readSchedules(ctx, r.db, tradingDate)
+		}
 	}
-	schedules, scheduleWarnings, err := readSchedules(ctx, r.db, date)
 	if err != nil {
-		return dashboardData{}, err
+		return evidenceSnapshot{}, err
 	}
 	openAlerts, alertWarnings, err := readOpenAlerts(ctx, r.db)
 	if err != nil {
-		return dashboardData{}, err
+		return evidenceSnapshot{}, err
 	}
-	operations, operationAvailable, operationWarnings := readOperationEvents(ctx, r.operationLogDBPath, r.mode, date)
+	var operations []operationEvent
+	var operationAvailable bool
+	var operationWarnings []string
+	if tradingDate == "" {
+		operations, operationAvailable, operationWarnings = readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
+	} else {
+		operations, operationAvailable, operationWarnings = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
+	}
 	configured := strings.TrimSpace(r.operationLogDBPath) != ""
 	warnings = append(warnings, cycleWarnings...)
 	warnings = append(warnings, scheduleWarnings...)
@@ -251,9 +301,8 @@ func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, e
 	}
 	audits, auditWarnings := extractAudits(events)
 	warnings = append(warnings, auditWarnings...)
-	data := dashboardData{
+	return evidenceSnapshot{
 		mode:               r.mode,
-		tradingDate:        date,
 		runtimeEvents:      events,
 		runtimeChainValid:  chainValid,
 		warnings:           uniqueStrings(warnings),
@@ -263,11 +312,7 @@ func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, e
 		audits:             audits,
 		operationEvents:    operations,
 		operationAvailable: operationAvailable,
-	}
-	data.agent = extractAgentData(events, operations, date)
-	data.decision = data.agent.decision
-	data.position = data.choosePosition()
-	return data, nil
+	}, nil
 }
 
 func (r *Reader) resolveTradingDate(value string) (string, error) {

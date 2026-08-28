@@ -4,10 +4,15 @@ This is the React + Vite source for the read-only Dashboard. It is deliberately
 kept as a browser-only bundle: the Go Dashboard server remains responsible for
 Google OAuth, fixed Paper/Live mode, `/api` routing, and SQLite reads.
 
+The contract fixture in `contract/` is synthetic interface data only. It is
+not Runtime Evidence, an account export, or a second trading truth.
+
 ```text
 npm ci
+npm run contract
 npm run typecheck
 npm run build
+npm run verify:artifact
 ```
 
 `npm run build` writes the three files embedded by `internal/dashboard`:

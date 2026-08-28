@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "contract": "tsx contract/verify-dashboard-contract.ts",
+    "verify:artifact": "node scripts/verify-dashboard-artifact.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,6 +18,7 @@
     "@types/react": "19.1.10",
     "@types/react-dom": "19.1.7",
     "@vitejs/plugin-react": "5.0.4",
+    "tsx": "4.23.12",
     "typescript": "5.9.2",
     "vite": "7.3.6"
   }

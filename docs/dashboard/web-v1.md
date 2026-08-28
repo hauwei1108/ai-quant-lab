@@ -87,6 +87,14 @@ stage before compiling the Go binary. This keeps one public domain and one
 same-origin `/api` surface while allowing the client to use reusable components,
 Tabs, responsive tables, and SVG charts.
 
+The browser workspace keeps root navigation/state, page implementations, page
+data lifecycles, and the trade dialog in separate internal modules. The
+versioned fixture at frontend/contract/dashboard-read-model-v1.json is
+verified by both Go and TypeScript checks, protecting nullable / partial /
+UNKNOWN semantics from contract drift. The Vite artifact verifier also ensures
+the exact files embedded and served by Go remain index.html, dashboard.js, and
+dashboard.css.
+
 The first historical read-model extension is available to future tabs without
 changing the current single-page UI:
 

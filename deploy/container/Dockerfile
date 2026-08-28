@@ -7,7 +7,9 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY frontend/ ./
-RUN npm run typecheck && AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run build
+RUN npm run contract && npm run typecheck && \
+    AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run build && \
+    AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run verify:artifact
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS go-build
 

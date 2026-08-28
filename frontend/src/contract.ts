@@ -1,0 +1,345 @@
+import type {
+  HistoricalDayResponse,
+  HistoricalOperationsResponse,
+  HistoricalPerformanceResponse,
+  HistoricalStrategiesResponse,
+  HistoricalTradesResponse,
+  HistoryDataStatus,
+} from "./types";
+
+export interface DashboardContractFixture {
+  schema_version: number;
+  historical_day: HistoricalDayResponse;
+  historical_performance: HistoricalPerformanceResponse;
+  historical_trades: HistoricalTradesResponse;
+  historical_strategies: HistoricalStrategiesResponse;
+  historical_operations: HistoricalOperationsResponse;
+}
+
+type JSONRecord = Record<string, unknown>;
+
+const dataStatuses = new Set<HistoryDataStatus>([
+  "complete",
+  "partial",
+  "empty",
+]);
+
+function fail(location: string, expected: string): never {
+  throw new Error(location + " must be " + expected);
+}
+
+function record(value: unknown, location: string): JSONRecord {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    fail(location, "an object");
+  }
+  return value as JSONRecord;
+}
+
+function required(value: JSONRecord, key: string, location: string): unknown {
+  if (!(key in value)) fail(location + "." + key, "present");
+  return value[key];
+}
+
+function stringValue(value: unknown, location: string): void {
+  if (typeof value !== "string") fail(location, "a string");
+}
+
+function booleanValue(value: unknown, location: string): void {
+  if (typeof value !== "boolean") fail(location, "a boolean");
+}
+
+function nullableNumber(value: unknown, location: string): void {
+  if (value !== null && typeof value !== "number")
+    fail(location, "a number or null");
+}
+
+function nullableString(value: unknown, location: string): void {
+  if (value !== null && typeof value !== "string")
+    fail(location, "a string or null");
+}
+
+function stringArray(value: unknown, location: string): void {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    fail(location, "a string array");
+  }
+}
+
+function responseMeta(value: unknown, location: string): JSONRecord {
+  const result = record(value, location);
+  if (required(result, "schema_version", location) !== 1)
+    fail(location + ".schema_version", "1");
+  const mode = required(result, "mode", location);
+  if (mode !== "paper" && mode !== "live")
+    fail(location + ".mode", "paper or live");
+  stringValue(
+    required(result, "trading_date", location),
+    location + ".trading_date",
+  );
+  stringArray(
+    required(result, "unknown_fields", location),
+    location + ".unknown_fields",
+  );
+  return result;
+}
+
+function historyMeta(value: unknown, location: string): JSONRecord {
+  const result = record(value, location);
+  if (required(result, "schema_version", location) !== 1)
+    fail(location + ".schema_version", "1");
+  const mode = required(result, "mode", location);
+  if (mode !== "paper" && mode !== "live")
+    fail(location + ".mode", "paper or live");
+  for (const key of [
+    "range",
+    "requested_from",
+    "requested_to",
+    "data_message",
+  ]) {
+    stringValue(required(result, key, location), location + "." + key);
+  }
+  nullableString(
+    required(result, "available_from", location),
+    location + ".available_from",
+  );
+  nullableString(
+    required(result, "available_to", location),
+    location + ".available_to",
+  );
+  const status = required(result, "data_status", location);
+  if (
+    typeof status !== "string" ||
+    !dataStatuses.has(status as HistoryDataStatus)
+  )
+    fail(location + ".data_status", "a known data status");
+  stringArray(
+    required(result, "missing_dates", location),
+    location + ".missing_dates",
+  );
+  stringArray(
+    required(result, "unknown_fields", location),
+    location + ".unknown_fields",
+  );
+  return result;
+}
+
+function position(value: unknown, location: string): void {
+  const result = record(value, location);
+  for (const key of ["product", "contract", "direction", "as_of"]) {
+    nullableString(required(result, key, location), location + "." + key);
+  }
+  for (const key of [
+    "contracts",
+    "entry_price_twd",
+    "current_price_twd",
+    "unrealized_pnl_twd",
+    "stop_price_twd",
+  ]) {
+    nullableNumber(required(result, key, location), location + "." + key);
+  }
+  booleanValue(required(result, "verified", location), location + ".verified");
+  stringValue(required(result, "source", location), location + ".source");
+}
+
+function historicalTrade(value: unknown, location: string): void {
+  const result = record(value, location);
+  for (const key of [
+    "id",
+    "trading_date",
+    "cycle_id",
+    "completeness",
+    "source",
+  ]) {
+    stringValue(required(result, key, location), location + "." + key);
+  }
+  for (const key of [
+    "strategy_id",
+    "strategy_version",
+    "product",
+    "contract",
+    "side",
+    "direction",
+    "entry_at",
+    "exit_at",
+    "result",
+  ]) {
+    nullableString(required(result, key, location), location + "." + key);
+  }
+  for (const key of [
+    "quantity",
+    "entry_price_twd",
+    "exit_price_twd",
+    "realized_pnl_twd",
+    "fee_twd",
+  ]) {
+    nullableNumber(required(result, key, location), location + "." + key);
+  }
+  booleanValue(required(result, "verified", location), location + ".verified");
+  stringArray(
+    required(result, "unknown_fields", location),
+    location + ".unknown_fields",
+  );
+}
+
+function historicalTrades(value: unknown, location: string): void {
+  const result = historyMeta(value, location);
+  const trades = required(result, "trades", location);
+  if (!Array.isArray(trades)) fail(location + ".trades", "an array");
+  trades.forEach((trade, index) =>
+    historicalTrade(trade, location + ".trades[" + index + "]"),
+  );
+  for (const key of ["total_records", "verified_trades", "partial_records"]) {
+    nullableNumber(required(result, key, location), location + "." + key);
+  }
+}
+
+function day(value: unknown): void {
+  const result = responseMeta(value, "historical_day");
+  const status = required(result, "data_status", "historical_day");
+  if (
+    typeof status !== "string" ||
+    !dataStatuses.has(status as HistoryDataStatus)
+  )
+    fail("historical_day.data_status", "a known data status");
+  stringValue(
+    required(result, "data_message", "historical_day"),
+    "historical_day.data_message",
+  );
+  const today = responseMeta(
+    required(result, "today", "historical_day"),
+    "historical_day.today",
+  );
+  nullableString(
+    required(today, "status", "historical_day.today"),
+    "historical_day.today.status",
+  );
+  position(
+    required(today, "position", "historical_day.today"),
+    "historical_day.today.position",
+  );
+  const positionResponse = responseMeta(
+    required(result, "position", "historical_day"),
+    "historical_day.position",
+  );
+  position(
+    required(positionResponse, "position", "historical_day.position"),
+    "historical_day.position.position",
+  );
+  const pnl = responseMeta(
+    required(result, "pnl", "historical_day"),
+    "historical_day.pnl",
+  );
+  for (const key of [
+    "today_realized_pnl_twd",
+    "cumulative_realized_pnl_twd",
+    "today_fees_twd",
+    "cumulative_fees_twd",
+    "today_net_pnl_twd",
+    "cumulative_pnl_twd",
+    "current_unrealized_pnl_twd",
+  ]) {
+    nullableNumber(
+      required(pnl, key, "historical_day.pnl"),
+      "historical_day.pnl." + key,
+    );
+  }
+  historicalTrades(
+    required(result, "trades", "historical_day"),
+    "historical_day.trades",
+  );
+  const timeline = responseMeta(
+    required(result, "timeline", "historical_day"),
+    "historical_day.timeline",
+  );
+  stringArray(
+    required(timeline, "expected_stages", "historical_day.timeline"),
+    "historical_day.timeline.expected_stages",
+  );
+  stringArray(
+    required(timeline, "missing_stages", "historical_day.timeline"),
+    "historical_day.timeline.missing_stages",
+  );
+}
+
+function performance(value: unknown): void {
+  const result = historyMeta(value, "historical_performance");
+  const metrics = record(
+    required(result, "metrics", "historical_performance"),
+    "historical_performance.metrics",
+  );
+  for (const key of [
+    "realized_pnl_twd",
+    "fees_twd",
+    "net_realized_pnl_twd",
+    "cumulative_realized_pnl_twd",
+    "cumulative_fees_twd",
+    "cumulative_net_realized_pnl_twd",
+    "current_unrealized_pnl_twd",
+    "win_rate",
+    "profit_factor",
+    "average_win_twd",
+    "average_loss_twd",
+    "realized_drawdown_twd",
+    "max_realized_drawdown_twd",
+  ]) {
+    nullableNumber(
+      required(metrics, key, "historical_performance.metrics"),
+      "historical_performance.metrics." + key,
+    );
+  }
+  if (!Array.isArray(required(result, "daily", "historical_performance")))
+    fail("historical_performance.daily", "an array");
+}
+
+function strategies(value: unknown): void {
+  const result = historyMeta(value, "historical_strategies");
+  if (!Array.isArray(required(result, "strategies", "historical_strategies")))
+    fail("historical_strategies.strategies", "an array");
+  nullableNumber(
+    required(result, "unknown_strategy_records", "historical_strategies"),
+    "historical_strategies.unknown_strategy_records",
+  );
+}
+
+function operations(value: unknown): void {
+  const result = historyMeta(value, "historical_operations");
+  const events = required(result, "events", "historical_operations");
+  if (!Array.isArray(events)) fail("historical_operations.events", "an array");
+  events.forEach((event, index) => {
+    const item = record(event, "historical_operations.events[" + index + "]");
+    for (const key of [
+      "id",
+      "trading_date",
+      "cycle_id",
+      "stage",
+      "status",
+      "human_status",
+      "at",
+      "source",
+    ]) {
+      stringValue(
+        required(item, key, "historical_operations.events[" + index + "]"),
+        "historical_operations.events[" + index + "]." + key,
+      );
+    }
+  });
+  nullableNumber(
+    required(result, "total_records", "historical_operations"),
+    "historical_operations.total_records",
+  );
+}
+
+export function assertDashboardContractFixture(
+  value: unknown,
+): asserts value is DashboardContractFixture {
+  const fixture = record(value, "fixture");
+  if (required(fixture, "schema_version", "fixture") !== 1)
+    fail("fixture.schema_version", "1");
+  day(required(fixture, "historical_day", "fixture"));
+  performance(required(fixture, "historical_performance", "fixture"));
+  historicalTrades(
+    required(fixture, "historical_trades", "fixture"),
+    "historical_trades",
+  );
+  strategies(required(fixture, "historical_strategies", "fixture"));
+  operations(required(fixture, "historical_operations", "fixture"));
+}

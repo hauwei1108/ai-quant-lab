@@ -8,15 +8,16 @@ import (
 	"strings"
 )
 
-//go:embed web/index.html web/dashboard.css web/dashboard.js
+//go:embed web
 var dashboardWeb embed.FS
 
 var dashboardPage = template.Must(template.ParseFS(dashboardWeb, "web/index.html"))
 
 // NewApp creates the read-only web application for one fixed environment.
-// The caller supplies a Reader (or another Query adapter); this module never
-// creates a write-capable data connection and never offers a mutation route.
-func NewApp(query Query, config AppConfig) (http.Handler, error) {
+// The caller supplies a Reader (or another DashboardReadModel adapter); this
+// module never creates a write-capable data connection and never offers a
+// mutation route.
+func NewApp(query DashboardReadModel, config AppConfig) (http.Handler, error) {
 	if query == nil {
 		return nil, ErrInvalidConfig
 	}
@@ -29,13 +30,21 @@ func NewApp(query Query, config AppConfig) (http.Handler, error) {
 }
 
 type dashboardApp struct {
-	query         Query
+	query         DashboardReadModel
 	authenticator *dashboardAuthenticator
 	mode          Mode
 }
 
 func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	setSecurityHeaders(writer)
+	if asset, ok := dashboardWebAssetForRoute(request.URL.Path); ok {
+		if request.Method != http.MethodGet {
+			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
+			return
+		}
+		a.handleAsset(writer, asset)
+		return
+	}
 	switch request.URL.Path {
 	case "/healthz":
 		if request.Method != http.MethodGet {
@@ -43,20 +52,6 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 		writeAppHealth(writer, a.mode)
-		return
-	case "/dashboard.js":
-		if request.Method != http.MethodGet {
-			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		a.handleAsset(writer, "web/dashboard.js", "text/javascript; charset=utf-8")
-		return
-	case "/dashboard.css":
-		if request.Method != http.MethodGet {
-			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		a.handleAsset(writer, "web/dashboard.css", "text/css; charset=utf-8")
 		return
 	case "/auth/google":
 		if request.Method != http.MethodGet {
@@ -157,13 +152,13 @@ func (a *dashboardApp) handlePage(writer http.ResponseWriter) {
 	}
 }
 
-func (a *dashboardApp) handleAsset(writer http.ResponseWriter, path, contentType string) {
-	asset, err := dashboardWeb.ReadFile(path)
+func (a *dashboardApp) handleAsset(writer http.ResponseWriter, descriptor dashboardWebAsset) {
+	asset, err := dashboardWeb.ReadFile(descriptor.embeddedPath)
 	if err != nil {
 		writeAppJSONError(writer, http.StatusNotFound, "not_found")
 		return
 	}
-	writer.Header().Set("Content-Type", contentType)
+	writer.Header().Set("Content-Type", descriptor.contentType)
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.WriteHeader(http.StatusOK)
 	_, _ = writer.Write(asset)

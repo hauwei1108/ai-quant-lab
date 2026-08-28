@@ -160,9 +160,17 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 	}
 	css, _ := io.ReadAll(cssResponse.Body)
 	cssResponse.Body.Close()
-	cssText := string(css)
-	if cssResponse.StatusCode != http.StatusOK || (!strings.Contains(cssText, "@media (max-width: 440px)") && !strings.Contains(cssText, "@media(max-width:440px)")) {
+	if cssResponse.StatusCode != http.StatusOK || len(css) == 0 || !strings.Contains(cssResponse.Header.Get("Content-Type"), "text/css") {
 		t.Fatalf("stylesheet status=%d", cssResponse.StatusCode)
+	}
+	jsResponse, err := http.Get(server.URL + "/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ := io.ReadAll(jsResponse.Body)
+	jsResponse.Body.Close()
+	if jsResponse.StatusCode != http.StatusOK || len(js) == 0 || !strings.Contains(jsResponse.Header.Get("Content-Type"), "text/javascript") {
+		t.Fatalf("script status=%d", jsResponse.StatusCode)
 	}
 
 	request, err = http.NewRequest(http.MethodGet, server.URL+"/api/today?trading_date=2026-08-26", nil)

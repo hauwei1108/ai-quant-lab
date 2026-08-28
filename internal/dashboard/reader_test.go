@@ -211,6 +211,26 @@ func (*fakeQuery) Timeline(context.Context, string) (TimelineResponse, error) {
 func (*fakeQuery) SystemStatus(context.Context, string) (SystemStatusResponse, error) {
 	return SystemStatusResponse{}, nil
 }
+func (*fakeQuery) HistoryBounds(context.Context) (HistoryBoundsResponse, error) {
+	return HistoryBoundsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, Range: HistoryRangeAll, MissingDates: []string{}, UnknownFields: []string{}}, ObservedDates: []string{}, EvidenceSources: []string{}}, nil
+}
+func (*fakeQuery) HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error) {
+	return HistoricalPerformanceResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Daily: []PerformancePoint{}}, nil
+}
+func (*fakeQuery) HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error) {
+	return HistoricalTradesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Trades: []HistoricalTrade{}}, nil
+}
+func (*fakeQuery) HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error) {
+	return HistoricalStrategiesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Strategies: []StrategyPerformance{}}, nil
+}
+func (*fakeQuery) HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error) {
+	return HistoricalOperationsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Events: []HistoricalOperation{}}, nil
+}
+func (*fakeQuery) HistoricalDay(_ context.Context, date string) (HistoricalDayResponse, error) {
+	value := StatusCash
+	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, TradingDate: date, UnknownFields: []string{}}
+	return HistoricalDayResponse{ResponseMeta: meta, DataStatus: HistoryDataEmpty, Today: TodayResponse{ResponseMeta: meta, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}}, nil
+}
 
 func newCanonicalRuntimeDB(t *testing.T) string {
 	t.Helper()
@@ -343,3 +363,5 @@ func contains(values []string, target string) bool {
 }
 
 var _ Query = (*Reader)(nil)
+var _ DashboardReadModel = (*Reader)(nil)
+var _ DashboardReadModel = (*fakeQuery)(nil)

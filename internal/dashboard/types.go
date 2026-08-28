@@ -39,11 +39,9 @@ type Query interface {
 	SystemStatus(context.Context, string) (SystemStatusResponse, error)
 }
 
-// HistoricalQuery is an optional read-only extension to Query.  It keeps the
-// existing daily interface stable while putting historical aggregation behind
-// one explicit seam.  Implementations must use the configured mode's
-// append-only Evidence only; they must not mutate Runtime, Broker, Risk, or
-// trading state.
+// HistoricalQuery supplies the retained read-only projections. Implementations
+// must use the configured mode's append-only Evidence only; they must not
+// mutate Runtime, Broker, Risk, or trading state.
 type HistoricalQuery interface {
 	HistoryBounds(context.Context) (HistoryBoundsResponse, error)
 	HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error)
@@ -51,6 +49,16 @@ type HistoricalQuery interface {
 	HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error)
 	HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error)
 	HistoricalDay(context.Context, string) (HistoricalDayResponse, error)
+}
+
+// DashboardReadModel is the whole read-only interface at the HTTP seam. The
+// Dashboard now needs both daily and historical projections, so neither is an
+// optional route capability. Implementations must use the configured mode's
+// append-only Evidence only; they must not mutate Runtime, Broker, Risk, or
+// trading state.
+type DashboardReadModel interface {
+	Query
+	HistoricalQuery
 }
 
 type HistoryRange string
@@ -388,10 +396,10 @@ type SystemStatusResponse struct {
 	SystemStatusView
 }
 
-// Handler returns a GET-only HTTP handler for a Query implementation. It has
+// Handler returns a GET-only HTTP handler for a DashboardReadModel. It has
 // no write route and never accepts a mode override; mode is fixed by Query.
-func Handler(query Query) http.Handler { return newHandler(query) }
+func Handler(query DashboardReadModel) http.Handler { return newHandler(query) }
 
 // NewHandler is an explicit constructor alias for callers that prefer the
 // conventional New* naming at the HTTP seam.
-func NewHandler(query Query) http.Handler { return Handler(query) }
+func NewHandler(query DashboardReadModel) http.Handler { return Handler(query) }

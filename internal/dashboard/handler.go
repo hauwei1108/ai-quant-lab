@@ -9,10 +9,10 @@ import (
 )
 
 type httpHandler struct {
-	query Query
+	query DashboardReadModel
 }
 
-func newHandler(query Query) http.Handler { return &httpHandler{query: query} }
+func newHandler(query DashboardReadModel) http.Handler { return &httpHandler{query: query} }
 
 func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
@@ -25,12 +25,7 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	if strings.HasPrefix(request.URL.Path, "/history/") {
-		historical, ok := h.query.(HistoricalQuery)
-		if !ok {
-			writeError(writer, http.StatusNotImplemented, "historical_read_model_unavailable")
-			return
-		}
-		h.handleHistorical(writer, request, historical)
+		h.handleHistorical(writer, request, h.query)
 		return
 	}
 	tradingDate := request.URL.Query().Get("trading_date")
@@ -63,7 +58,7 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 }
 
-func (h *httpHandler) handleHistorical(writer http.ResponseWriter, request *http.Request, query HistoricalQuery) {
+func (h *httpHandler) handleHistorical(writer http.ResponseWriter, request *http.Request, query DashboardReadModel) {
 	switch request.URL.Path {
 	case "/history/bounds":
 		value, err := query.HistoryBounds(request.Context())
