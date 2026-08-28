@@ -40,6 +40,46 @@ GET /timeline
 GET /system-status
 ```
 
+## 歷史唯讀延伸
+
+為了讓 Dashboard 不只回答「今天」，同一個固定 mode 的 Reader 另外提供：
+
+```text
+GET /history/bounds
+GET /history/performance?range=today|7d|1m|3m|ytd|all|custom&from=&to=
+GET /history/trades?range=...&from=&to=&strategy_id=&product=&side=&limit=&offset=
+GET /history/strategies?range=...&from=&to=&strategy_id=
+GET /history/operations?range=...&from=&to=&limit=&offset=
+GET /history/day?trading_date=YYYY-MM-DD
+```
+
+`all` 以目前 SQLite 中最早／最晚的可觀察日期為範圍；`custom` 必須同時提供
+`from` 與 `to`，兩端均包含。`7d` 是今天往回含今天的七個日曆日；`1m`／`3m`
+是往回一／三個月且不重複邊界日；`ytd` 從台北時間當年一月一日開始。若指定
+期間中有沒有任何 Evidence 的日期，`missing_dates` 會列出，不能把它們當成零。
+
+歷史交易是以一個 cycle 的進場與出場組成 round trip：
+
+- `completeness=complete` 且 `verified=true`：TMF audit chain 通過驗證並且有進、出場。
+- `completeness=partial` 且 `verified=false`：只有 Agent／Operation Log 觀察，或只
+  有進場；缺少的價格、費用、損益與結果保持 JSON `null`。
+
+`/history/performance` 的統計只使用 complete round trip。`win_rate` 是 0–1 的
+比例，`realized_drawdown_twd`／`max_realized_drawdown_twd` 只代表已保存的 realized
+P&L 線的回撤，不是帳戶權益回撤。正式 account equity、cash、百分比報酬、Sharpe
+與 account max drawdown 沒有現行 Evidence contract，因此不在 response 補造。
+其中 `metrics.total_trades` 也只計 complete round trip；未完成觀察另列在
+`partial_records`，而 `/history/trades` 的 `total_records` 仍包含所有可觀察列。
+`current_unrealized_pnl_twd` 只有在範圍結束日就是目前台北日期、且存在可靠現行部位
+mark 時才會有值；它不會被當成歷史每日損益。
+
+所有歷史 response 都帶有 `data_status`（`complete`、`partial`、`empty`）、白話的
+`data_message`、`missing_dates` 與 `unknown_fields`。`partial` 時仍可查看已驗證
+部分，但必須把結果理解為「目前保存證據的子集合」。
+
+歷史資料仍直接來自既有 Runtime SQLite 與 mode 過濾後的 Operation Log SQLite；
+Dashboard 不建立第二套交易真相、不做 migration，也不寫入任何資料庫。
+
 `/trades` 回傳指定 trading date 的成交，依最新時間在前排序；`limit` 範圍為 1–100，省略時為 20。`total_trades` 是該日可靠成交總數，不受頁面顯示的 `limit` 截斷影響。
 
 ### Today status

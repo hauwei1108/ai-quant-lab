@@ -732,12 +732,12 @@ type scheduleRow struct {
 }
 
 type operationEvent struct {
-	sequence                        int64
-	eventID, cycleID, stage, status string
-	errorCode                       string
-	at                              time.Time
-	replay                          bool
-	details                         map[string]any
+	sequence                                     int64
+	eventID, cycleID, tradingDate, stage, status string
+	errorCode                                    string
+	at                                           time.Time
+	replay                                       bool
+	details                                      map[string]any
 }
 
 func openReadOnly(ctx context.Context, path string) (*sql.DB, error) {
@@ -843,7 +843,22 @@ func eventDigest(event runtimeEvent, previous string) string {
 }
 
 func readCycles(ctx context.Context, db *sql.DB, date string) ([]cycleRow, []string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT cycle_id,release_id,state,runtime_mode,trading_date,updated_at FROM cycles WHERE trading_date=? ORDER BY updated_at,cycle_id`, date)
+	return readCyclesQuery(ctx, db, date, true)
+}
+
+func readAllCycles(ctx context.Context, db *sql.DB) ([]cycleRow, []string, error) {
+	return readCyclesQuery(ctx, db, "", false)
+}
+
+func readCyclesQuery(ctx context.Context, db *sql.DB, date string, filterDate bool) ([]cycleRow, []string, error) {
+	query := `SELECT cycle_id,release_id,state,runtime_mode,trading_date,updated_at FROM cycles`
+	args := []any{}
+	if filterDate {
+		query += ` WHERE trading_date=?`
+		args = append(args, date)
+	}
+	query += ` ORDER BY updated_at,cycle_id`
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: cycles", ErrDatabaseUnavailable)
 	}
@@ -866,7 +881,22 @@ func readCycles(ctx context.Context, db *sql.DB, date string) ([]cycleRow, []str
 }
 
 func readSchedules(ctx context.Context, db *sql.DB, date string) ([]scheduleRow, []string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT sr.cycle_id,sr.schedule_id,sr.state,COALESCE(sr.outcome,''),COALESCE(sr.transaction_state,''),COALESCE(sr.governance_state,'') FROM schedule_runs sr JOIN cycles c ON c.cycle_id=sr.cycle_id WHERE c.trading_date=? ORDER BY sr.updated_at,sr.schedule_id,sr.attempt`, date)
+	return readSchedulesQuery(ctx, db, date, true)
+}
+
+func readAllSchedules(ctx context.Context, db *sql.DB) ([]scheduleRow, []string, error) {
+	return readSchedulesQuery(ctx, db, "", false)
+}
+
+func readSchedulesQuery(ctx context.Context, db *sql.DB, date string, filterDate bool) ([]scheduleRow, []string, error) {
+	query := `SELECT sr.cycle_id,sr.schedule_id,sr.state,COALESCE(sr.outcome,''),COALESCE(sr.transaction_state,''),COALESCE(sr.governance_state,'') FROM schedule_runs sr JOIN cycles c ON c.cycle_id=sr.cycle_id`
+	args := []any{}
+	if filterDate {
+		query += ` WHERE c.trading_date=?`
+		args = append(args, date)
+	}
+	query += ` ORDER BY sr.updated_at,sr.schedule_id,sr.attempt`
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: schedules", ErrDatabaseUnavailable)
 	}
@@ -894,6 +924,14 @@ func readOpenAlerts(ctx context.Context, db *sql.DB) (int, []string, error) {
 }
 
 func readOperationEvents(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
+	return readOperationEventsQuery(ctx, path, mode, date)
+}
+
+func readAllOperationEvents(ctx context.Context, path string, mode Mode) ([]operationEvent, bool, []string) {
+	return readOperationEventsQuery(ctx, path, mode, "")
+}
+
+func readOperationEventsQuery(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
 	if strings.TrimSpace(path) == "" {
 		return nil, false, []string{}
 	}
@@ -902,7 +940,14 @@ func readOperationEvents(ctx context.Context, path string, mode Mode, date strin
 		return nil, false, []string{"operation_log_unavailable"}
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, `SELECT event_sequence,event_id,cycle_id,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json FROM operation_log_events WHERE mode=? AND trading_date=? ORDER BY event_sequence`, string(mode), date)
+	query := `SELECT event_sequence,event_id,cycle_id,trading_date,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json FROM operation_log_events WHERE mode=?`
+	args := []any{string(mode)}
+	if date != "" {
+		query += ` AND trading_date=?`
+		args = append(args, date)
+	}
+	query += ` ORDER BY event_sequence`
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, []string{"operation_log_unavailable"}
 	}
@@ -914,7 +959,7 @@ func readOperationEvents(ctx context.Context, path string, mode Mode, date strin
 		var occurred, details string
 		var duration int64
 		var replay int
-		if err = rows.Scan(&event.sequence, &event.eventID, &event.cycleID, &event.stage, &event.status, &event.errorCode, &occurred, &duration, &replay, &details); err != nil {
+		if err = rows.Scan(&event.sequence, &event.eventID, &event.cycleID, &event.tradingDate, &event.stage, &event.status, &event.errorCode, &occurred, &duration, &replay, &details); err != nil {
 			return nil, false, []string{"operation_log_unavailable"}
 		}
 		event.at, err = time.Parse(time.RFC3339Nano, occurred)
@@ -930,6 +975,9 @@ func readOperationEvents(ctx context.Context, path string, mode Mode, date strin
 		if event.replay {
 			warnings = appendUnique(warnings, "operation_log_mode_mismatch")
 			continue
+		}
+		if _, dateErr := parseHistoryDate(event.tradingDate); dateErr != nil {
+			warnings = appendUnique(warnings, "operation_log_trading_date_invalid")
 		}
 		result = append(result, event)
 	}
@@ -1446,6 +1494,10 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 		value := sideDirection(*side)
 		direction = &value
 	}
+	var contract *string
+	if value := d.contract[event.cycleID]; value != "" {
+		contract = &value
+	}
 	quantity := d.quantity[event.cycleID]
 	var quantityPtr *int
 	if quantity > 0 {
@@ -1455,7 +1507,7 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 	if id == "" {
 		id = orderID
 	}
-	d.trades = append(d.trades, TradeView{ID: id, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
+	d.trades = append(d.trades, TradeView{ID: id, Contract: contract, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
 }
 
 func (d dashboardData) timeline() []TimelineEvent {

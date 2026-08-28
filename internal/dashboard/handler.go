@@ -24,6 +24,15 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusServiceUnavailable, "dashboard_unavailable")
 		return
 	}
+	if strings.HasPrefix(request.URL.Path, "/history/") {
+		historical, ok := h.query.(HistoricalQuery)
+		if !ok {
+			writeError(writer, http.StatusNotImplemented, "historical_read_model_unavailable")
+			return
+		}
+		h.handleHistorical(writer, request, historical)
+		return
+	}
 	tradingDate := request.URL.Query().Get("trading_date")
 	switch request.URL.Path {
 	case "/today":
@@ -54,17 +63,91 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 }
 
+func (h *httpHandler) handleHistorical(writer http.ResponseWriter, request *http.Request, query HistoricalQuery) {
+	switch request.URL.Path {
+	case "/history/bounds":
+		value, err := query.HistoryBounds(request.Context())
+		h.writeResult(writer, value, err)
+	case "/history/performance":
+		req, err := parseHistoryRequestStrict(request.URL.Query())
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		value, queryErr := query.HistoricalPerformance(request.Context(), req)
+		h.writeResult(writer, value, queryErr)
+	case "/history/trades":
+		req, err := parseHistoryRequestStrict(request.URL.Query())
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		value, queryErr := query.HistoricalTrades(request.Context(), req)
+		h.writeResult(writer, value, queryErr)
+	case "/history/strategies":
+		req, err := parseHistoryRequestStrict(request.URL.Query())
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		value, queryErr := query.HistoricalStrategies(request.Context(), req)
+		h.writeResult(writer, value, queryErr)
+	case "/history/operations":
+		req, err := parseHistoryRequestStrict(request.URL.Query())
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		value, queryErr := query.HistoricalOperations(request.Context(), req)
+		h.writeResult(writer, value, queryErr)
+	case "/history/day":
+		value, err := query.HistoricalDay(request.Context(), request.URL.Query().Get("trading_date"))
+		h.writeResult(writer, value, err)
+	default:
+		writeError(writer, http.StatusNotFound, "not_found")
+	}
+}
+
 func (h *httpHandler) writeResult(writer http.ResponseWriter, value any, err error) {
 	if err != nil {
 		status := http.StatusServiceUnavailable
 		code := "dashboard_unavailable"
-		if errors.Is(err, ErrInvalidTradingDate) || errors.Is(err, ErrInvalidConfig) {
+		if errors.Is(err, ErrInvalidTradingDate) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrInvalidHistoryRequest) {
 			status, code = http.StatusBadRequest, "invalid_request"
 		}
 		writeError(writer, status, code)
 		return
 	}
 	writeJSON(writer, http.StatusOK, value)
+}
+
+func parseHistoryRequestStrict(values map[string][]string) (HistoryRequest, error) {
+	return parseHistoryRequestValue(values)
+}
+
+func parseHistoryRequestValue(values map[string][]string) (HistoryRequest, error) {
+	first := func(key string) string {
+		if value := values[key]; len(value) > 0 {
+			return value[0]
+		}
+		return ""
+	}
+	request := HistoryRequest{Range: HistoryRange(strings.ToLower(strings.TrimSpace(first("range")))), From: first("from"), To: first("to"), StrategyID: first("strategy_id"), Product: first("product"), Side: first("side")}
+	if value := first("limit"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 1 || limit > 500 {
+			return HistoryRequest{}, ErrInvalidHistoryRequest
+		}
+		request.Limit = limit
+	}
+	if value := first("offset"); value != "" {
+		offset, err := strconv.Atoi(value)
+		if err != nil || offset < 0 {
+			return HistoryRequest{}, ErrInvalidHistoryRequest
+		}
+		request.Offset = offset
+	}
+	return request, nil
 }
 
 func parseLimit(value string) (int, error) {

@@ -39,6 +39,211 @@ type Query interface {
 	SystemStatus(context.Context, string) (SystemStatusResponse, error)
 }
 
+// HistoricalQuery is an optional read-only extension to Query.  It keeps the
+// existing daily interface stable while putting historical aggregation behind
+// one explicit seam.  Implementations must use the configured mode's
+// append-only Evidence only; they must not mutate Runtime, Broker, Risk, or
+// trading state.
+type HistoricalQuery interface {
+	HistoryBounds(context.Context) (HistoryBoundsResponse, error)
+	HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error)
+	HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error)
+	HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error)
+	HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error)
+	HistoricalDay(context.Context, string) (HistoricalDayResponse, error)
+}
+
+type HistoryRange string
+
+const (
+	HistoryRangeToday  HistoryRange = "today"
+	HistoryRange7D     HistoryRange = "7d"
+	HistoryRange1M     HistoryRange = "1m"
+	HistoryRange3M     HistoryRange = "3m"
+	HistoryRangeYTD    HistoryRange = "ytd"
+	HistoryRangeAll    HistoryRange = "all"
+	HistoryRangeCustom HistoryRange = "custom"
+)
+
+type HistoryDataStatus string
+
+const (
+	HistoryDataComplete HistoryDataStatus = "complete"
+	HistoryDataPartial  HistoryDataStatus = "partial"
+	HistoryDataEmpty    HistoryDataStatus = "empty"
+)
+
+type HistoryRecordCompleteness string
+
+const (
+	HistoryRecordComplete HistoryRecordCompleteness = "complete"
+	HistoryRecordPartial  HistoryRecordCompleteness = "partial"
+)
+
+// HistoryRequest is shared by the performance, trades, and strategies
+// endpoints.  A named range resolves in Asia/Taipei.  Custom ranges require
+// both From and To in YYYY-MM-DD form, inclusive.
+type HistoryRequest struct {
+	Range      HistoryRange
+	From       string
+	To         string
+	StrategyID string
+	Product    string
+	Side       string
+	Limit      int
+	Offset     int
+}
+
+type HistoryMeta struct {
+	SchemaVersion int               `json:"schema_version"`
+	Mode          Mode              `json:"mode"`
+	Range         HistoryRange      `json:"range"`
+	RequestedFrom string            `json:"requested_from"`
+	RequestedTo   string            `json:"requested_to"`
+	AvailableFrom *string           `json:"available_from"`
+	AvailableTo   *string           `json:"available_to"`
+	DataStatus    HistoryDataStatus `json:"data_status"`
+	DataMessage   string            `json:"data_message"`
+	MissingDates  []string          `json:"missing_dates"`
+	UnknownFields []string          `json:"unknown_fields"`
+}
+
+type HistoryBoundsResponse struct {
+	HistoryMeta
+	ObservedDates   []string `json:"observed_dates"`
+	EvidenceSources []string `json:"evidence_sources"`
+}
+
+type HistoricalPerformanceResponse struct {
+	HistoryMeta
+	Metrics PerformanceMetrics `json:"metrics"`
+	Daily   []PerformancePoint `json:"daily"`
+}
+
+type PerformanceMetrics struct {
+	RealizedPNLTWD              *float64 `json:"realized_pnl_twd"`
+	FeesTWD                     *float64 `json:"fees_twd"`
+	NetRealizedPNLTWD           *float64 `json:"net_realized_pnl_twd"`
+	CumulativeRealizedPNLTWD    *float64 `json:"cumulative_realized_pnl_twd"`
+	CumulativeFeesTWD           *float64 `json:"cumulative_fees_twd"`
+	CumulativeNetRealizedPNLTWD *float64 `json:"cumulative_net_realized_pnl_twd"`
+	CurrentUnrealizedPNLTWD     *float64 `json:"current_unrealized_pnl_twd"`
+	TotalTrades                 *int     `json:"total_trades"`
+	VerifiedTrades              *int     `json:"verified_trades"`
+	PartialRecords              *int     `json:"partial_records"`
+	WinningTrades               *int     `json:"winning_trades"`
+	LosingTrades                *int     `json:"losing_trades"`
+	FlatTrades                  *int     `json:"flat_trades"`
+	WinRate                     *float64 `json:"win_rate"`
+	ProfitFactor                *float64 `json:"profit_factor"`
+	AverageWinTWD               *float64 `json:"average_win_twd"`
+	AverageLossTWD              *float64 `json:"average_loss_twd"`
+	RealizedDrawdownTWD         *float64 `json:"realized_drawdown_twd"`
+	MaxRealizedDrawdownTWD      *float64 `json:"max_realized_drawdown_twd"`
+}
+
+type PerformancePoint struct {
+	TradingDate                 string            `json:"trading_date"`
+	DataStatus                  HistoryDataStatus `json:"data_status"`
+	RealizedPNLTWD              *float64          `json:"realized_pnl_twd"`
+	FeesTWD                     *float64          `json:"fees_twd"`
+	NetRealizedPNLTWD           *float64          `json:"net_realized_pnl_twd"`
+	CumulativeNetRealizedPNLTWD *float64          `json:"cumulative_net_realized_pnl_twd"`
+	VerifiedTrades              *int              `json:"verified_trades"`
+	PartialRecords              *int              `json:"partial_records"`
+}
+
+type HistoricalTradesResponse struct {
+	HistoryMeta
+	Trades         []HistoricalTrade `json:"trades"`
+	TotalRecords   *int              `json:"total_records"`
+	VerifiedTrades *int              `json:"verified_trades"`
+	PartialRecords *int              `json:"partial_records"`
+}
+
+type HistoricalTrade struct {
+	ID              string                    `json:"id"`
+	TradingDate     string                    `json:"trading_date"`
+	CycleID         string                    `json:"cycle_id"`
+	StrategyID      *string                   `json:"strategy_id"`
+	StrategyVersion *string                   `json:"strategy_version"`
+	Product         *string                   `json:"product"`
+	Contract        *string                   `json:"contract"`
+	Side            *string                   `json:"side"`
+	Direction       *string                   `json:"direction"`
+	Quantity        *int                      `json:"quantity"`
+	EntryAt         *time.Time                `json:"entry_at"`
+	EntryPriceTWD   *float64                  `json:"entry_price_twd"`
+	ExitAt          *time.Time                `json:"exit_at"`
+	ExitPriceTWD    *float64                  `json:"exit_price_twd"`
+	RealizedPNLTWD  *float64                  `json:"realized_pnl_twd"`
+	FeeTWD          *float64                  `json:"fee_twd"`
+	Result          *string                   `json:"result"`
+	Completeness    HistoryRecordCompleteness `json:"completeness"`
+	Verified        bool                      `json:"verified"`
+	Source          string                    `json:"source"`
+	UnknownFields   []string                  `json:"unknown_fields"`
+}
+
+type HistoricalStrategiesResponse struct {
+	HistoryMeta
+	Strategies             []StrategyPerformance `json:"strategies"`
+	UnknownStrategyRecords *int                  `json:"unknown_strategy_records"`
+}
+
+type HistoricalOperationsResponse struct {
+	HistoryMeta
+	Events       []HistoricalOperation `json:"events"`
+	TotalRecords *int                  `json:"total_records"`
+}
+
+type HistoricalOperation struct {
+	ID            string        `json:"id"`
+	TradingDate   string        `json:"trading_date"`
+	CycleID       string        `json:"cycle_id"`
+	Stage         TimelineStage `json:"stage"`
+	OriginalStage string        `json:"original_stage,omitempty"`
+	Status        string        `json:"status"`
+	HumanStatus   string        `json:"human_status"`
+	ErrorCode     string        `json:"error_code,omitempty"`
+	At            time.Time     `json:"at"`
+	Source        string        `json:"source"`
+}
+
+type StrategyPerformance struct {
+	StrategyID             string          `json:"strategy_id"`
+	StrategyVersion        *string         `json:"strategy_version"`
+	UsageCount             *int            `json:"usage_count"`
+	VerifiedTrades         *int            `json:"verified_trades"`
+	PartialRecords         *int            `json:"partial_records"`
+	RealizedPNLTWD         *float64        `json:"realized_pnl_twd"`
+	FeesTWD                *float64        `json:"fees_twd"`
+	NetRealizedPNLTWD      *float64        `json:"net_realized_pnl_twd"`
+	WinRate                *float64        `json:"win_rate"`
+	ProfitFactor           *float64        `json:"profit_factor"`
+	MaxRealizedDrawdownTWD *float64        `json:"max_realized_drawdown_twd"`
+	LastUsedAt             *time.Time      `json:"last_used_at"`
+	Trend                  []StrategyPoint `json:"trend"`
+}
+
+type StrategyPoint struct {
+	TradingDate    string   `json:"trading_date"`
+	RealizedPNLTWD *float64 `json:"realized_pnl_twd"`
+	VerifiedTrades *int     `json:"verified_trades"`
+}
+
+type HistoricalDayResponse struct {
+	ResponseMeta
+	DataStatus  HistoryDataStatus        `json:"data_status"`
+	DataMessage string                   `json:"data_message"`
+	Today       TodayResponse            `json:"today"`
+	Position    PositionResponse         `json:"position"`
+	PNL         PNLResponse              `json:"pnl"`
+	Trades      HistoricalTradesResponse `json:"trades"`
+	Timeline    TimelineResponse         `json:"timeline"`
+	System      SystemStatusResponse     `json:"system_status"`
+}
+
 type ResponseMeta struct {
 	SchemaVersion int      `json:"schema_version"`
 	Mode          Mode     `json:"mode"`

@@ -77,12 +77,34 @@ The existing `internal/dashboard` Reader opens SQLite read-only and keeps Paper
 and Live mode fixed at construction. The UI does not re-compute positions,
 P&L, risk, or strategy results.
 
+The first historical read-model extension is available to future tabs without
+changing the current single-page UI:
+
+| Future view | Endpoint | Evidence semantics |
+| --- | --- | --- |
+| Date bounds | `/api/history/bounds` | Lists only observed dates; it does not infer market-open days. |
+| Performance | `/api/history/performance` | Inclusive named/custom ranges; verified round trips only contribute to statistics. |
+| Trades | `/api/history/trades` | Paged round-trip rows, including partial observations; `total_records` is nullable when the range has no evidence. |
+| Strategies | `/api/history/strategies` | Counts known strategy decisions and aggregates verified outcomes; unknown strategy identity is reported separately. |
+| Operations | `/api/history/operations` | Technical timeline drill-down with human status text; raw error codes stay here. |
+| Daily drill-down | `/api/history/day?trading_date=...` | Composes the existing Today, Position, P&L, Timeline, and System views for any selected date. |
+
+Historical responses expose `data_status` (`complete`, `partial`, or `empty`), a
+plain-language `data_message`, `missing_dates`, and nullable fields. A missing
+date is never rendered as a zero-value day. `realized_drawdown_twd` is the
+drawdown of the evidenced realized-P&L line only; there is no formal account
+equity, cash, return percentage, Sharpe, or account-drawdown contract yet.
+`current_unrealized_pnl_twd` is only populated for the current date when a
+verified current-position mark exists.
+
 ## Known data gaps
 
 The current read model intentionally does not invent these values:
 
-- Equity/P&L time-series for `1W`, `1M`, `3M`, and `ALL`.
-- Formal win rate and maximum drawdown.
+- Formal account-equity time-series for `1W`, `1M`, `3M`, and `ALL`; the
+  historical API now exposes an explicitly named realized-P&L line instead.
+- Formal account-equity maximum drawdown; the historical API provides win rate
+  and realized-P&L drawdown only when complete trades exist.
 - Reliable initial capital, account equity, cash balance, or percentage return.
 - Strategy identity on every observed trade when the source event does not have
   it.

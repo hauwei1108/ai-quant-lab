@@ -1,0 +1,1404 @@
+package dashboard
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
+)
+
+var ErrInvalidHistoryRequest = errors.New("dashboard historical request is invalid")
+
+const maxHistoryDates = 3660
+
+type historyWindow struct {
+	rangeValue HistoryRange
+	from       string
+	to         string
+	empty      bool
+}
+
+type historySnapshot struct {
+	mode               Mode
+	runtimeEvents      []runtimeEvent
+	runtimeChainValid  bool
+	warnings           []string
+	cycles             []cycleRow
+	schedules          []scheduleRow
+	openAlerts         int
+	audits             auditData
+	operationEvents    []operationEvent
+	operationAvailable bool
+}
+
+type historyDayProjection struct {
+	date     string
+	status   HistoryDataStatus
+	message  string
+	realized *float64
+	fees     *float64
+	net      *float64
+	verified *int
+	partial  *int
+	trades   []HistoricalTrade
+}
+
+type strategyIdentity struct {
+	id         *string
+	version    *string
+	lastUsedAt *time.Time
+	conflict   bool
+}
+
+type strategyUse struct {
+	identity strategyIdentity
+	count    int
+}
+
+// HistoryBounds returns the dates for which this fixed-mode Reader observed
+// persisted Runtime or Operation Log evidence. It deliberately does not
+// infer market-open dates or manufacture zero-value days.
+func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoryBoundsResponse{}, err
+	}
+	dates := snapshot.observedDates()
+	meta := snapshot.boundsMeta(dates)
+	return HistoryBoundsResponse{
+		HistoryMeta:     meta,
+		ObservedDates:   append([]string(nil), dates...),
+		EvidenceSources: snapshot.evidenceSources(),
+	}, nil
+}
+
+// HistoricalPerformance returns date-granular realized P&L evidence and
+// aggregate metrics. Only complete, hash-validated round trips contribute to
+// trade statistics. Account equity, percentage return, Sharpe, and formal
+// account drawdown are intentionally absent from this contract because the
+// current Runtime has no such Evidence contract.
+func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoricalPerformanceResponse{}, err
+	}
+	window, err := r.resolveHistoryWindow(snapshot, request)
+	if err != nil {
+		return HistoricalPerformanceResponse{}, err
+	}
+	rows := snapshot.historicalTrades()
+	dates := window.dates()
+	points := make([]PerformancePoint, 0, len(dates))
+	var totalVerified, totalPartial int
+	var totalRealized, totalFees float64
+	knownDayCount := 0
+	partialDays := false
+	cumulative := 0.0
+	for _, date := range dates {
+		dayRows := filterHistoricalTrades(rows, date, request)
+		projection := snapshot.projectDay(date, dayRows)
+		if projection.status == HistoryDataPartial {
+			partialDays = true
+		}
+		if projection.realized != nil {
+			knownDayCount++
+		}
+		if projection.verified != nil {
+			totalVerified += *projection.verified
+		}
+		if projection.partial != nil {
+			totalPartial += *projection.partial
+		}
+		if projection.realized != nil {
+			totalRealized += *projection.realized
+		}
+		if projection.fees != nil {
+			totalFees += *projection.fees
+		}
+		if projection.net != nil {
+			cumulative += *projection.net
+		}
+		point := PerformancePoint{
+			TradingDate:                 date,
+			DataStatus:                  projection.status,
+			RealizedPNLTWD:              projection.realized,
+			FeesTWD:                     projection.fees,
+			NetRealizedPNLTWD:           projection.net,
+			CumulativeNetRealizedPNLTWD: nil,
+			VerifiedTrades:              projection.verified,
+			PartialRecords:              projection.partial,
+		}
+		if projection.net != nil {
+			point.CumulativeNetRealizedPNLTWD = float64Ptr(cumulative)
+		}
+		points = append(points, point)
+	}
+	metrics := performanceMetrics(points, filterHistoricalTradesInWindow(rows, window, request), totalVerified, totalPartial, totalRealized, totalFees, knownDayCount == len(dates) && len(dates) > 0)
+	if window.to != "" {
+		asOfDate := r.now()
+		if !asOfDate.IsZero() && window.to == asOfDate.In(taipei).Format(time.DateOnly) {
+			position := snapshot.forDate(window.to).position
+			if position.known && position.unrealized != nil {
+				metrics.CurrentUnrealizedPNLTWD = position.unrealized
+			}
+		}
+	}
+	unknown := performanceUnknownFields(metrics)
+	meta := snapshot.historyMeta(window, dates, totalPartial > 0 || partialDays, unknown...)
+	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points}, nil
+}
+
+func performanceUnknownFields(metrics PerformanceMetrics) []string {
+	unknown := []string{
+		"performance.account_equity_twd",
+		"performance.return_pct",
+		"performance.sharpe",
+		"performance.max_drawdown_twd",
+	}
+	if metrics.RealizedPNLTWD == nil {
+		unknown = append(unknown, "performance.realized_pnl_twd")
+	}
+	if metrics.FeesTWD == nil {
+		unknown = append(unknown, "performance.fees_twd")
+	}
+	if metrics.NetRealizedPNLTWD == nil {
+		unknown = append(unknown, "performance.net_realized_pnl_twd")
+	}
+	if metrics.CurrentUnrealizedPNLTWD == nil {
+		unknown = append(unknown, "performance.current_unrealized_pnl_twd")
+	}
+	if metrics.WinRate == nil {
+		unknown = append(unknown, "performance.win_rate")
+	}
+	if metrics.ProfitFactor == nil {
+		unknown = append(unknown, "performance.profit_factor")
+	}
+	if metrics.AverageWinTWD == nil {
+		unknown = append(unknown, "performance.average_win_twd")
+	}
+	if metrics.AverageLossTWD == nil {
+		unknown = append(unknown, "performance.average_loss_twd")
+	}
+	if metrics.RealizedDrawdownTWD == nil {
+		unknown = append(unknown, "performance.realized_drawdown_twd")
+	}
+	return unknown
+}
+
+// HistoricalTrades returns all observed round trips and partial observations
+// in the requested inclusive date range. Pagination limits the response but
+// total_records remains the count of the filtered range.
+func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (HistoricalTradesResponse, error) {
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoricalTradesResponse{}, err
+	}
+	window, err := r.resolveHistoryWindow(snapshot, request)
+	if err != nil {
+		return HistoricalTradesResponse{}, err
+	}
+	rows := snapshot.historicalTrades()
+	filtered := filterHistoricalTradesInWindow(rows, window, request)
+	total := len(filtered)
+	verified, partial := countTradeCompleteness(filtered)
+	start, end := historyPagination(request, total)
+	visible := filtered[start:end]
+	unknown := []string{}
+	for _, trade := range visible {
+		unknown = append(unknown, trade.UnknownFields...)
+	}
+	partialDays := partial > 0
+	for _, date := range window.dates() {
+		if snapshot.projectDay(date, filterHistoricalTrades(rows, date, request)).status == HistoryDataPartial {
+			partialDays = true
+		}
+	}
+	meta := snapshot.historyMeta(window, window.dates(), partialDays, unknown...)
+	var totalPtr, verifiedPtr, partialPtr *int
+	if len(window.dates()) > 0 && meta.DataStatus != HistoryDataEmpty {
+		totalPtr, verifiedPtr, partialPtr = intPtr(total), intPtr(verified), intPtr(partial)
+	}
+	return HistoricalTradesResponse{HistoryMeta: meta, Trades: visible, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}, nil
+}
+
+// HistoricalStrategies aggregates strategy usage and only verified trade
+// outcomes. A strategy with a known decision but no reliable result keeps its
+// usage count while its P&L metrics stay null.
+func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryRequest) (HistoricalStrategiesResponse, error) {
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoricalStrategiesResponse{}, err
+	}
+	window, err := r.resolveHistoryWindow(snapshot, request)
+	if err != nil {
+		return HistoricalStrategiesResponse{}, err
+	}
+	rows := filterHistoricalTradesInWindow(snapshot.historicalTrades(), window, request)
+	identities := snapshot.strategyIdentities()
+	uses := snapshot.strategyUses(identities, window, request)
+	type aggregate struct {
+		id, version            *string
+		usage                  int
+		verified, partial      int
+		realized, fees         float64
+		wins, losses           int
+		grossWins, grossLosses float64
+		lastUsedAt             *time.Time
+		byDate                 map[string][]HistoricalTrade
+	}
+	aggregates := map[string]*aggregate{}
+	for key, use := range uses {
+		aggregates[key] = &aggregate{id: use.identity.id, version: use.identity.version, usage: use.count, lastUsedAt: use.identity.lastUsedAt, byDate: map[string][]HistoricalTrade{}}
+	}
+	unknownStrategy := 0
+	for _, trade := range rows {
+		if trade.StrategyID == nil {
+			unknownStrategy++
+			continue
+		}
+		key := strategyKey(trade.StrategyID, trade.StrategyVersion)
+		agg := aggregates[key]
+		if agg == nil {
+			agg = &aggregate{id: trade.StrategyID, version: trade.StrategyVersion, byDate: map[string][]HistoricalTrade{}}
+			aggregates[key] = agg
+		}
+		agg.byDate[trade.TradingDate] = append(agg.byDate[trade.TradingDate], trade)
+		if trade.Completeness == HistoryRecordComplete {
+			agg.verified++
+			if trade.RealizedPNLTWD != nil {
+				agg.realized += *trade.RealizedPNLTWD
+				if *trade.RealizedPNLTWD > 0 {
+					agg.wins++
+					agg.grossWins += *trade.RealizedPNLTWD
+				} else if *trade.RealizedPNLTWD < 0 {
+					agg.losses++
+					agg.grossLosses += -*trade.RealizedPNLTWD
+				}
+			}
+			if trade.FeeTWD != nil {
+				agg.fees += *trade.FeeTWD
+			}
+		} else {
+			agg.partial++
+		}
+		at := historicalTradeAt(trade)
+		if !at.IsZero() && (agg.lastUsedAt == nil || at.After(*agg.lastUsedAt)) {
+			value := at
+			agg.lastUsedAt = &value
+		}
+	}
+	keys := make([]string, 0, len(aggregates))
+	for key := range aggregates {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	strategies := make([]StrategyPerformance, 0, len(keys))
+	for _, key := range keys {
+		agg := aggregates[key]
+		performance := StrategyPerformance{
+			StrategyID:      valueOrEmpty(agg.id),
+			StrategyVersion: agg.version,
+			UsageCount:      intPtr(agg.usage),
+			VerifiedTrades:  intPtr(agg.verified),
+			PartialRecords:  intPtr(agg.partial),
+			LastUsedAt:      agg.lastUsedAt,
+			Trend:           strategyTrend(agg.byDate),
+		}
+		if agg.verified > 0 {
+			performance.RealizedPNLTWD = float64Ptr(agg.realized)
+			performance.FeesTWD = float64Ptr(agg.fees)
+			performance.NetRealizedPNLTWD = float64Ptr(agg.realized - agg.fees)
+			performance.WinRate = float64Ptr(float64(agg.wins) / float64(agg.verified))
+			if agg.grossLosses > 0 {
+				performance.ProfitFactor = float64Ptr(agg.grossWins / agg.grossLosses)
+			}
+			if agg.verified > 0 {
+				performance.MaxRealizedDrawdownTWD = maxRealizedDrawdown(agg.byDate)
+			}
+		}
+		strategies = append(strategies, performance)
+	}
+	unknown := []string{"strategies.account_equity_twd", "strategies.formal_drawdown_twd"}
+	if unknownStrategy > 0 {
+		unknown = append(unknown, "strategies.unknown_strategy")
+	}
+	_, partialRows := countTradeCompleteness(rows)
+	partialDays := partialRows > 0 || unknownStrategy > 0
+	for _, date := range window.dates() {
+		if snapshot.projectDay(date, filterHistoricalTrades(snapshot.historicalTrades(), date, request)).status == HistoryDataPartial {
+			partialDays = true
+		}
+	}
+	meta := snapshot.historyMeta(window, window.dates(), partialDays, unknown...)
+	unknownPtr := intPtr(unknownStrategy)
+	if meta.DataStatus == HistoryDataEmpty {
+		unknownPtr = nil
+	}
+	return HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr}, nil
+}
+
+// HistoricalOperations exposes the technical drill-down only.  It is kept
+// separate from Overview-facing responses so internal error codes and source
+// details remain an Operations concern.
+func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoricalOperationsResponse{}, err
+	}
+	window, err := r.resolveHistoryWindow(snapshot, request)
+	if err != nil {
+		return HistoricalOperationsResponse{}, err
+	}
+	events := make([]HistoricalOperation, 0)
+	for _, date := range window.dates() {
+		data := snapshot.forDate(date)
+		for _, event := range data.timeline() {
+			events = append(events, HistoricalOperation{ID: event.ID, TradingDate: date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source})
+		}
+	}
+	sort.SliceStable(events, func(i, j int) bool {
+		if events[i].At.Equal(events[j].At) {
+			return events[i].ID > events[j].ID
+		}
+		return events[i].At.After(events[j].At)
+	})
+	start, end := historyPagination(request, len(events))
+	visible := events[start:end]
+	meta := snapshot.historyMeta(window, window.dates(), false)
+	var totalPtr *int
+	if meta.DataStatus != HistoryDataEmpty && len(window.dates()) > 0 {
+		totalPtr = intPtr(len(events))
+	}
+	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, nil
+}
+
+// HistoricalDay composes the existing daily views with the historical trade
+// shape. It is the drill-down seam for any selected prior trading date.
+func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (HistoricalDayResponse, error) {
+	date, err := r.resolveTradingDate(tradingDate)
+	if err != nil {
+		return HistoricalDayResponse{}, err
+	}
+	snapshot, err := r.loadHistory(ctx)
+	if err != nil {
+		return HistoricalDayResponse{}, err
+	}
+	data := snapshot.forDate(date)
+	today, position, pnl, timeline, system := composeDailyViews(data)
+	rows := snapshot.historicalTrades()
+	dayRows := make([]HistoricalTrade, 0)
+	for _, row := range rows {
+		if row.TradingDate == date {
+			dayRows = append(dayRows, row)
+		}
+	}
+	verified, partial := countTradeCompleteness(dayRows)
+	window := historyWindow{rangeValue: HistoryRangeCustom, from: date, to: date}
+	tradeMeta := snapshot.historyMeta(window, []string{date}, partial > 0)
+	var totalPtr, verifiedPtr, partialPtr *int
+	if snapshot.hasObservedDate(date) {
+		totalPtr, verifiedPtr, partialPtr = intPtr(len(dayRows)), intPtr(verified), intPtr(partial)
+	}
+	historicalTrades := HistoricalTradesResponse{HistoryMeta: tradeMeta, Trades: dayRows, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}
+	projection := snapshot.projectDay(date, dayRows)
+	unknown := append([]string{}, today.UnknownFields...)
+	unknown = append(unknown, pnl.UnknownFields...)
+	unknown = append(unknown, timeline.UnknownFields...)
+	unknown = append(unknown, system.UnknownFields...)
+	unknown = append(unknown, historyUnknownFields(snapshot, projection)...)
+	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: r.mode, TradingDate: date, UnknownFields: uniqueStrings(unknown)}
+	return HistoricalDayResponse{
+		ResponseMeta: meta,
+		DataStatus:   projection.status,
+		DataMessage:  projection.message,
+		Today:        today,
+		Position:     position,
+		PNL:          pnl,
+		Trades:       historicalTrades,
+		Timeline:     timeline,
+		System:       system,
+	}, nil
+}
+
+func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNLResponse, TimelineResponse, SystemStatusResponse) {
+	pnlData := data.pnl()
+	positionView := data.positionView()
+	status, source := data.todayStatus()
+	todayUnknown := append([]string{}, positionUnknownFields(data.position)...)
+	if status == nil {
+		todayUnknown = append(todayUnknown, "today.status")
+	}
+	today := TodayResponse{ResponseMeta: data.meta(todayUnknown), Status: status, StatusSource: source, CycleID: data.latestCycleID(), Decision: data.decision, Position: positionView, System: data.systemStatus(pnlData)}
+	position := PositionResponse{ResponseMeta: data.meta(positionUnknownFields(data.position)), Position: positionView}
+	pnl := PNLResponse{ResponseMeta: data.meta(pnlUnknownFields(pnlData)), TodayRealizedPNLTWD: pnlData.todayRealized, CumulativeRealizedPNLTWD: pnlData.cumulativeRealized, TodayFeesTWD: pnlData.todayFees, CumulativeFeesTWD: pnlData.cumulativeFees, TodayNetPNLTWD: pnlData.todayNet, CumulativePNLTWD: pnlData.cumulative, CurrentUnrealizedPNLTWD: pnlData.currentUnrealized, AsOf: pnlData.asOf}
+	timelineEvents := data.timeline()
+	seen := map[TimelineStage]bool{}
+	for _, event := range timelineEvents {
+		seen[event.Stage] = true
+	}
+	missing := make([]TimelineStage, 0, len(ExpectedTimelineStages))
+	for _, stage := range ExpectedTimelineStages {
+		if !seen[stage] {
+			missing = append(missing, stage)
+		}
+	}
+	timelineUnknown := []string{}
+	if !data.operationAvailable {
+		timelineUnknown = append(timelineUnknown, "timeline.operation_log")
+	}
+	timeline := TimelineResponse{ResponseMeta: data.meta(timelineUnknown), ExpectedStages: append([]TimelineStage(nil), ExpectedTimelineStages...), MissingStages: missing, Events: timelineEvents}
+	system := SystemStatusResponse{ResponseMeta: data.meta(systemUnknownFields(data)), SystemStatusView: data.systemStatus(pnlData)}
+	return today, position, pnl, timeline, system
+}
+
+func (r *Reader) loadHistory(ctx context.Context) (historySnapshot, error) {
+	if ctx == nil {
+		return historySnapshot{}, ErrInvalidConfig
+	}
+	events, chainValid, warnings, err := readRuntimeEvents(ctx, r.db)
+	if err != nil {
+		return historySnapshot{}, err
+	}
+	cycles, cycleWarnings, err := readAllCycles(ctx, r.db)
+	if err != nil {
+		return historySnapshot{}, err
+	}
+	schedules, scheduleWarnings, err := readAllSchedules(ctx, r.db)
+	if err != nil {
+		return historySnapshot{}, err
+	}
+	openAlerts, alertWarnings, err := readOpenAlerts(ctx, r.db)
+	if err != nil {
+		return historySnapshot{}, err
+	}
+	operations, operationAvailable, operationWarnings := readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
+	warnings = append(warnings, cycleWarnings...)
+	warnings = append(warnings, scheduleWarnings...)
+	warnings = append(warnings, alertWarnings...)
+	warnings = append(warnings, operationWarnings...)
+	if len(events) == 0 {
+		warnings = appendUnique(warnings, "no_runtime_evidence")
+	}
+	if strings.TrimSpace(r.operationLogDBPath) == "" {
+		warnings = appendUnique(warnings, "operation_log_not_configured")
+	}
+	audits, auditWarnings := extractAudits(events)
+	warnings = append(warnings, auditWarnings...)
+	return historySnapshot{mode: r.mode, runtimeEvents: events, runtimeChainValid: chainValid, warnings: uniqueStrings(warnings), cycles: cycles, schedules: schedules, openAlerts: openAlerts, audits: audits, operationEvents: operations, operationAvailable: operationAvailable}, nil
+}
+
+func (s historySnapshot) forDate(date string) dashboardData {
+	cycles := make([]cycleRow, 0)
+	cycleIDs := map[string]bool{}
+	for _, cycle := range s.cycles {
+		if cycle.tradingDate == date {
+			cycles = append(cycles, cycle)
+			cycleIDs[cycle.cycleID] = true
+		}
+	}
+	schedules := make([]scheduleRow, 0)
+	for _, schedule := range s.schedules {
+		if cycleIDs[schedule.cycleID] {
+			schedules = append(schedules, schedule)
+		}
+	}
+	operations := make([]operationEvent, 0)
+	for _, event := range s.operationEvents {
+		if operationEventDate(event) == date {
+			operations = append(operations, event)
+		}
+	}
+	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
+	data.agent = extractAgentData(s.runtimeEvents, operations, date)
+	data.decision = data.agent.decision
+	data.position = data.choosePosition()
+	return data
+}
+
+func (s historySnapshot) observedDates() []string {
+	seen := map[string]bool{}
+	for _, cycle := range s.cycles {
+		addHistoryDate(seen, cycle.tradingDate)
+	}
+	for _, event := range s.operationEvents {
+		addHistoryDate(seen, operationEventDate(event))
+	}
+	for _, event := range s.runtimeEvents {
+		for _, date := range runtimeEventDates(event) {
+			addHistoryDate(seen, date)
+		}
+	}
+	for _, cycle := range s.audits.cycles {
+		addHistoryDate(seen, cycle.latestDate)
+	}
+	result := make([]string, 0, len(seen))
+	for date := range seen {
+		result = append(result, date)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func (s historySnapshot) hasObservedDate(date string) bool {
+	for _, observed := range s.observedDates() {
+		if observed == date {
+			return true
+		}
+	}
+	return false
+}
+
+func (s historySnapshot) evidenceSources() []string {
+	sources := []string{}
+	if len(s.runtimeEvents) > 0 {
+		sources = append(sources, "runtime_evidence")
+	}
+	if s.operationAvailable {
+		sources = append(sources, "operation_log")
+	}
+	if len(s.cycles) > 0 {
+		sources = append(sources, "runtime_cycles")
+	}
+	sort.Strings(sources)
+	return sources
+}
+
+func (s historySnapshot) boundsMeta(dates []string) HistoryMeta {
+	var from, to *string
+	if len(dates) > 0 {
+		from = stringPtr(dates[0])
+		to = stringPtr(dates[len(dates)-1])
+	}
+	status := HistoryDataEmpty
+	message := "這段期間沒有可用資料"
+	if len(dates) > 0 {
+		status = HistoryDataComplete
+		message = "已找到保存的歷史資料"
+		if !s.runtimeChainValid || !s.operationAvailable {
+			status = HistoryDataPartial
+			message = "部分資料來源不完整；請到 Operations 查看細節"
+		}
+	}
+	unknown := []string{}
+	if !s.runtimeChainValid {
+		unknown = append(unknown, "history.runtime_evidence_integrity")
+	}
+	if !s.operationAvailable {
+		unknown = append(unknown, "history.operation_log")
+	}
+	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown)}
+}
+
+func (s historySnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
+	observed := map[string]bool{}
+	for _, date := range s.observedDates() {
+		observed[date] = true
+	}
+	missing := []string{}
+	for _, date := range dates {
+		if !observed[date] {
+			missing = append(missing, date)
+		}
+	}
+	status := HistoryDataEmpty
+	message := "這段期間沒有可用資料"
+	anyObserved := len(dates) > 0 && len(missing) < len(dates)
+	if anyObserved {
+		status = HistoryDataComplete
+		message = "資料完整"
+		if len(missing) > 0 || partialRecords || !s.runtimeChainValid || !s.operationAvailable {
+			status = HistoryDataPartial
+			message = "部分資料不完整；統計只使用已驗證紀錄"
+		}
+	}
+	var availableFrom, availableTo *string
+	observedDates := s.observedDates()
+	if len(observedDates) > 0 {
+		availableFrom = stringPtr(observedDates[0])
+		availableTo = stringPtr(observedDates[len(observedDates)-1])
+	}
+	unknown := append([]string{}, extra...)
+	if len(missing) > 0 {
+		unknown = append(unknown, "history.missing_dates")
+	}
+	if partialRecords {
+		unknown = append(unknown, "history.partial_records")
+	}
+	if !s.runtimeChainValid {
+		unknown = append(unknown, "history.runtime_evidence_integrity")
+	}
+	if !s.operationAvailable {
+		unknown = append(unknown, "history.operation_log")
+	}
+	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: window.rangeValue, RequestedFrom: window.from, RequestedTo: window.to, AvailableFrom: availableFrom, AvailableTo: availableTo, DataStatus: status, DataMessage: message, MissingDates: missing, UnknownFields: uniqueStrings(unknown)}
+}
+
+func historyUnknownFields(s historySnapshot, projection historyDayProjection) []string {
+	unknown := []string{}
+	if projection.status == HistoryDataEmpty {
+		unknown = append(unknown, "history.day")
+	}
+	if projection.partial != nil && *projection.partial > 0 {
+		unknown = append(unknown, "history.partial_records")
+	}
+	if !s.operationAvailable {
+		unknown = append(unknown, "history.operation_log")
+	}
+	return unknown
+}
+
+func (r *Reader) resolveHistoryWindow(snapshot historySnapshot, request HistoryRequest) (historyWindow, error) {
+	rangeValue := HistoryRange(strings.ToLower(strings.TrimSpace(string(request.Range))))
+	if rangeValue == "" {
+		rangeValue = HistoryRangeAll
+	}
+	switch rangeValue {
+	case "1w":
+		rangeValue = HistoryRange7D
+	case "1month":
+		rangeValue = HistoryRange1M
+	case "3month":
+		rangeValue = HistoryRange3M
+	}
+	if rangeValue == HistoryRangeAll {
+		dates := snapshot.observedDates()
+		if len(dates) == 0 {
+			return historyWindow{rangeValue: rangeValue, empty: true}, nil
+		}
+		return historyWindow{rangeValue: rangeValue, from: dates[0], to: dates[len(dates)-1]}, nil
+	}
+	if rangeValue == HistoryRangeCustom {
+		from, err := parseHistoryDate(request.From)
+		if err != nil {
+			return historyWindow{}, fmt.Errorf("%w: from", ErrInvalidHistoryRequest)
+		}
+		to, err := parseHistoryDate(request.To)
+		if err != nil || from.After(to) {
+			return historyWindow{}, fmt.Errorf("%w: to", ErrInvalidHistoryRequest)
+		}
+		return historyWindow{rangeValue: rangeValue, from: from.Format(time.DateOnly), to: to.Format(time.DateOnly)}, nil
+	}
+	now := r.now()
+	if now.IsZero() {
+		return historyWindow{}, fmt.Errorf("%w: clock", ErrInvalidHistoryRequest)
+	}
+	to := now.In(taipei)
+	from := to
+	switch rangeValue {
+	case HistoryRangeToday:
+	case HistoryRange7D:
+		from = from.AddDate(0, 0, -6)
+	case HistoryRange1M:
+		from = from.AddDate(0, -1, 0).AddDate(0, 0, 1)
+	case HistoryRange3M:
+		from = from.AddDate(0, -3, 0).AddDate(0, 0, 1)
+	case HistoryRangeYTD:
+		from = time.Date(to.Year(), time.January, 1, 0, 0, 0, 0, taipei)
+	default:
+		return historyWindow{}, fmt.Errorf("%w: range", ErrInvalidHistoryRequest)
+	}
+	return historyWindow{rangeValue: rangeValue, from: from.Format(time.DateOnly), to: to.Format(time.DateOnly)}, nil
+}
+
+func (w historyWindow) dates() []string {
+	if w.empty || w.from == "" || w.to == "" {
+		return []string{}
+	}
+	from, err := parseHistoryDate(w.from)
+	if err != nil {
+		return []string{}
+	}
+	to, err := parseHistoryDate(w.to)
+	if err != nil || from.After(to) {
+		return []string{}
+	}
+	result := make([]string, 0)
+	for current := from; !current.After(to); current = current.AddDate(0, 0, 1) {
+		if len(result) >= maxHistoryDates {
+			break
+		}
+		result = append(result, current.Format(time.DateOnly))
+	}
+	return result
+}
+
+func parseHistoryDate(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	parsed, err := time.ParseInLocation(time.DateOnly, value, taipei)
+	if err != nil || parsed.Format(time.DateOnly) != value {
+		return time.Time{}, ErrInvalidHistoryRequest
+	}
+	return parsed, nil
+}
+
+func (s historySnapshot) historicalTrades() []HistoricalTrade {
+	identities := s.strategyIdentities()
+	result := make([]HistoricalTrade, 0)
+	auditIDs := map[string]bool{}
+	for _, cycle := range s.audits.cycles {
+		trade, ok := historicalAuditTrade(cycle, identities[cycle.cycleID])
+		if !ok {
+			continue
+		}
+		result = append(result, trade)
+		auditIDs[cycle.cycleID] = true
+	}
+	result = append(result, s.historicalAgentTrades(identities, auditIDs)...)
+	sort.SliceStable(result, func(i, j int) bool {
+		left, right := historicalTradeAt(result[i]), historicalTradeAt(result[j])
+		if left.Equal(right) {
+			return result[i].ID > result[j].ID
+		}
+		return left.After(right)
+	})
+	return result
+}
+
+func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (HistoricalTrade, bool) {
+	if cycle == nil {
+		return HistoricalTrade{}, false
+	}
+	var entry, exit *paperbroker.TMFAuditEvent
+	for index := range cycle.events {
+		event := &cycle.events[index]
+		if event.Kind() == paperbroker.TMFAuditFilled && entry == nil {
+			entry = event
+			continue
+		}
+		if entry != nil && (event.Kind() == paperbroker.TMFAuditStopFilled || event.Kind() == paperbroker.TMFAuditForceFlat) && auditHadPositionBefore(cycle.events, event.Sequence()) {
+			exit = event
+		}
+	}
+	if entry == nil {
+		return HistoricalTrade{}, false
+	}
+	tradeDate := entry.TradingDate()
+	if exit != nil && exit.TradingDate() != "" {
+		tradeDate = exit.TradingDate()
+	}
+	product := "TMF"
+	trade := HistoricalTrade{ID: entry.CycleID() + ":roundtrip", TradingDate: tradeDate, CycleID: entry.CycleID(), StrategyID: identity.id, StrategyVersion: identity.version, Product: &product, Completeness: HistoryRecordPartial, Verified: false, Source: "runtime_evidence", UnknownFields: []string{}}
+	trade.EntryAt = timePtr(entry.EventAt())
+	entryPrice := entry.FillPriceTWD()
+	trade.EntryPriceTWD = &entryPrice
+	quantity := entry.Quantity()
+	if quantity > 0 {
+		trade.Quantity = &quantity
+	}
+	side := string(entry.Side())
+	if side != "" {
+		trade.Side = &side
+		direction := sideDirection(side)
+		trade.Direction = &direction
+	}
+	if exit != nil {
+		trade.Completeness = HistoryRecordComplete
+		trade.Verified = true
+		trade.ExitAt = timePtr(exit.EventAt())
+		exitPrice := exit.FillPriceTWD()
+		trade.ExitPriceTWD = &exitPrice
+		realized := cycle.realized
+		fees := cycle.fees
+		trade.RealizedPNLTWD = &realized
+		trade.FeeTWD = &fees
+		result := tradeResult(realized)
+		trade.Result = &result
+	}
+	if trade.StrategyID == nil {
+		trade.UnknownFields = append(trade.UnknownFields, "strategy_id")
+	}
+	if trade.StrategyVersion == nil {
+		trade.UnknownFields = append(trade.UnknownFields, "strategy_version")
+	}
+	trade.UnknownFields = append(trade.UnknownFields, "contract")
+	if trade.ExitAt == nil {
+		trade.UnknownFields = append(trade.UnknownFields, "exit_at", "exit_price_twd", "realized_pnl_twd", "fee_twd", "result")
+	}
+	trade.UnknownFields = uniqueStrings(trade.UnknownFields)
+	return trade, true
+}
+
+func (s historySnapshot) historicalAgentTrades(identities map[string]strategyIdentity, auditIDs map[string]bool) []HistoricalTrade {
+	byCycle := map[string][]TradeView{}
+	dateSet := s.observedDates()
+	for _, date := range dateSet {
+		operations := make([]operationEvent, 0)
+		for _, event := range s.operationEvents {
+			if operationEventDate(event) == date {
+				operations = append(operations, event)
+			}
+		}
+		agent := extractAgentData(s.runtimeEvents, operations, date)
+		for _, trade := range agent.trades {
+			if trade.CycleID != "" {
+				byCycle[trade.CycleID] = append(byCycle[trade.CycleID], trade)
+			}
+		}
+	}
+	result := make([]HistoricalTrade, 0, len(byCycle))
+	for cycleID, observed := range byCycle {
+		if auditIDs[cycleID] {
+			continue
+		}
+		sort.SliceStable(observed, func(i, j int) bool { return observed[i].At.Before(observed[j].At) })
+		var entry, exit *TradeView
+		for index := range observed {
+			trade := &observed[index]
+			if trade.Effect == "entry" && entry == nil {
+				entry = trade
+			}
+			if trade.Effect == "exit" {
+				exit = trade
+			}
+		}
+		if entry == nil && exit == nil {
+			continue
+		}
+		tradeDate := localDateFromTrade(entry, exit)
+		trade := HistoricalTrade{ID: cycleID + ":agent", TradingDate: tradeDate, CycleID: cycleID, Completeness: HistoryRecordPartial, Verified: false, Source: "observation", UnknownFields: []string{"verified_execution_evidence", "realized_pnl_twd", "fee_twd", "result"}}
+		if entry != nil {
+			trade.StrategyID = identities[cycleID].id
+			trade.StrategyVersion = identities[cycleID].version
+			trade.Product = entry.Product
+			trade.Contract = entry.Contract
+			trade.Side = entry.Side
+			trade.Direction = entry.Direction
+			trade.Quantity = entry.Quantity
+			trade.EntryAt = timePtr(entry.At)
+			trade.EntryPriceTWD = entry.PriceTWD
+		} else {
+			trade.StrategyID = identities[cycleID].id
+			trade.StrategyVersion = identities[cycleID].version
+			trade.Product = exit.Product
+			trade.Contract = exit.Contract
+			trade.Side = exit.Side
+			trade.Direction = exit.Direction
+			trade.Quantity = exit.Quantity
+		}
+		if exit != nil {
+			trade.ExitAt = timePtr(exit.At)
+			trade.ExitPriceTWD = exit.PriceTWD
+		}
+		if trade.StrategyID == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "strategy_id")
+		}
+		if trade.StrategyVersion == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "strategy_version")
+		}
+		if trade.Product == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "product")
+		}
+		if trade.Contract == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "contract")
+		}
+		if trade.EntryAt == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "entry_at")
+		}
+		if trade.EntryPriceTWD == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "entry_price_twd")
+		}
+		if trade.ExitAt == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "exit_at")
+		}
+		if trade.ExitPriceTWD == nil {
+			trade.UnknownFields = append(trade.UnknownFields, "exit_price_twd")
+		}
+		trade.UnknownFields = uniqueStrings(trade.UnknownFields)
+		result = append(result, trade)
+	}
+	return result
+}
+
+func (s historySnapshot) strategyIdentities() map[string]strategyIdentity {
+	result := map[string]strategyIdentity{}
+	add := func(cycleID, id, version string, at time.Time) {
+		if cycleID == "" || id == "" {
+			return
+		}
+		identity := result[cycleID]
+		if identity.id != nil && *identity.id != id {
+			identity.conflict = true
+			identity.id = nil
+			identity.version = nil
+		} else if !identity.conflict {
+			identity.id = stringPtr(id)
+			if version != "" {
+				if identity.version != nil && *identity.version != version {
+					identity.conflict = true
+					identity.id = nil
+					identity.version = nil
+				} else {
+					identity.version = stringPtr(version)
+				}
+			}
+		}
+		if !at.IsZero() && (identity.lastUsedAt == nil || at.After(*identity.lastUsedAt)) {
+			value := at
+			identity.lastUsedAt = &value
+		}
+		result[cycleID] = identity
+	}
+	for _, event := range s.operationEvents {
+		add(event.cycleID, stringValue(event.details, "strategy_id"), stringValue(event.details, "strategy_version"), event.at)
+	}
+	for _, event := range s.runtimeEvents {
+		switch event.eventType {
+		case "paper.agent_decision":
+			var payload struct {
+				Decision struct {
+					StrategyID      string `json:"strategy_id"`
+					StrategyVersion string `json:"strategy_version"`
+				} `json:"decision"`
+			}
+			if json.Unmarshal([]byte(event.payload), &payload) == nil {
+				add(event.cycleID, payload.Decision.StrategyID, payload.Decision.StrategyVersion, event.createdAt)
+			}
+		case "paper.agent_session.state":
+			var payload struct {
+				Details map[string]any `json:"details"`
+			}
+			if json.Unmarshal([]byte(event.payload), &payload) == nil {
+				add(event.cycleID, stringValue(payload.Details, "strategy_id"), stringValue(payload.Details, "strategy_version"), event.createdAt)
+			}
+		}
+	}
+	for cycleID, identity := range result {
+		if identity.conflict {
+			result[cycleID] = strategyIdentity{conflict: true, lastUsedAt: identity.lastUsedAt}
+		}
+	}
+	return result
+}
+
+func (s historySnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) map[string]strategyUse {
+	result := map[string]strategyUse{}
+	for cycleID, identity := range identities {
+		if identity.id == nil || identity.conflict {
+			continue
+		}
+		date := s.cycleDate(cycleID, identity.lastUsedAt)
+		if !dateInWindow(date, window) || (request.StrategyID != "" && request.StrategyID != *identity.id) {
+			continue
+		}
+		key := strategyKey(identity.id, identity.version)
+		use := result[key]
+		if use.count == 0 {
+			use = strategyUse{identity: identity}
+		}
+		use.count++
+		result[key] = use
+	}
+	return result
+}
+
+func (s historySnapshot) cycleDate(cycleID string, at *time.Time) string {
+	date := ""
+	for _, cycle := range s.cycles {
+		if cycle.cycleID == cycleID && cycle.tradingDate > date {
+			date = cycle.tradingDate
+		}
+	}
+	for _, cycle := range s.audits.cycles {
+		if cycle.cycleID == cycleID && cycle.latestDate > date {
+			date = cycle.latestDate
+		}
+	}
+	for _, event := range s.operationEvents {
+		if event.cycleID == cycleID && operationEventDate(event) > date {
+			date = operationEventDate(event)
+		}
+	}
+	if date == "" && at != nil {
+		date = at.In(taipei).Format(time.DateOnly)
+	}
+	return date
+}
+
+func (s historySnapshot) projectDay(date string, rows []HistoricalTrade) historyDayProjection {
+	data := s.forDate(date)
+	verified, partial := countTradeCompleteness(rows)
+	projection := historyDayProjection{date: date, status: HistoryDataEmpty, message: "這段期間沒有可用資料", trades: rows}
+	if !s.hasObservedDate(date) {
+		return projection
+	}
+	projection.status = HistoryDataComplete
+	projection.message = "資料完整"
+	if partial > 0 || !s.runtimeChainValid || !s.operationAvailable {
+		projection.status = HistoryDataPartial
+		projection.message = "部分資料不完整；統計只使用已驗證紀錄"
+	}
+	if verified > 0 {
+		var realized, fees float64
+		for _, trade := range rows {
+			if trade.Completeness != HistoryRecordComplete {
+				continue
+			}
+			if trade.RealizedPNLTWD != nil {
+				realized += *trade.RealizedPNLTWD
+			}
+			if trade.FeeTWD != nil {
+				fees += *trade.FeeTWD
+			}
+		}
+		projection.realized = float64Ptr(realized)
+		projection.fees = float64Ptr(fees)
+		projection.net = float64Ptr(realized - fees)
+	} else if len(rows) == 0 && explicitCompleteCash(data) {
+		zero := 0.0
+		projection.realized, projection.fees, projection.net = &zero, &zero, &zero
+	} else if partial == 0 {
+		projection.status = HistoryDataPartial
+		projection.message = "有執行紀錄，但目前沒有足夠的損益證據"
+	}
+	if projection.status != HistoryDataEmpty {
+		projection.verified = intPtr(verified)
+		projection.partial = intPtr(partial)
+	}
+	return projection
+}
+
+func explicitCompleteCash(data dashboardData) bool {
+	if data.agent.dayResult != nil && data.agent.dayResult.complete && data.agent.dayResult.fillCount == 0 {
+		return true
+	}
+	if data.agent.explicitCash && data.completed() && !data.agent.hasObservedFill {
+		status, _ := data.todayStatus()
+		return status != nil && (*status == StatusCash || *status == StatusCompleted)
+	}
+	return false
+}
+
+func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, verified, partial int, realized, fees float64, allDaysKnown bool) PerformanceMetrics {
+	metrics := PerformanceMetrics{}
+	knownCounts := verified+partial > 0 || allDaysKnown
+	if !knownCounts {
+		return metrics
+	}
+	// TotalTrades is a performance statistic, so it counts only complete
+	// round trips. Partial observations remain visible through PartialRecords.
+	metrics.TotalTrades = intPtr(verified)
+	metrics.VerifiedTrades = intPtr(verified)
+	metrics.PartialRecords = intPtr(partial)
+	wins, losses, flats := 0, 0, 0
+	grossWins, grossLosses, winSum, lossSum := 0.0, 0.0, 0.0, 0.0
+	for _, trade := range trades {
+		if trade.Completeness != HistoryRecordComplete || trade.RealizedPNLTWD == nil {
+			continue
+		}
+		switch {
+		case *trade.RealizedPNLTWD > 0:
+			wins++
+			grossWins += *trade.RealizedPNLTWD
+			winSum += *trade.RealizedPNLTWD
+		case *trade.RealizedPNLTWD < 0:
+			losses++
+			grossLosses += -*trade.RealizedPNLTWD
+			lossSum += *trade.RealizedPNLTWD
+		default:
+			flats++
+		}
+	}
+	metrics.WinningTrades = intPtr(wins)
+	metrics.LosingTrades = intPtr(losses)
+	metrics.FlatTrades = intPtr(flats)
+	if verified == 0 {
+		return metrics
+	}
+	net := realized - fees
+	metrics.RealizedPNLTWD = float64Ptr(realized)
+	metrics.FeesTWD = float64Ptr(fees)
+	metrics.NetRealizedPNLTWD = float64Ptr(net)
+	metrics.CumulativeRealizedPNLTWD = float64Ptr(realized)
+	metrics.CumulativeFeesTWD = float64Ptr(fees)
+	metrics.CumulativeNetRealizedPNLTWD = float64Ptr(net)
+	metrics.WinRate = float64Ptr(float64(wins) / float64(verified))
+	if grossLosses > 0 {
+		metrics.ProfitFactor = float64Ptr(grossWins / grossLosses)
+	}
+	if wins > 0 {
+		metrics.AverageWinTWD = float64Ptr(winSum / float64(wins))
+	}
+	if losses > 0 {
+		metrics.AverageLossTWD = float64Ptr(lossSum / float64(losses))
+	}
+	if len(points) > 0 {
+		metrics.RealizedDrawdownTWD, metrics.MaxRealizedDrawdownTWD = realizedDrawdownFromPoints(points)
+	}
+	return metrics
+}
+
+func realizedDrawdownFromPoints(points []PerformancePoint) (*float64, *float64) {
+	highWater := 0.0
+	current := 0.0
+	maxDD := 0.0
+	known := false
+	for _, point := range points {
+		if point.CumulativeNetRealizedPNLTWD == nil {
+			continue
+		}
+		known = true
+		current = *point.CumulativeNetRealizedPNLTWD
+		if current > highWater {
+			highWater = current
+		}
+		if dd := highWater - current; dd > maxDD {
+			maxDD = dd
+		}
+	}
+	if !known {
+		return nil, nil
+	}
+	return float64Ptr(highWater - current), float64Ptr(maxDD)
+}
+
+func strategyTrend(byDate map[string][]HistoricalTrade) []StrategyPoint {
+	dates := make([]string, 0, len(byDate))
+	for date := range byDate {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	result := make([]StrategyPoint, 0, len(dates))
+	for _, date := range dates {
+		trades := byDate[date]
+		verified := 0
+		realized := 0.0
+		for _, trade := range trades {
+			if trade.Completeness != HistoryRecordComplete {
+				continue
+			}
+			verified++
+			if trade.RealizedPNLTWD != nil {
+				realized += *trade.RealizedPNLTWD
+			}
+		}
+		point := StrategyPoint{TradingDate: date, VerifiedTrades: intPtr(verified)}
+		if verified > 0 {
+			point.RealizedPNLTWD = float64Ptr(realized)
+		}
+		result = append(result, point)
+	}
+	return result
+}
+
+func maxRealizedDrawdown(byDate map[string][]HistoricalTrade) *float64 {
+	dates := make([]string, 0, len(byDate))
+	for date := range byDate {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	highWater, cumulative, maxDD := 0.0, 0.0, 0.0
+	known := false
+	for _, date := range dates {
+		for _, trade := range byDate[date] {
+			if trade.Completeness != HistoryRecordComplete || trade.RealizedPNLTWD == nil {
+				continue
+			}
+			known = true
+			cumulative += *trade.RealizedPNLTWD
+			if cumulative > highWater {
+				highWater = cumulative
+			}
+			if dd := highWater - cumulative; dd > maxDD {
+				maxDD = dd
+			}
+		}
+	}
+	if !known {
+		return nil
+	}
+	return float64Ptr(maxDD)
+}
+
+func filterHistoricalTrades(rows []HistoricalTrade, date string, request HistoryRequest) []HistoricalTrade {
+	result := make([]HistoricalTrade, 0)
+	for _, row := range rows {
+		if row.TradingDate != date || !historicalTradeMatches(row, request) {
+			continue
+		}
+		result = append(result, row)
+	}
+	return result
+}
+
+func filterHistoricalTradesInWindow(rows []HistoricalTrade, window historyWindow, request HistoryRequest) []HistoricalTrade {
+	result := make([]HistoricalTrade, 0)
+	for _, row := range rows {
+		if dateInWindow(row.TradingDate, window) && historicalTradeMatches(row, request) {
+			result = append(result, row)
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		left, right := historicalTradeAt(result[i]), historicalTradeAt(result[j])
+		if left.Equal(right) {
+			return result[i].ID > result[j].ID
+		}
+		return left.After(right)
+	})
+	return result
+}
+
+func historicalTradeMatches(row HistoricalTrade, request HistoryRequest) bool {
+	if request.StrategyID != "" && (row.StrategyID == nil || *row.StrategyID != request.StrategyID) {
+		return false
+	}
+	if request.Product != "" && (row.Product == nil || !strings.EqualFold(*row.Product, request.Product)) {
+		return false
+	}
+	if request.Side != "" && (row.Side == nil || !strings.EqualFold(normalizeSide(*row.Side), normalizeSide(request.Side))) {
+		return false
+	}
+	return true
+}
+
+func historyPagination(request HistoryRequest, total int) (int, int) {
+	limit := request.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	offset := request.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return offset, end
+}
+
+func countTradeCompleteness(rows []HistoricalTrade) (int, int) {
+	verified, partial := 0, 0
+	for _, row := range rows {
+		if row.Completeness == HistoryRecordComplete {
+			verified++
+		} else {
+			partial++
+		}
+	}
+	return verified, partial
+}
+
+func historicalTradeAt(trade HistoricalTrade) time.Time {
+	if trade.ExitAt != nil {
+		return *trade.ExitAt
+	}
+	if trade.EntryAt != nil {
+		return *trade.EntryAt
+	}
+	return time.Time{}
+}
+
+func localDateFromTrade(entry, exit *TradeView) string {
+	if exit != nil && !exit.At.IsZero() {
+		return exit.At.In(taipei).Format(time.DateOnly)
+	}
+	if entry != nil && !entry.At.IsZero() {
+		return entry.At.In(taipei).Format(time.DateOnly)
+	}
+	return ""
+}
+
+func dateInWindow(date string, window historyWindow) bool {
+	if date == "" || window.empty {
+		return false
+	}
+	return date >= window.from && date <= window.to
+}
+
+func strategyKey(id, version *string) string {
+	if id == nil {
+		return ""
+	}
+	if version == nil {
+		return *id + "\x00"
+	}
+	return *id + "\x00" + *version
+}
+
+func tradeResult(value float64) string {
+	switch {
+	case value > 0:
+		return "win"
+	case value < 0:
+		return "loss"
+	default:
+		return "flat"
+	}
+}
+
+func humanOperationStatus(status string) string {
+	switch strings.ToLower(status) {
+	case "succeeded", "success", "completed":
+		return "已完成"
+	case "failed", "error":
+		return "執行失敗"
+	case "skipped":
+		return "已略過"
+	case "started", "running":
+		return "進行中"
+	default:
+		return "狀態未知"
+	}
+}
+
+func operationEventDate(event operationEvent) string {
+	if event.tradingDate != "" {
+		return event.tradingDate
+	}
+	if event.at.IsZero() {
+		return ""
+	}
+	return event.at.In(taipei).Format(time.DateOnly)
+}
+
+func runtimeEventDates(event runtimeEvent) []string {
+	dates := []string{}
+	switch event.eventType {
+	case "tmf.audit":
+		var payload tmfAuditPayload
+		if json.Unmarshal([]byte(event.payload), &payload) == nil {
+			if audit, err := paperbroker.ParseTMFAuditRecord(payload.Record); err == nil && audit.TradingDate() != "" {
+				return []string{audit.TradingDate()}
+			}
+		}
+	case "paper.agent_session.day_result":
+		var payload struct {
+			Result struct {
+				TradingDate string `json:"trading_date"`
+			} `json:"result"`
+		}
+		if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.Result.TradingDate != "" {
+			return []string{payload.Result.TradingDate}
+		}
+	}
+	if !event.createdAt.IsZero() {
+		dates = append(dates, event.createdAt.In(taipei).Format(time.DateOnly))
+	}
+	return dates
+}
+
+func addHistoryDate(seen map[string]bool, date string) {
+	if _, err := parseHistoryDate(date); err == nil {
+		seen[date] = true
+	}
+}
+
+func valueOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func intPtr(value int) *int { return &value }
