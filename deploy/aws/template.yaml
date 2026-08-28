@@ -513,10 +513,15 @@ Resources:
               }
 
               report_dashboard_files() {
-                local runner=absent unit=absent
+                local runner=absent unit=absent root_avail_kib=unknown data_avail_kib=unknown
                 test -x /usr/local/bin/aiql-dashboard-paper-run && runner=present
                 test -s /etc/systemd/system/aiql-dashboard.service && unit=present
-                printf 'aiql-dashboard-files runner=%s unit=%s\n' "$runner" "$unit"
+                root_avail_kib=$(df -Pk /usr/local/bin 2>/dev/null | awk 'NR == 2 {print $4}')
+                data_avail_kib=$(df -Pk /srv/aiql 2>/dev/null | awk 'NR == 2 {print $4}')
+                test "$root_avail_kib" != "" || root_avail_kib=unknown
+                test "$data_avail_kib" != "" || data_avail_kib=unknown
+                printf 'aiql-dashboard-files runner=%s unit=%s root_avail_kib=%s data_avail_kib=%s\n' \
+                  "$runner" "$unit" "$root_avail_kib" "$data_avail_kib"
               }
 
               require_paper_services_idle() {

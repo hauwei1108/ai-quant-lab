@@ -403,6 +403,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("google_client_secret", runner)
         self.assertIn("aiql-dashboard-health endpoint=127.0.0.1:8088", self.host_control_script)
         self.assertIn("aiql-dashboard-files runner=", self.host_control_script)
+        self.assertIn("root_avail_kib=", self.host_control_script)
+        self.assertIn("data_avail_kib=", self.host_control_script)
         self.assertIn("dashboard/paper/google-oauth-*", self.template_text)
 
     def test_live_promotion_is_manual_and_reuses_the_exact_paper_digest(self) -> None:
