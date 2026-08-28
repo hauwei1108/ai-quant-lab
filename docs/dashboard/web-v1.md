@@ -77,6 +77,16 @@ The existing `internal/dashboard` Reader opens SQLite read-only and keeps Paper
 and Live mode fixed at construction. The UI does not re-compute positions,
 P&L, risk, or strategy results.
 
+## Frontend implementation
+
+The web client is a React 19 + Vite bundle in `frontend/`. It is intentionally
+not a second public service: Vite produces `index.html`, `dashboard.js`, and
+`dashboard.css` into `internal/dashboard/web/`, and the existing Go process
+embeds and serves those files. The release Docker build runs the pinned Node
+stage before compiling the Go binary. This keeps one public domain and one
+same-origin `/api` surface while allowing the client to use reusable components,
+Tabs, responsive tables, and SVG charts.
+
 The first historical read-model extension is available to future tabs without
 changing the current single-page UI:
 

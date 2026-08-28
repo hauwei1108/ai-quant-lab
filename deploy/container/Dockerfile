@@ -1,5 +1,14 @@
 # syntax=docker/dockerfile:1.7
 ARG GO_VERSION=1.26.5
+
+FROM --platform=$BUILDPLATFORM node:24.14.0-alpine3.23@sha256:7fddd9ddeae8196abf4a3ef2de34e11f7b1a722119f91f28ddf1e99dcafdf114 AS dashboard-ui-build
+
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY frontend/ ./
+RUN npm run typecheck && AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run build
+
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS go-build
 
 ARG TARGETOS
@@ -8,6 +17,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./internal/dashboard ./cmd/quant-cloud-runtime ./cmd/quant-host-tool ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \

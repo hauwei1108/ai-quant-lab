@@ -1,0 +1,124 @@
+import type { HistoryDataStatus } from "./types";
+
+const numberFormatter = new Intl.NumberFormat("zh-TW", {
+  maximumFractionDigits: 2,
+});
+const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
+  timeZone: "Asia/Taipei",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const timeFormatter = new Intl.DateTimeFormat("zh-TW", {
+  timeZone: "Asia/Taipei",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export const labels: Record<string, string> = {
+  cash: "現金",
+  long: "偏多",
+  short: "偏空",
+  holding: "持倉",
+  completed: "已完成",
+  normal: "正常",
+  warning: "注意",
+  started: "進行中",
+  succeeded: "成功",
+  failed: "失敗",
+  skipped: "略過",
+  observed: "已觀察",
+  filled: "已成交",
+  decision: "決策",
+  gap_check: "缺口檢查",
+  risk: "風險檢查",
+  order: "委託",
+  fill: "成交",
+  exit: "出場",
+  eod: "收盤安全",
+  reconcile: "對帳",
+  runtime_evidence: "Runtime 證據",
+  operation_log: "操作紀錄",
+  observation: "觀察紀錄",
+};
+
+export function humanize(value: string | null | undefined): string {
+  if (!value) return "未確認";
+  return labels[value.toLowerCase()] ?? value;
+}
+
+export function formatNumber(value: number | null | undefined): string {
+  return value === null || value === undefined || Number.isNaN(value)
+    ? "—"
+    : numberFormatter.format(value);
+}
+
+export function formatMoney(
+  value: number | null | undefined,
+  signed = true,
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  const prefix = signed && value > 0 ? "+" : "";
+  return `${prefix}${numberFormatter.format(value)} TWD`;
+}
+
+export function formatPercent(value: number | null | undefined): string {
+  return value === null || value === undefined || Number.isNaN(value)
+    ? "—"
+    : `${numberFormatter.format(value * 100)}%`;
+}
+
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parsed = new Date(
+    value.includes("T") ? value : `${value}T00:00:00+08:00`,
+  );
+  return Number.isNaN(parsed.getTime()) ? value : dateFormatter.format(parsed);
+}
+
+export function formatTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "—" : timeFormatter.format(parsed);
+}
+
+export function pnlTone(
+  value: number | null | undefined,
+): "positive" | "negative" | "neutral" {
+  if (value === null || value === undefined || value === 0) return "neutral";
+  return value > 0 ? "positive" : "negative";
+}
+
+export function statusTone(
+  value: string | null | undefined,
+): "positive" | "negative" | "warning" | "neutral" {
+  const normalized = String(value ?? "").toLowerCase();
+  if (
+    [
+      "normal",
+      "completed",
+      "cash",
+      "holding",
+      "long",
+      "short",
+      "succeeded",
+      "filled",
+      "complete",
+    ].includes(normalized)
+  )
+    return "positive";
+  if (["failed", "error"].includes(normalized)) return "negative";
+  if (["warning", "partial", "started", "running"].includes(normalized))
+    return "warning";
+  return "neutral";
+}
+
+export function dataStatusLabel(value: HistoryDataStatus): string {
+  if (value === "complete") return "資料完整";
+  if (value === "partial") return "部分資料";
+  return "沒有資料";
+}

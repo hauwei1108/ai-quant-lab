@@ -10,6 +10,10 @@ dist/
 build/
 *.egg-info/
 
+# JavaScript tooling
+node_modules/
+frontend/dist/
+
 # 即使有人誤建機密檔，也不得提交
 .env
 .env.*

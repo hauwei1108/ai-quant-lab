@@ -148,7 +148,7 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 	defer response.Body.Close()
 	page, _ := io.ReadAll(response.Body)
 	pageText := string(page)
-	if response.StatusCode != http.StatusOK || !strings.Contains(pageText, "AI Quant Lab") || !strings.Contains(pageText, "PAPER") || !strings.Contains(pageText, "立即重新整理") {
+	if response.StatusCode != http.StatusOK || !strings.Contains(pageText, "AI Quant Lab") || !strings.Contains(pageText, "PAPER") || !strings.Contains(pageText, "立即重新整理") || !strings.Contains(pageText, `id="root"`) || strings.Contains(pageText, "{{.Mode}}") {
 		t.Fatalf("page status=%d has_title=%t has_mode=%t has_refresh=%t", response.StatusCode, strings.Contains(pageText, "AI Quant Lab"), strings.Contains(pageText, "PAPER"), strings.Contains(pageText, "立即重新整理"))
 	}
 	if !strings.Contains(response.Header.Get("Content-Security-Policy"), "style-src 'self'") || strings.Contains(response.Header.Get("Content-Security-Policy"), "unsafe-inline") {
@@ -160,7 +160,8 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 	}
 	css, _ := io.ReadAll(cssResponse.Body)
 	cssResponse.Body.Close()
-	if cssResponse.StatusCode != http.StatusOK || !strings.Contains(string(css), "@media (max-width: 440px)") {
+	cssText := string(css)
+	if cssResponse.StatusCode != http.StatusOK || (!strings.Contains(cssText, "@media (max-width: 440px)") && !strings.Contains(cssText, "@media(max-width:440px)")) {
 		t.Fatalf("stylesheet status=%d", cssResponse.StatusCode)
 	}
 

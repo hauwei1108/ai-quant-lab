@@ -1,0 +1,258 @@
+export type Nullable<T> = T | null;
+
+export type TodayStatus = "cash" | "long" | "short" | "holding" | "completed";
+export type SystemState = "normal" | "warning";
+export type HistoryRange =
+  | "today"
+  | "7d"
+  | "1m"
+  | "3m"
+  | "ytd"
+  | "all"
+  | "custom";
+export type HistoryDataStatus = "complete" | "partial" | "empty";
+export type HistoryRecordCompleteness = "complete" | "partial";
+
+export interface ResponseMeta {
+  schema_version: number;
+  mode: "paper" | "live";
+  trading_date: string;
+  unknown_fields: string[];
+}
+
+export interface PositionView {
+  product: Nullable<string>;
+  contract: Nullable<string>;
+  direction: Nullable<string>;
+  contracts: Nullable<number>;
+  entry_price_twd: Nullable<number>;
+  current_price_twd: Nullable<number>;
+  unrealized_pnl_twd: Nullable<number>;
+  stop_price_twd: Nullable<number>;
+  as_of: Nullable<string>;
+  verified: boolean;
+  source: string;
+}
+
+export interface DecisionSummary {
+  action: string;
+  side?: string;
+  strategy_id?: string;
+  strategy_version?: string;
+  rationale?: string;
+  at?: string;
+  source: string;
+}
+
+export interface SystemStatusView {
+  status: SystemState;
+  reasons: string[];
+}
+
+export interface TodayResponse extends ResponseMeta {
+  status: Nullable<TodayStatus>;
+  status_source: string;
+  cycle_id?: string;
+  decision?: DecisionSummary;
+  position: PositionView;
+  system_status: SystemStatusView;
+}
+
+export interface PNLResponse extends ResponseMeta {
+  today_realized_pnl_twd: Nullable<number>;
+  cumulative_realized_pnl_twd: Nullable<number>;
+  today_fees_twd: Nullable<number>;
+  cumulative_fees_twd: Nullable<number>;
+  today_net_pnl_twd: Nullable<number>;
+  cumulative_pnl_twd: Nullable<number>;
+  current_unrealized_pnl_twd: Nullable<number>;
+  as_of: Nullable<string>;
+}
+
+export type TimelineStage =
+  | "decision"
+  | "gap_check"
+  | "risk"
+  | "order"
+  | "fill"
+  | "exit"
+  | "eod"
+  | "reconcile";
+
+export interface TimelineEvent {
+  id: string;
+  stage: TimelineStage;
+  source: string;
+  original_stage?: string;
+  cycle_id: string;
+  status: string;
+  error_code?: string;
+  at: string;
+}
+
+export interface TimelineResponse extends ResponseMeta {
+  expected_stages: TimelineStage[];
+  missing_stages: TimelineStage[];
+  events: TimelineEvent[];
+}
+
+export interface TradeView {
+  id: string;
+  product: Nullable<string>;
+  contract: Nullable<string>;
+  effect: string;
+  side: Nullable<string>;
+  direction: Nullable<string>;
+  quantity: Nullable<number>;
+  price_twd: Nullable<number>;
+  realized_pnl_twd: Nullable<number>;
+  fee_twd: Nullable<number>;
+  status: string;
+  at: string;
+  cycle_id: string;
+  source: string;
+}
+
+export interface TradesResponse extends ResponseMeta {
+  trades: TradeView[];
+  total_trades: number;
+}
+
+export interface HistoryMeta {
+  schema_version: number;
+  mode: "paper" | "live";
+  range: HistoryRange;
+  requested_from: string;
+  requested_to: string;
+  available_from: Nullable<string>;
+  available_to: Nullable<string>;
+  data_status: HistoryDataStatus;
+  data_message: string;
+  missing_dates: string[];
+  unknown_fields: string[];
+}
+
+export interface HistoricalTrade {
+  id: string;
+  trading_date: string;
+  cycle_id: string;
+  strategy_id: Nullable<string>;
+  strategy_version: Nullable<string>;
+  product: Nullable<string>;
+  contract: Nullable<string>;
+  side: Nullable<string>;
+  direction: Nullable<string>;
+  quantity: Nullable<number>;
+  entry_at: Nullable<string>;
+  entry_price_twd: Nullable<number>;
+  exit_at: Nullable<string>;
+  exit_price_twd: Nullable<number>;
+  realized_pnl_twd: Nullable<number>;
+  fee_twd: Nullable<number>;
+  result: Nullable<string>;
+  completeness: HistoryRecordCompleteness;
+  verified: boolean;
+  source: string;
+  unknown_fields: string[];
+}
+
+export interface HistoricalTradesResponse extends HistoryMeta {
+  trades: HistoricalTrade[];
+  total_records: Nullable<number>;
+  verified_trades: Nullable<number>;
+  partial_records: Nullable<number>;
+}
+
+export interface PerformanceMetrics {
+  realized_pnl_twd: Nullable<number>;
+  fees_twd: Nullable<number>;
+  net_realized_pnl_twd: Nullable<number>;
+  cumulative_realized_pnl_twd: Nullable<number>;
+  cumulative_fees_twd: Nullable<number>;
+  cumulative_net_realized_pnl_twd: Nullable<number>;
+  current_unrealized_pnl_twd: Nullable<number>;
+  total_trades: Nullable<number>;
+  verified_trades: Nullable<number>;
+  partial_records: Nullable<number>;
+  winning_trades: Nullable<number>;
+  losing_trades: Nullable<number>;
+  flat_trades: Nullable<number>;
+  win_rate: Nullable<number>;
+  profit_factor: Nullable<number>;
+  average_win_twd: Nullable<number>;
+  average_loss_twd: Nullable<number>;
+  realized_drawdown_twd: Nullable<number>;
+  max_realized_drawdown_twd: Nullable<number>;
+}
+
+export interface PerformancePoint {
+  trading_date: string;
+  data_status: HistoryDataStatus;
+  realized_pnl_twd: Nullable<number>;
+  fees_twd: Nullable<number>;
+  net_realized_pnl_twd: Nullable<number>;
+  cumulative_net_realized_pnl_twd: Nullable<number>;
+  verified_trades: Nullable<number>;
+  partial_records: Nullable<number>;
+}
+
+export interface HistoricalPerformanceResponse extends HistoryMeta {
+  metrics: PerformanceMetrics;
+  daily: PerformancePoint[];
+}
+
+export interface StrategyPerformance {
+  strategy_id: string;
+  strategy_version: Nullable<string>;
+  usage_count: Nullable<number>;
+  verified_trades: Nullable<number>;
+  partial_records: Nullable<number>;
+  realized_pnl_twd: Nullable<number>;
+  fees_twd: Nullable<number>;
+  net_realized_pnl_twd: Nullable<number>;
+  win_rate: Nullable<number>;
+  profit_factor: Nullable<number>;
+  max_realized_drawdown_twd: Nullable<number>;
+  last_used_at: Nullable<string>;
+  trend: StrategyPoint[];
+}
+
+export interface StrategyPoint {
+  trading_date: string;
+  realized_pnl_twd: Nullable<number>;
+  verified_trades: Nullable<number>;
+}
+
+export interface HistoricalStrategiesResponse extends HistoryMeta {
+  strategies: StrategyPerformance[];
+  unknown_strategy_records: Nullable<number>;
+}
+
+export interface HistoricalOperation {
+  id: string;
+  trading_date: string;
+  cycle_id: string;
+  stage: TimelineStage;
+  original_stage?: string;
+  status: string;
+  human_status: string;
+  error_code?: string;
+  at: string;
+  source: string;
+}
+
+export interface HistoricalOperationsResponse extends HistoryMeta {
+  events: HistoricalOperation[];
+  total_records: Nullable<number>;
+}
+
+export interface HistoricalDayResponse extends ResponseMeta {
+  data_status: HistoryDataStatus;
+  data_message: string;
+  today: TodayResponse;
+  position: { position: PositionView } & ResponseMeta;
+  pnl: PNLResponse;
+  trades: HistoricalTradesResponse;
+  timeline: TimelineResponse;
+  system_status: { status: SystemState; reasons: string[] } & ResponseMeta;
+}
