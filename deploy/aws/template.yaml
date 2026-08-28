@@ -542,6 +542,18 @@ Resources:
                 echo "aiql-dashboard-journal reason=$reason"
               }
 
+              report_dashboard_database() {
+                local paper_container tables probe
+                paper_container=$(container_name paper)
+                probe='import sqlite3,sys; c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); names={row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type=\"table\"")}; required=("runtime_events","cycles","schedule_runs","alerts"); print(" ".join(name+"="+str(int(name in names)) for name in required))'
+                tables=$(docker exec "$paper_container" /opt/venv/bin/python -c "$probe" /var/lib/aiql/runtime.sqlite3 2>/dev/null || true)
+                if test -n "$tables"; then
+                  echo "aiql-dashboard-database schema=$tables"
+                else
+                  echo 'aiql-dashboard-database schema=unavailable'
+                fi
+              }
+
               require_paper_services_idle() {
                 local unit
                 for unit in \
@@ -890,6 +902,7 @@ Resources:
                   report_agent_paper_service "aiql-dashboard.service"
                   report_dashboard_files
                   report_dashboard_journal
+                  report_dashboard_database
                   report_dashboard_health
                   test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
                   ;;

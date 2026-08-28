@@ -412,6 +412,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("data_avail_kib=", self.host_control_script)
         self.assertIn("aiql-dashboard-journal reason=", self.host_control_script)
         self.assertIn("journalctl -u aiql-dashboard.service -n 20 --no-pager -o cat", self.host_control_script)
+        self.assertIn("aiql-dashboard-database schema=", self.host_control_script)
+        self.assertIn("/opt/venv/bin/python -c \"$probe\"", self.host_control_script)
         self.assertIn("dashboard/paper/google-oauth-*", self.template_text)
 
     def test_live_promotion_is_manual_and_reuses_the_exact_paper_digest(self) -> None:
