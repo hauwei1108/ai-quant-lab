@@ -1167,7 +1167,10 @@ AGENT_PAPER_GLOBAL_LOG_PATH
   install_agent_paper_logging || true
   install_dashboard_paper_service() {
     local temporary
-    temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null) || return 1
+    if ! temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null); then
+      echo '[DEBUG-DASHBOARD] stage=runner-mktemp' >&2
+      return 1
+    fi
     if ! cat >"$temporary" <<'AIQL_DASHBOARD_PAPER_RUN'
 #!/bin/bash
 set -euo pipefail
@@ -1208,12 +1211,18 @@ aws secretsmanager get-secret-value \
     "$image" aiql-dashboard
 AIQL_DASHBOARD_PAPER_RUN
     then
-      chmod 0755 "$temporary" >/dev/null 2>&1 || { rm -f "$temporary" >/dev/null 2>&1 || true; return 1; }
+      if ! chmod 0755 "$temporary" >/dev/null 2>&1; then
+        echo '[DEBUG-DASHBOARD] stage=runner-chmod' >&2
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 1
+      fi
       if ! mv -f "$temporary" /usr/local/bin/aiql-dashboard-paper-run >/dev/null 2>&1; then
+        echo '[DEBUG-DASHBOARD] stage=runner-mv' >&2
         rm -f "$temporary" >/dev/null 2>&1 || true
         return 1
       fi
     else
+      echo '[DEBUG-DASHBOARD] stage=runner-write' >&2
       rm -f "$temporary" >/dev/null 2>&1 || true
       return 1
     fi
@@ -1244,21 +1253,24 @@ PrivateTmp=true
 WantedBy=multi-user.target
 AIQL_DASHBOARD_SERVICE
     then
-      chmod 0644 /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || {
+      if ! chmod 0644 /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1; then
+        echo '[DEBUG-DASHBOARD] stage=unit-chmod' >&2
         rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
         return 1
-      }
+      fi
       if ! mv -f /etc/systemd/system/aiql-dashboard.service.pending /etc/systemd/system/aiql-dashboard.service >/dev/null 2>&1; then
+        echo '[DEBUG-DASHBOARD] stage=unit-mv' >&2
         rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
         return 1
       fi
     else
+      echo '[DEBUG-DASHBOARD] stage=unit-write' >&2
       rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
       return 1
     fi
     return 0
   }
-  install_dashboard_paper_service || true
+  install_dashboard_paper_service || echo '[DEBUG-DASHBOARD] stage=install' >&2
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
@@ -1429,8 +1441,13 @@ AGENT_PAPER_EOD_TIMER
   else
     disable_agent_paper_runtime
   fi
-  if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
-     ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
+  if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1; then
+    echo '[DEBUG-DASHBOARD] stage=systemctl-enable' >&2
+  elif ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
+    echo '[DEBUG-DASHBOARD] stage=systemctl-restart' >&2
+  fi
+  if ! systemctl is-enabled --quiet aiql-dashboard.service >/dev/null 2>&1 || \
+     ! systemctl is-active --quiet aiql-dashboard.service >/dev/null 2>&1; then
     echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
   fi
 }
