@@ -525,7 +525,13 @@ Resources:
               }
 
               report_dashboard_journal() {
-                local line reason
+                local line reason response
+                if systemctl is-active --quiet aiql-dashboard.service && \
+                   response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8088/healthz 2>/dev/null) && \
+                   printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null 2>&1; then
+                  echo 'aiql-dashboard-journal reason=none'
+                  return 0
+                fi
                 reason=none
                 while IFS= read -r line; do
                   case "$line" in
