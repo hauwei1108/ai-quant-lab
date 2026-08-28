@@ -127,6 +127,7 @@ OPTION_DEALER_VOLUME_EXPECTED_FIELDS = {
     "date", "dealer_code", "dealer_name", "option_id", "volume", "is_after_hour",
 }
 FUTURES_TICK_EXPECTED_FIELDS = {"date", "futures_id", "contract_date", "price", "volume"}
+LOAN_COLLATERAL_COMPONENTS = ("MarginCurrentDayBalance","SecuritiesFirmLoanCurrentDayBalance","UnrestrictedLoanCurrentDayBalance","SecuritiesFinanceSecuredLoanCurrentDayBalance","SettlementMarginCurrentDayBalance")
 SESSION_MAP = {"day": "position", "night": "after_market", "all": "all"}
 OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
 SUPPORTED_INDICATORS = {
@@ -5181,6 +5182,38 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             },
             evidence=evidence,
         ), 0
+    if args.source == "finmind" and args.dataset == "loan-collateral-breadth":
+        if args.product.upper() != "TAIWAN-LOAN-COLLATERAL-BREADTH": raise CliError(2,"loan_collateral_product_invalid","擔保品廣度只接受TAIWAN-LOAN-COLLATERAL-BREADTH")
+        start_date=parse_date(args.start,"開始日期"); end_date=parse_date(args.end,"結束日期")
+        if end_date<start_date or (end_date-start_date).days>62: raise CliError(2,"loan_collateral_range_invalid","擔保品廣度每批最多63個日曆日")
+        dates=taiwan_research_request_dates(start_date,end_date); run_id=uuid.uuid4().hex
+        if args.dry_run: return make_envelope("data sync",run_id=run_id,data={"dry_run":True,"dataset":"TaiwanStockLoanCollateralBalance","product":"TAIWAN-LOAN-COLLATERAL-BREADTH","trading_date_count":len(dates),"research_only":True,"qualification_eligible":False},evidence=evidence),0
+        token=os.environ.get("FINMIND_TOKEN")
+        if not token: raise CliError(3,"secret_unavailable","FINMIND_TOKEN不可用")
+        previous=None; summaries=[]; missing=[]
+        for day in dates:
+            try: raw=request_finmind_loan_collateral_all(token,day)
+            except CliError as exc:
+                if exc.error_code=="empty_dataset": missing.append(day.isoformat()); previous=None; continue
+                raise
+            totals={}
+            for row in raw:
+                if str(row.get("date"))!=day.isoformat(): raise CliError(4,"loan_collateral_date_mismatch","擔保品資料日期混入")
+                stock=str(row.get("stock_id","")).strip()
+                if not re.fullmatch(r"[1-9][0-9]{3}",stock): continue
+                values=[numeric(row.get(field)) for field in LOAN_COLLATERAL_COMPONENTS]
+                if any(value is None or not math.isfinite(value) or value<0 for value in values): raise CliError(4,"loan_collateral_value_invalid","擔保品餘額欄位無效")
+                totals[stock]=sum(values)
+            if previous is not None:
+                common=set(previous)&set(totals)
+                if len(common)<100: missing.append(day.isoformat())
+                else: summaries.append({"date":day.isoformat(),"common_stock_count":len(common),"deleveraging_stock_count":sum(totals[s]<previous[s] for s in common),"deleveraging_breadth":sum(totals[s]<previous[s] for s in common)/len(common),"observation_status":"complete","decision_usable_from":"next_trading_day_only"})
+            previous=totals
+        if not summaries: raise CliError(4,"loan_collateral_summary_unavailable","本批沒有可用擔保品廣度摘要")
+        contract={"components":list(LOAN_COLLATERAL_COMPONENTS),"universe":"numeric_four_digit_common_stock","metric":"daily_deleveraging_breadth","immutable":True,"read_only":True,"qualification_eligible":False,"account_queries":False,"order_effect":"none","paper_effect":"none","live_effect":"none"}
+        try: stored=historical_store.HistoricalStore(historical_store.database_path(DATA_ROOT)).ingest_loan_collateral_summaries(batch_id=run_id,source="finmind",dataset="TaiwanStockLoanCollateralBalance",product="TAIWAN-LOAN-COLLATERAL-BREADTH",requested_start=start_date,requested_end=end_date,fetched_at=now_iso(),rows=summaries,safety_contract=contract)
+        except historical_store.HistoricalStoreError as exc: raise CliError(4,"loan_collateral_store_invalid",str(exc)) from exc
+        return make_envelope("data sync",run_id=run_id,data={"dataset":"TaiwanStockLoanCollateralBalance","product":"TAIWAN-LOAN-COLLATERAL-BREADTH","record_count":stored.record_count,"data_start":stored.data_start,"data_end":stored.data_end,"missing_dates":missing,"artifact":str(stored.database_path),"storage_format":"duckdb","sha256":stored.data_sha256,"research_only":True,"qualification_eligible":False},evidence=evidence),0
     if args.source == "finmind" and args.dataset == "loan-collateral-all-probe":
         if args.product.upper() != "TAIWAN-LOAN-COLLATERAL-PROBE": raise CliError(2,"loan_collateral_product_invalid","擔保品探針只接受TAIWAN-LOAN-COLLATERAL-PROBE")
         start_date=parse_date(args.start,"開始日期"); end_date=parse_date(args.end,"結束日期")

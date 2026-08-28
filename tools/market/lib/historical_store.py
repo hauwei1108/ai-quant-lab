@@ -317,6 +317,28 @@ class HistoricalStore:
                 PRIMARY KEY (batch_id, dataset, product, observation_date, contract_date)
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS loan_collateral_daily_summaries (
+                dataset VARCHAR NOT NULL, product VARCHAR NOT NULL, observation_date DATE NOT NULL,
+                row_json VARCHAR NOT NULL, PRIMARY KEY (dataset, product, observation_date)
+            )
+        """)
+
+    def ingest_loan_collateral_summaries(self, *, batch_id: str, source: str, dataset: str, product: str, requested_start: date, requested_end: date, fetched_at: str, rows: list[dict[str, Any]], safety_contract: dict[str, Any]) -> StoredBatch:
+        ordered=sorted(rows,key=lambda row:str(row["date"])); raw=("\n".join(json.dumps(row,ensure_ascii=False,sort_keys=True,separators=(",",":")) for row in ordered)+"\n").encode("utf-8") if ordered else b""; digest=hashlib.sha256(raw).hexdigest(); connection=self._connect(); inserted=0
+        try:
+            connection.execute("BEGIN TRANSACTION")
+            if connection.execute("SELECT 1 FROM historical_batches WHERE batch_id=?",[batch_id]).fetchone(): raise HistoricalStoreError("historical batch identity already exists")
+            for row in ordered:
+                value=json.dumps(row,ensure_ascii=False,sort_keys=True,separators=(",",":")); key=[dataset,product,str(row["date"])]
+                existing=connection.execute("SELECT row_json FROM loan_collateral_daily_summaries WHERE dataset=? AND product=? AND observation_date=?",key).fetchone()
+                if existing is not None and existing[0]!=value: raise HistoricalStoreError("an existing observation has different values")
+                if existing is None: connection.execute("INSERT INTO loan_collateral_daily_summaries VALUES (?, ?, ?, ?)",[ *key,value]); inserted+=1
+            dates=[str(row["date"]) for row in ordered]
+            connection.execute("INSERT INTO historical_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",[batch_id,source,dataset,product,requested_start.isoformat(),requested_end.isoformat(),dates[0] if dates else None,dates[-1] if dates else None,fetched_at,len(rows),digest,json.dumps(safety_contract,ensure_ascii=False,sort_keys=True,separators=(",",":"))]); connection.execute("COMMIT")
+        except Exception: connection.execute("ROLLBACK"); raise
+        finally: connection.close()
+        return StoredBatch(batch_id,len(rows),inserted,requested_start.isoformat(),requested_end.isoformat(),dates[0] if dates else None,dates[-1] if dates else None,digest,self.path)
 
     def ingest_tick_time_burst(self, *, batch_id: str, source: str, dataset: str, product: str,
                                requested_start: date, requested_end: date, fetched_at: str,
