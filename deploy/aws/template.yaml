@@ -524,6 +524,24 @@ Resources:
                   "$runner" "$unit" "$root_avail_kib" "$data_avail_kib"
               }
 
+              report_dashboard_journal() {
+                local line reason
+                reason=none
+                while IFS= read -r line; do
+                  case "$line" in
+                    *"dashboard authentication configuration is invalid"*) reason=oauth_config_invalid ;;
+                    *"dashboard data source is unavailable"*) reason=database_unavailable ;;
+                    *"dashboard server stopped"*) reason=server_stopped ;;
+                    *"AccessDenied"*|*"AccessDeniedException"*) reason=secret_access_denied ;;
+                    *"ResourceNotFoundException"*) reason=secret_not_found ;;
+                    *"Cannot connect to the Docker daemon"*|*"docker: error"*) reason=docker_unavailable ;;
+                    *"permission denied"*|*"Permission denied"*) reason=permission_denied ;;
+                    *"No such file or directory"*|*"no such file or directory"*) reason=path_missing ;;
+                  esac
+                done < <(journalctl -u aiql-dashboard.service -n 20 --no-pager -o cat 2>/dev/null)
+                echo "aiql-dashboard-journal reason=$reason"
+              }
+
               require_paper_services_idle() {
                 local unit
                 for unit in \
@@ -871,6 +889,7 @@ Resources:
                   report_agent_paper_service "aiql-agent-paper-eod.service"
                   report_agent_paper_service "aiql-dashboard.service"
                   report_dashboard_files
+                  report_dashboard_journal
                   report_dashboard_health
                   test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
                   ;;
