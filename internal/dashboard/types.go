@@ -397,7 +397,8 @@ type SystemStatusResponse struct {
 }
 
 // Handler returns a GET-only HTTP handler for a DashboardReadModel. It has
-// no write route and never accepts a mode override; mode is fixed by Query.
+// no write route and never accepts a mode override; mode is fixed by the
+// DashboardReadModel adapter.
 func Handler(query DashboardReadModel) http.Handler { return newHandler(query) }
 
 // NewHandler is an explicit constructor alias for callers that prefer the

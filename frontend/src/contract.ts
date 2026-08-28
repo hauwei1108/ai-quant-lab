@@ -343,3 +343,33 @@ export function assertDashboardContractFixture(
   strategies(required(fixture, "historical_strategies", "fixture"));
   operations(required(fixture, "historical_operations", "fixture"));
 }
+
+export function assertHistoricalDayResponse(
+  value: unknown,
+): asserts value is HistoricalDayResponse {
+  day(value);
+}
+
+export function assertHistoricalPerformanceResponse(
+  value: unknown,
+): asserts value is HistoricalPerformanceResponse {
+  performance(value);
+}
+
+export function assertHistoricalTradesResponse(
+  value: unknown,
+): asserts value is HistoricalTradesResponse {
+  historicalTrades(value, "historical_trades");
+}
+
+export function assertHistoricalStrategiesResponse(
+  value: unknown,
+): asserts value is HistoricalStrategiesResponse {
+  strategies(value);
+}
+
+export function assertHistoricalOperationsResponse(
+  value: unknown,
+): asserts value is HistoricalOperationsResponse {
+  operations(value);
+}

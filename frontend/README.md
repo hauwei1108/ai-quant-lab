@@ -20,3 +20,7 @@ npm run verify:artifact
 The Docker release build runs the same command in a pinned Node stage before
 compiling the Go binary. No frontend code can call a trading or Runtime control
 route; the browser only issues GET requests to the read-only Dashboard API.
+
+Page modules live under `src/workspace/pages/`; shared fetch lifecycles live in
+`src/workspace/use-dashboard-data.ts`. The React app does not own Paper/Live
+selection; the Go server injects the fixed mode into the page.

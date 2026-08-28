@@ -95,8 +95,8 @@ UNKNOWN semantics from contract drift. The Vite artifact verifier also ensures
 the exact files embedded and served by Go remain index.html, dashboard.js, and
 dashboard.css.
 
-The first historical read-model extension is available to future tabs without
-changing the current single-page UI:
+The historical read-model extension now backs the five tabs without changing
+the same-origin deployment:
 
 | Future view | Endpoint | Evidence semantics |
 | --- | --- | --- |

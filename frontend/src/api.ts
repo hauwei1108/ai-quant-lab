@@ -6,6 +6,13 @@ import type {
   HistoricalTradesResponse,
   HistoryRange,
 } from "./types";
+import {
+  assertHistoricalDayResponse,
+  assertHistoricalOperationsResponse,
+  assertHistoricalPerformanceResponse,
+  assertHistoricalStrategiesResponse,
+  assertHistoricalTradesResponse,
+} from "./contract";
 
 export class DashboardRequestError extends Error {
   readonly status: number;
@@ -20,6 +27,7 @@ export class DashboardRequestError extends Error {
 export async function fetchJSON<T>(
   path: string,
   signal?: AbortSignal,
+  validate?: (value: unknown) => void,
 ): Promise<T> {
   const response = await fetch(`/api${path}`, {
     credentials: "same-origin",
@@ -36,7 +44,9 @@ export async function fetchJSON<T>(
       `request_${response.status}`,
       response.status,
     );
-  return (await response.json()) as T;
+  const value: unknown = await response.json();
+  validate?.(value);
+  return value as T;
 }
 
 export function queryForRange(
@@ -59,6 +69,7 @@ export function loadDay(
   return fetchJSON<HistoricalDayResponse>(
     `/history/day?trading_date=${encodeURIComponent(date)}`,
     signal,
+    assertHistoricalDayResponse,
   );
 }
 
@@ -71,6 +82,7 @@ export function loadPerformance(
   return fetchJSON<HistoricalPerformanceResponse>(
     `/history/performance?${queryForRange(range, from, to)}`,
     signal,
+    assertHistoricalPerformanceResponse,
   );
 }
 
@@ -87,6 +99,7 @@ export function loadTrades(
   return fetchJSON<HistoricalTradesResponse>(
     `/history/trades?${params.toString()}`,
     signal,
+    assertHistoricalTradesResponse,
   );
 }
 
@@ -99,6 +112,7 @@ export function loadStrategies(
   return fetchJSON<HistoricalStrategiesResponse>(
     `/history/strategies?${queryForRange(range, from, to)}`,
     signal,
+    assertHistoricalStrategiesResponse,
   );
 }
 
@@ -113,5 +127,6 @@ export function loadOperations(
   return fetchJSON<HistoricalOperationsResponse>(
     `/history/operations?${params.toString()}`,
     signal,
+    assertHistoricalOperationsResponse,
   );
 }
