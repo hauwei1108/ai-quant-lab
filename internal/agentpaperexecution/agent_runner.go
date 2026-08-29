@@ -158,7 +158,11 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 		config.Now = time.Now
 	}
 	now := config.Now().In(agentTaipei())
+	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	plan, _, planErr := paperday.Load(config.RepositoryRoot)
+	if contextErr == nil && contextValue.IsTrial() {
+		plan, _, planErr = paperday.LoadTrial(config.RepositoryRoot)
+	}
 	if planErr != nil {
 		return AgentEODSafetyResult{}, planErr
 	}
@@ -172,7 +176,10 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	tradingDate := now.Format(time.DateOnly)
 	cycleID := "agent-paper-" + now.Format("20060102")
 	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
-	const taskID = "tmf-agent-paper-canary-operational-release"
+	taskID := "tmf-agent-paper-canary-operational-release"
+	if contextErr == nil {
+		taskID = contextValue.TaskID()
+	}
 	journal := &deferredAgentJournal{}
 	safetyErr := performAgentEODSafetyActions(ctx, config, plan, cycleID, taskID, now, &result, journal)
 	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, plan, cycleID, taskID, now, result, journal, safetyErr)
