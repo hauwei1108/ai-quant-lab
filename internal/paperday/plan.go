@@ -17,6 +17,7 @@ import (
 )
 
 const PlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
+const TrialPlanPath = "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 
 var (
 	ErrPlanInvalid       = errors.New("Paper day plan invalid")
@@ -108,7 +109,15 @@ type Plan struct {
 }
 
 func Load(repositoryRoot string) (Plan, string, error) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(PlanPath)))
+	return load(repositoryRoot, PlanPath, false)
+}
+
+func LoadTrial(repositoryRoot string) (Plan, string, error) {
+	return load(repositoryRoot, TrialPlanPath, true)
+}
+
+func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(relative)))
 	if err != nil {
 		return Plan{}, "", fmt.Errorf("%w: read canonical plan", ErrPlanInvalid)
 	}
@@ -116,7 +125,7 @@ func Load(repositoryRoot string) (Plan, string, error) {
 	if err = yaml.Unmarshal(raw, &plan); err != nil {
 		return Plan{}, "", fmt.Errorf("%w: parse canonical plan", ErrPlanInvalid)
 	}
-	if err = plan.Validate(); err != nil {
+	if err = plan.validate(trial); err != nil {
 		return Plan{}, "", err
 	}
 	digest := sha256.Sum256(raw)
@@ -124,11 +133,26 @@ func Load(repositoryRoot string) (Plan, string, error) {
 }
 
 func (p Plan) Validate() error {
-	if p.SchemaVersion != 1 || p.ID != "tmf-agent-paper-day-plan" || p.Version != "2.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
-		return fmt.Errorf("%w: identity", ErrPlanInvalid)
-	}
-	if p.Strategy.SelectionMode != "fixed" || p.Strategy.ID != "tmf-foreign-options-agreement-only" || p.Strategy.Version != "0.1.0" || p.Strategy.RequiredStage != "experimental_paper" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
-		return fmt.Errorf("%w: fixed strategy and hard limits", ErrAuthorityExceeded)
+	return p.validate(false)
+}
+
+func (p Plan) ValidateTrial() error { return p.validate(true) }
+
+func (p Plan) validate(trial bool) error {
+	if trial {
+		if p.SchemaVersion != 1 || p.ID != "qualified-single-day-paper-trial" || p.Version != "1.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
+			return fmt.Errorf("%w: trial identity", ErrPlanInvalid)
+		}
+		if p.Strategy.SelectionMode != "trial_context" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "experimental_paper" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 6000 || p.Limits.MaximumSwitchesPerDay != 0 {
+			return fmt.Errorf("%w: trial strategy and limits", ErrAuthorityExceeded)
+		}
+	} else {
+		if p.SchemaVersion != 1 || p.ID != "tmf-agent-paper-day-plan" || p.Version != "2.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
+			return fmt.Errorf("%w: identity", ErrPlanInvalid)
+		}
+		if p.Strategy.SelectionMode != "fixed" || p.Strategy.ID != "tmf-foreign-options-agreement-only" || p.Strategy.Version != "0.1.0" || p.Strategy.RequiredStage != "experimental_paper" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
+			return fmt.Errorf("%w: fixed strategy and hard limits", ErrAuthorityExceeded)
+		}
 	}
 	ordered := []ClockTime{
 		p.Phases.PremarketDecision.DueAt,
@@ -154,7 +178,7 @@ func (p Plan) Validate() error {
 	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != "flatten" || p.Phases.IntradayDecision.MissingWithoutPositionEffect != "cash" {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
 	}
-	if p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.Duration != "until_human_pause_or_safety_failure" || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || !p.Operation.SafeDayKeepsFutureSchedules || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {
+	if (!trial && (p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Operation.Duration != "until_human_pause_or_safety_failure" || !p.Operation.SafeDayKeepsFutureSchedules)) || (trial && (p.Schedules.RuntimeID != "qualified-paper-trial-runtime" || p.Schedules.FailureSafetyID != "qualified-paper-trial-failure-safety" || p.Schedules.EndOfDaySafetyID != "qualified-paper-trial-eod-safety" || p.Operation.Duration != "single_trading_day_then_paused" || p.Operation.SafeDayKeepsFutureSchedules)) || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {
 		return fmt.Errorf("%w: operating policy", ErrPlanInvalid)
 	}
 	return nil

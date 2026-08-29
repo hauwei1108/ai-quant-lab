@@ -148,6 +148,7 @@ func (c ExecutionContext) MarketEvidenceRoots() []string {
 	}
 	return []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}
 }
+func (c ExecutionContext) IsTrial() bool { return c.trial != nil }
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.trial != nil {
 		return ValidateTrialDecision(root, *c.trial, sha, decision, now)

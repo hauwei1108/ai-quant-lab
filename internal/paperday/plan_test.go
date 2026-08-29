@@ -93,3 +93,15 @@ func TestCanonicalPlanExistsAtTheOnlyRuntimePath(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTrialPlanIsSeparateAndAlwaysPausesAfterOneDay(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	plan, _, err := LoadTrial(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Strategy.SelectionMode != "trial_context" || plan.Limits.MaximumPlannedLossTWD != 6000 || plan.Operation.Duration != "single_trading_day_then_paused" || plan.Operation.SafeDayKeepsFutureSchedules {
+		t.Fatalf("invalid trial plan: %+v", plan)
+	}
+}

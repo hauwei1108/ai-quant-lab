@@ -61,16 +61,19 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 		config.Now = time.Now
 	}
 	now := config.Now().In(agentTaipei())
+	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil {
+		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
+	}
 	plan, _, err := paperday.Load(config.RepositoryRoot)
+	if contextValue.IsTrial() {
+		plan, _, err = paperday.LoadTrial(config.RepositoryRoot)
+	}
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
 	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
 		return AgentSessionResult{}, err
-	}
-	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	if err != nil {
-		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
 	}
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
 	if err != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
