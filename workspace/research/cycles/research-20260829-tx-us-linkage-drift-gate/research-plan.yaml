@@ -1,0 +1,74 @@
+research_method_schema_version: 1
+method_id: tx-us-linkage-drift-gate
+version: 0.1.0
+status: frozen_pending_coverage_tool
+mode: research
+created_at: 2026-08-29T08:15:00+08:00
+owner: Research Agent
+role: research_validity_gate
+plain_hypothesis: >-
+  當台指與前一個已完成美股收盤之間的連動關係，明顯偏離自己的歷史範圍時，舊策略的歷史統計不應被信任；
+  當日只允許空手，而不讓 AI 決定多空。
+research_distinction:
+  not_a_directional_strategy: true
+  not_a_position_sizing_model: true
+  cannot_change_existing_paper: true
+  cannot_rescue_rejected_strategies: true
+market:
+  product: TX
+  decision_information_cutoff: prior_complete_day_session
+  execution_session: day
+  overnight_exposure: forbidden
+  no_matching_state_result: cash
+data_contract:
+  tx:
+    product: TX
+    dataset: TaiwanFuturesDaily
+    required_fields: [date, open, high, low, close, contract]
+    available_range: 1998-07-21 through 2026-08-19
+  us_risk:
+    product: US-RISK
+    dataset: GlobalDailyClose
+    required_fields: [date, sp500_close, nasdaq_close, vix_close]
+    session: us_cash_close
+    available_range: 2016-08-12 through 2026-08-13
+    mapping: each completed US cash close may only be paired with the following eligible TX day
+  latest_complete_intersection: 2026-08-13
+  qualification_eligible: false
+  research_only: true
+frozen_features:
+  - tx_20_day_realized_volatility
+  - tx_5_day_absolute_return
+  - paired_20_day_spearman_correlation_of_tx_return_to_sp500_return
+  - paired_20_day_spearman_correlation_of_tx_return_to_nasdaq_return
+  - paired_20_day_spearman_correlation_of_tx_return_to_vix_change
+frozen_drift_rule:
+  feature_window_trading_days: 20
+  reference_observations: 252
+  minimum_prior_observations: 126
+  normalization: each current feature is ranked only against its own prior reference observations
+  score: maximum absolute difference between current ranked linkage feature and its prior-reference median
+  trigger: score at or above its own prior-only nearest-rank 90th percentile
+  output_when_triggered: cash_only_research_gate
+  output_when_not_triggered: stable_for_research_only
+  no_direction_prediction: true
+  no_position_sizing: true
+evaluation_plan:
+  historical_mechanism_window: 2019-01-02 through 2022-12-30
+  recent_oos_window: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-13
+  final_unseen_access: sealed
+  known_data_reuse: TX daily and US-risk data have been used by prior research; any result is exploratory_only unless a distinct frozen AWS Development replay later permits otherwise.
+falsification_before_performance:
+  - exact TX-to-US date mapping is incomplete, ambiguous or uses a same-day US close before it existed
+  - fewer than 40 complete drift observations in either historical mechanism or recent OOS window
+  - any current-day or future observation is used in its own feature normalization or trigger threshold
+  - any output predicts direction, size or changes a Paper strategy
+benchmark_governance:
+  possible_later_benchmark: tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+  benchmark_status: known_exploratory_result_only
+  restriction: A later comparison may diagnose whether the gate would have warned before its known weak period, but must never qualify, rescue or modify that strategy.
+external_research_inspiration:
+  - https://arxiv.org/abs/2404.03319
+  - https://aclanthology.org/2025.findings-emnlp.972/
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}

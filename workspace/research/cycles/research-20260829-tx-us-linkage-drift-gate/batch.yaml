@@ -1,0 +1,18 @@
+research_batch_schema_version: 1
+cycle_id: research-20260829-tx-us-linkage-drift-gate
+created_at: 2026-08-29T08:15:00+08:00
+owner: Research Agent
+status: tool_gap_open_before_results
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+mode: research
+objective: 驗證台指與美股風險資料的連動是否出現結構改變，以研究用空手閘門辨識不應信任舊策略的市場。
+memory_recall: memory-recall.yaml
+plan: research-plan.yaml
+tool_gap: tool-gaps/tx-us-linkage-drift-gate-coverage.md
+selection_before_results: true
+performance_accessed: false
+paper_effect: none
+risk_effect: none
+broker_effect: none
+automation_effect: none
+live_effect: none
