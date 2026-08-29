@@ -1,0 +1,75 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-securities-lending-activity-sideway-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-29T14:05:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-securities-lending-activity-sideway-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal中，全市場新增借券金額進入自身高檔且TX當日下跌時，隔日TX日盤偏空。
+falsifiable_claim: 兩段近期 OOS 各至少40筆、合計至少100筆真正可執行的 Sideway 空方事件，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: daily all-market lending value is at or above its prior-only 70th percentile while prior-completed Regime is Sideway Low or Normal and signal-day TX open-to-close is negative
+  direction: short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit front contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-SECURITIES-LENDING-ALL
+  source_dataset: TaiwanStockSecuritiesLending
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  transaction_type_filter: none
+  daily_activity_formula: sum(volume * close) across all valid lending transactions
+  minimum_unique_security_count: 100
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  percentile_method: nearest_rank
+  require_negative_tx_signal_day_open_to_close: true
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+parameter_space: {reference_observations: [252], minimum_prior_observations: [126], upper_percentile: [0.70], minimum_trading_days_to_expiry: [3]}
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions: [fewer_than_100_exact_events, fewer_than_40_events_in_either_recent_window, any_integrity_failure]
+research_lineage:
+  family_id: taiwan-securities-lending-activity-sideway-continuation
+  cycle_id: research-20260829-securities-lending-activity-sideway-continuation
+  hypothesis_fingerprint: pending_coverage_engine_fingerprint
+  related_results: fee crowding used price of borrow and was prospective_required; this rule uses total transaction value, negative TX day and short continuation.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    source_product: TAIWAN-SECURITIES-LENDING-ALL
+    source_dataset: TaiwanStockSecuritiesLending
+    stock_id_pattern: '^[1-9][0-9]{3}$'
+    transaction_type_filter: none
+    daily_activity_formula: sum(volume * close) across all valid lending transactions
+    minimum_unique_security_count: 100
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.70
+    percentile_method: nearest_rank
+    require_negative_tx_signal_day_open_to_close: true
+    maximum_execution_calendar_gap_days: 4
+    minimum_trading_days_to_expiry: 3
+    direction_alignment: Sideway_negative_TX_short
+    minimum_long_events: 0
+    minimum_short_events: 100
+    minimum_events_each_recent_window: 40
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

@@ -1,0 +1,8 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260829-securities-lending-activity-sideway-continuation
+as_of: 2026-08-29T14:00:00+08:00
+index: {path: workspace/memory/indexes/2026-08-29/memory-index-d0195fda72a975cd818d.json, sha256: eb956948114ae1a95d6be5be8f23511fcc3f70dbda34a2ecacb918cccc96b763}
+recalls:
+  - {path: workspace/memory/recalls/2026-08-29/memory-recall-e56125215c4830288d23.json, sha256: 22c151e6669c474b9f043a08ff70b7100967c4c52f9dd20640cc53d55f308c7b, result_count: 0}
+  - {path: workspace/memory/recalls/2026-08-29/memory-recall-cd9c007abc937ba84d03.json, sha256: d93d7b23da382d205629d40b5669f96b768f3d8f10a35ecd13297deb2f199546, result_count: 0}
+conclusion: No directly equivalent all-market securities-lending transaction-value Sideway continuation was recalled. Historical fee-crowding and short-balance results are related data-family evidence but do not authorize reusing their direction, threshold or result.

@@ -1,0 +1,20 @@
+research_batch_schema_version: 1
+cycle_id: research-20260829-securities-lending-activity-sideway-continuation
+created_at: 2026-08-29T14:05:00+08:00
+owner: Research Agent
+status: rejected_coverage_insufficient_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證Sideway Low／Normal中全市場新增借券金額異常且TX當日下跌後的隔日TX日盤空方延續是否具有足夠事件。
+memory_recall: memory-recall.yaml
+candidate: candidates/taiwan-securities-lending-activity-sideway-continuation-0.1.0.yaml
+coverage_config: configs/recent-pre-holdout-coverage.yaml
+selection_before_results: true
+performance_accessed: false
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 2b0569e93645e07c43fffb9d6cc3c95f89db50d017682db5b5808b8b02d7ef4e
+  decision: coverage_insufficient
+  exact_executable_short_events: 56
+  required: 100
+  recent_window_events: {recent_oos_1: 26, recent_oos_2: 30, required_each: 40}
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, live: none}

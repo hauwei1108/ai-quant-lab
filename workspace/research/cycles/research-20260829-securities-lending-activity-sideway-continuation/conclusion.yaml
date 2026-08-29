@@ -1,0 +1,16 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260829-securities-lending-activity-sideway-continuation
+concluded_at: 2026-08-29T14:08:07+08:00
+status: rejected_coverage_insufficient_before_performance
+decision: no_backtest_run
+plain_language_conclusion: >-
+  市場借券成交金額進入高檔、盤整且台指當天下跌的隔日空方事件只有56次；兩段近期資料分別26與30次，
+  低於總數100與每段40的事前門檻。因此不計算盈虧、不調低門檻，也不進入Paper。
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 2b0569e93645e07c43fffb9d6cc3c95f89db50d017682db5b5808b8b02d7ef4e
+  events: {total: 56, required_total: 100, recent_oos_1: 26, recent_oos_2: 30, required_each_recent_window: 40}
+  performance_metrics_calculated: false
+no_rescue: {threshold_changed: false, regime_changed: false, direction_changed: false, event_minimum_lowered: false, final_holdout_opened: false}
+effects: {strategy_library: none, coverage: rejected, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}
+next_frontier: leave securities-lending family; seek a daily non-tail signal with higher intrinsic event rate and independent mechanism.

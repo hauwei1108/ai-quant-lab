@@ -56,6 +56,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
     "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
     "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
+    "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
@@ -2879,6 +2880,14 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_events_each_recent_window": 40,
             "recent_windows": normalized_windows,
         }
+    if engine_id == "tx-taiwan-securities-lending-activity-sideway-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        fixed = {"source_product": "TAIWAN-SECURITIES-LENDING-ALL", "source_dataset": "TaiwanStockSecuritiesLending", "stock_id_pattern": "^[1-9][0-9]{3}$", "transaction_type_filter": "none", "daily_activity_formula": "sum(volume * close) across all valid lending transactions", "minimum_unique_security_count": 100, "reference_observations": 252, "minimum_prior_observations": 126, "upper_percentile": 0.70, "percentile_method": "nearest_rank", "require_negative_tx_signal_day_open_to_close": True, "maximum_execution_calendar_gap_days": 4, "minimum_trading_days_to_expiry": 3, "direction_alignment": "Sideway_negative_TX_short"}
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized = [{"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))} for item in windows] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        if (not isinstance(event_filter, dict) or any(event_filter.get(k) != v for k, v in fixed.items()) or event_filter.get("minimum_long_events") != 0 or event_filter.get("minimum_short_events") != minimum or event_filter.get("minimum_events_each_recent_window") != 40 or not isinstance(normalized, list) or [item["name"] for item in normalized] != ["recent_oos_1", "recent_oos_2"]):
+            raise CliError(2, "research_coverage_event_filter_invalid", "借券成交金額 Coverage 必須維持凍結的交易金額、Sideway空方與事件門檻")
+        profile["event_filter"] = {**fixed, "minimum_long_events": 0, "minimum_short_events": minimum, "minimum_events_each_recent_window": 40, "recent_windows": normalized}
     return profile
 
 
@@ -8193,6 +8202,49 @@ def load_taiwan_securities_lending_fee_crowding(
         ):
             raise CliError(4, "securities_lending_fee_data_invalid", "借券費率市場資料違反契約")
     return rows, evidence
+
+
+def load_taiwan_securities_lending_activity(start: date, end: date) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    store = historical_store.HistoricalStore(RESEARCH_HISTORY_DATABASE)
+    try:
+        rows, evidence = store.load_securities_lending_activity(dataset="TaiwanStockSecuritiesLending", product="TAIWAN-SECURITIES-LENDING-ALL", start=start, end=end, stock_id_pattern="^[1-9][0-9]{3}$")
+    except historical_store.HistoricalStoreError as exc:
+        raise CliError(4, "securities_lending_activity_store_invalid", str(exc)) from exc
+    for row in rows:
+        if (int(row.get("unique_security_count", 0)) <= 0 or not math.isfinite(float(row.get("total_lending_value_twd", 0))) or float(row["total_lending_value_twd"]) <= 0 or row.get("observation_status") != "complete" or row.get("decision_usable_from") != "next_trading_day_only"):
+            raise CliError(4, "securities_lending_activity_data_invalid", "借券成交金額市場資料無效")
+    return rows, evidence
+
+
+def securities_lending_activity_event_coverage(series, tags, activity_rows, profile, evaluation_start, evaluation_end, minimum_expiry_days, recent_windows):
+    values = {str(row["date"]): row for row in activity_rows}
+    event_filter = profile["event_filter"]
+    prior: list[float] = []
+    window_counts = {str(item["name"]): 0 for item in recent_windows}
+    short_events = 0
+    field_ready = threshold_ready = 0
+    by_regime: dict[str, int] = defaultdict(int)
+    for index, observation in enumerate(series):
+        signal_day = parse_day(observation["date"], "資料日期")
+        row = values.get(str(observation["date"]))
+        value = float(row["total_lending_value_twd"]) if row and int(row["unique_security_count"]) >= int(event_filter["minimum_unique_security_count"]) else None
+        threshold = nearest_rank_percentile(prior[-int(event_filter["reference_observations"]):], float(event_filter["upper_percentile"])) if value is not None and len(prior) >= int(event_filter["minimum_prior_observations"]) else None
+        tag = tags[index]
+        if evaluation_start <= signal_day <= evaluation_end:
+            field_ready += int(value is not None)
+            threshold_ready += int(threshold is not None)
+            if value is not None and threshold is not None and value >= threshold and coverage_regime_applicable(tag, profile["regime_eligibility"]) and float(observation["close"]) < float(observation["open"]) and index + 1 < len(series):
+                execution = series[index + 1]
+                execution_day = parse_day(execution["date"], "下一交易日期")
+                if ((execution_day - signal_day).days <= int(event_filter["maximum_execution_calendar_gap_days"]) and observation.get("contract") == execution.get("contract") and all(item.get("trading_days_to_last_trading_day") is not None and int(item["trading_days_to_last_trading_day"]) > minimum_expiry_days for item in (observation, execution))):
+                    short_events += 1
+                    by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+                    for window in recent_windows:
+                        if parse_day(window["start"], "近期窗口開始日期") <= signal_day <= parse_day(window["end"], "近期窗口結束日期"):
+                            window_counts[str(window["name"])] += 1
+        if value is not None:
+            prior.append(value)
+    return {"eligible_regime_observations": short_events, "eligible_long_events": 0, "eligible_short_events": short_events, "minimum_long_events": 0, "minimum_short_events": int(event_filter["minimum_short_events"]), "signal_field_ready_observations": field_ready, "threshold_ready_observations": threshold_ready, "minimum_events_each_recent_window": int(event_filter["minimum_events_each_recent_window"]), "recent_window_event_counts": window_counts, "applicable_regime_observations": dict(sorted(by_regime.items()))}
 
 
 def load_twse_market_breadth(
@@ -19297,6 +19349,9 @@ def command_coverage(args: argparse.Namespace):
     securities_lending_rows: list[dict[str, Any]] = []
     securities_lending_evidence: list[dict[str, Any]] = []
     securities_lending_recent_windows: list[dict[str, Any]] | None = None
+    securities_lending_activity_rows: list[dict[str, Any]] = []
+    securities_lending_activity_evidence: list[dict[str, Any]] = []
+    securities_lending_activity_recent_windows: list[dict[str, Any]] | None = None
     margin_short_covering_rows: list[dict[str, Any]] = []
     margin_short_covering_evidence: list[dict[str, Any]] = []
     margin_short_covering_recent_windows: list[dict[str, Any]] | None = None
@@ -19873,6 +19928,20 @@ def command_coverage(args: argparse.Namespace):
         securities_lending_rows, securities_lending_evidence = (
             load_taiwan_securities_lending_fee_crowding(start, end)
         )
+    if profile.get("engine_id") == "tx-taiwan-securities-lending-activity-sideway-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "借券成交金額 Coverage 必須驗證TX到期安全")
+        event_filter = profile["event_filter"]
+        for field in ("source_product", "stock_id_pattern", "transaction_type_filter", "daily_activity_formula", "minimum_unique_security_count", "reference_observations", "minimum_prior_observations", "upper_percentile", "percentile_method", "require_negative_tx_signal_day_open_to_close", "maximum_execution_calendar_gap_days", "minimum_trading_days_to_expiry"):
+            if config.get(field) != event_filter[field]:
+                raise CliError(2, "research_coverage_event_config_mismatch", "借券成交金額 Coverage Config 必須與Candidate凍結規則一致")
+        if config.get("recent_oos_windows") != event_filter["recent_windows"]:
+            raise CliError(2, "research_coverage_recent_window_invalid", "借券成交金額 Coverage近期窗口不一致")
+        securities_lending_activity_recent_windows = config["recent_oos_windows"]
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        securities_lending_activity_rows, securities_lending_activity_evidence = load_taiwan_securities_lending_activity(start, end)
     if profile.get("engine_id") == "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "融券回補廣度 Coverage 必須驗證 TX 到期安全")
@@ -20537,6 +20606,10 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-securities-lending-activity-sideway-continuation-intraday":
+        exact_event_coverage = securities_lending_activity_event_coverage(series, coverage_tags, securities_lending_activity_rows, profile, evaluation_start, evaluation_end, int(config["minimum_trading_days_to_expiry"]), securities_lending_activity_recent_windows or [])
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(int, exact_event_coverage["applicable_regime_observations"])
     if profile.get("engine_id") == "tx-taiwan-margin-maintenance-stress-breadth-bear-continuation-intraday":
         exact_event_coverage = margin_maintenance_stress_event_coverage(
             series,
@@ -21122,6 +21195,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
                 "tx-tick-time-burst-sideway-reversal-intraday",
                 "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+                "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
                 "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
@@ -21208,6 +21282,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-tx-txo-dealer-concentration-sideway-reversal-intraday",
                 "tx-tick-time-burst-sideway-reversal-intraday",
                 "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
+                "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
                 "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
@@ -21271,6 +21346,7 @@ def command_coverage(args: argparse.Namespace):
                 *dealer_concentration_evidence,
                 *tick_time_burst_evidence,
                 *securities_lending_evidence,
+                *securities_lending_activity_evidence,
                 *margin_short_covering_evidence,
                 *institutional_disagreement_evidence,
                 *etf_attention_evidence,
@@ -21346,6 +21422,7 @@ def command_coverage(args: argparse.Namespace):
             *dealer_concentration_evidence,
             *tick_time_burst_evidence,
             *securities_lending_evidence,
+            *securities_lending_activity_evidence,
             *margin_short_covering_evidence,
             *institutional_disagreement_evidence,
             *etf_attention_evidence,

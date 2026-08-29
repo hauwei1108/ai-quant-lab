@@ -1449,6 +1449,60 @@ class HistoricalStore:
             raise HistoricalStoreError("historical dataset has no requested observations")
         return rows, evidence
 
+    def load_securities_lending_activity(
+        self,
+        *,
+        dataset: str,
+        product: str,
+        start: date,
+        end: date,
+        stock_id_pattern: str,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if stock_id_pattern != "^[1-9][0-9]{3}$":
+            raise HistoricalStoreError("securities-lending activity contract is invalid")
+        connection = self._connect(read_only=True)
+        try:
+            batches = self._select_securities_lending_batches(
+                connection, dataset=dataset, product=product, start=start, end=end
+            )
+            batch_ids: list[str] = []
+            evidence: list[dict[str, Any]] = []
+            for batch in batches:
+                batch_id, source, requested_start, requested_end, count, digest, contract_raw = batch
+                self._validate_securities_lending_contract(source, contract_raw)
+                self._verify_securities_lending_batch(connection, batch_id=str(batch_id), expected_count=int(count), expected_digest=str(digest))
+                batch_ids.append(str(batch_id))
+                evidence.append({"type": "securities_lending_market_database_batch", "path": str(self.path), "batch_id": str(batch_id), "requested_start": requested_start.isoformat(), "requested_end": requested_end.isoformat(), "sha256": str(digest), "bounded_research_snapshot": True, "qualification_eligible": False})
+            placeholders = ",".join("?" for _ in batch_ids)
+            grouped = connection.execute(
+                f"""
+                WITH selected AS (
+                    SELECT DISTINCT observations.observation_date, observations.row_sha256,
+                           observations.occurrence_index, observations.stock_id,
+                           observations.volume, observations.row_json
+                    FROM securities_lending_batch_membership AS membership
+                    JOIN securities_lending_observations AS observations USING (
+                        dataset, product, observation_date, row_sha256, occurrence_index
+                    )
+                    WHERE membership.batch_id IN ({placeholders})
+                      AND observations.observation_date BETWEEN ? AND ?
+                      AND regexp_full_match(observations.stock_id, ?)
+                )
+                SELECT observation_date, COUNT(DISTINCT stock_id) AS unique_security_count,
+                       SUM(volume * CAST(json_extract_string(row_json, '$.close') AS DOUBLE)) AS total_lending_value_twd
+                FROM selected
+                GROUP BY observation_date
+                ORDER BY observation_date
+                """,
+                [*batch_ids, start.isoformat(), end.isoformat(), stock_id_pattern],
+            ).fetchall()
+        finally:
+            connection.close()
+        rows = [{"date": day.isoformat(), "unique_security_count": int(count), "total_lending_value_twd": float(value), "observation_status": "complete", "decision_usable_from": "next_trading_day_only"} for day, count, value in grouped]
+        if not rows:
+            raise HistoricalStoreError("historical dataset has no requested observations")
+        return rows, evidence
+
     @staticmethod
     def _validate_margin_contract(source: str, contract_raw: str) -> None:
         try:
