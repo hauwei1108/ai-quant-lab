@@ -3,6 +3,7 @@ definition_id: qualified-single-day-paper-trial
 version: 1.0.0
 status: disabled_pending_full_operational_release
 contract: workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml
+day_plan: workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml
 purpose: one deterministic future TMF qualified-strategy Experimental Paper trial
 timezone: Asia/Taipei
 automation:
