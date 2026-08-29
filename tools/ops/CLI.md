@@ -61,10 +61,14 @@ ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml>
 ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id> --runtime-identity-receipt <formal-runtime-identity.json>
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 
-ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] --output <decision.json>
+ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] [--task-context <qualified-trial-context.json>] --output <decision.json>
+ops paper-trial preview --admissions <immutable-admissions.yaml>
+ops paper-trial preview-context --admissions <immutable-admissions.yaml> --trial-date <YYYY-MM-DD> --release-id <id> --image-digest <exact@sha256:...>
 ```
 
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
+
+`paper-trial`只檢視停用中的隊列或生成尚未安裝的 Context，不能啟用 timer、Strategy、Risk、Broker 或 Live。只有提供已驗證的一日 Trial Context時，`paper-decision submit` 才會把策略身分及損失上限從既有固定 4,000 元 Paper 切到該 Context 的凍結值（最高 6,000 元）；沒有 Context 時仍只允許既有固定策略。
 
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時

@@ -2335,6 +2335,7 @@ tools:
       - qa runtime-smoke
       - qa fault-probe
       - paper-decision submit
+      - paper-trial preview|preview-context
     authority:
       investment_decision: false
       market: false

@@ -2976,6 +2976,104 @@ def validate_release_semantic_cross_bindings(
         }
 
     control_plane = manifest.get("control_plane")
+    if isinstance(control_plane, dict) and control_plane.get("kind") == "qualified_single_day_paper_trial":
+        rows = {
+            row["binding_name"]: dict(row)
+            for row in connection.execute(
+                "SELECT * FROM release_bindings WHERE release_id=?", (release_id,)
+            ).fetchall()
+        }
+        expected_paths = {
+            "decision": "workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md",
+            "entry_rule": "rules/experimental-paper-entry.md",
+            "operating_scope": "workspace/governance/operating-scope/qualified-single-day-paper-trial-1.0.0.yaml",
+            "queue_contract": "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml",
+            "trial_definition": "workspace/automation/definitions/qualified-single-day-paper-trial-1.0.0.yaml",
+            "trial_day_plan": "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml",
+            "trial_risk_policy": "rules/paper-trial-risk-policy-tmf-1.0.0.yaml",
+            "premarket_prompt": "workspace/automation/prompts/agent-paper-trial-premarket-1.0.0.md",
+            "intraday_prompt": "workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md",
+            "queue_runtime": "tools/ops/lib/paper_trial_queue.py",
+            "queue_cli": "tools/ops/bin/ops.py",
+            "runtime_context": "internal/agentpaper/context.go",
+            "runtime_decision": "internal/agentpaper/decision.go",
+            "runtime_day_plan": "internal/paperday/plan.go",
+            "runtime_execution": "internal/agentpaperexecution/agent_executor.go",
+            "runtime_safety": "internal/agentpaperexecution/agent_runner.go",
+            "runtime_host": "deploy/host/aiql-agent-paper",
+            "runtime_entrypoint": "cmd/quant-cloud-runtime/main.go",
+            "tool_registry": "tools/REGISTRY.yaml",
+        }
+        if set(rows) != set(expected_paths):
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release必要Binding集合不一致")
+        documents: dict[str, Any] = {}
+        checks: list[dict[str, Any]] = []
+        for name, expected_path in expected_paths.items():
+            row = rows[name]
+            if row["path"] != expected_path:
+                raise CliError(4, "release_semantic_cross_binding_invalid", f"Qualified Trial Binding {name}路徑不一致")
+            path = repository_path(expected_path, f"Qualified Trial Binding {name}")
+            if digest(path) != row["sha256"]:
+                raise CliError(4, "release_semantic_cross_binding_invalid", f"Qualified Trial Binding {name} SHA-256漂移")
+            if path.suffix.lower() in {".yaml", ".yml", ".json"}:
+                documents[name] = load_document(path, f"Qualified Trial Binding {name}")
+            checks.append({"rule": f"release_binding_sha256:{name}", "passed": True})
+        contract = documents["queue_contract"]
+        definition = documents["trial_definition"]
+        plan = documents["trial_day_plan"]
+        scope = documents["operating_scope"]
+        risk_policy = documents["trial_risk_policy"]
+        valid = (
+            isinstance(contract, dict)
+            and contract.get("status") == "disabled_pending_full_operational_release"
+            and contract.get("scope", {}).get("product") == "TMF"
+            and contract.get("scope", {}).get("session") == "day"
+            and contract.get("scope", {}).get("simulation") is True
+            and contract.get("scope", {}).get("live_effect") == "none"
+            and contract.get("scope", {}).get("maximum_total_contracts") == 1
+            and contract.get("scope", {}).get("absolute_maximum_planned_loss_twd") == 6000
+            and contract.get("activation", {}).get("automation_initial_state") == "PAUSED"
+            and contract.get("activation", {}).get("full_operational_release_required") is True
+            and contract.get("activation", {}).get("independent_operational_qa_required") is True
+            and isinstance(definition, dict)
+            and definition.get("status") == "disabled_pending_full_operational_release"
+            and definition.get("automation", {}).get("initial_state") == "PAUSED"
+            and definition.get("runtime", {}).get("maximum_contracts") == 1
+            and definition.get("runtime", {}).get("maximum_planned_loss_twd") == 6000
+            and isinstance(plan, dict)
+            and plan.get("paper_day_plan_schema_version") == 1
+            and plan.get("plan_id") == "qualified-single-day-paper-trial"
+            and plan.get("strategy", {}).get("selection_mode") == "trial_context"
+            and plan.get("limits", {}).get("maximum_total_contracts") == 1
+            and plan.get("limits", {}).get("maximum_planned_loss_twd") == 6000
+            and plan.get("operation", {}).get("duration") == "single_trading_day_then_paused"
+            and plan.get("operation", {}).get("safe_day_keeps_future_schedules_active") is False
+            and isinstance(scope, dict)
+            and scope.get("authority", {}).get("simulation") is True
+            and scope.get("authority", {}).get("live") == "forbidden"
+            and scope.get("authority", {}).get("maximum_total_contracts") == 1
+            and scope.get("authority", {}).get("maximum_planned_loss_twd") == 6000
+            and scope.get("authority", {}).get("automatic_activation") is False
+            and isinstance(risk_policy, dict)
+            and risk_policy.get("status") == "disabled_pending_full_operational_release"
+            and risk_policy.get("limits", {}).get("maximum_contracts") == 1
+            and risk_policy.get("limits", {}).get("maximum_planned_loss_twd") == 6000
+            and manifest.get("runtime", {}).get("simulation") is True
+            and manifest.get("runtime", {}).get("live_effect") == "none"
+            and re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
+        )
+        if not valid:
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release語意Binding不一致")
+        checks.append({"rule": "qualified_single_day_trial_scope", "passed": True})
+        return {
+            "required": True,
+            "schema_version": 1,
+            "status": "verified",
+            "passed": True,
+            "control_plane": "qualified_single_day_paper_trial",
+            "checks": checks,
+        }
+
     if isinstance(control_plane, dict) and control_plane.get("kind") == "experimental_paper_hybrid":
         rows = {
             row["binding_name"]: dict(row)
