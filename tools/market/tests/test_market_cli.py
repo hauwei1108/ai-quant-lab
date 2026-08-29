@@ -1966,6 +1966,71 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_taifex_closing_bid_ask_parser_accepts_only_complete_tx_day_rows(self) -> None:
+        document = """
+        <table><tr><th>契約</th><th>到期月份(週別)</th><th>最後最佳買價</th><th>最後最佳賣價</th></tr>
+        <tr><td>TX</td><td>202609</td><td>45000</td><td>45002</td></tr>
+        <tr><td>MTX</td><td>202609</td><td>45001</td><td>45003</td></tr></table>
+        2026/8/25
+        """
+        rows = market_cli.parse_taifex_tx_closing_bid_ask(
+            document, date(2026, 8, 25)
+        )
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "date": "2026-08-25",
+                    "futures_id": "TX",
+                    "contract_date": "202609",
+                    "trading_session": "position",
+                    "best_bid": 45000.0,
+                    "best_ask": 45002.0,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ],
+        )
+
+    def test_taifex_closing_bid_ask_sync_is_read_only(self) -> None:
+        document = """
+        <table><tr><th>契約</th><th>到期月份(週別)</th><th>最後最佳買價</th><th>最後最佳賣價</th></tr>
+        <tr><td>TX</td><td>202609</td><td>45000</td><td>45002</td></tr></table>
+        2026/08/25
+        """
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "taiwan_research_request_dates",
+                    return_value=[date(2026, 8, 25)],
+                ), patch.object(
+                    market_cli,
+                    "request_taifex_daily_futures_report",
+                    return_value=document,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="taifex",
+                            dataset="closing-bid-ask",
+                            product="TAIFEX-TX-CLOSING-BID-ASK",
+                            start="2026-08-25",
+                            end="2026-08-25",
+                            dry_run=False,
+                        )
+                    )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["row_count"], 1)
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_official_us_risk_daily_sync_is_read_only_and_visible_through_status(self) -> None:
         rows = [
             {

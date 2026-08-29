@@ -740,6 +740,8 @@ def product_root(product: str) -> Path:
         return DATA_ROOT / "taifex" / "LargeTraderOpenInterest" / "TX-LARGE-TRADER"
     if product.upper() == "TXO-PUT-CALL":
         return DATA_ROOT / "taifex" / "PutCallRatio" / "TXO-PUT-CALL"
+    if product.upper() == "TAIFEX-TX-CLOSING-BID-ASK":
+        return DATA_ROOT / "taifex" / "DailyMarketReportFut" / "TAIFEX-TX-CLOSING-BID-ASK"
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
 
@@ -1764,6 +1766,76 @@ def request_taifex_put_call_ratio(
         return market_sources.fetch_taifex_put_call_ratio(start_date, end_date)
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_taifex_daily_futures_report(trading_date: date) -> str:
+    try:
+        return market_sources.fetch_taifex_daily_futures_report(trading_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def parse_taifex_tx_closing_bid_ask(document: str, trading_date: date) -> list[dict[str, Any]]:
+    """Parse official day-session TX rows and reject an ambiguous report schema."""
+
+    date_variants = {
+        trading_date.strftime("%Y/%m/%d"),
+        f"{trading_date.year}/{trading_date.month}/{trading_date.day}",
+        trading_date.isoformat(),
+    }
+    if not any(date_text in document for date_text in date_variants):
+        raise CliError(4, "taifex_closing_bid_ask_date_mismatch", "TAIFEX report date does not match request")
+    parser = HtmlTableParser()
+    parser.feed(document)
+    headers: list[str] | None = None
+    for row in parser.rows:
+        normalized = [cell.replace("*", "").replace(" ", "") for cell in row]
+        if "契約" in normalized and "最後最佳買價" in normalized and "最後最佳賣價" in normalized:
+            headers = normalized
+            break
+    if headers is None:
+        raise CliError(4, "taifex_closing_bid_ask_schema_mismatch", "TAIFEX report lacks final best bid/ask columns")
+    contract_index = headers.index("契約")
+    month_index = next((index for index, cell in enumerate(headers) if "到期月份" in cell), None)
+    bid_index = headers.index("最後最佳買價")
+    ask_index = headers.index("最後最佳賣價")
+    if month_index is None:
+        raise CliError(4, "taifex_closing_bid_ask_schema_mismatch", "TAIFEX report lacks contract month")
+    rows: list[dict[str, Any]] = []
+    header_seen = False
+    for row in parser.rows:
+        normalized = [cell.replace("*", "").replace(" ", "") for cell in row]
+        if normalized == headers:
+            header_seen = True
+            continue
+        if not header_seen or len(row) <= max(contract_index, month_index, bid_index, ask_index):
+            continue
+        if str(row[contract_index]).strip().upper() != "TX":
+            continue
+        contract = re.sub(r"\s+", "", str(row[month_index]))
+        bid = numeric(row[bid_index])
+        ask = numeric(row[ask_index])
+        if not re.fullmatch(r"\d{6}", contract):
+            raise CliError(4, "taifex_closing_bid_ask_contract_invalid", "TAIFEX TX contract month is invalid")
+        if bid is None or ask is None or not all(math.isfinite(value) and value > 0 for value in (bid, ask)) or ask < bid:
+            raise CliError(4, "taifex_closing_bid_ask_value_invalid", "TAIFEX final best bid/ask is invalid")
+        rows.append(
+            {
+                "date": trading_date.isoformat(),
+                "futures_id": "TX",
+                "contract_date": contract,
+                "trading_session": "position",
+                "best_bid": bid,
+                "best_ask": ask,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        )
+    if not rows:
+        raise CliError(4, "taifex_closing_bid_ask_unavailable", "TAIFEX report has no complete TX day-session bid/ask row")
+    if len({row["contract_date"] for row in rows}) != len(rows):
+        raise CliError(4, "taifex_closing_bid_ask_duplicate", "TAIFEX report has duplicate TX contract rows")
+    return rows
 
 
 def request_twse_market_breadth(
@@ -4335,6 +4407,77 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "paper_effect": "none",
             "live_effect": "none",
         }
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "taifex" and args.dataset == "closing-bid-ask":
+        product = args.product.upper()
+        if product != "TAIFEX-TX-CLOSING-BID-ASK":
+            raise CliError(2, "taifex_closing_bid_ask_product_invalid", "TAIFEX closing bid/ask only accepts TAIEX-TX-CLOSING-BID-ASK")
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date or (end_date - start_date).days > 62:
+            raise CliError(2, "taifex_closing_bid_ask_range_invalid", "TAIFEX closing bid/ask each batch is limited to 63 calendar days")
+        dates = taiwan_research_request_dates(start_date, end_date)
+        run_id = uuid.uuid4().hex
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "taifex",
+                    "dataset": "DailyMarketReportFutClosingBidAsk",
+                    "product": product,
+                    "trading_date_count": len(dates),
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        rows: list[dict[str, Any]] = []
+        for trading_date in dates:
+            rows.extend(
+                parse_taifex_tx_closing_bid_ask(
+                    request_taifex_daily_futures_report(trading_date),
+                    trading_date,
+                )
+            )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="taifex",
+            dataset="DailyMarketReportFutClosingBidAsk",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "source_url": market_sources.TAIFEX_DAILY_FUTURES_REPORT_URL,
+                "product_scope": "TX_explicit_monthly_contracts",
+                "session": "day",
+                "fields": ["best_bid", "best_ask"],
+                "spread_definition": "(best_ask-best_bid)/((best_ask+best_bid)/2)",
+                "decision_usable_from": "next_trading_day_only",
+                "historical_publication_time": "UNKNOWN",
+                "research_only": True,
+                "qualification_eligible": False,
+            },
+        )
+        data.update(
+            {
+                "source": "taifex",
+                "dataset": "DailyMarketReportFutClosingBidAsk",
+                "product": product,
+                "trading_date_count": len(dates),
+                "row_count": len(rows),
+                "decision_usable_from": "next_trading_day_only",
+                "historical_publication_time": "UNKNOWN",
+                "research_only": True,
+                "qualification_eligible": False,
+            }
+        )
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "taifex" and args.dataset == "put-call-ratio":
         product = args.product.upper()

@@ -1,0 +1,37 @@
+research_idea_schema_version: 1
+idea_id: taifex-closing-bid-ask-spread-bear-continuation-0.1.0
+created_at: 2026-08-29T11:30:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taifex-closing-bid-ask-spread-bear-continuation
+hypothesis: Bear中，TAIFEX日盤收盤最佳買賣價差進入自身高檔時，隔日TX日盤偏空。
+economic_mechanism: 收盤前最後最佳買賣價差異常擴大，可能表示流動性提供者降低承接意願；在既有Bear中，隔夜風險調整與賣壓延續可能使下一日盤偏空。
+data_contract:
+  provider: TAIFEX official DailyMarketReportFut
+  source_product: TAIFEX-TX-CLOSING-BID-ASK
+  session: day
+  contract: explicit_TX_monthly_contract
+  fields: [date, contract_date, best_bid, best_ask]
+  spread: (best_ask - best_bid) / ((best_ask + best_bid) / 2)
+  decision_usable_from: next_trading_day_only
+  historical_publication_time: post_close_unknown
+  qualification_eligible: false
+frozen_event_rule:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  percentile_method: nearest_rank
+  short: spread at or above prior-only threshold and prior-completed Regime is Bear
+  otherwise: cash
+execution: {entry: next complete TX day open, exit: same contract day close, protective_stop_points: 380, minimum_trading_days_to_expiry: 3, overnight_exposure: forbidden}
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification: {minimum_total_events: 80, minimum_each_recent_window: 30, minimum_short_events: 80, insufficient_effect: reject_without_performance}
+prior_rejections_respected:
+  - intraday price shapes, tick-time burst and opening VWAP are not reused
+  - margin, lending, dealer and option-flow hypotheses are not reused
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}

@@ -1,0 +1,12 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260829-taifex-closing-bid-ask-spread-bear-continuation
+as_of: 2026-08-29T10:15:00+08:00
+index:
+  path: workspace/memory/indexes/2026-08-29/memory-index-555824a870dccbc6473b.json
+  sha256: 7b6fa9fbe074b51a8f7499fce190e5998f3a8fb007587a0ca21fdab112f27fe8
+query: TAIFEX best bid ask spread liquidity market depth order book historical futures strategy
+recall:
+  path: workspace/memory/recalls/2026-08-29/memory-recall-052f0a8cf433ac93eba6.json
+  sha256: 9fd7968e753d5d56459f140d9c220f31f2c572d4b1427fc6e6c83101189d8048
+  result_count: 0
+conclusion: No directly equivalent official TX closing bid-ask spread strategy or rejection was recalled. Existing tick, opening, dealer, option, breadth and credit families remain distinct and cannot be rescued.

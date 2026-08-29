@@ -1,0 +1,13 @@
+market_probe_schema_version: 1
+cycle_id: research-20260829-taifex-closing-bid-ask-spread-bear-continuation
+executed_at: 2026-08-29T11:32:12+08:00
+source: TAIFEX official DailyMarketReportFut
+request: {source: taifex, dataset: closing-bid-ask, product: TAIFEX-TX-CLOSING-BID-ASK, start: '2025-08-19', end: '2025-08-19'}
+result:
+  status: passed
+  run_id: 8399cde26042402f9954ac12469839f3
+  contract_row_count: 6
+  data_sha256: 4583fab2ab2182d06fdf9d2a4769ee2892e199285b3391a8cd8a600f56a3b0d7
+  manifest_sha256: be4899ef5fcd635c3be224640f1ae850f9f9aa09fbbaf47a945874e939810f43
+  verified: [requested_date_match, TX_contract_month_format, complete_day_session, positive_bid_ask, ask_at_or_above_bid, next_trading_day_only]
+effects: {strategy: none, paper: none, risk: none, broker: none, automation: none, live: none}

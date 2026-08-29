@@ -36,6 +36,7 @@ TAIFEX_LARGE_TRADER_OPTIONS_URL = (
     "https://www.taifex.com.tw/cht/3/largeTraderOptDown"
 )
 TAIFEX_PUT_CALL_RATIO_URL = "https://www.taifex.com.tw/cht/3/dlPcRatioDown"
+TAIFEX_DAILY_FUTURES_REPORT_URL = "https://www.taifex.com.tw/cht/3/futDailyMarketReport"
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TWSE_SECTOR_TOTAL_RETURN_URL = "https://www.twse.com.tw/indicesReport/EFTRI"
 TWSE_REQUEST_INTERVAL_SECONDS = 1.0
@@ -62,6 +63,62 @@ class MarketSourceError(Exception):
         self.error_code = error_code
         self.message = message
         self.details = details or {}
+
+
+def fetch_taifex_daily_futures_report(trading_date: date) -> str:
+    """Fetch one official regular-session futures daily report by its trading date."""
+
+    payload = urllib.parse.urlencode(
+        {
+            "queryType": "2",
+            "marketCode": "0",
+            "dateaddcnt": "",
+            "commodity_id": "TX",
+            "commodity_id2": "",
+            "queryDate": trading_date.strftime("%Y/%m/%d"),
+            "MarketCode": "0",
+            "commodity_idt": "TX",
+            "commodity_id2t": "",
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        TAIFEX_DAILY_FUTURES_REPORT_URL,
+        data=payload,
+        headers={
+            "Accept": "text/html",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            document = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_daily_futures_http_error",
+            "TAIFEX daily futures report rejected the request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_daily_futures_unavailable",
+            "TAIFEX daily futures report is unavailable",
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_daily_futures_invalid_response",
+            "TAIFEX daily futures report is not valid UTF-8",
+        ) from exc
+    if not document.strip():
+        raise MarketSourceError(
+            4,
+            "taifex_daily_futures_empty",
+            "TAIFEX daily futures report is empty",
+        )
+    return document
 
 
 def fetch_finmind_entitlement(token: str) -> dict[str, int]:
