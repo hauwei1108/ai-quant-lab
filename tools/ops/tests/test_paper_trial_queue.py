@@ -1,6 +1,7 @@
 import unittest
+from datetime import date, datetime, timezone
 
-from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial
+from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context
 
 
 def admission(strategy_id: str, qualified_at: str, loss: int, **overrides):
@@ -18,6 +19,7 @@ def admission(strategy_id: str, qualified_at: str, loss: int, **overrides):
         "end_of_day_flat_required": True,
         "frozen_planned_loss_twd": loss,
         "qualification_reference": "workspace/validation/example.yaml",
+        "market_evidence_roots": ["workspace/data/market/finmind/TaiwanFuturesDaily/TMF"],
     }
     value.update(overrides)
     return value
@@ -48,3 +50,16 @@ class PaperTrialQueueTests(unittest.TestCase):
                 admission("same", "2026-08-29T10:00:00+08:00", 3000),
                 admission("same", "2026-08-30T10:00:00+08:00", 3000),
             ])
+
+    def test_context_is_bound_to_the_reserved_strategy_and_one_trial_day(self):
+        reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800, qualification_reference={"path": "workspace/validation/example.yaml", "sha256": "a" * 64})])
+        context = prepare_trial_context(
+            reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
+            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
+            now=datetime(2026, 8, 29, tzinfo=timezone.utc),
+        )
+        self.assertEqual(context["eligible_strategy_id"], "first")
+        self.assertEqual(context["maximum_planned_loss_twd"], 3800)
+        self.assertEqual(context["trial_date"], "2026-09-01")
+        self.assertEqual(context["automation_initial_state"], "PAUSED")
