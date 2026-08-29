@@ -57,7 +57,7 @@ from tools.common.provenance import (
     digest_matches as common_digest_matches,
     parse_artifact_reference,
 )
-from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial
+from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -8771,6 +8771,35 @@ def command_paper_trial_preview(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, Any]:
+    source = repository_path(args.admissions, "Paper Trial admissions")
+    admissions = load_document(source, "Paper Trial admissions")
+    if not isinstance(admissions, list):
+        raise CliError(2, "paper_trial_admissions_invalid", "Paper Trial admissions 必須是陣列")
+    try:
+        reservation = next_trial(admissions, absolute_planned_loss_twd=6000)
+        trial_day = parse_date(args.trial_date, "Trial交易日")
+        if not is_taifex_trading_date(trial_day):
+            raise CliError(2, "paper_trial_date_invalid", "Trial 必須是TAIFEX交易日")
+        reference = reservation.get("qualification_reference")
+        if not isinstance(reference, dict):
+            raise CliError(4, "paper_trial_qualification_invalid", "Trial 缺少 Qualification 參考")
+        qualification_path = repository_path(reference.get("path"), "Trial Qualification")
+        if digest(qualification_path) != reference.get("sha256"):
+            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 雜湊不一致")
+        qualification = load_document(qualification_path, "Trial Qualification")
+        if not isinstance(qualification, dict) or qualification.get("decision") != "eligible_for_experimental_paper":
+            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 不允許Experimental Paper")
+        context = prepare_trial_context(
+            reservation, trial_date=trial_day, release_id=args.release_id,
+            image_digest=args.image_digest, decision_sha256=digest(repository_path("workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", "Trial Decision")),
+            queue_contract_sha256=digest(repository_path("workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml", "Trial Queue Contract")), now=datetime.now(TAIPEI),
+        )
+    except PaperTrialQueueError as exc:
+        raise CliError(4, "paper_trial_context_invalid", str(exc)) from exc
+    return {"queue_preview": reservation, "trial_context": context, "context_sha256": hashlib.sha256((json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")).hexdigest(), "queue_enabled": False, "new_risk": False, "live_effect": "none"}
+
+
 def add_common_time(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
 
@@ -8810,6 +8839,12 @@ def build_parser() -> Parser:
     preview_trial = paper_trial_commands.add_parser("preview")
     preview_trial.add_argument("--admissions", required=True)
     preview_trial.set_defaults(handler=command_paper_trial_preview)
+    preview_context = paper_trial_commands.add_parser("preview-context")
+    preview_context.add_argument("--admissions", required=True)
+    preview_context.add_argument("--trial-date", required=True)
+    preview_context.add_argument("--release-id", required=True)
+    preview_context.add_argument("--image-digest", required=True)
+    preview_context.set_defaults(handler=command_paper_trial_preview_context)
 
     db = commands.add_parser("db")
     db_commands = db.add_subparsers(dest="db_command", required=True)
