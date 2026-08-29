@@ -89,6 +89,14 @@ func LoadInputSnapshot(path string) (InputSnapshot, string, error) {
 }
 
 func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now time.Time) error {
+	return validateInputSnapshot(repositoryRoot, snapshot, now, "tmf-foreign-options-agreement-only", "0.1.0", []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"})
+}
+
+func ValidateInputSnapshotForContext(repositoryRoot string, snapshot InputSnapshot, contextValue ExecutionContext, now time.Time) error {
+	return validateInputSnapshot(repositoryRoot, snapshot, now, contextValue.StrategyID(), contextValue.StrategyVersion(), contextValue.MarketEvidenceRoots())
+}
+
+func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now time.Time, strategyID, strategyVersion string, roots []string) error {
 	now = now.In(taipeiLocation())
 	issued := snapshot.IssuedAt.In(taipeiLocation())
 	expires := snapshot.ExpiresAt.In(taipeiLocation())
@@ -104,7 +112,7 @@ func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	if !snapshot.Position.Verified || !snapshot.Position.IdentifiersRedacted || snapshot.Position.Contracts < -1 || snapshot.Position.Contracts > 1 || positionAsOf.After(now) || positionAsOf.Before(issued.Add(-5*time.Minute)) || positionAsOf.After(issued.Add(5*time.Minute)) {
 		return fmt.Errorf("%w: Paper position", ErrInvalidDecision)
 	}
-	if snapshot.Strategy.ID != "tmf-foreign-options-agreement-only" || snapshot.Strategy.Version != "0.1.0" || snapshot.Strategy.Stage != "experimental_paper" {
+	if snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" {
 		return fmt.Errorf("%w: exact strategy", ErrInvalidDecision)
 	}
 	if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {
@@ -116,8 +124,14 @@ func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	seen := map[string]bool{}
 	for _, evidence := range snapshot.MarketFiles {
 		clean := filepath.ToSlash(filepath.Clean(evidence.Path))
-		if clean != evidence.Path || seen[clean] || !hashPattern.MatchString(evidence.SHA256) ||
-			(!strings.HasPrefix(clean, "workspace/data/market/finmind/TaiwanFuturesDaily/TMF/") && !strings.HasPrefix(clean, "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/")) {
+		allowed := false
+		for _, root := range roots {
+			if strings.HasPrefix(clean, root+"/") {
+				allowed = true
+				break
+			}
+		}
+		if clean != evidence.Path || seen[clean] || !hashPattern.MatchString(evidence.SHA256) || !allowed {
 			return fmt.Errorf("%w: market evidence path", ErrInvalidDecision)
 		}
 		content, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(clean)))

@@ -407,7 +407,7 @@ func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decisio
 
 func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest, premarketPath string, runtimeContext agentpaper.ExecutionContext, contextSHA string, decision agentpaper.Decision) error {
 	snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(inputPath)
-	if err != nil || agentpaper.ValidateInputSnapshot(repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, runningImageDigest) != nil {
+	if err != nil || agentpaper.ValidateInputSnapshotForContext(repositoryRoot, snapshot, runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, runningImageDigest) != nil {
 		return agentpaper.ErrInvalidDecision
 	}
 	if decision.Phase == agentpaper.PhaseIntraday {

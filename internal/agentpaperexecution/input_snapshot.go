@@ -52,12 +52,12 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if err != nil || !tradable {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("official trading date required")
 	}
-	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("active Agent Paper context required")
 	}
 	cycleID := "agent-paper-" + now.Format("20060102")
-	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID, Now: config.Now})
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now})
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
@@ -71,7 +71,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if !position.Verified {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
-	marketFiles, err := agentInputMarketFiles(config.RepositoryRoot)
+	marketFiles, err := agentInputMarketFiles(config.RepositoryRoot, contextValue.MarketEvidenceRoots())
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
@@ -81,7 +81,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	snapshot := agentpaper.InputSnapshot{
 		SchemaVersion: 1, TradingDate: now.Format(time.DateOnly), Phase: config.Phase,
-		IssuedAt: now, ExpiresAt: now.Add(25 * time.Minute), OperationalReleaseID: contextValue.OperationalReleaseID,
+		IssuedAt: now, ExpiresAt: now.Add(25 * time.Minute), OperationalReleaseID: contextValue.ReleaseID(),
 		ExactImageDigest: config.RunningImageDigest, TaskContextSHA256: contextSHA, Strategy: strategy,
 		MarketFiles:        marketFiles,
 		MarketBundleSHA256: config.MarketBundleSHA256,
@@ -96,7 +96,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 			return agentpaper.InputSnapshot{}, "", err
 		}
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
-		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, premarket.IssuedAt) != nil || agentpaper.ValidateContextDecision(contextValue, contextSHA, premarket) != nil {
+		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
 			return agentpaper.InputSnapshot{}, "", fmt.Errorf("valid same-day premarket decision required")
 		}
 		snapshot.PremarketDecisionSHA256, err = fileSHA(config.PremarketDecision)
@@ -110,7 +110,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	// fresh validation clock so a legitimate snapshot from those intervening
 	// seconds is not mistaken for future-dated account evidence.
 	validationNow := config.Now().In(agentTaipei())
-	if err = agentpaper.ValidateInputSnapshot(config.RepositoryRoot, snapshot, validationNow); err != nil {
+	if err = agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, contextValue, validationNow); err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
 	raw, err := json.Marshal(snapshot)
@@ -125,11 +125,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	return snapshot, hex.EncodeToString(value[:]), nil
 }
 
-func agentInputMarketFiles(root string) ([]agentpaper.EvidenceFile, error) {
-	allowed := []string{
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
-		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL",
-	}
+func agentInputMarketFiles(root string, allowed []string) ([]agentpaper.EvidenceFile, error) {
 	result := []agentpaper.EvidenceFile{}
 	for _, relativeRoot := range allowed {
 		absoluteRoot := filepath.Join(root, filepath.FromSlash(relativeRoot))
@@ -166,9 +162,9 @@ func agentInputMarketFiles(root string) ([]agentpaper.EvidenceFile, error) {
 	return result, nil
 }
 
-func agentInputStrategy(root string, contextValue agentpaper.RuntimeContext) (agentpaper.StrategyBinding, error) {
-	definition := filepath.Join(root, "strategies", "library", contextValue.EligibleStrategyID, contextValue.EligibleStrategyVersion+".yaml")
-	state := filepath.Join(root, "strategies", "state", contextValue.EligibleStrategyID, contextValue.EligibleStrategyVersion+".json")
+func agentInputStrategy(root string, contextValue agentpaper.ExecutionContext) (agentpaper.StrategyBinding, error) {
+	definition := filepath.Join(root, "strategies", "library", contextValue.StrategyID(), contextValue.StrategyVersion()+".yaml")
+	state := filepath.Join(root, "strategies", "state", contextValue.StrategyID(), contextValue.StrategyVersion()+".json")
 	definitionSHA, err := fileSHA(definition)
 	if err != nil {
 		return agentpaper.StrategyBinding{}, err
@@ -177,7 +173,7 @@ func agentInputStrategy(root string, contextValue agentpaper.RuntimeContext) (ag
 	if err != nil {
 		return agentpaper.StrategyBinding{}, err
 	}
-	return agentpaper.StrategyBinding{ID: contextValue.EligibleStrategyID, Version: contextValue.EligibleStrategyVersion, Stage: "experimental_paper", DefinitionSHA256: definitionSHA, StateSHA256: stateSHA}, nil
+	return agentpaper.StrategyBinding{ID: contextValue.StrategyID(), Version: contextValue.StrategyVersion(), Stage: "experimental_paper", DefinitionSHA256: definitionSHA, StateSHA256: stateSHA}, nil
 }
 
 func fileSHA(path string) (string, error) {

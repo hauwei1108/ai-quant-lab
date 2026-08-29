@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,7 @@ type TrialRuntimeContext struct {
 	ExactImageDigest        string    `json:"exact_image_digest"`
 	DecisionSHA256          string    `json:"decision_sha256"`
 	QueueContractSHA256     string    `json:"queue_contract_sha256"`
+	MarketEvidenceRoots     []string  `json:"market_evidence_roots"`
 }
 
 // ExecutionContext is the small seam consumed by all Paper Runtime phases.
@@ -122,6 +124,30 @@ func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
 	}
 	return 0
 }
+func (c ExecutionContext) StrategyID() string {
+	if c.trial != nil {
+		return c.trial.EligibleStrategyID
+	}
+	if c.fixed != nil {
+		return c.fixed.EligibleStrategyID
+	}
+	return ""
+}
+func (c ExecutionContext) StrategyVersion() string {
+	if c.trial != nil {
+		return c.trial.EligibleStrategyVersion
+	}
+	if c.fixed != nil {
+		return c.fixed.EligibleStrategyVersion
+	}
+	return ""
+}
+func (c ExecutionContext) MarketEvidenceRoots() []string {
+	if c.trial != nil {
+		return append([]string(nil), c.trial.MarketEvidenceRoots...)
+	}
+	return []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}
+}
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.trial != nil {
 		return ValidateTrialDecision(root, *c.trial, sha, decision, now)
@@ -151,7 +177,7 @@ func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	now = now.In(taipeiLocation())
-	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
+	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", value.DecisionSHA256}, {paperTrialQueueContractPath, value.QueueContractSHA256}}
@@ -166,6 +192,21 @@ func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 	}
 	digestValue := sha256.Sum256(raw)
 	return value, hex.EncodeToString(digestValue[:]), nil
+}
+
+func validMarketEvidenceRoots(roots []string) bool {
+	if len(roots) == 0 || len(roots) > 8 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, root := range roots {
+		clean := filepath.ToSlash(filepath.Clean(root))
+		if clean != root || !strings.HasPrefix(root, "workspace/data/market/") || seen[root] {
+			return false
+		}
+		seen[root] = true
+	}
+	return true
 }
 
 func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (RuntimeContext, string, error) {
