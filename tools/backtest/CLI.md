@@ -109,6 +109,11 @@ TAIFEX 日盤最後最佳買賣價，且只保留與當日 FinMind TX 成交量�
 下一日同契約、到期安全且完整 open/close 的日子計作空方事件；它不讀報酬、不算 PnL、不產生 Signal，
 也不支援 Paper 或 Live。
 
+`tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday` 同樣只做 Coverage：只限先前完成日為
+Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX open-to-close 非零。當日下跌只計
+隔日多方候選、當日上漲只計隔日空方候選；同樣要求同契約、到期安全與下一完整日盤，並且不讀報酬、
+不算 PnL、不產生 Signal、Paper 或 Live 權限。
+
 - 2026-08-22 之後建立的新研究週期，Config 評估區間與 Coverage 用途必須符合
   `rules/research-sample-recency.md` 事前固定的舊資料壓力、近期 OOS 與最後未看樣本分工；CLI
   只計數，不替 Agent 選擇或改寫窗口。

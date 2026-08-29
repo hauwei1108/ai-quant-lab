@@ -55,6 +55,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
     "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
+    "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
 }
 SUPPORTED_STRATEGIES = [
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
@@ -2825,6 +2826,59 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_events_each_recent_window": 30,
             "recent_windows": normalized_windows,
         }
+    if engine_id == "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIFEX-TX-CLOSING-BID-ASK",
+            "source_dataset": "DailyMarketReportFutClosingBidAsk",
+            "source_contract": "explicit_TX_monthly_contract_matching_finmind_day_front_contract",
+            "signal_session": "position",
+            "metric": "final_bid_ask_relative_spread",
+            "spread_formula": "(best_ask-best_bid)/((best_ask+best_bid)/2)",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.80,
+            "percentile_method": "nearest_rank",
+            "require_nonzero_tx_signal_day_open_to_close": True,
+            "maximum_execution_calendar_gap_days": 4,
+            "minimum_trading_days_to_expiry": 3,
+            "direction_alignment": "Sideway_negative_TX_long_positive_TX_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_long_events") != 30
+            or event_filter.get("minimum_short_events") != 30
+            or event_filter.get("minimum_events_each_recent_window") != 40
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "收盤買賣價差 Sideway Coverage 必須維持官方雙邊報價、反轉映射與事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": 30,
+            "minimum_short_events": 30,
+            "minimum_events_each_recent_window": 40,
+            "recent_windows": normalized_windows,
+        }
     return profile
 
 
@@ -2890,7 +2944,7 @@ def nearest_rank_percentile(values: list[float], fraction: float) -> float:
     return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
 
 
-def closing_bid_ask_spread_bear_event_coverage(
+def closing_bid_ask_spread_event_coverage(
     series: list[dict[str, Any]],
     tags: list[dict[str, Any]],
     quote_rows: list[dict[str, Any]],
@@ -2900,7 +2954,7 @@ def closing_bid_ask_spread_bear_event_coverage(
     minimum_expiry_days: int,
     recent_windows: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Count prior-only high-spread Bear-short events without reading returns or P&L."""
+    """Count prior-only high-spread events without reading returns or P&L."""
 
     event_filter = profile["event_filter"]
     quotes = {
@@ -2915,6 +2969,7 @@ def closing_bid_ask_spread_bear_event_coverage(
     prior_spreads: list[float] = []
     quoted_front_observations = 0
     threshold_ready_observations = 0
+    eligible_long_events = 0
     eligible_short_events = 0
     applicable_by_regime: dict[str, int] = defaultdict(int)
 
@@ -2958,24 +3013,35 @@ def closing_bid_ask_spread_bear_event_coverage(
                         for item in (observation, next_observation)
                     )
                 ):
-                    eligible_short_events += 1
-                    applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
-                    for window in recent_windows:
-                        if (
-                            parse_day(window["start"], "近期窗口開始日期")
-                            <= observation_day
-                            <= parse_day(window["end"], "近期窗口結束日期")
-                        ):
-                            window_counts[str(window["name"])] += 1
+                    position: str | None = None
+                    alignment = event_filter["direction_alignment"]
+                    if alignment == "Bear_short":
+                        position = "short"
+                    elif alignment == "Sideway_negative_TX_long_positive_TX_short":
+                        signal_move = float(observation["close"]) - float(observation["open"])
+                        position = "long" if signal_move < 0 else "short" if signal_move > 0 else None
+                    else:
+                        raise CliError(4, "coverage_direction_invalid", "收盤買賣價差 Coverage 方向映射無效")
+                    if position is not None:
+                        eligible_long_events += int(position == "long")
+                        eligible_short_events += int(position == "short")
+                        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+                        for window in recent_windows:
+                            if (
+                                parse_day(window["start"], "近期窗口開始日期")
+                                <= observation_day
+                                <= parse_day(window["end"], "近期窗口結束日期")
+                            ):
+                                window_counts[str(window["name"])] += 1
 
         if spread is not None:
             prior_spreads.append(spread)
 
     return {
-        "eligible_regime_observations": eligible_short_events,
-        "eligible_long_events": 0,
+        "eligible_regime_observations": eligible_long_events + eligible_short_events,
+        "eligible_long_events": eligible_long_events,
         "eligible_short_events": eligible_short_events,
-        "minimum_long_events": 0,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
         "minimum_short_events": int(event_filter["minimum_short_events"]),
         "quoted_front_contract_observations": quoted_front_observations,
         "threshold_ready_observations": threshold_ready_observations,
@@ -20302,7 +20368,10 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
-    if profile.get("engine_id") == "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday":
+    if profile.get("engine_id") in {
+        "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
+        "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
+    }:
         if product_spec is None:
             raise CliError(4, "product_spec_required", "收盤買賣價差 Coverage 必須驗證 TX 到期安全")
         event_filter = profile["event_filter"]
@@ -20316,6 +20385,12 @@ def command_coverage(args: argparse.Namespace):
         ):
             if config.get(field) != event_filter[field]:
                 raise CliError(2, "research_coverage_event_config_mismatch", "收盤買賣價差 Coverage Config 必須與 Candidate 凍結規則一致")
+        if (
+            profile.get("engine_id") == "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday"
+            and config.get("require_nonzero_tx_signal_day_open_to_close")
+            != event_filter["require_nonzero_tx_signal_day_open_to_close"]
+        ):
+            raise CliError(2, "research_coverage_event_config_mismatch", "收盤買賣價差 Sideway Coverage 必須保留當日方向反轉映射")
         if config.get("recent_oos_windows") != event_filter["recent_windows"]:
             raise CliError(2, "research_coverage_recent_window_invalid", "收盤買賣價差 Coverage 必須與 Candidate 凍結近期窗口一致")
         for observation in series:
@@ -20405,8 +20480,11 @@ def command_coverage(args: argparse.Namespace):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
     exact_event_coverage: dict[str, Any] = {}
-    if profile.get("engine_id") == "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday":
-        exact_event_coverage = closing_bid_ask_spread_bear_event_coverage(
+    if profile.get("engine_id") in {
+        "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
+        "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
+    }:
+        exact_event_coverage = closing_bid_ask_spread_event_coverage(
             series,
             coverage_tags,
             closing_bid_ask_rows,
@@ -21047,6 +21125,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
                 "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
+                "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -21132,6 +21211,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
                 "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
+                "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):

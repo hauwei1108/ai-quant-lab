@@ -1,0 +1,23 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260829-taifex-closing-bid-ask-spread-sideway-reversal
+concluded_at: 2026-08-29T13:45:59+08:00
+status: rejected_coverage_insufficient_before_performance
+decision: no_backtest_run
+plain_language_conclusion: >-
+  Sideway Low／Normal 中，收盤買賣價差高檔且當日方向明確的隔日反轉，只有 44 次真正可執行事件；
+  其中多方 26、空方 18。這低於事前規定的總數 120、各方向 30 與兩段近期資料各 40，不能可靠測試，直接停止且不計算盈虧。
+coverage:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 0b2607f4b22e1796a8793a086d0582c65e2ed3d5e434037d4e78f82232fb1a2f
+  events: {total: 44, long: 26, short: 18, required_total: 120, required_long: 30, required_short: 30, recent_oos_1: 20, recent_oos_2: 24, required_each_recent_window: 40}
+  data_period_used: 2018-01-01 through 2024-12-31
+  performance_metrics_calculated: false
+  signal_generated: false
+no_rescue:
+  threshold_changed: false
+  regime_changed: false
+  direction_mapping_changed: false
+  event_minimum_lowered: false
+  final_unseen_annual_archive_opened: false
+effects: {strategy_library: none, coverage: rejected, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}
+next_frontier: do not extend the closing-bid-ask family without a separately frozen mechanism. Return to a non-liquidity data family with a daily observation rate high enough for two recent OOS windows.

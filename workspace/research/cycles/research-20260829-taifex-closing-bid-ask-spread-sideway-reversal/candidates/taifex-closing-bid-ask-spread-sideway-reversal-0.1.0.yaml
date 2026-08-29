@@ -1,0 +1,97 @@
+candidate_schema_version: 5
+strategy_id: tx-taifex-closing-bid-ask-spread-sideway-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-29T13:45:00+08:00
+owner: Research Agent
+engine_id: tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low 或 Normal 中，收盤最佳買賣價差異常擴大且當日 TX 有方向移動時，可能是臨收盤暫時流動性緊縮；隔日 TX 日盤傾向反向。
+falsifiable_claim: 兩段近期 OOS 各至少 40 筆、合計至少 120 筆真正可執行事件，且多空各至少 30 筆，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: signal-day front TX contract final bid-ask spread is at or above its prior-only 80th percentile while prior-completed Regime is Sideway Low or Normal and signal-day TX open-to-close is nonzero
+  direction: signal-day TX down means next-day long; signal-day TX up means next-day short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit front contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIFEX-TX-CLOSING-BID-ASK
+  source_dataset: DailyMarketReportFutClosingBidAsk
+  source_contract: explicit_TX_monthly_contract_matching_finmind_day_front_contract
+  signal_session: position
+  metric: final_bid_ask_relative_spread
+  spread_formula: (best_ask-best_bid)/((best_ask+best_bid)/2)
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  percentile_method: nearest_rank
+  require_nonzero_tx_signal_day_open_to_close: true
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only same-day front-contract complete final bid and ask form a spread observation
+  - percentile reference excludes the signal day and all future days
+  - only prior-completed Sideway Low or Normal permits a position
+  - signal-day negative TX open-to-close maps only to next-day long and positive maps only to next-day short
+  - missing bid or ask on the selected front contract, contract change, a gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}]
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 40 exact executable events in either 2019-2021 or 2022-2024 recent OOS window
+  - fewer than 120 exact executable events across the two windows
+  - fewer than 30 exact executable long or 30 short events
+  - any integrity failure
+research_lineage:
+  family_id: taifex-closing-bid-ask-spread-sideway-reversal
+  cycle_id: research-20260829-taifex-closing-bid-ask-spread-sideway-reversal
+  hypothesis_fingerprint: pending_coverage_engine_fingerprint
+  related_rejection: tx-taifex-closing-bid-ask-spread-bear-continuation@0.2.0 was rejected before performance because its Bear-short continuation event count was insufficient; this hypothesis changes the economic mechanism, eligible regime and mapping from signal-day direction to position.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Sideway is more frequent than Bear, while the price-direction reversal makes a temporary closing liquidity shock economically distinct from Bear continuation.
+  data_reuse_disclosure: official 2018-2024 annual archives are reused after only a Bear event-count precheck with no performance. This candidate remains exploratory-only; any formal promotion requires an AWS Development rerun on a frozen source contract.
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIFEX-TX-CLOSING-BID-ASK
+    source_dataset: DailyMarketReportFutClosingBidAsk
+    source_contract: explicit_TX_monthly_contract_matching_finmind_day_front_contract
+    signal_session: position
+    metric: final_bid_ask_relative_spread
+    spread_formula: (best_ask-best_bid)/((best_ask+best_bid)/2)
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.80
+    percentile_method: nearest_rank
+    require_nonzero_tx_signal_day_open_to_close: true
+    maximum_execution_calendar_gap_days: 4
+    minimum_trading_days_to_expiry: 3
+    minimum_long_events: 30
+    minimum_short_events: 30
+    minimum_events_each_recent_window: 40
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2021-12-30'}
+      - {name: recent_oos_2, start: '2022-01-03', end: '2024-12-31'}
+    direction_alignment: Sideway_negative_TX_long_positive_TX_short

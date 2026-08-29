@@ -1,0 +1,26 @@
+backtest_config_schema_version: 1
+config_id: taifex-closing-bid-ask-spread-sideway-reversal-recent-pre-holdout-2019-2024
+status: frozen
+mode: research
+product: TX
+session: day
+start_date: 2018-01-01
+end_date: 2024-12-31
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2024-12-31
+reference_observations: 252
+minimum_prior_observations: 126
+upper_percentile: 0.80
+percentile_method: nearest_rank
+require_nonzero_tx_signal_day_open_to_close: true
+maximum_execution_calendar_gap_days: 4
+minimum_trading_days_to_expiry: 3
+recent_oos_windows:
+  - {name: recent_oos_1, start: '2019-01-02', end: '2021-12-30'}
+  - {name: recent_oos_2, start: '2022-01-03', end: '2024-12-31'}
+final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: sealed}
+performance_metrics: forbidden_in_coverage_scope
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

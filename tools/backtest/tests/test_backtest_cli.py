@@ -70,6 +70,21 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
 
 
 class TaifexClosingBidAskCoverageTests(unittest.TestCase):
+    def test_sideway_candidate_preserves_both_directional_event_gates(self):
+        candidate_path = (
+            Path(__file__).resolve().parents[3]
+            / "workspace"
+            / "research"
+            / "cycles"
+            / "research-20260829-taifex-closing-bid-ask-spread-sideway-reversal"
+            / "candidates"
+            / "taifex-closing-bid-ask-spread-sideway-reversal-0.1.0.yaml"
+        )
+        candidate, _, _ = BACKTEST.load_yaml(str(candidate_path), "Research Candidate")
+        profile = BACKTEST.research_coverage_profile(candidate)
+        self.assertEqual(profile["event_filter"]["minimum_long_events"], 30)
+        self.assertEqual(profile["event_filter"]["minimum_short_events"], 30)
+
     def test_nearest_rank_uses_only_prior_complete_spreads(self):
         start = date(2024, 1, 1)
         series = []
@@ -108,11 +123,13 @@ class TaifexClosingBidAskCoverageTests(unittest.TestCase):
                 "minimum_prior_observations": 126,
                 "upper_percentile": 0.80,
                 "maximum_execution_calendar_gap_days": 4,
+                "minimum_long_events": 0,
                 "minimum_short_events": 1,
                 "minimum_events_each_recent_window": 1,
+                "direction_alignment": "Bear_short",
             },
         }
-        result = BACKTEST.closing_bid_ask_spread_bear_event_coverage(
+        result = BACKTEST.closing_bid_ask_spread_event_coverage(
             series,
             [{"direction": "Bear", "volatility": "Normal"}] * len(series),
             quote_rows,
@@ -131,6 +148,70 @@ class TaifexClosingBidAskCoverageTests(unittest.TestCase):
         self.assertEqual(result["eligible_short_events"], 1)
         self.assertEqual(result["recent_window_event_counts"], {"recent_oos_1": 1})
         self.assertEqual(BACKTEST.nearest_rank_percentile([1.0, 2.0, 3.0, 4.0], 0.80), 4.0)
+
+    def test_sideway_mapping_reverses_the_signal_day_direction(self):
+        start = date(2024, 1, 1)
+        series = []
+        quote_rows = []
+        for index in range(128):
+            trading_day = start + timedelta(days=index)
+            series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202406",
+                    "open": 18000.0,
+                    "close": 17990.0 if index == 126 else 18010.0,
+                    "trading_days_to_last_trading_day": 10,
+                }
+            )
+            quote_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract_date": "202406",
+                    "best_bid": 18000.0,
+                    "best_ask": 18002.0 if index != 126 else 18040.0,
+                }
+            )
+        profile = {
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ]
+            },
+            "event_filter": {
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "maximum_execution_calendar_gap_days": 4,
+                "minimum_long_events": 1,
+                "minimum_short_events": 1,
+                "minimum_events_each_recent_window": 1,
+                "direction_alignment": "Sideway_negative_TX_long_positive_TX_short",
+            },
+        }
+        result = BACKTEST.closing_bid_ask_spread_event_coverage(
+            series,
+            [{"direction": "Sideway", "volatility": "Normal"}] * len(series),
+            quote_rows,
+            profile,
+            start + timedelta(days=126),
+            start + timedelta(days=127),
+            3,
+            [
+                {
+                    "name": "recent_oos_1",
+                    "start": (start + timedelta(days=126)).isoformat(),
+                    "end": (start + timedelta(days=127)).isoformat(),
+                }
+            ],
+        )
+        self.assertEqual(result["eligible_long_events"], 1)
+        self.assertEqual(result["eligible_short_events"], 0)
+        self.assertEqual(result["minimum_long_events"], 1)
 
 
 def operational_session_envelope(

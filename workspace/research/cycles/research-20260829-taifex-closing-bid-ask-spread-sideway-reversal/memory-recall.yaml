@@ -1,0 +1,12 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260829-taifex-closing-bid-ask-spread-sideway-reversal
+as_of: 2026-08-29T13:45:00+08:00
+index:
+  path: workspace/memory/indexes/2026-08-29/memory-index-90fa2bc915c15a402db3.json
+  sha256: ec7d0972ca7db2cf5dd05c9382828e8a58cad3b30e15fb30b5f2652fec8e6859
+query: TAIFEX closing bid ask spread liquidity Sideway reversal high frequency rejected
+recall:
+  path: workspace/memory/recalls/2026-08-29/memory-recall-964fed82c3400b8fe62f.json
+  sha256: a70253bd7e61349e49b3e65d28d2aff78dbf58767b633c748845c8b52447ecad
+  result_count: 0
+conclusion: No directly equivalent official closing bid-ask Sideway reversal or rejection was recalled. The immediately preceding Bear-continuation rule is a distinct, coverage-insufficient family result and must not be rescued by changing its threshold or direction.
