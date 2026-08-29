@@ -1,0 +1,42 @@
+drift_benchmark_diagnostic_schema_version: 1
+diagnostic_id: tx-us-linkage-drift-versus-bull-slow-trend-2019-2025
+status: frozen_before_benchmark_run
+mode: research
+created_at: 2026-08-29T10:00:00+08:00
+owner: Backtest Agent
+purpose: >-
+  僅診斷市場變質警報是否在既有 Bull 慢速趨勢交易進場日標記出較差的交易子集；
+  不建立被過濾後策略、不授予策略升級或 Paper 權限。
+benchmark:
+  strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+  version: 0.1.0
+  engine_id: tx-trend-following
+  config:
+    path: workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/configs/tx-bull-slow-trend-diagnostic-2019-2025.yaml
+    sha256: bffa865bf995512b5ce3eb6dd75a6b26bbe51a179eacb8b16428745e1497ad2e
+  data_product: TX
+  evaluation_period: 2019-01-02 through 2025-08-19
+drift_gate:
+  plan:
+    path: workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/research-plan.yaml
+    sha256: 039ff2f84b5e54421fa44e25a8caf7843b0daf3aedfd0b672d6a3cc562f9b5ae
+  coverage:
+    path: workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/coverage/pre-holdout.json
+    sha256: 4e1360d5088dba029640bb86862717dcf77317638e7dbb17b329d4a2e72a95bb
+tagging_rule: A completed benchmark round trip is drift-tagged only when its entry_date is a cash_only_research_gate date; no entry, exit, holding, direction, cost or PnL is changed.
+predeclared_diagnostic_gates:
+  minimum_drift_tagged_round_trips: 10
+  minimum_stable_round_trips: 20
+  support_condition: drift-tagged mean net PnL is strictly below stable mean net PnL
+  contrary_condition: drift-tagged mean net PnL is greater than or equal to stable mean net PnL
+interpretation:
+  support: The gate is worth testing only as a research-screen for a future independently designed candidate.
+  contrary_or_inconclusive: The gate is not used for any later strategy filter.
+prohibitions:
+  - no filtered-counterfactual PnL or adjusted backtest is calculated
+  - no benchmark rule, entry, exit, holding period, cost or Risk rule may change
+  - no existing rejected strategy is rescued
+  - no active Experimental Paper strategy is read, changed or gated
+  - no Strategy, Paper, Risk, Broker, Automation or Live effect
+known_data_reuse: The Bull slow trend and its historical PnL are known exploratory results, so this diagnostic cannot qualify or rehabilitate it.
+effects: {strategy_library: none, qualification: none, paper: none, risk: none, broker: none, automation: none, live: none}

@@ -832,6 +832,45 @@ class TxUsLinkageDriftCoverageTests(unittest.TestCase):
                 BACKTEST.OFFICIAL_US_RISK_ROOT = original_root
         self.assertEqual(raised.exception.error_code, "bounded_us_risk_missing")
 
+    def test_drift_diagnostic_tags_existing_trades_without_filtering_them(self):
+        drift_rows = [
+            {"date": date(2025, 1, index + 1), "cash_only_research_gate": index < 10}
+            for index in range(30)
+        ]
+        trades = [
+            {
+                "entry_date": date(2025, 1, index + 1).isoformat(),
+                "net_pnl_points": -10.0 if index < 10 else 5.0,
+            }
+            for index in range(30)
+        ]
+
+        result = BACKTEST.diagnose_tx_us_linkage_drift_benchmark(
+            trades,
+            drift_rows,
+            minimum_drift_tagged_round_trips=10,
+            minimum_stable_round_trips=20,
+        )
+
+        self.assertEqual(result["decision"], "gate_warns_of_worse_trade_subset")
+        self.assertEqual(result["drift_tagged_round_trips"], 10)
+        self.assertEqual(result["stable_round_trips"], 20)
+        self.assertFalse(result["filtered_counterfactual_calculated"])
+
+    def test_parser_routes_drift_diagnostic_command(self):
+        args = BACKTEST.parser().parse_args(
+            [
+                "drift-diagnostic",
+                "--plan",
+                "benchmark-plan.yaml",
+                "--run",
+                "bt-0123456789abcdefabcd",
+                "--output",
+                "workspace/research/cycles/drift/diagnostic.json",
+            ]
+        )
+        self.assertIs(args.handler, BACKTEST.command_drift_diagnostic)
+
 
 class ResearchCoveragePrecheckTests(unittest.TestCase):
     def setUp(self):

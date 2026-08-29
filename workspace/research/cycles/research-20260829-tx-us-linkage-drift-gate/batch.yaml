@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260829-tx-us-linkage-drift-gate
 created_at: 2026-08-29T08:15:00+08:00
 owner: Research Agent
-status: coverage_sufficient_benchmark_selection_required
+status: diagnostic_inconclusive_no_strategy_effect
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 mode: research
 objective: 驗證台指與美股風險資料的連動是否出現結構改變，以研究用空手閘門辨識不應信任舊策略的市場。
@@ -10,7 +10,7 @@ memory_recall: memory-recall.yaml
 plan: research-plan.yaml
 tool_gap: tool-gaps/tx-us-linkage-drift-gate-coverage.md
 selection_before_results: true
-performance_accessed: false
+performance_accessed: true
 coverage:
   command: backtest drift-coverage
   run_id: 3173bd4b1c364795969226994378b878
@@ -20,7 +20,20 @@ coverage:
   cash_only_research_gate_observations: 245
   window_counts: {historical_mechanism: 124, recent_oos: 79}
   performance_calculated: false
-next_step: Human chooses whether this research-only gate remains a research-screen or is compared against one explicitly named non-Paper benchmark; it must not modify or rescue any current strategy.
+next_step: Do not apply this gate to an existing strategy; continue independent day-flat strategy discovery without reusing this inconclusive diagnostic as a filter.
+benchmark_diagnostic:
+  plan: benchmark-plan.yaml
+  run_id: bt-6749af93ee24555536b6
+  run_sha256: 6d2e2843a38a957f379088fe806269f61debf9c2dce279f8e282218d7866a899
+  artifact: diagnostics/bull-slow-trend-2019-2025.json
+  sha256: 834d5e6eb7eade100e99f4f91dcf8b62a1647281f5b32c5921e3614bd936cbd7
+  decision: diagnostic_inconclusive
+  drift_tagged_round_trips: 8
+  stable_round_trips: 52
+  minimum_drift_tagged_round_trips: 10
+  filtered_counterfactual_calculated: false
+  strategy_modified: false
+result: conclusion.yaml
 paper_effect: none
 risk_effect: none
 broker_effect: none

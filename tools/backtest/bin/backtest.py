@@ -184,6 +184,7 @@ from tools.backtest.lib.global_risk_intraday import (
 from tools.backtest.lib.tx_us_linkage_drift import (
     TxUsLinkageDriftError,
     build_drift_coverage,
+    diagnose_benchmark as diagnose_tx_us_linkage_drift_benchmark,
     validate_plan as validate_tx_us_linkage_drift_plan,
 )
 from tools.backtest.lib.regime_transition_intraday import (
@@ -21131,6 +21132,171 @@ def command_drift_coverage(args: argparse.Namespace):
     )
 
 
+def command_drift_diagnostic(args: argparse.Namespace):
+    """Diagnose a frozen benchmark by entry-date tags without changing its trades."""
+
+    plan, plan_path, plan_hash = load_yaml(args.plan, "TX–US drift benchmark plan")
+    try:
+        benchmark = dict(plan["benchmark"])
+        benchmark_config = dict(benchmark["config"])
+        gate = dict(plan["drift_gate"])
+        gate_plan = dict(gate["plan"])
+        gate_coverage = dict(gate["coverage"])
+        diagnostic_gates = dict(plan["predeclared_diagnostic_gates"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CliError(2, "tx_us_linkage_diagnostic_plan_invalid", "TX–US drift benchmark plan is incomplete") from exc
+    expected_plan = {
+        "drift_benchmark_diagnostic_schema_version": 1,
+        "diagnostic_id": "tx-us-linkage-drift-versus-bull-slow-trend-2019-2025",
+        "status": "frozen_before_benchmark_run",
+        "mode": "research",
+        "tagging_rule": "A completed benchmark round trip is drift-tagged only when its entry_date is a cash_only_research_gate date; no entry, exit, holding, direction, cost or PnL is changed.",
+    }
+    if (
+        any(plan.get(key) != value for key, value in expected_plan.items())
+        or benchmark.get("strategy_id") != "tx-bull-slow-dual-moving-average-regime-specialist"
+        or str(benchmark.get("version")) != "0.1.0"
+        or benchmark.get("engine_id") != "tx-trend-following"
+        or benchmark.get("data_product") != "TX"
+        or benchmark.get("evaluation_period") != "2019-01-02 through 2025-08-19"
+        or benchmark_config.get("path")
+        != "workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/configs/tx-bull-slow-trend-diagnostic-2019-2025.yaml"
+        or gate_plan.get("path")
+        != "workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/research-plan.yaml"
+        or gate_coverage.get("path")
+        != "workspace/research/cycles/research-20260829-tx-us-linkage-drift-gate/coverage/pre-holdout.json"
+        or diagnostic_gates.get("minimum_drift_tagged_round_trips") != 10
+        or diagnostic_gates.get("minimum_stable_round_trips") != 20
+        or diagnostic_gates.get("support_condition")
+        != "drift-tagged mean net PnL is strictly below stable mean net PnL"
+        or plan.get("effects", {}).get("paper") != "none"
+    ):
+        raise CliError(2, "tx_us_linkage_diagnostic_plan_invalid", "TX–US drift benchmark plan violates its frozen contract")
+    config_path = (ROOT / str(benchmark_config["path"])).resolve()
+    method_plan_path = (ROOT / str(gate_plan["path"])).resolve()
+    coverage_path = (ROOT / str(gate_coverage["path"])).resolve()
+    if (
+        not config_path.is_file()
+        or not method_plan_path.is_file()
+        or not coverage_path.is_file()
+        or file_hash(config_path) != benchmark_config.get("sha256")
+        or file_hash(method_plan_path) != gate_plan.get("sha256")
+        or file_hash(coverage_path) != gate_coverage.get("sha256")
+    ):
+        raise CliError(4, "tx_us_linkage_diagnostic_binding_invalid", "TX–US drift benchmark inputs no longer match their frozen hashes")
+    try:
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "tx_us_linkage_diagnostic_binding_invalid", "TX–US drift Coverage artifact is invalid") from exc
+    if (
+        coverage_artifact.get("tx_us_linkage_drift_coverage_schema_version") != 1
+        or coverage_artifact.get("decision") != "coverage_sufficient"
+        or coverage_artifact.get("method_plan", {}).get("sha256") != gate_plan.get("sha256")
+        or coverage_artifact.get("performance_metrics_calculated") is not False
+        or coverage_artifact.get("signal_generated") is not False
+    ):
+        raise CliError(4, "tx_us_linkage_diagnostic_binding_invalid", "TX–US drift Coverage artifact is not an eligible no-PnL input")
+    run, run_path = load_run(args.run)
+    if (
+        run.get("execution_status") != "completed"
+        or run.get("strategy_id") != benchmark.get("strategy_id")
+        or str(run.get("strategy_version")) != str(benchmark.get("version"))
+        or run.get("engine_id") != benchmark.get("engine_id")
+        or run.get("data_product") != benchmark.get("data_product")
+        or not any(
+            item.get("type") == "config" and item.get("sha256") == benchmark_config.get("sha256")
+            for item in run.get("evidence", [])
+        )
+        or not all(
+            item.get("bounded_research_snapshot") is True
+            for item in run.get("evidence", [])
+            if item.get("type") == "market_manifest"
+        )
+    ):
+        raise CliError(4, "tx_us_linkage_diagnostic_run_invalid", "Benchmark Run does not match the frozen bounded diagnostic contract")
+    method_plan, _, method_plan_hash = load_yaml(str(method_plan_path), "TX–US linkage drift plan")
+    if method_plan_hash != gate_plan.get("sha256"):
+        raise CliError(4, "tx_us_linkage_diagnostic_binding_invalid", "TX–US drift method plan hash changed")
+    try:
+        parameters = validate_tx_us_linkage_drift_plan(method_plan)
+    except TxUsLinkageDriftError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    start = date(2016, 8, 12)
+    end = parameters["recent_window"][1]
+    tx_rows, tx_evidence = load_bounded_market_history("TX", start, end)
+    us_rows, us_evidence = load_bounded_official_us_risk_market(start, end)
+    try:
+        drift = build_drift_coverage(front_series(tx_rows, "day"), us_rows, parameters)
+        diagnostic = diagnose_tx_us_linkage_drift_benchmark(
+            list(run.get("result", {}).get("round_trip_log", [])),
+            drift["drift_rows"],
+            minimum_drift_tagged_round_trips=int(
+                diagnostic_gates["minimum_drift_tagged_round_trips"]
+            ),
+            minimum_stable_round_trips=int(diagnostic_gates["minimum_stable_round_trips"]),
+        )
+    except TxUsLinkageDriftError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    evidence = [
+        {"type": "drift_benchmark_plan", "path": str(plan_path), "sha256": plan_hash},
+        {"type": "benchmark_run", "path": str(run_path), "sha256": file_hash(run_path)},
+        {"type": "drift_coverage", "path": str(coverage_path), "sha256": file_hash(coverage_path)},
+        *tx_evidence,
+        *us_evidence,
+    ]
+    diagnostic_id = "drift-diagnostic-" + hashlib.sha256(
+        "|".join(item["sha256"] for item in evidence).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "tx_us_linkage_drift_diagnostic_schema_version": 1,
+        "diagnostic_id": diagnostic_id,
+        "created_at": now(),
+        "decision": diagnostic["decision"],
+        "benchmark": {
+            "run_id": run.get("run_id"),
+            "strategy_id": run.get("strategy_id"),
+            "strategy_version": run.get("strategy_version"),
+        },
+        "diagnostic": diagnostic,
+        "evidence": evidence,
+        "filtered_counterfactual_calculated": False,
+        "strategy_modified": False,
+        "qualification_effect": "none",
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "automation_effect": "none",
+        "live_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "tx_us_linkage_diagnostic_artifact_conflict",
+        "既有 TX–US linkage drift diagnostic Artifact 不可覆寫",
+    )
+    return (
+        output(
+            "drift-diagnostic",
+            data={
+                "diagnostic_id": diagnostic_id,
+                "decision": diagnostic["decision"],
+                "diagnostic": diagnostic,
+                "artifact": str(target),
+                "sha256": file_hash(target),
+                "filtered_counterfactual_calculated": False,
+                "strategy_modified": False,
+                "lifecycle_effect": "none",
+            },
+            evidence=evidence,
+            warnings=[
+                "結果只診斷既有交易的進場日標籤，不會建立過濾後策略或改變任何 Strategy／Paper。"
+            ],
+        ),
+        0,
+    )
+
+
 def command_signal(args: argparse.Namespace):
     strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
     engine_id = strategy_engine_id(strategy, args.strategy)
@@ -21362,8 +21528,13 @@ def command_run(args: argparse.Namespace):
     validate_product_alignment(strategy, product_spec, args.data, config)
     start = parse_day(config.get("start_date"), "開始日期")
     end = parse_day(config.get("end_date"), "結束日期")
+    bounded_research_snapshot = config.get("research_only_bounded_snapshot", False)
+    if not isinstance(bounded_research_snapshot, bool):
+        raise CliError(2, "config_invalid", "research_only_bounded_snapshot 必須是布林值")
     rows, data_evidence = (
-        load_bounded_market_snapshot(args.data, start, end)
+        load_bounded_market_history(args.data, start, end)
+        if bounded_research_snapshot
+        else load_bounded_market_snapshot(args.data, start, end)
         if engine_id in {
             "tx-large-trader-open-interest-intraday",
             "tx-market-open-interest-intraday",
@@ -24647,6 +24818,11 @@ def parser():
     drift_coverage.add_argument("--plan", required=True)
     drift_coverage.add_argument("--output", required=True)
     drift_coverage.set_defaults(handler=command_drift_coverage, label="drift-coverage")
+    drift_diagnostic = commands.add_parser("drift-diagnostic")
+    drift_diagnostic.add_argument("--plan", required=True)
+    drift_diagnostic.add_argument("--run", required=True)
+    drift_diagnostic.add_argument("--output", required=True)
+    drift_diagnostic.set_defaults(handler=command_drift_diagnostic, label="drift-diagnostic")
     run = commands.add_parser("run")
     run_subject = run.add_mutually_exclusive_group(required=True)
     run_subject.add_argument("--strategy")

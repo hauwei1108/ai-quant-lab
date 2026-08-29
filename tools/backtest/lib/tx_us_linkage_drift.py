@@ -332,3 +332,67 @@ def build_drift_coverage(
         "skipped_us_mappings_over_maximum_gap": skipped_us_mappings,
         "drift_rows": drift_rows,
     }
+
+
+def diagnose_benchmark(
+    round_trips: list[dict[str, Any]],
+    drift_rows: list[dict[str, Any]],
+    *,
+    minimum_drift_tagged_round_trips: int,
+    minimum_stable_round_trips: int,
+) -> dict[str, Any]:
+    """Tag existing trades; never filter, replace, or recompute benchmark P&L."""
+
+    drift_dates = {
+        row["date"].isoformat()
+        for row in drift_rows
+        if row.get("cash_only_research_gate") is True
+    }
+    groups: dict[str, list[float]] = {"drift_tagged": [], "stable": []}
+    for trade in round_trips:
+        try:
+            entry_date = _day(trade["entry_date"]).isoformat()
+            net_pnl = float(trade["net_pnl_points"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise TxUsLinkageDriftError(
+                "tx_us_linkage_drift_benchmark_invalid",
+                "Benchmark round trip lacks a valid entry date or net P&L",
+            ) from exc
+        if not math.isfinite(net_pnl):
+            raise TxUsLinkageDriftError(
+                "tx_us_linkage_drift_benchmark_invalid",
+                "Benchmark round trip has nonfinite net P&L",
+            )
+        groups["drift_tagged" if entry_date in drift_dates else "stable"].append(net_pnl)
+
+    drift_values = groups["drift_tagged"]
+    stable_values = groups["stable"]
+    counts_sufficient = (
+        len(drift_values) >= minimum_drift_tagged_round_trips
+        and len(stable_values) >= minimum_stable_round_trips
+    )
+    drift_mean = statistics.fmean(drift_values) if drift_values else None
+    stable_mean = statistics.fmean(stable_values) if stable_values else None
+    decision = (
+        "diagnostic_inconclusive"
+        if not counts_sufficient
+        else (
+            "gate_warns_of_worse_trade_subset"
+            if drift_mean is not None and stable_mean is not None and drift_mean < stable_mean
+            else "no_benchmark_warning_support"
+        )
+    )
+    return {
+        "decision": decision,
+        "total_round_trips": len(round_trips),
+        "drift_tagged_round_trips": len(drift_values),
+        "stable_round_trips": len(stable_values),
+        "drift_tagged_total_net_pnl_points": sum(drift_values),
+        "stable_total_net_pnl_points": sum(stable_values),
+        "drift_tagged_mean_net_pnl_points": drift_mean,
+        "stable_mean_net_pnl_points": stable_mean,
+        "minimum_drift_tagged_round_trips": minimum_drift_tagged_round_trips,
+        "minimum_stable_round_trips": minimum_stable_round_trips,
+        "counts_sufficient": counts_sufficient,
+        "filtered_counterfactual_calculated": False,
+    }

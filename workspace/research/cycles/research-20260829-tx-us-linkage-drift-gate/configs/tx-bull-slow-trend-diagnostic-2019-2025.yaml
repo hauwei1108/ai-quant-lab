@@ -1,0 +1,25 @@
+backtest_config_schema_version: 1
+config_id: tx-bull-slow-trend-drift-diagnostic-2019-2025
+status: frozen
+mode: research
+research_only_bounded_snapshot: true
+product: TX
+session: day
+start_date: 2016-08-12
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+fast_window: 20
+slow_window: 120
+max_holding_days: 20
+minimum_trading_days_to_expiry: 3
+comparison_warmup: 252
+cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 200
+final_unseen_history: {start: '2025-08-20', end: '2026-08-13', access: sealed}
+performance_metrics: diagnostic_only_not_qualification
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

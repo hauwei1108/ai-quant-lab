@@ -9,6 +9,7 @@ backtest health
 backtest fingerprint --engine <engine_id>
 backtest coverage --candidate <未登錄_schema_v5_candidate.yaml> --data <product> --config <file> --output <workspace/research/cycles/.../coverage.json>
 backtest drift-coverage --plan <frozen_research_method.yaml> --output <workspace/research/cycles/.../coverage.json>
+backtest drift-diagnostic --plan <frozen_benchmark_plan.yaml> --run <bt-id> --output <workspace/research/cycles/.../diagnostic.json>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
 backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
@@ -21,6 +22,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 ```
 
 `drift-coverage` 是研究方法專用的唯讀計算器：它只能讀取一份凍結的市場結構變質計畫與資料範圍本身不跨過封存終點的不可變 TX／US-RISK Snapshot。輸出只統計需要空手的市場結構變質日期；不計算 PnL、不預測方向、不調整部位，且不會產生 Signal、Strategy、Paper、Risk、Broker、Automation 或 Live 效果。
+
+`drift-diagnostic` 只會把一份凍結 Benchmark Run 的既有 round trip 依進場日期標記為「市場變質」或「穩定」。它比較兩組原始交易的既有 PnL，絕不刪除交易、重算過濾後策略、改寫 Benchmark 規則或影響任何 Strategy／Paper。
 
 `export` 是 AWS Development Qualification Artifact 的唯讀取回介面。它只接受正式的
 `bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且

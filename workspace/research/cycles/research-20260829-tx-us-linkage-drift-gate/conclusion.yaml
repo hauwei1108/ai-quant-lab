@@ -1,0 +1,35 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260829-tx-us-linkage-drift-gate
+concluded_at: 2026-08-29T10:11:18+08:00
+status: inconclusive
+decision: do_not_use_as_strategy_or_filter
+plain_language_conclusion: >-
+  台指與美股連動的市場變質警報本身有足夠日期覆蓋，但在唯一指定的 Bull 慢速趨勢診斷中，
+  只有 8 筆紅燈進場，少於事前要求的 10 筆；紅燈交易平均 63.5 點、非紅燈交易平均約 70.1 點，
+  差異不足以支持把警報當成策略過濾器。
+coverage:
+  artifact: coverage/pre-holdout.json
+  sha256: 4e1360d5088dba029640bb86862717dcf77317638e7dbb17b329d4a2e72a95bb
+  decision: coverage_sufficient
+  cash_only_research_gate_observations: 245
+  window_counts: {historical_mechanism: 124, recent_oos: 79}
+benchmark_diagnostic:
+  artifact: diagnostics/bull-slow-trend-2019-2025.json
+  sha256: 834d5e6eb7eade100e99f4f91dcf8b62a1647281f5b32c5921e3614bd936cbd7
+  benchmark: tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+  decision: diagnostic_inconclusive
+  total_round_trips: 60
+  drift_tagged_round_trips: 8
+  stable_round_trips: 52
+  drift_tagged_mean_net_pnl_points: 63.5
+  stable_mean_net_pnl_points: 70.07692307692308
+  predeclared_minimum_drift_tagged_round_trips: 10
+no_rescue:
+  minimum_drift_tagged_round_trips_lowered: false
+  trigger_percentile_changed: false
+  feature_set_changed: false
+  filtered_counterfactual_calculated: false
+  benchmark_strategy_modified: false
+  final_unseen_history_accessed: false
+effects: {strategy_library: none, qualification: none, paper: none, risk: none, broker: none, automation: none, live: none}
+next_frontier: Do not use this gate to filter any existing strategy. A future independently designed daily strategy may declare a fresh drift-gate diagnostic before results, but this method currently has no supporting benchmark evidence.

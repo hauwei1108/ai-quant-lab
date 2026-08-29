@@ -1,0 +1,98 @@
+{
+  "automation_effect": "none",
+  "benchmark": {
+    "run_id": "bt-6749af93ee24555536b6",
+    "strategy_id": "tx-bull-slow-dual-moving-average-regime-specialist",
+    "strategy_version": "0.1.0"
+  },
+  "broker_effect": "none",
+  "created_at": "2026-08-29T10:11:18.717937+08:00",
+  "decision": "diagnostic_inconclusive",
+  "diagnostic": {
+    "counts_sufficient": false,
+    "decision": "diagnostic_inconclusive",
+    "drift_tagged_mean_net_pnl_points": 63.5,
+    "drift_tagged_round_trips": 8,
+    "drift_tagged_total_net_pnl_points": 508.0,
+    "filtered_counterfactual_calculated": false,
+    "minimum_drift_tagged_round_trips": 10,
+    "minimum_stable_round_trips": 20,
+    "stable_mean_net_pnl_points": 70.07692307692308,
+    "stable_round_trips": 52,
+    "stable_total_net_pnl_points": 3644.0,
+    "total_round_trips": 60
+  },
+  "diagnostic_id": "drift-diagnostic-ac2a48682c0a8ec22ca8",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260829-tx-us-linkage-drift-gate\\benchmark-plan.yaml",
+      "sha256": "42d547d2e1603f0c77ba06942479a19c69c68fb49614cd78b9ce32ac5e60c731",
+      "type": "drift_benchmark_plan"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-6749af93ee24555536b6.json",
+      "sha256": "6d2e2843a38a957f379088fe806269f61debf9c2dce279f8e282218d7866a899",
+      "type": "benchmark_run"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260829-tx-us-linkage-drift-gate\\coverage\\pre-holdout.json",
+      "sha256": "4e1360d5088dba029640bb86862717dcf77317638e7dbb17b329d4a2e72a95bb",
+      "type": "drift_coverage"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\official\\GlobalDailyClose\\US-RISK\\2016-08-12_2025-08-19.17221c5fd9304372841e37cc661132c3.jsonl",
+      "manifest_sha256": "f2b4d0aa9794bffbb717f604320c384b7b5563130ac3b73ded5366e6b4dbc03d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\official\\GlobalDailyClose\\US-RISK\\2016-08-12_2025-08-19.17221c5fd9304372841e37cc661132c3.manifest.json",
+      "sha256": "7fcc1e3e1a8de2537d834cc8be73d49b3b2354c46aef9d79d5d8f9b936f0b8d1",
+      "type": "official_us_market_manifest"
+    }
+  ],
+  "filtered_counterfactual_calculated": false,
+  "live_effect": "none",
+  "paper_effect": "none",
+  "qualification_effect": "none",
+  "risk_effect": "none",
+  "strategy_modified": false,
+  "tx_us_linkage_drift_diagnostic_schema_version": 1
+}
