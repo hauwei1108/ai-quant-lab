@@ -31,6 +31,25 @@ func TestEvaluateTMFPolicy13RequiresExactContextProposalAndAllowedPaperStrategy(
 	}
 }
 
+func TestEvaluateTMFPolicy13AllowsOnlyBoundedPerStrategyTrialLoss(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.Context.TaskID = "qualified-single-day-paper-trial-20260831"
+	request.Proposal.TaskID = request.Context.TaskID
+	request.MaximumPlannedLossTWD = 3800
+	request.Order.PlannedLossTWD = 3800
+	request.Order.ProtectiveStopTWD = 44_628
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("bounded Trial loss should be allowed decision=%+v err=%v", decision, err)
+	}
+	request.Context.TaskID = "ordinary-paper-task"
+	request.Proposal.TaskID = request.Context.TaskID
+	decision, err = EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || decision.Allowed() {
+		t.Fatalf("non-Trial lower cap should be rejected decision=%+v err=%v", decision, err)
+	}
+}
+
 func TestEvaluateTMFPolicy13RejectsStaleFixtureFutureOrActiveStopSnapshot(t *testing.T) {
 	for name, change := range map[string]func(*TMFPolicy13Request){
 		"fixture":      func(r *TMFPolicy13Request) { r.Snapshot.Fixture = true },
@@ -74,6 +93,8 @@ func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *tes
 
 func TestEvaluateTMFPolicy13AllowsOnlyExplicitSixThousandTrialCap(t *testing.T) {
 	request := validTMFPolicyRequest()
+	request.Context.TaskID = "qualified-single-day-paper-trial-20260831"
+	request.Proposal.TaskID = request.Context.TaskID
 	request.MaximumPlannedLossTWD = 6000
 	request.Order.ProtectiveStopTWD = 44_408
 	request.Order.PlannedLossTWD = 6000

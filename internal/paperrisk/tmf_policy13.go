@@ -208,7 +208,7 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if maximumPlannedLoss == 0 {
 		maximumPlannedLoss = TMFMaxPlannedLossPerTradeTWD
 	}
-	if maximumPlannedLoss != TMFMaxPlannedLossPerTradeTWD && maximumPlannedLoss != 6000 {
+	if !validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss) {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + TMFRoundTripCostsTWD
@@ -234,6 +234,13 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 		return allowedInState(request.Evidence, state), nil
 	}
 	return allowedInState(request.Evidence, state), nil
+}
+
+func validMaximumPlannedLoss(proposal TMFProposalIdentity, value float64) bool {
+	if value == TMFMaxPlannedLossPerTradeTWD {
+		return true
+	}
+	return strings.HasPrefix(string(proposal.TaskID), "qualified-single-day-paper-trial-") && finitePositive(value) && value <= 6000
 }
 
 func decision(reason string, evidence EvidenceIdentity) Decision {

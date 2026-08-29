@@ -57,7 +57,7 @@ func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
 	if config.MaximumPlannedLossTWD == 0 {
 		config.MaximumPlannedLossTWD = 4000
 	}
-	if config.MaximumPlannedLossTWD != 4000 && config.MaximumPlannedLossTWD != 6000 {
+	if config.MaximumPlannedLossTWD <= 0 || config.MaximumPlannedLossTWD > 6000 {
 		return nil, ErrInvalidRequest
 	}
 	return &AgentExecutor{config: config}, nil
