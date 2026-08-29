@@ -17,6 +17,8 @@ RUNTIME_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-runtime-context.json"
 CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
 CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
 CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
+TRIAL_CONTROL_CONTEXT_HOST="$CONTROL_ROOT/qualified-single-day-paper-trial-context.pending.json"
+TRIAL_CONTROL_CONTEXT=/var/lib/aiql/qualified-single-day-paper-trial-context.pending.json
 REPLAY_DECISION_HOST="$CONTROL_ROOT/agent-paper-replay-decision.pending.json"
 PAPER_CONTAINER=$(/usr/local/bin/aiql-host container-name paper)
 OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
@@ -62,10 +64,16 @@ run_ops() {
 }
 
 cleanup_control() {
-  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$REPLAY_DECISION_HOST"
+  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST" "$REPLAY_DECISION_HOST"
   if test -n "$CONTROL_OBJECT_KEY"; then
     aws s3api delete-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$CONTROL_OBJECT_KEY" >/dev/null 2>&1 || true
   fi
+}
+
+load_trial_control() {
+  load_control rehearsal "$1"
+  mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
+  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
 }
 
 load_control() {
@@ -1395,7 +1403,7 @@ case "$action" in
 decide-premarket|decide-intraday|prepare-input)
     require_healthy_paper
     ;;
-  rehearse|rehearse-input|prepare-release|activate|replay-entry)
+  rehearse|trial-rehearse|rehearse-input|prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1407,7 +1415,7 @@ decide-premarket|decide-intraday|prepare-input)
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -1477,6 +1485,15 @@ status)
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$CONTROL_CONTEXT"
+    ;;
+  trial-rehearse)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-rehearse OBJECT_KEY" >&2; exit 2; }
+    require_agent_paper_runtime_safe_paused || { echo "Trial rehearsal requires fixed Paper timers safely paused" >&2; exit 1; }
+    trap cleanup_control EXIT
+    load_trial_control "$1"
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+      --task-context "$TRIAL_CONTROL_CONTEXT"
     ;;
   rehearse-input)
     test "$#" -eq 2 || { echo "usage: aiql-agent-paper rehearse-input OBJECT_KEY premarket|intraday" >&2; exit 2; }
