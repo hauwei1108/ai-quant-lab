@@ -104,6 +104,22 @@ type Decision struct {
 // strategy files embedded in the running image. Transport authentication alone
 // is never treated as strategy or Risk authorization.
 func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) error {
+	return validateDecision(repositoryRoot, decision, now, 4000, 392)
+}
+
+// ValidateTrialDecision accepts only the exact qualified strategy and capped
+// risk bound in an already-validated one-day Trial Runtime Context.
+func ValidateTrialDecision(repositoryRoot string, contextValue TrialRuntimeContext, contextSHA string, decision Decision, now time.Time) error {
+	if err := validateDecision(repositoryRoot, decision, now, contextValue.MaximumPlannedLossTWD, (contextValue.MaximumPlannedLossTWD-80)/10); err != nil {
+		return err
+	}
+	if decision.TradingDate != contextValue.TrialDate || decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion || !hashPattern.MatchString(contextSHA) || decision.Binding.OperationalReleaseID != contextValue.OperationalReleaseID || decision.Binding.TaskContextSHA256 != contextSHA {
+		return ErrInvalidDecision
+	}
+	return nil
+}
+
+func validateDecision(repositoryRoot string, decision Decision, now time.Time, maximumPlannedLoss, maximumStopDistance float64) error {
 	now = now.In(taipeiLocation())
 	issued := decision.IssuedAt.In(taipeiLocation())
 	expires := decision.ExpiresAt.In(taipeiLocation())
@@ -113,7 +129,7 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 	if issued.After(now) || now.Before(issued) || !now.Before(expires) || !issued.Before(expires) || expires.Sub(issued) > 30*time.Minute || now.Format(time.DateOnly) != decision.TradingDate {
 		return fmt.Errorf("%w: stale or future decision", ErrInvalidDecision)
 	}
-	if decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != 4000 {
+	if decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != maximumPlannedLoss {
 		return fmt.Errorf("%w: hard limits", ErrInvalidDecision)
 	}
 	if decision.LiveEffect != "none" || !decision.Simulation {
@@ -134,10 +150,10 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 	if err := validateStrategyBinding(repositoryRoot, decision.Strategy); err != nil {
 		return err
 	}
-	return validateSignalBinding(decision)
+	return validateSignalBinding(decision, maximumStopDistance)
 }
 
-func validateSignalBinding(decision Decision) error {
+func validateSignalBinding(decision Decision, maximumStopDistance float64) error {
 	signal := decision.Signal
 	guard := signal.OpeningGapGuard
 	expected := "long"
@@ -147,7 +163,7 @@ func validateSignalBinding(decision Decision) error {
 	if !identifierPattern.MatchString(signal.SignalID) || !hashPattern.MatchString(signal.ArtifactSHA256) || signal.RawSignal != expected || signal.EffectiveSignal != expected || guard.ExecutionDate != decision.TradingDate || !validDate(guard.ExecutionDate) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(guard.Contract) || !finitePositive(guard.PriorClose) || !finite(guard.MaximumDirectionalGapReturn) || guard.MaximumDirectionalGapReturn < 0 || guard.MaximumDirectionalGapReturn >= 1 || !finitePositive(signal.StrategyStopDistancePoints) || !finitePositive(signal.ProtectiveStopDistancePoints) {
 		return fmt.Errorf("%w: frozen signal binding", ErrInvalidDecision)
 	}
-	if signal.ProtectiveStopDistancePoints != math.Min(signal.StrategyStopDistancePoints, 392) {
+	if signal.ProtectiveStopDistancePoints != math.Min(signal.StrategyStopDistancePoints, maximumStopDistance) {
 		return fmt.Errorf("%w: account stop overlay mismatch", ErrInvalidDecision)
 	}
 	plannedLoss := signal.ProtectiveStopDistancePoints*10 + 80
