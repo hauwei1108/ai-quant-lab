@@ -1,0 +1,29 @@
+decision_impact_scan_schema_version: 1
+decision: workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md
+scope: future_qualified_single_day_experimental_paper_queue_only
+status: implementation_required_before_any_new_risk
+impacts:
+  authority:
+    - investment-mandate absolute planned-loss cap changes from 4000 to 6000 for future simulation-only queue trials
+    - Live, real funds and current fixed Paper authority unchanged
+  risk_broker_execution:
+    - Risk validation must bind each trial's frozen stop plus stress cost to <= 6000
+    - Broker, order and reconciliation behavior must remain unchanged
+  contexts_and_strategies:
+    - new disabled queue Context and one-day trial Context contract required
+    - current tmf-agent-paper-canary Context unchanged
+  runtime_and_automation:
+    - deterministic queue claim, next-eligible-day reservation and post-trial pause required
+    - existing fixed daily Paper automations unchanged
+    - new or changed future-risk Automation requires full Operational Release and independent QA
+  verification:
+    - risk, portfolio, ops, report and queue unit/E2E tests
+    - full Operational Release, independent QA and rollback proof because the absolute cap changes
+  data_and_secrets:
+    - no new external data or secrets
+    - SQLite remains the sole operational evidence store
+non_impacts:
+  - current tmf-foreign-options-agreement-only daily Paper context, risk 4000, runtime and schedules
+  - Live, broker adapter semantics, asset universe, session scope and real capital
+  - current research-only strategies and rejected candidates
+rollback: keep queue disabled; leave current fixed Paper unchanged; revert new Policy/Context/Automation Release as one bounded versioned release
