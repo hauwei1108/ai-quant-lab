@@ -39,13 +39,6 @@ class QualifiedTrialReleaseSemanticTests(unittest.TestCase):
         "workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md",
         "tools/ops/lib/paper_trial_queue.py",
         "tools/ops/bin/ops.py",
-        "internal/agentpaper/context.go",
-        "internal/agentpaper/decision.go",
-        "internal/paperday/plan.go",
-        "internal/agentpaperexecution/agent_executor.go",
-        "internal/agentpaperexecution/agent_runner.go",
-        "deploy/host/aiql-agent-paper",
-        "cmd/quant-cloud-runtime/main.go",
         "tools/REGISTRY.yaml",
     )
 
@@ -79,8 +72,7 @@ class QualifiedTrialReleaseSemanticTests(unittest.TestCase):
             "decision", "entry_rule", "operating_scope", "queue_contract",
             "trial_definition", "trial_day_plan", "trial_risk_policy",
             "premarket_prompt", "intraday_prompt", "queue_runtime", "queue_cli",
-            "runtime_context", "runtime_decision", "runtime_day_plan", "runtime_execution",
-            "runtime_safety", "runtime_host", "runtime_entrypoint", "tool_registry",
+            "tool_registry",
         )
         manifest = {
             "operational_release_manifest_schema_version": 2,

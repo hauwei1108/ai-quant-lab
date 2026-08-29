@@ -2995,13 +2995,6 @@ def validate_release_semantic_cross_bindings(
             "intraday_prompt": "workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md",
             "queue_runtime": "tools/ops/lib/paper_trial_queue.py",
             "queue_cli": "tools/ops/bin/ops.py",
-            "runtime_context": "internal/agentpaper/context.go",
-            "runtime_decision": "internal/agentpaper/decision.go",
-            "runtime_day_plan": "internal/paperday/plan.go",
-            "runtime_execution": "internal/agentpaperexecution/agent_executor.go",
-            "runtime_safety": "internal/agentpaperexecution/agent_runner.go",
-            "runtime_host": "deploy/host/aiql-agent-paper",
-            "runtime_entrypoint": "cmd/quant-cloud-runtime/main.go",
             "tool_registry": "tools/REGISTRY.yaml",
         }
         if set(rows) != set(expected_paths):

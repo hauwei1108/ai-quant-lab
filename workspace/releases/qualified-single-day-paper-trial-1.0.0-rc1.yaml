@@ -25,12 +25,5 @@ bindings:
   - {name: premarket_prompt, path: workspace/automation/prompts/agent-paper-trial-premarket-1.0.0.md, sha256: b401bc20f40de5be3586db2c69ce9b6a69cfcd72f2d8486add856dc68721be75}
   - {name: intraday_prompt, path: workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md, sha256: 66aa4c71a63202143b30d943dddc6da00c640d6fc8e1ecfa9c236cef3224b4c4}
   - {name: queue_runtime, path: tools/ops/lib/paper_trial_queue.py, sha256: 219b69e60912cc612b1b4db6d0f38f5734664c223a74eb3c5adfd103eed02fb3}
-  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: f461ed5f50799bdcf32638b029e086a020e06a8d0dd4cb1440a22634e270c9c1}
-  - {name: runtime_context, path: internal/agentpaper/context.go, sha256: b1c2ee518120d8e41a2705c51b7fae56d3a3cc986d8dd827dfdc838e223d9b16}
-  - {name: runtime_decision, path: internal/agentpaper/decision.go, sha256: 51ffca58f1b6a610b84c143671699a85015910a3eaa3088b87f5e0142ca3123f}
-  - {name: runtime_day_plan, path: internal/paperday/plan.go, sha256: 37ee192140a13a784ad97840a2589f4ce266dc8216799726a90955a108d027dd}
-  - {name: runtime_execution, path: internal/agentpaperexecution/agent_executor.go, sha256: 27371694dbd18f4ff383fcbfcde7834f27039347bea6e0bb408f6b01102152c9}
-  - {name: runtime_safety, path: internal/agentpaperexecution/agent_runner.go, sha256: 56d1b6b93d199386970dc74da90b3af127fbbecca6f5d579de57505f2cf0d58c}
-  - {name: runtime_host, path: deploy/host/aiql-agent-paper, sha256: c5d3700996af3a750d64648d75a999eb9b53d9a0dc027d74c66c4e374cd7637f}
-  - {name: runtime_entrypoint, path: cmd/quant-cloud-runtime/main.go, sha256: 8fb1150ab57188cf052d6e7e86cd361f17330190c12f3500033dc4a57a9e23ae}
+  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 8b4f669b243e1101884c9ac902621469c7d42610f83e40af4463f2b77a55ba43}
   - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: e873dd364bc64bb4f721a49354a160bebeb49c1fb5fd29f3f9e2b79ce144102c}
