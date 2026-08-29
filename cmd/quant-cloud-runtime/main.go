@@ -288,7 +288,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "Agent Paper control context must use the canonical runtime directory")
 			return 2
 		}
-		contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		contextValue, contextSHA, err := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper control context is invalid")
 			return 1
@@ -300,14 +300,14 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		defer store.Close()
 		if dispatchCommand == "rehearse-control" {
-			status, smokeErr := store.RecordAgentPaperControlSmoke(ctx, contextValue.OperationalReleaseID, contextSHA, runtimeNow())
+			status, smokeErr := store.RecordAgentPaperControlSmoke(ctx, contextValue.ReleaseID(), contextSHA, runtimeNow())
 			if smokeErr != nil {
 				fmt.Fprintln(stderr, "Agent Paper control rehearsal failed closed:", smokeErr)
 				return 1
 			}
 			return encode(stdout, stderr, map[string]any{"status": "passed", "control": status, "task_context_sha256": contextSHA, "zero_transaction_authority": true, "market_access": false, "portfolio_access": false, "risk_access": false, "broker_access": false, "simulation_access": false, "live_effect": "none"})
 		}
-		status, statusErr := store.AgentPaperControlStatus(ctx, contextValue.OperationalReleaseID)
+		status, statusErr := store.AgentPaperControlStatus(ctx, contextValue.ReleaseID())
 		if statusErr != nil {
 			fmt.Fprintln(stderr, "Agent Paper control status failed closed:", statusErr)
 			return 1
@@ -329,12 +329,12 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 				fmt.Fprintln(stderr, "Paper day plan is invalid")
 				return 1
 			}
-			results, resultErr := store.AgentPaperDayResults(ctx, contextValue.OperationalReleaseID)
+			results, resultErr := store.AgentPaperDayResults(ctx, contextValue.ReleaseID())
 			if resultErr != nil {
 				fmt.Fprintln(stderr, "Paper day Evidence is unavailable")
 				return 1
 			}
-			states, stateErr := store.AgentPaperStates(ctx, contextValue.OperationalReleaseID, runtimeNow().In(paperday.Taipei()).Format(time.DateOnly))
+			states, stateErr := store.AgentPaperStates(ctx, contextValue.ReleaseID(), runtimeNow().In(paperday.Taipei()).Format(time.DateOnly))
 			if stateErr != nil {
 				fmt.Fprintln(stderr, "Paper day state Evidence is unavailable")
 				return 1
@@ -347,7 +347,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			if hostSnapshot == nil {
 				hostSnapshot = &paperday.HostSnapshot{CapturedAt: runtimeNow()}
 			}
-			position, positionErr := agentpaperexecution.ObserveAgentPaperPosition(ctx, *repositoryRoot, filepath.Join(*repositoryRoot, "workspace"), contextValue.TaskID, runtimeNow)
+			position, positionErr := agentpaperexecution.ObserveAgentPaperPosition(ctx, *repositoryRoot, filepath.Join(*repositoryRoot, "workspace"), contextValue.TaskID(), runtimeNow)
 			if positionErr == nil {
 				hostSnapshot.PositionVerified = position.Verified
 				hostSnapshot.PositionContracts = position.Contracts
