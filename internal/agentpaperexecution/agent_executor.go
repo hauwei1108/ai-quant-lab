@@ -26,6 +26,7 @@ type AgentExecutorConfig struct {
 	Replay               bool
 	OperationLog         operationlog.Recorder
 	Now                  func() time.Time
+	MaximumPlannedLossTWD float64
 }
 
 // AgentExecutor adapts the strategy-neutral Session controller to the existing
@@ -53,11 +54,17 @@ func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
 	if config.OperationMode == "" {
 		config.OperationMode = "paper"
 	}
+	if config.MaximumPlannedLossTWD == 0 {
+		config.MaximumPlannedLossTWD = 4000
+	}
+	if config.MaximumPlannedLossTWD != 4000 && config.MaximumPlannedLossTWD != 6000 {
+		return nil, ErrInvalidRequest
+	}
 	return &AgentExecutor{config: config}, nil
 }
 
 func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) (int, error) {
-	if e == nil || decision.Action != agentpaper.ActionEnter || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != 4000 || !decision.Simulation || decision.LiveEffect != "none" {
+	if e == nil || decision.Action != agentpaper.ActionEnter || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
 		return 0, ErrInvalidRequest
 	}
 	e.record("market.opening_observation", "started", "", nil)
@@ -397,7 +404,7 @@ func (e *AgentExecutor) refreshPending(ctx context.Context) error {
 }
 
 func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64) (bool, error) {
-	if e == nil || maximumLossTWD != 4000 {
+	if e == nil || maximumLossTWD != e.config.MaximumPlannedLossTWD {
 		return false, ErrInvalidRequest
 	}
 	e.record("risk.protective_stop_check", "started", "", nil)
@@ -419,7 +426,7 @@ func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64
 // already-existing simulation position after the primary session process has
 // stopped. It cannot submit an opening order.
 func (e *AgentExecutor) AdoptForRiskReducingClose(ctx context.Context, decision agentpaper.Decision) error {
-	if e == nil || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != 4000 || !decision.Simulation || decision.LiveEffect != "none" {
+	if e == nil || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
 		return ErrInvalidRequest
 	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
