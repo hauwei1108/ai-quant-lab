@@ -2,6 +2,8 @@ package paperday
 
 import (
 	"errors"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -32,5 +34,28 @@ func TestTimersAreRenderedFromPlan(t *testing.T) {
 		if timer.Calendar != want[timer.Unit] {
 			t.Fatalf("timer %s=%s", timer.Unit, timer.Calendar)
 		}
+	}
+}
+
+func TestTrialPlanResolvesSessionAndIndependentSafety(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	plan, _, err := LoadTrial(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for action, at := range map[Action]time.Time{
+		ActionSession:       time.Date(2026, 8, 31, 8, 35, 0, 0, Taipei()),
+		ActionEODSafety:     time.Date(2026, 8, 31, 13, 46, 0, 0, Taipei()),
+		ActionFailureSafety: time.Date(2026, 8, 31, 8, 35, 0, 0, Taipei()),
+	} {
+		directive, resolveErr := plan.Resolve(action, at)
+		if resolveErr != nil || (action != ActionSession && !directive.Independent) {
+			t.Fatalf("trial action=%s directive=%+v err=%v", action, directive, resolveErr)
+		}
+	}
+	timers, err := plan.Timers()
+	if err != nil || len(timers) != 4 || timers[1].Unit != "aiql-qualified-paper-trial-session" || !timers[0].Persistent || timers[1].Persistent || !timers[2].Persistent || timers[3].Persistent {
+		t.Fatalf("trial timers=%+v err=%v", timers, err)
 	}
 }

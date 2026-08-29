@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime, timezone
 
-from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context
+from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context, prepare_trial_rehearsal_context
 
 
 def admission(strategy_id: str, qualified_at: str, loss: int, **overrides):
@@ -67,7 +67,7 @@ class PaperTrialQueueTests(unittest.TestCase):
         self.assertEqual(context["automation_initial_state"], "PAUSED")
 
     def test_context_rejects_market_data_not_mounted_by_trial_runtime(self):
-        reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800)])
+        reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800, qualification_reference={"path": "workspace/validation/example.yaml", "sha256": "a" * 64})])
         reservation["market_evidence_roots"] = ["workspace/data/market/finmind/Unsupported/Series"]
         with self.assertRaises(PaperTrialQueueError):
             prepare_trial_context(
@@ -76,3 +76,15 @@ class PaperTrialQueueTests(unittest.TestCase):
                 decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
                 now=datetime(2026, 8, 29, tzinfo=timezone.utc),
             )
+
+    def test_rehearsal_context_is_never_an_active_trial(self):
+        reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800, qualification_reference={"path": "workspace/validation/example.yaml", "sha256": "a" * 64})])
+        context = prepare_trial_rehearsal_context(
+            reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
+            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
+            now=datetime(2026, 8, 29, tzinfo=timezone.utc),
+        )
+        self.assertEqual(context["status"], "rehearsal")
+        self.assertIn("-rehearsal-", context["task_id"])
+        self.assertEqual(context["automation_initial_state"], "PAUSED")

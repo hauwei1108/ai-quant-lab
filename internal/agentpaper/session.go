@@ -223,7 +223,7 @@ func (s *Session) waitWithProtectiveStop(ctx context.Context, until time.Time, m
 }
 
 func validIntradayReview(review, premarket Decision) bool {
-	if review.Phase != PhaseIntraday || review.TradingDate != premarket.TradingDate || review.CycleID != premarket.CycleID || review.AutomationID != IntradayAutomationID || review.Limits.MaximumContracts != 1 || review.Limits.MaximumPlannedLossTWD != 4000 || !review.Simulation || review.LiveEffect != "none" {
+	if review.Phase != PhaseIntraday || review.TradingDate != premarket.TradingDate || review.CycleID != premarket.CycleID || review.AutomationID != IntradayAutomationID || review.Limits != premarket.Limits || !review.Simulation || review.LiveEffect != "none" {
 		return false
 	}
 	return review.Action == ActionHold || review.Action == ActionFlatten

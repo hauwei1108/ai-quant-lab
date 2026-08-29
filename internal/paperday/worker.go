@@ -100,7 +100,7 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	lastMessage := filepath.Join(filepath.Dir(config.OutputPath), "codex-result.json")
 	_ = os.Remove(lastMessage)
 	if config.Mode == ProposalModeFallback {
-		if err = writeFallbackProposal(config, plan, snapshot, inputSHA); err != nil {
+		if err = writeFallbackProposal(config, plan, runtimeContext.MaximumPlannedLossTWD(), snapshot, inputSHA); err != nil {
 			return ProposalResult{}, err
 		}
 	} else {
@@ -145,7 +145,10 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	return ProposalResult{Phase: decision.Phase, Action: decision.Action, Mode: config.Mode, SHA256: hex.EncodeToString(digest[:]), Simulation: true, LiveEffect: "none"}, nil
 }
 
-func writeFallbackProposal(config WorkerConfig, plan Plan, snapshot agentpaper.InputSnapshot, inputSHA string) error {
+func writeFallbackProposal(config WorkerConfig, plan Plan, maximumPlannedLossTWD float64, snapshot agentpaper.InputSnapshot, inputSHA string) error {
+	if maximumPlannedLossTWD <= 0 || maximumPlannedLossTWD > 6000 {
+		return agentpaper.ErrInvalidDecision
+	}
 	now := config.Now().In(Taipei())
 	action := agentpaper.ActionCash
 	automationID := agentpaper.PremarketAutomationID
@@ -165,7 +168,7 @@ func writeFallbackProposal(config WorkerConfig, plan Plan, snapshot agentpaper.I
 		AutomationID:  automationID,
 		Action:        action,
 		Rationale:     rationale,
-		Limits:        agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: plan.Limits.MaximumPlannedLossTWD},
+		Limits:        agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: maximumPlannedLossTWD},
 		Simulation:    true,
 		LiveEffect:    "none",
 		Binding: agentpaper.InputBinding{

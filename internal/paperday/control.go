@@ -35,7 +35,7 @@ type Directive struct {
 // Resolve is the only executable clock policy. systemd may wake the Runtime,
 // but it cannot make a late action valid or restate its fallback.
 func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
-	if err := p.Validate(); err != nil {
+	if err := p.validate(p.trial); err != nil {
 		return Directive{}, err
 	}
 	now = now.In(Taipei())
@@ -92,17 +92,31 @@ type TimerSpec struct {
 // Timers is derived from the approved Plan; deploy/aws/template.yaml must not
 // carry a second hand-written schedule.
 func (p Plan) Timers() ([]TimerSpec, error) {
-	if err := p.Validate(); err != nil {
+	if err := p.validate(p.trial); err != nil {
 		return nil, err
 	}
 	clock := func(value ClockTime) string {
 		return fmt.Sprintf("Mon..Fri *-*-* %02d:%02d:00 Asia/Taipei", value.Hour, value.Minute)
 	}
+	units := []string{
+		"aiql-agent-paper-decision-premarket",
+		"aiql-agent-paper-session",
+		"aiql-agent-paper-decision-intraday",
+		"aiql-agent-paper-eod",
+	}
+	if p.trial {
+		units = []string{
+			"aiql-qualified-paper-trial-decision-premarket",
+			"aiql-qualified-paper-trial-session",
+			"aiql-qualified-paper-trial-decision-intraday",
+			"aiql-qualified-paper-trial-eod",
+		}
+	}
 	sessionMinutes := (p.Phases.Close.IndependentSafetyAt.Hour*60 + p.Phases.Close.IndependentSafetyAt.Minute) - (p.Phases.Session.StartAt.Hour*60 + p.Phases.Session.StartAt.Minute) + p.Operation.SessionTimeoutGraceMinutes
 	return []TimerSpec{
-		{Action: ActionPremarketDecision, Unit: "aiql-agent-paper-decision-premarket", Calendar: clock(p.Phases.PremarketDecision.DueAt), Persistent: true},
-		{Action: ActionSession, Unit: "aiql-agent-paper-session", Calendar: clock(p.Phases.Session.StartAt), Persistent: false, TimeoutSeconds: sessionMinutes * 60},
-		{Action: ActionIntradayDecision, Unit: "aiql-agent-paper-decision-intraday", Calendar: clock(p.Phases.IntradayDecision.DueAt), Persistent: true},
-		{Action: ActionEODSafety, Unit: "aiql-agent-paper-eod", Calendar: clock(p.Phases.Close.IndependentSafetyAt), Persistent: false},
+		{Action: ActionPremarketDecision, Unit: units[0], Calendar: clock(p.Phases.PremarketDecision.DueAt), Persistent: true},
+		{Action: ActionSession, Unit: units[1], Calendar: clock(p.Phases.Session.StartAt), Persistent: false, TimeoutSeconds: sessionMinutes * 60},
+		{Action: ActionIntradayDecision, Unit: units[2], Calendar: clock(p.Phases.IntradayDecision.DueAt), Persistent: true},
+		{Action: ActionEODSafety, Unit: units[3], Calendar: clock(p.Phases.Close.IndependentSafetyAt), Persistent: false},
 	}, nil
 }

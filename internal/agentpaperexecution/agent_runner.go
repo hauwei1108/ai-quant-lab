@@ -180,7 +180,7 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	if _, err = plan.Resolve(safetyAction, now); err != nil {
 		return err
 	}
-	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, cycleID, contextValue.TaskID(), contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
+	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, contextValue.MaximumPlannedLossTWD(), cycleID, contextValue.TaskID(), contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
 }
 
 // RunAgentEODSafety is an independent risk-reducing fallback. It never opens
@@ -228,11 +228,11 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 		return err
 	}
 	defer broker.Cleanup()
-	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, cycleID, taskID, strategyID, strategyVersion, strategyStage, now, result, journal)
+	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, taskID, strategyID, strategyVersion, strategyStage, now, result, journal)
 }
 
-func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionConfig, broker agentSafetyBroker, plan paperday.Plan, cycleID, taskID, strategyID, strategyVersion, strategyStage string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now, MaximumPlannedLossTWD: plan.Limits.MaximumPlannedLossTWD})
+func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionConfig, broker agentSafetyBroker, plan paperday.Plan, maximumPlannedLossTWD float64, cycleID, taskID, strategyID, strategyVersion, strategyStage string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now, MaximumPlannedLossTWD: maximumPlannedLossTWD})
 	if err != nil {
 		return err
 	}
@@ -259,7 +259,7 @@ func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionCon
 		current := agentpaper.Decision{
 			CycleID: cycleID, TradingDate: result.TradingDate, Action: agentpaper.ActionEnter, Side: side,
 			Strategy: agentpaper.StrategyBinding{ID: strategyID, Version: strategyVersion, Stage: strategyStage},
-			Limits:   agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: plan.Limits.MaximumPlannedLossTWD}, Simulation: true, LiveEffect: "none",
+			Limits:   agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: maximumPlannedLossTWD}, Simulation: true, LiveEffect: "none",
 		}
 		if err = executor.AdoptForRiskReducingClose(ctx, current); err != nil {
 			return err

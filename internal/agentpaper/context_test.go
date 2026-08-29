@@ -110,4 +110,23 @@ func TestLoadTrialRuntimeContextBindsQueueContractAndSixThousandCap(t *testing.T
 	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err == nil {
 		t.Fatal("over-cap trial must fail closed")
 	}
+	value.MaximumPlannedLossTWD = 6000
+	value.Status = "rehearsal"
+	value.TrialDate = now.AddDate(0, 0, 1).Format(time.DateOnly)
+	value.NotBefore = now.AddDate(0, 0, 1)
+	value.ExpiresAt = now.AddDate(0, 0, 1).Add(7 * time.Hour)
+	raw, _ = json.Marshal(value)
+	if err = os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err == nil {
+		t.Fatal("future rehearsal Context must not load as an active Trial")
+	}
+	control, _, err := LoadControlRehearsalContext(path, root, image, now)
+	if err != nil || !control.IsTrial() || !control.IsRehearsal() {
+		t.Fatalf("future rehearsal Context rejected control=%+v err=%v", control, err)
+	}
+	if err = control.ValidateDecision(root, testSHA, Decision{}, now); err == nil {
+		t.Fatal("rehearsal Context must never validate a decision")
+	}
 }

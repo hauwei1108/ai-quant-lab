@@ -44,6 +44,7 @@ func (t ClockTime) On(day time.Time, location *time.Location) time.Time {
 }
 
 type Plan struct {
+	trial         bool
 	SchemaVersion int    `yaml:"paper_day_plan_schema_version"`
 	ID            string `yaml:"plan_id"`
 	Version       string `yaml:"version"`
@@ -125,6 +126,7 @@ func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
 	if err = yaml.Unmarshal(raw, &plan); err != nil {
 		return Plan{}, "", fmt.Errorf("%w: parse canonical plan", ErrPlanInvalid)
 	}
+	plan.trial = trial
 	if err = plan.validate(trial); err != nil {
 		return Plan{}, "", err
 	}

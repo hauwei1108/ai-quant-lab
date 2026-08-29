@@ -57,7 +57,7 @@ from tools.common.provenance import (
     digest_matches as common_digest_matches,
     parse_artifact_reference,
 )
-from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context
+from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context, prepare_trial_rehearsal_context
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -8924,7 +8924,8 @@ def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, A
         signal_config_path = repository_path(signal_config.get("path"), "Trial Signal設定")
         if digest(signal_config_path) != signal_config.get("sha256"):
             raise CliError(4, "paper_trial_signal_config_invalid", "Trial Signal設定雜湊不一致")
-        context = prepare_trial_context(
+        context_builder = prepare_trial_rehearsal_context if args.rehearsal else prepare_trial_context
+        context = context_builder(
             reservation, trial_date=trial_day, release_id=args.release_id,
             image_digest=args.image_digest, decision_sha256=digest(repository_path("workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", "Trial Decision")),
             queue_contract_sha256=digest(repository_path("workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml", "Trial Queue Contract")), now=datetime.now(TAIPEI),
@@ -8979,6 +8980,7 @@ def build_parser() -> Parser:
     preview_context.add_argument("--trial-date", required=True)
     preview_context.add_argument("--release-id", required=True)
     preview_context.add_argument("--image-digest", required=True)
+    preview_context.add_argument("--rehearsal", action="store_true", help="產生只能供零委託control smoke使用的未來Trial Context")
     preview_context.set_defaults(handler=command_paper_trial_preview_context)
 
     db = commands.add_parser("db")

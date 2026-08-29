@@ -225,6 +225,18 @@ func TestDeferredAgentJournalDoesNotBlockSafetyAndFlushesInOrder(t *testing.T) {
 	}
 }
 
+func TestAgentExecutorAcceptsBoundedFrozenTrialLoss(t *testing.T) {
+	for _, maximumLoss := range []float64{3800, 6000} {
+		executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-single-day-paper-trial-20260814", Broker: &recordingBroker{}, Journal: &recordingJournal{}, MaximumPlannedLossTWD: maximumLoss})
+		if err != nil || executor == nil {
+			t.Fatalf("frozen loss %.0f executor=%v err=%v", maximumLoss, executor, err)
+		}
+	}
+	if _, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-single-day-paper-trial-20260814", Broker: &recordingBroker{}, Journal: &recordingJournal{}, MaximumPlannedLossTWD: 6001}); err == nil {
+		t.Fatal("over-cap trial loss must fail closed")
+	}
+}
+
 const agentTestSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type recordingBroker struct {

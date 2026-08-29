@@ -141,3 +141,25 @@ def prepare_trial_context(
         "qualification_reference": reference,
         "simulation": True, "live_effect": "none", "automation_initial_state": "PAUSED",
     }
+
+
+def prepare_trial_rehearsal_context(
+    reservation: dict[str, Any], *, trial_date: date, release_id: str,
+    image_digest: str, decision_sha256: str, queue_contract_sha256: str,
+    now: datetime,
+) -> dict[str, Any]:
+    """Create a future-date, zero-transaction-only Context for control smoke.
+
+    The status makes this incompatible with every active Trial loader.  Only
+    the dedicated control-rehearsal loader accepts it, and it never grants a
+    decision, market, Risk, Broker, Simulation, or Live capability.
+    """
+
+    context = prepare_trial_context(
+        reservation, trial_date=trial_date, release_id=release_id,
+        image_digest=image_digest, decision_sha256=decision_sha256,
+        queue_contract_sha256=queue_contract_sha256, now=now,
+    )
+    context["status"] = "rehearsal"
+    context["task_id"] = "qualified-single-day-paper-trial-rehearsal-" + trial_date.strftime("%Y%m%d")
+    return context

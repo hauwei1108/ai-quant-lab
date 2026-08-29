@@ -83,7 +83,7 @@ cleanup_control() {
 load_trial_control() {
   load_control rehearsal "$1"
   mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
-  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
+  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "rehearsal" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
 }
 
 load_trial_activation_control() {
@@ -1613,6 +1613,7 @@ TRIAL_PAPER_DECISION_INTRADAY_TIMER
 Description=Flatten reconcile and pause one-day qualified strategy Paper trial
 After=docker.service network-online.target
 Wants=network-online.target
+OnFailure=aiql-qualified-paper-trial-failure-safety.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/aiql-agent-paper-service trial-eod trial-eod-safety

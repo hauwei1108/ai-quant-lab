@@ -291,11 +291,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return 1
 		}
 		decision, decisionErr := agentpaper.LoadDecision(*decisionPath)
-		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", "agent-paper-"+string(receipt.Phase)+"-1.2.0.md")
+		promptVersion := "1.2.0"
+		promptName := "agent-paper-" + string(receipt.Phase) + "-" + promptVersion + ".md"
+		if contextValue.IsTrial() {
+			promptVersion = "1.0.0"
+			promptName = "agent-paper-trial-" + string(receipt.Phase) + "-" + promptVersion + ".md"
+		}
+		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", promptName)
 		promptSHA, promptErr := runtimeFileSHA256(promptPath)
 		decisionSHA, digestErr := runtimeFileSHA256(*decisionPath)
 		if decisionErr == nil && promptErr == nil && digestErr == nil {
-			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": "1.2.0", "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
+			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": promptVersion, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 	case "notification":
@@ -336,7 +342,11 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "Agent Paper control context must use the canonical runtime directory")
 			return 2
 		}
-		contextValue, contextSHA, err := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		loadContext := agentpaper.LoadExecutionContext
+		if dispatchCommand == "rehearse-control" {
+			loadContext = agentpaper.LoadControlRehearsalContext
+		}
+		contextValue, contextSHA, err := loadContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper control context is invalid")
 			return 1

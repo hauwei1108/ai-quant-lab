@@ -64,10 +64,21 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, h.runtimeContext, h.contextSHA) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != h.plan.Limits.MaximumPlannedLossTWD {
+	expectedLoss := h.expectedMaximumPlannedLossTWD()
+	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != expectedLoss {
 		return DecisionReceipt{}, fmt.Errorf("%w: decision authority", ErrAuthorityExceeded)
 	}
 	return DecisionReceipt{TradingDate: decision.TradingDate, Phase: decision.Phase, Action: decision.Action, InputSHA256: inputSHA, OperationalReleaseID: h.runtimeContext.ReleaseID(), Simulation: true, LiveEffect: "none"}, nil
+}
+
+func (h *Handoff) expectedMaximumPlannedLossTWD() float64 {
+	if h != nil && h.runtimeContext.IsTrial() {
+		return h.runtimeContext.MaximumPlannedLossTWD()
+	}
+	if h == nil {
+		return 0
+	}
+	return h.plan.Limits.MaximumPlannedLossTWD
 }
 
 func validatePremarketBinding(repositoryRoot, path string, snapshot agentpaper.InputSnapshot, runtimeContext agentpaper.ExecutionContext, contextSHA string) error {

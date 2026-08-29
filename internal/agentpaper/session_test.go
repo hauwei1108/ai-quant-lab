@@ -111,6 +111,24 @@ func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t
 	}
 }
 
+func TestIntradayReviewPreservesTrialFrozenLossLimit(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T11:00:00+08:00")
+	premarket := sessionDecision(at, PhasePremarket, ActionEnter, "trial")
+	review := sessionDecision(at, PhaseIntraday, ActionHold, "trial")
+	for _, maximumLoss := range []float64{3800, 6000} {
+		premarket.Limits.MaximumPlannedLossTWD = maximumLoss
+		review.Limits.MaximumPlannedLossTWD = maximumLoss
+		if !validIntradayReview(review, premarket) {
+			t.Fatalf("trial frozen loss %.0f should be preserved", maximumLoss)
+		}
+		review.Limits.MaximumPlannedLossTWD = maximumLoss - 1
+		if validIntradayReview(review, premarket) {
+			t.Fatalf("mismatched trial frozen loss %.0f accepted", maximumLoss)
+		}
+		review.Limits.MaximumPlannedLossTWD = maximumLoss
+	}
+}
+
 type recordingExecutor struct {
 	position          *StrategyBinding
 	operations        []string
