@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
@@ -69,6 +71,10 @@ type TrialRuntimeContext struct {
 	QueueContractSHA256        string            `json:"queue_contract_sha256"`
 	MarketEvidenceRoots        []string          `json:"market_evidence_roots"`
 	PaperSignalConfigReference EvidenceReference `json:"paper_signal_config_reference"`
+	QualificationReference     EvidenceReference `json:"qualification_reference"`
+	Simulation                 bool              `json:"simulation"`
+	LiveEffect                 string            `json:"live_effect"`
+	AutomationInitialState     string            `json:"automation_initial_state"`
 }
 
 // EvidenceReference binds a non-executable repository artifact by its exact
@@ -193,7 +199,7 @@ func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	now = now.In(taipeiLocation())
-	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validEvidenceReference(value.PaperSignalConfigReference) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
+	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validEvidenceReference(value.PaperSignalConfigReference) || !validEvidenceReference(value.QualificationReference) || !value.Simulation || value.LiveEffect != "none" || value.AutomationInitialState != "PAUSED" || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", value.DecisionSHA256}, {paperTrialQueueContractPath, value.QueueContractSHA256}}
@@ -208,6 +214,18 @@ func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 	}
 	config, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(value.PaperSignalConfigReference.Path)))
 	if readErr != nil || digest(config) != value.PaperSignalConfigReference.SHA256 {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	qualification, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(value.QualificationReference.Path)))
+	if readErr != nil || digest(qualification) != value.QualificationReference.SHA256 {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	var qualificationValue struct {
+		Decision        string `yaml:"decision"`
+		StrategyID      string `yaml:"strategy_id"`
+		StrategyVersion string `yaml:"strategy_version"`
+	}
+	if yaml.Unmarshal(qualification, &qualificationValue) != nil || qualificationValue.Decision != "eligible_for_experimental_paper" || qualificationValue.StrategyID != value.EligibleStrategyID || qualificationValue.StrategyVersion != value.EligibleStrategyVersion {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	digestValue := sha256.Sum256(raw)
