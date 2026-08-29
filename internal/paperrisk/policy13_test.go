@@ -72,6 +72,19 @@ func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *tes
 	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
 }
 
+func TestEvaluateTMFPolicy13AllowsOnlyExplicitSixThousandTrialCap(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.MaximumPlannedLossTWD = 6000
+	request.Order.ProtectiveStopTWD = 44_408
+	request.Order.PlannedLossTWD = 6000
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("six-thousand trial=%+v err=%v", decision, err)
+	}
+	request.MaximumPlannedLossTWD = 5000
+	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
+}
+
 func TestEvaluateTMFPolicy13AppliesSameAbsoluteLimitsToShioajiSimulation(t *testing.T) {
 	request := validTMFPolicyRequest()
 	request.Context.Mode = "simulation"

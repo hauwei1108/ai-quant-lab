@@ -141,13 +141,14 @@ type TMFOrder struct {
 
 // TMFPolicy13Request is a deterministic, side-effect-free evaluation request.
 type TMFPolicy13Request struct {
-	Context     TMFProposalIdentity
-	Proposal    TMFProposalIdentity
-	Snapshot    TMFAccountSnapshot
-	Order       TMFOrder
-	Stress      TMFOvernightStress
-	EvaluatedAt time.Time
-	Evidence    EvidenceIdentity
+	Context               TMFProposalIdentity
+	Proposal              TMFProposalIdentity
+	Snapshot              TMFAccountSnapshot
+	Order                 TMFOrder
+	Stress                TMFOvernightStress
+	EvaluatedAt           time.Time
+	Evidence              EvidenceIdentity
+	MaximumPlannedLossTWD float64
 }
 
 // EvaluateTMFPolicy13 evaluates the approved absolute TMF Paper limits. It neither
@@ -203,8 +204,15 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if request.Order.OvernightPosition && !validOvernightStress(request.Proposal, request.Stress) {
 		return decision(ReasonInvalidOvernightStress, request.Evidence), nil
 	}
+	maximumPlannedLoss := request.MaximumPlannedLossTWD
+	if maximumPlannedLoss == 0 {
+		maximumPlannedLoss = TMFMaxPlannedLossPerTradeTWD
+	}
+	if maximumPlannedLoss != TMFMaxPlannedLossPerTradeTWD && maximumPlannedLoss != 6000 {
+		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
+	}
 	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + TMFRoundTripCostsTWD
-	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD != TMFPointValueTWD || request.Order.CostsTWD != TMFRoundTripCostsTWD || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > TMFMaxPlannedLossPerTradeTWD {
+	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD != TMFPointValueTWD || request.Order.CostsTWD != TMFRoundTripCostsTWD || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > maximumPlannedLoss {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	usedMargin := request.Snapshot.EquityTWD - request.Snapshot.AvailableMarginTWD
