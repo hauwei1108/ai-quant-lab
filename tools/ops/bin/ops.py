@@ -57,6 +57,7 @@ from tools.common.provenance import (
     digest_matches as common_digest_matches,
     parse_artifact_reference,
 )
+from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -8748,6 +8749,28 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
 
 
+def command_paper_trial_preview(args: argparse.Namespace) -> dict[str, Any]:
+    """Read-only validation of a disabled future single-day Paper queue."""
+
+    source = repository_path(args.admissions, "Paper Trial admissions")
+    admissions = load_document(source, "Paper Trial admissions")
+    if not isinstance(admissions, list):
+        raise CliError(2, "paper_trial_admissions_invalid", "Paper Trial admissions 必須是陣列")
+    try:
+        preview = next_trial(admissions, absolute_planned_loss_twd=6000)
+    except PaperTrialQueueError as exc:
+        raise CliError(4, "paper_trial_admissions_invalid", str(exc)) from exc
+    return {
+        "admissions_path": relative_repo_path(source),
+        "admissions_sha256": digest(source),
+        "queue_preview": preview,
+        "queue_enabled": False,
+        "simulation": True,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+
+
 def add_common_time(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
 
@@ -8781,6 +8804,12 @@ def build_parser() -> Parser:
         help="只將已驗證的決策封裝為不可變本機 JSON；不觸發 GitHub 或 AWS",
     )
     submit_paper_decision.set_defaults(handler=command_paper_decision_submit)
+
+    paper_trial = commands.add_parser("paper-trial")
+    paper_trial_commands = paper_trial.add_subparsers(dest="paper_trial_command", required=True)
+    preview_trial = paper_trial_commands.add_parser("preview")
+    preview_trial.add_argument("--admissions", required=True)
+    preview_trial.set_defaults(handler=command_paper_trial_preview)
 
     db = commands.add_parser("db")
     db_commands = db.add_subparsers(dest="db_command", required=True)
