@@ -76,20 +76,34 @@ func TestLoadTrialRuntimeContextBindsQueueContractAndSixThousandCap(t *testing.T
 	hashes := make([]string, len(paths))
 	for index, relative := range paths {
 		path := filepath.Join(root, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { t.Fatal(err) }
-		if err := os.WriteFile(path, []byte(relative+"\n"), 0o644); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(relative+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		hashes[index] = fileDigest(t, path)
 	}
 	now := taipeiTime(t, "2026-08-31T08:30:00+08:00")
 	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
-	value := TrialRuntimeContext{SchemaVersion: 1, ContextID: "qualified-single-day-paper-trial", Version: "1.0.0", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 6000, EligibleStrategyID: "qualified-strategy", EligibleStrategyVersion: "0.1.0", TrialDate: now.Format(time.DateOnly), NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), OperationalReleaseID: "trial-release-1", ExactImageDigest: image, DecisionSHA256: hashes[0], QueueContractSHA256: hashes[1]}
+	value := TrialRuntimeContext{SchemaVersion: 1, ContextID: "qualified-single-day-paper-trial", Version: "1.0.0", TaskID: "qualified-trial-task", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 6000, EligibleStrategyID: "qualified-strategy", EligibleStrategyVersion: "0.1.0", TrialDate: now.Format(time.DateOnly), NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), OperationalReleaseID: "trial-release-1", ExactImageDigest: image, DecisionSHA256: hashes[0], QueueContractSHA256: hashes[1]}
 	raw, err := json.Marshal(value)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, "trial-context.json")
-	if err = os.WriteFile(path, raw, 0o600); err != nil { t.Fatal(err) }
-	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err != nil { t.Fatalf("trial context rejected: %v", err) }
+	if err = os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err != nil {
+		t.Fatalf("trial context rejected: %v", err)
+	}
 	value.MaximumPlannedLossTWD = 6001
 	raw, _ = json.Marshal(value)
-	if err = os.WriteFile(path, raw, 0o600); err != nil { t.Fatal(err) }
-	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err == nil { t.Fatal("over-cap trial must fail closed") }
+	if err = os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = LoadTrialRuntimeContext(path, root, image, now); err == nil {
+		t.Fatal("over-cap trial must fail closed")
+	}
 }

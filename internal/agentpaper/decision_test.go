@@ -107,9 +107,13 @@ func TestValidateTrialDecisionBindsContextStrategyAndSixThousandLimit(t *testing
 	decision.Signal.ProtectiveStopDistancePoints = 500
 	decision.Binding = InputBinding{OperationalReleaseID: "trial-release-1", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}
 	contextValue := TrialRuntimeContext{MaximumPlannedLossTWD: 6000, EligibleStrategyID: "qualified", EligibleStrategyVersion: "1.0.0", TrialDate: "2026-08-14", OperationalReleaseID: "trial-release-1"}
-	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err != nil { t.Fatalf("trial decision should validate: %v", err) }
+	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err != nil {
+		t.Fatalf("trial decision should validate: %v", err)
+	}
 	decision.Strategy.ID = "other"
-	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err == nil { t.Fatal("different strategy must fail closed") }
+	if err := ValidateTrialDecision(root, contextValue, testSHA, decision, now); err == nil {
+		t.Fatal("different strategy must fail closed")
+	}
 }
 
 func validStrategyDecision(t *testing.T, root string, now time.Time, phase Phase, action Action, id, version string) Decision {

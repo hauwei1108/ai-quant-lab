@@ -50,6 +50,7 @@ type TrialRuntimeContext struct {
 	SchemaVersion           int       `json:"trial_context_schema_version"`
 	ContextID               string    `json:"context_id"`
 	Version                 string    `json:"version"`
+	TaskID                  string    `json:"task_id"`
 	Mode                    string    `json:"mode"`
 	Status                  string    `json:"status"`
 	Product                 string    `json:"product"`
@@ -65,6 +66,73 @@ type TrialRuntimeContext struct {
 	ExactImageDigest        string    `json:"exact_image_digest"`
 	DecisionSHA256          string    `json:"decision_sha256"`
 	QueueContractSHA256     string    `json:"queue_contract_sha256"`
+}
+
+// ExecutionContext is the small seam consumed by all Paper Runtime phases.
+// It hides whether the Context is the existing fixed daily Paper or a disabled
+// one-day Trial; callers only receive exact identity and validation behavior.
+type ExecutionContext struct {
+	fixed *RuntimeContext
+	trial *TrialRuntimeContext
+}
+
+func LoadExecutionContext(path, repositoryRoot, runningImageDigest string, now time.Time) (ExecutionContext, string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	var kind struct {
+		TrialSchemaVersion int `json:"trial_context_schema_version"`
+	}
+	if json.Unmarshal(raw, &kind) != nil {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	if kind.TrialSchemaVersion == 1 {
+		value, sha, loadErr := LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now)
+		return ExecutionContext{trial: &value}, sha, loadErr
+	}
+	value, sha, loadErr := LoadRuntimeContext(path, repositoryRoot, runningImageDigest, now)
+	return ExecutionContext{fixed: &value}, sha, loadErr
+}
+
+func (c ExecutionContext) TaskID() string {
+	if c.trial != nil {
+		return c.trial.TaskID
+	}
+	if c.fixed != nil {
+		return c.fixed.TaskID
+	}
+	return ""
+}
+func (c ExecutionContext) ReleaseID() string {
+	if c.trial != nil {
+		return c.trial.OperationalReleaseID
+	}
+	if c.fixed != nil {
+		return c.fixed.OperationalReleaseID
+	}
+	return ""
+}
+func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
+	if c.trial != nil {
+		return c.trial.MaximumPlannedLossTWD
+	}
+	if c.fixed != nil {
+		return c.fixed.MaximumPlannedLossTWD
+	}
+	return 0
+}
+func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
+	if c.trial != nil {
+		return ValidateTrialDecision(root, *c.trial, sha, decision, now)
+	}
+	if c.fixed != nil {
+		if err := ValidateDecision(root, decision, now); err != nil {
+			return err
+		}
+		return ValidateContextDecision(*c.fixed, sha, decision)
+	}
+	return ErrSessionInvalid
 }
 
 func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (TrialRuntimeContext, string, error) {
@@ -83,7 +151,7 @@ func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	now = now.In(taipeiLocation())
-	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
+	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", value.DecisionSHA256}, {paperTrialQueueContractPath, value.QueueContractSHA256}}

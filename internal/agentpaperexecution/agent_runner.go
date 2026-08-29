@@ -68,15 +68,15 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
 		return AgentSessionResult{}, err
 	}
-	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil {
 		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
 	}
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
-	if err != nil || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, now) != nil || agentpaper.ValidateContextDecision(contextValue, contextSHA, premarket) != nil || premarket.Phase != agentpaper.PhasePremarket {
+	if err != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
 	}
-	if err = validateRuntimeDecisionInput(config.RepositoryRoot, config.PremarketInputSnapshot, config.RunningImageDigest, "", premarket); err != nil {
+	if err = validateRuntimeDecisionInput(config.RepositoryRoot, config.PremarketInputSnapshot, config.RunningImageDigest, "", contextValue, contextSHA, premarket); err != nil {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent input binding required")
 	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
@@ -84,7 +84,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 		return AgentSessionResult{}, err
 	}
 	defer store.Close()
-	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: premarket.TradingDate, At: now})
+	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.ReleaseID(), TradingDate: premarket.TradingDate, At: now})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -92,15 +92,15 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	journal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: premarket.CycleID, contextSHA: contextSHA}
+	journal := &agentRuntimeJournal{store: store, releaseID: contextValue.ReleaseID(), cycleID: premarket.CycleID, contextSHA: contextSHA}
 	if err = journal.Record(ctx, "premarket_decision_accepted", map[string]any{"action": premarket.Action, "strategy_id": premarket.Strategy.ID, "strategy_version": premarket.Strategy.Version, "context_sha256": contextSHA}, now); err != nil {
 		return AgentSessionResult{}, err
 	}
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Now: config.Now})
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Now: config.Now})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD()})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -117,11 +117,11 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
 	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
-		if recordErr := store.RecordAgentPaperDayResult(ctx, opsruntime.AgentPaperDayResultInput{ReleaseID: contextValue.OperationalReleaseID, CycleID: premarket.CycleID, Result: day, At: config.Now()}); recordErr != nil && runErr == nil {
+		if recordErr := store.RecordAgentPaperDayResult(ctx, opsruntime.AgentPaperDayResultInput{ReleaseID: contextValue.ReleaseID(), CycleID: premarket.CycleID, Result: day, At: config.Now()}); recordErr != nil && runErr == nil {
 			runErr = recordErr
 		}
 	}
-	results, progressErr := store.AgentPaperDayResults(ctx, contextValue.OperationalReleaseID)
+	results, progressErr := store.AgentPaperDayResults(ctx, contextValue.ReleaseID())
 	if progressErr != nil && runErr == nil {
 		runErr = progressErr
 	}
@@ -243,8 +243,8 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 }
 
 func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig, plan paperday.Plan, cycleID, taskID string, now time.Time, result AgentEODSafetyResult, journal *deferredAgentJournal, safetyErr error) error {
-	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	if err != nil || contextValue.TaskID != taskID {
+	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil || contextValue.TaskID() != taskID {
 		return fmt.Errorf("active Agent Paper context required after safety attempt")
 	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
@@ -252,7 +252,7 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 		return err
 	}
 	defer store.Close()
-	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: result.TradingDate, At: now})
+	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.ReleaseID(), TradingDate: result.TradingDate, At: now})
 	if err != nil {
 		return err
 	}
@@ -280,7 +280,7 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 		}
 		return claimErr
 	}
-	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: cycleID, contextSHA: contextSHA}
+	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.ReleaseID(), cycleID: cycleID, contextSHA: contextSHA}
 	journalErr := journal.Flush(ctx, durableJournal)
 	outcome := "safe_cash"
 	transactionState := "safe_cash"
@@ -386,7 +386,7 @@ type fileReview struct {
 	premarketPath      string
 	runningImageDigest string
 	repositoryRoot     string
-	runtimeContext     agentpaper.RuntimeContext
+	runtimeContext     agentpaper.ExecutionContext
 	contextSHA         string
 	now                func() time.Time
 }
@@ -396,19 +396,16 @@ func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decisio
 	if err != nil {
 		return agentpaper.Decision{}, err
 	}
-	if err = agentpaper.ValidateDecision(r.repositoryRoot, decision, r.now()); err != nil {
+	if err = r.runtimeContext.ValidateDecision(r.repositoryRoot, r.contextSHA, decision, r.now()); err != nil {
 		return agentpaper.Decision{}, err
 	}
-	if err = agentpaper.ValidateContextDecision(r.runtimeContext, r.contextSHA, decision); err != nil {
-		return agentpaper.Decision{}, err
-	}
-	if err = validateRuntimeDecisionInput(r.repositoryRoot, r.inputPath, r.runningImageDigest, r.premarketPath, decision); err != nil {
+	if err = validateRuntimeDecisionInput(r.repositoryRoot, r.inputPath, r.runningImageDigest, r.premarketPath, r.runtimeContext, r.contextSHA, decision); err != nil {
 		return agentpaper.Decision{}, err
 	}
 	return decision, nil
 }
 
-func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest, premarketPath string, decision agentpaper.Decision) error {
+func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest, premarketPath string, runtimeContext agentpaper.ExecutionContext, contextSHA string, decision agentpaper.Decision) error {
 	snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(inputPath)
 	if err != nil || agentpaper.ValidateInputSnapshot(repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, runningImageDigest) != nil {
 		return agentpaper.ErrInvalidDecision
@@ -416,7 +413,7 @@ func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest,
 	if decision.Phase == agentpaper.PhaseIntraday {
 		premarket, premarketErr := agentpaper.LoadDecision(premarketPath)
 		premarketSHA, digestErr := fileSHA(premarketPath)
-		if premarketErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != decision.TradingDate || agentpaper.ValidateDecision(repositoryRoot, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
+		if premarketErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != decision.TradingDate || runtimeContext.ValidateDecision(repositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
 			return agentpaper.ErrInvalidDecision
 		}
 	}
