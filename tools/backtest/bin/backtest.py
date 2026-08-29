@@ -181,6 +181,11 @@ from tools.backtest.lib.global_risk_intraday import (
     GlobalRiskIntradayError,
     evaluate_global_risk_intraday,
 )
+from tools.backtest.lib.tx_us_linkage_drift import (
+    TxUsLinkageDriftError,
+    build_drift_coverage,
+    validate_plan as validate_tx_us_linkage_drift_plan,
+)
 from tools.backtest.lib.regime_transition_intraday import (
     RegimeTransitionIntradayError,
     evaluate_regime_transition_intraday,
@@ -6779,6 +6784,109 @@ def load_bounded_market_snapshot(product: str, start: date, end: date):
     ]
 
 
+def load_bounded_market_history(
+    product: str,
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load only immutable futures snapshots whose requested range ends by `end`."""
+
+    product = product.upper()
+    root = MARKET_ROOT / product
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "bounded_market_history_missing", "Bounded Market history is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot Index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanFuturesDaily"
+        or index.get("product") != product
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot identity is invalid")
+    selected_by_range: dict[tuple[date, date], dict[str, Any]] = {}
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "market requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "market requested end")
+        if requested_end <= end and requested_start <= end and requested_end >= start:
+            selected_by_range[(requested_start, requested_end)] = snapshot
+    full_ranges = [
+        (range_start, range_end, snapshot)
+        for (range_start, range_end), snapshot in selected_by_range.items()
+        if range_start <= start and range_end >= end
+    ]
+    selected_snapshots = (
+        [max(full_ranges, key=lambda item: (item[1], item[0]))[2]]
+        if full_ranges
+        else [selected_by_range[key] for key in sorted(selected_by_range)]
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "bounded_market_history_missing",
+            "No immutable futures snapshots stay inside the research end",
+        )
+    rows_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "bounded_market_history_missing", "Bounded Market history files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "market_data_integrity_failed", "Market Artifact hash verification failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "market_manifest_invalid", "Bounded Market manifest is invalid") from exc
+        requested_end = parse_day(manifest.get("requested_end"), "market manifest end")
+        if (
+            manifest.get("source") != "finmind"
+            or manifest.get("dataset") != "TaiwanFuturesDaily"
+            or manifest.get("product") != product
+            or manifest.get("immutable") is not True
+            or manifest.get("sha256") != data_hash
+            or requested_end > end
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "market_manifest_invalid", "Bounded Market manifest contract is invalid")
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            row_day = parse_day(row.get("date"), "market data date")
+            if start <= row_day <= end:
+                rows_by_key[
+                    (
+                        str(row.get("date")),
+                        str(row.get("contract_date")),
+                        str(row.get("trading_session")),
+                    )
+                ] = row
+    if not rows_by_key:
+        raise CliError(4, "bounded_market_history_missing", "Bounded Market history has no requested observations")
+    return list(rows_by_key.values()), evidence
+
+
 def load_official_us_risk_market(
     start: date,
     end: date,
@@ -6874,6 +6982,130 @@ def load_official_us_risk_market(
                 selected[str(row["date"])] = row
     if not selected:
         raise CliError(4, "official_us_market_missing", "No official US close observations cover the requested period")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_bounded_official_us_risk_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load only official US snapshots whose source range ends by `end`."""
+
+    index_path = OFFICIAL_US_RISK_ROOT / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "bounded_us_risk_missing", "Bounded official US close data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "official_us_market_index_invalid", "Official US close Snapshot Index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "official-us-close"
+        or index.get("dataset") != "GlobalDailyClose"
+        or index.get("product") != "US-RISK"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "official_us_market_index_invalid", "Official US close Snapshot Index identity is invalid")
+    selected_by_range: dict[tuple[date, date], dict[str, Any]] = {}
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "official_us_market_index_invalid", "Official US close Snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "official US requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "official US requested end")
+        if requested_end <= end and requested_start <= end and requested_end >= start:
+            selected_by_range[(requested_start, requested_end)] = snapshot
+    full_ranges = [
+        (range_start, range_end, snapshot)
+        for (range_start, range_end), snapshot in selected_by_range.items()
+        if range_start <= start and range_end >= end
+    ]
+    selected_snapshots = (
+        [max(full_ranges, key=lambda item: (item[1], item[0]))[2]]
+        if full_ranges
+        else [selected_by_range[key] for key in sorted(selected_by_range)]
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "bounded_us_risk_missing",
+            "No official US close snapshots stay inside the research end",
+        )
+    expected_manifest = {
+        "source": "official-us-close",
+        "dataset": "GlobalDailyClose",
+        "product": "US-RISK",
+        "series": ["SP500", "NASDAQCOM", "VIX"],
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+        "operational_availability_before_taiwan_open": "UNKNOWN",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(
+            OFFICIAL_US_RISK_ROOT,
+            snapshot.get("manifest_path", ""),
+        )
+        data_path = resolve_relocated_artifact_path(
+            OFFICIAL_US_RISK_ROOT,
+            snapshot.get("data_path", ""),
+        )
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "bounded_us_risk_missing", "Bounded official US close files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "official_us_market_integrity_failed", "Official US close snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "official_us_market_manifest_invalid", "Official US close manifest is invalid") from exc
+        requested_end = parse_day(manifest.get("requested_end"), "official US manifest end")
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or requested_end > end
+            or resolve_relocated_artifact_path(
+                OFFICIAL_US_RISK_ROOT,
+                manifest.get("data_path", ""),
+            )
+            != data_path
+        ):
+            raise CliError(4, "official_us_market_manifest_invalid", "Bounded official US close manifest contract is invalid")
+        evidence.append(
+            {
+                "type": "official_us_market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "official US data date")
+                values = [float(row[field]) for field in ("sp500_close", "nasdaq_close", "vix_close")]
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "official_us_market_data_invalid", "Official US close row is invalid") from exc
+            if (
+                row.get("observation_status") != "complete"
+                or any(value <= 0 or not math.isfinite(value) for value in values)
+            ):
+                raise CliError(4, "official_us_market_data_invalid", "Official US close row is incomplete")
+            if start <= row_day <= end:
+                if str(row["date"]) in selected:
+                    raise CliError(4, "official_us_market_data_duplicate", "Bounded official US close data contains duplicate dates")
+                selected[str(row["date"])] = row
+    if not selected:
+        raise CliError(4, "bounded_us_risk_missing", "No bounded official US close observations cover the requested period")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -20803,6 +21035,102 @@ def command_coverage(args: argparse.Namespace):
     )
 
 
+def command_drift_coverage(args: argparse.Namespace):
+    """Evaluate the frozen TX–US drift gate without P&L or trading effects."""
+
+    plan, plan_path, plan_hash = load_yaml(args.plan, "TX–US linkage drift plan")
+    try:
+        parameters = validate_tx_us_linkage_drift_plan(plan)
+    except TxUsLinkageDriftError as exc:
+        raise CliError(2, exc.code, exc.message) from exc
+    start = date(2016, 8, 12)
+    end = parameters["recent_window"][1]
+    tx_rows, tx_evidence = load_bounded_market_history("TX", start, end)
+    tx_series = front_series(tx_rows, "day")
+    us_rows, us_evidence = load_bounded_official_us_risk_market(start, end)
+    try:
+        coverage = build_drift_coverage(tx_series, us_rows, parameters)
+    except TxUsLinkageDriftError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    minimum_per_window = 40
+    failed_gates = [
+        f"minimum_{name}_cash_only_observations"
+        for name, count in coverage["window_cash_only_counts"].items()
+        if count < minimum_per_window
+    ]
+    decision = "coverage_sufficient" if not failed_gates else "coverage_insufficient"
+    evidence = [
+        {"type": "research_method_plan", "path": str(plan_path), "sha256": plan_hash},
+        *tx_evidence,
+        *us_evidence,
+    ]
+    data_hash = hashlib.sha256(
+        "|".join(item["sha256"] for item in evidence).encode("utf-8")
+    ).hexdigest()
+    coverage_id = "drift-coverage-" + hashlib.sha256(
+        "|".join((plan_hash, data_hash)).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "tx_us_linkage_drift_coverage_schema_version": 1,
+        "coverage_id": coverage_id,
+        "created_at": now(),
+        "decision": decision,
+        "method_plan": {"path": str(plan_path), "sha256": plan_hash},
+        "data_window": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+        "coverage": {
+            **{
+                key: value
+                for key, value in coverage.items()
+                if key != "drift_rows"
+            },
+            "minimum_cash_only_observations_each_window": minimum_per_window,
+            "failed_gates": failed_gates,
+        },
+        "evidence": evidence,
+        "backtest_executed": False,
+        "performance_metrics_calculated": False,
+        "direction_predicted": False,
+        "position_sized": False,
+        "signal_generated": False,
+        "strategy_registered": False,
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "automation_effect": "none",
+        "live_effect": "none",
+        "lifecycle_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "tx_us_linkage_drift_artifact_conflict",
+        "既有 TX–US linkage drift Coverage Artifact 不可覆寫",
+    )
+    return (
+        output(
+            "drift-coverage",
+            data={
+                "coverage_id": coverage_id,
+                "decision": decision,
+                "coverage": artifact["coverage"],
+                "artifact": str(target),
+                "sha256": file_hash(target),
+                "backtest_executed": False,
+                "signal_generated": False,
+                "lifecycle_effect": "none",
+            },
+            evidence=evidence,
+            warnings=(
+                ["市場變質閘門在至少一個事前窗口的空手觀察不足；不得進一步比較策略績效。"]
+                if decision == "coverage_insufficient"
+                else ["Coverage 只證明資料與空手閘門出現次數足夠；未計算任何策略績效。"]
+            ),
+        ),
+        0,
+    )
+
+
 def command_signal(args: argparse.Namespace):
     strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
     engine_id = strategy_engine_id(strategy, args.strategy)
@@ -24315,6 +24643,10 @@ def parser():
     coverage.add_argument("--config", required=True)
     coverage.add_argument("--output", required=True)
     coverage.set_defaults(handler=command_coverage, label="coverage")
+    drift_coverage = commands.add_parser("drift-coverage")
+    drift_coverage.add_argument("--plan", required=True)
+    drift_coverage.add_argument("--output", required=True)
+    drift_coverage.set_defaults(handler=command_drift_coverage, label="drift-coverage")
     run = commands.add_parser("run")
     run_subject = run.add_mutually_exclusive_group(required=True)
     run_subject.add_argument("--strategy")

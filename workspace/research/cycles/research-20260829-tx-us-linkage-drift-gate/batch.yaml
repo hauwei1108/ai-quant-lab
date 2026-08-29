@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260829-tx-us-linkage-drift-gate
 created_at: 2026-08-29T08:15:00+08:00
 owner: Research Agent
-status: blocked_data_contract_before_results
+status: coverage_sufficient_benchmark_selection_required
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 mode: research
 objective: 驗證台指與美股風險資料的連動是否出現結構改變，以研究用空手閘門辨識不應信任舊策略的市場。
@@ -11,6 +11,16 @@ plan: research-plan.yaml
 tool_gap: tool-gaps/tx-us-linkage-drift-gate-coverage.md
 selection_before_results: true
 performance_accessed: false
+coverage:
+  command: backtest drift-coverage
+  run_id: 3173bd4b1c364795969226994378b878
+  artifact: coverage/pre-holdout.json
+  sha256: 4e1360d5088dba029640bb86862717dcf77317638e7dbb17b329d4a2e72a95bb
+  decision: coverage_sufficient
+  cash_only_research_gate_observations: 245
+  window_counts: {historical_mechanism: 124, recent_oos: 79}
+  performance_calculated: false
+next_step: Human chooses whether this research-only gate remains a research-screen or is compared against one explicitly named non-Paper benchmark; it must not modify or rescue any current strategy.
 paper_effect: none
 risk_effect: none
 broker_effect: none

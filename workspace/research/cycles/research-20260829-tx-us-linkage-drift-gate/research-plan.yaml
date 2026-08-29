@@ -1,6 +1,6 @@
 research_method_schema_version: 1
 method_id: tx-us-linkage-drift-gate
-version: 0.1.0
+version: 0.2.0
 status: frozen_pending_coverage_tool
 mode: research
 created_at: 2026-08-29T08:15:00+08:00
@@ -32,13 +32,13 @@ data_contract:
     required_fields: [date, sp500_close, nasdaq_close, vix_close]
     session: us_cash_close
     available_range: 2016-08-12 through 2026-08-13
-    mapping: each completed US cash close may only be paired with the following eligible TX day
+    mapping: each completed US cash close may only be paired with the following eligible TX day, at most four calendar days later
   latest_complete_intersection: 2026-08-13
   qualification_eligible: false
   research_only: true
 frozen_features:
-  - tx_20_day_realized_volatility
-  - tx_5_day_absolute_return
+  - tx_20_day_realized_volatility_of_same_day_open_to_close_returns
+  - tx_5_day_absolute_compounded_same_day_open_to_close_return
   - paired_20_day_spearman_correlation_of_tx_return_to_sp500_return
   - paired_20_day_spearman_correlation_of_tx_return_to_nasdaq_return
   - paired_20_day_spearman_correlation_of_tx_return_to_vix_change
@@ -46,8 +46,9 @@ frozen_drift_rule:
   feature_window_trading_days: 20
   reference_observations: 252
   minimum_prior_observations: 126
-  normalization: each current feature is ranked only against its own prior reference observations
-  score: maximum absolute difference between current ranked linkage feature and its prior-reference median
+  us_to_tx_maximum_calendar_gap_days: 4
+  normalization: each current feature receives a normalized rank only against its own prior reference observations
+  score: maximum absolute distance of any current normalized feature rank from 0.50
   trigger: score at or above its own prior-only nearest-rank 90th percentile
   output_when_triggered: cash_only_research_gate
   output_when_not_triggered: stable_for_research_only

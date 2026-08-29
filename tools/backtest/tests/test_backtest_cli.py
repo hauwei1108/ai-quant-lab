@@ -690,6 +690,149 @@ class EngineFingerprintTests(unittest.TestCase):
         self.assertIs(args.handler, BACKTEST.command_fingerprint)
 
 
+class TxUsLinkageDriftCoverageTests(unittest.TestCase):
+    def _synthetic_rows(self, count):
+        start = date(2016, 8, 12)
+        sp500 = 2000.0
+        nasdaq = 5000.0
+        vix = 20.0
+        tx_rows = []
+        us_rows = []
+        for offset in range(count):
+            us_day = start + timedelta(days=offset)
+            sp500 *= 1.0 + 0.001 * math.sin(offset / 7.0)
+            nasdaq *= 1.0 + 0.0012 * math.cos(offset / 9.0)
+            vix *= 1.0 + 0.002 * math.sin(offset / 11.0)
+            us_rows.append(
+                {
+                    "date": us_day.isoformat(),
+                    "sp500_close": sp500,
+                    "nasdaq_close": nasdaq,
+                    "vix_close": vix,
+                    "observation_status": "complete",
+                }
+            )
+            tx_day = us_day + timedelta(days=1)
+            tx_rows.append(
+                {
+                    "date": tx_day.isoformat(),
+                    "open": 100.0,
+                    "close": 100.0 * (1.0 + 0.003 * math.sin(offset / 5.0)),
+                }
+            )
+        return tx_rows, us_rows
+
+    def _parameters(self):
+        return {
+            "feature_window": 20,
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "maximum_gap_days": 4,
+            "trigger_percentile": 0.90,
+            "historical_window": (date(2019, 1, 2), date(2022, 12, 30)),
+            "recent_window": (date(2023, 1, 3), date(2025, 8, 19)),
+        }
+
+    def test_drift_calculation_does_not_use_future_rows(self):
+        tx_rows, us_rows = self._synthetic_rows(700)
+        first = BACKTEST.build_drift_coverage(
+            tx_rows[:500], us_rows[:500], self._parameters()
+        )
+        extended = BACKTEST.build_drift_coverage(
+            tx_rows, us_rows, self._parameters()
+        )
+        cutoff = tx_rows[499]["date"]
+        self.assertEqual(
+            first["drift_rows"],
+            [row for row in extended["drift_rows"] if row["date"].isoformat() <= cutoff],
+        )
+
+    def test_drift_command_is_coverage_only(self):
+        tx_rows, us_rows = self._synthetic_rows(3_300)
+        market_rows = [
+            {
+                "date": row["date"],
+                "contract_date": "202512",
+                "trading_session": "position",
+                "open": row["open"],
+                "close": row["close"],
+                "volume": 1000,
+            }
+            for row in tx_rows
+            if row["date"] <= "2025-08-19"
+        ]
+        original_root = BACKTEST.ROOT
+        original_market = BACKTEST.load_bounded_market_history
+        original_us = BACKTEST.load_bounded_official_us_risk_market
+        with tempfile.TemporaryDirectory() as temporary:
+            BACKTEST.ROOT = Path(temporary)
+            BACKTEST.load_bounded_market_history = lambda *_args: (
+                market_rows,
+                [{"type": "market_manifest", "sha256": "tx-bounded"}],
+            )
+            BACKTEST.load_bounded_official_us_risk_market = lambda *_args: (
+                us_rows,
+                [{"type": "official_us_market_manifest", "sha256": "us-bounded"}],
+            )
+            try:
+                payload, code = BACKTEST.command_drift_coverage(
+                    Namespace(
+                        plan=str(
+                            Path(__file__).resolve().parents[3]
+                            / "workspace"
+                            / "research"
+                            / "cycles"
+                            / "research-20260829-tx-us-linkage-drift-gate"
+                            / "research-plan.yaml"
+                        ),
+                        output="workspace/research/cycles/drift/coverage.json",
+                    )
+                )
+                artifact = json.loads(
+                    Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                BACKTEST.ROOT = original_root
+                BACKTEST.load_bounded_market_history = original_market
+                BACKTEST.load_bounded_official_us_risk_market = original_us
+        self.assertEqual(code, 0)
+        self.assertFalse(payload["data"]["backtest_executed"])
+        self.assertFalse(payload["data"]["signal_generated"])
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["direction_predicted"])
+        self.assertFalse(artifact["position_sized"])
+
+    def test_bounded_us_loader_rejects_only_future_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "source": "official-us-close",
+                        "dataset": "GlobalDailyClose",
+                        "product": "US-RISK",
+                        "snapshots": [
+                            {
+                                "requested_start": "2020-01-01",
+                                "requested_end": "2026-01-01",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.OFFICIAL_US_RISK_ROOT
+            BACKTEST.OFFICIAL_US_RISK_ROOT = root
+            try:
+                with self.assertRaises(BACKTEST.CliError) as raised:
+                    BACKTEST.load_bounded_official_us_risk_market(
+                        date(2020, 1, 1), date(2025, 8, 19)
+                    )
+            finally:
+                BACKTEST.OFFICIAL_US_RISK_ROOT = original_root
+        self.assertEqual(raised.exception.error_code, "bounded_us_risk_missing")
+
+
 class ResearchCoveragePrecheckTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
