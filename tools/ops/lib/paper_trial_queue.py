@@ -13,6 +13,10 @@ class PaperTrialQueueError(ValueError):
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
+SUPPORTED_TRIAL_MARKET_EVIDENCE_ROOTS = {
+    "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+    "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL",
+}
 
 
 def _time(value: Any) -> datetime:
@@ -108,7 +112,8 @@ def prepare_trial_context(
         or ".." in signal_config["path"]
         or not SHA256.fullmatch(str(signal_config.get("sha256", "")))
         or not isinstance(roots, list) or not roots
-        or not all(isinstance(item, str) and item.startswith("workspace/data/market/") and ".." not in item for item in roots)
+        or len(set(roots)) != len(roots)
+        or not all(isinstance(item, str) and item in SUPPORTED_TRIAL_MARKET_EVIDENCE_ROOTS for item in roots)
         or not isinstance(release_id, str) or not release_id
         or not IMAGE.fullmatch(image_digest)
         or not SHA256.fullmatch(decision_sha256)

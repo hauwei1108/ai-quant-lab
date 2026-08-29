@@ -20,7 +20,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
-RUN go test ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./internal/dashboard ./cmd/quant-cloud-runtime ./cmd/quant-host-tool ./cmd/aiql-dashboard && \
+RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./internal/dashboard ./cmd/quant-cloud-runtime ./cmd/quant-host-tool ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \

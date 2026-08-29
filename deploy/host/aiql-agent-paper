@@ -74,7 +74,7 @@ run_ops() {
 }
 
 cleanup_control() {
-  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST" "$REPLAY_DECISION_HOST"
+  rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT" "$REPLAY_DECISION_HOST"
   if test -n "$CONTROL_OBJECT_KEY"; then
     aws s3api delete-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$CONTROL_OBJECT_KEY" >/dev/null 2>&1 || true
   fi
@@ -84,6 +84,12 @@ load_trial_control() {
   load_control rehearsal "$1"
   mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
   jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
+}
+
+load_trial_activation_control() {
+  load_control trial_activate "$1"
+  mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
+  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
 }
 
 load_control() {
@@ -280,6 +286,45 @@ require_trial_paper_runtime_safe_paused() {
     test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
   done
   test ! -e "$TRIAL_RUNTIME_CONTEXT_HOST" && test ! -e "$TRIAL_RUNTIME_CONTEXT"
+}
+
+require_trial_activation_window() {
+  local trial_date now_clock
+  trial_date=$(jq -er '.trial_date' "$TRIAL_CONTROL_CONTEXT_HOST")
+  now_clock=$(TZ=Asia/Taipei date +%H:%M)
+  test "$trial_date" = "$(TZ=Asia/Taipei date +%F)"
+  [[ "$now_clock" > "07:59" && "$now_clock" < "08:15" ]]
+}
+
+activate_trial_paper_runtime() {
+  local release_id release_state rehearsal_output
+  release_id=$(jq -er '.operational_release_id' "$TRIAL_CONTROL_CONTEXT_HOST")
+  release_state=$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')
+  test "$release_state" = canary
+  require_agent_paper_runtime_safe_paused
+  require_trial_paper_runtime_safe_paused
+  require_trial_activation_window
+  rehearsal_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
+    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    --task-context "$TRIAL_CONTROL_CONTEXT")
+  test "$(printf '%s' "$rehearsal_output" | jq -er '.status')" = passed
+  mv "$TRIAL_CONTROL_CONTEXT_HOST" "$TRIAL_RUNTIME_CONTEXT_HOST"
+  chown 10001:aiql-runtime "$TRIAL_RUNTIME_CONTEXT_HOST"
+  chmod 0440 "$TRIAL_RUNTIME_CONTEXT_HOST"
+  cp "$TRIAL_RUNTIME_CONTEXT_HOST" "$TRIAL_RUNTIME_CONTEXT.pending"
+  chown 10001:aiql-runtime "$TRIAL_RUNTIME_CONTEXT.pending"
+  chmod 0440 "$TRIAL_RUNTIME_CONTEXT.pending"
+  mv "$TRIAL_RUNTIME_CONTEXT.pending" "$TRIAL_RUNTIME_CONTEXT"
+  if ! systemctl enable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"; then
+    disable_trial_paper_runtime || touch "$RECOVERY_GATE"
+    return 1
+  fi
+  for unit in "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
+    systemctl is-enabled --quiet "$unit" && systemctl is-active --quiet "$unit" || {
+      disable_trial_paper_runtime || touch "$RECOVERY_GATE"
+      return 1
+    }
+  done
 }
 
 agent_paper_runtime_fully_active() {
@@ -1634,7 +1679,7 @@ case "$action" in
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input)
     require_healthy_paper
     ;;
-  rehearse|trial-rehearse|rehearse-input|prepare-release|activate|replay-entry)
+  rehearse|trial-rehearse|trial-activate|rehearse-input|prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1646,7 +1691,7 @@ case "$action" in
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -1733,6 +1778,17 @@ status)
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$TRIAL_CONTROL_CONTEXT"
+    ;;
+  trial-activate)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-activate OBJECT_KEY" >&2; exit 2; }
+    trap cleanup_control EXIT
+    load_trial_activation_control "$1"
+    if ! activate_trial_paper_runtime; then
+      disable_trial_paper_runtime || touch "$RECOVERY_GATE"
+      echo "Qualified Paper Trial activation failed; timers remain paused" >&2
+      exit 1
+    fi
+    echo '{"status":"active_for_one_trial_day","simulation":true,"live_effect":"none"}'
     ;;
   rehearse-input)
     test "$#" -eq 2 || { echo "usage: aiql-agent-paper rehearse-input OBJECT_KEY premarket|intraday" >&2; exit 2; }

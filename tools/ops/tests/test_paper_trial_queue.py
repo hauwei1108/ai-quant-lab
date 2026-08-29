@@ -65,3 +65,14 @@ class PaperTrialQueueTests(unittest.TestCase):
         self.assertEqual(context["trial_date"], "2026-09-01")
         self.assertEqual(context["paper_signal_config_reference"]["path"], "workspace/research/configs/paper.yaml")
         self.assertEqual(context["automation_initial_state"], "PAUSED")
+
+    def test_context_rejects_market_data_not_mounted_by_trial_runtime(self):
+        reservation = next_trial([admission("first", "2026-08-29T10:00:00+08:00", 3800)])
+        reservation["market_evidence_roots"] = ["workspace/data/market/finmind/Unsupported/Series"]
+        with self.assertRaises(PaperTrialQueueError):
+            prepare_trial_context(
+                reservation, trial_date=date(2026, 9, 1), release_id="trial-release-1",
+                image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+                decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
+                now=datetime(2026, 8, 29, tzinfo=timezone.utc),
+            )

@@ -325,6 +325,20 @@ exit "$wrapper_status"
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
+
+    def test_qualified_single_day_trial_is_isolated_and_disabled_by_default(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        self.assertIn("TRIAL_INBOX_ROOT=/srv/aiql/paper/workspace/automation/qualified-paper-trial-inbox", source)
+        self.assertIn("TRIAL_PAPER_TIMER_UNITS=(", source)
+        self.assertIn("aiql-qualified-paper-trial-session.timer", source)
+        self.assertIn("disable_trial_paper_runtime || return 1", source)
+        activation = source[source.index("activate_trial_paper_runtime() {"):source.index("install_systemd() {")]
+        self.assertIn("require_agent_paper_runtime_safe_paused", activation)
+        self.assertIn("require_trial_paper_runtime_safe_paused", activation)
+        self.assertIn('test "$release_state" = canary', activation)
+        self.assertIn('systemctl enable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', activation)
+        self.assertIn("trial-eod-safety)", source)
+        self.assertIn("paused_after_single_trial_day", source)
     def test_bounded_regime_roster_has_a_separate_paper_fast_path(self):
         fast_path = (ROOT / "rules/experimental-paper-fast-path.md").read_text(encoding="utf-8")
         decision = (

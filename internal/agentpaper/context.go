@@ -223,10 +223,14 @@ func validMarketEvidenceRoots(roots []string) bool {
 	if len(roots) == 0 || len(roots) > 8 {
 		return false
 	}
+	supported := map[string]bool{
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                    true,
+		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL": true,
+	}
 	seen := map[string]bool{}
 	for _, root := range roots {
 		clean := filepath.ToSlash(filepath.Clean(root))
-		if clean != root || !strings.HasPrefix(root, "workspace/data/market/") || seen[root] {
+		if clean != root || !supported[root] || seen[root] {
 			return false
 		}
 		seen[root] = true
