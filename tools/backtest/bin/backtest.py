@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.98.0"
+ENGINE_VERSION = "1.99.0"
 COVERAGE_ONLY_ENGINES = {
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
@@ -54,6 +54,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-median-two-day-sideway-breakdown-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
+    "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
@@ -272,6 +273,15 @@ from tools.backtest.lib.securities_lending_fee_crowding import (
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
+TAIFEX_CLOSING_BID_ASK_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "taifex"
+    / "DailyMarketReportFut"
+    / "TAIFEX-TX-CLOSING-BID-ASK"
+)
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
 RESEARCH_HISTORY_DATABASE = historical_store.database_path(
     ROOT / "workspace" / "data" / "market"
@@ -2763,6 +2773,58 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         }
     if regime_attribution_lag is not None:
         profile["regime_attribution_lag"] = regime_attribution_lag
+    if engine_id == "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIFEX-TX-CLOSING-BID-ASK",
+            "source_dataset": "DailyMarketReportFutClosingBidAsk",
+            "source_contract": "explicit_TX_monthly_contract_matching_finmind_day_front_contract",
+            "signal_session": "position",
+            "metric": "final_bid_ask_relative_spread",
+            "spread_formula": "(best_ask-best_bid)/((best_ask+best_bid)/2)",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.80,
+            "percentile_method": "nearest_rank",
+            "maximum_execution_calendar_gap_days": 4,
+            "minimum_trading_days_to_expiry": 3,
+            "direction_alignment": "Bear_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_long_events") != 0
+            or event_filter.get("minimum_short_events") != minimum
+            or event_filter.get("minimum_events_each_recent_window") != 30
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "收盤買賣價差 Coverage 必須維持官方雙邊報價、prior-only 分位、Bear 空方與事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": 0,
+            "minimum_short_events": minimum,
+            "minimum_events_each_recent_window": 30,
+            "recent_windows": normalized_windows,
+        }
     return profile
 
 
@@ -2819,6 +2881,108 @@ def coverage_regime_applicable(tag: dict[str, Any], eligibility: dict[str, Any])
         ):
             return True
     return False
+
+
+def nearest_rank_percentile(values: list[float], fraction: float) -> float:
+    if not values or not 0 < fraction <= 1:
+        raise CliError(4, "percentile_invalid", "nearest-rank 分位數輸入無效")
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
+
+
+def closing_bid_ask_spread_bear_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    quote_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count prior-only high-spread Bear-short events without reading returns or P&L."""
+
+    event_filter = profile["event_filter"]
+    quotes = {
+        (str(row["date"]), str(row["contract_date"])): row
+        for row in quote_rows
+    }
+    reference_observations = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    percentile_fraction = float(event_filter["upper_percentile"])
+    maximum_gap_days = int(event_filter["maximum_execution_calendar_gap_days"])
+    window_counts = {str(item["name"]): 0 for item in recent_windows}
+    prior_spreads: list[float] = []
+    quoted_front_observations = 0
+    threshold_ready_observations = 0
+    eligible_short_events = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for index, observation in enumerate(series):
+        day_text = str(observation["date"])
+        contract = str(observation.get("contract") or "")
+        quote = quotes.get((day_text, contract))
+        spread: float | None = None
+        threshold: float | None = None
+        if quote is not None:
+            bid = float(quote["best_bid"])
+            ask = float(quote["best_ask"])
+            spread = (ask - bid) / ((ask + bid) / 2)
+            quoted_front_observations += 1
+            if len(prior_spreads) >= minimum_prior:
+                threshold = nearest_rank_percentile(
+                    prior_spreads[-reference_observations:],
+                    percentile_fraction,
+                )
+
+        observation_day = parse_day(day_text, "資料日期")
+        tag = tags[index]
+        if evaluation_start <= observation_day <= evaluation_end and threshold is not None:
+            threshold_ready_observations += 1
+            if (
+                spread is not None
+                and spread >= threshold
+                and coverage_regime_applicable(tag, profile["regime_eligibility"])
+                and index + 1 < len(series)
+            ):
+                next_observation = series[index + 1]
+                next_day = parse_day(next_observation["date"], "下一交易日期")
+                if (
+                    (next_day - observation_day).days <= maximum_gap_days
+                    and contract == str(next_observation.get("contract") or "")
+                    and all(observation.get(field) is not None for field in ("open", "close"))
+                    and all(next_observation.get(field) is not None for field in ("open", "close"))
+                    and all(
+                        item.get("trading_days_to_last_trading_day") is not None
+                        and int(item["trading_days_to_last_trading_day"]) > minimum_expiry_days
+                        for item in (observation, next_observation)
+                    )
+                ):
+                    eligible_short_events += 1
+                    applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+                    for window in recent_windows:
+                        if (
+                            parse_day(window["start"], "近期窗口開始日期")
+                            <= observation_day
+                            <= parse_day(window["end"], "近期窗口結束日期")
+                        ):
+                            window_counts[str(window["name"])] += 1
+
+        if spread is not None:
+            prior_spreads.append(spread)
+
+    return {
+        "eligible_regime_observations": eligible_short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": eligible_short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "quoted_front_contract_observations": quoted_front_observations,
+        "threshold_ready_observations": threshold_ready_observations,
+        "minimum_events_each_recent_window": int(event_filter["minimum_events_each_recent_window"]),
+        "recent_window_event_counts": window_counts,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
 
 
 def total_turnover_participation_event_coverage(
@@ -6885,6 +7049,84 @@ def load_bounded_market_history(
                 ] = row
     if not rows_by_key:
         raise CliError(4, "bounded_market_history_missing", "Bounded Market history has no requested observations")
+    return list(rows_by_key.values()), evidence
+
+
+def load_taifex_closing_bid_ask(start: date, end: date):
+    """Load only complete official day-session quotes that overlap the requested range."""
+
+    root = TAIFEX_CLOSING_BID_ASK_ROOT
+    if not root.is_dir():
+        raise CliError(4, "taifex_closing_bid_ask_missing", "找不到 TAIFEX 收盤買賣價資料")
+    manifests: list[tuple[Path, dict[str, Any]]] = []
+    for manifest_path in root.glob("*.manifest.json"):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            data_start = parse_day(manifest.get("data_start"), "TAIFEX 資料開始日")
+            data_end = parse_day(manifest.get("data_end"), "TAIFEX 資料結束日")
+        except (OSError, json.JSONDecodeError, CliError) as exc:
+            raise CliError(4, "taifex_closing_bid_ask_manifest_invalid", "TAIFEX 收盤買賣價 Manifest 無效") from exc
+        if data_end < start or data_start > end:
+            continue
+        if (
+            manifest.get("source") != "taifex"
+            or manifest.get("dataset") != "DailyMarketReportFutClosingBidAsk"
+            or manifest.get("product") != "TAIFEX-TX-CLOSING-BID-ASK"
+            or manifest.get("immutable") is not True
+            or manifest.get("read_only") is not True
+            or manifest.get("qualification_eligible") is not False
+        ):
+            raise CliError(4, "taifex_closing_bid_ask_manifest_invalid", "TAIFEX 收盤買賣價資料契約不一致")
+        manifests.append((manifest_path, manifest))
+    if not manifests:
+        raise CliError(4, "taifex_closing_bid_ask_missing", "指定期間沒有 TAIFEX 收盤買賣價資料")
+    manifests.sort(key=lambda item: (str(item[1].get("fetched_at", "")), str(item[0])))
+    rows_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for manifest_path, manifest in manifests:
+        data_path = resolve_relocated_artifact_path(manifest_path.parent, manifest.get("data_path", ""))
+        expected_hash = manifest.get("sha256")
+        if not isinstance(expected_hash, str) or not data_path.is_file() or file_hash(data_path) != expected_hash:
+            raise CliError(4, "taifex_closing_bid_ask_integrity_failed", "TAIFEX 收盤買賣價資料雜湊驗證失敗")
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": file_hash(manifest_path),
+                "data_path": str(data_path),
+                "sha256": expected_hash,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            row_date = parse_day(row.get("date"), "TAIFEX 資料日期")
+            if not start <= row_date <= end:
+                continue
+            contract = str(row.get("contract_date", ""))
+            bid = row.get("best_bid")
+            ask = row.get("best_ask")
+            if (
+                row.get("futures_id") != "TX"
+                or row.get("trading_session") != "position"
+                or not OUTRIGHT_CONTRACT_PATTERN.fullmatch(contract)
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or not isinstance(bid, (int, float))
+                or isinstance(bid, bool)
+                or not isinstance(ask, (int, float))
+                or isinstance(ask, bool)
+                or not math.isfinite(float(bid))
+                or not math.isfinite(float(ask))
+                or float(bid) <= 0
+                or float(ask) < float(bid)
+            ):
+                raise CliError(4, "taifex_closing_bid_ask_row_invalid", "TAIFEX 收盤買賣價資料列無效")
+            rows_by_key[(row_date.isoformat(), contract)] = {
+                "date": row_date.isoformat(),
+                "contract_date": contract,
+                "best_bid": float(bid),
+                "best_ask": float(ask),
+            }
     return list(rows_by_key.values()), evidence
 
 
@@ -18559,6 +18801,7 @@ def command_health(_: argparse.Namespace):
                 "regime_opening_vwap_acceptance_exact_event_count": True,
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
+                "taifex_closing_bid_ask_spread_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -19009,6 +19252,8 @@ def command_coverage(args: argparse.Namespace):
     market_cap_leadership_rows: list[dict[str, Any]] = []
     market_cap_leadership_evidence: list[dict[str, Any]] = []
     market_cap_leadership_recent_windows: list[dict[str, Any]] | None = None
+    closing_bid_ask_rows: list[dict[str, Any]] = []
+    closing_bid_ask_evidence: list[dict[str, Any]] = []
     txo_option_rows: list[dict[str, Any]] = []
     txo_option_evidence: list[dict[str, Any]] = []
     txo_futures_curve: list[dict[str, Any]] = []
@@ -20057,6 +20302,26 @@ def command_coverage(args: argparse.Namespace):
                 },
             )
         )
+    if profile.get("engine_id") == "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "收盤買賣價差 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+            "percentile_method",
+            "maximum_execution_calendar_gap_days",
+            "minimum_trading_days_to_expiry",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(2, "research_coverage_event_config_mismatch", "收盤買賣價差 Coverage Config 必須與 Candidate 凍結規則一致")
+        if config.get("recent_oos_windows") != event_filter["recent_windows"]:
+            raise CliError(2, "research_coverage_recent_window_invalid", "收盤買賣價差 Coverage 必須與 Candidate 凍結近期窗口一致")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        closing_bid_ask_rows, closing_bid_ask_evidence = load_taifex_closing_bid_ask(start, end)
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -20140,6 +20405,22 @@ def command_coverage(args: argparse.Namespace):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
     exact_event_coverage: dict[str, Any] = {}
+    if profile.get("engine_id") == "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday":
+        exact_event_coverage = closing_bid_ask_spread_bear_event_coverage(
+            series,
+            coverage_tags,
+            closing_bid_ask_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            config["recent_oos_windows"],
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-regime-opening-countermove-failure-intraday":
         exact_event_coverage = opening_countermove_failure_event_coverage(
             series,
@@ -20765,6 +21046,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+                "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -20849,6 +21131,7 @@ def command_coverage(args: argparse.Namespace):
                 "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
                 "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+                "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -20915,6 +21198,7 @@ def command_coverage(args: argparse.Namespace):
                 *taiex_tpex_total_return_evidence,
                 *government_bank_support_evidence,
                 *market_cap_leadership_evidence,
+                *closing_bid_ask_evidence,
                 *large_holder_evidence,
                 *txo_option_evidence,
             ]
@@ -20989,6 +21273,7 @@ def command_coverage(args: argparse.Namespace):
             *taiex_tpex_total_return_evidence,
             *government_bank_support_evidence,
             *market_cap_leadership_evidence,
+            *closing_bid_ask_evidence,
             *large_holder_evidence,
             *txo_option_evidence,
         ],

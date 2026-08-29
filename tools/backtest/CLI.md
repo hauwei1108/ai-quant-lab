@@ -103,6 +103,12 @@ Broker、Automation、部署或 Live。
 Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計算評估區間中可分類、符合
 事前 `regime_eligibility` 且具備策略實際執行資料的觀察數。
 
+`tx-taifex-closing-bid-ask-spread-bear-continuation-intraday` 是 coverage-only Engine。它只使用官方
+TAIFEX 日盤最後最佳買賣價，且只保留與當日 FinMind TX 成交量最大單一月契約相同的完整雙邊報價；以
+前 252 筆、最少 126 筆相同口徑觀察的 nearest-rank 第 80 百分位判定價差高檔。只有前一完成日 Bear、
+下一日同契約、到期安全且完整 open/close 的日子計作空方事件；它不讀報酬、不算 PnL、不產生 Signal，
+也不支援 Paper 或 Live。
+
 - 2026-08-22 之後建立的新研究週期，Config 評估區間與 Coverage 用途必須符合
   `rules/research-sample-recency.md` 事前固定的舊資料壓力、近期 OOS 與最後未看樣本分工；CLI
   只計數，不替 Agent 選擇或改寫窗口。

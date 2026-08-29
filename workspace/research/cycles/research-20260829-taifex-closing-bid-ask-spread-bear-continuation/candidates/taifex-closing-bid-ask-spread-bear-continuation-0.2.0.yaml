@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: tx-taifex-closing-bid-ask-spread-bear-continuation
+version: 0.2.0
+stage: idea
+created_at: 2026-08-29T13:30:00+08:00
+owner: Research Agent
+engine_id: tx-taifex-closing-bid-ask-spread-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中，TAIFEX 日盤收盤最佳買賣價差進入自身高檔時，隔日 TX 日盤偏空。
+falsifiable_claim: 兩段近期 OOS 各至少 30 筆、合計至少 80 筆真正可執行的 Bear 空方事件，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: signal-day front TX contract final bid-ask spread is at or above its prior-only 80th percentile while prior-completed Regime is Bear
+  direction: short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit front contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIFEX-TX-CLOSING-BID-ASK
+  source_dataset: DailyMarketReportFutClosingBidAsk
+  source_contract: explicit_TX_monthly_contract_matching_finmind_day_front_contract
+  signal_session: position
+  metric: final_bid_ask_relative_spread
+  spread_formula: (best_ask-best_bid)/((best_ask+best_bid)/2)
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  percentile_method: nearest_rank
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only same-day front-contract complete final bid and ask form a spread observation
+  - percentile reference excludes the signal day and all future days
+  - only prior-completed Bear permits a short position
+  - missing bid or ask on the selected front contract, contract change, a gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 30 exact executable events in either 2019-2021 or 2022-2024 recent OOS window
+  - fewer than 80 exact executable Bear short events across the two windows
+  - any integrity failure
+research_lineage:
+  family_id: taifex-closing-bid-ask-spread-bear-continuation
+  cycle_id: research-20260829-taifex-closing-bid-ask-spread-bear-continuation
+  hypothesis_fingerprint: pending_coverage_engine_fingerprint
+  prior_result_access: the 0.1.0 source probe observed only 2025-08-19 field structure; no signal, event count, return, or performance result was calculated.
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: official end-of-day two-sided quote quality may provide a high-frequency liquidity-stress observation without paid depth history.
+  data_reuse_disclosure: official 2018-2024 annual archives were imported as immutable research-only snapshots. The supplied 2025 archive remains unopened; any future formal promotion requires an AWS Development rerun on a frozen source contract.
+research_coverage:
+  minimum_eligible_regime_observations: 80
+  event_filter:
+    source_product: TAIFEX-TX-CLOSING-BID-ASK
+    source_dataset: DailyMarketReportFutClosingBidAsk
+    source_contract: explicit_TX_monthly_contract_matching_finmind_day_front_contract
+    signal_session: position
+    metric: final_bid_ask_relative_spread
+    spread_formula: (best_ask-best_bid)/((best_ask+best_bid)/2)
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.80
+    percentile_method: nearest_rank
+    maximum_execution_calendar_gap_days: 4
+    minimum_trading_days_to_expiry: 3
+    minimum_long_events: 0
+    minimum_short_events: 80
+    minimum_events_each_recent_window: 30
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2021-12-30'}
+      - {name: recent_oos_2, start: '2022-01-03', end: '2024-12-31'}
+    direction_alignment: Bear_short

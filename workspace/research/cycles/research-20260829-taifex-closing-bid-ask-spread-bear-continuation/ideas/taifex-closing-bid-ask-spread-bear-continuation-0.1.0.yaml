@@ -2,7 +2,7 @@ research_idea_schema_version: 1
 idea_id: taifex-closing-bid-ask-spread-bear-continuation-0.1.0
 created_at: 2026-08-29T11:30:00+08:00
 owner: Research Agent
-status: selected_for_frozen_coverage
+status: superseded_before_coverage
 mode: research
 strategy_role: regime_specialist
 family_id: taifex-closing-bid-ask-spread-bear-continuation
@@ -35,3 +35,4 @@ prior_rejections_respected:
   - intraday price shapes, tick-time burst and opening VWAP are not reused
   - margin, lending, dealer and option-flow hypotheses are not reused
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}
+superseded_by: ../candidates/taifex-closing-bid-ask-spread-bear-continuation-0.2.0.yaml

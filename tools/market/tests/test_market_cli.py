@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import importlib.util
 import contextlib
+import csv
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -2028,6 +2031,49 @@ class MarketCliTest(unittest.TestCase):
                 self.assertFalse(envelope["data"]["qualification_eligible"])
                 self.assertEqual(envelope["data"]["order_effect"], "none")
                 self.assertEqual(envelope["data"]["paper_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_taifex_closing_bid_ask_annual_zip_sync_is_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive_path = Path(temp_dir) / "2024_fut.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                output = io.StringIO()
+                writer = csv.writer(output)
+                writer.writerow(["交易日期", "契約", "到期月份(週別)", "最後最佳買價", "最後最佳賣價", "交易時段"])
+                writer.writerow(["2024/01/02", "TX", "202401", "17,500", "17,502", "一般"])
+                writer.writerow(["2024/01/02", "TX", "202401/202402", "3", "5", "一般"])
+                writer.writerow(["2024/01/02", "TX", "202402", "-", "-", "一般"])
+                writer.writerow(["2024/01/02", "TX", "202401", "17,490", "17,495", "盤後交易時段"])
+                writer.writerow(["2024/01/02", "MTX", "202401", "17,500", "17,502", "一般交易時段"])
+                writer.writerow(["註：官方匯出附註"])
+                archive.writestr("2024_fut.csv", output.getvalue().encode("cp950"))
+            archive_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir) / "market-data"
+            try:
+                envelope, exit_code = market_cli.command_data_sync(
+                    SimpleNamespace(
+                        context=None,
+                        source="taifex",
+                        dataset="closing-bid-ask",
+                        product="TAIFEX-TX-CLOSING-BID-ASK",
+                        start="2024-01-01",
+                        end="2024-12-31",
+                        archive=str(archive_path),
+                        dry_run=False,
+                    )
+                )
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["row_count"], 1)
+                self.assertTrue(envelope["data"]["archive_import"])
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(hashlib.sha256(archive_path.read_bytes()).hexdigest(), archive_sha)
+                manifest = json.loads(Path(envelope["data"]["manifest"]).read_text(encoding="utf-8"))
+                self.assertEqual(manifest["acquisition_method"], "owner_provided_official_annual_zip")
+                self.assertEqual(manifest["archive_sha256"], archive_sha)
+                self.assertEqual(manifest["excluded_missing_bid_ask_contracts"], 1)
             finally:
                 market_cli.DATA_ROOT = original_root
 

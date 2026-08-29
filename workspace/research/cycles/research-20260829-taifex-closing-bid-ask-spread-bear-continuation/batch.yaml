@@ -2,21 +2,29 @@ research_batch_schema_version: 1
 cycle_id: research-20260829-taifex-closing-bid-ask-spread-bear-continuation
 created_at: 2026-08-29T11:30:00+08:00
 owner: Research Agent
-status: blocked_public_history_rate_limit_before_coverage
+status: rejected_coverage_insufficient_before_performance
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 decision: workspace/decisions/2026-08-29-taifex-closing-bid-ask-spread-research.md
 objective: 驗證Bear中TAIFEX日盤收盤最佳買賣價差異常擴大是否提供足量的隔日TX日盤空方延續事件。
 memory_recall: memory-recall.yaml
-idea: ideas/taifex-closing-bid-ask-spread-bear-continuation-0.1.0.yaml
+idea: candidates/taifex-closing-bid-ask-spread-bear-continuation-0.2.0.yaml
 tool_gap: tool-gaps/taifex-closing-bid-ask-spread-market-and-coverage.md
 probe: probe.yaml
 selection_before_results: true
 performance_accessed: false
 history_download:
-  completed_batches: 1
-  completed_period: 2018-01-01 through 2018-02-28
-  completed_trading_dates: 35
-  stopped_at: 2018-03-01
-  stop_reason: Official TAIFEX historical-query page returns HTTP 429 after repeated paced requests; the public annual ZIP route is documented but has no verified machine-readable download contract.
-result: conclusion.yaml
+  delivery: owner-provided official annual ZIP through Market CLI
+  imported_period: 2018-01-01 through 2024-12-31
+  final_unseen_archive: 2025_fut.zip not opened
+  2025_source_probe: 2025-08-19 only; no signal, event or performance result accessed
+coverage_config: configs/recent-pre-holdout-coverage-0.2.0.yaml
+coverage:
+  artifact: coverage/recent-pre-holdout-0.2.0.json
+  sha256: 3c10641eb49a6adcbea825ed0861b73a17ebc56cb64ca9d8930e84641158eb7e
+  decision: coverage_insufficient
+  exact_executable_bear_short_events: 48
+  required: 80
+  recent_window_events: {recent_oos_1: 19, recent_oos_2: 29}
+  required_each_recent_window: 30
+performance_accessed: false
 effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, live: none}

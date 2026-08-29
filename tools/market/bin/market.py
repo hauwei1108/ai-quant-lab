@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ import statistics
 import sys
 import time as time_module
 import uuid
+import zipfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -1816,8 +1818,14 @@ def parse_taifex_tx_closing_bid_ask(document: str, trading_date: date) -> list[d
         bid = numeric(row[bid_index])
         ask = numeric(row[ask_index])
         if not re.fullmatch(r"\d{6}", contract):
-            raise CliError(4, "taifex_closing_bid_ask_contract_invalid", "TAIFEX TX contract month is invalid")
-        if bid is None or ask is None or not all(math.isfinite(value) and value > 0 for value in (bid, ask)) or ask < bid:
+            # The official report also labels calendar-spread rows as TX.  They are
+            # not explicit monthly contracts and are outside this data contract.
+            continue
+        if bid is None or ask is None:
+            # Far-month contracts can legitimately have no final two-sided quote.
+            # They are not executable observations for this product.
+            continue
+        if not all(math.isfinite(value) and value > 0 for value in (bid, ask)) or ask < bid:
             raise CliError(4, "taifex_closing_bid_ask_value_invalid", "TAIFEX final best bid/ask is invalid")
         rows.append(
             {
@@ -1836,6 +1844,190 @@ def parse_taifex_tx_closing_bid_ask(document: str, trading_date: date) -> list[d
     if len({row["contract_date"] for row in rows}) != len(rows):
         raise CliError(4, "taifex_closing_bid_ask_duplicate", "TAIFEX report has duplicate TX contract rows")
     return rows
+
+
+def normalize_taifex_archive_column(value: Any) -> str:
+    """Normalize official CSV headers without guessing their meaning."""
+
+    return re.sub(r"\s+", "", str(value).lstrip("\ufeff").replace("*", ""))
+
+
+def parse_taifex_archive_date(value: Any) -> date:
+    """Parse Gregorian or ROC dates used by official TAIFEX annual CSV exports."""
+
+    text = str(value).strip().lstrip("\ufeff")
+    normalized = text.replace("/", "-")
+    try:
+        return date.fromisoformat(normalized)
+    except ValueError:
+        pass
+    match = re.fullmatch(r"(\d{1,3})-(\d{1,2})-(\d{1,2})", normalized)
+    if match is None:
+        raise CliError(4, "taifex_annual_zip_date_invalid", "TAIFEX annual ZIP has an invalid trading date")
+    year, month, day = (int(component) for component in match.groups())
+    if year < 1911:
+        year += 1911
+    try:
+        return date(year, month, day)
+    except ValueError as exc:
+        raise CliError(4, "taifex_annual_zip_date_invalid", "TAIFEX annual ZIP has an invalid trading date") from exc
+
+
+def taifex_annual_archive_header_indexes(header: list[str]) -> dict[str, int]:
+    normalized = [normalize_taifex_archive_column(value) for value in header]
+    if len(set(normalized)) != len(normalized):
+        raise CliError(4, "taifex_annual_zip_schema_mismatch", "TAIFEX annual ZIP has duplicate headers")
+
+    def exact(*names: str) -> int | None:
+        return next((index for index, value in enumerate(normalized) if value in names), None)
+
+    indexes = {
+        "date": exact("交易日期", "日期", "date"),
+        "contract": exact("契約", "商品代號", "contract"),
+        "month": next((index for index, value in enumerate(normalized) if "到期月份" in value), None),
+        "best_bid": exact("最後最佳買價", "finalbestbid", "bestbid"),
+        "best_ask": exact("最後最佳賣價", "finalbestask", "bestask"),
+        "session": exact("交易時段", "交易時間", "tradingsession"),
+    }
+    if any(value is None for value in indexes.values()):
+        raise CliError(
+            4,
+            "taifex_annual_zip_schema_mismatch",
+            "TAIFEX annual ZIP lacks date, contract, month, final bid/ask, or session columns",
+        )
+    return {key: int(value) for key, value in indexes.items()}
+
+
+def is_taifex_day_session(value: Any) -> bool:
+    normalized = normalize_taifex_archive_column(value).lower()
+    if normalized in {"一般", "一般交易時段", "日盤", "position", "day"}:
+        return True
+    if normalized in {"盤後", "盤後交易時段", "夜盤", "after_market", "aftermarket", "night"}:
+        return False
+    raise CliError(
+        4,
+        "taifex_annual_zip_session_invalid",
+        "TAIFEX annual ZIP has an unknown trading session",
+        {"observed_session": str(value).strip()},
+    )
+
+
+def parse_taifex_tx_closing_bid_ask_annual_zip(
+    archive_path: Path,
+    *,
+    start_date: date,
+    end_date: date,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read one owner-provided official annual export into the day-session contract."""
+
+    if not archive_path.is_file() or archive_path.suffix.lower() != ".zip":
+        raise CliError(2, "taifex_annual_zip_invalid", "TAIFEX annual input must be an existing .zip file")
+    archive_digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    archive_year = start_date.year
+    if end_date.year != archive_year or start_date != date(archive_year, 1, 1) or end_date != date(archive_year, 12, 31):
+        raise CliError(
+            2,
+            "taifex_annual_zip_range_invalid",
+            "TAIFEX annual ZIP import requires exactly one complete calendar year",
+        )
+    expected_member = f"{archive_year}_fut.csv"
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            members = [member for member in archive.infolist() if not member.is_dir()]
+            if len(members) != 1 or members[0].filename != expected_member:
+                raise CliError(
+                    4,
+                    "taifex_annual_zip_member_invalid",
+                    "TAIFEX annual ZIP must contain exactly its expected annual futures CSV",
+                )
+            member = members[0]
+            if member.flag_bits & 0x1 or member.file_size <= 0 or member.file_size > 256 * 1024 * 1024:
+                raise CliError(4, "taifex_annual_zip_member_invalid", "TAIFEX annual ZIP member is unsafe or invalid")
+            rows: list[dict[str, Any]] | None = None
+            detected_encoding: str | None = None
+            for encoding in ("utf-8-sig", "cp950"):
+                try:
+                    with archive.open(member, "r") as binary:
+                        reader = csv.reader(io.TextIOWrapper(binary, encoding=encoding, newline=""))
+                        indexes: dict[str, int] | None = None
+                        parsed_rows: list[dict[str, Any]] = []
+                        excluded_missing_bid_ask_contracts = 0
+                        for source_row in reader:
+                            if not source_row or not any(str(value).strip() for value in source_row):
+                                continue
+                            if indexes is None:
+                                normalized = [normalize_taifex_archive_column(value) for value in source_row]
+                                if "最後最佳買價" not in normalized or "最後最佳賣價" not in normalized:
+                                    continue
+                                indexes = taifex_annual_archive_header_indexes(source_row)
+                                continue
+                            maximum_index = max(indexes.values())
+                            if len(source_row) <= maximum_index:
+                                contract_index = indexes["contract"]
+                                if len(source_row) > contract_index and str(source_row[contract_index]).strip().upper() == "TX":
+                                    raise CliError(4, "taifex_annual_zip_row_invalid", "TAIFEX annual ZIP has a truncated TX data row")
+                                # Official CSV exports have non-data footnotes after
+                                # the table.  They have no TX contract and are not
+                                # observations in this product's scope.
+                                continue
+                            trading_date = parse_taifex_archive_date(source_row[indexes["date"]])
+                            if not start_date <= trading_date <= end_date:
+                                continue
+                            if str(source_row[indexes["contract"]]).strip().upper() != "TX":
+                                continue
+                            if not is_taifex_day_session(source_row[indexes["session"]]):
+                                continue
+                            contract = re.sub(r"\s+", "", str(source_row[indexes["month"]]))
+                            bid = numeric(str(source_row[indexes["best_bid"]]).replace(",", ""))
+                            ask = numeric(str(source_row[indexes["best_ask"]]).replace(",", ""))
+                            if not re.fullmatch(r"\d{6}", contract):
+                                # Calendar-spread rows are reported under TX but are
+                                # outside the explicit monthly-contract scope.
+                                continue
+                            if bid is None or ask is None:
+                                excluded_missing_bid_ask_contracts += 1
+                                continue
+                            if not all(math.isfinite(number) and number > 0 for number in (bid, ask)) or ask < bid:
+                                raise CliError(4, "taifex_annual_zip_value_invalid", "TAIFEX annual ZIP has an invalid final best bid/ask")
+                            parsed_rows.append(
+                                {
+                                    "date": trading_date.isoformat(),
+                                    "futures_id": "TX",
+                                    "contract_date": contract,
+                                    "trading_session": "position",
+                                    "best_bid": bid,
+                                    "best_ask": ask,
+                                    "observation_status": "complete",
+                                    "decision_usable_from": "next_trading_day_only",
+                                }
+                            )
+                        if indexes is None:
+                            raise CliError(4, "taifex_annual_zip_schema_mismatch", "TAIFEX annual ZIP lacks final best bid/ask headers")
+                        rows = parsed_rows
+                        detected_encoding = encoding
+                        archive_metadata = {
+                            "excluded_missing_bid_ask_contracts": excluded_missing_bid_ask_contracts,
+                        }
+                        break
+                except UnicodeDecodeError:
+                    continue
+    except zipfile.BadZipFile as exc:
+        raise CliError(4, "taifex_annual_zip_invalid", "TAIFEX annual input is not a readable ZIP archive") from exc
+    if rows is None or detected_encoding is None:
+        raise CliError(4, "taifex_annual_zip_encoding_invalid", "TAIFEX annual ZIP cannot be decoded as official CSV")
+    if not rows:
+        raise CliError(4, "taifex_annual_zip_unavailable", "TAIFEX annual ZIP has no complete TX day-session bid/ask rows")
+    rows.sort(key=lambda row: (str(row["date"]), str(row["contract_date"])))
+    keys = [(str(row["date"]), str(row["contract_date"])) for row in rows]
+    if len(set(keys)) != len(keys):
+        raise CliError(4, "taifex_annual_zip_duplicate", "TAIFEX annual ZIP has duplicate TX day-session contracts")
+    return rows, {
+        "archive_filename": archive_path.name,
+        "archive_sha256": archive_digest,
+        "archive_member": expected_member,
+        "archive_encoding": detected_encoding,
+        **archive_metadata,
+    }
 
 
 def request_twse_market_breadth(
@@ -4411,12 +4603,16 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.source == "taifex" and args.dataset == "closing-bid-ask":
         product = args.product.upper()
         if product != "TAIFEX-TX-CLOSING-BID-ASK":
-            raise CliError(2, "taifex_closing_bid_ask_product_invalid", "TAIFEX closing bid/ask only accepts TAIEX-TX-CLOSING-BID-ASK")
+            raise CliError(2, "taifex_closing_bid_ask_product_invalid", "TAIFEX closing bid/ask only accepts TAIFEX-TX-CLOSING-BID-ASK")
         start_date = parse_date(args.start, "start date")
         end_date = parse_date(args.end, "end date")
-        if end_date < start_date or (end_date - start_date).days > 62:
+        archive_value = getattr(args, "archive", None)
+        if archive_value:
+            if end_date < start_date:
+                raise CliError(2, "taifex_closing_bid_ask_range_invalid", "TAIFEX closing bid/ask end date cannot precede start date")
+        elif end_date < start_date or (end_date - start_date).days > 62:
             raise CliError(2, "taifex_closing_bid_ask_range_invalid", "TAIFEX closing bid/ask each batch is limited to 63 calendar days")
-        dates = taiwan_research_request_dates(start_date, end_date)
+        dates = [] if archive_value else taiwan_research_request_dates(start_date, end_date)
         run_id = uuid.uuid4().hex
         if args.dry_run:
             return make_envelope(
@@ -4428,6 +4624,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     "dataset": "DailyMarketReportFutClosingBidAsk",
                     "product": product,
                     "trading_date_count": len(dates),
+                    "archive_import": bool(archive_value),
                     "research_only": True,
                     "qualification_eligible": False,
                     "order_effect": "none",
@@ -4436,14 +4633,23 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 },
                 evidence=evidence,
             ), 0
-        rows: list[dict[str, Any]] = []
-        for trading_date in dates:
-            rows.extend(
-                parse_taifex_tx_closing_bid_ask(
-                    request_taifex_daily_futures_report(trading_date),
-                    trading_date,
-                )
+        archive_metadata: dict[str, Any] = {}
+        if archive_value:
+            rows, archive_metadata = parse_taifex_tx_closing_bid_ask_annual_zip(
+                Path(archive_value).resolve(),
+                start_date=start_date,
+                end_date=end_date,
             )
+            dates = sorted({date.fromisoformat(str(row["date"])) for row in rows})
+        else:
+            rows = []
+            for trading_date in dates:
+                rows.extend(
+                    parse_taifex_tx_closing_bid_ask(
+                        request_taifex_daily_futures_report(trading_date),
+                        trading_date,
+                    )
+                )
         data = persist_immutable_snapshot(
             run_id=run_id,
             source="taifex",
@@ -4463,6 +4669,14 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_publication_time": "UNKNOWN",
                 "research_only": True,
                 "qualification_eligible": False,
+                **(
+                    {
+                        "acquisition_method": "owner_provided_official_annual_zip",
+                        **archive_metadata,
+                    }
+                    if archive_value
+                    else {}
+                ),
             },
         )
         data.update(
@@ -4472,6 +4686,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "product": product,
                 "trading_date_count": len(dates),
                 "row_count": len(rows),
+                "archive_import": bool(archive_value),
                 "decision_usable_from": "next_trading_day_only",
                 "historical_publication_time": "UNKNOWN",
                 "research_only": True,
@@ -8480,6 +8695,10 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument("--product", required=True)
     sync.add_argument("--start", required=True)
     sync.add_argument("--end", required=True)
+    sync.add_argument(
+        "--archive",
+        help="TAIFEX closing-bid-ask only: owner-provided official YYYY_fut.zip; requires the full calendar year",
+    )
     add_common_options(sync, dry_run=True)
     sync.set_defaults(handler=command_data_sync, command_label="data sync")
 

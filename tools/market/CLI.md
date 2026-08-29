@@ -34,6 +34,7 @@ market data sync --source official-us-close --dataset global-daily --product US-
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL|TX-DEALER-HEDGING --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
+market data sync --source taifex --dataset closing-bid-ask --product TAIFEX-TX-CLOSING-BID-ASK --start <YYYY-01-01> --end <YYYY-12-31> --archive <official-YYYY_fut.zip>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
 market data sync --source twse --dataset sector-total-return --product TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN --start <date> --end <date>
 market data sync --source finmind --dataset taiex-tpex-total-return-relative --product TAIWAN-TAIEX-TPEX-TOTAL-RETURN-RELATIVE --start <date> --end <date> [--dry-run]
