@@ -21,6 +21,9 @@ on:
           - agent-paper-recovery-status
           - agent-paper-recovery-order
           - agent-paper-rehearse
+          - agent-paper-trial-rehearse
+          - agent-paper-trial-activate
+          - agent-paper-trial-deactivate
           - agent-paper-prepare-release
           - agent-paper-rehearse-premarket-input
           - agent-paper-rehearse-intraday-input
