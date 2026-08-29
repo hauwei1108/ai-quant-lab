@@ -37,6 +37,9 @@ TAIFEX_LARGE_TRADER_OPTIONS_URL = (
 )
 TAIFEX_PUT_CALL_RATIO_URL = "https://www.taifex.com.tw/cht/3/dlPcRatioDown"
 TAIFEX_DAILY_FUTURES_REPORT_URL = "https://www.taifex.com.tw/cht/3/futDailyMarketReport"
+TAIFEX_DAILY_FUTURES_REQUEST_INTERVAL_SECONDS = 0.75
+TAIFEX_DAILY_FUTURES_MAX_ATTEMPTS = 5
+_last_taifex_daily_futures_request_at = 0.0
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TWSE_SECTOR_TOTAL_RETURN_URL = "https://www.twse.com.tw/indicesReport/EFTRI"
 TWSE_REQUEST_INTERVAL_SECONDS = 1.0
@@ -90,29 +93,42 @@ def fetch_taifex_daily_futures_report(trading_date: date) -> str:
             "User-Agent": "AI-Quant-Lab-Market-Tool/1",
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            document = response.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        raise MarketSourceError(
-            6,
-            "taifex_daily_futures_http_error",
-            "TAIFEX daily futures report rejected the request",
-            {"http_status": exc.code},
-        ) from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise MarketSourceError(
-            6,
-            "taifex_daily_futures_unavailable",
-            "TAIFEX daily futures report is unavailable",
-        ) from exc
-    except UnicodeDecodeError as exc:
-        raise MarketSourceError(
-            6,
-            "taifex_daily_futures_invalid_response",
-            "TAIFEX daily futures report is not valid UTF-8",
-        ) from exc
-    if not document.strip():
+    global _last_taifex_daily_futures_request_at
+    document: str | None = None
+    for attempt in range(TAIFEX_DAILY_FUTURES_MAX_ATTEMPTS):
+        wait_seconds = TAIFEX_DAILY_FUTURES_REQUEST_INTERVAL_SECONDS - (
+            time.monotonic() - _last_taifex_daily_futures_request_at
+        )
+        if wait_seconds > 0:
+            time.sleep(wait_seconds)
+        try:
+            _last_taifex_daily_futures_request_at = time.monotonic()
+            with urllib.request.urlopen(request, timeout=20) as response:
+                document = response.read().decode("utf-8")
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt + 1 < TAIFEX_DAILY_FUTURES_MAX_ATTEMPTS:
+                time.sleep(min(30.0, 5.0 * (attempt + 1)))
+                continue
+            raise MarketSourceError(
+                6,
+                "taifex_daily_futures_http_error",
+                "TAIFEX daily futures report rejected the request",
+                {"http_status": exc.code},
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise MarketSourceError(
+                6,
+                "taifex_daily_futures_unavailable",
+                "TAIFEX daily futures report is unavailable",
+            ) from exc
+        except UnicodeDecodeError as exc:
+            raise MarketSourceError(
+                6,
+                "taifex_daily_futures_invalid_response",
+                "TAIFEX daily futures report is not valid UTF-8",
+            ) from exc
+    if document is None or not document.strip():
         raise MarketSourceError(
             4,
             "taifex_daily_futures_empty",
