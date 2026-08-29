@@ -17,6 +17,8 @@ var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}
 
 const paperDayPlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
 
+const paperTrialQueueContractPath = "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
+
 type RuntimeContext struct {
 	SchemaVersion             int       `json:"context_schema_version"`
 	ContextID                 string    `json:"context_id"`
@@ -39,6 +41,63 @@ type RuntimeContext struct {
 	PremarketDefinitionSHA256 string    `json:"premarket_definition_sha256"`
 	IntradayDefinitionSHA256  string    `json:"intraday_definition_sha256"`
 	DayPlanSHA256             string    `json:"day_plan_sha256"`
+}
+
+// TrialRuntimeContext is intentionally separate from the fixed daily Paper
+// context. It binds one already-qualified strategy to exactly one future day;
+// it does not authorize a scheduler, an order, or Live trading by itself.
+type TrialRuntimeContext struct {
+	SchemaVersion           int       `json:"trial_context_schema_version"`
+	ContextID               string    `json:"context_id"`
+	Version                 string    `json:"version"`
+	Mode                    string    `json:"mode"`
+	Status                  string    `json:"status"`
+	Product                 string    `json:"product"`
+	ExecutionSession        string    `json:"execution_session"`
+	MaximumTotalContracts   int       `json:"maximum_total_contracts"`
+	MaximumPlannedLossTWD   float64   `json:"maximum_planned_loss_twd"`
+	EligibleStrategyID      string    `json:"eligible_strategy_id"`
+	EligibleStrategyVersion string    `json:"eligible_strategy_version"`
+	TrialDate               string    `json:"trial_date"`
+	NotBefore               time.Time `json:"not_before"`
+	ExpiresAt               time.Time `json:"expires_at"`
+	OperationalReleaseID    string    `json:"operational_release_id"`
+	ExactImageDigest        string    `json:"exact_image_digest"`
+	DecisionSHA256          string    `json:"decision_sha256"`
+	QueueContractSHA256     string    `json:"queue_contract_sha256"`
+}
+
+func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (TrialRuntimeContext, string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var value TrialRuntimeContext
+	if err = decoder.Decode(&value); err != nil {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	var trailing any
+	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	now = now.In(taipeiLocation())
+	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validDate(value.TrialDate) || value.TrialDate != now.Format(time.DateOnly) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	bindings := []struct{ relative, expected string }{{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", value.DecisionSHA256}, {paperTrialQueueContractPath, value.QueueContractSHA256}}
+	for _, binding := range bindings {
+		if !hashPattern.MatchString(binding.expected) {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+		content, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(binding.relative)))
+		if readErr != nil || digest(content) != binding.expected {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+	}
+	digestValue := sha256.Sum256(raw)
+	return value, hex.EncodeToString(digestValue[:]), nil
 }
 
 func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (RuntimeContext, string, error) {
