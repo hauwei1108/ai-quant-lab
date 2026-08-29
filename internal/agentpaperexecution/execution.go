@@ -49,6 +49,7 @@ type Request struct {
 	Side                  Side
 	Quantity              int
 	ProtectiveStopLossTWD float64
+	MaximumPlannedLossTWD float64
 	AssessmentSHA256      string
 }
 
@@ -128,7 +129,7 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 		order.PlannedLossTWD = request.ProtectiveStopLossTWD
 	}
 	riskSnapshot := paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: snapshot.Verified, AsOf: snapshot.AsOf, EquityTWD: snapshot.EquityTWD, AccountHighWaterTWD: snapshot.AccountHighWaterTWD, AvailableMarginTWD: snapshot.AvailableMarginTWD, CurrentTotalContracts: int(math.Abs(float64(snapshot.Position))), DailyRealizedPNLTWD: snapshot.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: snapshot.DailyUnrealizedPNLTWD, ActiveStopConditions: append([]string(nil), snapshot.ActiveStopConditions...)}
-	decision, err := paperrisk.EvaluateTMFPolicy13(ctx, paperrisk.TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: riskSnapshot, Order: order, EvaluatedAt: at, Evidence: evidence})
+	decision, err := paperrisk.EvaluateTMFPolicy13(ctx, paperrisk.TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: riskSnapshot, Order: order, EvaluatedAt: at, Evidence: evidence, MaximumPlannedLossTWD: request.MaximumPlannedLossTWD})
 	if err != nil {
 		return decision, err
 	}

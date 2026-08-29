@@ -344,9 +344,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertLess(release.index("require_paper_services_idle"), release.index("deploy_container paper"))
         self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', script)
         self.assertIn('CONTROL_LOCK=/var/lib/aiql-host/control.lock', self.agent_paper_script)
-        session_case = self.agent_paper_script.split("  run-session)\n", 1)[1].split("  ;;", 1)[0]
-        self.assertIn('exec 9>"$CONTROL_LOCK"', session_case)
-        self.assertIn('flock -x 9', session_case)
+        session_guard = self.agent_paper_script.split('case "$action" in', 1)[1].split('esac', 1)[0]
+        self.assertIn("run-session|trial-run-session)", session_guard)
+        self.assertIn('exec 9>"$CONTROL_LOCK"', session_guard)
+        self.assertIn('flock -x 9', session_guard)
         wrapper = self.agent_paper_script.split("cat >/usr/local/bin/aiql-agent-paper-service", 1)[1].split("AGENT_PAPER_SERVICE", 2)[1]
         self.assertNotIn("control.lock", wrapper)
 
@@ -732,8 +733,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertEqual(script.count("Persistent=false"), 2)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 2)
+        self.assertEqual(script.count("Persistent=false"), 4)
+        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
+        self.assertIn("aiql-qualified-paper-trial-session.timer", script)
+        self.assertIn('disable_trial_paper_runtime || return 1', self.agent_paper_script)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod eod-safety", script)
@@ -861,7 +864,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 2)
+        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
+        self.assertIn('systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', self.agent_paper_script)
 
     def test_agent_paper_recovery_status_is_read_only_and_keeps_gate(self) -> None:
         script = self.agent_paper_script

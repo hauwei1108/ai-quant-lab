@@ -21,6 +21,7 @@ selection:
 admission:
   required_qualification_decision: eligible_for_experimental_paper
   required_frozen_risk: frozen_stop_plus_stress_cost_lte_absolute_cap
+  required_frozen_signal_runtime_config: exact_repository_path_and_sha256
   required_day_flat: true
   required_runtime_and_reconciliation: true
   failure_effect: reject_admission_without_paper_activation

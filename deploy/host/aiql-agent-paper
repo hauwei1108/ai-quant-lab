@@ -11,9 +11,13 @@ set +a
 : "${REGION:?}" "${ARTIFACT_BUCKET:?}" "${ALERT_TOPIC:?}" "${LOG_GROUP:?}" "${OPENAI_SECRET:?}"
 INBOX_ROOT=/srv/aiql/paper/workspace/automation/agent-paper-inbox
 DECISION_ROOT=/srv/aiql/agent-paper-decisions
+TRIAL_INBOX_ROOT=/srv/aiql/paper/workspace/automation/qualified-paper-trial-inbox
+TRIAL_DECISION_ROOT=/srv/aiql/qualified-paper-trial-decisions
 RUNTIME_CONTEXT=/var/lib/aiql/agent-paper-runtime-context.json
+TRIAL_RUNTIME_CONTEXT=/var/lib/aiql/qualified-single-day-paper-trial-runtime-context.json
 CONTROL_ROOT=/srv/aiql/paper/runtime
 RUNTIME_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-runtime-context.json"
+TRIAL_RUNTIME_CONTEXT_HOST="$CONTROL_ROOT/qualified-single-day-paper-trial-runtime-context.json"
 CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
 CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
 CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
@@ -27,6 +31,12 @@ AGENT_PAPER_TIMER_UNITS=(
   aiql-agent-paper-decision-intraday.timer
   aiql-agent-paper-session.timer
   aiql-agent-paper-eod.timer
+)
+TRIAL_PAPER_TIMER_UNITS=(
+  aiql-qualified-paper-trial-decision-premarket.timer
+  aiql-qualified-paper-trial-decision-intraday.timer
+  aiql-qualified-paper-trial-session.timer
+  aiql-qualified-paper-trial-eod.timer
 )
 
 require_healthy_paper() {
@@ -240,6 +250,18 @@ disable_agent_paper_runtime() {
   test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json" && test ! -e "$CONTROL_CONTEXT_HOST"
 }
 
+disable_trial_paper_runtime() {
+  local unit enabled_state active_state
+  systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || true
+  for unit in "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
+    enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
+  done
+  rm -f "$TRIAL_RUNTIME_CONTEXT_HOST" "$TRIAL_RUNTIME_CONTEXT" || return 1
+  test ! -e "$TRIAL_RUNTIME_CONTEXT_HOST" && test ! -e "$TRIAL_RUNTIME_CONTEXT"
+}
+
 require_agent_paper_runtime_safe_paused() {
   local unit enabled_state active_state
   for unit in "${AGENT_PAPER_TIMER_UNITS[@]}"; do
@@ -248,6 +270,16 @@ require_agent_paper_runtime_safe_paused() {
     test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
   done
   test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"
+}
+
+require_trial_paper_runtime_safe_paused() {
+  local unit enabled_state active_state
+  for unit in "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
+    enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
+  done
+  test ! -e "$TRIAL_RUNTIME_CONTEXT_HOST" && test ! -e "$TRIAL_RUNTIME_CONTEXT"
 }
 
 agent_paper_runtime_fully_active() {
@@ -273,46 +305,51 @@ rollback_agent_paper_activation() {
 }
 
 accept_decision() {
-  local phase="$1" decision_container="$2" trading_date accept_args
+  local phase="$1" decision_container="$2" context_path="${3:-$RUNTIME_CONTEXT}" inbox_root="${4:-$INBOX_ROOT}" trading_date accept_args
   trading_date=$(TZ=Asia/Taipei date +%F)
   accept_args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day accept-decision
     --environment paper
     --repository-root /opt/aiql
     --decision "$decision_container"
-    --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"
-    --task-context /var/lib/aiql/agent-paper-runtime-context.json
+    --input-snapshot "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/$phase.input.json"
+    --task-context "$context_path"
     --require-runtime-image)
   if test "$phase" = intraday; then
-    accept_args+=(--premarket-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json")
+    accept_args+=(--premarket-decision "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/premarket.json")
   fi
   "${accept_args[@]}" >/dev/null
 }
 
 stage_decision() {
-  local phase="$1" trading_date target input_target
+  local phase="$1" context_path="${2:-$RUNTIME_CONTEXT}" inbox_root="${3:-$INBOX_ROOT}" trading_date target input_target
   trading_date=$(TZ=Asia/Taipei date +%F)
-  target="$INBOX_ROOT/$trading_date/$phase.json"
-  input_target="$INBOX_ROOT/$trading_date/$phase.input.json"
+  target="$inbox_root/$trading_date/$phase.json"
+  input_target="$inbox_root/$trading_date/$phase.input.json"
   if ! test -s "$target" || ! test -s "$input_target"; then
     return 3
   fi
-  accept_decision "$phase" "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json"
+  accept_decision "$phase" "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/$phase.json" "$context_path" "$inbox_root"
 }
 
 prepare_input() {
-  local phase="$1" context_path="$RUNTIME_CONTEXT"
+  local phase="$1" context_path="${2:-$RUNTIME_CONTEXT}" inbox_root="${3:-$INBOX_ROOT}"
   local trading_date previous_date export_root bundle snapshot input_target bundle_sha premarket_decision_container=""
-  test "$#" -lt 2 || context_path="$2"
   case "$phase" in premarket|intraday) ;; *) echo "invalid Agent Paper input phase" >&2; exit 2;; esac
   trading_date=$(TZ=Asia/Taipei date +%F)
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
   export_root=/srv/aiql/paper/exports/agent-paper-inputs
-  input_target="$INBOX_ROOT/$trading_date/$phase.input.json"
+  input_target="$inbox_root/$trading_date/$phase.input.json"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$input_target")"
   if test -s "$input_target"; then
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
-      --repository-root /opt/aiql \
-      --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json" >/dev/null
+    if test "$inbox_root" = "$INBOX_ROOT"; then
+      docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+        --repository-root /opt/aiql \
+        --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json" --task-context "$context_path" >/dev/null
+    else
+      docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+        --repository-root /opt/aiql \
+        --input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/$phase.input.json" --task-context "$context_path" >/dev/null
+    fi
     return 0
   fi
   install -d -o 10001 -g aiql-runtime -m 0770 "$export_root"
@@ -322,7 +359,11 @@ prepare_input() {
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start 2024-07-29 --end "$previous_date" >/dev/null
   else
-    premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"
+    if test "$inbox_root" = "$INBOX_ROOT"; then
+      premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"
+    else
+      premarket_decision_container="/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/premarket.json"
+    fi
   fi
   bundle="$export_root/market-data-$phase-$$.tar.gz"
   snapshot="$input_target.pending"
@@ -336,7 +377,7 @@ prepare_input() {
     --environment paper --repository-root /opt/aiql
     --task-context "$context_path" --phase "$phase"
     --market-bundle-sha256 "$bundle_sha"
-    --output "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"
+    --output "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then
     capture_args+=(--preserve-broker-context)
@@ -345,9 +386,15 @@ prepare_input() {
   docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
   chown 10001:aiql-runtime "$snapshot"
   chmod 0440 "$snapshot"
-  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
-    --repository-root /opt/aiql \
-    --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending" >/dev/null
+  if test "$inbox_root" = "$INBOX_ROOT"; then
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+      --repository-root /opt/aiql \
+      --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending" --task-context "$context_path" >/dev/null
+  else
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+      --repository-root /opt/aiql \
+      --input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/$phase.input.json.pending" --task-context "$context_path" >/dev/null
+  fi
   mv "$snapshot" "$input_target"
   echo "Agent Paper input ready phase=$phase trading_date=$trading_date input_sha256=$(sha256sum "$input_target" | awk '{print $1}') simulation=true live_effect=none"
 }
@@ -392,7 +439,7 @@ rehearse_agent_paper_decision() {
   chmod 0440 "$input_host.pending"
   mv "$input_host.pending" "$input_host"
   rm -f "$bundle"
-  run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host"
+  run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_path"
   test -s "$output_root/paper-decision.json"
   echo "Agent Paper zero-order decision rehearsal passed release_id=$release_id phase=$phase simulation=true live_effect=none"
   if test "$phase" = intraday; then rm -rf "$qa_root"; fi
@@ -406,19 +453,22 @@ cleanup_agent_paper_day() {
 }
 
 trading_day_state() {
-  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
-    --repository-root /opt/aiql --phase trading-day | jq -er '.market'
+  local context_path="${1:-}"
+  local -a args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan --repository-root /opt/aiql --phase trading-day)
+  if test -n "$context_path"; then args+=(--task-context "$context_path"); fi
+  "${args[@]}" | jq -er '.market'
 }
 
 decision_deadline_open() {
-  local phase="$1"
+  local phase="$1" context_path="${2:-}"
+  local -a args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan --repository-root /opt/aiql --phase "$phase")
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
-  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
-    --repository-root /opt/aiql --phase "$phase" >/dev/null
+  if test -n "$context_path"; then args+=(--task-context "$context_path"); fi
+  "${args[@]}" >/dev/null
 }
 
 run_decision_container() {
-  local phase="$1" mode="$2" trading_date image work_root output_root secret_value container_name input_host premarket_host container_status proxy_name proxy_pid=""
+  local phase="$1" mode="$2" trading_date image work_root output_root secret_value container_name input_host premarket_host runtime_context_host="" container_status proxy_name proxy_pid=""
   local -a docker_args
   trading_date=$(TZ=Asia/Taipei date +%F)
   image=$(cat /srv/aiql/deployments/paper.current)
@@ -426,6 +476,7 @@ run_decision_container() {
   input_host="${3:-$INBOX_ROOT/$trading_date/$phase.input.json}"
   output_root="${4:-$work_root/output}"
   premarket_host="${5:-$INBOX_ROOT/$trading_date/premarket.json}"
+  runtime_context_host="${6:-}"
   container_name="aiql-agent-paper-decision-$phase-$$"
   proxy_name="aiql-agent-paper-openai-proxy-$phase-$$"
   trap 'docker rm -f "$proxy_name" >/dev/null 2>&1 || true; if test -n "$proxy_pid"; then wait "$proxy_pid" 2>/dev/null || true; fi; trap - RETURN' RETURN
@@ -443,6 +494,10 @@ run_decision_container() {
     --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-decision-$phase")
   if test "$phase" = intraday; then
     docker_args+=(--mount "type=bind,src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly")
+  fi
+  if test -n "$runtime_context_host"; then
+    test -s "$runtime_context_host"
+    docker_args+=(--mount "type=bind,src=$runtime_context_host,dst=/opt/aiql/.paper-inputs/trial-context.json,readonly")
   fi
   if test "$mode" = codex; then
     secret_value=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$OPENAI_SECRET" --query SecretString --output text)
@@ -475,6 +530,9 @@ run_decision_container() {
   if test "$phase" = intraday; then
     decision_args+=(--decision /opt/aiql/.paper-inputs/premarket.json)
   fi
+  if test -n "$runtime_context_host"; then
+    decision_args+=(--task-context /opt/aiql/.paper-inputs/trial-context.json)
+  fi
   timeout 8m docker "${docker_args[@]}" "$image" "${decision_args[@]}"
   container_status=$?
   set -e
@@ -504,13 +562,13 @@ create_agent_paper_decision() {
   decision_mode=""
   for attempt in 1 2; do
     decision_deadline_open "$phase" || break
-    if run_decision_container "$phase" codex; then
+    if run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT"; then
       decision_mode=codex
       break
     fi
     test "$attempt" -eq 2 || sleep 15
   done
-  if test -z "$decision_mode" && decision_deadline_open "$phase" && run_decision_container "$phase" fallback; then
+  if test -z "$decision_mode" && decision_deadline_open "$phase" && run_decision_container "$phase" fallback "" "" "" "$RUNTIME_CONTEXT"; then
     decision_mode=fallback
   fi
   test -n "$decision_mode" || { echo "Agent Paper $phase decision failed closed" >&2; return 1; }
@@ -521,6 +579,55 @@ create_agent_paper_decision() {
   accept_decision "$phase" "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json.pending"
   mv "$target.pending" "$target"
   notify_agent_paper "$phase" "$decision_mode" || true
+}
+
+# The Trial has a separate inbox, decision directory and Context.  It shares
+# only the simulation broker and risk-reducing primitives with daily Paper;
+# a same-day file can never be mistaken for the fixed strategy's decision.
+create_trial_paper_decision() {
+  local phase="$1" trading_date state target input_target output decision_mode attempt premarket_container
+  trading_date=$(TZ=Asia/Taipei date +%F)
+  state=$(trading_day_state "$TRIAL_RUNTIME_CONTEXT")
+  if test "$state" = closed; then
+    echo "Qualified Paper Trial skipped: TAIFEX market closed date=$trading_date"
+    return 0
+  fi
+  test "$state" = open || { echo "TAIFEX trading-day state is unknown" >&2; return 1; }
+  decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT" || { echo "Qualified Paper Trial $phase decision deadline is closed" >&2; return 1; }
+  target="$TRIAL_INBOX_ROOT/$trading_date/$phase.json"
+  input_target="$TRIAL_INBOX_ROOT/$trading_date/$phase.input.json"
+  if test -s "$target"; then
+    test -s "$input_target" || { echo "Qualified Paper Trial decision exists without input snapshot" >&2; return 1; }
+    stage_decision "$phase" "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
+    return 0
+  fi
+  prepare_input "$phase" "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
+  decision_mode=""
+  for attempt in 1 2; do
+    decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT" || break
+    premarket_container=""
+    if test "$phase" = intraday; then premarket_container="$TRIAL_INBOX_ROOT/$trading_date/premarket.json"; fi
+    if run_decision_container "$phase" codex "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT"; then
+      decision_mode=codex
+      break
+    fi
+    test "$attempt" -eq 2 || sleep 15
+  done
+  if test -z "$decision_mode" && decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT"; then
+    premarket_container=""
+    if test "$phase" = intraday; then premarket_container="$TRIAL_INBOX_ROOT/$trading_date/premarket.json"; fi
+    if run_decision_container "$phase" fallback "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT"; then
+      decision_mode=fallback
+    fi
+  fi
+  test -n "$decision_mode" || { echo "Qualified Paper Trial $phase decision failed closed" >&2; return 1; }
+  decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT" || { echo "Qualified Paper Trial $phase result arrived after deadline" >&2; return 1; }
+  output="$TRIAL_DECISION_ROOT/$trading_date/$phase/output/paper-decision.json"
+  test -s "$output"
+  install -o 10001 -g aiql-runtime -m 0440 "$output" "$target.pending"
+  accept_decision "$phase" "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/$phase.json.pending" "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
+  mv "$target.pending" "$target"
+  echo "Qualified Paper Trial decision ready phase=$phase mode=$decision_mode simulation=true live_effect=none"
 }
 
 notify_agent_paper() {
@@ -662,7 +769,7 @@ RECOVERY_CONTEXT
 )
 
 run_safety() {
-  local failure_triggered="$1" trading_date
+  local failure_triggered="$1" context_path="${2:-$RUNTIME_CONTEXT}" inbox_root="${3:-$INBOX_ROOT}" trading_date
   local -a extra_args=()
   trading_date=$(TZ=Asia/Taipei date +%F)
   if test "$failure_triggered" = true; then
@@ -673,10 +780,37 @@ run_safety() {
     --environment paper \
     --repository-root /opt/aiql \
     --db /var/lib/aiql/runtime.sqlite3 \
-    --task-context "$RUNTIME_CONTEXT" \
-    --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
-    --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json" \
+    --task-context "$context_path" \
+    --decision "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/premarket.json" \
+    --intraday-decision "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/intraday.json" \
     "${extra_args[@]}"
+}
+
+run_trial_paper_session() {
+  local trading_date session_output
+  test "$(trading_day_state "$TRIAL_RUNTIME_CONTEXT")" != closed || exit 0
+  stage_decision premarket "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
+  trading_date=$(TZ=Asia/Taipei date +%F)
+  session_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day session \
+    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    --task-context "$TRIAL_RUNTIME_CONTEXT" \
+    --decision "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/premarket.json" \
+    --input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/premarket.input.json" \
+    --intraday-decision "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/intraday.json" \
+    --intraday-input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/intraday.input.json")
+  printf '%s\n' "$session_output"
+}
+
+cleanup_trial_paper_day() {
+  local trading_date
+  trading_date=$(TZ=Asia/Taipei date +%F)
+  [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  rm -rf "$TRIAL_INBOX_ROOT/$trading_date" "$TRIAL_DECISION_ROOT/$trading_date"
+}
+
+run_trial_paper_safety() {
+  local failure_triggered="$1"
+  run_safety "$failure_triggered" "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
 }
 
 install_systemd() {
@@ -1244,8 +1378,12 @@ dispatch_service_log_capture() {
 }
 dispatch_service_log_capture || true
 if test "$service_status" -ne 0; then
+  case "$component" in
+    trial-premarket|trial-intraday|trial-session|trial-eod) alert_component=eod ;;
+    *) alert_component="$component" ;;
+  esac
   test "$component" = replay || \
-  /usr/local/bin/aiql-agent-paper alert "$component" || true
+  /usr/local/bin/aiql-agent-paper alert "$alert_component" || true
   exit 1
 fi
 AGENT_PAPER_SERVICE
@@ -1353,12 +1491,104 @@ Unit=aiql-agent-paper-eod.service
 [Install]
 WantedBy=timers.target
 AGENT_PAPER_EOD_TIMER
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-session.service <<'TRIAL_PAPER_SESSION_SERVICE'
+[Unit]
+Description=AI Quant Lab one-day qualified strategy Paper trial session
+After=docker.service network-online.target aiql-watchdog.service aiql-qualified-paper-trial-decision-premarket.service
+Wants=network-online.target
+OnFailure=aiql-qualified-paper-trial-failure-safety.service
+[Service]
+Type=oneshot
+ExecStartPre=/usr/local/bin/aiql-watchdog
+ExecStart=/usr/local/bin/aiql-agent-paper-service trial-session trial-run-session
+ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert eod'
+TimeoutStartSec=5h30m
+TRIAL_PAPER_SESSION_SERVICE
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-failure-safety.service <<'TRIAL_PAPER_FAILURE_SAFETY_SERVICE'
+[Unit]
+Description=Immediately flatten and pause qualified strategy Paper trial after failure
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper-service trial-eod trial-failure-safety
+TRIAL_PAPER_FAILURE_SAFETY_SERVICE
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-session.timer <<'TRIAL_PAPER_SESSION_TIMER'
+[Unit]
+Description=Start one-day qualified strategy Paper trial session
+[Timer]
+OnCalendar=__AIQL_SESSION_CALENDAR__
+Persistent=false
+Unit=aiql-qualified-paper-trial-session.service
+[Install]
+WantedBy=timers.target
+TRIAL_PAPER_SESSION_TIMER
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-decision-premarket.service <<'TRIAL_PAPER_DECISION_PREMARKET_SERVICE'
+[Unit]
+Description=Run qualified strategy Trial premarket decision
+After=docker.service network-online.target aiql-watchdog.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper-service trial-premarket trial-decide-premarket
+TimeoutStartSec=20m
+TRIAL_PAPER_DECISION_PREMARKET_SERVICE
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-decision-premarket.timer <<'TRIAL_PAPER_DECISION_PREMARKET_TIMER'
+[Unit]
+Description=Run qualified strategy Trial premarket decision
+[Timer]
+OnCalendar=__AIQL_PREMARKET_CALENDAR__
+Persistent=true
+Unit=aiql-qualified-paper-trial-decision-premarket.service
+[Install]
+WantedBy=timers.target
+TRIAL_PAPER_DECISION_PREMARKET_TIMER
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-decision-intraday.service <<'TRIAL_PAPER_DECISION_INTRADAY_SERVICE'
+[Unit]
+Description=Run qualified strategy Trial intraday confirmation
+After=docker.service network-online.target aiql-watchdog.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper-service trial-intraday trial-decide-intraday
+TimeoutStartSec=20m
+TRIAL_PAPER_DECISION_INTRADAY_SERVICE
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-decision-intraday.timer <<'TRIAL_PAPER_DECISION_INTRADAY_TIMER'
+[Unit]
+Description=Run qualified strategy Trial intraday confirmation
+[Timer]
+OnCalendar=__AIQL_INTRADAY_CALENDAR__
+Persistent=true
+Unit=aiql-qualified-paper-trial-decision-intraday.service
+[Install]
+WantedBy=timers.target
+TRIAL_PAPER_DECISION_INTRADAY_TIMER
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-eod.service <<'TRIAL_PAPER_EOD_SERVICE'
+[Unit]
+Description=Flatten reconcile and pause one-day qualified strategy Paper trial
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper-service trial-eod trial-eod-safety
+TRIAL_PAPER_EOD_SERVICE
+  cat >/etc/systemd/system/aiql-qualified-paper-trial-eod.timer <<'TRIAL_PAPER_EOD_TIMER'
+[Unit]
+Description=Enforce end-of-day flat and pause qualified strategy Paper trial
+[Timer]
+OnCalendar=__AIQL_EOD_CALENDAR__
+Persistent=false
+Unit=aiql-qualified-paper-trial-eod.service
+[Install]
+WantedBy=timers.target
+TRIAL_PAPER_EOD_TIMER
   sed -i \
     -e "s|__AIQL_PREMARKET_CALENDAR__|$premarket_calendar|" \
     -e "s|__AIQL_SESSION_CALENDAR__|$session_calendar|" \
     -e "s|__AIQL_INTRADAY_CALENDAR__|$intraday_calendar|" \
     -e "s|__AIQL_EOD_CALENDAR__|$eod_calendar|" \
-    /etc/systemd/system/aiql-agent-paper-*.timer
+    /etc/systemd/system/aiql-agent-paper-*.timer \
+    /etc/systemd/system/aiql-qualified-paper-trial-*.timer
   sed -i "s|__AIQL_SESSION_TIMEOUT_SECONDS__|$session_timeout_seconds|" /etc/systemd/system/aiql-agent-paper-session.service
   systemctl daemon-reload
   if test "$preserve_daily_schedule" = true; then
@@ -1372,6 +1602,7 @@ AGENT_PAPER_EOD_TIMER
   else
     disable_agent_paper_runtime
   fi
+  disable_trial_paper_runtime || return 1
   if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
      ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
     echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
@@ -1386,13 +1617,13 @@ case "$action" in
     test "$#" -eq 0 || exit 2
     require_healthy_paper
     ;;
-  run-session)
+  run-session|trial-run-session)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
     ;;
-  eod-safety|failure-safety|safe-close|recovery-status|recovery-order)
+  eod-safety|failure-safety|safe-close|trial-eod-safety|trial-failure-safety|trial-deactivate|recovery-status|recovery-order)
     # The independent flatten must never queue behind a hung
     # continuous session or a reconciliation-control lock. Both
     # safety triggers share only this risk-reduction mutex.
@@ -1400,7 +1631,7 @@ case "$action" in
     flock -x 7
     require_healthy_paper
     ;;
-decide-premarket|decide-intraday|prepare-input)
+  decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input)
     require_healthy_paper
     ;;
   rehearse|trial-rehearse|rehearse-input|prepare-release|activate|replay-entry)
@@ -1415,7 +1646,7 @@ decide-premarket|decide-intraday|prepare-input)
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, prepare-input, run-session, eod-safety, failure-safety, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -1473,6 +1704,14 @@ status)
   decide-intraday)
     test "$#" -eq 0 || exit 2
     create_agent_paper_decision intraday
+    ;;
+  trial-decide-premarket)
+    test "$#" -eq 0 || exit 2
+    create_trial_paper_decision premarket
+    ;;
+  trial-decide-intraday)
+    test "$#" -eq 0 || exit 2
+    create_trial_paper_decision intraday
     ;;
   prepare-input)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper prepare-input premarket|intraday" >&2; exit 2; }
@@ -1560,6 +1799,10 @@ status)
       --intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json")
     printf '%s\n' "$session_output"
     ;;
+  trial-run-session)
+    test "$#" -eq 0 || exit 2
+    run_trial_paper_session
+    ;;
   eod-safety)
     test "$#" -eq 0 || exit 2
     if test "$(trading_day_state)" = closed; then exit 0; fi
@@ -1582,6 +1825,39 @@ status)
       echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
       exit 1
     fi
+    ;;
+  trial-eod-safety)
+    test "$#" -eq 0 || exit 2
+    if ! run_trial_paper_safety false || ! disable_trial_paper_runtime; then
+      touch "$RECOVERY_GATE"
+      disable_trial_paper_runtime || true
+      agent_paper_alert eod || true
+      echo "Qualified Paper Trial safety failure pause could not prove safe-paused state" >&2
+      exit 1
+    fi
+    cleanup_trial_paper_day
+    echo '{"status":"paused_after_single_trial_day","simulation":true,"live_effect":"none"}'
+    ;;
+  trial-failure-safety)
+    test "$#" -eq 0 || exit 2
+    if ! run_trial_paper_safety true || ! disable_trial_paper_runtime; then
+      touch "$RECOVERY_GATE"
+      disable_trial_paper_runtime || true
+      agent_paper_alert eod || true
+      echo "Qualified Paper Trial failure safety could not prove safe-paused state" >&2
+      exit 1
+    fi
+    cleanup_trial_paper_day
+    echo '{"status":"paused_after_trial_failure_safety","simulation":true,"live_effect":"none"}'
+    ;;
+  trial-deactivate)
+    test "$#" -eq 0 || exit 2
+    if ! disable_trial_paper_runtime; then
+      touch "$RECOVERY_GATE"
+      echo "Qualified Paper Trial deactivation could not prove safe-paused state" >&2
+      exit 1
+    fi
+    echo '{"status":"paused","context":"removed","simulation":true,"live_effect":"none"}'
     ;;
   safe-close)
     test "$#" -eq 0 || exit 2

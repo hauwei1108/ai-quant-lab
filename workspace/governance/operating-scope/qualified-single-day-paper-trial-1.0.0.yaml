@@ -6,7 +6,7 @@ decision: workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md
 exposure_scope:
   product: TMF
   session: day
-  signal: frozen_strategy_specific_prior_complete_inputs
+  signal: frozen_strategy_version_and_sha256_bound_signal_config_on_prior_complete_inputs
   execution: next_eligible_day_with_context_bound_strategy
   holding: day_session_only
   exit: protective_stop_or_13_45_flat_with_13_46_independent_safety

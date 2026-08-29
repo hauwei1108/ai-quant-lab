@@ -27,6 +27,23 @@ var runtimeNow = time.Now
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+// loadPaperDayPlan keeps the fixed daily plan as the default.  A caller can
+// only obtain the separate Trial plan by presenting a currently valid,
+// exact-image Trial Context; an arbitrary CLI flag cannot select it.
+func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string, now time.Time) (paperday.Plan, string, error) {
+	if taskContextPath == "" {
+		return paperday.Load(repositoryRoot)
+	}
+	contextValue, _, err := agentpaper.LoadExecutionContext(taskContextPath, repositoryRoot, runningImageDigest, now)
+	if err != nil {
+		return paperday.Plan{}, "", err
+	}
+	if contextValue.IsTrial() {
+		return paperday.LoadTrial(repositoryRoot)
+	}
+	return paperday.Load(repositoryRoot)
+}
+
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
 		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
@@ -129,7 +146,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 
 	switch dispatchCommand {
 	case "plan":
-		plan, planSHA, err := paperday.Load(*repositoryRoot)
+		plan, planSHA, err := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day plan is invalid")
 			return 1
@@ -173,14 +190,16 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 	case "propose":
 		result, err := paperday.RunDecisionWorker(ctx, paperday.WorkerConfig{
-			RepositoryRoot: *repositoryRoot,
-			InputPath:      *inputSnapshotPath,
-			PremarketPath:  *decisionPath,
-			OutputPath:     *outputPath,
-			Phase:          agentpaper.Phase(*phaseValue),
-			Mode:           paperday.ProposalMode(*proposalMode),
-			Now:            runtimeNow,
-			Log:            stderr,
+			RepositoryRoot:     *repositoryRoot,
+			TaskContextPath:    *taskContextPath,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"),
+			InputPath:          *inputSnapshotPath,
+			PremarketPath:      *decisionPath,
+			OutputPath:         *outputPath,
+			Phase:              agentpaper.Phase(*phaseValue),
+			Mode:               paperday.ProposalMode(*proposalMode),
+			Now:                runtimeNow,
+			Log:                stderr,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day proposal failed closed:", err)
@@ -203,20 +222,44 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		return encode(stdout, stderr, map[string]any{"status": "captured", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "new_risk_permitted": snapshot.NewRiskPermitted, "simulation": true, "live_effect": "none"})
 	case "validate-input":
 		snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
-		if err != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil {
+		if err == nil && *taskContextPath != "" {
+			contextValue, _, contextErr := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+			if contextErr != nil || agentpaper.ValidateInputSnapshotForContext(*repositoryRoot, snapshot, contextValue, runtimeNow()) != nil {
+				err = agentpaper.ErrInvalidDecision
+			}
+		} else if err == nil && agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil {
+			err = agentpaper.ErrInvalidDecision
+		}
+		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper input snapshot is invalid")
 			return 1
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "simulation": true, "live_effect": "none"})
 	case "validate-proposal":
 		decision, err := agentpaper.LoadDecision(*decisionPath)
-		if err != nil || agentpaper.ValidateDecision(*repositoryRoot, decision, runtimeNow()) != nil {
+		var executionContext agentpaper.ExecutionContext
+		var contextSHA string
+		if err == nil && *taskContextPath != "" {
+			executionContext, contextSHA, err = agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+			if err == nil {
+				err = executionContext.ValidateDecision(*repositoryRoot, contextSHA, decision, runtimeNow())
+			}
+		} else if err == nil {
+			err = agentpaper.ValidateDecision(*repositoryRoot, decision, runtimeNow())
+		}
+		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper proposal is invalid")
 			return 1
 		}
 		if *inputSnapshotPath != "" {
 			snapshot, snapshotSHA, inputErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
-			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil {
+			inputValid := inputErr == nil && agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) == nil
+			if *taskContextPath != "" {
+				inputValid = inputValid && agentpaper.ValidateInputSnapshotForContext(*repositoryRoot, snapshot, executionContext, decision.IssuedAt) == nil
+			} else {
+				inputValid = inputValid && agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) == nil
+			}
+			if !inputValid {
 				fmt.Fprintln(stderr, "Agent Paper proposal input binding is invalid")
 				return 1
 			}
@@ -227,12 +270,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "Paper day decision handoff configuration is incomplete")
 			return 2
 		}
-		plan, planSHA, err := paperday.Load(*repositoryRoot)
+		contextValue, contextSHA, contextErr := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if contextErr != nil {
+			fmt.Fprintln(stderr, "Paper day active Context is invalid")
+			return 1
+		}
+		plan, planSHA, err := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day plan is invalid")
 			return 1
 		}
-		handoff, err := paperday.NewHandoff(plan, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow)
+		handoff, err := paperday.NewHandoff(plan, contextValue, contextSHA, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow)
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day decision handoff is unavailable")
 			return 1
@@ -324,7 +372,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			}
 		}
 		if dispatchCommand == "status" {
-			plan, planSHA, planErr := paperday.Load(*repositoryRoot)
+			plan, planSHA, planErr := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 			if planErr != nil {
 				fmt.Fprintln(stderr, "Paper day plan is invalid")
 				return 1

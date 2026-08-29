@@ -146,6 +146,43 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	return AgentSessionResult{Session: sessionResult, Progress: progress, Simulation: true, LiveEffect: "none"}, runErr
 }
 
+// performBoundAgentEODSafetyActions opens only the simulation broker before
+// loading Context or SQLite.  The Context is still required before it can
+// construct a strategy-bound close; a missing Context therefore fails closed
+// and leaves the recovery path in charge rather than inventing authority.
+func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
+	newBroker := config.newSafetyBroker
+	if newBroker == nil {
+		newBroker = func(brokerConfig ShioajiBrokerConfig) (agentSafetyBroker, error) {
+			return NewShioajiBroker(brokerConfig)
+		}
+	}
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: "agent-paper-eod-safety", Now: config.Now})
+	if err != nil {
+		return err
+	}
+	defer broker.Cleanup()
+	contextValue, _, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil {
+		return err
+	}
+	plan, _, err := paperday.Load(config.RepositoryRoot)
+	if contextValue.IsTrial() {
+		plan, _, err = paperday.LoadTrial(config.RepositoryRoot)
+	}
+	if err != nil {
+		return err
+	}
+	safetyAction := paperday.ActionEODSafety
+	if config.FailureTriggered {
+		safetyAction = paperday.ActionFailureSafety
+	}
+	if _, err = plan.Resolve(safetyAction, now); err != nil {
+		return err
+	}
+	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, cycleID, contextValue.TaskID(), contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
+}
+
 // RunAgentEODSafety is an independent risk-reducing fallback. It never opens
 // exposure. Broker cancellation, flattening, and reconciliation intentionally
 // happen before governance and SQLite evidence so those dependencies cannot
@@ -158,31 +195,20 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 		config.Now = time.Now
 	}
 	now := config.Now().In(agentTaipei())
+	tradingDate := now.Format(time.DateOnly)
+	cycleID := "agent-paper-" + now.Format("20060102")
+	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
+	journal := &deferredAgentJournal{}
+	safetyErr := performBoundAgentEODSafetyActions(ctx, config, cycleID, now, &result, journal)
 	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	plan, _, planErr := paperday.Load(config.RepositoryRoot)
 	if contextErr == nil && contextValue.IsTrial() {
 		plan, _, planErr = paperday.LoadTrial(config.RepositoryRoot)
 	}
-	if planErr != nil {
-		return AgentEODSafetyResult{}, planErr
+	if planErr != nil || contextErr != nil {
+		return result, agentEODSafetyError(safetyErr, errors.Join(planErr, contextErr))
 	}
-	safetyAction := paperday.ActionEODSafety
-	if config.FailureTriggered {
-		safetyAction = paperday.ActionFailureSafety
-	}
-	if _, planErr = plan.Resolve(safetyAction, now); planErr != nil {
-		return AgentEODSafetyResult{}, planErr
-	}
-	tradingDate := now.Format(time.DateOnly)
-	cycleID := "agent-paper-" + now.Format("20060102")
-	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
-	taskID := "tmf-agent-paper-canary-operational-release"
-	if contextErr == nil {
-		taskID = contextValue.TaskID()
-	}
-	journal := &deferredAgentJournal{}
-	safetyErr := performAgentEODSafetyActions(ctx, config, plan, cycleID, taskID, now, &result, journal)
-	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, plan, cycleID, taskID, now, result, journal, safetyErr)
+	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, plan, cycleID, contextValue.TaskID(), now, result, journal, safetyErr)
 	return result, agentEODSafetyError(safetyErr, evidenceErr)
 }
 
@@ -190,7 +216,7 @@ func agentEODSafetyError(safetyErr, evidenceErr error) error {
 	return errors.Join(safetyErr, evidenceErr)
 }
 
-func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, plan paperday.Plan, cycleID, taskID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
+func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, plan paperday.Plan, cycleID, taskID, strategyID, strategyVersion, strategyStage string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
 	newBroker := config.newSafetyBroker
 	if newBroker == nil {
 		newBroker = func(brokerConfig ShioajiBrokerConfig) (agentSafetyBroker, error) {
@@ -202,7 +228,11 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 		return err
 	}
 	defer broker.Cleanup()
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now})
+	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, cycleID, taskID, strategyID, strategyVersion, strategyStage, now, result, journal)
+}
+
+func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionConfig, broker agentSafetyBroker, plan paperday.Plan, cycleID, taskID, strategyID, strategyVersion, strategyStage string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now, MaximumPlannedLossTWD: plan.Limits.MaximumPlannedLossTWD})
 	if err != nil {
 		return err
 	}
@@ -228,7 +258,7 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 		}
 		current := agentpaper.Decision{
 			CycleID: cycleID, TradingDate: result.TradingDate, Action: agentpaper.ActionEnter, Side: side,
-			Strategy: agentpaper.StrategyBinding{ID: plan.Strategy.ID, Version: plan.Strategy.Version, Stage: plan.Strategy.RequiredStage},
+			Strategy: agentpaper.StrategyBinding{ID: strategyID, Version: strategyVersion, Stage: strategyStage},
 			Limits:   agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: plan.Limits.MaximumPlannedLossTWD}, Simulation: true, LiveEffect: "none",
 		}
 		if err = executor.AdoptForRiskReducingClose(ctx, current); err != nil {

@@ -8508,6 +8508,9 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
 def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     at = parse_time(args.at, "Agent 決策時間")
     trading_date = at.date().isoformat()
+    expected_strategy_id = "tmf-foreign-options-agreement-only"
+    expected_strategy_version = "0.1.0"
+    maximum_planned_loss_twd = 4000.0
 
     # The operational GitHub path binds every decision to one immutable,
     # sanitized AWS input snapshot. Legacy local validation may omit this; the
@@ -8546,6 +8549,40 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         }
         if args.phase == "intraday":
             input_binding["premarket_decision_sha256"] = premarket_sha
+
+    task_context_path = getattr(args, "task_context", None)
+    if task_context_path:
+        context_path = Path(task_context_path).resolve()
+        try:
+            context_path.relative_to(ROOT.resolve())
+        except ValueError as exc:
+            raise CliError(2, "paper_trial_context_path_invalid", "Trial Context 必須位於本次工作區") from exc
+        context = load_document(context_path, "Trial Context")
+        if (
+            not isinstance(context, dict)
+            or context.get("trial_context_schema_version") != 1
+            or context.get("context_id") != "qualified-single-day-paper-trial"
+            or context.get("version") != "1.0.0"
+            or context.get("status") != "active"
+            or context.get("mode") != "paper"
+            or context.get("product") != "TMF"
+            or context.get("execution_session") != "day"
+            or context.get("trial_date") != trading_date
+            or context.get("maximum_total_contracts") != 1
+            or not isinstance(context.get("maximum_planned_loss_twd"), (int, float))
+            or isinstance(context.get("maximum_planned_loss_twd"), bool)
+            or not 0 < float(context["maximum_planned_loss_twd"]) <= 6000
+            or not isinstance(context.get("eligible_strategy_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", context["eligible_strategy_id"])
+            or not isinstance(context.get("eligible_strategy_version"), str)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", context["eligible_strategy_version"])
+            or input_binding is None
+            or input_binding.get("task_context_sha256") != digest(context_path)
+        ):
+            raise CliError(5, "paper_trial_context_invalid", "Trial Context 與輸入或風險上限不一致")
+        expected_strategy_id = context["eligible_strategy_id"]
+        expected_strategy_version = context["eligible_strategy_version"]
+        maximum_planned_loss_twd = float(context["maximum_planned_loss_twd"])
     permitted = {
         "premarket": {"cash", "enter"},
         "intraday": {"hold", "flatten"},
@@ -8588,8 +8625,8 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
         else:
             validate_identifier(args.strategy_id, "策略 ID")
-            if args.strategy_id != "tmf-foreign-options-agreement-only" or args.strategy_version != "0.1.0":
-                raise CliError(5, "paper_strategy_binding_invalid", "本輪只允許已核准的唯一 Paper 策略與版本")
+            if args.strategy_id != expected_strategy_id or args.strategy_version != expected_strategy_version:
+                raise CliError(5, "paper_strategy_binding_invalid", "本輪只允許Context綁定的唯一 Paper 策略與版本")
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
                 raise CliError(2, "paper_strategy_version_invalid", "策略版本格式無效")
             definition = ROOT / "strategies" / "library" / args.strategy_id / f"{args.strategy_version}.yaml"
@@ -8617,8 +8654,8 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             definition = ROOT / "strategies" / "library" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.yaml"
             state_path = ROOT / "strategies" / "state" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.json"
             if (
-                strategy.get("strategy_id") != "tmf-foreign-options-agreement-only"
-                or strategy.get("strategy_version") != "0.1.0"
+                strategy.get("strategy_id") != expected_strategy_id
+                or strategy.get("strategy_version") != expected_strategy_version
                 or strategy.get("stage") != "experimental_paper"
                 or not definition.is_file()
                 or not state_path.is_file()
@@ -8679,7 +8716,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
                 or stop_distance <= 0
             ):
                 raise CliError(5, "paper_signal_not_eligible", "Paper Signal 與凍結策略、方向、日期或風險上限不一致")
-            effective_stop_distance = min(stop_distance, 392.0)
+            effective_stop_distance = min(stop_distance, (maximum_planned_loss_twd - 80.0) / 10.0)
             signal_binding = {
                 "signal_id": signal.get("signal_id"),
                 "artifact_sha256": digest(signal_path),
@@ -8716,7 +8753,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         "automation_id": automation_id,
         "action": args.action,
         "rationale": args.rationale,
-        "limits": {"maximum_contracts": 1, "maximum_planned_loss_twd": 4000},
+        "limits": {"maximum_contracts": 1, "maximum_planned_loss_twd": maximum_planned_loss_twd},
         "simulation": True,
         "live_effect": "none",
     }
@@ -8790,6 +8827,12 @@ def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, A
         qualification = load_document(qualification_path, "Trial Qualification")
         if not isinstance(qualification, dict) or qualification.get("decision") != "eligible_for_experimental_paper":
             raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 不允許Experimental Paper")
+        signal_config = reservation.get("paper_signal_config_reference")
+        if not isinstance(signal_config, dict):
+            raise CliError(4, "paper_trial_signal_config_invalid", "Trial 缺少凍結Signal設定")
+        signal_config_path = repository_path(signal_config.get("path"), "Trial Signal設定")
+        if digest(signal_config_path) != signal_config.get("sha256"):
+            raise CliError(4, "paper_trial_signal_config_invalid", "Trial Signal設定雜湊不一致")
         context = prepare_trial_context(
             reservation, trial_date=trial_day, release_id=args.release_id,
             image_digest=args.image_digest, decision_sha256=digest(repository_path("workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", "Trial Decision")),
@@ -8827,6 +8870,7 @@ def build_parser() -> Parser:
     submit_paper_decision.add_argument("--signal-artifact")
     submit_paper_decision.add_argument("--input-snapshot")
     submit_paper_decision.add_argument("--premarket-decision")
+    submit_paper_decision.add_argument("--task-context", help="已驗證的單日Trial Context；未提供時只允許既有固定Paper策略")
     submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
     submit_paper_decision.add_argument(
         "--output", required=True,

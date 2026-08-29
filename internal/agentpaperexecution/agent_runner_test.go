@@ -166,7 +166,8 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 		},
 	}
 	result := AgentEODSafetyResult{TradingDate: "2026-08-24", Simulation: true, LiveEffect: "none"}
-	err := performAgentEODSafetyActions(context.Background(), config, loadAgentPaperPlan(t), "agent-paper-20260824", "tmf-agent-paper-canary-operational-release", started, &result, &deferredAgentJournal{})
+	plan := loadAgentPaperPlan(t)
+	err := performAgentEODSafetyActions(context.Background(), config, plan, "agent-paper-20260824", "tmf-agent-paper-canary-operational-release", plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, started, &result, &deferredAgentJournal{})
 	if err != nil {
 		t.Fatalf("fresh snapshot captured after invocation start was rejected: %v", err)
 	}

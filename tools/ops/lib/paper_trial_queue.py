@@ -80,7 +80,8 @@ def next_trial(admissions: list[dict[str, Any]], *, absolute_planned_loss_twd: i
         "simulation": True,
         "end_of_day_flat_required": True,
         "qualification_reference": source.get("qualification_reference"),
-		"market_evidence_roots": source.get("market_evidence_roots"),
+        "market_evidence_roots": source.get("market_evidence_roots"),
+        "paper_signal_config_reference": source.get("paper_signal_config_reference"),
         "new_risk": False,
         "live_effect": "none",
     }
@@ -96,10 +97,16 @@ def prepare_trial_context(
         raise PaperTrialQueueError("only a reservation can create a trial context")
     reference = reservation.get("qualification_reference")
     roots = reservation.get("market_evidence_roots")
+    signal_config = reservation.get("paper_signal_config_reference")
     if (
         not isinstance(reference, dict)
         or not isinstance(reference.get("path"), str)
         or not SHA256.fullmatch(str(reference.get("sha256", "")))
+        or not isinstance(signal_config, dict)
+        or not isinstance(signal_config.get("path"), str)
+        or not signal_config["path"].startswith("workspace/")
+        or ".." in signal_config["path"]
+        or not SHA256.fullmatch(str(signal_config.get("sha256", "")))
         or not isinstance(roots, list) or not roots
         or not all(isinstance(item, str) and item.startswith("workspace/data/market/") and ".." not in item for item in roots)
         or not isinstance(release_id, str) or not release_id
@@ -122,6 +129,7 @@ def prepare_trial_context(
         "eligible_strategy_id": reservation["strategy_id"],
         "eligible_strategy_version": reservation["version"],
         "market_evidence_roots": roots,
+        "paper_signal_config_reference": signal_config,
         "trial_date": trial_date.isoformat(), "not_before": starts.isoformat(), "expires_at": expires.isoformat(),
         "operational_release_id": release_id, "exact_image_digest": image_digest,
         "decision_sha256": decision_sha256, "queue_contract_sha256": queue_contract_sha256,

@@ -22,19 +22,25 @@ type DecisionReceipt struct {
 
 type Handoff struct {
 	plan               Plan
+	runtimeContext     agentpaper.ExecutionContext
+	contextSHA         string
 	repositoryRoot     string
 	runningImageDigest string
 	now                func() time.Time
 }
 
-func NewHandoff(plan Plan, repositoryRoot, runningImageDigest string, now func() time.Time) (*Handoff, error) {
-	if err := plan.Validate(); err != nil || repositoryRoot == "" || runningImageDigest == "" {
+func NewHandoff(plan Plan, runtimeContext agentpaper.ExecutionContext, contextSHA, repositoryRoot, runningImageDigest string, now func() time.Time) (*Handoff, error) {
+	planErr := plan.Validate()
+	if runtimeContext.IsTrial() {
+		planErr = plan.ValidateTrial()
+	}
+	if planErr != nil || runtimeContext.TaskID() == "" || contextSHA == "" || repositoryRoot == "" || runningImageDigest == "" {
 		return nil, fmt.Errorf("%w: handoff configuration", ErrPlanInvalid)
 	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Handoff{plan: plan, repositoryRoot: repositoryRoot, runningImageDigest: runningImageDigest, now: now}, nil
+	return &Handoff{plan: plan, runtimeContext: runtimeContext, contextSHA: contextSHA, repositoryRoot: repositoryRoot, runningImageDigest: runningImageDigest, now: now}, nil
 }
 
 // Accept is the one fresh-Runtime decision gate. It binds the immutable input,
@@ -43,33 +49,33 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 	if h == nil || inputPath == "" || decisionPath == "" || contextPath == "" {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
+	providedContext, providedSHA, contextErr := agentpaper.LoadExecutionContext(contextPath, h.repositoryRoot, h.runningImageDigest, h.now())
+	if contextErr != nil || providedSHA != h.contextSHA || providedContext.TaskID() != h.runtimeContext.TaskID() || providedContext.ReleaseID() != h.runtimeContext.ReleaseID() {
+		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
+	}
 	decision, err := agentpaper.LoadDecision(decisionPath)
-	if err != nil || agentpaper.ValidateDecision(h.repositoryRoot, decision, h.now()) != nil {
+	if err != nil || h.runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, decision, h.now()) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(inputPath)
-	if err != nil || agentpaper.ValidateInputSnapshot(h.repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, h.runningImageDigest) != nil {
+	if err != nil || agentpaper.ValidateInputSnapshotForContext(h.repositoryRoot, snapshot, h.runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, h.runningImageDigest) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot) != nil {
+	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, h.runtimeContext, h.contextSHA) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(contextPath, h.repositoryRoot, h.runningImageDigest, h.now())
-	if err != nil || agentpaper.ValidateContextDecision(contextValue, contextSHA, decision) != nil {
-		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
-	}
-	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != h.plan.Limits.MaximumPlannedLossTWD || contextValue.MaximumSwitchesPerDay != h.plan.Limits.MaximumSwitchesPerDay {
+	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != h.plan.Limits.MaximumPlannedLossTWD {
 		return DecisionReceipt{}, fmt.Errorf("%w: decision authority", ErrAuthorityExceeded)
 	}
-	return DecisionReceipt{TradingDate: decision.TradingDate, Phase: decision.Phase, Action: decision.Action, InputSHA256: inputSHA, OperationalReleaseID: contextValue.OperationalReleaseID, Simulation: true, LiveEffect: "none"}, nil
+	return DecisionReceipt{TradingDate: decision.TradingDate, Phase: decision.Phase, Action: decision.Action, InputSHA256: inputSHA, OperationalReleaseID: h.runtimeContext.ReleaseID(), Simulation: true, LiveEffect: "none"}, nil
 }
 
-func validatePremarketBinding(repositoryRoot, path string, snapshot agentpaper.InputSnapshot) error {
+func validatePremarketBinding(repositoryRoot, path string, snapshot agentpaper.InputSnapshot, runtimeContext agentpaper.ExecutionContext, contextSHA string) error {
 	if path == "" || snapshot.Phase != agentpaper.PhaseIntraday {
 		return agentpaper.ErrInvalidDecision
 	}
 	premarket, err := agentpaper.LoadDecision(path)
-	if err != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || agentpaper.ValidateDecision(repositoryRoot, premarket, premarket.IssuedAt) != nil {
+	if err != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || runtimeContext.ValidateDecision(repositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
 		return agentpaper.ErrInvalidDecision
 	}
 	digest, err := fileSHA256(path)

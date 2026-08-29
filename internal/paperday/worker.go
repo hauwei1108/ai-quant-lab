@@ -26,15 +26,17 @@ const (
 )
 
 type WorkerConfig struct {
-	RepositoryRoot string
-	InputPath      string
-	PremarketPath  string
-	OutputPath     string
-	Phase          agentpaper.Phase
-	Mode           ProposalMode
-	Now            func() time.Time
-	Log            io.Writer
-	RunCodex       func(context.Context, CodexRequest) error
+	RepositoryRoot     string
+	TaskContextPath    string
+	RunningImageDigest string
+	InputPath          string
+	PremarketPath      string
+	OutputPath         string
+	Phase              agentpaper.Phase
+	Mode               ProposalMode
+	Now                func() time.Time
+	Log                io.Writer
+	RunCodex           func(context.Context, CodexRequest) error
 }
 
 type CodexRequest struct {
@@ -62,15 +64,23 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	if config.Log == nil {
 		config.Log = io.Discard
 	}
-	if config.RepositoryRoot == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket && config.Phase != agentpaper.PhaseIntraday || config.Mode != ProposalModeCodex && config.Mode != ProposalModeFallback {
+	if config.RepositoryRoot == "" || config.TaskContextPath == "" || config.RunningImageDigest == "" || config.InputPath == "" || config.OutputPath == "" || config.Phase != agentpaper.PhasePremarket && config.Phase != agentpaper.PhaseIntraday || config.Mode != ProposalModeCodex && config.Mode != ProposalModeFallback {
 		return ProposalResult{}, fmt.Errorf("%w: decision worker configuration", ErrPlanInvalid)
 	}
+	now := config.Now()
+	runtimeContext, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil {
+		return ProposalResult{}, agentpaper.ErrInvalidDecision
+	}
 	plan, _, err := Load(config.RepositoryRoot)
+	if runtimeContext.IsTrial() {
+		plan, _, err = LoadTrial(config.RepositoryRoot)
+	}
 	if err != nil {
 		return ProposalResult{}, err
 	}
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(config.InputPath)
-	if err != nil || snapshot.Phase != config.Phase || agentpaper.ValidateInputSnapshot(config.RepositoryRoot, snapshot, config.Now()) != nil {
+	if err != nil || snapshot.Phase != config.Phase || agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, runtimeContext, now) != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
 	if config.Phase == agentpaper.PhaseIntraday {
@@ -79,7 +89,7 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		}
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketPath)
 		premarketSHA, digestErr := fileSHA256(config.PremarketPath)
-		if loadErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
+		if loadErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || runtimeContext.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
 			return ProposalResult{}, agentpaper.ErrInvalidDecision
 		}
 	}
@@ -101,9 +111,13 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		if homeErr != nil || codexHome == "" {
 			return ProposalResult{}, fmt.Errorf("Codex home is unavailable")
 		}
+		promptVersion := "agent-paper-" + string(config.Phase) + "-1.2.0.md"
+		if runtimeContext.IsTrial() {
+			promptVersion = "agent-paper-trial-" + string(config.Phase) + "-1.0.0.md"
+		}
 		request := CodexRequest{
 			RepositoryRoot: config.RepositoryRoot,
-			PromptPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "prompts", "agent-paper-"+string(config.Phase)+"-1.2.0.md"),
+			PromptPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "prompts", promptVersion),
 			SchemaPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "schemas", "agent-paper-codex-result-1.0.0.json"),
 			LastMessage:    lastMessage,
 			CodexHome:      filepath.Join(codexHome, ".codex"),
@@ -117,7 +131,7 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		}
 	}
 	decision, err := agentpaper.LoadDecision(config.OutputPath)
-	if err != nil || agentpaper.ValidateDecision(config.RepositoryRoot, decision, config.Now()) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil {
+	if err != nil || runtimeContext.ValidateDecision(config.RepositoryRoot, contextSHA, decision, config.Now()) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
 	raw, err := os.ReadFile(config.OutputPath)

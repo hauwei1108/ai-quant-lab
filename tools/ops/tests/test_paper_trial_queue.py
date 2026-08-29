@@ -20,6 +20,7 @@ def admission(strategy_id: str, qualified_at: str, loss: int, **overrides):
         "frozen_planned_loss_twd": loss,
         "qualification_reference": "workspace/validation/example.yaml",
         "market_evidence_roots": ["workspace/data/market/finmind/TaiwanFuturesDaily/TMF"],
+        "paper_signal_config_reference": {"path": "workspace/research/configs/paper.yaml", "sha256": "c" * 64},
     }
     value.update(overrides)
     return value
@@ -62,4 +63,5 @@ class PaperTrialQueueTests(unittest.TestCase):
         self.assertEqual(context["eligible_strategy_id"], "first")
         self.assertEqual(context["maximum_planned_loss_twd"], 3800)
         self.assertEqual(context["trial_date"], "2026-09-01")
+        self.assertEqual(context["paper_signal_config_reference"]["path"], "workspace/research/configs/paper.yaml")
         self.assertEqual(context["automation_initial_state"], "PAUSED")

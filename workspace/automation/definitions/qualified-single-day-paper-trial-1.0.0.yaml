@@ -21,6 +21,7 @@ runtime:
   session: day
   maximum_contracts: 1
   maximum_planned_loss_twd: 6000
+  signal_runtime: context_bound_strategy_version_and_frozen_config_only
   force_flat_at: "13:45"
   independent_safety_at: "13:46"
 terminal:

@@ -16,16 +16,16 @@ import (
 )
 
 type AgentExecutorConfig struct {
-	CycleID              string
-	TaskID               string
-	Broker               Broker
-	Journal              Journal
-	OpeningObservationAt time.Time
-	TradingDate          string
-	OperationMode        string
-	Replay               bool
-	OperationLog         operationlog.Recorder
-	Now                  func() time.Time
+	CycleID               string
+	TaskID                string
+	Broker                Broker
+	Journal               Journal
+	OpeningObservationAt  time.Time
+	TradingDate           string
+	OperationMode         string
+	Replay                bool
+	OperationLog          operationlog.Recorder
+	Now                   func() time.Time
 	MaximumPlannedLossTWD float64
 }
 
@@ -474,7 +474,7 @@ func (e *AgentExecutor) riskRequest(decision agentpaper.Decision) (Request, erro
 	}
 	digest := sha256.Sum256(raw)
 	plannedLoss := decision.Signal.ProtectiveStopDistancePoints*10 + 80
-	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: plannedLoss, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
+	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: plannedLoss, MaximumPlannedLossTWD: decision.Limits.MaximumPlannedLossTWD, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 func (e *AgentExecutor) now() time.Time { return e.config.Now().In(agentTaipei()) }
