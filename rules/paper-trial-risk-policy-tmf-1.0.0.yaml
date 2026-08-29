@@ -1,0 +1,28 @@
+policy_id: tmf-qualified-single-day-paper-trial-risk
+version: 1.0.0
+status: disabled_pending_full_operational_release
+decision: workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md
+scope:
+  product: TMF
+  session: day
+  simulation: true
+  live_effect: none
+  duration: one_eligible_trading_day
+limits:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 6000
+  daily_new_risk_stop_twd: 10000
+  daily_forced_pause_twd: 15000
+  maximum_margin_utilization: 0.40
+requirements:
+  - exact_trial_context
+  - exact_qualified_strategy_version
+  - frozen_protective_stop_plus_stress_cost_lte_6000
+  - planned_loss_recomputed_from_entry_stop_point_value_and_cost
+  - end_of_day_flat
+  - external_reconciliation
+  - risk_rejection_not_overridable
+non_effect:
+  current_fixed_daily_paper_maximum_planned_loss_twd: 4000
+  live: forbidden
+  real_funds: forbidden
