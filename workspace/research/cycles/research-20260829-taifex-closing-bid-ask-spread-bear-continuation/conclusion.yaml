@@ -1,0 +1,31 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260829-taifex-closing-bid-ask-spread-bear-continuation
+concluded_at: 2026-08-29T11:37:48+08:00
+status: blocked_data_source_delivery
+decision: no_coverage_or_performance
+plain_language_conclusion: >-
+  免費 TAIFEX 每日期貨行情確實可驗證並含收盤最後最佳買賣價，但逐日歷史查詢在少量成功後持續回傳 HTTP 429。
+  官方頁面宣告有年度 ZIP，卻沒有已驗證且可由現有 Market CLI 安全使用的下載契約。不能靠大量重試或第三方資料補齊，
+  因此本輪不產生 Coverage、績效、Strategy 或 Paper 結論。
+probe:
+  status: passed
+  date: '2025-08-19'
+  contracts: 6
+  source_sha256: 4583fab2ab2182d06fdf9d2a4769ee2892e199285b3391a8cd8a600f56a3b0d7
+partial_history:
+  completed: 2018-01-01 through 2018-02-28
+  trading_dates: 35
+  rows: 175
+  sha256: a9d06975b171df5d92d98564d38c60c32194ced1753f027cb27c492970924a0c
+blocker:
+  official_response: HTTP 429 after paced retry
+  public_annual_zip: documented_on_TAIFEX_download_page_but_machine_download_contract_unverified
+  prohibited_workarounds: [direct_database_access, third_party_replacement, unbounded_retry, invented_missing_values]
+no_rescue:
+  spread_percentile_changed: false
+  regime_changed: false
+  direction_changed: false
+  event_minimum_lowered: false
+  final_unseen_history_accessed: false
+effects: {strategy_library: none, coverage: none, performance: none, paper: none, risk: none, broker: none, automation: none, live: none}
+next_frontier: A separately approved annual-ZIP Market contract may reopen the same frozen hypothesis; otherwise return to a different independently sourced day-flat mechanism.
