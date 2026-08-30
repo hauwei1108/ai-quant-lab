@@ -30,18 +30,38 @@ const (
 	Short Side = "short"
 )
 
+type RegimePolicy string
+
+const (
+	IgnoreRegimeAfterEntry RegimePolicy = "ignore_after_entry"
+	ExitOutsideHeldRegimes RegimePolicy = "exit_outside_held_regimes"
+)
+
 type Position struct {
-	PositionID         string
-	Lane               Lane
-	StrategyID         string
-	StrategyVersion    string
-	ContractID         string
-	Side               Side
-	Contracts          int
-	PlannedLossTWD     int64
-	OpenedAt           time.Time
-	HoldingTradingDays int
-	MaximumHoldingDays int
+	PositionID                string
+	Lane                      Lane
+	StrategyID                string
+	StrategyVersion           string
+	ContractID                string
+	Side                      Side
+	Contracts                 int
+	PlannedLossTWD            int64
+	OpenedAt                  time.Time
+	HoldingTradingDays        int
+	MaximumHoldingDays        int
+	WeekendHoldingAllowed     bool
+	WeekendStressLossTWD      int64
+	WeekendStressEvidenceID   string
+	RollAllowed               bool
+	RollMaximumCostTWD        int64
+	RollEvidenceID            string
+	RollCount                 int
+	EntryRegime               string
+	HeldRegimes               []string
+	RegimePolicy              RegimePolicy
+	RegimeConfidenceThreshold float64
+	HedgeOfPositionID         string
+	JointBacktestEvidenceID   string
 }
 
 type Book struct {
@@ -59,18 +79,30 @@ type AccountSnapshot struct {
 }
 
 type OpenRequest struct {
-	PositionID             string
-	Lane                   Lane
-	StrategyID             string
-	StrategyVersion        string
-	ContractID             string
-	Side                   Side
-	Contracts              int
-	PlannedLossTWD         int64
-	OpenedAt               time.Time
-	MaximumHoldingDays     int
-	WeekendHoldingDeclared bool
-	RollDeclared           bool
+	PositionID                string
+	Lane                      Lane
+	StrategyID                string
+	StrategyVersion           string
+	ContractID                string
+	Side                      Side
+	Contracts                 int
+	PlannedLossTWD            int64
+	OpenedAt                  time.Time
+	MaximumHoldingDays        int
+	WeekendHoldingDeclared    bool
+	RollDeclared              bool
+	WeekendStressPassed       bool
+	WeekendStressLossTWD      int64
+	WeekendStressEvidenceID   string
+	RollMaximumCostTWD        int64
+	RollEvidenceID            string
+	EntryRegime               string
+	HeldRegimes               []string
+	RegimePolicy              RegimePolicy
+	RegimeConfidenceThreshold float64
+	HedgeOfPositionID         string
+	JointBacktestPassed       bool
+	JointBacktestEvidenceID   string
 }
 
 type GateResult struct {
@@ -164,6 +196,39 @@ func (book Book) Validate() error {
 		if position.MaximumHoldingDays < 1 || position.MaximumHoldingDays > MaximumHoldingTradingDays || position.HoldingTradingDays > position.MaximumHoldingDays {
 			return errors.New("position maximum holding days are invalid")
 		}
+		if position.RegimePolicy != IgnoreRegimeAfterEntry && position.RegimePolicy != ExitOutsideHeldRegimes {
+			return errors.New("position regime policy is invalid")
+		}
+		if position.EntryRegime == "" || position.RegimeConfidenceThreshold < 0.60 || position.RegimeConfidenceThreshold > 0.85 {
+			return errors.New("position regime contract is invalid")
+		}
+		if position.RegimePolicy == ExitOutsideHeldRegimes && len(position.HeldRegimes) == 0 {
+			return errors.New("position held regimes are missing")
+		}
+		if position.WeekendHoldingAllowed && (position.WeekendStressLossTWD < position.PlannedLossTWD || position.WeekendStressEvidenceID == "") {
+			return errors.New("position weekend stress contract is invalid")
+		}
+		if !position.WeekendHoldingAllowed && (position.WeekendStressLossTWD != 0 || position.WeekendStressEvidenceID != "") {
+			return errors.New("position contains an undeclared weekend stress contract")
+		}
+		if position.RollAllowed && (position.RollMaximumCostTWD <= 0 || position.RollEvidenceID == "") {
+			return errors.New("position roll contract is invalid")
+		}
+		if !position.RollAllowed && (position.RollMaximumCostTWD != 0 || position.RollEvidenceID != "" || position.RollCount != 0) {
+			return errors.New("position contains an undeclared roll contract")
+		}
+		if position.RollCount < 0 {
+			return errors.New("position roll count is invalid")
+		}
+		if position.Lane == DayLane && (position.WeekendHoldingAllowed || position.RollAllowed) {
+			return errors.New("day lane cannot hold through weekend or roll")
+		}
+		if position.HedgeOfPositionID != "" && (position.Lane != DayLane || position.JointBacktestEvidenceID == "") {
+			return errors.New("cross-horizon hedge contract is invalid")
+		}
+		if position.HedgeOfPositionID == "" && position.JointBacktestEvidenceID != "" {
+			return errors.New("joint backtest evidence lacks a hedge identity")
+		}
 	}
 	if book.Day != nil && book.Day.MaximumHoldingDays != 1 {
 		return errors.New("day lane maximum holding days must equal one")
@@ -218,11 +283,33 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	if request.Lane == MultiDayLane && (request.MaximumHoldingDays < 1 || request.MaximumHoldingDays > MaximumHoldingTradingDays) {
 		addReason("multi_day_holding_limit_invalid")
 	}
-	if request.WeekendHoldingDeclared {
-		addReason("weekend_holding_not_implemented")
+	if request.Lane == DayLane && (request.WeekendHoldingDeclared || request.RollDeclared) {
+		addReason("day_lane_cannot_declare_weekend_or_roll")
 	}
-	if request.RollDeclared {
-		addReason("roll_not_implemented")
+	if request.EntryRegime == "" || request.RegimeConfidenceThreshold < 0.60 || request.RegimeConfidenceThreshold > 0.85 || (request.RegimePolicy != IgnoreRegimeAfterEntry && request.RegimePolicy != ExitOutsideHeldRegimes) {
+		addReason("regime_contract_invalid")
+	}
+	if request.RegimePolicy == ExitOutsideHeldRegimes && len(request.HeldRegimes) == 0 {
+		addReason("held_regimes_missing")
+	}
+	if request.WeekendHoldingDeclared && (!request.WeekendStressPassed || request.WeekendStressLossTWD < request.PlannedLossTWD || request.WeekendStressEvidenceID == "") {
+		addReason("weekend_stress_contract_invalid")
+	}
+	if !request.WeekendHoldingDeclared && (request.WeekendStressPassed || request.WeekendStressLossTWD != 0 || request.WeekendStressEvidenceID != "") {
+		addReason("undeclared_weekend_contract_present")
+	}
+	if request.RollDeclared && (request.RollMaximumCostTWD <= 0 || request.RollEvidenceID == "") {
+		addReason("roll_contract_invalid")
+	}
+	if !request.RollDeclared && (request.RollMaximumCostTWD != 0 || request.RollEvidenceID != "") {
+		addReason("undeclared_roll_contract_present")
+	}
+	held := oppositeDayHedge(book, request)
+	if held != nil && (request.HedgeOfPositionID != held.PositionID || !request.JointBacktestPassed || request.JointBacktestEvidenceID == "") {
+		addReason("cross_horizon_joint_backtest_missing")
+	}
+	if held == nil && (request.HedgeOfPositionID != "" || request.JointBacktestPassed || request.JointBacktestEvidenceID != "") {
+		addReason("cross_horizon_contract_without_opposite_held_position")
 	}
 
 	result.AggregatePlannedLossTWD = book.PlannedLossTWD() + request.PlannedLossTWD
@@ -260,7 +347,15 @@ func RecordConfirmedOpen(book Book, before AccountSnapshot, request OpenRequest,
 		PositionID: request.PositionID, Lane: request.Lane, StrategyID: request.StrategyID, StrategyVersion: request.StrategyVersion,
 		ContractID: request.ContractID, Side: request.Side, Contracts: request.Contracts,
 		PlannedLossTWD: request.PlannedLossTWD, OpenedAt: request.OpenedAt,
-		MaximumHoldingDays: request.MaximumHoldingDays,
+		MaximumHoldingDays:      request.MaximumHoldingDays,
+		WeekendHoldingAllowed:   request.WeekendHoldingDeclared,
+		WeekendStressLossTWD:    request.WeekendStressLossTWD,
+		WeekendStressEvidenceID: request.WeekendStressEvidenceID,
+		RollAllowed:             request.RollDeclared, RollMaximumCostTWD: request.RollMaximumCostTWD,
+		RollEvidenceID: request.RollEvidenceID, EntryRegime: request.EntryRegime,
+		HeldRegimes: append([]string(nil), request.HeldRegimes...), RegimePolicy: request.RegimePolicy,
+		RegimeConfidenceThreshold: request.RegimeConfidenceThreshold,
+		HedgeOfPositionID:         request.HedgeOfPositionID, JointBacktestEvidenceID: request.JointBacktestEvidenceID,
 	}
 	updated := book
 	if request.Lane == DayLane {
@@ -269,6 +364,16 @@ func RecordConfirmedOpen(book Book, before AccountSnapshot, request OpenRequest,
 		updated.MultiDay = position
 	}
 	return updated, updated.Validate()
+}
+
+func oppositeDayHedge(book Book, request OpenRequest) *Position {
+	if request.Lane != DayLane || book.MultiDay == nil || request.ContractID != book.MultiDay.ContractID {
+		return nil
+	}
+	if (request.Side == Long && book.MultiDay.Side == Short) || (request.Side == Short && book.MultiDay.Side == Long) {
+		return book.MultiDay
+	}
+	return nil
 }
 
 func RecordConfirmedClose(book Book, lane Lane, after AccountSnapshot) (Book, error) {
