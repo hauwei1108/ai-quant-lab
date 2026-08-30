@@ -943,11 +943,7 @@ run_trial_paper_safety() {
   run_safety "$failure_triggered" "$TRIAL_RUNTIME_CONTEXT" "$TRIAL_INBOX_ROOT"
 }
 
-install_systemd() {
-  local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
-  local preserve_daily_schedule=true
-  agent_paper_runtime_fully_active || preserve_daily_schedule=false
-  install_agent_paper_logging() {
+install_agent_paper_logging() {
     local temporary
     rm -f /var/lib/aiql-host/agent-paper-log-version /var/lib/aiql-host/agent-paper-log-version.pending >/dev/null 2>&1 || true
     timeout --signal=KILL 2s systemctl disable --now aiql-agent-paper-log-uploader.path aiql-agent-paper-log-uploader.service >/dev/null 2>&1 || true
@@ -1435,9 +1431,9 @@ AGENT_PAPER_GLOBAL_LOG_PATH
     printf '%s\n' sqlite-v1 >/var/lib/aiql-host/agent-paper-log-version.pending 2>/dev/null || return 0
     mv -f /var/lib/aiql-host/agent-paper-log-version.pending /var/lib/aiql-host/agent-paper-log-version >/dev/null 2>&1 || return 0
     return 0
-  }
-  install_agent_paper_logging || true
-  install_dashboard_paper_service() {
+}
+
+install_dashboard_paper_service() {
     local temporary
     temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null) || return 1
     if ! docker cp "$PAPER_CONTAINER:/opt/aiql/host-control/aiql-dashboard-paper-run" "$temporary" >/dev/null 2>&1; then
@@ -1464,7 +1460,14 @@ AGENT_PAPER_GLOBAL_LOG_PATH
       return 1
     }
     return 0
-  }
+}
+
+install_paper_systemd_units() {
+  local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
+  local trial_timer_plan trial_premarket_calendar trial_session_calendar trial_session_timeout_seconds trial_intraday_calendar trial_eod_calendar
+  local preserve_daily_schedule=true
+  agent_paper_runtime_fully_active || preserve_daily_schedule=false
+  install_agent_paper_logging || true
   install_dashboard_paper_service || true
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
@@ -1751,6 +1754,10 @@ TRIAL_PAPER_EOD_TIMER
      ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
     echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
   fi
+}
+
+install_systemd() {
+  install_paper_systemd_units
 }
 
 CONTROL_OBJECT_KEY=""

@@ -808,9 +808,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("aiql-agent-paper-session.service <<", self.agent_paper_installer)
 
     def test_agent_paper_install_preserves_only_a_complete_daily_activation(self) -> None:
+        renderer = self.agent_paper_script.split("install_paper_systemd_units() {", 1)[1].split("install_systemd() {", 1)[0]
         install = self.agent_paper_script.split("install_systemd() {", 1)[1].split('CONTROL_OBJECT_KEY=""', 1)[0]
-        self.assertIn('preserve_daily_schedule=true', install)
-        self.assertIn('agent_paper_runtime_fully_active || preserve_daily_schedule=false', install)
+        self.assertIn("install_paper_systemd_units", install)
+        self.assertIn('preserve_daily_schedule=true', renderer)
+        self.assertIn('agent_paper_runtime_fully_active || preserve_daily_schedule=false', renderer)
         for unit in (
             "aiql-agent-paper-decision-premarket.timer",
             "aiql-agent-paper-decision-intraday.timer",
@@ -822,11 +824,24 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('test -s "$RUNTIME_CONTEXT_HOST"', active_check)
         self.assertIn('systemctl is-enabled --quiet "$unit"', active_check)
         self.assertIn('systemctl is-active --quiet "$unit"', active_check)
-        self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', install)
-        self.assertIn('if ! disable_agent_paper_runtime; then', install)
-        self.assertIn('touch "$RECOVERY_GATE"', install)
-        self.assertIn('timer restoration could not prove safe-paused state', install)
-        self.assertIn("else\n    disable_agent_paper_runtime", install)
+        self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', renderer)
+        self.assertIn('if ! disable_agent_paper_runtime; then', renderer)
+        self.assertIn('touch "$RECOVERY_GATE"', renderer)
+        self.assertIn('timer restoration could not prove safe-paused state', renderer)
+        self.assertIn("else\n    disable_agent_paper_runtime", renderer)
+
+    def test_host_install_keeps_logging_dashboard_and_unit_rendering_local(self) -> None:
+        script = self.agent_paper_script
+        logging_at = script.index("install_agent_paper_logging() {")
+        dashboard_at = script.index("install_dashboard_paper_service() {")
+        renderer_at = script.index("install_paper_systemd_units() {")
+        outer_at = script.index("install_systemd() {")
+        self.assertLess(logging_at, dashboard_at)
+        self.assertLess(dashboard_at, renderer_at)
+        self.assertLess(renderer_at, outer_at)
+        outer = script[outer_at:script.index('CONTROL_OBJECT_KEY=""', outer_at)]
+        self.assertIn("install_paper_systemd_units", outer)
+        self.assertNotIn("install_dashboard_paper_service", outer)
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
