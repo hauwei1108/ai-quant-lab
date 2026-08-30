@@ -90,6 +90,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertFalse(path.exists() and any(item.is_file() for item in path.rglob("*")), retired_path)
         self.assertNotIn("quant-runtime-service", self.dockerfile)
 
+    def test_disabled_multi_day_core_is_tested_in_the_release_image_build(self) -> None:
+        self.assertIn("./internal/multidaypaper", self.dockerfile)
+
     def test_dlm_description_uses_only_aws_supported_characters(self) -> None:
         description = self.resources["DailySnapshotPolicy"]["Properties"]["Description"]
         self.assertRegex(description, re.compile(r"^[0-9A-Za-z _-]+$"))
