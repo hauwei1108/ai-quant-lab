@@ -65,13 +65,11 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
 	}
-	plan, _, err := paperday.Load(config.RepositoryRoot)
-	if contextValue.IsTrial() {
-		plan, _, err = paperday.LoadTrial(config.RepositoryRoot)
-	}
+	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
+	plan := profile.Plan()
 	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -166,13 +164,11 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	if err != nil {
 		return err
 	}
-	plan, _, err := paperday.Load(config.RepositoryRoot)
-	if contextValue.IsTrial() {
-		plan, _, err = paperday.LoadTrial(config.RepositoryRoot)
-	}
+	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 	if err != nil {
 		return err
 	}
+	plan := profile.Plan()
 	safetyAction := paperday.ActionEODSafety
 	if config.FailureTriggered {
 		safetyAction = paperday.ActionFailureSafety
@@ -201,9 +197,12 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	journal := &deferredAgentJournal{}
 	safetyErr := performBoundAgentEODSafetyActions(ctx, config, cycleID, now, &result, journal)
 	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	plan, _, planErr := paperday.Load(config.RepositoryRoot)
-	if contextErr == nil && contextValue.IsTrial() {
-		plan, _, planErr = paperday.LoadTrial(config.RepositoryRoot)
+	var plan paperday.Plan
+	var planErr error
+	if contextErr == nil {
+		profile, profileErr := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
+		planErr = profileErr
+		plan = profile.Plan()
 	}
 	if planErr != nil || contextErr != nil {
 		return result, agentEODSafetyError(safetyErr, errors.Join(planErr, contextErr))

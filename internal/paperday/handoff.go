@@ -30,10 +30,7 @@ type Handoff struct {
 }
 
 func NewHandoff(plan Plan, runtimeContext agentpaper.ExecutionContext, contextSHA, repositoryRoot, runningImageDigest string, now func() time.Time) (*Handoff, error) {
-	planErr := plan.Validate()
-	if runtimeContext.IsTrial() {
-		planErr = plan.ValidateTrial()
-	}
+	planErr := plan.ValidateForContext(runtimeContext)
 	if planErr != nil || runtimeContext.TaskID() == "" || contextSHA == "" || repositoryRoot == "" || runningImageDigest == "" {
 		return nil, fmt.Errorf("%w: handoff configuration", ErrPlanInvalid)
 	}
@@ -72,13 +69,10 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 }
 
 func (h *Handoff) expectedMaximumPlannedLossTWD() float64 {
-	if h != nil && h.runtimeContext.IsTrial() {
-		return h.runtimeContext.MaximumPlannedLossTWD()
-	}
 	if h == nil {
 		return 0
 	}
-	return h.plan.Limits.MaximumPlannedLossTWD
+	return h.runtimeContext.MaximumPlannedLossTWD()
 }
 
 func validatePremarketBinding(repositoryRoot, path string, snapshot agentpaper.InputSnapshot, runtimeContext agentpaper.ExecutionContext, contextSHA string) error {

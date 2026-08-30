@@ -80,59 +80,81 @@ cleanup_control() {
   fi
 }
 
-load_trial_control() {
-  load_control rehearsal "$1"
+load_control_object() {
+  local object_key="$1" content_length
+  [[ "$object_key" =~ ^paper-controls/[A-Za-z0-9._/-]{1,400}\.json$ ]] || { echo "invalid Agent Paper control object key" >&2; return 2; }
+  CONTROL_OBJECT_KEY="$object_key"
+  content_length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" --query ContentLength --output text)
+  [[ "$content_length" =~ ^[0-9]+$ ]] && test "$content_length" -ge 1 && test "$content_length" -le 131072 || { echo "Agent Paper control object size is invalid" >&2; return 1; }
+  aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" "$CONTROL_ENVELOPE" >/dev/null
+  chmod 0600 "$CONTROL_ENVELOPE"
+}
+
+validate_control_header() {
+  local expected_purpose="$1"
+  jq -e --arg purpose "$expected_purpose" '
+    .control_schema_version == 2 and .purpose == $purpose and
+    (.release_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
+    (if $purpose == "replay" then .runtime_context == null else (.runtime_context | type == "object") and .runtime_context.operational_release_id == .release_id end)
+  ' "$CONTROL_ENVELOPE" >/dev/null
+}
+
+stage_control_context() {
+  jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
+  chown 10001:10001 "$CONTROL_CONTEXT_HOST"
+  chmod 0600 "$CONTROL_CONTEXT_HOST"
+}
+
+load_rehearsal_command() {
+  load_control_object "$1"
+  validate_control_header rehearsal
+  jq -e '.manifest_path == null and .manifest == null and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
+  stage_control_context
+}
+
+load_prepare_command() {
+  load_control_object "$1"
+  validate_control_header prepare
+  jq -e '(.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and (.manifest | type == "object") and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
+  stage_control_context
+}
+
+load_trial_prepare_command() {
+  load_control_object "$1"
+  validate_control_header trial_prepare
+  jq -e '(.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and (.manifest | type == "object") and (.qa_plan_path | type == "string" and test("^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$")) and (.qa_plan | type == "object") and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
+  stage_control_context
+}
+
+load_activate_command() {
+  load_control_object "$1"
+  validate_control_header activate
+  jq -e '.manifest_path == null and .manifest == null and (.entry_path | type == "string" and test("^workspace/automation/runtime-control/experimental-paper-entries/[A-Za-z0-9._-]+[.]json$")) and (.entry | type == "object")' "$CONTROL_ENVELOPE" >/dev/null
+  stage_control_context
+}
+
+load_replay_command() {
+  load_control_object "$1"
+  validate_control_header replay
+  jq -e '.manifest_path == null and .manifest == null and .entry_path == null and .entry == null and (.replay_decision | type == "object")' "$CONTROL_ENVELOPE" >/dev/null
+  jq -c '.replay_decision' "$CONTROL_ENVELOPE" >"$REPLAY_DECISION_HOST"
+  chown 10001:aiql-runtime "$REPLAY_DECISION_HOST"
+  chmod 0440 "$REPLAY_DECISION_HOST"
+}
+
+load_trial_rehearsal_command() {
+  load_rehearsal_command "$1"
   mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
   jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "rehearsal" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
 }
 
-load_trial_activation_control() {
-  load_control trial_activate "$1"
+load_trial_activation_command() {
+  load_control_object "$1"
+  validate_control_header trial_activate
+  jq -e '.manifest_path == null and .manifest == null and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
+  stage_control_context
   mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
   jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
-}
-
-load_control() {
-  local expected_purpose="$1" object_key="$2" content_length
-  [[ "$object_key" =~ ^paper-controls/[A-Za-z0-9._/-]{1,400}\.json$ ]] || { echo "invalid Agent Paper control object key" >&2; exit 2; }
-  CONTROL_OBJECT_KEY="$object_key"
-  content_length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" --query ContentLength --output text)
-  [[ "$content_length" =~ ^[0-9]+$ ]] && test "$content_length" -ge 1 && test "$content_length" -le 131072 || { echo "Agent Paper control object size is invalid" >&2; exit 1; }
-  aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" "$CONTROL_ENVELOPE" >/dev/null
-  chmod 0600 "$CONTROL_ENVELOPE"
-  jq -e --arg purpose "$expected_purpose" '
-    .control_schema_version == 2 and .purpose == $purpose and
-    (.release_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
-    (if $purpose == "replay" then .runtime_context == null else (.runtime_context | type == "object") and .runtime_context.operational_release_id == .release_id end) and
-    (if $purpose == "activate" then
-      .manifest_path == null and .manifest == null and
-      (.entry_path | type == "string" and test("^workspace/automation/runtime-control/experimental-paper-entries/[A-Za-z0-9._-]+[.]json$")) and
-      (.entry | type == "object")
-    elif $purpose == "prepare" then
-      (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
-      (.manifest | type == "object") and
-      .entry_path == null and .entry == null
-    elif $purpose == "trial_prepare" then
-      (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
-      (.manifest | type == "object") and
-      (.qa_plan_path | type == "string" and test("^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$")) and
-      (.qa_plan | type == "object") and .entry_path == null and .entry == null
-    elif $purpose == "replay" then
-      .manifest_path == null and .manifest == null and .entry_path == null and .entry == null and
-      (.replay_decision | type == "object")
-    else
-      .manifest_path == null and .manifest == null and .entry_path == null and .entry == null
-    end)
-  ' "$CONTROL_ENVELOPE" >/dev/null
-  if test "$expected_purpose" = replay; then
-    jq -c '.replay_decision' "$CONTROL_ENVELOPE" >"$REPLAY_DECISION_HOST"
-    chown 10001:aiql-runtime "$REPLAY_DECISION_HOST"
-    chmod 0440 "$REPLAY_DECISION_HOST"
-  else
-    jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
-    chown 10001:10001 "$CONTROL_CONTEXT_HOST"
-    chmod 0600 "$CONTROL_CONTEXT_HOST"
-  fi
 }
 
 prepare_experimental_paper_release() {
@@ -215,9 +237,8 @@ prepare_experimental_paper_release() {
   test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
 }
 
-prepare_trial_release() {
-  local qa_plan_path qa_plan_host qa_plan_pending qa_plan_bound qa_plan_manifest_path qa_plan_manifest_host qa_plan_manifest_hash qa_output qa_artifact
-  prepare_experimental_paper_release
+materialize_trial_qa_plan() {
+  local qa_plan_path qa_plan_host qa_plan_pending qa_plan_bound qa_plan_manifest_path qa_plan_manifest_host qa_plan_manifest_hash
   qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
   [[ "$qa_plan_path" =~ ^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$ ]] || { echo "Qualified Trial QA Plan path is invalid" >&2; return 1; }
   qa_plan_host="/srv/aiql/paper/$qa_plan_path"
@@ -247,6 +268,11 @@ prepare_trial_release() {
   else
     mv "$qa_plan_bound" "$qa_plan_host"
   fi
+  printf '%s\n' "$qa_plan_path"
+}
+
+freeze_trial_qa_plan() {
+  local qa_plan_path="$1" qa_output qa_artifact
   if ! qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan --plan "/opt/aiql/$qa_plan_path" 2>&1); then
     echo "Qualified Trial QA Plan freeze failed: $qa_output" >&2
     return 1
@@ -258,6 +284,15 @@ prepare_trial_release() {
     return 1
   fi
   echo "Qualified Trial Release frozen qa_plan=$qa_artifact simulation=true live_effect=none"
+}
+
+prepare_trial_release() {
+  local qa_plan_path
+  prepare_experimental_paper_release
+  if ! qa_plan_path=$(materialize_trial_qa_plan); then
+    return 1
+  fi
+  freeze_trial_qa_plan "$qa_plan_path"
 }
 
 require_draft_release() {
@@ -1788,7 +1823,7 @@ status)
     test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != activating
     test "$(systemctl is-active aiql-agent-paper-session.service 2>/dev/null || true)" != active
     trap cleanup_control EXIT
-    load_control replay "$1"
+    load_replay_command "$1"
     trading_date=$(jq -er '.replay_decision.trading_date' "$CONTROL_ENVELOPE")
     [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
     decision_sha=$(sha256sum "$REPLAY_DECISION_HOST" | awk '{print $1}')
@@ -1829,7 +1864,7 @@ status)
   rehearse)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper rehearse OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_control rehearsal "$1"
+    load_rehearsal_command "$1"
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$CONTROL_CONTEXT"
@@ -1838,7 +1873,7 @@ status)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-rehearse OBJECT_KEY" >&2; exit 2; }
     require_agent_paper_runtime_safe_paused || { echo "Trial rehearsal requires fixed Paper timers safely paused" >&2; exit 1; }
     trap cleanup_control EXIT
-    load_trial_control "$1"
+    load_trial_rehearsal_command "$1"
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$TRIAL_CONTROL_CONTEXT"
@@ -1846,13 +1881,13 @@ status)
   trial-prepare-release)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-prepare-release OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_control trial_prepare "$1"
+    load_trial_prepare_command "$1"
     prepare_trial_release
     ;;
   trial-activate)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-activate OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_trial_activation_control "$1"
+    load_trial_activation_command "$1"
     if ! activate_trial_paper_runtime; then
       disable_trial_paper_runtime || touch "$RECOVERY_GATE"
       echo "Qualified Paper Trial activation failed; timers remain paused" >&2
@@ -1863,7 +1898,7 @@ status)
   rehearse-input)
     test "$#" -eq 2 || { echo "usage: aiql-agent-paper rehearse-input OBJECT_KEY premarket|intraday" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_control rehearsal "$1"
+    load_rehearsal_command "$1"
     release_id=$(jq -er '.release_id' "$CONTROL_ENVELOPE")
     test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
     rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"
@@ -1871,13 +1906,13 @@ status)
   prepare-release)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper prepare-release OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_control prepare "$1"
+    load_prepare_command "$1"
     prepare_experimental_paper_release
     ;;
   activate)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
     trap cleanup_control EXIT
-    load_control activate "$1"
+    load_activate_command "$1"
     activation_stage=""
     if ! require_draft_release; then
       activation_stage="draft release verification"

@@ -72,13 +72,11 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	if err != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
-	plan, _, err := Load(config.RepositoryRoot)
-	if runtimeContext.IsTrial() {
-		plan, _, err = LoadTrial(config.RepositoryRoot)
-	}
+	profile, err := LoadExecutionProfile(config.RepositoryRoot, runtimeContext)
 	if err != nil {
 		return ProposalResult{}, err
 	}
+	plan := profile.Plan()
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(config.InputPath)
 	if err != nil || snapshot.Phase != config.Phase || agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, runtimeContext, now) != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
@@ -111,13 +109,13 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		if homeErr != nil || codexHome == "" {
 			return ProposalResult{}, fmt.Errorf("Codex home is unavailable")
 		}
-		promptVersion := "agent-paper-" + string(config.Phase) + "-1.2.0.md"
-		if runtimeContext.IsTrial() {
-			promptVersion = "agent-paper-trial-" + string(config.Phase) + "-1.0.0.md"
+		prompt, promptErr := profile.Prompt(config.Phase)
+		if promptErr != nil {
+			return ProposalResult{}, promptErr
 		}
 		request := CodexRequest{
 			RepositoryRoot: config.RepositoryRoot,
-			PromptPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "prompts", promptVersion),
+			PromptPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "prompts", prompt.Name),
 			SchemaPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "schemas", "agent-paper-codex-result-1.0.0.json"),
 			LastMessage:    lastMessage,
 			CodexHome:      filepath.Join(codexHome, ".codex"),

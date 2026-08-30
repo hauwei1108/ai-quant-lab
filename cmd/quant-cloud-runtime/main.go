@@ -32,16 +32,15 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 // exact-image Trial Context; an arbitrary CLI flag cannot select it.
 func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string, now time.Time) (paperday.Plan, string, error) {
 	if taskContextPath == "" {
-		return paperday.Load(repositoryRoot)
+		profile, err := paperday.LoadDefaultExecutionProfile(repositoryRoot)
+		return profile.Plan(), profile.PlanSHA256(), err
 	}
 	contextValue, _, err := agentpaper.LoadExecutionContext(taskContextPath, repositoryRoot, runningImageDigest, now)
 	if err != nil {
 		return paperday.Plan{}, "", err
 	}
-	if contextValue.IsTrial() {
-		return paperday.LoadTrial(repositoryRoot)
-	}
-	return paperday.Load(repositoryRoot)
+	profile, err := paperday.LoadExecutionProfile(repositoryRoot, contextValue)
+	return profile.Plan(), profile.PlanSHA256(), err
 }
 
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
@@ -304,17 +303,13 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return 1
 		}
 		decision, decisionErr := agentpaper.LoadDecision(*decisionPath)
-		promptVersion := "1.2.0"
-		promptName := "agent-paper-" + string(receipt.Phase) + "-" + promptVersion + ".md"
-		if contextValue.IsTrial() {
-			promptVersion = "1.0.0"
-			promptName = "agent-paper-trial-" + string(receipt.Phase) + "-" + promptVersion + ".md"
-		}
-		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", promptName)
+		profile, profileErr := paperday.LoadExecutionProfile(*repositoryRoot, contextValue)
+		prompt, promptErr := profile.Prompt(receipt.Phase)
+		promptPath := filepath.Join(*repositoryRoot, "workspace", "automation", "prompts", prompt.Name)
 		promptSHA, promptErr := runtimeFileSHA256(promptPath)
 		decisionSHA, digestErr := runtimeFileSHA256(*decisionPath)
-		if decisionErr == nil && promptErr == nil && digestErr == nil {
-			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": promptVersion, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
+		if decisionErr == nil && profileErr == nil && promptErr == nil && digestErr == nil {
+			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 	case "notification":

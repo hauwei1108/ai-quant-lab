@@ -94,6 +94,15 @@ type ExecutionContext struct {
 	rehearsal bool
 }
 
+// ExecutionProfileKind is the caller-visible meaning of an already-validated
+// Context. It does not expose the underlying Context schema to runtime phases.
+type ExecutionProfileKind string
+
+const (
+	ExecutionProfileFixed ExecutionProfileKind = "fixed_daily_paper"
+	ExecutionProfileTrial ExecutionProfileKind = "single_day_trial"
+)
+
 func LoadExecutionContext(path, repositoryRoot, runningImageDigest string, now time.Time) (ExecutionContext, string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -194,6 +203,12 @@ func (c ExecutionContext) PaperSignalConfigReference() EvidenceReference {
 }
 func (c ExecutionContext) IsTrial() bool     { return c.trial != nil }
 func (c ExecutionContext) IsRehearsal() bool { return c.rehearsal }
+func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
+	if c.trial != nil {
+		return ExecutionProfileTrial
+	}
+	return ExecutionProfileFixed
+}
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.rehearsal {
 		return ErrSessionInvalid
