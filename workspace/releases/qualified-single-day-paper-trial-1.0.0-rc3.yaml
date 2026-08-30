@@ -11,7 +11,7 @@ control_plane:
   strategy_selection: deterministic_queue_only
   one_trial_per_trading_day: true
 runtime:
-  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:6d7fd90fdff5f3015647effff836cf1a7804174267124d42eb41bdb476eef869
+  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:b0b1dcc0729734c2f5346debaddb06ef9d46d3104ee72e348d976f308e5cd5b3
   simulation: true
   live_effect: none
 bindings:
