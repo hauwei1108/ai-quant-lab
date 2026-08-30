@@ -5,6 +5,8 @@ status: disabled_pending_phased_implementation
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 policy: rules/tmf-multi-day-paper-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml
+portfolio_risk_implementation: internal/multidaypaper
+runtime_binding: deferred_until_new_release_after_current_fixed_paper
 timezone: Asia/Taipei
 runtime:
   initial_state: PAUSED

@@ -53,6 +53,8 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertFalse(policy["cross_horizon_hedge"]["agent_may_change_direction_or_size"])
         self.assertEqual(contract["runtime"]["initial_state"], "PAUSED")
         self.assertEqual(contract["runtime"]["schedule_effect"], "none")
+        self.assertEqual(contract["portfolio_risk_implementation"], "internal/multidaypaper")
+        self.assertEqual(contract["runtime_binding"], "deferred_until_new_release_after_current_fixed_paper")
         self.assertFalse(contract["authority"]["automatic_activation"])
         self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_5_percent_and_twd_12000")
         self.assertTrue(scope["authority"]["human_live_approval_required"])
