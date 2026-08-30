@@ -1,6 +1,6 @@
 operational_release_manifest_schema_version: 2
-release_id: qualified-single-day-paper-trial-1.0.0-rc2
-version: 1.0.0-rc2
+release_id: qualified-single-day-paper-trial-1.0.0-rc3
+version: 1.0.0-rc3
 semantic_cross_binding_validation:
   schema_version: 1
   required: true
@@ -11,7 +11,7 @@ control_plane:
   strategy_selection: deterministic_queue_only
   one_trial_per_trading_day: true
 runtime:
-  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:b3bbd8baaf91aee64748f8e0af8025a6d9f0cd96e74380617f112d9420b15dd4
+  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:611303cab12bf607f8eb1b25ae1a59b47b696427074e74b154f4f3ea8273a096
   simulation: true
   live_effect: none
 bindings:
