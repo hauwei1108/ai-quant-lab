@@ -871,6 +871,12 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
         self.assertIn('systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', self.agent_paper_script)
 
+    def test_trial_prepare_freezes_plan_through_registered_python_report_tool(self) -> None:
+        self.assertIn(
+            "/opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan",
+            self.agent_paper_script,
+        )
+
     def test_agent_paper_recovery_status_is_read_only_and_keeps_gate(self) -> None:
         script = self.agent_paper_script
         self.assertIn("recovery_status()", script)

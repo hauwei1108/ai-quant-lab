@@ -233,7 +233,7 @@ prepare_trial_release() {
   else
     mv "$qa_plan_host.pending" "$qa_plan_host"
   fi
-  if ! qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint report operational-qa-plan --plan "/opt/aiql/$qa_plan_path" 2>&1); then
+  if ! qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan --plan "/opt/aiql/$qa_plan_path" 2>&1); then
     echo "Qualified Trial QA Plan freeze failed: $qa_output" >&2
     return 1
   fi
