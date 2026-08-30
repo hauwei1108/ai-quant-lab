@@ -236,7 +236,10 @@ prepare_trial_release() {
   qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint report operational-qa-plan --plan "/opt/aiql/$qa_plan_path")
   qa_artifact=$(printf '%s' "$qa_output" | jq -er '.data.artifact' | sed 's|^/opt/aiql/||')
   [[ "$qa_artifact" =~ ^workspace/qa/test-plans/operational-qa-plan-[a-f0-9]{20}[.]json$ ]] || { echo "Qualified Trial QA Plan artifact is invalid" >&2; return 1; }
-  run_ops release freeze --release-id "$(jq -r '.release_id' "$CONTROL_ENVELOPE")" --qa-plan "$qa_artifact" >/dev/null
+  if ! qa_output=$(run_ops release freeze --release-id "$(jq -r '.release_id' "$CONTROL_ENVELOPE")" --qa-plan "$qa_artifact" 2>&1); then
+    echo "Qualified Trial Release freeze failed: $qa_output" >&2
+    return 1
+  fi
   echo "Qualified Trial Release frozen qa_plan=$qa_artifact simulation=true live_effect=none"
 }
 
