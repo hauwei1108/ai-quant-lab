@@ -12,7 +12,7 @@ control_plane:
   scheduler: aws_systemd
   agent_decisions: aws_isolated_codex
 runtime:
-  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:62f01776459cfafc6e5ccd0d87bcb85e41ba1c65c7c6b26c13a02af26147e07d
+  exact_image_digest: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:83aa45b3c407f757490f6e4ff367b303cc1bb002944edc6eb101d4138fcf43d8
   simulation: true
   live_effect: none
 bindings:
