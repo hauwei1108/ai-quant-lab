@@ -5561,7 +5561,107 @@ def validate_windows_service_operational_qa_plan_source(plan: dict) -> dict[str,
     }
 
 
+def validate_trial_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
+    """Validate the day-only full QA plan for a disabled Trial release.
+
+    This is deliberately not a lighter QA gate: it preserves every QA layer
+    and zero-authority declaration, but only asks for the session the Trial
+    can actually expose (TMF day with mandatory same-day flat).
+    """
+    if (
+        plan.get("operational_qa_test_plan_schema_version") != 1
+        or plan.get("status") != "frozen"
+        or plan.get("owner") != "Operational QA Agent"
+        or not isinstance(plan.get("qa_plan_id"), str)
+        or not plan["qa_plan_id"].strip()
+        or plan.get("control_plane") != {"kind": "qualified_single_day_paper_trial"}
+    ):
+        raise CliError(4, "trial_operational_qa_plan_invalid", "Trial QA Plan身分或控制面無效")
+    created_at = parse_aware_timestamp(str(plan.get("created_at", "")), "Trial QA Plan建立時間")
+    independence = plan.get("independence") if isinstance(plan.get("independence"), dict) else {}
+    release_builder = operational_qa_actor(independence.get("release_builder"), "Release建置者")
+    qa_owner = operational_qa_actor(independence.get("qa_owner"), "QA Owner")
+    if release_builder.casefold() == qa_owner.casefold() or independence.get("same_actor") is not False or independence.get("verified") is not True:
+        raise CliError(5, "operational_qa_independence_failed", "Release建置者與QA Owner必須是已驗證的不同Actor")
+    release = plan.get("release") if isinstance(plan.get("release"), dict) else {}
+    release_id = release.get("release_id")
+    manifest_path, manifest, manifest_hash = operational_qa_reference(release.get("manifest"), "Trial QA Release Manifest")
+    if (
+        not isinstance(release_id, str)
+        or manifest.get("operational_release_manifest_schema_version") != 2
+        or manifest.get("release_id") != release_id
+        or manifest.get("control_plane", {}).get("kind") != "qualified_single_day_paper_trial"
+        or not isinstance(manifest.get("bindings"), list)
+    ):
+        raise CliError(4, "operational_qa_release_mismatch", "Trial QA Plan與Release Manifest不一致")
+    scope_path, _, scope_hash = operational_qa_reference(plan.get("scope"), "Trial QA Scope")
+    if plan.get("required_sessions") != ["day"]:
+        raise CliError(4, "operational_qa_session_coverage_invalid", "Trial QA只可涵蓋實際日盤曝險")
+    required_names = {"queue_contract", "trial_definition", "trial_day_plan", "trial_risk_policy"}
+    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    if set(bindings) != required_names:
+        raise CliError(4, "operational_qa_bindings_invalid", "Trial QA Binding集合不完整或含未批准項目")
+    manifest_bindings = {(item.get("path"), item.get("sha256")) for item in manifest["bindings"] if isinstance(item, dict)}
+    binding_references: dict[str, dict[str, str]] = {}
+    for name in sorted(required_names):
+        path, _, reference_hash = operational_qa_reference(bindings[name], f"Trial QA Binding {name}")
+        reference = {"path": relative_repository_path(path), "sha256": reference_hash}
+        if (reference["path"], reference["sha256"]) not in manifest_bindings:
+            raise CliError(4, "operational_qa_cross_release_binding", f"Trial QA Binding {name}不屬於同一Release")
+        binding_references[name] = reference
+    layers = plan.get("layers") if isinstance(plan.get("layers"), dict) else {}
+    if set(layers) != OPERATIONAL_QA_LAYERS or any(layers[layer] != "planned" for layer in OPERATIONAL_QA_LAYERS):
+        raise CliError(4, "operational_qa_layers_invalid", "Trial QA必須事前規劃全部測試層級")
+    scenarios = plan.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        raise CliError(4, "operational_qa_scenarios_missing", "Trial QA缺少測試情境")
+    scenario_ids: set[str] = set()
+    layer_coverage: set[str] = set()
+    formal_runtime_present = False
+    for item in scenarios:
+        prohibited = item.get("prohibited_effects") if isinstance(item, dict) else None
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("scenario_id"), str)
+            or not item["scenario_id"].strip()
+            or item["scenario_id"] in scenario_ids
+            or item.get("layer") not in OPERATIONAL_QA_LAYERS
+            or item.get("required") is not True
+            or item.get("status") != "planned"
+            or item.get("sessions") != ["day"]
+            or not isinstance(item.get("execution_environment"), str)
+            or not item["execution_environment"].strip()
+            or not isinstance(item.get("expected_result"), str)
+            or not item["expected_result"].strip()
+            or not isinstance(prohibited, list)
+            or not {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}.issubset(set(prohibited))
+        ):
+            raise CliError(4, "operational_qa_scenario_invalid", "Trial QA情境或零權限聲明無效")
+        scenario_ids.add(item["scenario_id"])
+        layer_coverage.add(item["layer"])
+        formal_runtime_present = formal_runtime_present or item["scenario_id"] == "trial-control-rehearsal-same-image"
+    if layer_coverage != OPERATIONAL_QA_LAYERS or not formal_runtime_present:
+        raise CliError(4, "operational_qa_layer_coverage_missing", "Trial QA缺少必要層級或同image control rehearsal")
+    authority = plan.get("authority") if isinstance(plan.get("authority"), dict) else {}
+    if any(authority.get(field) is not False for field in OPERATIONAL_QA_AUTHORITY_FIELDS):
+        raise CliError(5, "operational_qa_authority_expansion", "Trial QA不得改變資金、Risk、Broker、Paper或Live權限")
+    return {
+        "plan_schema_version": 3,
+        "created_at": created_at,
+        "release_id": release_id,
+        "manifest": {"path": relative_repository_path(manifest_path), "sha256": manifest_hash},
+        "scope_sha256": scope_hash,
+        "release_builder": release_builder,
+        "qa_owner": qa_owner,
+        "bindings": binding_references,
+        "scenario_ids": scenario_ids,
+        "control_plane": plan["control_plane"],
+    }
+
+
 def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
+    if isinstance(plan.get("control_plane"), dict) and plan["control_plane"].get("kind") == "qualified_single_day_paper_trial":
+        return validate_trial_operational_qa_plan_source(plan)
     if plan.get("operational_qa_test_plan_schema_version") == 2:
         return validate_windows_service_operational_qa_plan_source(plan)
     if (
@@ -5890,12 +5990,13 @@ def validate_operational_qa_plan_artifact(
         and relative_repository_path(source_path)
         == artifact.get("source_plan", {}).get("path")
     )
-    if normalized["plan_schema_version"] == 2:
+    if normalized["plan_schema_version"] in {2, 3}:
         valid = (
             valid
-            and source_plan.get("operational_qa_test_plan_schema_version") == 2
             and artifact.get("control_plane") == normalized["control_plane"]
         )
+        if normalized["plan_schema_version"] == 2:
+            valid = valid and source_plan.get("operational_qa_test_plan_schema_version") == 2
     if expected_release_id is not None:
         valid = valid and artifact.get("release_id") == expected_release_id
     if not valid:
@@ -5957,7 +6058,7 @@ def command_operational_qa_plan(args: argparse.Namespace) -> tuple[dict, int]:
         "live_effect": "none",
         "capital_effect": "none",
     }
-    if normalized["plan_schema_version"] == 2:
+    if normalized["plan_schema_version"] in {2, 3}:
         artifact["control_plane"] = normalized["control_plane"]
     immutable_write(
         target,

@@ -22,6 +22,7 @@ on:
           - agent-paper-recovery-order
           - agent-paper-rehearse
           - agent-paper-trial-rehearse
+          - agent-paper-trial-prepare-release
           - agent-paper-trial-activate
           - agent-paper-trial-deactivate
           - agent-paper-prepare-release

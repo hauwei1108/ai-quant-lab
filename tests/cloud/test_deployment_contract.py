@@ -838,6 +838,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "agent-paper-recovery-status",
             "agent-paper-rehearse",
             "agent-paper-trial-rehearse",
+            "agent-paper-trial-prepare-release",
             "agent-paper-trial-activate",
             "agent-paper-trial-deactivate",
             "agent-paper-rehearse-premarket-input",

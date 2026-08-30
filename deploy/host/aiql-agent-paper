@@ -112,6 +112,11 @@ load_control() {
       (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
       (.manifest | type == "object") and
       .entry_path == null and .entry == null
+    elif $purpose == "trial_prepare" then
+      (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
+      (.manifest | type == "object") and
+      (.qa_plan_path | type == "string" and test("^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$")) and
+      (.qa_plan | type == "object") and .entry_path == null and .entry == null
     elif $purpose == "replay" then
       .manifest_path == null and .manifest == null and .entry_path == null and .entry == null and
       (.replay_decision | type == "object")
@@ -208,6 +213,29 @@ prepare_experimental_paper_release() {
     return 1
   fi
   test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
+}
+
+prepare_trial_release() {
+  local qa_plan_path qa_plan_host qa_output qa_artifact
+  prepare_experimental_paper_release
+  qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
+  [[ "$qa_plan_path" =~ ^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$ ]] || { echo "Qualified Trial QA Plan path is invalid" >&2; return 1; }
+  qa_plan_host="/srv/aiql/paper/$qa_plan_path"
+  install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$qa_plan_host")"
+  jq -c '.qa_plan' "$CONTROL_ENVELOPE" | /opt/venv/bin/python -c 'import json,sys,yaml; print(yaml.safe_dump(json.load(sys.stdin), allow_unicode=True, sort_keys=False), end="")' >"$qa_plan_host.pending"
+  chown 10001:aiql-runtime "$qa_plan_host.pending"
+  chmod 0440 "$qa_plan_host.pending"
+  if test -e "$qa_plan_host"; then
+    cmp -s "$qa_plan_host.pending" "$qa_plan_host" || { rm -f "$qa_plan_host.pending"; echo "Qualified Trial QA Plan conflict" >&2; return 1; }
+    rm -f "$qa_plan_host.pending"
+  else
+    mv "$qa_plan_host.pending" "$qa_plan_host"
+  fi
+  qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint report operational-qa-plan --plan "/opt/aiql/$qa_plan_path")
+  qa_artifact=$(printf '%s' "$qa_output" | jq -er '.data.artifact' | sed 's|^/opt/aiql/||')
+  [[ "$qa_artifact" =~ ^workspace/qa/test-plans/operational-qa-plan-[a-f0-9]{20}[.]json$ ]] || { echo "Qualified Trial QA Plan artifact is invalid" >&2; return 1; }
+  run_ops release freeze --release-id "$(jq -r '.release_id' "$CONTROL_ENVELOPE")" --qa-plan "$qa_artifact" >/dev/null
+  echo "Qualified Trial Release frozen qa_plan=$qa_artifact simulation=true live_effect=none"
 }
 
 require_draft_release() {
@@ -1680,7 +1708,7 @@ case "$action" in
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input)
     require_healthy_paper
     ;;
-  rehearse|trial-rehearse|trial-activate|rehearse-input|prepare-release|activate|replay-entry)
+  rehearse|trial-rehearse|trial-activate|trial-prepare-release|rehearse-input|prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1692,7 +1720,7 @@ case "$action" in
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -1779,6 +1807,12 @@ status)
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$TRIAL_CONTROL_CONTEXT"
+    ;;
+  trial-prepare-release)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-prepare-release OBJECT_KEY" >&2; exit 2; }
+    trap cleanup_control EXIT
+    load_control trial_prepare "$1"
+    prepare_trial_release
     ;;
   trial-activate)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-activate OBJECT_KEY" >&2; exit 2; }

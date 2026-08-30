@@ -1524,6 +1524,7 @@ Resources:
               - agent-paper-recovery-order
               - agent-paper-rehearse
               - agent-paper-trial-rehearse
+              - agent-paper-trial-prepare-release
               - agent-paper-trial-activate
               - agent-paper-trial-deactivate
               - agent-paper-prepare-release
@@ -1583,6 +1584,7 @@ Resources:
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       agent-paper-trial-rehearse) sudo /usr/local/bin/aiql-agent-paper trial-rehearse "$SSM_ObjectKey" ;;
+                      agent-paper-trial-prepare-release) sudo /usr/local/bin/aiql-agent-paper trial-prepare-release "$SSM_ObjectKey" ;;
                       agent-paper-trial-activate) sudo /usr/local/bin/aiql-agent-paper trial-activate "$SSM_ObjectKey" ;;
                       agent-paper-trial-deactivate) sudo /usr/local/bin/aiql-agent-paper trial-deactivate ;;
                       agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;

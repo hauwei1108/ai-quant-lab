@@ -1500,6 +1500,13 @@ def validate_qa_plan_artifact(
             artifact_hash,
             expected_release_id=expected_release_id,
         )
+    if (
+        isinstance(artifact_control_plane, dict)
+        and artifact_control_plane.get("kind") == "qualified_single_day_paper_trial"
+    ):
+        return validate_trial_qa_plan_artifact(
+            artifact, path, artifact_hash, expected_release_id=expected_release_id
+        )
     source_path, source, source_hash = qa_reference(
         artifact.get("source_plan"), "Operational QA Plan來源"
     )
@@ -1785,6 +1792,107 @@ def validate_qa_plan_artifact(
             "operational_qa_plan_artifact_invalid",
             "QA Plan Artifact身分、獨立性、Binding或權限欄位無效",
         )
+    return artifact, path, artifact_hash
+
+
+def validate_trial_qa_plan_artifact(
+    artifact: dict[str, Any], path: Path, artifact_hash: str, *, expected_release_id: str | None,
+) -> tuple[dict[str, Any], Path, str]:
+    source_path, source, source_hash = qa_reference(artifact.get("source_plan"), "Trial QA Plan來源")
+    release = source.get("release") if isinstance(source.get("release"), dict) else {}
+    independence = source.get("independence") if isinstance(source.get("independence"), dict) else {}
+    manifest_path, manifest, manifest_hash = qa_reference(artifact.get("release_manifest"), "Trial QA Release Manifest")
+    required_bindings = {"queue_contract", "trial_definition", "trial_day_plan", "trial_risk_policy"}
+    source_bindings = source.get("bindings") if isinstance(source.get("bindings"), dict) else {}
+    manifest_bindings = {
+        (item.get("path"), item.get("sha256"))
+        for item in manifest.get("bindings", []) if isinstance(item, dict)
+    }
+    bindings_valid = set(source_bindings) == required_bindings and artifact.get("bindings") == source_bindings
+    if bindings_valid:
+        for reference in source_bindings.values():
+            try:
+                binding_path, _, binding_hash = qa_reference(reference, "Trial QA Binding")
+                normalized = {"path": relative_repo_path(binding_path), "sha256": binding_hash}
+                if reference != normalized or (normalized["path"], normalized["sha256"]) not in manifest_bindings:
+                    bindings_valid = False
+                    break
+            except CliError:
+                bindings_valid = False
+                break
+    layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
+    required_layers = {"requirements_and_contract", "cli_and_database", "offline_replay", "formal_automation_runtime_smoke", "failure_injection_and_alerting", "accelerated_e2e", "real_market_canary"}
+    scenarios = source.get("scenarios") if isinstance(source.get("scenarios"), list) else []
+    scenario_ids: set[str] = set()
+    layers_seen: set[str] = set()
+    scenarios_valid = bool(scenarios)
+    for scenario in scenarios:
+        prohibited = scenario.get("prohibited_effects") if isinstance(scenario, dict) else []
+        if (
+            not isinstance(scenario, dict)
+            or not isinstance(scenario.get("scenario_id"), str)
+            or not scenario["scenario_id"].strip()
+            or scenario["scenario_id"] in scenario_ids
+            or scenario.get("layer") not in required_layers
+            or scenario.get("required") is not True
+            or scenario.get("status") != "planned"
+            or scenario.get("sessions") != ["day"]
+            or not isinstance(scenario.get("execution_environment"), str)
+            or not scenario["execution_environment"].strip()
+            or not isinstance(scenario.get("expected_result"), str)
+            or not scenario["expected_result"].strip()
+            or not {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}.issubset(set(prohibited))
+        ):
+            scenarios_valid = False
+            break
+        scenario_ids.add(scenario["scenario_id"])
+        layers_seen.add(scenario["layer"])
+    try:
+        frozen_at = parse_time(str(artifact.get("frozen_at", "")), "Trial QA Plan凍結時間")
+        created_at = parse_time(str(source.get("created_at", "")), "Trial QA Plan建立時間")
+        scope_path, _, scope_hash = qa_reference(source.get("scope"), "Trial QA Scope")
+    except CliError:
+        frozen_at = created_at = None
+        scope_path, scope_hash = None, None
+    source_authority = source.get("authority") if isinstance(source.get("authority"), dict) else {}
+    expected_id = f"operational-qa-plan-{source_hash[:20]}"
+    valid = (
+        artifact.get("operational_qa_plan_artifact_schema_version") == 1
+        and artifact.get("qa_plan_artifact_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_plan_id") == source.get("qa_plan_id")
+        and artifact.get("status") == "frozen"
+        and source.get("operational_qa_test_plan_schema_version") == 1
+        and source.get("status") == "frozen"
+        and source.get("owner") == "Operational QA Agent"
+        and source.get("control_plane") == {"kind": "qualified_single_day_paper_trial"}
+        and artifact.get("control_plane") == source.get("control_plane")
+        and artifact.get("release_id") == release.get("release_id") == manifest.get("release_id")
+        and source.get("release", {}).get("manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and artifact.get("release_manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and source.get("scope") == {"path": relative_repo_path(scope_path), "sha256": scope_hash}
+        and source.get("required_sessions") == artifact.get("required_sessions") == ["day"]
+        and source.get("plan_snapshot", source) == source
+        and artifact.get("plan_snapshot") == source
+        and artifact.get("source_plan") == {"path": relative_repo_path(source_path), "sha256": source_hash}
+        and artifact.get("release_builder") == independence.get("release_builder")
+        and artifact.get("qa_owner") == independence.get("qa_owner")
+        and independence.get("same_actor") is False and independence.get("verified") is True
+        and isinstance(independence.get("release_builder"), str) and isinstance(independence.get("qa_owner"), str)
+        and independence["release_builder"].casefold() != independence["qa_owner"].casefold()
+        and bindings_valid
+        and set(layers) == required_layers and all(layers.get(layer) == "planned" for layer in required_layers)
+        and scenarios_valid and layers_seen == required_layers and "trial-control-rehearsal-same-image" in scenario_ids
+        and all(source_authority.get(field) is False for field in ("capital_changed", "risk_limits_changed", "broker_authority_changed", "paper_scope_expanded", "live_authority_changed"))
+        and artifact.get("investment_decision") is False and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none" and artifact.get("capital_effect") == "none"
+        and frozen_at is not None and created_at is not None and frozen_at >= created_at
+    )
+    if expected_release_id is not None:
+        valid = valid and artifact.get("release_id") == expected_release_id
+    if not valid:
+        raise CliError(4, "trial_operational_qa_plan_artifact_invalid", "Trial QA Plan Artifact身分、Binding或日盤範圍無效")
     return artifact, path, artifact_hash
 
 
