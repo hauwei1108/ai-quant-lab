@@ -1,0 +1,22 @@
+architecture_scope_schema_version: 1
+scope_id: tmf-multi-day-paper
+version: 1.0.0
+status: disabled_pending_phased_implementation
+decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+exposure_scope:
+  product: TMF
+  sessions: [day, night, cross_midnight]
+  signal: frozen_strategy_specific_regime_and_entry
+  execution: day_lane_plus_multi_day_lane_with_net_position_ledger
+  holding: strategy_specific_up_to_20_trading_days
+  exit: frozen_stop_regime_holding_weekend_roll_and_safety_rules
+authority:
+  simulation: true
+  live: forbidden
+  maximum_day_contracts: 1
+  maximum_multi_day_contracts: 1
+  maximum_account_contracts: 2
+  aggregate_planned_loss: min_verified_equity_5_percent_and_twd_12000
+  automatic_activation: false
+  human_live_approval_required: true
+out_of_scope: [current_fixed_daily_paper_change, automatic_live, real_funds, unbounded_agent_direction_or_size, risk_override, broker_bypass]

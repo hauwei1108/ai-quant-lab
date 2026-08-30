@@ -1,0 +1,24 @@
+automation_validation_contract_schema_version: 1
+contract_id: tmf-multi-day-paper
+version: 1.0.0
+status: disabled_pending_phased_implementation
+decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+policy: rules/tmf-multi-day-paper-1.0.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml
+timezone: Asia/Taipei
+runtime:
+  initial_state: PAUSED
+  sessions: [day, night, cross_midnight]
+  maximum_holding_trading_days: 20
+  open_session_risk_poll_seconds: 60
+  portfolio_state: disabled_no_context
+  schedule_effect: none
+authority:
+  simulation: true
+  live: forbidden
+  automatic_context: false
+  automatic_activation: false
+  broker: false_until_separate_release
+  risk: false_until_separate_release
+  current_fixed_paper_effect: none
+terminal: {development: contract_only, paper: disabled, live: forbidden}

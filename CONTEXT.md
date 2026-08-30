@@ -20,6 +20,22 @@ _Avoid_: 每日任選策略、看完訊號再挑答案
 同一商品、Session、硬風險與執行邊界內，由已各自完成 Experimental Paper 觀察的策略及 cash 組成的有界名單；投資 Agent 可在開盤前依 Regime 選一個，盤中不得換策略。
 _Avoid_: 全策略庫、未測策略清單、盤中任意換策略
 
+**暫定 Paper 候選（Provisional Paper Candidate）**：
+成本、資料、規則與風險皆可驗證，但歷史交易次數或近期樣本仍有且只有一項不足的凍結策略版本；它可先接受 Simulation Paper 執行觀察，但不因此取得正式 Qualification 或 Live 權限。
+_Avoid_: 回測為正就上 Paper、低標合格策略
+
+**多日策略路線（Multi-day Strategy Lane）**：
+允許策略依事前凍結規則跨 Session、跨午夜或跨週末持有的獨立 Paper／Risk 路線；它與日內策略共用 Market Regime 證據，但使用自己的持有、週末、換月、停損與退出規則。
+_Avoid_: 取消每日歸零、把日內 Paper 直接改成跨夜
+
+**跨週期避險互動（Cross-horizon Hedge Interaction）**：
+日內策略以相反方向暫時降低既有多日部位，並在完整日盤結束後依固定硬閘門決定是否恢復原部位的組合行為；它是一個需要聯合回測的新策略互動，不是兩條獨立績效的簡單相加。
+_Avoid_: 同帳戶獨立多空、免費避險
+
+**Live-ready 候選（Live-ready Candidate）**：
+研究、Paper、重驗與營運準備已完成，可提交一份精確 Live Experiment Phase 方案等待人類批准的策略版本；此狀態本身沒有真實下單權。
+_Avoid_: 自動 Live、Paper 畢業即實盤
+
 **確定性 Runtime（Deterministic Runtime）**：
 依已批准的投資政策租約與固定 Tool Contract 計算訊號、執行風控、委託、對帳、排程與 Evidence 的執行主體；它不做投資判斷。
 _Avoid_: 投資 Agent、Codex 排程

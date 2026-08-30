@@ -1,0 +1,43 @@
+policy_id: tmf-multi-day-paper
+version: 1.0.0
+status: disabled_pending_phased_implementation
+decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+scope:
+  product: TMF
+  sessions: [day, night, cross_midnight]
+  simulation: true
+  live_effect: none
+lanes:
+  maximum_day_contracts: 1
+  maximum_multi_day_contracts: 1
+  maximum_account_contracts: 2
+aggregate_risk:
+  calculation: min(verified_account_equity_twd * 0.05, 12000)
+  equity_fraction: 0.05
+  absolute_cap_twd: 12000
+  unknown_equity_effect: block_new_risk
+  strategy_planned_loss: frozen_per_strategy_version
+holding:
+  maximum_trading_days: 20
+  weekend: strategy_specific_predeclared_and_stress_tested
+  regime_effect_on_position: strategy_specific_predeclared
+  confidence_range: {minimum: 0.60, maximum: 0.85}
+  confidence_change_requires_new_version: true
+monitoring:
+  open_session_interval_seconds: 60
+  owner: deterministic_runtime
+  continuous_ai_risk_decision: forbidden
+  closed_session_gap_may_exceed_planned_loss: true
+roll:
+  mode: strategy_specific_predeclared
+  required: [liquidity, cost_in_backtest, contract_identity, regime, aggregate_risk]
+  unknown_effect: close_old_contract_without_opening_new_contract
+cross_horizon_hedge:
+  opposite_day_signal_may_offset_multi_day_position: true
+  classification: combined_strategy_requires_joint_backtest
+  close_review_choices: [restore_original_one_contract, cash]
+  restore_not_before: night_open_15_00
+  restore_hard_gates: [original_hold_rule, strategy_regime_rule, no_stop, known_position, reconciled, aggregate_risk]
+  agent_may_change_direction_or_size: false
+safety: {risk_rejection_overridable: false, broker_only_outlet: true, unknown_state_effect: no_new_risk}
+activation: {automatic: false, schedules_created: false, current_paper_effect: none, live_effect: none}

@@ -26,6 +26,8 @@
 - `runtime-cycle-integrity.md`
 - `experimental-paper-entry.md` 定義五條安全線及既有固定策略入口
 - `experimental-paper-fast-path.md` 定義固定策略與有界 Paper 策略名單的最短流程
+- `provisional-paper-admission-1.0.0.yaml` 定義未來暫定 Paper 候選與最多五條名單；目前預設關閉
+- `tmf-multi-day-paper-1.0.0.yaml` 定義未來 TMF 多日策略路線；目前預設關閉
 - 適用的 Operational Release 與 QA 規則
 
 ## 平台開發

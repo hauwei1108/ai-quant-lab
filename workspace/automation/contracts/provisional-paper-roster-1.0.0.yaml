@@ -1,0 +1,24 @@
+automation_validation_contract_schema_version: 1
+contract_id: provisional-paper-roster
+version: 1.0.0
+status: disabled_pending_phased_implementation
+decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+policy: rules/provisional-paper-admission-1.0.0.yaml
+timezone: Asia/Taipei
+selection:
+  day_lane_maximum_selected: 1
+  provisional_queue_order: admitted_at_then_strategy_id_then_version
+  valid_provisional_signal_preempts_current_fixed_day_strategy: true
+  multiple_provisional_signals_effect: first_fifo_only
+  no_valid_selection_effect: cash
+roster:
+  maximum_strategies: 5
+  completed_observation_admission: automatic_equal_status
+  full_effect: fifo_wait
+  short_term_ranking_or_eviction: forbidden
+revalidation: {complete_trades: 10, calendar_days: 90, trigger: whichever_first}
+authority:
+  simulation: true
+  live: forbidden
+  automatic_activation: false
+  current_fixed_paper_effect: none

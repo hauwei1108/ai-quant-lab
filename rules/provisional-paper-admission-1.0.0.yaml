@@ -1,0 +1,38 @@
+policy_id: provisional-paper-admission
+version: 1.0.0
+status: disabled_pending_phased_implementation
+decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+scope: {product: TMF, simulation: true, live_effect: none}
+historical_entry:
+  minimum_complete_round_trips: 8
+  normal_cost_net_positive: true
+  stress_cost_net_positive: true
+  net_without_largest_winner_positive: true
+  frozen_before_evaluation: [hypothesis, direction, regime, signal, entry, exit, holding, cost, risk]
+  data_integrity_required: true
+  maximum_evidence_gaps: 1
+  allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient]
+  forbidden_gap_classes: [no_edge, data_quality, cost_destroyed, safety, runtime, broker, reconciliation, infrastructure_mismatch]
+paper_observation:
+  cash_effect: record_and_automatic_fifo_requeue
+  completion: one_complete_simulation_round_trip_with_risk_exit_flat_reconciliation_and_trace
+  pnl_effect: observation_only
+roster:
+  maximum_strategies: 5
+  completed_candidate_admission: automatic_equal_selection_status
+  full_roster_effect: wait_fifo_until_formal_exit
+  eviction_by_short_term_performance: forbidden
+  revalidation_complete_trades: 10
+  revalidation_calendar_days: 90
+regime_confidence:
+  selection: strategy_specific_predeclared
+  minimum: 0.60
+  maximum: 0.85
+  change_requires_new_strategy_version: true
+  active_fixed_strategy_unchanged: 0.70
+live_transition:
+  evidence_threshold_shared_with_paper: true
+  automatic_live_activation: false
+  terminal_without_human_approval: live_ready_candidate_only
+  human_approval_requires: [strategy_id, strategy_version, capital_twd, maximum_loss_twd, starts_on, expires_at, stop_conditions]
+activation: {automatic: false, current_paper_effect: none, live_effect: none}
