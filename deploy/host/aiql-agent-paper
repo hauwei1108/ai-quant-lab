@@ -216,22 +216,36 @@ prepare_experimental_paper_release() {
 }
 
 prepare_trial_release() {
-  local qa_plan_path qa_plan_host qa_output qa_artifact
+  local qa_plan_path qa_plan_host qa_plan_pending qa_plan_bound qa_plan_manifest_path qa_plan_manifest_host qa_plan_manifest_hash qa_output qa_artifact
   prepare_experimental_paper_release
   qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
   [[ "$qa_plan_path" =~ ^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$ ]] || { echo "Qualified Trial QA Plan path is invalid" >&2; return 1; }
   qa_plan_host="/srv/aiql/paper/$qa_plan_path"
+  qa_plan_pending="$qa_plan_host.pending"
+  qa_plan_bound="$qa_plan_host.bound"
+  qa_plan_manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
+  qa_plan_manifest_host="/srv/aiql/paper/$qa_plan_manifest_path"
+  qa_plan_manifest_hash=$(sha256sum "$qa_plan_manifest_host" | awk '{print $1}')
+  [[ "$qa_plan_manifest_hash" =~ ^[0-9a-f]{64}$ ]] || { echo "Qualified Trial QA Plan manifest hash is invalid" >&2; return 1; }
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$qa_plan_host")"
   # JSON is valid YAML. Keeping the exact control-object bytes avoids adding a
   # second Host Python dependency to this zero-transaction preparation path.
-  jq -c '.qa_plan' "$CONTROL_ENVELOPE" >"$qa_plan_host.pending"
-  chown 10001:aiql-runtime "$qa_plan_host.pending"
-  chmod 0440 "$qa_plan_host.pending"
+  jq -c '.qa_plan' "$CONTROL_ENVELOPE" >"$qa_plan_pending"
+  if ! jq -c --arg manifest_path "$qa_plan_manifest_path" --arg manifest_hash "$qa_plan_manifest_hash" \
+    '.release.manifest = {path: $manifest_path, sha256: $manifest_hash}' \
+    "$qa_plan_pending" >"$qa_plan_bound"; then
+    rm -f "$qa_plan_pending" "$qa_plan_bound"
+    echo "Qualified Trial QA Plan binding failed" >&2
+    return 1
+  fi
+  rm -f "$qa_plan_pending"
+  chown 10001:aiql-runtime "$qa_plan_bound"
+  chmod 0440 "$qa_plan_bound"
   if test -e "$qa_plan_host"; then
-    cmp -s "$qa_plan_host.pending" "$qa_plan_host" || { rm -f "$qa_plan_host.pending"; echo "Qualified Trial QA Plan conflict" >&2; return 1; }
-    rm -f "$qa_plan_host.pending"
+    cmp -s "$qa_plan_bound" "$qa_plan_host" || { rm -f "$qa_plan_bound"; echo "Qualified Trial QA Plan conflict" >&2; return 1; }
+    rm -f "$qa_plan_bound"
   else
-    mv "$qa_plan_host.pending" "$qa_plan_host"
+    mv "$qa_plan_bound" "$qa_plan_host"
   fi
   if ! qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan --plan "/opt/aiql/$qa_plan_path" 2>&1); then
     echo "Qualified Trial QA Plan freeze failed: $qa_output" >&2

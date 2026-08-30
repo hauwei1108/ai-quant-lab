@@ -876,6 +876,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "/opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan",
             self.agent_paper_script,
         )
+        self.assertIn('qa_plan_manifest_hash=$(sha256sum "$qa_plan_manifest_host"', self.agent_paper_script)
+        self.assertIn('.release.manifest = {path: $manifest_path, sha256: $manifest_hash}', self.agent_paper_script)
 
     def test_agent_paper_recovery_status_is_read_only_and_keeps_gate(self) -> None:
         script = self.agent_paper_script
