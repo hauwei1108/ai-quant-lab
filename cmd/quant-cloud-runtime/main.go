@@ -146,6 +146,19 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 
 	switch dispatchCommand {
 	case "plan":
+		if *phaseValue == "trial-timer-specs" {
+			plan, planSHA, err := paperday.LoadTrial(*repositoryRoot)
+			if err != nil {
+				fmt.Fprintln(stderr, "Paper day trial timer plan is invalid")
+				return 1
+			}
+			timers, timerErr := plan.Timers()
+			if timerErr != nil {
+				fmt.Fprintln(stderr, "Paper day trial timer plan is invalid")
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "planned", "timers": timers, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+		}
 		plan, planSHA, err := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day plan is invalid")

@@ -1486,14 +1486,21 @@ AGENT_PAPER_SERVICE
 
   timer_plan=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
     --repository-root /opt/aiql --phase timer-specs)
+  trial_timer_plan=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day plan \
+    --repository-root /opt/aiql --phase trial-timer-specs)
   timer_calendar() {
-    printf '%s' "$timer_plan" | jq -er --arg unit "$1" '.timers[] | select(.unit == $unit) | .on_calendar'
+    printf '%s' "$1" | jq -er --arg unit "$2" '.timers[] | select(.unit == $unit) | .on_calendar'
   }
-  premarket_calendar=$(timer_calendar aiql-agent-paper-decision-premarket)
-  session_calendar=$(timer_calendar aiql-agent-paper-session)
+  premarket_calendar=$(timer_calendar "$timer_plan" aiql-agent-paper-decision-premarket)
+  session_calendar=$(timer_calendar "$timer_plan" aiql-agent-paper-session)
   session_timeout_seconds=$(printf '%s' "$timer_plan" | jq -er '.timers[] | select(.unit == "aiql-agent-paper-session") | .timeout_seconds')
-  intraday_calendar=$(timer_calendar aiql-agent-paper-decision-intraday)
-  eod_calendar=$(timer_calendar aiql-agent-paper-eod)
+  intraday_calendar=$(timer_calendar "$timer_plan" aiql-agent-paper-decision-intraday)
+  eod_calendar=$(timer_calendar "$timer_plan" aiql-agent-paper-eod)
+  trial_premarket_calendar=$(timer_calendar "$trial_timer_plan" aiql-qualified-paper-trial-decision-premarket)
+  trial_session_calendar=$(timer_calendar "$trial_timer_plan" aiql-qualified-paper-trial-session)
+  trial_session_timeout_seconds=$(printf '%s' "$trial_timer_plan" | jq -er '.timers[] | select(.unit == "aiql-qualified-paper-trial-session") | .timeout_seconds')
+  trial_intraday_calendar=$(timer_calendar "$trial_timer_plan" aiql-qualified-paper-trial-decision-intraday)
+  trial_eod_calendar=$(timer_calendar "$trial_timer_plan" aiql-qualified-paper-trial-eod)
 
   cat >/etc/systemd/system/aiql-agent-paper-session.service <<'AGENT_PAPER_SESSION_SERVICE'
 [Unit]
@@ -1597,7 +1604,7 @@ Type=oneshot
 ExecStartPre=/usr/local/bin/aiql-watchdog
 ExecStart=/usr/local/bin/aiql-agent-paper-service trial-session trial-run-session
 ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert eod'
-TimeoutStartSec=5h30m
+TimeoutStartSec=__AIQL_TRIAL_SESSION_TIMEOUT_SECONDS__s
 TRIAL_PAPER_SESSION_SERVICE
   cat >/etc/systemd/system/aiql-qualified-paper-trial-failure-safety.service <<'TRIAL_PAPER_FAILURE_SAFETY_SERVICE'
 [Unit]
@@ -1612,7 +1619,7 @@ TRIAL_PAPER_FAILURE_SAFETY_SERVICE
 [Unit]
 Description=Start one-day qualified strategy Paper trial session
 [Timer]
-OnCalendar=__AIQL_SESSION_CALENDAR__
+OnCalendar=__AIQL_TRIAL_SESSION_CALENDAR__
 Persistent=false
 Unit=aiql-qualified-paper-trial-session.service
 [Install]
@@ -1632,7 +1639,7 @@ TRIAL_PAPER_DECISION_PREMARKET_SERVICE
 [Unit]
 Description=Run qualified strategy Trial premarket decision
 [Timer]
-OnCalendar=__AIQL_PREMARKET_CALENDAR__
+OnCalendar=__AIQL_TRIAL_PREMARKET_CALENDAR__
 Persistent=true
 Unit=aiql-qualified-paper-trial-decision-premarket.service
 [Install]
@@ -1652,7 +1659,7 @@ TRIAL_PAPER_DECISION_INTRADAY_SERVICE
 [Unit]
 Description=Run qualified strategy Trial intraday confirmation
 [Timer]
-OnCalendar=__AIQL_INTRADAY_CALENDAR__
+OnCalendar=__AIQL_TRIAL_INTRADAY_CALENDAR__
 Persistent=true
 Unit=aiql-qualified-paper-trial-decision-intraday.service
 [Install]
@@ -1672,7 +1679,7 @@ TRIAL_PAPER_EOD_SERVICE
 [Unit]
 Description=Enforce end-of-day flat and pause qualified strategy Paper trial
 [Timer]
-OnCalendar=__AIQL_EOD_CALENDAR__
+OnCalendar=__AIQL_TRIAL_EOD_CALENDAR__
 Persistent=false
 Unit=aiql-qualified-paper-trial-eod.service
 [Install]
@@ -1683,9 +1690,15 @@ TRIAL_PAPER_EOD_TIMER
     -e "s|__AIQL_SESSION_CALENDAR__|$session_calendar|" \
     -e "s|__AIQL_INTRADAY_CALENDAR__|$intraday_calendar|" \
     -e "s|__AIQL_EOD_CALENDAR__|$eod_calendar|" \
-    /etc/systemd/system/aiql-agent-paper-*.timer \
+    /etc/systemd/system/aiql-agent-paper-*.timer
+  sed -i \
+    -e "s|__AIQL_TRIAL_PREMARKET_CALENDAR__|$trial_premarket_calendar|" \
+    -e "s|__AIQL_TRIAL_SESSION_CALENDAR__|$trial_session_calendar|" \
+    -e "s|__AIQL_TRIAL_INTRADAY_CALENDAR__|$trial_intraday_calendar|" \
+    -e "s|__AIQL_TRIAL_EOD_CALENDAR__|$trial_eod_calendar|" \
     /etc/systemd/system/aiql-qualified-paper-trial-*.timer
   sed -i "s|__AIQL_SESSION_TIMEOUT_SECONDS__|$session_timeout_seconds|" /etc/systemd/system/aiql-agent-paper-session.service
+  sed -i "s|__AIQL_TRIAL_SESSION_TIMEOUT_SECONDS__|$trial_session_timeout_seconds|" /etc/systemd/system/aiql-qualified-paper-trial-session.service
   systemctl daemon-reload
   if test "$preserve_daily_schedule" = true; then
     if ! systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}" || ! agent_paper_runtime_fully_active; then

@@ -80,7 +80,13 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", template)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", template)
         self.assertIn("After=docker.service network-online.target aiql-watchdog.service aiql-agent-paper-decision-premarket.service", template)
-        self.assertEqual(template.count("Persistent=true"), 3)  # watchdog plus two decision timers
+        for timer_unit in (
+            "aiql-agent-paper-decision-premarket.service",
+            "aiql-agent-paper-decision-intraday.service",
+            "aiql-qualified-paper-trial-decision-premarket.service",
+            "aiql-qualified-paper-trial-decision-intraday.service",
+        ):
+            self.assertIn(f"Persistent=true\nUnit={timer_unit}", template)
 
         premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.2.0.md").read_text(encoding="utf-8")
         intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.2.0.md").read_text(encoding="utf-8")

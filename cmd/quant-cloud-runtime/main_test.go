@@ -10,6 +10,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 func TestPaperDayTimelineReturnsOneOrderedDay(t *testing.T) {
@@ -92,5 +93,38 @@ func TestValidateAgentPaperInputRejectsMissingSnapshot(t *testing.T) {
 	code := run([]string{"paper-day", "validate-input", "--repository-root", t.TempDir(), "--input-snapshot", missing}, &stdout, &stderr)
 	if code != 1 || stderr.String() != "Agent Paper input snapshot is invalid\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestPaperDayTrialTimerSpecsComeFromTheTrialPlan(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"paper-day", "plan", "--repository-root", root, "--phase", "trial-timer-specs"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+	var result struct {
+		Timers  []paperday.TimerSpec `json:"timers"`
+		PlanSHA string               `json:"plan_sha256"`
+	}
+	if err = json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.PlanSHA) != 64 || len(result.Timers) != 4 {
+		t.Fatalf("result=%+v", result)
+	}
+	want := []string{
+		"aiql-qualified-paper-trial-decision-premarket",
+		"aiql-qualified-paper-trial-session",
+		"aiql-qualified-paper-trial-decision-intraday",
+		"aiql-qualified-paper-trial-eod",
+	}
+	for index, timer := range result.Timers {
+		if timer.Unit != want[index] {
+			t.Fatalf("timer[%d]=%+v", index, timer)
+		}
 	}
 }
