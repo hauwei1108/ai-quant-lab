@@ -1,0 +1,170 @@
+import unittest
+from datetime import datetime, timezone
+
+from tools.ops.lib.provisional_paper import (
+    ProvisionalPaperError,
+    advance_observation,
+    assess_provisional_admission,
+    fill_roster_capacity,
+    next_provisional_observation,
+    revalidation_due,
+)
+
+
+def candidate(strategy_id: str = "candidate-a", **overrides):
+    value = {
+        "strategy_id": strategy_id,
+        "version": "0.1.0",
+        "admitted_at": "2026-08-30T09:00:00+08:00",
+        "product": "TMF",
+        "session": "day",
+        "simulation": True,
+        "live_effect": "none",
+        "maximum_contracts": 1,
+        "end_of_day_flat_required": True,
+        "frozen_planned_loss_twd": 4000,
+        "complete_round_trips": 9,
+        "normal_cost_net_twd": 1000,
+        "stress_cost_net_twd": 600,
+        "net_without_largest_winner_twd": 100,
+        "data_integrity_passed": True,
+        "evidence_environment": "aws_development",
+        "aws_development_evidence_reference": {"path": "workspace/validation/evidence.yaml", "sha256": "b" * 64},
+        "data_contract_reference": {"path": "workspace/data/contracts/frozen.yaml", "sha256": "c" * 64},
+        "paper_signal_config_reference": {"path": "workspace/research/configs/paper.yaml", "sha256": "d" * 64},
+        "evidence_gaps": ["complete_round_trips_8_to_11"],
+        "failure_classes": [],
+        "frozen_contract": {
+            "hypothesis": "frozen",
+            "direction": "long",
+            "regime": "Bull",
+            "signal": "frozen",
+            "entry": "open",
+            "exit": "close",
+            "holding": "day",
+            "cost": "stress",
+            "risk": "fixed",
+        },
+        "frozen_contract_sha256": "a" * 64,
+    }
+    value.update(overrides)
+    return value
+
+
+def admitted(strategy_id: str = "candidate-a", **overrides):
+    return assess_provisional_admission(candidate(strategy_id, **overrides))
+
+
+def observation(outcome: str = "complete_round_trip", **overrides):
+    value = {
+        "outcome": outcome,
+        "observed_at": "2026-09-01T13:46:00+08:00",
+        "risk_trace": True,
+        "exit_trace": True,
+        "flat_confirmed": True,
+        "reconciliation_confirmed": True,
+        "decision_trace": True,
+        "pnl_twd": -1200,
+    }
+    value.update(overrides)
+    return value
+
+
+class ProvisionalPaperTests(unittest.TestCase):
+    def test_eight_to_eleven_trades_with_one_declared_gap_is_provisional(self):
+        result = admitted()
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["admission_class"], "provisional")
+        self.assertEqual(result["qualification_decision"], "eligible_for_provisional_paper_observation")
+        self.assertFalse(result["qualification_authority"])
+        self.assertFalse(result["new_risk"])
+
+    def test_no_gap_candidate_still_receives_no_formal_qualification_authority(self):
+        result = admitted(complete_round_trips=12, evidence_gaps=[])
+        self.assertEqual(result["admission_class"], "provisional")
+        self.assertEqual(result["qualification_decision"], "eligible_for_provisional_paper_observation")
+        self.assertFalse(result["qualification_authority"])
+
+    def test_rejects_below_eight_cost_failure_or_more_than_one_gap(self):
+        result = admitted(
+            complete_round_trips=7,
+            stress_cost_net_twd=-1,
+            evidence_gaps=["complete_round_trips_8_to_11", "recent_window_duration_insufficient"],
+        )
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("fewer_than_8_complete_round_trips", result["reasons"])
+        self.assertIn("stress_cost_net_twd_not_positive", result["reasons"])
+        self.assertIn("more_than_one_evidence_gap", result["reasons"])
+
+    def test_rejects_non_provisional_failure_or_incomplete_frozen_contract(self):
+        result = admitted(failure_classes=["data_quality"], frozen_contract={})
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("candidate_has_non_provisional_failure", result["reasons"])
+        self.assertIn("frozen_contract_incomplete", result["reasons"])
+
+    def test_rejects_local_only_or_untraceable_formal_evidence(self):
+        result = admitted(
+            evidence_environment="local_exploration",
+            aws_development_evidence_reference=None,
+        )
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("formal_evidence_not_from_aws_development", result["reasons"])
+        self.assertIn("aws_development_evidence_reference_invalid", result["reasons"])
+
+    def test_fifo_uses_admitted_time_and_never_activates_current_paper(self):
+        later = admitted("later", admitted_at="2026-08-30T10:00:00+08:00")
+        first = admitted("first", admitted_at="2026-08-29T10:00:00+08:00")
+        result = next_provisional_observation([later, first])
+        self.assertEqual(result["strategy_id"], "first")
+        self.assertEqual(result["status"], "reserved_for_observation")
+        self.assertEqual(result["current_fixed_paper_effect"], "none_until_separate_activation")
+        self.assertFalse(result["new_risk"])
+
+    def test_cash_automatically_requeues_without_changing_fifo_timestamp(self):
+        reservation = next_provisional_observation([admitted()])
+        result = advance_observation(reservation, {"outcome": "cash"}, [])
+        self.assertEqual(result["admission"]["status"], "pending")
+        self.assertEqual(result["admission"]["admitted_at"], "2026-08-30T09:00:00+08:00")
+        self.assertEqual(result["admission"]["observation_attempts"], 1)
+
+    def test_complete_safe_round_trip_enters_roster_even_when_trade_loses(self):
+        reservation = next_provisional_observation([admitted()])
+        result = advance_observation(reservation, observation(pnl_twd=-3000), [])
+        self.assertEqual(result["admission"]["status"], "active_roster")
+        self.assertEqual(len(result["active_roster"]), 1)
+        self.assertEqual(result["pnl_effect"], "observation_only")
+
+    def test_incomplete_terminal_evidence_cannot_complete_observation(self):
+        reservation = next_provisional_observation([admitted()])
+        with self.assertRaises(ProvisionalPaperError):
+            advance_observation(reservation, observation(flat_confirmed=False), [])
+
+    def test_full_roster_waits_without_ranking_eviction_then_fills_fifo(self):
+        roster = []
+        for index in range(5):
+            entry = admitted(f"active-{index}", complete_round_trips=12, evidence_gaps=[])
+            entry.update(status="active_roster", roster_entered_at="2026-08-01T09:00:00+08:00", complete_paper_trades=0)
+            roster.append(entry)
+        waiting_later = advance_observation(
+            next_provisional_observation([admitted("waiting-later", admitted_at="2026-08-30T10:00:00+08:00")]),
+            observation(observed_at="2026-09-02T13:46:00+08:00"), roster,
+        )["admission"]
+        waiting_first = advance_observation(
+            next_provisional_observation([admitted("waiting-first", admitted_at="2026-08-29T10:00:00+08:00")]),
+            observation(observed_at="2026-09-01T13:46:00+08:00"), roster,
+        )["admission"]
+        self.assertEqual(waiting_first["status"], "waiting_for_roster_capacity")
+        filled = fill_roster_capacity([waiting_later, waiting_first], roster[:-1])
+        self.assertEqual(filled["active_roster"][-1]["strategy_id"], "waiting-first")
+        self.assertEqual(filled["waiting"][0]["strategy_id"], "waiting-later")
+
+    def test_revalidation_is_due_at_ten_trades_or_ninety_days_without_auto_eviction(self):
+        entry = admitted(complete_round_trips=12, evidence_gaps=[])
+        entry.update(status="active_roster", roster_entered_at="2026-08-01T09:00:00+08:00", complete_paper_trades=10)
+        due = revalidation_due(entry, as_of=datetime(2026, 8, 20, tzinfo=timezone.utc))
+        self.assertTrue(due["due"])
+        self.assertIn("ten_complete_paper_trades", due["reasons"])
+        self.assertFalse(due["automatic_eviction"])
+
+if __name__ == "__main__":
+    unittest.main()

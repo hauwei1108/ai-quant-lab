@@ -3,6 +3,7 @@ version: 1.0.0
 status: disabled_pending_phased_implementation
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 scope: {product: TMF, simulation: true, live_effect: none}
+absolute_maximum_planned_loss_twd: 6000
 historical_entry:
   minimum_complete_round_trips: 8
   normal_cost_net_positive: true
@@ -10,6 +11,8 @@ historical_entry:
   net_without_largest_winner_positive: true
   frozen_before_evaluation: [hypothesis, direction, regime, signal, entry, exit, holding, cost, risk]
   data_integrity_required: true
+  formal_evidence_environment: aws_development
+  required_immutable_references: [aws_development_evidence, frozen_data_contract, frozen_paper_signal_config]
   maximum_evidence_gaps: 1
   allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient]
   forbidden_gap_classes: [no_edge, data_quality, cost_destroyed, safety, runtime, broker, reconciliation, infrastructure_mismatch]
@@ -36,3 +39,4 @@ live_transition:
   terminal_without_human_approval: live_ready_candidate_only
   human_approval_requires: [strategy_id, strategy_version, capital_twd, maximum_loss_twd, starts_on, expires_at, stop_conditions]
 activation: {automatic: false, current_paper_effect: none, live_effect: none}
+authority: {qualification: false, paper: false_until_separate_release, risk: false, broker: false, live: false}

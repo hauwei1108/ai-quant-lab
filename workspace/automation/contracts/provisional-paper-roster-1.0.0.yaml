@@ -4,7 +4,10 @@ version: 1.0.0
 status: disabled_pending_phased_implementation
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 policy: rules/provisional-paper-admission-1.0.0.yaml
+implementation: tools/ops/lib/provisional_paper.py
+cli_binding: deferred_until_new_release_after_current_fixed_paper
 timezone: Asia/Taipei
+absolute_maximum_planned_loss_twd: 6000
 selection:
   day_lane_maximum_selected: 1
   provisional_queue_order: admitted_at_then_strategy_id_then_version

@@ -20,7 +20,9 @@ class FuturePaperContractsTest(unittest.TestCase):
 
         self.assertEqual(policy["status"], "disabled_pending_phased_implementation")
         self.assertEqual(policy["historical_entry"]["minimum_complete_round_trips"], 8)
+        self.assertEqual(policy["absolute_maximum_planned_loss_twd"], 6000)
         self.assertEqual(policy["historical_entry"]["maximum_evidence_gaps"], 1)
+        self.assertEqual(policy["historical_entry"]["formal_evidence_environment"], "aws_development")
         self.assertTrue(policy["historical_entry"]["stress_cost_net_positive"])
         self.assertTrue(policy["historical_entry"]["net_without_largest_winner_positive"])
         self.assertEqual(policy["paper_observation"]["cash_effect"], "record_and_automatic_fifo_requeue")
@@ -28,8 +30,12 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(policy["roster"]["revalidation_complete_trades"], 10)
         self.assertEqual(policy["roster"]["revalidation_calendar_days"], 90)
         self.assertFalse(policy["live_transition"]["automatic_live_activation"])
+        self.assertFalse(policy["authority"]["qualification"])
         self.assertEqual(policy["live_transition"]["terminal_without_human_approval"], "live_ready_candidate_only")
         self.assertEqual(contract["selection"]["provisional_queue_order"], "admitted_at_then_strategy_id_then_version")
+        self.assertEqual(contract["absolute_maximum_planned_loss_twd"], 6000)
+        self.assertEqual(contract["implementation"], "tools/ops/lib/provisional_paper.py")
+        self.assertEqual(contract["cli_binding"], "deferred_until_new_release_after_current_fixed_paper")
         self.assertFalse(contract["authority"]["automatic_activation"])
 
     def test_multi_day_contract_is_disabled_and_uses_aggregate_risk(self):
