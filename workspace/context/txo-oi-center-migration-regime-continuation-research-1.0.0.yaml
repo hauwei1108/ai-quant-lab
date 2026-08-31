@@ -22,7 +22,8 @@ research_controls:
   formal_selection_before_coverage_or_performance: true
   coverage_only_first: true
   performance_before_coverage_pass: forbidden
-  platform_tool_modification: pending_explicit_owner_choice
+  platform_tool_modification: approved_and_completed_coverage_only
+  platform_tool_approval: {answer: A, approved_in_current_thread: true}
   no_post_result_threshold_direction_or_regime_change: true
 historical_research:
   as_of: 2026-08-31T11:08:44+08:00

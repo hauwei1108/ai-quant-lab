@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.0.0"
+ENGINE_VERSION = "2.1.0"
 COVERAGE_ONLY_ENGINES = {
+    "txo-oi-center-migration-regime-continuation-intraday",
     "tx-foreign-positioning-agreement-multiday",
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
@@ -273,6 +274,10 @@ from tools.backtest.lib.txo_oi_strike_magnet import (
     TxoOiStrikeMagnetError,
     evaluate_txo_oi_strike_magnet_coverage,
     evaluate_txo_oi_strike_magnet_intraday,
+)
+from tools.backtest.lib.txo_oi_center_migration import (
+    TxoOiCenterMigrationError,
+    evaluate_txo_oi_center_migration_coverage,
 )
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
@@ -875,6 +880,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "txo-downside-skew-bear-continuation-intraday",
         "txo-atm-implied-move-bear-continuation-intraday",
         "txo-oi-strike-magnet-sideway-reversion-intraday",
+        "txo-oi-center-migration-regime-continuation-intraday",
     }:
         allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
     if engine_id in {
@@ -1107,6 +1113,75 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
                 2,
                 "research_coverage_event_filter_invalid",
                 "TXO OI strike-magnet Coverage must keep the frozen monthly chain, unique magnet, Sideway direction, and recent-window rules",
+            )
+        profile["parameters"] = expected_parameters
+        profile["event_filter"] = {
+            "minimum_total_events": minimum,
+            "minimum_long_events": 30,
+            "minimum_short_events": 30,
+            "minimum_recent_window_events": dict(minimum_recent),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "txo-oi-center-migration-regime-continuation-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        expected_parameters = {
+            "option_session": "position",
+            "monthly_contract_only": True,
+            "expiry_calendar_days": {"minimum": 5, "maximum": 20},
+            "require_call_and_put_same_strike": True,
+            "minimum_distinct_paired_strikes": 10,
+            "combined_open_interest_formula": "call_open_interest_plus_put_open_interest",
+            "weighted_center_formula": "sum_strike_times_combined_oi_divided_by_sum_combined_oi",
+            "center_comparison": "consecutive_complete_same_option_contract",
+            "maximum_center_observation_calendar_gap_days": 4,
+            "normalization": "current_center_minus_previous_center_divided_by_current_tx_settlement",
+            "minimum_absolute_migration_fraction": 0.0025,
+            "minimum_trading_days_to_expiry": 3,
+            "maximum_execution_calendar_gap_days": 4,
+            "protective_stop_points": 380,
+        }
+        expected_eligibility = [
+            {
+                "direction": "Bull",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["long"],
+            },
+            {
+                "direction": "Bear",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["short"],
+            },
+        ]
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+                for item in windows
+            ]
+            if isinstance(windows, list) and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        minimum_recent = (
+            event_filter.get("minimum_recent_window_events")
+            if isinstance(event_filter, dict)
+            else None
+        )
+        if (
+            parameters != expected_parameters
+            or eligibility.get("applicable") != expected_eligibility
+            or not isinstance(event_filter, dict)
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 30
+            or event_filter.get("minimum_short_events") != 30
+            or minimum_recent != {"recent_oos_1": 40, "recent_oos_2": 40}
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "TXO OI-center Coverage must keep the weighted-chain formula, Bull/Bear alignment, and frozen windows",
             )
         profile["parameters"] = expected_parameters
         profile["event_filter"] = {
@@ -18996,6 +19071,7 @@ def command_health(_: argparse.Namespace):
                 "sideway_range_contraction_exact_event_count": True,
                 "taifex_closing_bid_ask_spread_exact_event_count": True,
                 "foreign_positioning_multiday_exact_event_count": True,
+                "txo_oi_center_migration_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -19229,6 +19305,9 @@ def command_coverage(args: argparse.Namespace):
     txo_oi_strike_magnet_engine = (
         profile.get("engine_id") == "txo-oi-strike-magnet-sideway-reversion-intraday"
     )
+    txo_oi_center_migration_engine = (
+        profile.get("engine_id") == "txo-oi-center-migration-regime-continuation-intraday"
+    )
     foreign_positioning_multiday_engine = (
         profile.get("engine_id") == "tx-foreign-positioning-agreement-multiday"
     )
@@ -19455,6 +19534,74 @@ def command_coverage(args: argparse.Namespace):
                 "research_coverage_event_config_mismatch",
                 "TXO OI strike-magnet Coverage Config must match the frozen chain, magnet, risk overlay, and sealed windows",
             )
+    if txo_oi_center_migration_engine:
+        sealed_end = date(2025, 8, 19)
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        event_filter = profile["event_filter"]
+        parameters = profile["parameters"]
+        normalized_config_windows = [
+            {"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))}
+            for item in config.get("recent_oos_windows", [])
+        ] if all(isinstance(item, dict) for item in config.get("recent_oos_windows", [])) else None
+        raw_final_unseen = config.get("final_unseen_history")
+        normalized_final_unseen = (
+            {
+                "start": str(raw_final_unseen.get("start")),
+                "end": str(raw_final_unseen.get("end")),
+                "access": raw_final_unseen.get("access"),
+            }
+            if isinstance(raw_final_unseen, dict)
+            else None
+        )
+        expected_config = {
+            "minimum_calendar_days_to_option_expiry": parameters["expiry_calendar_days"]["minimum"],
+            "maximum_calendar_days_to_option_expiry": parameters["expiry_calendar_days"]["maximum"],
+            "require_call_and_put_same_strike": parameters["require_call_and_put_same_strike"],
+            "minimum_distinct_paired_strikes": parameters["minimum_distinct_paired_strikes"],
+            "combined_open_interest_formula": parameters["combined_open_interest_formula"],
+            "weighted_center_formula": parameters["weighted_center_formula"],
+            "center_comparison": parameters["center_comparison"],
+            "maximum_center_observation_calendar_gap_days": parameters[
+                "maximum_center_observation_calendar_gap_days"
+            ],
+            "normalization": parameters["normalization"],
+            "minimum_absolute_migration_fraction": parameters[
+                "minimum_absolute_migration_fraction"
+            ],
+            "minimum_trading_days_to_expiry": parameters["minimum_trading_days_to_expiry"],
+            "maximum_execution_calendar_gap_days": parameters[
+                "maximum_execution_calendar_gap_days"
+            ],
+            "protective_stop_points": parameters["protective_stop_points"],
+            "minimum_total_events": event_filter["minimum_total_events"],
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+        }
+        if end > sealed_end or evaluation_end > sealed_end:
+            raise CliError(
+                2,
+                "research_coverage_holdout_forbidden",
+                "TXO OI-center Coverage may not read data after 2025-08-19",
+            )
+        if (
+            any(config.get(field) != value for field, value in expected_config.items())
+            or normalized_config_windows != event_filter["recent_windows"]
+            or evaluation_start
+            != parse_day(event_filter["recent_windows"][0]["start"], "近期窗口開始日期")
+            or evaluation_end
+            != parse_day(event_filter["recent_windows"][-1]["end"], "近期窗口結束日期")
+            or normalized_final_unseen != expected_final_unseen
+            or config.get("performance_metrics") != "forbidden_in_coverage_scope"
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "TXO OI-center Coverage Config must match the weighted chain, migration, regime, and sealed windows",
+            )
     if txo_downside_skew_engine and (
         any(config.get(field) != value for field, value in expected_config.items())
         or normalized_config_windows != event_filter["recent_windows"]
@@ -19562,6 +19709,7 @@ def command_coverage(args: argparse.Namespace):
         or txo_downside_skew_engine
         or txo_atm_implied_move_engine
         or txo_oi_strike_magnet_engine
+        or txo_oi_center_migration_engine
     )
     rows, market_evidence = (
         load_bounded_market_snapshot(args.data, market_start, end)
@@ -19684,6 +19832,7 @@ def command_coverage(args: argparse.Namespace):
         txo_downside_skew_engine
         or txo_atm_implied_move_engine
         or txo_oi_strike_magnet_engine
+        or txo_oi_center_migration_engine
     ):
         if product_spec is None:
             raise CliError(4, "product_spec_required", "TXO option-price Coverage must verify TX expiry safety")
@@ -20950,6 +21099,28 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if txo_oi_center_migration_engine:
+        try:
+            exact_event_coverage = evaluate_txo_oi_center_migration_coverage(
+                series=series,
+                regime_tags=coverage_tags,
+                futures_curve=txo_futures_curve,
+                option_rows=txo_option_rows,
+                parameters=profile["parameters"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                recent_windows=profile["event_filter"]["recent_windows"],
+                minimum_recent_window_events=profile["event_filter"][
+                    "minimum_recent_window_events"
+                ],
+            )
+        except TxoOiCenterMigrationError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if txo_atm_implied_move_engine:
         try:
             exact_event_coverage = evaluate_txo_atm_implied_move_coverage(
@@ -21564,6 +21735,7 @@ def command_coverage(args: argparse.Namespace):
             "txo-downside-skew-bear-continuation-intraday",
             "txo-atm-implied-move-bear-continuation-intraday",
             "txo-oi-strike-magnet-sideway-reversion-intraday",
+            "txo-oi-center-migration-regime-continuation-intraday",
         }:
             exact_event_coverage["failed_gates"].extend(
                 f"minimum_{name}_events"
@@ -21657,6 +21829,7 @@ def command_coverage(args: argparse.Namespace):
             "txo-downside-skew-bear-continuation-intraday",
             "txo-atm-implied-move-bear-continuation-intraday",
             "txo-oi-strike-magnet-sideway-reversion-intraday",
+            "txo-oi-center-migration-regime-continuation-intraday",
         }:
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_recent_window_events"][name]

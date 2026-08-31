@@ -1,24 +1,46 @@
 research_conclusion_schema_version: 1
 cycle_id: research-20260831-txo-oi-center-migration
 concluded_at: 2026-08-31T11:12:00+08:00
-status: blocked_before_coverage
-decision: retain_frozen_hypothesis_pending_registered_coverage_engine
+status: rejected_coverage_insufficient_before_performance
+decision: no_backtest_run
 plain_language_conclusion: >-
   這次不是再找最大未平倉履約價，而是看整條 Call＋Put OI 分布的加權中心每天是否搬家；只在中心上移配 Bull、下移配 Bear 時測隔日延續。
-  Repository 沒有相同假設，但現有 Backtest Engine 只支援已失敗的靜態磁吸規則，因此目前沒有看事件數或損益。
-frozen_hypothesis: {path: hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml, sha256: 3a097d8a929ee02fc75ee9903e8aaae6fd27cf48f3a3091d12eccd1eced91f7c}
+  Coverage-only Engine 已正確計算完整鏈與同契約重心移動；精確事件為97筆，低於事前100筆門檻。
+  多空與兩段近期窗口都通過，但總數是在結果出現後才知道，不能把門檻改成97，因此停止且不看損益。
+frozen_hypothesis: {path: hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml, sha256: fbb2461393584732f80511b4dcc39bb68066f9e096c2d2e4d2e2927568ec6cfd}
 memory: {exact_dynamic_results: 0, static_magnet_related_results: 12, evaluation_use: exploratory_only}
 coverage:
-  executed: false
-  event_count_seen: false
+  executed: true
+  run_id: 26288d774c3741849dcb453e1136ed5e
+  precheck_id: coverage-83359dffb5267f4d55ce
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: 188ed7ad6bc293c6c6f81897a48cf5aaadafc95c51dab3af2edc001db371b744
+  decision: coverage_insufficient
+  total_events: {observed: 97, minimum: 100, passed: false}
+  long_events: {observed: 66, minimum: 30, passed: true}
+  short_events: {observed: 31, minimum: 30, passed: true}
+  recent_oos_1: {observed: 57, minimum: 40, passed: true}
+  recent_oos_2: {observed: 40, minimum: 40, passed: true}
+  chain_ready_observations: 865
+  same_contract_migration_ready_observations: 775
+  below_threshold_observations: 506
+  regime_mismatch_cash_observations: 105
+  expiry_cash_observations: 66
+  future_option_observations_used: 0
   performance_metrics_calculated: false
   final_unseen_opened: false
-  blocker: tool-gaps/txo-oi-center-migration-coverage.md
 classification:
-  reject_type: infrastructure_mismatch_current_tooling
-  edge_status: untested
-  candidate_created: false
+  reject_type: insufficient_coverage
+  edge_status: not_evaluated
+  candidate_created: true
   strategy_registered: false
   paper_eligible: false
-next_action: Obtain explicit platform-tool implementation authority, add only the Coverage engine and run the unchanged frozen gate. Do not implement performance or open the final holdout in the same step.
+no_rescue:
+  minimum_total_lowered_from_100_to_97: false
+  migration_threshold_changed: false
+  regime_mapping_changed: false
+  direction_removed: false
+  sample_dates_changed: false
+  final_unseen_opened: false
+next_action: Leave this frozen version rejected without performance. Any future option direction must use a separately frozen mechanism rather than lowering this threshold.
 effects: {strategy_library: none, performance: none, qualification: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -170,6 +170,15 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   並禁止讀取2025-08-20之後資料。通過後只有完全相同的凍結Hypothesis、Candidate、Coverage與Config
   可用`run --hypothesis-file`執行6／8點單邊成本與380點保護停損；仍不支援Signal、Paper、Risk、
   Broker或Live。
+- `txo-oi-center-migration-regime-continuation-intraday` 是 Coverage-only Research Engine。它與靜態
+  magnet 共用同一個 Call／Put 配對履約價深模組，但不找最大履約價、不計價格距離，也不做 Sideway
+  磁吸。每個最近月5–20日月契約至少需要10個同時具有Call與Put OI的履約價，以
+  `sum(strike*(Call OI+Put OI))/sum(Call OI+Put OI)`計算整體重心；只比較四個日曆日內、同一契約的
+  相鄰完整觀察，重心移動除以當日同月份TX結算價後絕對值至少0.25%。重心上移且Regime為Bull才計
+  多方，重心下移且Regime為Bear才計空方；Sideway、方向相反、換月、到期不安全或隔日缺價皆cash。
+  Coverage固定要求總數100、多空各30、2019–2022與2023–2025各40，不計return、PnL、勝率、
+  Sharpe、最佳交易或Signal，並禁止讀取2025-08-20之後資料。此Engine不支援`run`、Strategy
+  Qualification、Paper、Risk、Broker、Automation、Deployment或Live。
 - `txo-atm-implied-move-bear-continuation-intraday` 是 coverage-only Research Engine。它使用 FinMind
   `TaiwanOptionDaily` 的月契約日盤資料，選距第三個星期三 15–45 日、與同月份 TX 參考價最接近且
   誤差不超過 0.005 的同履約價 ATM Call／Put；兩腿須有正結算價與至少一口未平倉。固定指標為

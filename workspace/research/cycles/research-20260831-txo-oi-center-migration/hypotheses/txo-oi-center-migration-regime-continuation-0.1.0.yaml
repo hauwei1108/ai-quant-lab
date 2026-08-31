@@ -19,6 +19,7 @@ positioning_measure:
   combined_open_interest: call_open_interest_plus_put_open_interest
   weighted_center: sum_strike_times_combined_open_interest_divided_by_sum_combined_open_interest
   comparison: current and previous complete observations must use the same option contract
+  maximum_center_observation_calendar_gap_days: 4
   normalized_migration: current_center_minus_previous_center_divided_by_current_TX_settlement
   minimum_absolute_migration_fraction: 0.0025
 direction_and_regime:

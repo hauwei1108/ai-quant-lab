@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260831-txo-oi-center-migration
 created_at: 2026-08-31T11:10:00+08:00
 owner: Research Agent
-status: stopped_tool_gap_before_coverage
+status: completed_coverage_insufficient
 mode: research
 context: workspace/context/txo-oi-center-migration-regime-continuation-research-1.0.0.yaml
 objective: 驗證最近月 TXO Call＋Put 未平倉分布的履約價加權中心移動，是否能確認 Bull 多方與 Bear 空方隔日延續。
@@ -23,7 +23,7 @@ memory_recall:
   conclusion: No exact weighted-center migration hypothesis was recalled. Static strike magnetism and other option-level families were recalled and must not be rescued or relabeled.
 idea: ideas/txo-oi-center-migration-regime-continuation-0.1.0.yaml
 hypothesis: hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml
-hypothesis_sha256: 3a097d8a929ee02fc75ee9903e8aaae6fd27cf48f3a3091d12eccd1eced91f7c
+hypothesis_sha256: fbb2461393584732f80511b4dcc39bb68066f9e096c2d2e4d2e2927568ec6cfd
 sample_recency:
   research_as_of: 2026-08-31T11:08:44+08:00
   recent_oos_1: 2019-01-02 through 2022-12-30
@@ -31,14 +31,27 @@ sample_recency:
   final_unseen: 2025-08-20 through 2026-08-19 sealed
   evaluation_use: exploratory_only
 coverage:
-  attempted: false
-  event_count_seen: false
+  attempted: true
+  event_count_seen: true
   performance_seen: false
-  blocker: no registered dynamic OI-center migration Coverage engine
+  capability_status: implemented_coverage_only
   tool_gap: tool-gaps/txo-oi-center-migration-coverage.md
+  candidate_draft: candidates/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+  config: configs/pre-holdout-coverage.yaml
+  run_id: 26288d774c3741849dcb453e1136ed5e
+  precheck_id: coverage-83359dffb5267f4d55ce
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: 188ed7ad6bc293c6c6f81897a48cf5aaadafc95c51dab3af2edc001db371b744
+  decision: coverage_insufficient
+  events: {total: 97, required_total: 100, long: 66, required_long: 30, short: 31, required_short: 30}
+  recent_windows: {recent_oos_1: 57, required_recent_oos_1: 40, recent_oos_2: 40, required_recent_oos_2: 40}
+  failed_gates: [minimum_total_events]
+  final_unseen_opened: false
+  candidate_draft: candidates/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+  config: configs/pre-holdout-coverage.yaml
 data_readiness:
   immutable_option_chain_loader: existing_and_verified_for_static_strike_magnet_family
   verified_pre_holdout_period: 2019-01-02 through 2025-08-19
-  dynamic_weighted_center_engine: missing
+  dynamic_weighted_center_engine: coverage_only_available
   current_paper_or_live_data_used: false
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

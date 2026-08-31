@@ -1,0 +1,94 @@
+candidate_schema_version: 5
+strategy_id: txo-oi-center-migration-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-31T11:10:00+08:00
+owner: Research Agent
+engine_id: txo-oi-center-migration-regime-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: 最近月 TXO Call＋Put OI 加權中心明顯搬移且方向與已完成 Bull／Bear Regime 一致時，隔日 TX 日盤延續。
+falsifiable_claim: 固定整體鏈加權公式、0.25%移動、Bull-up／Bear-down、兩段近期窗口與每邊6／8點成本後，Coverage與後續Edge必須全部通過，否則淘汰。
+market: {product: TX, signal_product: TXO, execution_product: TX, session: day, frequency: daily}
+rules:
+  signal: same monthly contract consecutive complete Call-plus-Put OI weighted centers migrate at least 0.25% of current TX settlement
+  direction: Bull plus upward migration long; Bear plus downward migration short; all other combinations cash
+  entry: next complete same-contract TX day open
+  exit: 380-point protective stop or same-contract day close
+  overnight: forbidden
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 5, maximum: 20}
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest_formula: call_open_interest_plus_put_open_interest
+  weighted_center_formula: sum_strike_times_combined_oi_divided_by_sum_combined_oi
+  center_comparison: consecutive_complete_same_option_contract
+  maximum_center_observation_calendar_gap_days: 4
+  normalization: current_center_minus_previous_center_divided_by_current_tx_settlement
+  minimum_absolute_migration_fraction: 0.0025
+  minimum_trading_days_to_expiry: 3
+  maximum_execution_calendar_gap_days: 4
+  protective_stop_points: 380
+parameter_space:
+  expiry_calendar_days: [{minimum: 5, maximum: 20}]
+  minimum_distinct_paired_strikes: [10]
+  maximum_center_observation_calendar_gap_days: [4]
+  minimum_absolute_migration_fraction: [0.0025]
+  minimum_trading_days_to_expiry: [3]
+  protective_stop_points: [380]
+parameter_constraints:
+  - every strike must have both Call and Put OI before entering the weighted chain
+  - center migration compares consecutive complete observations of the same option contract only
+  - current completed TX settlement normalizes migration; no option premium or implied volatility is used
+  - Bull-up long and Bear-down short are frozen before Coverage; Sideway and opposite combinations are cash
+  - execution uses the signal day's explicit TX near contract on the next complete day and must remain the same contract
+  - final holdout cannot be read before unchanged pre-holdout Coverage and later performance gates pass
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  minimum_live_market_agent_confidence: 0.70
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 100 total events, fewer than 30 in either direction, or fewer than 40 in either recent window
+  - any future-reference, unpaired-chain, contract mismatch, expiry, missing execution or forbidden-Regime failure
+  - later baseline or stress net points are non-positive or removing the largest winner makes net non-positive
+data_reuse_policy:
+  static_strike_magnet_results_seen: true
+  put_call_skew_and_implied_move_families_seen: true
+  exact_weighted_center_migration_results_seen: false
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+  required_next_evidence_if_retained: frozen AWS Development rerun and prospective TMF confirmation
+research_lineage:
+  family_id: txo-oi-center-migration-regime-continuation
+  cycle_id: research-20260831-txo-oi-center-migration
+  hypothesis_fingerprint: ee1240a86d8007719e2e2777bcd74c623cffb466ceb1e3a91382edc6aa3989d8
+  prior_result_access: full_related_option_families_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Whole-chain center migration is a dynamic positioning-reference mechanism, not a static magnet, premium, skew or put-call ratio.
+  data_reuse_disclosure: Related option-family and TX target history is known; no historical result can independently qualify this family.
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    minimum_total_events: 100
+    minimum_long_events: 30
+    minimum_short_events: 30
+    minimum_recent_window_events: {recent_oos_1: 40, recent_oos_2: 40}
+    recent_windows:
+      - {name: recent_oos_1, start: 2019-01-02, end: 2022-12-30}
+      - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19}
+  status: pending_registered_coverage_engine

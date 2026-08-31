@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
+
+from tools.backtest.lib.txo_open_interest_chain import (
+    TxoOpenInterestChainError,
+    build_paired_open_interest_chain,
+    select_monthly_option_contract,
+)
 
 
 class TxoOiStrikeMagnetError(Exception):
@@ -25,29 +31,15 @@ def _day(value: Any) -> date:
         ) from exc
 
 
-def _third_wednesday(year: int, month: int) -> date:
-    first = date(year, month, 1)
-    return first + timedelta(days=(2 - first.weekday()) % 7 + 14)
-
-
 def _monthly_contract_for_day(
     trading_day: date,
     contracts: set[str],
     minimum_days: int,
     maximum_days: int,
 ) -> str | None:
-    eligible: list[tuple[int, str]] = []
-    for contract in contracts:
-        if len(contract) != 6 or not contract.isdigit():
-            continue
-        year = int(contract[:4])
-        month = int(contract[4:])
-        if month < 1 or month > 12:
-            continue
-        days = (_third_wednesday(year, month) - trading_day).days
-        if minimum_days <= days <= maximum_days:
-            eligible.append((days, contract))
-    return min(eligible)[1] if eligible else None
+    return select_monthly_option_contract(
+        trading_day, contracts, minimum_days, maximum_days
+    )
 
 
 def _unique_magnet_strike(
@@ -55,34 +47,15 @@ def _unique_magnet_strike(
     *,
     minimum_distinct_strikes: int,
 ) -> float | None:
-    by_strike: dict[float, dict[str, float]] = defaultdict(dict)
-    for row in rows:
-        call_put = row.get("call_put")
-        if call_put not in {"call", "put"}:
-            continue
-        try:
-            strike = float(row["strike_price"])
-            open_interest = float(row["open_interest"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        if (
-            not math.isfinite(strike)
-            or not math.isfinite(open_interest)
-            or strike <= 0
-            or open_interest < 0
-        ):
-            continue
-        by_strike[strike][str(call_put)] = open_interest
-    combined = {
-        strike: legs["call"] + legs["put"]
-        for strike, legs in by_strike.items()
-        if set(legs) == {"call", "put"}
-    }
-    if len(combined) < minimum_distinct_strikes:
-        return None
-    maximum = max(combined.values())
-    leaders = [strike for strike, value in combined.items() if value == maximum]
-    return leaders[0] if len(leaders) == 1 else None
+    try:
+        chain = build_paired_open_interest_chain(
+            rows, minimum_distinct_strikes=minimum_distinct_strikes
+        )
+    except TxoOpenInterestChainError as exc:
+        raise TxoOiStrikeMagnetError(
+            "txo_oi_strike_magnet_chain_invalid", str(exc)
+        ) from exc
+    return chain.unique_maximum_strike if chain is not None else None
 
 
 def evaluate_txo_oi_strike_magnet_coverage(
