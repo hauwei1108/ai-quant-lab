@@ -2,8 +2,8 @@ research_conclusion_schema_version: 1
 cycle_id: research-20260831-rejected-strategy-reassessment
 created_at: 2026-08-31T21:33:29+08:00
 owner: Research Agent
-status: completed_method_review_and_two_screens
-decision: one_promising_unqualified_and_one_exploratory_negative_with_remaining_engine_queue
+status: completed_method_review_and_three_screens
+decision: one_promising_unqualified_and_two_exploratory_negative_with_remaining_engine_queue
 
 scope:
   repository_commit_before_change: eaf1d49
@@ -35,10 +35,11 @@ inventory_review:
     completed_now:
       - research-20260825-tx-regime-opening-vwap-acceptance/bear_short
       - research-20260831-txo-oi-center-migration
+      - research-20260825-tx-bear-friday-de-risking
     later_equivalent_performance_already_available:
       - research-20260822-finmind-day-trading-breadth-overheat
     pending_exact_engine_support:
-      count: 33
+      count: 32
       cycles:
         - research-20260822-cross-sectional-coherence-recency-replication
         - research-20260822-finmind-cross-sectional-coherence
@@ -58,7 +59,6 @@ inventory_review:
         - research-20260825-finmind-market-cap-relative-breadth-bear-continuation
         - research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown
         - research-20260825-finmind-txo-downside-skew
-        - research-20260825-tx-bear-friday-de-risking
         - research-20260825-tx-regime-opening-countermove-failure
         - research-20260825-tx-sideway-failed-breakout-reversal
         - research-20260825-txo-atm-implied-move-bear-continuation
@@ -176,9 +176,60 @@ second_exploratory_screen:
   interpretation: 舊段有正數，但近期窗口連毛利都為負；Bear-Low 的正數只來自唯一一筆且正好是全體最大贏家。原規則沒有值得再補三筆事件的現行 Edge，也不能事後只保留 Bull-High。
   lifecycle_effect: none
 
+third_exploratory_screen:
+  hypothesis: tx-bear-friday-de-risking@0.1.0
+  execution_wrapper: tx-bear-friday-de-risking-exploratory-reassessment@0.1.0
+  old_decision: coverage_insufficient_due_recent_oos_2_9_below_20
+  frozen_period: 2010-01-04 through 2025-08-19
+  final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_opened}
+  coverage_binding:
+    decision: coverage_insufficient
+    artifact_sha256: b582286b8c18500fae0bf009f573311701f6eae82fedb1e79ecd3d5ed1f24fcb
+    events: {total: 112, short: 112, old_stress: 65, recent_oos_1: 38, recent_oos_2: 9}
+    failed_gates: [minimum_recent_oos_2_events]
+    reproduced_exactly_before_interpretation: true
+    evidence_use: exploratory_performance_screen_only
+  baseline_cost_6_points_per_side:
+    run_id: bt-b3a2d7981137a958b3e1
+    artifact_sha256: ac764d9d0ef635c4b4bea4f1f837ec3beb63ab18e4734022f9cb0e4183dc26ed
+    round_trips: 112
+    gross_pnl_points: -851
+    total_cost_points: 1344
+    net_pnl_points: -2195
+    average_net_points_per_trade: -19.5982
+    win_rate: 0.410714
+    largest_winner_net_points: 469
+    net_without_largest_winner_points: -2664
+    old_stress: {round_trips: 65, gross_pnl_points: 227, net_pnl_points: -553}
+    recent_oos_1: {round_trips: 38, gross_pnl_points: -70, net_pnl_points: -526}
+    recent_oos_2: {round_trips: 9, gross_pnl_points: -1008, net_pnl_points: -1116}
+    by_regime:
+      Bear_High: {round_trips: 80, net_pnl_points: -2125}
+      Bear_Low: {round_trips: 2, net_pnl_points: 92}
+      Bear_Normal: {round_trips: 30, net_pnl_points: -162}
+  stress_cost_8_points_per_side:
+    run_id: bt-3b42bad99946fc747745
+    artifact_sha256: 61168427f6ac1878dd0016968cdebfeda1a15d95691f4e3ba9e876644497f0ae
+    net_pnl_points: -2643
+    net_without_largest_winner_points: -3108
+    old_stress_net_pnl_points: -813
+    recent_oos_1_net_pnl_points: -678
+    recent_oos_2_net_pnl_points: -1152
+  integrity:
+    future_price_observations_used: 0
+    post_sealed_history_observations_used: 0
+    forbidden_regime_exposures: 0
+    non_friday_exposures: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_positions: 0
+  reassessment: exploratory_negative
+  reject_taxonomy: {primary: A_no_edge, secondary: D_cost_destroyed}
+  filter_or_combination_value: not_retained
+  interpretation: 全期間毛損益已為負，兩段近期毛損益也都為負；舊壓力期微弱毛利仍付不起成本。近期只有9筆不是主要問題，多等事件不會改變目前沒有 Edge 的判斷。
+  lifecycle_effect: none
+
 next_screen_priority:
   tier_1_near_miss_or_high_information:
-    - {cycle: research-20260825-tx-bear-friday-de-risking, observed: 112, required: 80, reason: 總數足夠但近期第二段只有9筆}
     - {cycle: research-20260825-tx-regime-opening-countermove-failure, observed: 48, required: 40, reason: Bull總數足夠但第一段只有5筆}
     - {cycle: research-20260824-finmind-government-bank-support, observed: 61, required: 60, reason: 總數剛過、第一段13低於20}
     - {cycle: research-20260824-twse-sector-relative-strength-ai-era, observed: 61, required: 60, reason: 多空均達標、第一段27低於30}

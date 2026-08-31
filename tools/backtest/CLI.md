@@ -165,7 +165,12 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   ISO 星期五、前一完成 Regime 為 Bear Low／Normal／High、當日明確 near 契約 open／close 完整、
   與前一 Regime 日相隔不超過四個日曆日且到期至少三個交易日時，才計為同日日盤空方事件。
   星期五休市不前移星期四，其他星期、其他 Regime、缺價或到期不安全都保持現金。Coverage 分列
-  old_stress 與兩段近期窗口，不讀取當日損益，也不產生 Signal 或交易效果。
+  old_stress 與兩段近期窗口，不讀取當日損益，也不產生 Signal 或交易效果。原版結果為總數112、
+  舊段65、2019–2022為38、2023–2025為9，只有最新窗口未達20；因此只能透過 rejected-strategy
+  reassessment 的 frozen wrapper，以 `run --hypothesis-file` 計算原本事前固定的6／8點單邊成本。
+  Run 必須重現原112筆並精確綁定原 Hypothesis、Candidate、Coverage Config 與 Artifact，固定標記
+  `exploratory_performance_screen_only`，不改舊 Reject，也不支援 Strategy Qualification、Signal、Paper、
+  Risk、Broker、Automation、Deployment或Live。
 - `tx-regime-opening-countermove-failure-intraday` 是 coverage-only Research Engine，分開檢查 Bull-long
   與 Bear-short。它只使用完整 300 根的 TXFR1 日盤：Bull 必須是前一完成日 Bull、09:00 close 嚴格低於
   08:46 open，且 09:15 close 嚴格重新高於同一 open；Bear 為完全鏡像。等於邊界、缺少完整日、

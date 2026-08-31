@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.7.0"
+ENGINE_VERSION = "2.8.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -35,7 +35,6 @@ COVERAGE_ONLY_ENGINES = {
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
     "tx-regime-opening-countermove-failure-intraday",
-    "tx-bear-friday-de-risking-intraday",
     "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
     "tx-twse-limit-imbalance-regime-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
@@ -63,6 +62,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
@@ -107,6 +107,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
@@ -138,6 +139,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
@@ -284,6 +286,10 @@ from tools.backtest.lib.txo_oi_center_migration import (
     TxoOiCenterMigrationError,
     evaluate_txo_oi_center_migration_coverage,
     evaluate_txo_oi_center_migration_intraday,
+)
+from tools.backtest.lib.bear_friday_intraday import (
+    BearFridayIntradayError,
+    evaluate_bear_friday_intraday,
 )
 from tools.backtest.lib.vwap_oi_center_veto import (
     VwapOiCenterVetoError,
@@ -7307,6 +7313,149 @@ def load_txo_oi_center_migration_coverage_binding(
         "eligible_long_events": 66,
         "eligible_short_events": 31,
         "recent_window_event_counts": {"recent_oos_1": 57, "recent_oos_2": 40},
+    }
+    return binding, [
+        {"type": "original_research_hypothesis", "path": str(resolved_references["original_hypothesis"][0]), "sha256": original_hypothesis_hash},
+        {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
+        {"type": "research_coverage_config", "path": str(resolved_coverage_config_path), "sha256": coverage_config_hash},
+        {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
+    ]
+
+
+def load_bear_friday_coverage_binding(
+    hypothesis: dict[str, Any],
+    hypothesis_path: Path,
+    hypothesis_hash: str,
+    run_config: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Bind Bear-Friday reassessment to the original frozen 112-event evidence."""
+
+    original_root = (
+        ROOT
+        / "workspace"
+        / "research"
+        / "cycles"
+        / "research-20260825-tx-bear-friday-de-risking"
+    )
+    expected_paths = {
+        "original_hypothesis": original_root / "hypotheses" / "tx-bear-friday-de-risking-0.1.0.yaml",
+        "original_candidate": original_root / "candidates" / "tx-bear-friday-de-risking-0.1.0.yaml",
+        "original_coverage": original_root / "coverage" / "pre-holdout-coverage.json",
+    }
+    resolved_references: dict[str, tuple[Path, str]] = {}
+    for key, expected_path in expected_paths.items():
+        reference = hypothesis.get(key)
+        if not isinstance(reference, dict):
+            raise CliError(4, "bear_friday_binding_invalid", "Bear-Friday reassessment reference is missing")
+        path_value = reference.get("path")
+        declared_hash = reference.get("sha256")
+        if not isinstance(path_value, str) or not isinstance(declared_hash, str):
+            raise CliError(4, "bear_friday_binding_invalid", "Bear-Friday reassessment reference is invalid")
+        resolved = (ROOT / path_value).resolve()
+        if resolved != expected_path.resolve() or not resolved.is_file():
+            raise CliError(4, "bear_friday_binding_invalid", "Bear-Friday reassessment reference path changed")
+        actual_hash = file_hash(resolved)
+        if actual_hash != declared_hash:
+            raise CliError(4, "bear_friday_binding_invalid", "Bear-Friday reassessment reference hash changed")
+        resolved_references[key] = (resolved, actual_hash)
+
+    original_hypothesis, _, original_hypothesis_hash = load_yaml(
+        str(resolved_references["original_hypothesis"][0]),
+        "Original Bear-Friday Hypothesis",
+    )
+    candidate, candidate_path, candidate_hash = load_yaml(
+        str(resolved_references["original_candidate"][0]),
+        "Original Bear-Friday Candidate",
+    )
+    coverage_path = resolved_references["original_coverage"][0]
+    try:
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "bear_friday_binding_invalid", "Bear-Friday Coverage artifact is invalid") from exc
+    coverage_config_path = original_root / "configs" / "pre-holdout-coverage.yaml"
+    coverage_config, resolved_coverage_config_path, coverage_config_hash = load_yaml(
+        str(coverage_config_path),
+        "Original Bear-Friday Coverage Config",
+    )
+    coverage = coverage_artifact.get("coverage") if isinstance(coverage_artifact, dict) else None
+    profile = research_coverage_profile(candidate)
+    normalized_coverage_windows = [
+        {"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))}
+        for item in coverage_config.get("evaluation_windows", [])
+    ]
+    normalized_run_windows = [
+        {"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))}
+        for item in run_config.get("evaluation_windows", [])
+    ]
+    normalized_coverage_final = {
+        "start": str(coverage_config.get("final_unseen_history", {}).get("start")),
+        "end": str(coverage_config.get("final_unseen_history", {}).get("end")),
+        "access": coverage_config.get("final_unseen_history", {}).get("access"),
+    }
+    normalized_run_final = {
+        "start": str(run_config.get("final_unseen_history", {}).get("start")),
+        "end": str(run_config.get("final_unseen_history", {}).get("end")),
+        "access": run_config.get("final_unseen_history", {}).get("access"),
+    }
+    if (
+        hypothesis.get("hypothesis_id") != "tx-bear-friday-de-risking-exploratory-reassessment"
+        or hypothesis.get("engine_id") != "tx-bear-friday-de-risking-intraday"
+        or hypothesis.get("evaluation_use") != "exploratory_performance_screen_only"
+        or original_hypothesis_hash != "3a8df740c18f8cf6c1e2be8b7ba1537593c8277a4cd5ad57d248cc0e4626102a"
+        or candidate_hash != "14c55dc2104989f6bb3ea458514c17b563568c2c94bb3369b5e42bed1d50207b"
+        or candidate.get("engine_id") != hypothesis.get("engine_id")
+        or coverage_artifact.get("candidate_source", {}).get("sha256") != candidate_hash
+        or coverage_artifact.get("config", {}).get("sha256") != coverage_config_hash
+        or coverage_artifact.get("decision") != "coverage_insufficient"
+        or coverage_artifact.get("candidate_coverage_profile") != profile
+        or coverage_artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile)
+        or coverage_artifact.get("performance_metrics_calculated") is not False
+        or coverage_artifact.get("signal_generated") is not False
+        or not isinstance(coverage, dict)
+        or coverage.get("eligible_regime_observations") != 112
+        or coverage.get("eligible_long_events") != 0
+        or coverage.get("eligible_short_events") != 112
+        or coverage.get("window_event_counts") != {"old_stress": 65, "recent_oos_1": 38, "recent_oos_2": 9}
+        or coverage.get("applicable_regime_observations") != {"Bear|High": 80, "Bear|Low": 2, "Bear|Normal": 30}
+        or coverage.get("failed_gates") != ["minimum_recent_oos_2_events"]
+        or original_hypothesis.get("performance_gate_if_coverage_passes", {}).get("costs_per_side") != [6, 8]
+        or run_config.get("status") != "frozen"
+        or run_config.get("mode") != "research"
+        or run_config.get("engine_id") != hypothesis.get("engine_id")
+        or run_config.get("product") != "TX"
+        or run_config.get("session") != "day"
+        or str(run_config.get("start_date")) != "2010-01-04"
+        or str(run_config.get("end_date")) != "2025-08-19"
+        or str(run_config.get("evaluation_start_date")) != "2010-01-04"
+        or str(run_config.get("evaluation_end_date")) != "2025-08-19"
+        or normalized_run_windows != normalized_coverage_windows
+        or normalized_run_final != normalized_coverage_final
+        or float(run_config.get("cost_points_per_side", -1)) not in {6.0, 8.0}
+        or run_config.get("parameter_search") != "forbidden"
+        or run_config.get("evaluation_use") != "exploratory_performance_screen_only"
+        or any(
+            run_config.get(field) != "none"
+            for field in ("signal_effect", "paper_effect", "risk_effect", "broker_effect", "live_effect")
+        )
+    ):
+        raise CliError(
+            4,
+            "bear_friday_binding_invalid",
+            "Bear-Friday reassessment must match the original Hypothesis, Candidate, Coverage, costs and sealed window",
+        )
+    coverage_hash = file_hash(coverage_path)
+    binding = {
+        "decision": "coverage_insufficient",
+        "evidence_use": "exploratory_performance_screen_only",
+        "lifecycle_effect": "none",
+        "original_hypothesis_sha256": original_hypothesis_hash,
+        "candidate_sha256": candidate_hash,
+        "coverage_config_sha256": coverage_config_hash,
+        "coverage_artifact_sha256": coverage_hash,
+        "eligible_total_events": 112,
+        "eligible_long_events": 0,
+        "eligible_short_events": 112,
+        "window_event_counts": {"old_stress": 65, "recent_oos_1": 38, "recent_oos_2": 9},
     }
     return binding, [
         {"type": "original_research_hypothesis", "path": str(resolved_references["original_hypothesis"][0]), "sha256": original_hypothesis_hash},
@@ -23745,6 +23894,13 @@ def command_run(args: argparse.Namespace):
             strategy_hash,
             config,
         )
+    if engine_id == "tx-bear-friday-de-risking-intraday":
+        coverage_binding, coverage_binding_evidence = load_bear_friday_coverage_binding(
+            strategy,
+            strategy_path,
+            strategy_hash,
+            config,
+        )
     regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
     product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
     validate_product_alignment(strategy, product_spec, args.data, config)
@@ -23805,6 +23961,7 @@ def command_run(args: argparse.Namespace):
         "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
         "txo-oi-strike-magnet-sideway-reversion-intraday",
         "txo-oi-center-migration-regime-continuation-intraday",
+        "tx-bear-friday-de-risking-intraday",
         "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     }:
         if product_spec is None:
@@ -24160,6 +24317,10 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "txo_oi_center_migration.py").resolve()
         )
+    elif engine_id == "tx-bear-friday-de-risking-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "bear_friday_intraday.py").resolve()
+        )
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "range_contraction_intraday.py").resolve()
@@ -24440,6 +24601,22 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except TxoOiCenterMigrationError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-bear-friday-de-risking-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "Bear-Friday requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_bear_friday_intraday(
+                    series,
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except BearFridayIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
             if regime_spec is None:

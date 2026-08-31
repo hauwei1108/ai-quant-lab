@@ -1,0 +1,47 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bear-friday-de-risking-exploratory-reassessment
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-31T22:35:00+08:00
+owner: Research Agent
+engine_id: tx-bear-friday-de-risking-intraday
+evaluation_use: exploratory_performance_screen_only
+market: {product: TX, session: day, frequency: daily}
+parameters:
+  timezone: Asia/Taipei
+  eligible_iso_weekday: 5
+  holiday_substitution: none
+  preholiday_filter: none
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  minimum_trading_days_to_expiry: 3
+  maximum_prior_regime_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+original_hypothesis:
+  path: workspace/research/cycles/research-20260825-tx-bear-friday-de-risking/hypotheses/tx-bear-friday-de-risking-0.1.0.yaml
+  sha256: 3a8df740c18f8cf6c1e2be8b7ba1537593c8277a4cd5ad57d248cc0e4626102a
+original_candidate:
+  path: workspace/research/cycles/research-20260825-tx-bear-friday-de-risking/candidates/tx-bear-friday-de-risking-0.1.0.yaml
+  sha256: 14c55dc2104989f6bb3ea458514c17b563568c2c94bb3369b5e42bed1d50207b
+original_coverage:
+  path: workspace/research/cycles/research-20260825-tx-bear-friday-de-risking/coverage/pre-holdout-coverage.json
+  sha256: b582286b8c18500fae0bf009f573311701f6eae82fedb1e79ecd3d5ed1f24fcb
+sample_plan:
+  old_stress: 2010-01-04 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+parameter_search: forbidden
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

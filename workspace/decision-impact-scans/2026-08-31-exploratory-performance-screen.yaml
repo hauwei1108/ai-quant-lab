@@ -28,6 +28,7 @@ affected_callers:
   - tools/backtest/bin/backtest.py
   - tools/backtest/lib/opening_vwap_acceptance_intraday.py
   - tools/backtest/lib/txo_oi_center_migration.py
+  - tools/backtest/lib/bear_friday_intraday.py
   - tools/REGISTRY.yaml
 runtime_and_operations:
   aws_runtime: unchanged
@@ -39,8 +40,9 @@ data_and_secrets:
   new_external_data_contract: none
   secrets: none
 verification:
-  backtest_tests: 316_passed
+  backtest_tests: 320_passed
   skill_validation: passed
   bear_vwap_baseline_and_stress_integrity: passed
   txo_oi_center_baseline_and_stress_integrity: passed
+  bear_friday_baseline_and_stress_integrity: passed
 unresolved_items: 0
