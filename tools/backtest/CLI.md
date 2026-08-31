@@ -179,6 +179,15 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   Coverage固定要求總數100、多空各30、2019–2022與2023–2025各40，不計return、PnL、勝率、
   Sharpe、最佳交易或Signal，並禁止讀取2025-08-20之後資料。此Engine不支援`run`、Strategy
   Qualification、Paper、Risk、Broker、Automation、Deployment或Live。
+- `tx-bull-opening-vwap-oi-center-downward-veto-intraday` 是 Coverage-only interaction Engine。它先
+  使用前一完成日 Bull Regime 與執行日 08:46–09:15 HLC3 成交量 VWAP，找出 09:15 close 嚴格站上
+  VWAP 的原始多方機會；再使用前一完成日、同一月契約的 Call＋Put OI 加權重心移動作為 veto。
+  重心移動小於等於 `-0.25%` 時只取消多單，其他有效移動保留原多單；OI 不得建立空單、反轉、加碼
+  或改變信心。缺少完整 OI 鏈、同契約移動、日期交集、到期安全或前日資料時必須 cash。Coverage
+  固定要求保留多單至少100筆、2020–2022與2023–2025各30筆，且至少20筆原始多單被 veto；它只
+  回報保留、取消與資料缺漏計數，不計 return、PnL、勝率、Sharpe 或 Signal，並禁止讀取
+  2025-08-20之後資料。此 Engine 不支援 `run`、Strategy Qualification、Paper、Risk、Broker、
+  Automation、Deployment 或 Live。
 - `txo-atm-implied-move-bear-continuation-intraday` 是 coverage-only Research Engine。它使用 FinMind
   `TaiwanOptionDaily` 的月契約日盤資料，選距第三個星期三 15–45 日、與同月份 TX 參考價最接近且
   誤差不超過 0.005 的同履約價 ATM Call／Put；兩腿須有正結算價與至少一口未平倉。固定指標為

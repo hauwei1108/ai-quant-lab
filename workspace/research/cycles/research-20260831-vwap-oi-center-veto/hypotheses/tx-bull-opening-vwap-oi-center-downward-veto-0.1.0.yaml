@@ -38,6 +38,8 @@ oi_veto:
   weighted_center: sum_strike_times_combined_open_interest_divided_by_sum_combined_open_interest
   comparison: current and previous complete observations must use the same option contract
   maximum_center_observation_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_execution_calendar_gap_days: 4
   normalized_migration: current_center_minus_previous_center_divided_by_current_TX_settlement
   downward_veto_threshold_inclusive: -0.0025
   upward_flat_or_below_absolute_threshold_with_valid_observation: retain_base_long

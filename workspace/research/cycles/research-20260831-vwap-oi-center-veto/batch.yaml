@@ -2,11 +2,11 @@ research_batch_schema_version: 1
 cycle_id: research-20260831-vwap-oi-center-veto
 created_at: 2026-08-31T11:50:00+08:00
 owner: Research Agent
-status: blocked_by_registered_tool_gap
+status: completed_coverage_insufficient
 mode: research
 context: workspace/context/tx-bull-opening-vwap-oi-center-veto-research-1.0.0.yaml
 objective: 驗證 prior-day TXO OI 重心向下是否只作為 Bull 早盤 VWAP 多單的有效 veto。
-owner_approval: Owner approved the proposed Track B veto direction in the current thread before combination coverage or performance results.
+owner_approval: Owner approved the Track B veto direction and later the exact Coverage-only engine before any combination event count or performance result.
 research_family: tx-bull-opening-vwap-oi-center-veto
 maximum_ideas: 1
 formal_hypotheses_selected: 1
@@ -20,11 +20,11 @@ memory_recall:
   base_vwap_recall_sha256: 39ffe30d4cd55431d894526d4e246db5754e3d88f692a95b5ce592c9982d51e2
   oi_center_recall: workspace/memory/recalls/2026-08-31/memory-recall-2048cd00fb0cad67efd4.json
   oi_center_recall_sha256: 713c8625fe51eae50ce1469c3b7d626c4bc3f6d51bff99a3cc02ef0f811a8a13
-  conclusion: No exact interaction was recalled. The rejected cost-destroyed VWAP base and coverage-insufficient OI-center strategy were explicitly recalled and may only be recycled as fixed parent signals.
+  conclusion: No exact interaction was recalled. The rejected cost-destroyed VWAP base and coverage-insufficient OI-center strategy were explicitly recalled and recycled only as fixed parent signals.
 library_snapshot: library-snapshot.yaml
 idea: ideas/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
 hypothesis: hypotheses/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
-hypothesis_sha256: 151a14215299aee3c5c34674f03fdd318b62b0ecadfbf99ee45747ec98194b59
+hypothesis_sha256: 8823ba66ac4fcfefc8446860bdc0d0652bf55b1b434da983494d80f43acbeb02
 candidate_draft: candidates/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
 coverage_config: configs/pre-holdout-coverage.yaml
 sample_recency:
@@ -35,19 +35,43 @@ sample_recency:
   evaluation_use: exploratory_only
 coverage:
   attempted: true
-  event_count_seen: false
+  event_count_seen: true
   performance_seen: false
-  capability_status: registered_tool_gap
-  run_id: d7d8b293e5384c308c02177d299e3e0b
-  error_code: research_coverage_engine_invalid
-  artifact_created: false
+  capability_status: implemented_coverage_only
+  initial_tool_gap_run_id: d7d8b293e5384c308c02177d299e3e0b
+  run_id: 2af69cbc01b54cddab400c8e0bd8a2ba
+  precheck_id: coverage-d84edd695018866fc9ec
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: 7cbc07157b66cd5a7dc41632db5a6ff988b0d54000b8dd4c6bad855b688d5387
+  decision: coverage_insufficient
+  events:
+    raw_bull_vwap_opportunities: 197
+    valid_oi_filter_opportunities: 74
+    retained_long: 72
+    required_retained_long: 100
+    vetoed_conflicts: 2
+    required_vetoed_conflicts: 20
+  recent_windows:
+    recent_oos_1: {retained: 17, vetoed: 0, required_retained: 30}
+    recent_oos_2: {retained: 55, vetoed: 2, required_retained: 30}
+  failed_gates: [minimum_total_events, minimum_long_events, minimum_vetoed_conflict_events, minimum_recent_oos_1_events]
   tool_gap: tool-gaps/vwap-oi-center-veto-coverage.md
 data_reuse:
   vwap_parent_result: rejected_cost_destroyed
   oi_center_parent_result: coverage_insufficient_as_standalone_strategy
-  exact_combination_result_seen: false
+  exact_combination_result_seen: coverage_only
   independent_historical_validation_allowed: false
 platform_change:
-  approved: false
-  note: Research direction approval does not authorize adding a new Backtest engine; exact Coverage-only capability is now documented and awaits Owner approval.
+  approved: true
+  completed: true
+  engine_id: tx-bull-opening-vwap-oi-center-downward-veto-intraday
+  engine_version: 2.2.0
+  run_support: false
+  signal_support: false
+verification:
+  backtest_tests: 297 passed
+  strategy_tests: 36 passed
+  parent_real_data_parity: {opening_vwap: 197, oi_center: 97}
+  future_option_observations_used: 0
+  final_unseen_opened: false
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

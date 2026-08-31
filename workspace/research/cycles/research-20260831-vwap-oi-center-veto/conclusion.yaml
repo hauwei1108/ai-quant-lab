@@ -1,32 +1,68 @@
 research_conclusion_schema_version: 1
 cycle_id: research-20260831-vwap-oi-center-veto
-created_at: 2026-08-31T11:51:00+08:00
+created_at: 2026-08-31T12:12:00+08:00
 owner: Research Agent
-status: blocked_by_registered_tool_gap
-decision: coverage_not_started_engine_missing
-plain_language_conclusion: 組合規則已在看新筆數或損益前固定，但現有工具只能分別計算 VWAP 與 OI 重心，還不能依正確日期把 OI 向下訊號只當作多單取消條件。因此目前尚不知道樣本是否足夠，也沒有看到任何新績效。
+status: completed
+decision: coverage_insufficient_no_performance
+reject_taxonomy: {primary: B_insufficient_coverage, secondary: G_filter_signal_too_rare_at_frozen_threshold}
+plain_language_conclusion: 原始 Bull VWAP 多單有197筆，但只有74筆能依凍結規則正確配到前一天 OI 重心，其中僅2筆真的遇到向下警告而被取消。保留72筆低於100筆門檻，舊近期窗口17筆低於30筆，而且取消事件遠低於20筆，因此無法可靠檢驗這個 filter 是否有用；依法不看損益，也不降低0.25%門檻救援。
 selection_integrity:
   exact_combination_result_seen_before_freeze: false
   parent_results_disclosed_before_freeze: true
   parameter_search_used: false
   thresholds_changed_after_results: false
+  added_parent_safety_parameters_before_any_event_count: {minimum_trading_days_to_expiry: 3, maximum_execution_calendar_gap_days: 4}
   final_unseen_content_accessed: false
-coverage_attempt:
+tool_resolution:
+  engine_id: tx-bull-opening-vwap-oi-center-downward-veto-intraday
+  engine_version: 2.2.0
+  coverage_only: true
+  run_support: false
+  signal_support: false
+  parent_real_data_parity: {opening_vwap_events: 197, oi_center_events: 97}
+coverage:
   command: backtest coverage
-  run_id: d7d8b293e5384c308c02177d299e3e0b
-  timestamp: 2026-08-31T11:50:40.903235+08:00
-  status: error_before_data
-  error_code: research_coverage_engine_invalid
-  event_count_seen: false
-  performance_seen: false
-  output_artifact_created: false
-tool_gap: tool-gaps/vwap-oi-center-veto-coverage.md
+  run_id: 2af69cbc01b54cddab400c8e0bd8a2ba
+  precheck_id: coverage-d84edd695018866fc9ec
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: 7cbc07157b66cd5a7dc41632db5a6ff988b0d54000b8dd4c6bad855b688d5387
+  decision: coverage_insufficient
+  observed:
+    raw_bull_vwap_opportunities: 197
+    valid_oi_filter_opportunities: 74
+    retained_long_events: 72
+    vetoed_conflict_events: 2
+    recent_oos_1_retained: 17
+    recent_oos_1_vetoed: 0
+    recent_oos_2_retained: 55
+    recent_oos_2_vetoed: 2
+  required:
+    retained_long_events: 100
+    vetoed_conflict_events: 20
+    each_recent_window_retained: 30
+  failed_gates: [minimum_total_events, minimum_long_events, minimum_vetoed_conflict_events, minimum_recent_oos_1_events]
+  data_quality:
+    missing_or_invalid_oi_filter_cash: 100
+    calendar_gap_cash: 2
+    expiry_cash: 21
+    contract_mismatch_cash: 0
+    future_option_observations_used: 0
+  performance: {execution: not_run, metrics_calculated: false, signal_generated: false}
+interpretation:
+  - 0.25% 向下 OI 重心衝突只碰到2筆原始多單，太少，不能作為可驗證的交易品質 filter。
+  - 主要損失來自兩個父訊號的可用資料交集，而不是已證明 filter 沒有預測能力。
+  - 不得放寬 OI 門檻、到期區間、VWAP 時間或資料缺漏規則來增加樣本；若改規則必須是新的假設與新的前瞻證據。
+research_frontier:
+  rejected_exact_rule: prior-day TXO OI center migration at or below -0.25 percent as the sole veto for Bull opening VWAP longs
+  retained_value: Track B 仍值得繼續，但下一個 filter 必須是每日自然可得、與原始訊號有較高交集的資訊，而不是稀有事件。
+  next_direction_requirement: 事前選擇一個高覆蓋率 daily filter，仍只允許 veto，先要求至少100筆保留事件與足夠的衝突事件。
 frozen_files:
   hypothesis: hypotheses/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
-  hypothesis_sha256: 151a14215299aee3c5c34674f03fdd318b62b0ecadfbf99ee45747ec98194b59
+  hypothesis_sha256: 8823ba66ac4fcfefc8446860bdc0d0652bf55b1b434da983494d80f43acbeb02
   candidate: candidates/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
-  candidate_sha256: e82073b7a59b77d839a0bbab9923a00476339cccb98c2fd301d0ad400e616c46
+  candidate_sha256: d54968622be53a8ca401145af71188b254a56a0424494762b2bd2f4ddbd116b4
   config: configs/pre-holdout-coverage.yaml
-  config_sha256: 16d4ef8f9f25444493029fb35728875f82f233131c55e3971dc1b6732378f7d3
-next_step: Owner approval is required to add the exact Coverage-only engine; after that, rerun only frozen pre-holdout Coverage before any performance work.
+  config_sha256: 9583a6417a95a54bf24524e19c49f8f927a2a1195aaa1843d1bcbc736b309220
+final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_read}
+next_step: Do not run performance. Return to Track B discovery and preselect a naturally high-coverage daily veto mechanism.
 effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

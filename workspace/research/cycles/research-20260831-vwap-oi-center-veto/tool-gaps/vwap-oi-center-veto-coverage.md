@@ -28,6 +28,13 @@ Add research-only Coverage engine `tx-bull-opening-vwap-oi-center-downward-veto-
 
 The public verification seam is the existing `backtest coverage` command. Existing parent-engine real-data counts must remain unchanged. No `run`, performance, Signal, Strategy registration, Paper or deployment support is authorized by this Tool Gap.
 
-## Current authority
+## Resolution
 
-Research direction approval does not approve this platform modification. Coverage and this research cycle remain stopped until the Owner explicitly approves adding the Coverage-only engine.
+The Owner explicitly approved the exact Coverage-only implementation in the current thread. Backtest Engine `2.2.0` now exposes the engine only through `backtest coverage`; it remains absent from `supported_strategies` and `RESEARCH_HYPOTHESIS_ENGINES`.
+
+- Targeted and full Backtest tests: 297 passed.
+- Strategy tests: 36 passed.
+- Parent real-data parity: opening VWAP 197 events; OI-center migration 97 events.
+- Frozen combined Coverage run: `2af69cbc01b54cddab400c8e0bd8a2ba`.
+- Result: 72 retained events and 2 vetoed conflicts; Coverage insufficient.
+- Performance, Signal, Strategy registration, Paper, Risk, Broker, Automation, Deployment and Live effects: none.

@@ -31,6 +31,8 @@ parameters:
   weighted_center_formula: sum_strike_times_combined_oi_divided_by_sum_combined_oi
   center_comparison: consecutive_complete_same_option_contract
   maximum_center_observation_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_execution_calendar_gap_days: 4
   normalization: current_center_minus_previous_center_divided_by_current_tx_settlement
   downward_veto_threshold_inclusive: -0.0025
   entry_timestamp: '09:16'
@@ -41,6 +43,8 @@ parameter_space:
   expiry_calendar_days: [{minimum: 5, maximum: 20}]
   minimum_distinct_paired_strikes: [10]
   maximum_center_observation_calendar_gap_days: [4]
+  minimum_trading_days_to_expiry: [3]
+  maximum_execution_calendar_gap_days: [4]
   downward_veto_threshold_inclusive: [-0.0025]
 parameter_constraints:
   - OI is veto-only and cannot create short exposure, reverse a position, add size or change confidence.

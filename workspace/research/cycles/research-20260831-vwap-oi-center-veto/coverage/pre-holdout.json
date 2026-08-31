@@ -1,0 +1,1044 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
+    "event_filter": {
+      "minimum_long_events": 100,
+      "minimum_recent_window_events": {
+        "recent_oos_1": 30,
+        "recent_oos_2": 30
+      },
+      "minimum_short_events": 0,
+      "minimum_total_events": 100,
+      "minimum_vetoed_conflict_events": 20,
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2020-03-23"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ]
+    },
+    "minimum_eligible_regime_observations": 100,
+    "parameters": {
+      "base_signal": {
+        "bar_price_formula": "typical_price_hlc3",
+        "comparison": "close_strictly_above_vwap",
+        "entry_timestamp": "09:16",
+        "exit_timestamp": "13:45",
+        "observation_end_timestamp": "09:15",
+        "observation_start_timestamp": "08:46",
+        "required_complete_bars": 30,
+        "specialist": "bull_long",
+        "weighting_field": "volume"
+      },
+      "oi_veto": {
+        "center_comparison": "consecutive_complete_same_option_contract",
+        "combined_open_interest_formula": "call_open_interest_plus_put_open_interest",
+        "expiry_calendar_days": {
+          "maximum": 20,
+          "minimum": 5
+        },
+        "maximum_center_observation_calendar_gap_days": 4,
+        "maximum_execution_calendar_gap_days": 4,
+        "minimum_distinct_paired_strikes": 10,
+        "minimum_trading_days_to_expiry": 3,
+        "missing_or_ambiguous_observation_result": "cash",
+        "monthly_contract_only": true,
+        "normalization": "current_center_minus_previous_center_divided_by_current_tx_settlement",
+        "option_session": "position",
+        "require_call_and_put_same_strike": true,
+        "source_day": "prior_complete_day",
+        "valid_non_veto_migration_result": "retain_base_long",
+        "veto_when_migration_at_or_below": -0.0025,
+        "weighted_center_formula": "sum_strike_times_combined_oi_divided_by_sum_combined_oi"
+      }
+    },
+    "product": "TX",
+    "regime_attribution_lag": "prior_complete_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bull",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bear",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "27059eac4a9ff24f89513b5f5266c21d51a838f14279e91827fa14366aad8e1a",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-vwap-oi-center-veto\\candidates\\tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml",
+    "sha256": "d54968622be53a8ca401145af71188b254a56a0424494762b2bd2f4ddbd116b4"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2020-03-23",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-vwap-oi-center-veto\\configs\\pre-holdout-coverage.yaml",
+    "sha256": "9583a6417a95a54bf24524e19c49f8f927a2a1195aaa1843d1bcbc736b309220",
+    "start_date": "2020-03-23"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bull|High": 23,
+      "Bull|Low": 26,
+      "Bull|Normal": 23
+    },
+    "calendar_gap_cash_observations": 2,
+    "chain_ready_observations": 709,
+    "classification_ready_observations": 1046,
+    "close_not_above_vwap_cash_observations": 639,
+    "contract_mismatch_cash_observations": 0,
+    "eligible_long_events": 72,
+    "eligible_regime_observations": 72,
+    "eligible_regime_ratio": 0.05458680818802123,
+    "eligible_short_events": 0,
+    "evaluation_observations": 1319,
+    "expiry_cash_observations": 21,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_long_events",
+      "minimum_vetoed_conflict_events",
+      "minimum_recent_oos_1_events"
+    ],
+    "forbidden_regime_cash_observations": 472,
+    "future_option_observations_used": 0,
+    "futures_reference_observations": 709,
+    "incomplete_minute_day_cash_observations": 10,
+    "market_day_observations": 1319,
+    "minimum_eligible_regime_observations": 100,
+    "minimum_recent_window_events": {
+      "recent_oos_1": 30,
+      "recent_oos_2": 30
+    },
+    "minimum_vetoed_conflict_events": 20,
+    "missing_or_invalid_oi_filter_cash_observations": 100,
+    "monthly_contract_observations": 709,
+    "performance_metrics_calculated": false,
+    "raw_bull_vwap_opportunities": 197,
+    "recent_window_event_counts": {
+      "recent_oos_1": 17,
+      "recent_oos_2": 55
+    },
+    "recent_window_veto_counts": {
+      "recent_oos_1": 0,
+      "recent_oos_2": 2
+    },
+    "same_contract_migration_ready_observations": 635,
+    "session_intersection_observations": 1319,
+    "signal_generated": false,
+    "valid_oi_filter_opportunities": 74,
+    "vetoed_conflict_events": 2,
+    "zero_or_invalid_opening_volume_cash_observations": 0
+  },
+  "created_at": "2026-08-31T12:11:47.212036+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-vwap-oi-center-veto\\candidates\\tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml",
+      "sha256": "d54968622be53a8ca401145af71188b254a56a0424494762b2bd2f4ddbd116b4",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-vwap-oi-center-veto\\configs\\pre-holdout-coverage.yaml",
+      "sha256": "9583a6417a95a54bf24524e19c49f8f927a2a1195aaa1843d1bcbc736b309220",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-03-23_2020-04-21.f5cc756acf804e6d9ec6d59e5351d7bc.jsonl",
+      "manifest_sha256": "bac500ae7b45f2a008b285e93228cce8b0ecf0ef496b4aa91ef0e3671516a9e4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-03-23_2020-04-21.f5cc756acf804e6d9ec6d59e5351d7bc.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "fb28f879f39cf58f6d7f1de6932f481d2d2c5be33a2cfb20331a291e452b1c4e",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-04-22_2020-05-06.c2eb8722976e49cd9534a4e29f7cd241.jsonl",
+      "manifest_sha256": "cd1c884511c7077f0ee5056188a21e8b2a2479b7d301b9036d36656ba8122b48",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-04-22_2020-05-06.c2eb8722976e49cd9534a4e29f7cd241.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "026f44b94fa39a9c2f256bdae047fe78129c3f5d2bf349cd13a08f8b30e2e72a",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-07_2020-05-14.231aa00fe1164d119d9f9808959e5973.jsonl",
+      "manifest_sha256": "7799ba260d050cd7827e01ca0df0223bc0d5957b5d8955d9119b57b7bd8d0937",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-07_2020-05-14.231aa00fe1164d119d9f9808959e5973.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "cd9a4f9096bf6c656257233261087e7380516ace0b0b8208e6b469b49a5bc79c",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-15_2020-05-18.eb6617ba3b4742f58697800b69810e4e.jsonl",
+      "manifest_sha256": "1f73f356b7328cb1126f5d547c7522470bac6fd5924462b777944447196c21f2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-15_2020-05-18.eb6617ba3b4742f58697800b69810e4e.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "90cbdd319b6ca089706ef56d1651b2ab4e35cdbf5a83e6e547a8ce07b227d2a3",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-19_2020-05-19.76a4973bc0674e3996fc206d9691099a.jsonl",
+      "manifest_sha256": "f5bded58462f33819d3ab7a4fd2240d73a414ae99031f101bdad51a25dc1e030",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-19_2020-05-19.76a4973bc0674e3996fc206d9691099a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8c38363bb56f24111b87ba64e533183834fa62b9b209416f145ff8eedb45a52a",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-21_2020-05-21.6708cf0db4234a2caa96e98c332c9c95.jsonl",
+      "manifest_sha256": "705ab6cf97d24a68edf36854805c4cf3a31e6ebd2733560959f2feec9764546c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-21_2020-05-21.6708cf0db4234a2caa96e98c332c9c95.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8c58eb46310182687a028c1d13d3cd3ff0015d329afafe1a6b94c2b0dbe88e26",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-22_2020-06-05.5c7ff79affcd4768be60f9430460a562.jsonl",
+      "manifest_sha256": "314b55a41ccacc0e811633c1c618e6c49de9aa0fe54bf7019435cc2af15d83f3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-05-22_2020-06-05.5c7ff79affcd4768be60f9430460a562.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "241fc2b3c03afe50d3fe92ee73da75ccb5212f7b8572baca58600f6f2dcbb25c",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-06_2020-06-09.bf5d9bc310c54ad696b9b5f5a37b0c66.jsonl",
+      "manifest_sha256": "80269e8e5ba463709c81c13bc7ebbf6786e60e3aceb944542928d02e2972a521",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-06_2020-06-09.bf5d9bc310c54ad696b9b5f5a37b0c66.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "a05a89575b0f93a75c26fabb5bc1f980a7aed4331f8405fcee6e06d50597a457",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-10_2020-06-11.e59b7190ea5b42b1b1ff596dd1a91929.jsonl",
+      "manifest_sha256": "622dc574032c9135ab19dbf9d877bbf118028ee067918c5c35e956dd40a54dfb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-10_2020-06-11.e59b7190ea5b42b1b1ff596dd1a91929.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "a5a9929771f35b81663bbbd55f59813077f279c58772b929f86c1182c66a0a9f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-12_2020-06-12.9222bd9676ab4e44a32e6e5d35564a4c.jsonl",
+      "manifest_sha256": "9caf5d433acdf193d7f1bef85c0b9a06b05aa8b0936ef4aacd4fc9bc5346c063",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-12_2020-06-12.9222bd9676ab4e44a32e6e5d35564a4c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "2da712ba96d27e9231c515eabb5ccc64ff12492d6193a0649441d6420e561e63",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-14_2020-06-17.b9b84f3d945f458599a4bf70dcc341ab.jsonl",
+      "manifest_sha256": "f96fcf87cc3ac50bf6ac1c0e0902506e81f01cbaf3994076118e8ed704f3263f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-14_2020-06-17.b9b84f3d945f458599a4bf70dcc341ab.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b772c4717b4939075d8b2f7133f0c056325b6f805745c234bd1e6656c3f20ef2",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-18_2020-06-19.d2c088aa373a4bfcbba4300b0d76fa43.jsonl",
+      "manifest_sha256": "93756e622e16cc5517b1a8b47068a6eb55d03c0532c0aef5d4ff3d9fc9af48db",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-18_2020-06-19.d2c088aa373a4bfcbba4300b0d76fa43.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8d657873585c574828ac731c42a07e3381b979188608a50a32442e5312d94710",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-22_2020-07-21.915a9a5004264ddc8aca60171d15d08b.jsonl",
+      "manifest_sha256": "d9b511fcf9acb6fe5c35d9c0523baa48247e11f759978cdb8f511f429eb4fe95",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-06-22_2020-07-21.915a9a5004264ddc8aca60171d15d08b.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "bf3e044bc8e3ab86acef87cf2e8b4c0ec87222c454324e93d3e28e5499f7b4b7",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-07-22_2020-08-05.d8c653f3a0144ff2951f3d283c0146a0.jsonl",
+      "manifest_sha256": "f0155546fd0d21f31ede992062718054e465b29f7b98bd9d42802bef635a8cc5",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-07-22_2020-08-05.d8c653f3a0144ff2951f3d283c0146a0.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "90fe9bf965e194299e3b9f97a9160218cff91ccfcd8d46e0a5bb5e065d025ce8",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-06_2020-08-13.45e5c3d70ed240c6a2571c4217e2e207.jsonl",
+      "manifest_sha256": "fd8c650426134b708b16f95ef3fc708d2a1b2f0387cd1ef2d0a6eae771b0e3ff",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-06_2020-08-13.45e5c3d70ed240c6a2571c4217e2e207.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "e0fc29187b121e5095f323612b9168293372eac3dfc2b62b37b2b164a7c52ab6",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-14_2020-08-17.94c18ddb2f6645af8d3c09173345b652.jsonl",
+      "manifest_sha256": "ec0665f71eae8474b5e1437f3a286dbded53ca86545245c9aaa4f2be85b898de",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-14_2020-08-17.94c18ddb2f6645af8d3c09173345b652.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "890f8ab784c8b5fcf4183486f9e2a5b3baf1998a7f40d7db527cb61c6c5ed624",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-18_2020-08-18.96d503d8c9b94149ad4e50b46901f9f5.jsonl",
+      "manifest_sha256": "4de5c9baea7e11ba69a45d9b6e6d3cc1ea9a69b24f88dd71d367f6b01ecdba2a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-18_2020-08-18.96d503d8c9b94149ad4e50b46901f9f5.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "de14fd7f35bfbe2f53fa584d60c6a0e71c1df6fd36cdde8ca89582267c202b22",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-19_2020-09-17.950b958e0f784ba1951fdadd2b5ec224.jsonl",
+      "manifest_sha256": "710d4047dff2e4e03d3057a3055b3207dff874b3ffde107df6442ddc39f6aa63",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-08-19_2020-09-17.950b958e0f784ba1951fdadd2b5ec224.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "36426353cc56371f85c7e99a8e01aa4e05e999702b19f010c13c517b6bfd18c7",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-09-18_2020-10-16.953980666ece4145ae449469eaa7ddaa.jsonl",
+      "manifest_sha256": "0fca418f2b5b3417433ba971dc8751af8ce0af0df6dfcc4ffd0da7cf5aa68c27",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-09-18_2020-10-16.953980666ece4145ae449469eaa7ddaa.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "2848bb157ddeac3e719c680dfa8b30b6fb9d14db02b6722a2fb072279dbffe72",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-10-19_2020-11-17.34447226fade4fd5b11b9eebe699633e.jsonl",
+      "manifest_sha256": "a5cff37a982d23a2bdc632df399872c3ce5e256a58fa4d4295ddf7891a57c534",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-10-19_2020-11-17.34447226fade4fd5b11b9eebe699633e.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "bc8da106e4423eb17ac5eee4349547c1fc834f84bba58813d16dff9b1d10a3a7",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-11-18_2020-12-17.79b35a848c8e49df945d61ac3f8baec6.jsonl",
+      "manifest_sha256": "5c0d1fe1af9f84e447e63b7632cb996a05f2c088116d054f372344c7fb206da4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-11-18_2020-12-17.79b35a848c8e49df945d61ac3f8baec6.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "dd9f00ebe54995b15e36a537ac3b278f091881db2195358d8d4967706241597c",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-12-18_2021-01-15.e4f4e499b1b54f5bb15433be290e674a.jsonl",
+      "manifest_sha256": "e7a1ec0b65a992ed9d793b58f95bab6a54e565f4128d2dfc664dc3aa103ffb5b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2020-12-18_2021-01-15.e4f4e499b1b54f5bb15433be290e674a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "7d533d5a8c9d40bb3ca1f063d4d3e7206ab5698f6cfce19eeca9f4fc9a5ad666",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-01-18_2021-02-05.b64b53d466464bc9b83c76438b7f46d3.jsonl",
+      "manifest_sha256": "ebb024b040a1dcf9c17cdf42a04ba9bf77b3b3723e5f7140f77c61b1573c8fd2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-01-18_2021-02-05.b64b53d466464bc9b83c76438b7f46d3.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "e16ac04636a0c925711586372e2b883221b8c53643499200127777c55f71673b",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-02-17_2021-03-18.f6a9b926225e46b1a5f105ca5a1f34a8.jsonl",
+      "manifest_sha256": "22ed4b88e4243cee6d5d8814b67d6d1c2ce7d10abdfd33c954affe6485a1791f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-02-17_2021-03-18.f6a9b926225e46b1a5f105ca5a1f34a8.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "ba6761c211f4b766bf065596ec368e039ea3bd6aa2c56704fe3de002830dd65b",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-03-19_2021-04-16.bcdb140ca41846fead032929c0d8bfb6.jsonl",
+      "manifest_sha256": "c7d6d58353aabbba1fad6c3ea033a59dc2483ead5979a168f9c1de99a2541041",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-03-19_2021-04-16.bcdb140ca41846fead032929c0d8bfb6.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "872ef47e73dc9fffff75dd5bd264fbc509ffea12709bc00484021b2616e9b6d4",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-04-19_2021-05-18.b6b373a037904cb88a1e4099cf55d24c.jsonl",
+      "manifest_sha256": "78fe724bfbb1c49b7940b596bb4cb34d9b881ceb278edc83aa2e1102ba83b604",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-04-19_2021-05-18.b6b373a037904cb88a1e4099cf55d24c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3058df58a2a74b2615c8c73f56eb0e882062515baf745fbaabf603a3f93aefd8",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-05-19_2021-06-17.828cdbb47d4f44c1b2508e8ea18fd750.jsonl",
+      "manifest_sha256": "c285b52ea070aee3475511b673b81e5364323536c3e935716ac9a8e862f61c37",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-05-19_2021-06-17.828cdbb47d4f44c1b2508e8ea18fd750.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "9d84eb41ce1feef95958378a034ce0cdb7df7ecdad087ad2297a634741bd9816",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-06-18_2021-07-16.999df04bc8134151a2a0fa64e9131446.jsonl",
+      "manifest_sha256": "0481d6f007bcaabaa479276ef16f70048dc89c9731b440160497d422395f89d2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-06-18_2021-07-16.999df04bc8134151a2a0fa64e9131446.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "c66d1d75ee42b3a21d9ad43cecce3b5db0e8cdf0f51f4f0982ead360ddef56e1",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-07-19_2021-08-17.0247637d687843c9b76b6489bdefbf25.jsonl",
+      "manifest_sha256": "6c4da986b08f016aa38afbcfcb4189eb772aa38b90224b62850ccab5699097d8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-07-19_2021-08-17.0247637d687843c9b76b6489bdefbf25.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "836b1ef9e4c0c721892183137daddc7744781492d36da1f5a626a54274b489bb",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-08-18_2021-09-16.eaf84ffb586848cd9a1b3663f0d82394.jsonl",
+      "manifest_sha256": "d463d58ed799fee3688bc9ab8bdfadd2d2df4f219627ec02612fdeeba9e128bd",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-08-18_2021-09-16.eaf84ffb586848cd9a1b3663f0d82394.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8d5b97186b01ad838707469f4dbfc8261c745d8380feff1001dde04b013ffb63",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-09-17_2021-10-15.aca943b0fba94c0889f63152f1ff023f.jsonl",
+      "manifest_sha256": "de6749f314a9793015e460bfc3ee1b10a67ed9f119e4dd813320e77021ff2cae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-09-17_2021-10-15.aca943b0fba94c0889f63152f1ff023f.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b7d6c5743a1122bd5b65ac97b7055e83c3102e2e6f21a91acd3c61f2231cea40",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-10-18_2021-11-16.350e86fd87fb46fea495493fb5b12d7c.jsonl",
+      "manifest_sha256": "3a727f1e6073505321985b2a8e10496f382aa37acd3ef6d86ea8f41977ceda7e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-10-18_2021-11-16.350e86fd87fb46fea495493fb5b12d7c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "384a8f09adb51040e5638b45b39024041fc821cf2e58f90c5868167d533fdca8",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-11-17_2021-12-16.6eed5ed3794945f489b3babc5799e268.jsonl",
+      "manifest_sha256": "c27f0c4314067b6336858ed3a89621ef55d7b5f119370c94912cd36da1e42990",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-11-17_2021-12-16.6eed5ed3794945f489b3babc5799e268.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "275fa047e9f6a143fe834daf39c50c130e6bc40d24dc4b28b688b28ef1470d7d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-12-17_2022-01-14.831eebb8377643e0991b6b1f1a36085a.jsonl",
+      "manifest_sha256": "b80308582f1012d10fc1d6b078be4be78ca32ae226f961074c4bbb4e5a6f7a54",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2021-12-17_2022-01-14.831eebb8377643e0991b6b1f1a36085a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "65c226d7ca577e1872d0ab73fe95fd200c731c86f2ba76a4310da83139a2e0e3",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-01-17_2022-02-15.453bfcbbf96d40e9ae5bdf938f6647e8.jsonl",
+      "manifest_sha256": "9751029514d263bb7dafa397d84fa9aa238e31e8cfbffc3ec44f89a847bde8f2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-01-17_2022-02-15.453bfcbbf96d40e9ae5bdf938f6647e8.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "ba950c9300c02897b62aa8c81bf6e761c78543a13fa7d1696b0e4f1fb168f16a",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-02-16_2022-03-17.092b11cda32e4e3490c6dc8d59e618cd.jsonl",
+      "manifest_sha256": "ab1a976141a56a336c9d6e915e51dfc6620da850ed362f5d8356c614d27293c6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-02-16_2022-03-17.092b11cda32e4e3490c6dc8d59e618cd.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d6d5e7bebcab0bae1c801b2d0751091ae34accffba96f28fd54aacbb43447d9d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-03-18_2022-04-15.b299cca2b7594809bc511a10687807b5.jsonl",
+      "manifest_sha256": "33dbb0811670cf604599d2b7eb5a88534fd69525a68e4b648075f4e91a9c9a02",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-03-18_2022-04-15.b299cca2b7594809bc511a10687807b5.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d97ecf986d2e723e4be1a0374de69fc0a3cf2457b62a26c725e321b0d1753563",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-04-18_2022-05-17.da2eda23c97e4c9b97893a5da79a471d.jsonl",
+      "manifest_sha256": "5e6407860b7d140e07b4a328cb82206211206318bfab34ec313ae10356acf057",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-04-18_2022-05-17.da2eda23c97e4c9b97893a5da79a471d.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "aaeaa12f56e7d980e2963ef6eeb467884ce18dfde1e9f9f16a2bae7940e9003c",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-05-18_2022-06-16.a0c738d6c2434c7ab6794ebeafc5198e.jsonl",
+      "manifest_sha256": "ae5a6f06ab75d82c3db0c94a33650bcf172b7a7a9c927e4aeb3a016449a7b5fa",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-05-18_2022-06-16.a0c738d6c2434c7ab6794ebeafc5198e.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "c8d98c2a7a4fa08f7c7a2dc60b3de9b7695bba2b19b0e0a8ccb03e78c35ac65d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-06-17_2022-07-15.79332325041949d19f7b578afaa167a6.jsonl",
+      "manifest_sha256": "17bf98bd038e3289cd16ebafc921ec15339faedb75ff0934876faa83f5e2e99d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-06-17_2022-07-15.79332325041949d19f7b578afaa167a6.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "04b25080ffd7a16662d1e4f7c6acb4be9ef88184d04dba45e2db4648139d8cef",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-07-18_2022-08-16.efac22d5029d4a10a4ff54d24e4c6485.jsonl",
+      "manifest_sha256": "270c807f6cc4143ee40e4fc6ef6853f177e6a5b93344411c4833d6c23161eee9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-07-18_2022-08-16.efac22d5029d4a10a4ff54d24e4c6485.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "092a0b0742d54a1842cd45aa37dfbd832a6d935ec8e749ddd883ee22c96cfdea",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-08-17_2022-09-15.b957aee035314d8dbc4881dbff31e806.jsonl",
+      "manifest_sha256": "f8ed7ad55212ea9ca71a3c0b6a84dbc5c0e42d5a7fd1687f37ee6eb844ae9211",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-08-17_2022-09-15.b957aee035314d8dbc4881dbff31e806.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "2d2a65a7bfecac4e3047eeebd8ad1ee5841b00a29d7dabe494f9bef069001ba3",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-09-16_2022-10-14.dcc854d0e1664a4cb2e8894b70f4e85d.jsonl",
+      "manifest_sha256": "a01cb8ef8bb43b0f1affe21b32aa15e58befde6935602bb80de0e89373bd85bb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-09-16_2022-10-14.dcc854d0e1664a4cb2e8894b70f4e85d.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "de890e1c98f6be0b904a9262f7f1346e8aaadbc657367483d8cb742196730748",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-10-17_2022-11-15.f617b6cae2614c9e83503f8b0ce70a4a.jsonl",
+      "manifest_sha256": "9695f624f9778f985f20e7db8183d3750776b1df315421ce0a1e0ef068923ca0",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-10-17_2022-11-15.f617b6cae2614c9e83503f8b0ce70a4a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "12a8076eaf213099dc7989cf630f19159027f32e312e977a46310e5af5a56286",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-11-16_2022-12-15.e89f341ecff64126b39696d86f22c050.jsonl",
+      "manifest_sha256": "21b91b85123670d6444c1451976efeffc3652f040d74b2b1d6076351705d3a1c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-11-16_2022-12-15.e89f341ecff64126b39696d86f22c050.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "a592001588db7d354665e129ab94199791591060d9a7d7b51f5883de14f951ef",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-12-16_2023-01-13.dddc0091b72a4f65b227816735f4bf33.jsonl",
+      "manifest_sha256": "31ef7153973beb228a6d294e513615c3064955b4394cec81fe6dff99bb20c9c9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2022-12-16_2023-01-13.dddc0091b72a4f65b227816735f4bf33.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "370724a47b4293a1fa1336b0a32e7dbc751a355a36618a56c3f600d76c8ce550",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-01-16_2023-02-14.bcc43a47abe8411e853f703e37fac82b.jsonl",
+      "manifest_sha256": "f98edcc7a3fde6e0cbd16a180a6a9b8f38a5d0da4c546e72dca6c444f0ca6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-01-16_2023-02-14.bcc43a47abe8411e853f703e37fac82b.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8d3a3ba01bae705a8aed6a136a4ee69be8183b8743b25f56a1e03692c9255650",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-02-15_2023-03-16.ee3861f668ca4f29a7129d0a91044f29.jsonl",
+      "manifest_sha256": "b2723299e4e4c56b79c715994e6d27ff454c7c0bf9bad82cf1bf7a1b67fbc1bf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-02-15_2023-03-16.ee3861f668ca4f29a7129d0a91044f29.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "25c8dac0b9b68087e84cc3d976e934cc8f43f59b70e42719c839e314758f5e16",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-03-17_2023-04-14.2793b1f3ad744bb6bbb3d29652f81585.jsonl",
+      "manifest_sha256": "13ddf58c4b10982707f9d0f99e96e4426165ffcfdbcbfba83ca284e4bee02be9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-03-17_2023-04-14.2793b1f3ad744bb6bbb3d29652f81585.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b70141eebe79375364ea7f81f80ad1148d0f5202be0ad0e7025281bef1aa7bf9",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-04-17_2023-05-16.5c722e02f1b34133ab65e923fad73c94.jsonl",
+      "manifest_sha256": "a1770665d8d835f3e54260219d553e0690a0ab76e3fabb5561f63662e63b3935",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-04-17_2023-05-16.5c722e02f1b34133ab65e923fad73c94.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3bb7184c8cb7beae53c9f16ddb918e6224df21ea9f723f00449d32150d5d7d74",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-05-17_2023-06-15.8970e416ed2245b9b7421c78c950a896.jsonl",
+      "manifest_sha256": "df78422bc285a280034c655207e86de814987fef09d6399301a14f5697bda063",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-05-17_2023-06-15.8970e416ed2245b9b7421c78c950a896.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "c8ef4eb5df7ea1de8754ca518cd466805fb0486e337f6e36af5fcbc058e49cb4",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-06-16_2023-07-14.feb4b65a8a234d4c96326b8a16d59320.jsonl",
+      "manifest_sha256": "c92a01c9fb3cf3b77feaabdb80ac8df9d9939c08de09de93f2b71aa256d1f1ca",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-06-16_2023-07-14.feb4b65a8a234d4c96326b8a16d59320.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "ad4b23ba32fa54af83d1de006134809cc672bae221f0320c6bdbe335d7934b54",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-07-17_2023-08-15.0e4b7cec6d4645e2a39f799cd02fdca8.jsonl",
+      "manifest_sha256": "facaf633d96f8788e65f329812aa6ebabcf48a7578ef194b086ec2986994e665",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-07-17_2023-08-15.0e4b7cec6d4645e2a39f799cd02fdca8.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3c90888e06677e50ed4f52ae7d07f2a828ba7fdb87420b0860be0a22c8989dfd",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-08-16_2023-09-14.3f560275847c4f528919e5d274341bf1.jsonl",
+      "manifest_sha256": "c9f0a86cbb55bd350bd49c9565e2fe3e6f1bc230e98f6af2a809c798a0ea3562",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-08-16_2023-09-14.3f560275847c4f528919e5d274341bf1.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d7241dd5baf3e84d498e381d44445c261693e75b0e8d6b2fe9c5098ea9e91df2",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-09-15_2023-10-13.e5151912492f4ee295ee41cfeaf118fe.jsonl",
+      "manifest_sha256": "71bce366e6705c5aa707ac57f0b95511e2b3b7ac96ff8c8ba3b5cdb500b1ccc7",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-09-15_2023-10-13.e5151912492f4ee295ee41cfeaf118fe.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "64ed0b48585deeb38665af125e6c9cf4cd8e3436ac9c42b5b40178009042904f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-10-16_2023-11-14.70467160c16d4b6083f4a08743d98765.jsonl",
+      "manifest_sha256": "5d2ad816d965f09139d3714481f4730f0f653a9c9069d3bc79678fc873879a86",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-10-16_2023-11-14.70467160c16d4b6083f4a08743d98765.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "6ca6ab248210006adedc763f5455a43e2b0a0327d2272230143fd3800c3d60c3",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-11-15_2023-12-14.3fdda273e5f14b82b1fd008eb81616ad.jsonl",
+      "manifest_sha256": "f8edd2267e67c2f641f9eaa2386bab4936b8476ffab8cbfdac1ee4a12577aa65",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-11-15_2023-12-14.3fdda273e5f14b82b1fd008eb81616ad.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b2038314b7ca4df2f138aab77510c3b1afe3069a51709e169cd5b7d71fa62da5",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-12-15_2023-12-29.7acc558d289c49c191f289bcdca1bd95.jsonl",
+      "manifest_sha256": "dc50b06d8ae31c569293a37132b1fb70613c8061681a75764ac1c5ab9600b2ff",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-12-15_2023-12-29.7acc558d289c49c191f289bcdca1bd95.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3ba8ab4dc92373eeef10b9f48ca0243b9a9fce9ccc6a5bf59097bdb851ab3f4f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-01-02_2024-01-31.c3c149948a4340629cc1403c0e8ac607.jsonl",
+      "manifest_sha256": "2e1ccfde2fad43f4f754a161279b5aefb5760f96d2db87e1a2aa08e6a108eb99",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-01-02_2024-01-31.c3c149948a4340629cc1403c0e8ac607.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "6f25c4e8beea0f2e1dd5cbaae4743f20dced7b48dc62b285f7ee67d23a3a0aa2",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-02-01_2024-03-01.908bd93ea7bc4d47bed645833d0bce82.jsonl",
+      "manifest_sha256": "9810210a709763e7a236a4a11742a57b87bcab4f449cff32b87398828a4dd8c2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-02-01_2024-03-01.908bd93ea7bc4d47bed645833d0bce82.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3f9bd8c4da69b3b76f6a1d2a1a1523c702525d43f1dbdf7b406122789535e0e9",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-03-04_2024-04-02.3778914177854a048c2b7f743f14c3d5.jsonl",
+      "manifest_sha256": "a7d37c031e07ab6aff420a29532a9e5931f32f345e3bbdc3313395262b32c91b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-03-04_2024-04-02.3778914177854a048c2b7f743f14c3d5.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "8b15aaa2db464e19b099d4f15c16ac547285055e57c98b61b55ca34c848b793b",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-04-03_2024-05-02.2cfb3763bc0b42ec8864cd4cc034b21c.jsonl",
+      "manifest_sha256": "f73715e3284a01413886b1e2620380806d232f1a8377f7dc23a59af914160e43",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-04-03_2024-05-02.2cfb3763bc0b42ec8864cd4cc034b21c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3aad9ab817f6a766f2dd95b583ecda1edb1c54844886918ee09716e62f3f3cb4",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-05-03_2024-05-31.6d0ae4db64dc446581473ebbe9daed6f.jsonl",
+      "manifest_sha256": "949a4b97079719d0623089e558812591f20e9b549cd6f09128a6f6f725616817",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-05-03_2024-05-31.6d0ae4db64dc446581473ebbe9daed6f.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d3e5b4927c1d93db1f1438ca699849bbad84912975674c6b3c9debc6699e3ada",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-06-03_2024-07-02.95d529f440f444f3bab35663ccd7db69.jsonl",
+      "manifest_sha256": "f4782f9cd00b253959325cdff5c4e1390973cb2add6d3387434083cc306a592a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-06-03_2024-07-02.95d529f440f444f3bab35663ccd7db69.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "1aef66945d540857255cf3da348ce2506c2c05bb985165337d42c860979f28ed",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-07-03_2024-08-01.0965e30916124d7c9705cb62e3ff61e0.jsonl",
+      "manifest_sha256": "2f0a36b22875defc04d625d7697805546f895efe4e63a5a1cdbbba568318de63",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-07-03_2024-08-01.0965e30916124d7c9705cb62e3ff61e0.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "44360a6f51b1bdc038c64807b36a3da61c4ea8d27f4f13467258bb89209f50ab",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-08-02_2024-08-30.df1e1ca56e6c45b2b6817001f40f815a.jsonl",
+      "manifest_sha256": "1896da8e9471bb6f7ba9953a341ab718d7e840869613c5b1a7ee02ca847f52f3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-08-02_2024-08-30.df1e1ca56e6c45b2b6817001f40f815a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "74aa701a0a72a23ec925ebb410a729c5060ca3c38fa6d1d648220c9d28498f1e",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-09-02_2024-10-01.f04057f8d8af4101a2e2b4f4c50bb384.jsonl",
+      "manifest_sha256": "443ebba7c48fe5d9c1a88a4278e2a438af9cf4fa4a97fdcdfd059071e8b8823d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-09-02_2024-10-01.f04057f8d8af4101a2e2b4f4c50bb384.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b464402c671b825643a6799af3f6125130c048ea6fb0f88e00986066b20e673e",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-10-04_2024-11-01.09c9db6d9c5548e99376d6f7b85e287f.jsonl",
+      "manifest_sha256": "4e92d9c7f8d8e402b53ea5e0d4736a9f1330c0188c24d2f614e207b7400e54ee",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-10-04_2024-11-01.09c9db6d9c5548e99376d6f7b85e287f.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "7bd0e0f75c9e95e94937318ecef2b401aabe900e8212d3904016f1c5b8267457",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-11-04_2024-12-03.917ae1bd9fd743ad80d48443895d178b.jsonl",
+      "manifest_sha256": "9eac593e6e5960d2ce2b8f1b8fe7e18954edb29073ddc2c9e9ca47dcc7ecfb65",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-11-04_2024-12-03.917ae1bd9fd743ad80d48443895d178b.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "04bab20e8212d5454792229ccf5eec2266fa3d157352d46114b62c4b0568370d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-12-04_2025-01-02.523a1330ee734730804c0424532fe98a.jsonl",
+      "manifest_sha256": "59478cad7fa742d004bf12e09018e59977ef3e6c98744881655a31fc80a55174",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-12-04_2025-01-02.523a1330ee734730804c0424532fe98a.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d56f55aa044c250fbb072102e27d00f695efa7bc85c27d1405cf691d6358bf62",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-01-03_2025-01-22.af91c3aceee14e16a2d5932fcc1d0d07.jsonl",
+      "manifest_sha256": "817cb45c648fdea05d33d189964ad2419da3c38dc68fd57bac34da134d4d531c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-01-03_2025-01-22.af91c3aceee14e16a2d5932fcc1d0d07.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "4fe29e549f55260c56b3bfdf2f4cbc338c870e27585b3fdf4e078ee1ee32948d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-02-03_2025-03-04.5e7b9b1fbd0645b68b0a1e0b643607b0.jsonl",
+      "manifest_sha256": "b31d921828da282674e673728e8b8d8196953a373a1f8cca05b00babc5da9006",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-02-03_2025-03-04.5e7b9b1fbd0645b68b0a1e0b643607b0.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3dc14998e4c836c5bd92517120dae2409b47e41ccb8419e53d1577954d55a5b2",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-03-05_2025-04-02.ece8267e8da14d6589a8595b3045ea61.jsonl",
+      "manifest_sha256": "d66c9a91196b54d7f9ab592c889b2c022699348f1f5ed496ba9bca997f4d6569",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-03-05_2025-04-02.ece8267e8da14d6589a8595b3045ea61.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "e7a90a9a72f6eaf422a9222bb58bc64ab935fab4cddfd1fc303ead7ee9cb715d",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-04-07_2025-05-06.1015fba40e76439081fe7f43b7509f92.jsonl",
+      "manifest_sha256": "2e5ba9ce34a0ae9e5c4a76e839c667ad607ec907d2c4c154100a46ec256a7348",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-04-07_2025-05-06.1015fba40e76439081fe7f43b7509f92.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "bef81b684dfb57194d56836fb9fb7c9fe8e1cc90f5788f57c95c50af599e5360",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-05-07_2025-06-05.44b16e7c35704b9f8609993c497c9c1f.jsonl",
+      "manifest_sha256": "386f742b98a75f2a2cb5cda405f4d859f44185e5e398238f0afec8e36364d09c",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-05-07_2025-06-05.44b16e7c35704b9f8609993c497c9c1f.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "509475de2e9905e635ebb645bea6f0a9a275902b7dbb0d91601fb31e9828663e",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-06-06_2025-06-30.efeab2c8b3bd46f7a7cf2e3a6f5fb974.jsonl",
+      "manifest_sha256": "4eeb6bf0be89e492827b12ac40eb7af5a5119932fba0f57e751377b4c715397b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-06-06_2025-06-30.efeab2c8b3bd46f7a7cf2e3a6f5fb974.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "79299f63423a7bea7a7696cdf5f57c53e8519f1d24c2ff5d8573a31c3a3eba0f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-07-01_2025-07-30.a059482453e2424e89345586ba52efa8.jsonl",
+      "manifest_sha256": "5d1173185eab65278a47978b16c8450f73c028622c784a9128a76645a84a177b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-07-01_2025-07-30.a059482453e2424e89345586ba52efa8.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "3ae021af3093a9a6528efe2eb10118e760e0aaf6689c1daad9daab322e9e8a2f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-01-03_2023-01-31.84c651272e0f4360b94ed90d62976b6c.jsonl",
+      "manifest_sha256": "867a88997008f9a8e199635ccdca8c5929075464bd9b5eacd4207ffc08c0c5f1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2023-01-03_2023-01-31.84c651272e0f4360b94ed90d62976b6c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "96f2daba189d09b468e23f1f89310cd8990746c7a3f8c12075be727cc02beb80",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-08-20_2024-09-18.dff3a34bf4834cd8b6b5600824e1f752.jsonl",
+      "manifest_sha256": "6dfde8d620e0d542b1659e9878f3dc43ab24e0b9849e16bc220a322c7303bf45",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-08-20_2024-09-18.dff3a34bf4834cd8b6b5600824e1f752.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "d9227e0980808237223183de4869de255e4122fc9a0fd8e445a21a2174bef10b",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-09-19_2024-10-18.01825f44af444c80baf2ab174dd0c2a8.jsonl",
+      "manifest_sha256": "2ba20f4e3862e0a243dcf7f72bb6d76d038d96dd9100ac9adb7705105fd6d73a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-09-19_2024-10-18.01825f44af444c80baf2ab174dd0c2a8.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "9d1478bb90c573c996b8416a72dceb3bdc21189df2123b55d41303d292c7dfa2",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-10-19_2024-11-17.d6928214870c4e4aa8affbcbe5aa2c8f.jsonl",
+      "manifest_sha256": "97e0e114f45ef551b7ddbe33c07bf31c0287f6f944d14c085412f0d80c85f356",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-10-19_2024-11-17.d6928214870c4e4aa8affbcbe5aa2c8f.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "5225a569c912925a5c1c24018565b84e74044889d63ef63314cb8a151d69c588",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-11-18_2024-12-17.ee15ee9f69724b2c8c1fec14f2b689bb.jsonl",
+      "manifest_sha256": "e66e7bdfaefa8780e5145e1a0054801740e26c606e880832d98c8f1ec3fa3231",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-11-18_2024-12-17.ee15ee9f69724b2c8c1fec14f2b689bb.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "99ad6ef98780571c5b047508cb85b0ee56286b49d4a91d25343e37c4a75bea1f",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-12-18_2025-01-16.bc559e9d77834947a3c7eee837a4f2ef.jsonl",
+      "manifest_sha256": "71cde71653ede1400338f3a7049a1f595d53c190eb55d547b5ad11680f7ece0e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2024-12-18_2025-01-16.bc559e9d77834947a3c7eee837a4f2ef.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "0cb67a9d2a2fe570d27540f7adbed56de1b56d1fcd2e575b4a5b2a6d464ca5f1",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-01-17_2025-02-15.33a91bd1d5c947f0b4e87afca174ba2c.jsonl",
+      "manifest_sha256": "71d383fd6d2665de20d2194ccaad1f7369aa3c12564cb59bd958f44aba14d6f2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-01-17_2025-02-15.33a91bd1d5c947f0b4e87afca174ba2c.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "10ebe023ffe3a3c2158fd4c50aa74c0eab797952e61e598221bc72d510d6e1ff",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-02-16_2025-03-17.5d400d119cdd40109cc4e226f1467b8b.jsonl",
+      "manifest_sha256": "9b8ec62428f9a9860442820d424e5059c031e600a0f2c094835f55c95305e57b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-02-16_2025-03-17.5d400d119cdd40109cc4e226f1467b8b.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "187daa9e790f4e9dba22e5f7289ac54674f02e78c3c6e78dd8514de464d4b28c",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-03-18_2025-04-16.9d07a47b70554c849416e6da842ca6e5.jsonl",
+      "manifest_sha256": "8c028142dff3ddbfc3442c7f434b092663f51dfc2189df85f88d7ebc84156e06",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-03-18_2025-04-16.9d07a47b70554c849416e6da842ca6e5.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "b5b009580b17ffc9a4e88c05966ce038c149dedfbae08f5d292c3203f14e1db9",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-04-17_2025-05-16.20c6078019bb4d0fb9436f79061773b1.jsonl",
+      "manifest_sha256": "198c27038ab093228973d5a05c9757bf717f6e499af9ee953c639ffd44fa376e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-04-17_2025-05-16.20c6078019bb4d0fb9436f79061773b1.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "607f29fb1f2dcdae9f763007ae22b05ef4c50bf9b82513cada80cf3796cf14af",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-05-17_2025-06-15.1acbe0a1ef104ea98c7f6797e652e4bc.jsonl",
+      "manifest_sha256": "0bfdd3d8c825e29adb71a80d75a289830d4af587b0c5519ff7f41757811b39c8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-05-17_2025-06-15.1acbe0a1ef104ea98c7f6797e652e4bc.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "6e046f7acf4d6ef0972e7122a9ea0a43d31a86945e5de829b5dfaa1c6acf2b07",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-06-16_2025-07-15.2085bbe3f8fb415c8c964089ebadc0f1.jsonl",
+      "manifest_sha256": "e9b6fb3e3857bddd88f10bf37a3ed965e2a831ca768431f620a6d3ec5f8ee71f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-06-16_2025-07-15.2085bbe3f8fb415c8c964089ebadc0f1.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "107750d7a0d369a9795c1578d41858bc071d987de22cc5e9b123f3a23db95fad",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-07-16_2025-08-14.78b57dcf8639437eaa656eb8889b5ab3.jsonl",
+      "manifest_sha256": "2425a0899aca803c2c863e6bebcefbb0dc39a68a33a7a162c49cd1e8973d2c5b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-07-16_2025-08-14.78b57dcf8639437eaa656eb8889b5ab3.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "5ce55b7077c066ce08230ec2c57608decbe564bae11e98049fec992c26b54ff5",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-08-15_2025-08-19.d448f2a90ee04fba915b75bcaf7a04c2.jsonl",
+      "manifest_sha256": "ca4c161e5a824d99fc4531c6d6c5de28a6d585a42489cab87085e6f1210b3fae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\shioaji\\FuturesKbars1m\\TX\\2025-08-15_2025-08-19.d448f2a90ee04fba915b75bcaf7a04c2.manifest.json",
+      "sealed_research_snapshot": true,
+      "sha256": "76df03b5cec8c384c590ebe1a4236fd714fee22ab7651d2c5ca6e7b19e9eb252",
+      "type": "shioaji_futures_kbars_1m_manifest"
+    },
+    {
+      "batch_id": "84e1c07609a74efe8ebe94ab93d84493",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-06-30",
+      "requested_start": "2020-01-01",
+      "sha256": "ab46257ccc65e1dae0351648e477c94e8279658f1c861711034bae10fad499a9",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "6ed137be5e51473ca2358a44a9440478",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-12-31",
+      "requested_start": "2020-07-01",
+      "sha256": "c643dc90353678b798c5ab43c3cc6e2c187534fcc25f4b30d600b2264fae8ec2",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fc1bf387d229431985fafe031cd8b19f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-06-30",
+      "requested_start": "2021-01-01",
+      "sha256": "8cb94a7dc8aac31ecaf8df7b9fbab0f116f44a4fbbb0f90ed67d2cd945b5a982",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "03d201acbb6e44189471864b72be246e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-07-01",
+      "sha256": "6c6af31083c08001e6538337ef754d87973c023f9c690dc43e55b27f4f7eda0e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fdadc4398f554b2fa8cbe92763db02e8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-06-30",
+      "requested_start": "2022-01-01",
+      "sha256": "a82b39792722b0d2a53a1f57e03211277db87aef5f0fd21d658805519532b25c",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "05d8634369f84a28bef24fedfbd6862e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-07-01",
+      "sha256": "ef3120fcb12da5366aee604876b118776c32ac77779a86c16fb8b437fa7124ca",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "624114f6024c4805b95a742cacc4ebed",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-06-30",
+      "requested_start": "2023-01-01",
+      "sha256": "427a9f00391d4c5a778f649a6753f2c17daa9d5c7b38fca6edd1498925b15f11",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "47546042987045ccb3515c22f1e7a1e1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-12-31",
+      "requested_start": "2023-07-01",
+      "sha256": "ab8229157fcda2fa481b6b111e9e7ddf495838b2144709a519c6cbb709bab64e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "1b3ec202db8a46979178e979323a43c0",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-06-30",
+      "requested_start": "2024-01-01",
+      "sha256": "683bfc80b55218471a48e093c4a75ed92f8ac29b6fec7140577d6f47774976f4",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "b6fb7efd13664775a155a42a340cb138",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-12-31",
+      "requested_start": "2024-07-01",
+      "sha256": "3ac6003bd1cbd02b21549949776636a77a84f37f99e769d16dfdd6b55bce0130",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "0d134917590b48c99ca5b159fb685f35",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-08-19",
+      "requested_start": "2025-01-01",
+      "sha256": "0d6e1344768f6949d5398f1a5182d09c47e4de5c08e0445c15a48212ac6b0e0f",
+      "type": "txo_option_daily_market_database_batch"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-d84edd695018866fc9ec",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}
