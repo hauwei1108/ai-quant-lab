@@ -1,0 +1,15 @@
+market_data_readiness_schema_version: 1
+captured_at: 2026-08-31T16:50:03.254713+08:00
+market_health_run_id: 07f7359028b04aaca6a711dd7ed09ad3
+tx_data_status_run_id: 16c8663326e7440f806082cca14998fb
+tx_data: {record_count: 220804, data_start: 1998-07-21, data_end: 2026-08-19, source: finmind}
+frozen_research_use: {start: 2019-01-02, end: 2025-08-19}
+txo_atm_parent_evidence:
+  artifact: workspace/research/cycles/research-20260825-txo-atm-implied-move-bear-continuation/coverage/recent-pre-holdout.json
+  artifact_sha256: ead63b4893cd4666166afee3e37378842cbbc71443e6fdacaeb586affcf5c809
+  monthly_contract_observations: 1538
+  paired_option_observations: 1537
+  futures_reference_observations: 1538
+  conclusion: Existing read-only loaders prove dense ATM pair coverage; the exact implied/realized ratio and outcome alignment remain unsupported.
+qualification_eligible: false
+authority_effect: none

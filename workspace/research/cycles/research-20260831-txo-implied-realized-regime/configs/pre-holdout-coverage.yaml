@@ -1,0 +1,33 @@
+market_research_config_schema_version: 1
+status: frozen
+mode: research
+config_id: txo-implied-realized-trend-efficiency-regime-pre-holdout-coverage
+research_engine_id: txo-implied-realized-trend-efficiency-regime
+product: TX
+signal_product: TXO
+start_date: 2019-01-02
+end_date: 2025-08-19
+evaluation_start_date: 2019-01-02
+evaluation_end_date: 2025-08-19
+option_expiry_calendar_days: {minimum: 15, maximum: 45}
+maximum_absolute_atm_moneyness_error: 0.005
+minimum_option_open_interest_each_leg: 1
+realized_volatility_lookback_returns: 20
+realized_volatility_annualization_periods: 252
+tenor_scaling_calendar_basis_days: 365
+ratio_reference_observations: 252
+minimum_prior_ratio_observations: 126
+ratio_percentiles: {low: 0.20, high: 0.80}
+percentile_method: linear_interpolation
+maximum_outcome_calendar_gap_days: 4
+minimum_trading_days_to_expiry: 3
+minimum_ratio_ready_outcomes: 1000
+minimum_high_state_outcomes: 150
+minimum_low_state_outcomes: 150
+minimum_each_state_each_recent_window: 60
+recent_oos_windows:
+  - {name: recent_oos_1, start: 2019-01-02, end: 2022-12-30}
+  - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19}
+parameter_search: forbidden
+strategy_performance_metrics: forbidden
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}

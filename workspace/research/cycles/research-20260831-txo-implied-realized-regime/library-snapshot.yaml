@@ -1,0 +1,11 @@
+strategy_library_snapshot_schema_version: 1
+captured_at: 2026-08-31T16:50:19.813876+08:00
+repository_commit: c0f98a414db0b75f64de6231c83a186a474e13f7
+command: strategy list
+run_id: 3d952e64404941e2bb18be86872d7443
+count: 27
+exact_market_regime_diagnostic_present: false
+related_registered_entries:
+  - {strategy_id: txo-oi-strike-magnet-sideway-reversion, versions: [0.1.0, 0.1.1], stage: idea}
+deduplication_conclusion: No Strategy or Market Regime artifact uses the frozen TXO implied-move divided by tenor-scaled TX realized-volatility ratio.
+authority_effect: none

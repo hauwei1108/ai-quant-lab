@@ -1,0 +1,49 @@
+market_research_batch_schema_version: 1
+cycle_id: research-20260831-txo-implied-realized-regime
+created_at: 2026-08-31T16:52:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+mode: research
+context: workspace/context/txo-implied-realized-regime-research-1.0.0.yaml
+objective: 驗證 TXO implied-move / TX tenor-scaled realized-volatility ratio 能否高覆蓋區分下一日盤趨勢與震盪。
+owner_approval: Owner approved this Regime-research direction before exact ratio Coverage or outcome results.
+research_family: txo-implied-realized-trend-efficiency-regime
+memory_recall:
+  index: workspace/memory/indexes/2026-08-31/memory-index-1f9f8501a61d868e84b0.json
+  index_sha256: 05e8074bd48cb61e8412ff8216acec454ec264e0f7851bebd6f9fa959808671b
+  exact_ratio_recall: workspace/memory/recalls/2026-08-31/memory-recall-27bcf7584d5650467721.json
+  exact_ratio_recall_sha256: 0817a140741a8ea08c2afcd13cd274fd8d76693d7c7cc6214183ee12db8b540b
+  atm_parent_recall: workspace/memory/recalls/2026-08-31/memory-recall-4a5e97ce467ad5c7a818.json
+  atm_parent_recall_sha256: 297c258fd576a7c8b2ed992b8fff4e59e6a4773b325e61ff5ea107113886681f
+  trend_efficiency_recall: workspace/memory/recalls/2026-08-31/memory-recall-5412ef0610216b6cd196.json
+  trend_efficiency_recall_sha256: c874619271817be4cb15ebfd714676b839131bcd11f4113d0d67d612f67f8c67
+  variance_ratio_recall: workspace/memory/recalls/2026-08-31/memory-recall-eca98b6feb30ea696730.json
+  variance_ratio_recall_sha256: 81c08eeb41dccb8be7492ace6e60fd49aa76815f90d10fd619a74deff59960bf
+  conclusion: No exact implied/realized ratio or trend-efficiency Regime diagnostic was recalled. The ATM implied-move Bear tail family was recalled and must not be relabeled as this continuous market-state study.
+library_snapshot: library-snapshot.yaml
+data_readiness: data-readiness.yaml
+hypothesis: hypotheses/txo-implied-realized-trend-efficiency-regime-0.1.0.yaml
+hypothesis_sha256: d81e143485a039231aa6835ec89012fe5d0d2a94a96705ed22f44a87e6f24b97
+research_plan: research-plan.yaml
+coverage_config: configs/pre-holdout-coverage.yaml
+coverage_config_sha256: 24869a9f109355d15733a308e67502cc64dd30aa5c6fb7d700b8894a66043649
+sample_recency:
+  research_as_of: 2026-08-31T16:50:14+08:00
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  evaluation_use: exploratory_only
+coverage:
+  attempted: true
+  ratio_or_outcome_count_seen: false
+  strategy_performance_seen: false
+  capability_status: registered_tool_gap
+  run_id: b7122a3415bf423da3e4dfc0107c674b
+  error_code: invalid_input
+  artifact_created: false
+  tool_gap: tool-gaps/implied-realized-regime-coverage-and-diagnostic.md
+diagnostic:
+  attempted: false
+  outcome_metrics_seen: false
+  strategy_performance_seen: false
+effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

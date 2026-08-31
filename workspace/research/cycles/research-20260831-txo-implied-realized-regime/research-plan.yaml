@@ -1,0 +1,24 @@
+market_research_plan_schema_version: 1
+plan_id: txo-implied-realized-trend-efficiency-regime-0.1.0
+created_at: 2026-08-31T16:52:00+08:00
+status: frozen_before_coverage_or_diagnostic
+mode: research
+hypothesis: hypotheses/txo-implied-realized-trend-efficiency-regime-0.1.0.yaml
+hypothesis_sha256: d81e143485a039231aa6835ec89012fe5d0d2a94a96705ed22f44a87e6f24b97
+coverage_config: configs/pre-holdout-coverage.yaml
+coverage_config_sha256: 24869a9f109355d15733a308e67502cc64dd30aa5c6fb7d700b8894a66043649
+stages:
+  - name: no_pnl_coverage
+    required_first: true
+    outputs: [ratio_ready_count, high_count, low_count, each_state_each_window_count]
+    forbidden_outputs: [return, pnl, win_rate, sharpe, strategy_signal]
+  - name: no_pnl_regime_diagnostic
+    allowed_only_if_coverage_passes: true
+    outputs: [median_directional_efficiency_by_state, median_normalized_range_by_state, fixed_effect_differences_by_window]
+    forbidden_outputs: [strategy_return, pnl, cost_adjusted_return, orders, positions]
+stop_conditions:
+  - Any frozen Coverage gate fails.
+  - Required ATM option pair, realized-volatility history, ratio history or next-day same-contract OHLC is missing.
+  - The final unseen period would be required before unchanged pre-holdout stages pass.
+  - Any formula, percentile, window, outcome or effect-size gate would need post-result change.
+effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

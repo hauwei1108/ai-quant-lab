@@ -1,0 +1,36 @@
+market_research_conclusion_schema_version: 1
+cycle_id: research-20260831-txo-implied-realized-regime
+created_at: 2026-08-31T16:57:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+decision: coverage_not_started_command_missing
+plain_language_conclusion: TX與TXO資料足以支援高覆蓋研究，exact implied/realized ratio也沒有被Repository重複研究；但正式CLI沒有無損益Regime Coverage與diagnostic命令。工具在讀任何ratio筆數、趨勢效率、範圍或損益前停止，因此目前尚無研究結果。
+selection_integrity:
+  exact_ratio_result_seen_before_freeze: false
+  atm_parent_family_disclosed_before_freeze: true
+  formula_threshold_outcome_and_effect_size_frozen_before_results: true
+  parameter_search_used: false
+  final_unseen_content_accessed: false
+data_readiness:
+  tx_data_status: available
+  prior_atm_monthly_contract_observations: 1538
+  prior_atm_paired_option_observations: 1537
+  exact_ratio_and_outcome_alignment: unsupported
+coverage_attempt:
+  command: backtest regime-coverage
+  run_id: b7122a3415bf423da3e4dfc0107c674b
+  timestamp: 2026-08-31T16:56:37.630613+08:00
+  status: error_before_data
+  error_code: invalid_input
+  ratio_or_outcome_count_seen: false
+  trend_efficiency_or_range_seen: false
+  strategy_performance_seen: false
+  output_artifact_created: false
+tool_gap: tool-gaps/implied-realized-regime-coverage-and-diagnostic.md
+frozen_files:
+  hypothesis: hypotheses/txo-implied-realized-trend-efficiency-regime-0.1.0.yaml
+  hypothesis_sha256: d81e143485a039231aa6835ec89012fe5d0d2a94a96705ed22f44a87e6f24b97
+  coverage_config: configs/pre-holdout-coverage.yaml
+  coverage_config_sha256: 24869a9f109355d15733a308e67502cc64dd30aa5c6fb7d700b8894a66043649
+next_step: Owner approval is required to add the two no-PnL Regime research commands.
+effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

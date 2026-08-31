@@ -1,0 +1,70 @@
+market_research_hypothesis_schema_version: 1
+hypothesis_id: txo-implied-realized-trend-efficiency-regime
+version: 0.1.0
+created_at: 2026-08-31T16:52:00+08:00
+owner: Research Agent
+status: frozen_pending_coverage_capability
+mode: research
+research_role: market_regime_diagnostic
+claim: TXO ATM straddle implied-move relative to tenor-scaled TX trailing realized volatility is a forward-looking market state; its prior-only high quintile should precede larger and more directionally efficient next-day TX day sessions than its low quintile.
+market: {signal_products: [TXO, TX], outcome_product: TX, signal_session: completed_position_and_day, outcome_session: next_complete_day, frequency: daily}
+implied_move:
+  option_contract: nearest monthly TXO contract
+  minimum_calendar_days_to_expiry: 15
+  maximum_calendar_days_to_expiry: 45
+  pair: same_strike_ATM_call_plus_put
+  tx_reference: same_month_TX_positive_settlement_else_close
+  maximum_absolute_atm_moneyness_error: 0.005
+  option_price_field: settlement_price
+  minimum_open_interest_each_leg: 1
+  formula: call_settlement_plus_put_settlement_divided_by_same_month_TX_reference
+realized_move:
+  source: TX daily front-series close
+  return_formula: current_close_divided_by_previous_close_minus_one
+  lookback_returns: 20
+  annualization: trailing_sample_stdev_times_sqrt_252
+  tenor_scaling: annualized_realized_volatility_times_sqrt_option_calendar_days_to_expiry_divided_by_365
+  current_completed_TX_return_included: true
+ratio:
+  formula: implied_move_fraction_divided_by_tenor_scaled_realized_move_fraction
+  require_positive_finite_denominator: true
+  reference_observations: 252
+  minimum_prior_observations: 126
+  history_excludes_current_ratio: true
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  percentile_method: linear_interpolation
+  high_state: ratio_greater_than_or_equal_to_prior_p80
+  low_state: ratio_less_than_or_equal_to_prior_p20
+  middle_state: informational_only_not_used_in_primary_comparison
+next_day_outcome:
+  execution_mapping: next_complete_same_TX_contract_day
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  directional_efficiency: absolute_close_minus_open_divided_by_high_minus_low
+  normalized_range: high_minus_low_divided_by_open
+  zero_range_missing_or_contract_change: exclude
+coverage_gates_before_diagnostic:
+  minimum_ratio_ready_outcomes: 1000
+  minimum_high_state_outcomes: 150
+  minimum_low_state_outcomes: 150
+  minimum_each_state_each_recent_window: 60
+diagnostic_falsification:
+  - High-state median next-day directional efficiency must exceed low-state by at least 0.05 overall.
+  - High-minus-low directional-efficiency difference must be positive in both recent windows.
+  - High-state median normalized range must be at least 10 percent above low-state overall.
+  - High-minus-low normalized-range difference must be positive in both recent windows.
+  - Any future observation, contract mismatch, invalid ATM pair, zero realized denominator or sealed-history access invalidates the result.
+sample_plan:
+  data_start: 2019-01-02
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+data_reuse_disclosure:
+  atm_implied_move_bear_tail_family_seen: true
+  exact_implied_realized_ratio_seen: false
+  exact_trend_efficiency_outcome_seen: false
+  TX_target_history_seen_by_other_families: true
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+authority: {market_regime_spec: false, strategy: false, signal: false, qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}
