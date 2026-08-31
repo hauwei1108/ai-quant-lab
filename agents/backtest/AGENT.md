@@ -29,6 +29,7 @@
 - 必須分開輸出舊資料壓力結果與近期時間序 OOS 結果，不得用全歷史合計掩蓋近期 Edge 衰退。
 - 有狀態策略必須逐筆保存完整往返交易、持有期間與退出原因，並證明退出當期沒有反手。
 - 只能使用 Candidate 事前凍結的參數空間；超出範圍時停止，不得臨時調參。
+- Coverage 不足的凍結 Research Hypothesis 只有在資料完整、無未來資訊且完整往返可確定性重建時，才可對已公開區間執行一次 `exploratory_performance_screen`。它不得開啟 final holdout、比較參數、呼叫 Validation、建立 Strategy 或改變舊 Reject。
 - 執行前瞻 Shadow 時，必須先以 `backtest fingerprint` 驗證 Protocol 綁定的 Engine 行為表面；整個實作檔或測試檔雜湊不得取代 Engine Fingerprint。
 - 每週批次前瞻觀察必須納入上次成功執行後所有未處理的完整交易日；排程降頻不得造成資料缺口。
 - 前瞻 Observation 狀態只能以 `workspace/observations/states/` 的不可變 `supersedes` 鏈新增，不得覆寫已被 Memory Index 引用的基準或舊 State。

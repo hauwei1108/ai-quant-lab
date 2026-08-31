@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.5.0"
+ENGINE_VERSION = "2.6.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -6870,18 +6870,34 @@ def load_opening_vwap_coverage_binding(
     hypothesis_hash: str,
     run_config: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Bind Bull performance to the exact successful public Coverage artifact."""
+    """Bind formal Bull or exploratory Bear performance to exact Coverage evidence."""
 
-    if hypothesis.get("hypothesis_id") != "tx-bull-opening-vwap-acceptance-long":
+    hypothesis_id = hypothesis.get("hypothesis_id")
+    specialist = (hypothesis.get("parameters") or {}).get("specialist")
+    specialist_contracts = {
+        "tx-bull-opening-vwap-acceptance-long": {
+            "specialist": "bull_long",
+            "prefix": "bull",
+            "direction": "long",
+        },
+        "tx-bear-opening-vwap-acceptance-short": {
+            "specialist": "bear_short",
+            "prefix": "bear",
+            "direction": "short",
+        },
+    }
+    contract = specialist_contracts.get(hypothesis_id)
+    if contract is None or specialist != contract["specialist"]:
         raise CliError(
             4,
             "opening_vwap_specialist_not_authorized",
-            "Only the Bull specialist passed Coverage and may enter performance",
+            "Only the frozen Bull or Bear opening-VWAP specialist may enter this engine",
         )
     cycle_root = hypothesis_path.parent.parent
     candidate_path = cycle_root / "candidates" / hypothesis_path.name
-    coverage_config_path = cycle_root / "configs" / "bull-recent-pre-holdout-coverage.yaml"
-    coverage_path = cycle_root / "coverage" / "bull-recent-pre-holdout-coverage.json"
+    prefix = contract["prefix"]
+    coverage_config_path = cycle_root / "configs" / f"{prefix}-recent-pre-holdout-coverage.yaml"
+    coverage_path = cycle_root / "coverage" / f"{prefix}-recent-pre-holdout-coverage.json"
     try:
         candidate, resolved_candidate_path, candidate_hash = load_yaml(
             str(candidate_path),
@@ -6896,13 +6912,13 @@ def load_opening_vwap_coverage_binding(
         raise CliError(
             4,
             "opening_vwap_coverage_binding_invalid",
-            "Bull opening VWAP performance requires its exact successful Coverage artifact",
+            "Opening VWAP performance requires its exact Coverage artifact",
         ) from exc
     if not isinstance(coverage_artifact, dict):
         raise CliError(
             4,
             "opening_vwap_coverage_binding_invalid",
-            "Bull opening VWAP Coverage artifact must be an object",
+            "Opening VWAP Coverage artifact must be an object",
         )
     candidate_parameters = candidate.get("parameters")
     hypothesis_parameters = hypothesis.get("parameters")
@@ -6923,6 +6939,24 @@ def load_opening_vwap_coverage_binding(
     candidate_source = coverage_artifact.get("candidate_source")
     coverage_source = coverage_artifact.get("config")
     coverage = coverage_artifact.get("coverage")
+    coverage_decision = coverage_artifact.get("decision")
+    evaluation_use = hypothesis.get("evaluation_use")
+    direction = contract["direction"]
+    eligible_direction_events = (
+        coverage.get(f"eligible_{direction}_events", 0)
+        if isinstance(coverage, dict)
+        else 0
+    )
+    other_direction = "short" if direction == "long" else "long"
+    failed_gates = coverage.get("failed_gates") if isinstance(coverage, dict) else None
+    formal_coverage = coverage_decision == "coverage_sufficient"
+    exploratory_coverage = (
+        coverage_decision == "coverage_insufficient"
+        and evaluation_use in {"exploratory_only", "disclosed_exploratory_only"}
+        and isinstance(failed_gates, list)
+        and len(failed_gates) > 0
+        and eligible_direction_events > 0
+    )
     if (
         candidate.get("strategy_id") != hypothesis.get("hypothesis_id")
         or str(candidate.get("version")) != str(hypothesis.get("version"))
@@ -6936,19 +6970,19 @@ def load_opening_vwap_coverage_binding(
         or candidate_source.get("sha256") != candidate_hash
         or not isinstance(coverage_source, dict)
         or coverage_source.get("sha256") != coverage_config_hash
-        or coverage_artifact.get("decision") != "coverage_sufficient"
+        or not (formal_coverage or exploratory_coverage)
         or coverage_artifact.get("candidate_coverage_profile") != profile
         or coverage_artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile)
         or coverage_artifact.get("performance_metrics_calculated") is not False
         or coverage_artifact.get("signal_generated") is not False
         or not isinstance(coverage, dict)
-        or coverage.get("eligible_regime_observations", 0) < 100
-        or coverage.get("eligible_long_events", 0) < 100
-        or coverage.get("eligible_short_events") != 0
-        or coverage.get("recent_window_event_counts", {}).get("recent_oos_1", 0) < 30
-        or coverage.get("recent_window_event_counts", {}).get("recent_oos_2", 0) < 30
-        or coverage.get("failed_gates") != []
-        or coverage_config.get("specialist") != "bull_long"
+        or coverage.get(f"eligible_{other_direction}_events") != 0
+        or (formal_coverage and coverage.get("eligible_regime_observations", 0) < 100)
+        or (formal_coverage and eligible_direction_events < 100)
+        or (formal_coverage and coverage.get("recent_window_event_counts", {}).get("recent_oos_1", 0) < 30)
+        or (formal_coverage and coverage.get("recent_window_event_counts", {}).get("recent_oos_2", 0) < 30)
+        or (formal_coverage and failed_gates != [])
+        or coverage_config.get("specialist") != contract["specialist"]
         or coverage_config.get("start_date") != run_config.get("start_date")
         or coverage_config.get("end_date") != run_config.get("end_date")
         or coverage_config.get("evaluation_start_date") != run_config.get("evaluation_start_date")
@@ -6959,15 +6993,22 @@ def load_opening_vwap_coverage_binding(
         raise CliError(
             4,
             "opening_vwap_coverage_binding_invalid",
-            "Bull opening VWAP hypothesis, Candidate, Coverage and run config must match exactly",
+            "Opening VWAP Hypothesis, Candidate, Coverage and run Config must match exactly",
         )
     coverage_hash = file_hash(coverage_path)
     binding = {
-        "decision": "coverage_sufficient",
+        "decision": coverage_decision,
+        "evidence_use": (
+            "formal_backtest_input"
+            if formal_coverage
+            else "exploratory_performance_screen_only"
+        ),
+        "lifecycle_effect": "none" if exploratory_coverage else "unchanged",
         "candidate_sha256": candidate_hash,
         "coverage_config_sha256": coverage_config_hash,
         "coverage_artifact_sha256": coverage_hash,
         "eligible_long_events": int(coverage["eligible_long_events"]),
+        "eligible_short_events": int(coverage["eligible_short_events"]),
         "recent_window_event_counts": dict(coverage["recent_window_event_counts"]),
     }
     return binding, [

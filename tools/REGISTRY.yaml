@@ -747,7 +747,7 @@ tools:
         minimum_eligible_regime_observations: 12
         current_session_scope: day_signal_to_day_execution_plus_registered_large_holder_cross_session_multi_day_coverage
         night_or_cross_session_effect: reject_except_registered_large_holder_coverage_only_engine
-        insufficient_effect: no_candidate_no_backtest_run
+        insufficient_effect: no_candidate_optional_single_exploratory_performance_screen_if_rule_and_data_integrity_allow
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
         engine_specific_exact_profiles:
@@ -896,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 2.5.0
+    engine_version: 2.6.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -992,9 +992,9 @@ tools:
         qualification_eligible: false
         overnight_exposure: forbidden
       tx-regime-opening-vwap-acceptance-intraday:
-        capability: coverage_and_bull_historical_run
-        run_runtime: frozen_bull_hypothesis_with_exact_successful_coverage_binding_only
-        bear_performance: forbidden_after_coverage_insufficient
+        capability: coverage_and_bull_historical_run_plus_bounded_bear_exploratory_screen
+        run_runtime: frozen_hypothesis_with_exact_coverage_binding
+        bear_performance: exploratory_screen_only_on_original_97_pre_holdout_events
         signal_runtime: unsupported
         paper_runtime: unsupported
         signal: prior_completed_Bull_and_0915_close_strictly_above_0846_0915_HLC3_volume_VWAP
@@ -1406,7 +1406,7 @@ tools:
           signal: prior_completed_Bull_close_strictly_above_vwap_long_or_prior_completed_Bear_close_strictly_below_vwap_short
           recent_window_minimums: recent_oos_1_30_recent_oos_2_30_total_100_per_specialist
           sealed_evaluation_end: '2025-08-19'
-          performance_support: frozen_Bull_only_after_exact_coverage_binding
+          performance_support: frozen_Bull_formal_research_run_or_original_Bear_exploratory_screen_after_exact_coverage_binding
         tx-regime-opening-countermove-failure-intraday:
           source_product: TXFR1 complete 300-bar day
           signal: prior_completed_regime_plus_strict_0900_countermove_and_0915_open_recross

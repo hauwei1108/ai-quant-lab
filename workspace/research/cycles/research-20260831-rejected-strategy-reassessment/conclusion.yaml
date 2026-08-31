@@ -1,0 +1,155 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-rejected-strategy-reassessment
+created_at: 2026-08-31T21:33:29+08:00
+owner: Research Agent
+status: completed_method_review_and_first_screen
+decision: one_promising_unqualified_reassessment_with_remaining_engine_queue
+
+scope:
+  repository_commit_before_change: eaf1d49
+  conclusion_cycles_reviewed: 77
+  coverage_or_preperformance_stopped_cycles: 36
+  old_decisions_overwritten: 0
+  final_holdouts_opened: 0
+  parameters_changed_after_results: 0
+
+method:
+  policy: rules/research-sample-recency.md
+  formal_coverage_effect: unchanged_hard_gate_for_candidate_registration_validation_paper_and_live
+  exploratory_screen_effect: research_memory_only
+  allowed_data: original_discovery_or_pre_holdout_only
+  prohibited:
+    - final_holdout_access
+    - parameter_or_direction_rescue
+    - strategy_registration
+    - validation_or_qualification
+    - paper_or_live_authority
+
+inventory_review:
+  already_had_performance_or_later_diagnostic:
+    count: 41
+    action: preserve_existing_conclusion_without_repeat_backtest
+    rationale: 重複查看相同績效不增加證據，反而增加選擇偏誤。
+  stopped_before_performance:
+    count: 36
+    completed_now:
+      - research-20260825-tx-regime-opening-vwap-acceptance/bear_short
+    later_equivalent_performance_already_available:
+      - research-20260822-finmind-day-trading-breadth-overheat
+    pending_exact_engine_support:
+      count: 34
+      cycles:
+        - research-20260822-cross-sectional-coherence-recency-replication
+        - research-20260822-finmind-cross-sectional-coherence
+        - research-20260822-finmind-total-turnover-participation
+        - research-20260822-total-turnover-recency-replication
+        - research-20260824-finmind-cross-sectional-dispersion-reversal
+        - research-20260824-finmind-government-bank-support
+        - research-20260824-finmind-leveraged-inverse-etf-attention
+        - research-20260824-finmind-margin-deleveraging
+        - research-20260824-finmind-margin-short-covering
+        - research-20260824-finmind-market-cap-narrow-leadership
+        - research-20260824-finmind-taiex-tpex-risk-appetite
+        - research-20260824-finmind-weak-close-breadth
+        - research-20260824-twse-sector-relative-strength-ai-era
+        - research-20260825-finmind-cross-sectional-median-two-day-sideway-breakdown
+        - research-20260825-finmind-down-turnover-dominance-sideway-continuation
+        - research-20260825-finmind-market-cap-relative-breadth-bear-continuation
+        - research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown
+        - research-20260825-finmind-txo-downside-skew
+        - research-20260825-tx-bear-friday-de-risking
+        - research-20260825-tx-regime-opening-countermove-failure
+        - research-20260825-tx-sideway-failed-breakout-reversal
+        - research-20260825-txo-atm-implied-move-bear-continuation
+        - research-20260826-finmind-dealer-volume-concentration
+        - research-20260826-finmind-margin-maintenance-stress-breadth
+        - research-20260826-tx-tick-time-burst-sideway-reversal
+        - research-20260828-loan-collateral-deleveraging-breadth
+        - research-20260829-securities-lending-activity-sideway-continuation
+        - research-20260829-taifex-closing-bid-ask-spread-bear-continuation
+        - research-20260829-taifex-closing-bid-ask-spread-sideway-reversal
+        - research-20260831-bull-slow-trend-fixed-stop
+        - research-20260831-foreign-options-agreement-multiday
+        - research-20260831-txo-oi-center-migration
+        - research-20260831-vwap-excessive-gap-veto
+        - research-20260831-vwap-oi-center-veto
+
+first_exploratory_screen:
+  hypothesis: tx-bear-opening-vwap-acceptance-short@0.1.0
+  old_decision: rejected_before_performance_due_97_below_100_and_recent_oos_2_24_below_30
+  frozen_period: 2020-03-23 through 2025-08-19
+  final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_opened}
+  coverage_binding:
+    decision: coverage_insufficient
+    artifact_sha256: f13e9e50566aee5b94a872367bd0e4accb38b8242dc8bf74511ecd28c7d097c1
+    events: {total: 97, short: 97, recent_oos_1: 73, recent_oos_2: 24}
+    evidence_use: exploratory_performance_screen_only
+  baseline_cost_6_points_per_side:
+    run_id: bt-1aecc89354261f7879d4
+    artifact_sha256: 98d15e797afd6ba1814c597b49b82b340b75c3a1d4f9eee1cf4305d2f1edf3b6
+    round_trips: 97
+    gross_pnl_points: 2233
+    total_cost_points: 1164
+    net_pnl_points: 1069
+    average_net_points_per_trade: 11.0206
+    win_rate: 0.587629
+    largest_winner_net_points: 380
+    largest_winner_share_of_positive_pnl: 0.068691
+    net_without_largest_winner_points: 689
+    recent_oos_1: {round_trips: 73, net_pnl_points: 458}
+    recent_oos_2: {round_trips: 24, net_pnl_points: 611}
+    by_regime:
+      Bear_High: {round_trips: 55, net_pnl_points: 187}
+      Bear_Low: {round_trips: 5, net_pnl_points: 219}
+      Bear_Normal: {round_trips: 37, net_pnl_points: 663}
+  stress_cost_8_points_per_side:
+    run_id: bt-321f03ad72038c825a85
+    artifact_sha256: 51a0b71f9343ceefdf307ad4ab6b6cda4f31f8f8de50d7ee2f06017e10f03da3
+    net_pnl_points: 681
+    net_without_largest_winner_points: 305
+    recent_oos_1_net_pnl_points: 166
+    recent_oos_2_net_pnl_points: 515
+  integrity:
+    future_regime_observations_used: 0
+    post_sealed_history_observations_used: 0
+    forbidden_regime_exposures: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_positions: 0
+  reassessment: exploratory_promising_unqualified
+  interpretation: 原本的正式 Reject 保持不變，但成本後、兩段時間、三種 Bear 波動狀態及移除最大贏家後皆為正，值得優先取得正式 Coverage 或新資料證據。
+  lifecycle_effect: none
+
+next_screen_priority:
+  tier_1_near_miss_or_high_information:
+    - {cycle: research-20260831-txo-oi-center-migration, observed: 97, required: 100, reason: 兩段近期窗口已各達40，僅總數差3筆}
+    - {cycle: research-20260825-tx-bear-friday-de-risking, observed: 112, required: 80, reason: 總數足夠但近期第二段只有9筆}
+    - {cycle: research-20260825-tx-regime-opening-countermove-failure, observed: 48, required: 40, reason: Bull總數足夠但第一段只有5筆}
+    - {cycle: research-20260824-finmind-government-bank-support, observed: 61, required: 60, reason: 總數剛過、第一段13低於20}
+    - {cycle: research-20260824-twse-sector-relative-strength-ai-era, observed: 61, required: 60, reason: 多空均達標、第一段27低於30}
+    - {cycle: research-20260831-vwap-excessive-gap-veto, retained: 171, veto_conflicts: 15, required_conflicts: 20, reason: 適合檢查Filter是否真的排除虧損交易}
+  tier_2_moderate_shortfall:
+    - research-20260824-finmind-cross-sectional-dispersion-reversal
+    - research-20260825-finmind-down-turnover-dominance-sideway-continuation
+    - research-20260824-finmind-margin-deleveraging
+    - research-20260824-finmind-weak-close-breadth
+    - research-20260822-cross-sectional-coherence-recency-replication
+    - research-20260824-finmind-leveraged-inverse-etf-attention
+    - research-20260831-vwap-oi-center-veto
+  tier_3_sparse_or_infrastructure_heavy:
+    - all_other_pending_exact_engine_support_cycles
+
+artifact_lifecycle:
+  backtest_run_artifacts: remove_after_summary_and_source_tests
+  permanent_evidence: this_conclusion_plus_git_history
+
+effects:
+  strategy_library: none
+  validation: none
+  qualification: none
+  experimental_paper: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none

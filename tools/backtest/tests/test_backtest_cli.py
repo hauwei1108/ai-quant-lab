@@ -6103,6 +6103,139 @@ class MarketCapLeadershipBullResearchRunTests(unittest.TestCase):
 
 
 class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
+    def test_bear_exploratory_evaluator_trades_short_without_opening_holdout(self):
+        repository = Path(__file__).resolve().parents[3]
+        cycle = (
+            repository
+            / "workspace"
+            / "research"
+            / "cycles"
+            / "research-20260825-tx-regime-opening-vwap-acceptance"
+        )
+        hypothesis, _, _ = BACKTEST.load_yaml(
+            str(cycle / "hypotheses" / "tx-bear-opening-vwap-acceptance-short-0.1.0.yaml"),
+            "Research Hypothesis",
+        )
+        config, _, _ = BACKTEST.load_yaml(
+            str(cycle / "configs" / "bear-recent-pre-holdout-baseline.yaml"),
+            "Backtest Config",
+        )
+        dates = [date(2022, 12, 26) + timedelta(days=offset) for offset in range(5)]
+        series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202212",
+                "open": 100.0,
+                "high": 105.0,
+                "low": 75.0,
+                "close": 100.0,
+            }
+            for trading_day in dates
+        ]
+        minute_days = []
+        for index, trading_day in enumerate(dates):
+            start_at = datetime.combine(
+                trading_day,
+                datetime.min.time(),
+                tzinfo=BACKTEST.TAIPEI,
+            ).replace(hour=8, minute=46)
+            bars = []
+            for minute_index in range(300):
+                close = 97.0 if index == 2 and minute_index == 29 else 100.0
+                bar_open = 95.0 if index == 2 and minute_index == 30 else 100.0
+                if index == 2 and minute_index == 299:
+                    close = 80.0
+                bars.append(
+                    {
+                        "timestamp": (start_at + timedelta(minutes=minute_index)).isoformat(),
+                        "open": bar_open,
+                        "high": max(bar_open, close),
+                        "low": min(bar_open, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                )
+            minute_days.append(
+                {"date": trading_day.isoformat(), "contract": "TXFR1", "bars": bars}
+            )
+        regime_tags = [
+            {
+                "date": trading_day.isoformat(),
+                "direction": "Bear",
+                "volatility": "Normal",
+            }
+            for trading_day in dates
+        ]
+
+        result = BACKTEST.evaluate_opening_vwap_acceptance_bull_intraday(
+            series,
+            minute_days,
+            regime_tags,
+            config,
+            hypothesis,
+        )
+
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["metrics"]["long_round_trips"], 0)
+        self.assertEqual(result["metrics"]["short_round_trips"], 1)
+        self.assertEqual(result["metrics"]["gross_pnl_points"], 15.0)
+        self.assertEqual(result["metrics"]["net_pnl_points"], 3.0)
+        self.assertEqual(result["metrics"]["win_rate"], 1.0)
+        self.assertEqual(result["round_trip_log"][0]["direction"], "short")
+        self.assertEqual(result["round_trip_log"][0]["entry_timestamp"], "2022-12-28T09:16:00+08:00")
+        self.assertEqual(result["round_trip_log"][0]["exit_timestamp"], "2022-12-28T13:45:00+08:00")
+        self.assertEqual(result["integrity"]["post_sealed_history_observations_used"], 0)
+
+    def test_original_bear_near_miss_is_bound_as_exploratory_screen_only(self):
+        repository = Path(__file__).resolve().parents[3]
+        cycle = (
+            repository
+            / "workspace"
+            / "research"
+            / "cycles"
+            / "research-20260825-tx-regime-opening-vwap-acceptance"
+        )
+        hypothesis_path = (
+            cycle
+            / "hypotheses"
+            / "tx-bear-opening-vwap-acceptance-short-0.1.0.yaml"
+        )
+        config_path = cycle / "configs" / "bear-recent-pre-holdout-baseline.yaml"
+        hypothesis, resolved_hypothesis_path, hypothesis_hash = BACKTEST.load_yaml(
+            str(hypothesis_path),
+            "Research Hypothesis",
+        )
+        config, _, _ = BACKTEST.load_yaml(str(config_path), "Backtest Config")
+
+        binding, evidence = BACKTEST.load_opening_vwap_coverage_binding(
+            hypothesis,
+            resolved_hypothesis_path,
+            hypothesis_hash,
+            config,
+        )
+
+        self.assertEqual(binding["decision"], "coverage_insufficient")
+        self.assertEqual(binding["evidence_use"], "exploratory_performance_screen_only")
+        self.assertEqual(binding["lifecycle_effect"], "none")
+        self.assertEqual(binding["eligible_long_events"], 0)
+        self.assertEqual(binding["eligible_short_events"], 97)
+        self.assertEqual(
+            binding["recent_window_event_counts"],
+            {"recent_oos_1": 73, "recent_oos_2": 24},
+        )
+        self.assertEqual(len(evidence), 3)
+
+        tampered_config = dict(config)
+        tampered_config["end_date"] = date(2026, 8, 19)
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.load_opening_vwap_coverage_binding(
+                hypothesis,
+                resolved_hypothesis_path,
+                hypothesis_hash,
+                tampered_config,
+            )
+        self.assertEqual(context.exception.error_code, "opening_vwap_coverage_binding_invalid")
+
     def test_public_hypothesis_run_requires_bound_coverage_and_trades_0916_to_1345_long(self):
         originals = {
             "RUN_ROOT": BACKTEST.RUN_ROOT,
@@ -6325,6 +6458,8 @@ class OpeningVwapAcceptanceBullResearchRunTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["gross_pnl_points"], 15.0)
         self.assertEqual(result["metrics"]["total_cost_points"], 12.0)
         self.assertEqual(result["metrics"]["net_pnl_points"], 3.0)
+        self.assertEqual(result["metrics"]["win_rate"], 1.0)
+        self.assertEqual(result["metrics"]["largest_winner_share_of_positive_pnl"], 1.0)
         self.assertEqual(result["round_trip_log"][0]["entry_timestamp"], "2022-12-28T09:16:00+08:00")
         self.assertEqual(result["round_trip_log"][0]["exit_timestamp"], "2022-12-28T13:45:00+08:00")
         self.assertEqual(result["recent_oos_window_metrics"]["recent_oos_1"]["net_pnl_points"], 3.0)

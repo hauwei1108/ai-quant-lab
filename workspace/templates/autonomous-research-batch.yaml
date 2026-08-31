@@ -32,6 +32,7 @@ decision_impact_scan:
   unresolved_items: 0
 outputs:
   formal_candidates: []
+  exploratory_performance_screens: []
   backtest_runs: []
   validation_results: []
   tool_gaps: []

@@ -16,6 +16,7 @@ description: 讓 Research Agent 研究台灣期貨策略構想，將市場現象
 9. 在看本週期結果前固定舊資料壓力用途、近期時間序 OOS 窗口與最後未看樣本；近期窗口結束日、數量與封存方式依 Recency 規則，不把舊年代 Coverage 當成近期 Edge 的唯一生死門檻。
 10. 對事前選定方向建立Schema v5 Candidate草稿與固定Config。純日盤歸零策略使用完整日盤Coverage；夜盤或跨Session策略才需要同一契約、交易日映射與執行價格交集。缺少相應Coverage CLI時建立Tool Gap並停止該Candidate。
 11. Coverage達標時，將雜湊綁定 Evidence 寫入 Candidate 的 `research_coverage`，再以 `strategy register` 登錄 `idea`。
-12. 建立交接給 Backtest Agent。
+12. Coverage未達正式門檻，但資料完整、無未來資訊且能依原凍結規則重建完整往返時，可依 `rules/research-sample-recency.md` 交給 Backtest Agent 執行一次 `exploratory_performance_screen`。不得登錄 Candidate、降低門檻、改參數或開啟最後未看樣本。
+13. 建立交接給 Backtest Agent，明確標示是正式 Backtest 或不具資格效果的探索損益。
 
-不得執行有績效的回測、驗證、決定資金或交易；`backtest coverage`僅是無績效、無訊號的確定性資料覆蓋檢查。
+Research Agent 不得自行執行或批准績效回測、驗證、決定資金或交易；`backtest coverage`仍僅是無績效、無訊號的確定性資料覆蓋檢查。

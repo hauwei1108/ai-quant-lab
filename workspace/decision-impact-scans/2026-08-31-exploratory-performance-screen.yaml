@@ -1,0 +1,44 @@
+decision: workspace/decisions/2026-08-31-exploratory-performance-screen.md
+created_at: 2026-08-31T21:33:29+08:00
+scope: research_only_coverage_insufficient_exploratory_performance
+authority:
+  strategy_registration: unchanged_requires_formal_coverage
+  validation: unchanged
+  qualification: unchanged
+  experimental_paper: unchanged
+  live: unchanged
+capital_and_risk:
+  capital: none
+  risk_limits: unchanged
+  margin_or_position_permission: none
+trading_boundary:
+  signal: none
+  broker: none
+  execution: none
+  reconciliation: none
+affected_callers:
+  - rules/research-sample-recency.md
+  - skills/research-strategy/SKILL.md
+  - skills/backtest-strategy/SKILL.md
+  - agents/research/AGENT.md
+  - agents/backtest/AGENT.md
+  - workflows/research/strategy-pipeline.md
+  - workflows/research/autonomous-funnel.md
+  - tools/backtest/CLI.md
+  - tools/backtest/bin/backtest.py
+  - tools/backtest/lib/opening_vwap_acceptance_intraday.py
+  - tools/REGISTRY.yaml
+runtime_and_operations:
+  aws_runtime: unchanged
+  automation: unchanged
+  deployment: none
+  rollback: revert_this_source_policy_and_contract_batch
+data_and_secrets:
+  final_holdout_access: forbidden
+  new_external_data_contract: none
+  secrets: none
+verification:
+  backtest_tests: 313_passed
+  skill_validation: passed
+  bear_vwap_baseline_and_stress_integrity: passed
+unresolved_items: 0

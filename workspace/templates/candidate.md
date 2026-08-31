@@ -35,6 +35,9 @@ strategy_role:
 在夜盤或跨 Session 執行，必須先取得同一明確契約的 Session 交集 Coverage CLI，否則標記
 Tool Gap 並停止，不得以日盤觀察登錄。
 
+Coverage 未達正式門檻時不得登錄本 Candidate；若資料完整、沒有未來資訊且原凍結規則可重建
+完整往返，只可另以凍結 Research Hypothesis 對已公開區間執行一次無資格效果的探索損益。
+
 ## 失效條件
 
 ## 證據索引

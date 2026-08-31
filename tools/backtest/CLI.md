@@ -115,6 +115,7 @@ Broker、Automation、部署或 Live。
 - `--strategy` 與 `--hypothesis-file` 必須二選一；研究假說的版本寫在檔內，不得另傳 `--version`。
 - 假說必須是 schema 1、`status: frozen`、`mode: research`，且 Signal、Paper、Risk、Broker、Live effect 全部為 `none`；任一不符即停止。
 - Artifact 保留 `research_hypothesis` 類型及假說、Config、資料集合、Engine 版本與 Engine 原始碼的 SHA-256 輸入指紋；不註冊或改變正式 Strategy 狀態。
+- Coverage 未達正式門檻時，只有 Engine 已支援確定性績效、凍結 Hypothesis 與 Coverage Evidence 完全綁定、資料完整且 Config 保持 final holdout 封存，才可依 `rules/research-sample-recency.md` 執行一次探索損益。Artifact 必須標記 `exploratory_performance_screen_only`，不得用於 Strategy 登錄、Validation、Qualification、Paper 或 Live。
 - 這不是 Release、Qualification 或交易例外路徑；若研究結果存活，仍須另行建立正式策略並完成目標 Runtime 的驗證。
 
 ## 自主研究 Regime 覆蓋率預檢
@@ -177,10 +178,12 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   Bull 必須是前一完成日 Bull 且 09:15 close 嚴格高於 VWAP；Bear 為前一完成日 Bear 且 close
   嚴格低於 VWAP。相等、零成交量、缺 bar、其他 Regime 或方向不符都保持現金。每條 specialist
   分別要求總事件 100、2020–2022 與 2023–2025 各 30；Coverage 不讀績效或產生 Signal，且只載入
-  request end 不晚於 2025-08-19 的 bounded daily/minute snapshots。只有通過 Coverage 的 frozen Bull
-  hypothesis 可用 `run --hypothesis-file`，而且 Run 必須精確綁定 Candidate、Coverage Config 與成功的
-  Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。Bear 因
-  Coverage 不足禁止計算績效。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
+  request end 不晚於 2025-08-19 的 bounded daily/minute snapshots。通過 Coverage 的 frozen Bull
+  hypothesis 可用 `run --hypothesis-file` 進行正式研究回測；Coverage 為97筆、只差正式門檻3筆的
+  frozen Bear hypothesis 可依新版研究分流執行一次探索損益。兩者都必須精確綁定 Candidate、Coverage
+  Config 與 Coverage Artifact；進場固定為同日 09:16 bar open，13:45 bar close 歸零，無 stop／target。
+  Bear Run 固定標記 `exploratory_performance_screen_only`，不改原 Reject，也不能進 Validation、Paper 或
+  Live。此 Engine 不支援 Signal、Paper、Risk、Broker、Automation 或 Live。
 - `txo-oi-strike-magnet-sideway-reversion-intraday` 是 Research-only Engine。它使用 FinMind
   `TaiwanOptionDaily` 的最近月月契約日盤鏈，只看距第三個星期三5–20日、至少10個同時具有Call與Put
   的履約價。每個履約價固定以 `Call OI + Put OI` 計算，唯一最大值才是 magnet strike；最高值並列、

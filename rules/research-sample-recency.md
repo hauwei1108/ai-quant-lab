@@ -1,7 +1,8 @@
 # 研究樣本新舊分工
 
 本規則適用於 2026-08-22 之後建立的新研究週期。既有研究結果與 Validation Decision 保持不變，
-不得以本規則回頭救援已淘汰策略。
+不得覆寫成新結論。舊策略可依後來生效的研究方法建立獨立 Reassessment，但只能使用原本已凍結
+規則與當時已公開的歷史區間；不得藉此取得正式資格、把相同資料冒充新 OOS，或改寫舊 Decision。
 
 ## 目的
 
@@ -48,6 +49,31 @@
 - `coverage_insufficient` 只代表「依事前證據設計無法可靠檢驗」，不代表已證明近期沒有 Edge。
 - 已失敗策略不得事後降低門檻。若因新市場結構提出不同的近期假設，必須建立新 Hypothesis
   Fingerprint、揭露與舊家族的關係，並依資料污染狀態要求新的獨立或前瞻證據。
+
+## 探索損益與正式 Coverage 分流
+
+Coverage 是正式 Candidate 登錄、Validation、Experimental Paper 與 Live 的證據門檻，不是查看
+探索損益的門檻。符合以下條件時，即使正式 Coverage 未達標，仍可對原凍結假說執行一次
+`exploratory_performance_screen`：
+
+- 資料契約、時間戳、方向、進出場與成本足以確定性重建完整往返交易。
+- 已排除未來資訊、資料洩漏、錯誤商品／契約與不完整退出。
+- Hypothesis、Regime、方向、門檻、成本與樣本區間在結果前已凍結。
+- 只使用已公開的 Discovery／Pre-holdout 區間；最後未看樣本保持封存。
+- 同一凍結 Hypothesis 與資料版本只執行一次，不因結果調參、改方向或更換 Regime 救援。
+
+探索損益至少揭露完整往返數、毛損益、現實成本後損益、勝率、最佳交易占比、移除最佳交易後
+損益、各事前窗口與適用 Regime 結果。零筆完整往返只能記為 `not_measurable`，不得暗示有 Edge。
+
+探索結果只可分類為：
+
+- `exploratory_negative`：原規則在可觀察樣本已無值得補證據的跡象。
+- `exploratory_weak_or_sparse`：方向可能有資訊，但不足以支持獨立策略，可保留為 Filter／Combination 線索。
+- `exploratory_promising_unqualified`：成本後與集中度初步合理，值得優先取得新資料或正式 Coverage。
+
+三種結果都不改變舊 Reject，不得登錄 Strategy、呼叫 Validation、取得 Qualification、進入 Paper
+或 Live。只有完全相同的凍結規則另外通過正式 Coverage，並依資料污染狀態取得合格的 AWS
+Development 與 OOS／前瞻證據，才可重新進入正式生命週期。
 
 ## 升級邊界
 
