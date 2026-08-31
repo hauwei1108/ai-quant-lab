@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.8.0"
+ENGINE_VERSION = "2.9.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -34,7 +34,6 @@ COVERAGE_ONLY_ENGINES = {
     "tx-foreign-positioning-agreement-multiday",
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
-    "tx-regime-opening-countermove-failure-intraday",
     "tx-taiwan-down-turnover-dominance-sideway-continuation-intraday",
     "tx-twse-limit-imbalance-regime-continuation-intraday",
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
@@ -62,6 +61,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
@@ -107,6 +107,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
@@ -139,6 +140,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
@@ -290,6 +292,10 @@ from tools.backtest.lib.txo_oi_center_migration import (
 from tools.backtest.lib.bear_friday_intraday import (
     BearFridayIntradayError,
     evaluate_bear_friday_intraday,
+)
+from tools.backtest.lib.opening_countermove_failure_intraday import (
+    OpeningCountermoveFailureError,
+    evaluate_opening_countermove_failure_intraday,
 )
 from tools.backtest.lib.vwap_oi_center_veto import (
     VwapOiCenterVetoError,
@@ -7462,6 +7468,66 @@ def load_bear_friday_coverage_binding(
         {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
         {"type": "research_coverage_config", "path": str(resolved_coverage_config_path), "sha256": coverage_config_hash},
         {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
+    ]
+
+
+def load_opening_countermove_coverage_binding(
+    hypothesis: dict[str, Any], hypothesis_path: Path, hypothesis_hash: str, run_config: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    original_root = ROOT / "workspace" / "research" / "cycles" / "research-20260825-tx-regime-opening-countermove-failure"
+    paths = {
+        "hypothesis": original_root / "hypotheses" / "tx-bull-opening-countermove-failure-long-0.1.0.yaml",
+        "candidate": original_root / "candidates" / "tx-bull-opening-countermove-failure-long-0.1.0.yaml",
+        "coverage_config": original_root / "configs" / "bull-recent-pre-holdout-coverage.yaml",
+        "coverage": original_root / "coverage" / "bull-recent-pre-holdout-coverage.json",
+    }
+    expected_hashes = {
+        "hypothesis": "9b2b448f1f5b8f90a660f5c1791a10ece7c83cc8fcbb042684c7f0562fd73ba8",
+        "candidate": "8c3e9b897024e18d8f17a3517e8befb6d9930cad57755000e08adb198316468b",
+        "coverage_config": "75dab3e67cc6d8672de76a9ba306d39973e1818a85da1d91ea6d77f7ce7787e2",
+        "coverage": "95e7de665a31321caa31d1abadd46d7108adaf48468dd0cd58a4f5142e1f5139",
+    }
+    if any(not path.is_file() or file_hash(path) != expected_hashes[name] for name, path in paths.items()):
+        raise CliError(4, "opening_countermove_binding_invalid", "Original opening-countermove evidence changed")
+    candidate, candidate_path, candidate_hash = load_yaml(str(paths["candidate"]), "Opening Countermove Candidate")
+    coverage_config, coverage_config_path, coverage_config_hash = load_yaml(str(paths["coverage_config"]), "Opening Countermove Coverage Config")
+    coverage_artifact = json.loads(paths["coverage"].read_text(encoding="utf-8"))
+    coverage = coverage_artifact.get("coverage", {})
+    profile = research_coverage_profile(candidate)
+    run_windows = [{"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))} for item in run_config.get("recent_oos_windows", [])]
+    coverage_windows = [{"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))} for item in coverage_config.get("recent_oos_windows", [])]
+    run_final = {key: str(run_config.get("final_unseen_history", {}).get(key)) if key != "access" else run_config.get("final_unseen_history", {}).get(key) for key in ("start", "end", "access")}
+    coverage_final = {key: str(coverage_config.get("final_unseen_history", {}).get(key)) if key != "access" else coverage_config.get("final_unseen_history", {}).get(key) for key in ("start", "end", "access")}
+    if (
+        hypothesis.get("hypothesis_id") != "tx-bull-opening-countermove-failure-exploratory-reassessment"
+        or hypothesis.get("engine_id") != "tx-regime-opening-countermove-failure-intraday"
+        or hypothesis.get("evaluation_use") != "exploratory_performance_screen_only"
+        or candidate.get("parameters") != {key: hypothesis["parameters"][key] for key in candidate.get("parameters", {})}
+        or coverage_artifact.get("decision") != "coverage_insufficient"
+        or coverage_artifact.get("candidate_source", {}).get("sha256") != candidate_hash
+        or coverage_artifact.get("config", {}).get("sha256") != coverage_config_hash
+        or coverage_artifact.get("candidate_coverage_profile") != profile
+        or coverage_artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile)
+        or coverage.get("eligible_regime_observations") != 48
+        or coverage.get("eligible_long_events") != 48
+        or coverage.get("eligible_short_events") != 0
+        or coverage.get("recent_window_event_counts") != {"recent_oos_1": 5, "recent_oos_2": 43}
+        or coverage.get("failed_gates") != ["minimum_recent_oos_1_events"]
+        or run_config.get("status") != "frozen" or run_config.get("mode") != "research"
+        or run_config.get("engine_id") != hypothesis.get("engine_id") or run_config.get("product") != "TX" or run_config.get("session") != "day"
+        or str(run_config.get("start_date")) != "2020-03-23" or str(run_config.get("end_date")) != "2025-08-19"
+        or str(run_config.get("evaluation_start_date")) != "2020-03-23" or str(run_config.get("evaluation_end_date")) != "2025-08-19"
+        or run_windows != coverage_windows or run_final != coverage_final
+        or float(run_config.get("cost_points_per_side", -1)) not in {6.0, 8.0}
+        or run_config.get("parameter_search") != "forbidden" or run_config.get("evaluation_use") != "exploratory_performance_screen_only"
+    ):
+        raise CliError(4, "opening_countermove_binding_invalid", "Opening-countermove reassessment does not match original frozen evidence")
+    binding = {"decision": "coverage_insufficient", "evidence_use": "exploratory_performance_screen_only", "lifecycle_effect": "none", "coverage_artifact_sha256": expected_hashes["coverage"], "eligible_total_events": 48, "eligible_long_events": 48, "eligible_short_events": 0, "recent_window_event_counts": {"recent_oos_1": 5, "recent_oos_2": 43}}
+    return binding, [
+        {"type": "original_research_hypothesis", "path": str(paths["hypothesis"]), "sha256": expected_hashes["hypothesis"]},
+        {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
+        {"type": "research_coverage_config", "path": str(coverage_config_path), "sha256": coverage_config_hash},
+        {"type": "research_coverage_precheck", "path": str(paths["coverage"]), "sha256": expected_hashes["coverage"]},
     ]
 
 
@@ -23880,6 +23946,10 @@ def command_run(args: argparse.Namespace):
             strategy_hash,
             config,
         )
+    if engine_id == "tx-regime-opening-countermove-failure-intraday":
+        coverage_binding, coverage_binding_evidence = load_opening_countermove_coverage_binding(
+            strategy, strategy_path, strategy_hash, config
+        )
     if engine_id == "txo-oi-strike-magnet-sideway-reversion-intraday":
         coverage_binding, coverage_binding_evidence = load_oi_strike_magnet_coverage_binding(
             strategy,
@@ -23929,6 +23999,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-sbl-short-pressure-intraday",
             "tx-dealer-hedging-pressure-intraday",
             "tx-regime-opening-vwap-acceptance-intraday",
+            "tx-regime-opening-countermove-failure-intraday",
             "txo-oi-strike-magnet-sideway-reversion-intraday",
             "txo-oi-center-migration-regime-continuation-intraday",
         }
@@ -24004,6 +24075,7 @@ def command_run(args: argparse.Namespace):
     )
     if engine_id in {
         "tx-regime-opening-vwap-acceptance-intraday",
+        "tx-regime-opening-countermove-failure-intraday",
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
@@ -24015,7 +24087,10 @@ def command_run(args: argparse.Namespace):
             end,
             **(
                 {"sealed_end": date(2025, 8, 19)}
-                if engine_id == "tx-regime-opening-vwap-acceptance-intraday"
+                if engine_id in {
+                    "tx-regime-opening-vwap-acceptance-intraday",
+                    "tx-regime-opening-countermove-failure-intraday",
+                }
                 else {}
             ),
         )
@@ -24321,6 +24396,10 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "bear_friday_intraday.py").resolve()
         )
+    elif engine_id == "tx-regime-opening-countermove-failure-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "opening_countermove_failure_intraday.py").resolve()
+        )
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "range_contraction_intraday.py").resolve()
@@ -24617,6 +24696,15 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except BearFridayIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-regime-opening-countermove-failure-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Opening countermove requires a versioned Regime specification")
+            try:
+                result = evaluate_opening_countermove_failure_intraday(
+                    series, minute_days or [], tag_regimes(series, regime_spec), config, strategy
+                )
+            except OpeningCountermoveFailureError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
             if regime_spec is None:

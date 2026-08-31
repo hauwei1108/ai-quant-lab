@@ -2,8 +2,8 @@ research_conclusion_schema_version: 1
 cycle_id: research-20260831-rejected-strategy-reassessment
 created_at: 2026-08-31T21:33:29+08:00
 owner: Research Agent
-status: completed_method_review_and_three_screens
-decision: one_promising_unqualified_and_two_exploratory_negative_with_remaining_engine_queue
+status: completed_method_review_and_four_screens
+decision: one_promising_unqualified_one_weak_filter_and_two_exploratory_negative_with_remaining_engine_queue
 
 scope:
   repository_commit_before_change: eaf1d49
@@ -36,10 +36,11 @@ inventory_review:
       - research-20260825-tx-regime-opening-vwap-acceptance/bear_short
       - research-20260831-txo-oi-center-migration
       - research-20260825-tx-bear-friday-de-risking
+      - research-20260825-tx-regime-opening-countermove-failure/bull_long
     later_equivalent_performance_already_available:
       - research-20260822-finmind-day-trading-breadth-overheat
     pending_exact_engine_support:
-      count: 32
+      count: 31
       cycles:
         - research-20260822-cross-sectional-coherence-recency-replication
         - research-20260822-finmind-cross-sectional-coherence
@@ -59,7 +60,6 @@ inventory_review:
         - research-20260825-finmind-market-cap-relative-breadth-bear-continuation
         - research-20260825-finmind-market-cap-relative-breadth-sideway-breakdown
         - research-20260825-finmind-txo-downside-skew
-        - research-20260825-tx-regime-opening-countermove-failure
         - research-20260825-tx-sideway-failed-breakout-reversal
         - research-20260825-txo-atm-implied-move-bear-continuation
         - research-20260826-finmind-dealer-volume-concentration
@@ -228,9 +228,49 @@ third_exploratory_screen:
   interpretation: 全期間毛損益已為負，兩段近期毛損益也都為負；舊壓力期微弱毛利仍付不起成本。近期只有9筆不是主要問題，多等事件不會改變目前沒有 Edge 的判斷。
   lifecycle_effect: none
 
+fourth_exploratory_screen:
+  hypothesis: tx-bull-opening-countermove-failure-long@0.1.0
+  execution_wrapper: tx-bull-opening-countermove-failure-exploratory-reassessment@0.1.0
+  old_decision: coverage_insufficient_due_recent_oos_1_5_below_15
+  frozen_period: 2020-03-23 through 2025-08-19
+  final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_opened}
+  coverage_binding:
+    decision: coverage_insufficient
+    artifact_sha256: 95e7de665a31321caa31d1abadd46d7108adaf48468dd0cd58a4f5142e1f5139
+    events: {total: 48, long: 48, recent_oos_1: 5, recent_oos_2: 43}
+    failed_gates: [minimum_recent_oos_1_events]
+    reproduced_exactly_before_interpretation: true
+  baseline_cost_6_points_per_side:
+    run_id: bt-f741134e2fb30bff2562
+    artifact_sha256: a52a9bedf6cd8c01a7b209eb5a3e2388c1b17a76816575b129aff0feed4464e6
+    round_trips: 48
+    gross_pnl_points: 654
+    net_pnl_points: 78
+    win_rate: 0.541667
+    largest_winner_net_points: 273
+    net_without_largest_winner_points: -195
+    recent_oos_1: {round_trips: 5, gross_pnl_points: -95, net_pnl_points: -155}
+    recent_oos_2: {round_trips: 43, gross_pnl_points: 749, net_pnl_points: 233, net_without_overall_largest_winner_points: -40}
+    by_regime:
+      Bull_High: {round_trips: 20, net_pnl_points: 19}
+      Bull_Low: {round_trips: 16, net_pnl_points: -260}
+      Bull_Normal: {round_trips: 12, net_pnl_points: 319}
+  stress_cost_8_points_per_side:
+    run_id: bt-40a8213a48842b308dd8
+    artifact_sha256: b78bc36fd10dca8c4eeb9eefee8bad7e6f73e01a270baf2aa6671ea5eafe9d41
+    net_pnl_points: -114
+    recent_oos_1_net_pnl_points: -175
+    recent_oos_2_net_pnl_points: 61
+    net_without_largest_winner_points: -383
+  integrity: {future_regime_observations_used: 0, post_sealed_history_observations_used: 0, forbidden_regime_exposures: 0, early_entry_observations: 0, overnight_exposure_observations: 0, end_of_day_open_positions: 0}
+  reassessment: exploratory_weak_or_sparse
+  reject_taxonomy: {primary: G_weak_signal, secondary: B_insufficient_coverage}
+  filter_or_combination_value: retain_only_as_recent_Bull_opening_confirmation_candidate
+  interpretation: 2023–2025有正毛利且8點成本後仍微正，但全體與近期結果都依賴單一最大贏家，早期5筆為負，Bull-Low也明顯為負。不得作為獨立策略或事後只留Bull-Normal；可保留為未來事前組合中的弱確認訊號。
+  lifecycle_effect: none
+
 next_screen_priority:
   tier_1_near_miss_or_high_information:
-    - {cycle: research-20260825-tx-regime-opening-countermove-failure, observed: 48, required: 40, reason: Bull總數足夠但第一段只有5筆}
     - {cycle: research-20260824-finmind-government-bank-support, observed: 61, required: 60, reason: 總數剛過、第一段13低於20}
     - {cycle: research-20260824-twse-sector-relative-strength-ai-era, observed: 61, required: 60, reason: 多空均達標、第一段27低於30}
     - {cycle: research-20260831-vwap-excessive-gap-veto, retained: 171, veto_conflicts: 15, required_conflicts: 20, reason: 適合檢查Filter是否真的排除虧損交易}

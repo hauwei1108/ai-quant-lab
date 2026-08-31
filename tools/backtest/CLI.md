@@ -176,7 +176,10 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   08:46 open，且 09:15 close 嚴格重新高於同一 open；Bear 為完全鏡像。等於邊界、缺少完整日、
   Sideway／uncertain 或方向不符都保持現金。每條 specialist 分別要求總事件 40、2020–2022 與
   2023–2025 各 15；Coverage 不讀 PnL、勝率或 Sharpe，並只載入 request end 不晚於 2025-08-19 的
-  bounded daily/minute snapshots。目前不支援 `run`、Signal、Paper 或 Live。
+  bounded daily/minute snapshots。原 Bull 結果為總數48、兩段5與43，只有早期窗口不足；因此
+  rejected-strategy reassessment 的 frozen Bull wrapper 可用 `run --hypothesis-file` 計算原本固定的6／8點
+  單邊成本。Run 必須精確重現48筆並綁定原 Hypothesis、Candidate、Coverage Config 與 Artifact，固定
+  標記 `exploratory_performance_screen_only`。Bear仍未開放；兩者都不支援Signal、Paper、Risk、Broker或Live。
 - `tx-regime-opening-vwap-acceptance-intraday` 是 Research-only Engine，先分開檢查 Bull-long
   與 Bear-short。它只使用完整 300 根的 TXFR1 日盤，並以 08:46–09:15 的 30 根 bar 計算
   `sum(((high+low+close)/3)*volume)/sum(volume)`；總成交量必須為正且所有輸入必須有限。

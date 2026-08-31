@@ -836,6 +836,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - tx-regime-opening-countermove-failure-intraday
       - tx-bear-friday-de-risking-intraday
       - txo-oi-center-migration-regime-continuation-intraday
       - tx-regime-opening-vwap-acceptance-intraday
@@ -878,7 +879,6 @@ tools:
       - tx-foreign-positioning-agreement-multiday
       - txo-atm-implied-move-bear-continuation-intraday
       - txo-downside-skew-bear-continuation-intraday
-      - tx-regime-opening-countermove-failure-intraday
       - tx-taiwan-down-turnover-dominance-sideway-continuation-intraday
       - tx-twse-limit-imbalance-regime-continuation-intraday
       - tx-prior-day-failed-breakout-sideway-reversal-intraday
@@ -896,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 2.8.0
+    engine_version: 2.9.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -982,6 +982,18 @@ tools:
         calendar: Asia_Taipei_ISO_Friday_only_no_holiday_substitution
         direction_alignment: prior_completed_Bear_Low_Normal_High_short_only
         execution: same_day_explicit_near_contract_open_to_close_expiry_at_least_3_day_flat
+        costs_points_per_side: [6, 8]
+        sealed_evaluation_end: '2025-08-19'
+        evidence_use: exploratory_performance_screen_only
+        qualification_eligible: false
+        overnight_exposure: forbidden
+      tx-regime-opening-countermove-failure-intraday:
+        capability: coverage_plus_bounded_bull_exploratory_performance_screen
+        run_runtime: reassessment_wrapper_with_exact_original_48_event_coverage_binding
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        signal: prior_completed_Bull_plus_strict_0900_below_0846_open_and_0915_above_open
+        execution: same_day_0916_bar_open_long_to_1345_bar_close
         costs_points_per_side: [6, 8]
         sealed_evaluation_end: '2025-08-19'
         evidence_use: exploratory_performance_screen_only
@@ -1446,7 +1458,7 @@ tools:
           specialists: Bull_below_then_above_long_and_Bear_above_then_below_short
           recent_window_minimums: recent_oos_1_15_recent_oos_2_15_total_40_per_specialist
           sealed_evaluation_end: '2025-08-19'
-          performance_support: false
+          performance_support: original_Bull_48_event_exploratory_reassessment_wrapper_only
         tx-taiwan-market-cap-leadership-bull-continuation-intraday:
           source_product: TAIWAN-MARKET-CAP-NARROW-LEADERSHIP
           signal: market_cap_weighted_return_positive_and_strictly_above_cross_sectional_median
