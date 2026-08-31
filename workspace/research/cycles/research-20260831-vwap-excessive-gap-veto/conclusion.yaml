@@ -1,0 +1,33 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-vwap-excessive-gap-veto
+created_at: 2026-08-31T14:15:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+decision: coverage_not_started_engine_missing
+plain_language_conclusion: 追高veto的規則已在看新筆數或損益前固定，但現有工具還不能把Bull早盤VWAP多單與prior-only第80百分位正向開盤跳空依同日接在一起。因此目前尚不知道樣本是否足夠，也沒有看到任何新績效。
+selection_integrity:
+  exact_combination_result_seen_before_freeze: false
+  parent_vwap_and_foreign_gap_guard_disclosed_before_freeze: true
+  us_filter_and_repeated_breadth_family_excluded_before_selection: true
+  parameter_search_used: false
+  thresholds_changed_after_results: false
+  final_unseen_content_accessed: false
+coverage_attempt:
+  command: backtest coverage
+  run_id: 968226de9efb49c185035e39df2305da
+  timestamp: 2026-08-31T14:14:37.504260+08:00
+  status: error_before_data
+  error_code: research_coverage_engine_invalid
+  event_count_seen: false
+  performance_seen: false
+  output_artifact_created: false
+tool_gap: tool-gaps/vwap-excessive-gap-veto-coverage.md
+frozen_files:
+  hypothesis: hypotheses/tx-bull-opening-vwap-excessive-positive-gap-veto-0.1.0.yaml
+  hypothesis_sha256: ebdab8bf4ae82e4367f1d0f67d4218cd6bc492021693c7c185da90f8e2d0c65f
+  candidate: candidates/tx-bull-opening-vwap-excessive-positive-gap-veto-0.1.0.yaml
+  candidate_sha256: c7af4bc7ebd1869cabf62fcd80ef7c81650c4c4ac0833e8252dc95c4bdb853ab
+  config: configs/pre-holdout-coverage.yaml
+  config_sha256: 289092a0f02357ea9519f1baeb8b2605edd3dec3e0efb6299bcf04da54ee8609
+next_step: Owner approval is required to add the exact Coverage-only engine; after that, rerun only frozen pre-holdout Coverage before any performance work.
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,57 @@
+research_batch_schema_version: 1
+cycle_id: research-20260831-vwap-excessive-gap-veto
+created_at: 2026-08-31T12:42:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+mode: research
+context: workspace/context/tx-bull-opening-vwap-excessive-gap-veto-research-1.0.0.yaml
+objective: 驗證過度正向08:46開盤跳空是否只作為Bull早盤VWAP多單的有效追高veto。
+owner_approval: Owner approved the recommended excessive-positive-gap veto after a plain-language Grill and before combination Coverage or performance results.
+research_family: tx-bull-opening-vwap-excessive-gap-veto
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+selection_completed_before_new_combination_results: true
+memory_recall:
+  index: workspace/memory/indexes/2026-08-31/memory-index-29f4d2cdca8fb2333c69.json
+  index_sha256: 731fe164ffaadc4cf74b915b811f0bafe960d26c00eb591395ef4a52e1b9b4c3
+  exact_gap_veto_recall: workspace/memory/recalls/2026-08-31/memory-recall-e831786721b7f166ffe2.json
+  exact_gap_veto_recall_sha256: 9682f3eabd828082c1fa8725e49ed1d0140c870bab15b81ade639dedb17353a3
+  parent_vwap_recall: workspace/memory/recalls/2026-08-31/memory-recall-e4b8eef659870f03696d.json
+  parent_vwap_recall_sha256: f4a32893e6e13331425176d7f45e7fd603cdf8de11582e040556e3091abeb8be
+  prior_veto_recall: workspace/memory/recalls/2026-08-31/memory-recall-92c9f12d11c2bfc45843.json
+  prior_veto_recall_sha256: 4c3afc7b43d3db83a1e2d0d1e959a2de41ab13462f5afcaae4a8a6b80957e489
+  foreign_gap_guard_recall: workspace/memory/recalls/2026-08-31/memory-recall-381c1809e74e3c4b692e.json
+  foreign_gap_guard_recall_sha256: 67ee7c8424bcde5ffb723876ce1622ed5bc47b470716a532efec11ba377e54f2
+  us_filter_exclusion_recall: workspace/memory/recalls/2026-08-31/memory-recall-3aa73b178d29a20cd83a.json
+  us_filter_exclusion_recall_sha256: fd5412113ed159bb286d1e45241e194f58391c021ec14fcdbf5d31e1ba5242b1
+  conclusion: No exact VWAP-plus-gap-veto interaction was recalled. The parent VWAP, failed OI veto, existing foreign-strategy gap guard and unsupported US filter were explicitly disclosed before selection.
+library_snapshot: library-snapshot.yaml
+idea: ideas/tx-bull-opening-vwap-excessive-positive-gap-veto-0.1.0.yaml
+hypothesis: hypotheses/tx-bull-opening-vwap-excessive-positive-gap-veto-0.1.0.yaml
+hypothesis_sha256: ebdab8bf4ae82e4367f1d0f67d4218cd6bc492021693c7c185da90f8e2d0c65f
+candidate_draft: candidates/tx-bull-opening-vwap-excessive-positive-gap-veto-0.1.0.yaml
+coverage_config: configs/pre-holdout-coverage.yaml
+sample_recency:
+  research_as_of: 2026-08-31T12:37:41+08:00
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  evaluation_use: exploratory_only
+coverage:
+  attempted: true
+  event_count_seen: false
+  performance_seen: false
+  capability_status: registered_tool_gap
+  run_id: 968226de9efb49c185035e39df2305da
+  error_code: research_coverage_engine_invalid
+  artifact_created: false
+  tool_gap: tool-gaps/vwap-excessive-gap-veto-coverage.md
+data_reuse:
+  vwap_parent_result: rejected_cost_destroyed
+  previous_oi_filter_result: coverage_insufficient
+  exact_gap_interaction_result_seen: false
+  independent_historical_validation_allowed: false
+platform_change:
+  approved: false
+  note: Research direction approval does not authorize adding a new Backtest engine.
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

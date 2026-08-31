@@ -1,0 +1,45 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+config_id: tx-bull-opening-vwap-excessive-positive-gap-veto-pre-holdout-coverage
+engine_id: tx-bull-opening-vwap-excessive-positive-gap-veto-intraday
+product: TX
+session: day
+point_value_twd: 200
+start_date: 2020-03-23
+end_date: 2025-08-19
+evaluation_start_date: 2020-03-23
+evaluation_end_date: 2025-08-19
+base_signal:
+  specialist: bull_long
+  observation_start_timestamp: '08:46'
+  observation_end_timestamp: '09:15'
+  required_complete_bars: 30
+  bar_price_formula: typical_price_hlc3
+  weighting_field: volume
+  comparison: close_strictly_above_vwap
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+gap_veto:
+  current_open_source: completed_08_46_bar_open
+  prior_close_source: previous_complete_day_same_front_contract_close
+  maximum_previous_to_execution_calendar_gap_days: 4
+  require_same_daily_front_contract: true
+  gap_formula: current_0846_open_divided_by_prior_same_contract_close_minus_one
+  history_value: absolute_gap_return
+  history_excludes_current_day: true
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  percentile_method: linear_interpolation
+  veto_comparison: signed_gap_strictly_greater_than_prior_absolute_gap_threshold
+  negative_zero_or_non_excessive_gap_result: retain_base_long
+  missing_ambiguous_or_contract_change_result: cash
+recent_oos_windows:
+  - {name: recent_oos_1, start: 2020-03-23, end: 2022-12-30}
+  - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19}
+minimum_retained_events: 100
+minimum_vetoed_conflict_events: 20
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}
