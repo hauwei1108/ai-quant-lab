@@ -1,0 +1,23 @@
+research_idea_schema_version: 1
+idea_id: tx-foreign-options-agreement-multiday-persistence
+version: 0.1.0
+status: selected_before_coverage
+created_at: 2026-08-31T10:36:00+08:00
+owner: Research Agent
+strategy_role: return_seeking
+plain_hypothesis: 外資在 TX 期貨的部位與當日變化同方向，且外資 TXO 部位同方向確認時，代表需要數日完成的方向性資金壓力；只持有下一個日盤可能過早離場。
+mechanism:
+  - 大型外資部位調整通常不是單日完成，期貨與選擇權同向可降低單一市場避險雜訊。
+  - 初始同向訊號消失不必代表壓力立即結束；真正相反的完整訊號才代表機制翻轉。
+  - 多日持有減少每天重新進出造成的成本占比，但增加隔夜與週末跳空風險。
+market: {discovery_product: TX, target_product: TMF, signal_frequency: daily, execution_session: cross_session_multi_day}
+distinction_from_seen_research:
+  parent_strategy: tmf-foreign-options-agreement-only@0.1.0 is forced flat on the same day.
+  bull_high_subset: explicitly not used; direction remains bidirectional and all known Regimes remain eligible.
+  not_a_parameter_rescue: parent signal thresholds and opening-gap guard remain unchanged.
+failure_conditions:
+  - Multi-day non-overlapping executable coverage fails any predeclared total, direction or recent-window minimum.
+  - Gross Edge is absent, normal or stress cost destroys Edge, or results depend on one winner if performance is later authorized.
+  - Weekend gaps, fixed stop, expiry safety or held-contract identity cannot be represented without substitution.
+  - Recent evidence is concentrated in one direction, Regime or calendar period and prospective evidence does not support persistence.
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

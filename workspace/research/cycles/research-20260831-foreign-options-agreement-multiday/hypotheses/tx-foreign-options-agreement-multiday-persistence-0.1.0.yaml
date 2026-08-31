@@ -1,0 +1,87 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-foreign-options-agreement-multiday-persistence
+version: 0.1.0
+status: frozen_pending_coverage_capability
+mode: research
+created_at: 2026-08-31T10:36:00+08:00
+owner: Research Agent
+family_id: foreign-options-agreement-multiday-persistence
+strategy_role: return_seeking
+engine_id: tx-foreign-positioning-agreement-multiday
+hypothesis: Strong same-direction foreign TX futures position and daily change, confirmed by foreign TXO positioning, creates directionally persistent pressure after the first eligible execution day for at most five trading days.
+research_relationship:
+  parent_signal: tmf-foreign-options-agreement-only@0.1.0
+  unchanged_parent_components: [position_strength_percentile, strong_move_percentile, futures_position_and_change_agreement, foreign_options_direction_confirmation, opening_gap_guard, stop_range_rule]
+  changed_exposure: same_day_flat becomes cross_session_multi_day
+  bull_high_post_selected_subset_used: false
+  direction_post_selection_used: false
+  historical_evaluation_use: exploratory_only
+market:
+  discovery_product: TX
+  target_transfer_product: TMF
+  signal_information_cutoff: completed_prior_institutional_derivatives_observation
+  regime_information_cutoff: completed_prior_daily_regime
+  execution_session: day_entry_then_cross_session_multi_day
+  maximum_contracts: 1
+signal:
+  positive_confirmation: long
+  negative_confirmation: short
+  conflict_or_missing: cash
+  neutral_after_entry: hold_existing_position
+  opposite_complete_confirmation: exit_existing_position_then_cash_for_remainder_of_day
+entry:
+  timing: completed_08_46_bar_close_on_next_eligible_execution_day
+  opening_filter: unchanged prior-only directional gap percentile guard from parent
+  stacking: forbidden
+  same_day_reversal: forbidden
+holding_and_exit:
+  maximum_holding_trading_days: 5
+  protective_stop: fixed at entry using prior-only 20-observation average range times 1.0
+  stop_recalculation_after_entry: forbidden
+  weekend_holding: allowed_and_must_be_reported_separately
+  roll: forbidden
+  minimum_trading_days_to_expiry_at_entry: 8
+  held_contract_substitution: forbidden
+  uncertain_regime: exit_at_next_verified_day_session_opportunity
+  known_regime_label_change: does_not_exit_by_itself
+  maximum_holding_exit: current_complete_day_session_close
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [Bull_Low, Bull_Normal, Bull_High, Bear_Low, Bear_Normal, Bear_High, Sideway_Low, Sideway_Normal, Sideway_High]
+  prohibited: [uncertain_direction, uncertain_volatility]
+  entry_minimum_confidence: 0.70
+  attribution_required: [direction, volatility, signal_direction, weekend_crossing]
+parameters:
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_strong_move_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_observations: 20
+  stop_range_multiple: 1.0
+coverage_gates_before_performance:
+  minimum_complete_round_trips: 30
+  minimum_long_round_trips: 8
+  minimum_short_round_trips: 8
+  minimum_historical_mechanism_round_trips: 10
+  minimum_recent_oos_round_trips: 10
+  maximum_open_positions_at_end: 0
+  maximum_held_contract_substitutions: 0
+  maximum_forbidden_regime_entries: 0
+sample_plan:
+  historical_mechanism: 2019-01-02 through 2022-12-30
+  recent_oos: 2023-01-03 through 2025-08-19
+  final_unseen_holding_rule: 2025-08-20 through 2026-08-19 sealed
+  final_unseen_open_condition: only_after_unchanged_pre_holdout_coverage_and_performance_pass
+  contamination: Parent day-flat returns, Regime attribution, Bull-High subset and much of the target-return history were previously seen; no historical result may be called independent qualification.
+cost_assumption: {baseline_points_per_side: 6, stress_points_per_side: 8}
+falsification_before_performance:
+  - Any coverage gate fails.
+  - Exact same-contract daily marks, expiry calendar, prior-only signal or Regime mapping is missing or ambiguous.
+  - Coverage requires PnL, return, win rate or future price access.
+  - The final unseen holding-rule period is opened before every frozen pre-holdout gate passes.
+authority: {qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}

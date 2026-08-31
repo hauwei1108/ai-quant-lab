@@ -1,0 +1,37 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-foreign-options-agreement-multiday
+concluded_at: 2026-08-31T10:38:00+08:00
+status: blocked_before_coverage
+decision: retain_frozen_hypothesis_pending_registered_coverage_engine
+plain_language_conclusion: >-
+  外資期貨與選擇權同向後持有數日，是與目前每日平倉策略不同且有經濟理由的假設；Repository 沒有相同研究。
+  但現有 Backtest 只有日內版本，無法正確計算重疊訊號、持有五日、週末、固定停損、反向訊號退出與同契約限制。
+  因此目前沒有看事件數或損益，假設未被證偽，也沒有取得 Strategy 或 Paper 資格。
+frozen_hypothesis:
+  path: hypotheses/tx-foreign-options-agreement-multiday-persistence-0.1.0.yaml
+  sha256: 092853b882303b4313666e9df6c0f78a98e56b563d88691a2fbe5a6cb32e35de
+memory:
+  exact_hypothesis_recall_results: 0
+  parent_family_recall_results: 11
+  known_contamination: parent day-flat returns, Bull-High post-selected subset and 2026 concentration were seen before selection
+  evidence_use: exploratory_only_and_prospective_required
+data:
+  tx_institutional: 2018-06-05 through 2026-08-13
+  tmf_daily: 2024-07-29 through 2026-08-19
+  frozen_pre_holdout_end: 2025-08-19
+  final_unseen_holding_rule_period: 2025-08-20 through 2026-08-19 sealed
+coverage:
+  executed: false
+  event_count_seen: false
+  performance_metrics_calculated: false
+  blocker: tool-gaps/foreign-options-agreement-multiday-coverage.md
+  backtest_health_run_id: fdbc21aab300479bbbb13bff19d8f0f1
+  missing_engine: tx-foreign-positioning-agreement-multiday
+classification:
+  reject_type: infrastructure_mismatch_current_tooling
+  edge_status: untested
+  candidate_created: false
+  strategy_registered: false
+  paper_eligible: false
+next_action: Obtain explicit platform-tool implementation authority, add the performance-free Coverage-only engine and run the unchanged frozen gate. Do not implement a performance engine or read final holdout in the same step.
+effects: {strategy_library: none, performance: none, qualification: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
