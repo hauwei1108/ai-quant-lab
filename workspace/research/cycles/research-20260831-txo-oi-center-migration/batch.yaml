@@ -1,0 +1,44 @@
+research_batch_schema_version: 1
+cycle_id: research-20260831-txo-oi-center-migration
+created_at: 2026-08-31T11:10:00+08:00
+owner: Research Agent
+status: stopped_tool_gap_before_coverage
+mode: research
+context: workspace/context/txo-oi-center-migration-regime-continuation-research-1.0.0.yaml
+objective: 驗證最近月 TXO Call＋Put 未平倉分布的履約價加權中心移動，是否能確認 Bull 多方與 Bear 空方隔日延續。
+owner_approval: Owner approved the dynamic OI-center direction in the current thread before new coverage or performance results.
+research_family: txo-oi-center-migration-regime-continuation
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+selection_completed_before_new_coverage_or_performance: true
+memory_recall:
+  index: workspace/memory/indexes/2026-08-31/memory-index-2c5c6529f0bbff5feea8.json
+  index_sha256: e2d995cdc7eed8d08f9fb229a0caf4ad6355e19eed06be30b9fecc3d57edc627
+  exact_dynamic_recall: workspace/memory/recalls/2026-08-31/memory-recall-fa9e80209d9f0cabda4b.json
+  exact_dynamic_recall_sha256: 928738d87edc659bb1e0fc90c959f3bc102f7cec4abb6ab8d2ba8c4b7c567271
+  static_magnet_recall: workspace/memory/recalls/2026-08-31/memory-recall-a31ce1706620f51df0e9.json
+  static_magnet_recall_sha256: 454bea254ec9fec63040445e1ea623578a1ad1dfb0af3b3d21e1fd656c6b64ad
+  related_option_recall: workspace/memory/recalls/2026-08-31/memory-recall-cf07c1394ec7a5a4c6fa.json
+  related_option_recall_sha256: e0a87be9d6acaea47d61460db8f8cfaf3115b7d85c08494c36f7e18ddefcbe84
+  conclusion: No exact weighted-center migration hypothesis was recalled. Static strike magnetism and other option-level families were recalled and must not be rescued or relabeled.
+idea: ideas/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+hypothesis: hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+hypothesis_sha256: 3a097d8a929ee02fc75ee9903e8aaae6fd27cf48f3a3091d12eccd1eced91f7c
+sample_recency:
+  research_as_of: 2026-08-31T11:08:44+08:00
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  evaluation_use: exploratory_only
+coverage:
+  attempted: false
+  event_count_seen: false
+  performance_seen: false
+  blocker: no registered dynamic OI-center migration Coverage engine
+  tool_gap: tool-gaps/txo-oi-center-migration-coverage.md
+data_readiness:
+  immutable_option_chain_loader: existing_and_verified_for_static_strike_magnet_family
+  verified_pre_holdout_period: 2019-01-02 through 2025-08-19
+  dynamic_weighted_center_engine: missing
+  current_paper_or_live_data_used: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

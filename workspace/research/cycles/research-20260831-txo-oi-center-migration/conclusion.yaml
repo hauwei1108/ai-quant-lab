@@ -1,0 +1,24 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-txo-oi-center-migration
+concluded_at: 2026-08-31T11:12:00+08:00
+status: blocked_before_coverage
+decision: retain_frozen_hypothesis_pending_registered_coverage_engine
+plain_language_conclusion: >-
+  這次不是再找最大未平倉履約價，而是看整條 Call＋Put OI 分布的加權中心每天是否搬家；只在中心上移配 Bull、下移配 Bear 時測隔日延續。
+  Repository 沒有相同假設，但現有 Backtest Engine 只支援已失敗的靜態磁吸規則，因此目前沒有看事件數或損益。
+frozen_hypothesis: {path: hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml, sha256: 3a097d8a929ee02fc75ee9903e8aaae6fd27cf48f3a3091d12eccd1eced91f7c}
+memory: {exact_dynamic_results: 0, static_magnet_related_results: 12, evaluation_use: exploratory_only}
+coverage:
+  executed: false
+  event_count_seen: false
+  performance_metrics_calculated: false
+  final_unseen_opened: false
+  blocker: tool-gaps/txo-oi-center-migration-coverage.md
+classification:
+  reject_type: infrastructure_mismatch_current_tooling
+  edge_status: untested
+  candidate_created: false
+  strategy_registered: false
+  paper_eligible: false
+next_action: Obtain explicit platform-tool implementation authority, add only the Coverage engine and run the unchanged frozen gate. Do not implement performance or open the final holdout in the same step.
+effects: {strategy_library: none, performance: none, qualification: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

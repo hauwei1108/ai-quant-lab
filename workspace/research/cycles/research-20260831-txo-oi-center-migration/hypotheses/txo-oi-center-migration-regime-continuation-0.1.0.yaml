@@ -1,0 +1,67 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: txo-oi-center-migration-regime-continuation
+version: 0.1.0
+status: frozen_pending_coverage_capability
+mode: research
+created_at: 2026-08-31T11:10:00+08:00
+owner: Research Agent
+family_id: txo-oi-center-migration-regime-continuation
+strategy_role: regime_specialist
+engine_id: txo-oi-center-migration-regime-continuation-intraday
+hypothesis: The same-contract daily migration of the paired-strike Call-plus-Put open-interest weighted center confirms next-day TX continuation only when its direction agrees with the completed Bull or Bear Regime.
+market: {signal_product: TXO, execution_product: TX, signal_session: position, execution_session: day, frequency: daily}
+positioning_measure:
+  option_contract: nearest eligible monthly TXO contract
+  minimum_calendar_days_to_expiry: 5
+  maximum_calendar_days_to_expiry: 20
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest: call_open_interest_plus_put_open_interest
+  weighted_center: sum_strike_times_combined_open_interest_divided_by_sum_combined_open_interest
+  comparison: current and previous complete observations must use the same option contract
+  normalized_migration: current_center_minus_previous_center_divided_by_current_TX_settlement
+  minimum_absolute_migration_fraction: 0.0025
+direction_and_regime:
+  Bull_upward_center: long
+  Bear_downward_center: short
+  Bull_downward_center: cash
+  Bear_upward_center: cash
+  Sideway_or_uncertain: cash
+  zero_or_below_threshold_migration: cash
+entry_exit:
+  entry: next complete TX day open using the signal day's explicit near contract
+  exit: protective stop then same-contract day close
+  protective_stop_points: 380
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+  maximum_execution_calendar_gap_days: 4
+  contract_change: cash
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  minimum_live_market_agent_confidence: 0.70
+coverage_gates_before_performance:
+  minimum_total_events: 100
+  minimum_long_events: 30
+  minimum_short_events: 30
+  minimum_recent_oos_1_events: 40
+  minimum_recent_oos_2_events: 40
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  contamination: Static magnet, put-call, skew, implied-move and much TX target history were previously seen; all historical evidence is exploratory and cannot independently qualify this family.
+cost_assumption: {baseline_points_per_side: 6, stress_points_per_side: 8}
+falsification_before_performance:
+  - Any coverage gate fails.
+  - Weighted-center formula needs unpaired strikes, option premiums, current membership repair or future observations.
+  - Same-contract migration, execution contract or expiry safety is ambiguous.
+  - Final unseen history is opened before unchanged pre-holdout gates pass.
+authority: {qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}

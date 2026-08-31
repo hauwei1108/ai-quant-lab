@@ -1,0 +1,20 @@
+research_idea_schema_version: 1
+idea_id: txo-oi-center-migration-regime-continuation
+version: 0.1.0
+status: selected_before_coverage
+created_at: 2026-08-31T11:10:00+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+plain_hypothesis: 最近月 TXO 整體 Call＋Put 未平倉履約價加權中心若明顯向上或向下移動，代表市場新的避險與部位參考區正在遷移；與已完成 Bull／Bear Regime 同方向時，隔日 TX 日盤可能延續。
+economic_limit: Market-wide open interest has equal long and short contracts and cannot identify dealer gamma sign; the center is treated only as a positioning reference migration, not proof of dealer directional exposure.
+distinction:
+  static_magnet: forbidden; no unique maximum strike and no current-price-to-magnet distance
+  put_call_ratio: forbidden; no aggregate put divided by call ratio
+  downside_skew_or_implied_move: forbidden; no option premium or implied volatility
+  selected_signal: change in the full paired-strike combined-OI weighted center
+failure_conditions:
+  - Dynamic same-contract observations or executable events fail any frozen coverage gate.
+  - Bull-up and Bear-down direction counts are unbalanced or concentrated in one recent window.
+  - Later baseline or stress cost result is non-positive or depends on one winner.
+  - Missing paired strikes, contract ambiguity, expiry uncertainty or future observations are required.
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}
