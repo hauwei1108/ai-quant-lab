@@ -28,6 +28,13 @@ Add research-only Coverage engine `tx-bull-opening-vwap-excessive-positive-gap-v
 
 The public verification seam is the existing `backtest coverage` command. Parent VWAP real-data count must remain 197 and the foreign-positioning behavior must remain unchanged. No `run`, performance, Signal, Strategy registration, Paper or deployment support is authorized by this Tool Gap.
 
-## Current authority
+## Resolution
 
-Research direction approval does not approve this platform modification. Coverage and this research cycle remain stopped until the Owner explicitly approves adding the Coverage-only engine.
+The Owner explicitly approved the exact Coverage-only implementation in the current thread. Backtest Engine `2.3.0` now exposes the engine only through `backtest coverage`; it remains absent from `supported_strategies` and `RESEARCH_HYPOTHESIS_ENGINES`.
+
+- Full Backtest tests: 302 passed.
+- Strategy tests: 36 passed.
+- Parent real-data parity: opening VWAP 197; prior OI-veto retained 72 and vetoed 2.
+- Frozen combined Coverage run: `c7f0bd50b6174ad7ac91ed85b42752cf`.
+- Result: retained 171, both recent windows passed, but only 15 veto conflicts versus 20 required; Coverage insufficient.
+- Performance, Signal, Strategy registration, Paper, Risk, Broker, Automation, Deployment and Live effects: none.

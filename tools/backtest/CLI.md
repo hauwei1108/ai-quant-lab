@@ -188,6 +188,14 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   回報保留、取消與資料缺漏計數，不計 return、PnL、勝率、Sharpe 或 Signal，並禁止讀取
   2025-08-20之後資料。此 Engine 不支援 `run`、Strategy Qualification、Paper、Risk、Broker、
   Automation、Deployment 或 Live。
+- `tx-bull-opening-vwap-excessive-positive-gap-veto-intraday` 是 Coverage-only interaction Engine。
+  它沿用同一個 Bull 早盤 VWAP Interface，但只以完成的08:46 bar open與前一完整日同一明確front
+  契約close計算signed gap；契約改變、日曆間隔超過四日或價格缺漏都cash。門檻只使用當天以前最多
+  252筆、至少126筆有效絕對gap，採既有linear interpolation第80百分位；signed gap嚴格大於門檻
+  時只取消多單，負gap、零gap及非過度正gap保留原多單。Coverage固定要求保留多單至少100筆、
+  2020–2022與2023–2025各30筆，且至少20筆被veto；不計return、PnL、勝率、Sharpe或Signal，
+  並禁止讀取2025-08-20之後資料。此Engine不支援`run`、Strategy Qualification、Paper、Risk、
+  Broker、Automation、Deployment或Live。
 - `txo-atm-implied-move-bear-continuation-intraday` 是 coverage-only Research Engine。它使用 FinMind
   `TaiwanOptionDaily` 的月契約日盤資料，選距第三個星期三 15–45 日、與同月份 TX 參考價最接近且
   誤差不超過 0.005 的同履約價 ATM Call／Put；兩腿須有正結算價與至少一口未平倉。固定指標為

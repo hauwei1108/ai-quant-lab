@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date
 import math
 from typing import Any
-from zoneinfo import ZoneInfo
 
+from tools.backtest.lib.opening_vwap_observation import (
+    evaluate_bull_opening_vwap_observation,
+)
 from tools.backtest.lib.txo_open_interest_chain import (
     TxoOpenInterestChainError,
     build_paired_open_interest_chain,
     select_monthly_option_contract,
 )
-
-
-TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 class VwapOiCenterVetoError(ValueError):
@@ -33,75 +32,6 @@ def _day(value: Any) -> date:
             "vwap_oi_center_veto_date_invalid",
             "VWAP OI-center veto input contains an invalid date",
         ) from exc
-
-
-def _complete_minute_bars(
-    trading_day: date,
-    minute_day: dict[str, Any] | None,
-) -> list[dict[str, Any]] | None:
-    if (
-        not isinstance(minute_day, dict)
-        or minute_day.get("contract") != "TXFR1"
-        or not isinstance(minute_day.get("bars"), list)
-        or len(minute_day["bars"]) != 300
-    ):
-        return None
-    expected_start = datetime.combine(
-        trading_day,
-        datetime.min.time(),
-        tzinfo=TAIPEI,
-    ).replace(hour=8, minute=46)
-    bars: list[dict[str, Any]] = []
-    for index, raw in enumerate(minute_day["bars"]):
-        if not isinstance(raw, dict):
-            return None
-        try:
-            timestamp = datetime.fromisoformat(str(raw.get("timestamp")))
-            bar_open, high, low, close, volume = (
-                float(raw[field])
-                for field in ("open", "high", "low", "close", "volume")
-            )
-        except (KeyError, TypeError, ValueError, OverflowError):
-            return None
-        prices = (bar_open, high, low, close)
-        if (
-            timestamp != expected_start + timedelta(minutes=index)
-            or not all(math.isfinite(value) and value > 0 for value in prices)
-            or not math.isfinite(volume)
-            or volume < 0
-            or high < max(bar_open, close)
-            or low > min(bar_open, close)
-            or low > high
-        ):
-            return None
-        bars.append(raw)
-    return bars
-
-
-def _is_bull_opening_vwap_acceptance(
-    trading_day: date,
-    minute_day: dict[str, Any] | None,
-) -> tuple[bool, str]:
-    bars = _complete_minute_bars(trading_day, minute_day)
-    if bars is None:
-        return False, "incomplete_minute_day"
-    opening_bars = bars[:30]
-    total_volume = sum(float(bar["volume"]) for bar in opening_bars)
-    if not math.isfinite(total_volume) or total_volume <= 0:
-        return False, "zero_or_invalid_opening_volume"
-    weighted_sum = sum(
-        (
-            (float(bar["high"]) + float(bar["low"]) + float(bar["close"]))
-            / 3.0
-        )
-        * float(bar["volume"])
-        for bar in opening_bars
-    )
-    opening_vwap = weighted_sum / total_volume
-    signal_close = float(opening_bars[-1]["close"])
-    if not math.isfinite(opening_vwap) or not signal_close > opening_vwap:
-        return False, "close_not_strictly_above_opening_vwap"
-    return True, "bull_opening_vwap_acceptance"
 
 
 def _build_center_migrations(
@@ -356,10 +286,12 @@ def evaluate_vwap_oi_center_veto_coverage(
         execution_date = dates[index]
         if not evaluation_start <= execution_date <= evaluation_end:
             continue
-        accepted, base_reason = _is_bull_opening_vwap_acceptance(
+        opening_observation = evaluate_bull_opening_vwap_observation(
             execution_date,
             minute_by_date.get(execution_date.isoformat()),
         )
+        accepted = opening_observation.accepted
+        base_reason = opening_observation.reason
         if base_reason == "incomplete_minute_day":
             incomplete_minute_cash += 1
             continue

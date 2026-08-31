@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.2.0"
+ENGINE_VERSION = "2.3.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
     "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
     "tx-foreign-positioning-agreement-multiday",
@@ -283,6 +284,10 @@ from tools.backtest.lib.txo_oi_center_migration import (
 from tools.backtest.lib.vwap_oi_center_veto import (
     VwapOiCenterVetoError,
     evaluate_vwap_oi_center_veto_coverage,
+)
+from tools.backtest.lib.vwap_excessive_gap_veto import (
+    VwapExcessiveGapVetoError,
+    evaluate_vwap_excessive_gap_veto_coverage,
 )
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
@@ -883,6 +888,7 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "tx-regime-opening-countermove-failure-intraday",
         "tx-regime-opening-vwap-acceptance-intraday",
         "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
+        "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
         "txo-downside-skew-bear-continuation-intraday",
         "txo-atm-implied-move-bear-continuation-intraday",
         "txo-oi-strike-magnet-sideway-reversion-intraday",
@@ -1430,6 +1436,102 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
                 "veto_when_migration_at_or_below": -0.0025,
                 "valid_non_veto_migration_result": "retain_base_long",
                 "missing_or_ambiguous_observation_result": "cash",
+            },
+        }
+        profile["event_filter"] = {
+            "minimum_total_events": 100,
+            "minimum_long_events": 100,
+            "minimum_short_events": 0,
+            "minimum_vetoed_conflict_events": 20,
+            "minimum_recent_window_events": dict(minimum_recent),
+            "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        expected_candidate_parameters = {
+            "base_observation": {"start": "08:46", "end": "09:15", "required_complete_bars": 30},
+            "base_price_formula": "typical_price_hlc3",
+            "base_weighting_field": "volume",
+            "base_comparison": "close_strictly_above_vwap",
+            "current_open_source": "completed_08_46_bar_open",
+            "prior_close_source": "previous_complete_day_same_front_contract_close",
+            "maximum_previous_to_execution_calendar_gap_days": 4,
+            "require_same_daily_front_contract": True,
+            "gap_formula": "current_0846_open_divided_by_prior_same_contract_close_minus_one",
+            "gap_history_value": "absolute_gap_return",
+            "gap_history_excludes_current_day": True,
+            "gap_reference_observations": 252,
+            "minimum_prior_gap_observations": 126,
+            "excessive_gap_percentile": 0.80,
+            "percentile_method": "linear_interpolation",
+            "veto_comparison": "signed_gap_strictly_greater_than_prior_absolute_gap_threshold",
+            "entry_timestamp": "09:16",
+            "exit_timestamp": "13:45",
+        }
+        expected_eligibility = [
+            {
+                "direction": "Bull",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["long"],
+            }
+        ]
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [{"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))} for item in windows]
+            if isinstance(windows, list) and all(isinstance(item, dict) for item in windows)
+            else None
+        )
+        expected_windows = [
+            {"name": "recent_oos_1", "start": "2020-03-23", "end": "2022-12-30"},
+            {"name": "recent_oos_2", "start": "2023-01-03", "end": "2025-08-19"},
+        ]
+        minimum_recent = event_filter.get("minimum_recent_window_events") if isinstance(event_filter, dict) else None
+        if (
+            parameters != expected_candidate_parameters
+            or eligibility.get("applicable") != expected_eligibility
+            or candidate.get("regime_attribution_lag") != "prior_complete_day"
+            or not isinstance(event_filter, dict)
+            or event_filter.get("minimum_total_events") != 100
+            or event_filter.get("minimum_total_events") != minimum
+            or event_filter.get("minimum_long_events") != 100
+            or event_filter.get("minimum_short_events") != 0
+            or event_filter.get("minimum_vetoed_conflict_events") != 20
+            or minimum_recent != {"recent_oos_1": 30, "recent_oos_2": 30}
+            or normalized_windows != expected_windows
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "VWAP excessive-gap veto Coverage must keep the frozen Bull base, prior-only gap, and sample gates",
+            )
+        profile["parameters"] = {
+            "base_signal": {
+                "specialist": "bull_long",
+                "observation_start_timestamp": "08:46",
+                "observation_end_timestamp": "09:15",
+                "required_complete_bars": 30,
+                "bar_price_formula": "typical_price_hlc3",
+                "weighting_field": "volume",
+                "comparison": "close_strictly_above_vwap",
+                "entry_timestamp": "09:16",
+                "exit_timestamp": "13:45",
+            },
+            "gap_veto": {
+                "current_open_source": "completed_08_46_bar_open",
+                "prior_close_source": "previous_complete_day_same_front_contract_close",
+                "maximum_previous_to_execution_calendar_gap_days": 4,
+                "require_same_daily_front_contract": True,
+                "gap_formula": "current_0846_open_divided_by_prior_same_contract_close_minus_one",
+                "history_value": "absolute_gap_return",
+                "history_excludes_current_day": True,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "percentile_method": "linear_interpolation",
+                "veto_comparison": "signed_gap_strictly_greater_than_prior_absolute_gap_threshold",
+                "negative_zero_or_non_excessive_gap_result": "retain_base_long",
+                "missing_ambiguous_or_contract_change_result": "cash",
             },
         }
         profile["event_filter"] = {
@@ -19194,6 +19296,7 @@ def command_health(_: argparse.Namespace):
                 "foreign_positioning_multiday_exact_event_count": True,
                 "txo_oi_center_migration_exact_event_count": True,
                 "vwap_oi_center_veto_exact_event_count": True,
+                "vwap_excessive_gap_veto_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -19434,6 +19537,10 @@ def command_coverage(args: argparse.Namespace):
         profile.get("engine_id")
         == "tx-bull-opening-vwap-oi-center-downward-veto-intraday"
     )
+    vwap_excessive_gap_veto_engine = (
+        profile.get("engine_id")
+        == "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday"
+    )
     foreign_positioning_multiday_engine = (
         profile.get("engine_id") == "tx-foreign-positioning-agreement-multiday"
     )
@@ -19441,6 +19548,7 @@ def command_coverage(args: argparse.Namespace):
         opening_countermove_engine
         or opening_vwap_engine
         or vwap_oi_center_veto_engine
+        or vwap_excessive_gap_veto_engine
     )
     if bounded_opening_minute_engine:
         sealed_end = date(2025, 8, 19)
@@ -19522,6 +19630,47 @@ def command_coverage(args: argparse.Namespace):
                 2,
                 "research_coverage_event_config_mismatch",
                 "VWAP OI-center veto Coverage Config must match the frozen base, veto, sample, and sealed-window rules",
+            )
+    if vwap_excessive_gap_veto_engine:
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        event_filter = profile["event_filter"]
+        normalized_config_windows = (
+            [{"name": item.get("name"), "start": str(item.get("start")), "end": str(item.get("end"))} for item in config.get("recent_oos_windows", [])]
+            if all(isinstance(item, dict) for item in config.get("recent_oos_windows", []))
+            else None
+        )
+        raw_final_unseen = config.get("final_unseen_history")
+        normalized_final_unseen = (
+            {
+                "start": str(raw_final_unseen.get("start")),
+                "end": str(raw_final_unseen.get("end")),
+                "access": raw_final_unseen.get("access"),
+            }
+            if isinstance(raw_final_unseen, dict)
+            else None
+        )
+        if (
+            start != date(2020, 3, 23)
+            or evaluation_start != date(2020, 3, 23)
+            or end != date(2025, 8, 19)
+            or evaluation_end != date(2025, 8, 19)
+            or config.get("base_signal") != profile["parameters"]["base_signal"]
+            or config.get("gap_veto") != profile["parameters"]["gap_veto"]
+            or normalized_config_windows != event_filter["recent_windows"]
+            or config.get("minimum_retained_events") != event_filter["minimum_total_events"]
+            or config.get("minimum_vetoed_conflict_events") != event_filter["minimum_vetoed_conflict_events"]
+            or normalized_final_unseen != expected_final_unseen
+            or config.get("parameter_search") != "forbidden"
+            or config.get("performance_metrics") != "forbidden_in_coverage_scope"
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "VWAP excessive-gap veto Coverage Config must match the frozen base, gap, sample, and sealed-window rules",
             )
     if txo_downside_skew_engine:
         sealed_end = date(2025, 8, 19)
@@ -21204,6 +21353,32 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if vwap_excessive_gap_veto_engine:
+        try:
+            exact_event_coverage = evaluate_vwap_excessive_gap_veto_coverage(
+                series=series,
+                regime_tags=coverage_tags,
+                minute_days=minute_coverage_days,
+                parameters=profile["parameters"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                recent_windows=profile["event_filter"]["recent_windows"],
+                minimum_recent_window_events=profile["event_filter"][
+                    "minimum_recent_window_events"
+                ],
+            )
+        except VwapExcessiveGapVetoError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        exact_event_coverage["minimum_vetoed_conflict_events"] = profile[
+            "event_filter"
+        ]["minimum_vetoed_conflict_events"]
+        eligible_regime_observations = exact_event_coverage[
+            "eligible_regime_observations"
+        ]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-regime-opening-countermove-failure-intraday":
         exact_event_coverage = opening_countermove_failure_event_coverage(
             series,
@@ -21890,7 +22065,7 @@ def command_coverage(args: argparse.Namespace):
             if exact_event_coverage["incomplete_open_positions"] != 0:
                 exact_event_coverage["failed_gates"].append("maximum_open_positions_at_end")
         if (
-            vwap_oi_center_veto_engine
+            (vwap_oi_center_veto_engine or vwap_excessive_gap_veto_engine)
             and exact_event_coverage["vetoed_conflict_events"]
             < profile["event_filter"]["minimum_vetoed_conflict_events"]
         ):
@@ -21940,6 +22115,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-regime-opening-countermove-failure-intraday",
             "tx-regime-opening-vwap-acceptance-intraday",
             "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
+            "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
@@ -21998,7 +22174,7 @@ def command_coverage(args: argparse.Namespace):
                 >= profile["event_filter"]["minimum_recent_oos_round_trips"]
                 and exact_event_coverage["incomplete_open_positions"] == 0
             )
-        if vwap_oi_center_veto_engine:
+        if vwap_oi_center_veto_engine or vwap_excessive_gap_veto_engine:
             coverage_passed = coverage_passed and (
                 exact_event_coverage["vetoed_conflict_events"]
                 >= profile["event_filter"]["minimum_vetoed_conflict_events"]
@@ -22040,6 +22216,7 @@ def command_coverage(args: argparse.Namespace):
             "tx-regime-opening-countermove-failure-intraday",
             "tx-regime-opening-vwap-acceptance-intraday",
             "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
+            "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
             "tx-twse-limit-imbalance-regime-continuation-intraday",
             "tx-twse-sector-relative-strength-sideway-reversal-intraday",
             "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",

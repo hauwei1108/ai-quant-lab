@@ -3,7 +3,7 @@ context_id: tx-bull-opening-vwap-excessive-gap-veto-research
 version: 1.0.0
 task_id: tx-bull-opening-vwap-excessive-gap-veto-research-20260831
 mode: research
-status: active
+status: completed
 created_at: 2026-08-31T12:41:00+08:00
 owner: AI Quant Team
 objective: 研究過度向上開盤跳空是否適合只作為 Bull 早盤 VWAP 接受多單的追高 veto。
@@ -21,6 +21,8 @@ research_controls:
   formal_selection_before_new_combination_results: true
   coverage_only_first: true
   performance_before_coverage_pass: forbidden
+  platform_tool_modification: approved_and_completed_coverage_only
+  platform_tool_approval: {approved_in_current_thread: true, scope: exact_coverage_only_engine}
   gap_signal_role: veto_only
   direction_change_by_gap_signal: forbidden
   no_post_result_threshold_regime_time_or_direction_change: true
