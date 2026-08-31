@@ -588,6 +588,19 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   淘汰；進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結
   資料契約重跑。此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
+`tx-foreign-positioning-agreement-multiday` 是 Coverage-only 的外資期貨／選擇權同向多日計算器：
+
+- 完全重用 `tx-foreign-positioning-global-intraday` 的 prior-only 外資 TX 期貨部位、部位變化、外資
+  TXO 方向確認與開盤缺口門檻；不得修改 126／252 暖身、70% 分位或雙向映射。
+- 原始訊號成立且前一完整 Regime 可辨識、上一夜選定契約與日盤契約相符、距到期至少 8 個交易日，
+  才可建立一口部位。中性日持有，完整反向訊號只平倉且當日不得反手。
+- 部位最多持有 5 個交易日；允許並單獨計數週末或休市跨越，不加碼、不換約。明確契約改變或
+  Regime 變成 uncertain 時退出，永不替換 held contract。
+- Coverage 只計非重疊完整 round trip、方向、窗口、Regime、休市跨越與退出原因。它驗證固定停損
+  參數但不讀取進場後價格、不判斷停損觸及，也不計算報酬、PnL、勝率、Sharpe 或最佳交易。
+- 此 Engine 不提供 `run`、Signal、Strategy Qualification、Paper、Risk、Broker、Automation、
+  Deployment 或 Live 能力。Coverage 通過只允許之後另案實作績效引擎。
+
 `tx-taiwan-large-holder-exit-diffusion-multiday` 是 Coverage-only 的 Bear 大戶撤退擴散計算器：
 
 - 唯一現貨輸入是 Market CLI 不可變 Snapshot 的四碼證券每週大戶持股比例；大戶固定為持股級距

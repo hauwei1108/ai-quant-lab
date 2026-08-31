@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.99.0"
+ENGINE_VERSION = "2.0.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-foreign-positioning-agreement-multiday",
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
     "tx-regime-opening-countermove-failure-intraday",
@@ -196,6 +197,7 @@ from tools.backtest.lib.regime_transition_intraday import (
 )
 from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
+    build_institutional_coverage_signals,
     evaluate_institutional_global_intraday,
     evaluate_institutional_signal,
 )
@@ -214,6 +216,10 @@ from tools.backtest.lib.txo_put_call_intraday import (
 from tools.backtest.lib.bull_pullback_recovery import (
     BullPullbackRecoveryError,
     evaluate_bull_pullback_recovery,
+)
+from tools.backtest.lib.foreign_positioning_multiday import (
+    ForeignPositioningMultidayCoverageError,
+    evaluate_foreign_positioning_multiday_coverage,
 )
 from tools.backtest.lib.dealer_hedging_pressure_intraday import (
     DealerHedgingPressureError,
@@ -871,7 +877,10 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "txo-oi-strike-magnet-sideway-reversion-intraday",
     }:
         allowed_regime_lags = (*allowed_regime_lags, "prior_complete_day")
-    if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
+    if engine_id in {
+        "tx-taiwan-large-holder-exit-diffusion-multiday",
+        "tx-foreign-positioning-agreement-multiday",
+    }:
         allowed_regime_lags = (*allowed_regime_lags, "completed_daily_observation_at_entry_and_exit")
     if regime_attribution_lag not in allowed_regime_lags:
         raise CliError(
@@ -2738,6 +2747,72 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
                 "夜盤 Coverage 必須聲明同一明確 near 契約、完整夜盤 open/close 與 05:00 後歸零",
             )
         profile["session_intersection"] = expected_intersection
+    if engine_id == "tx-foreign-positioning-agreement-multiday":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        raw_windows = event_filter.get("windows") if isinstance(event_filter, dict) else None
+        normalized_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in raw_windows
+            ]
+            if isinstance(raw_windows, list)
+            and all(isinstance(item, dict) for item in raw_windows)
+            else None
+        )
+        expected_parameters = {
+            "mechanism": "foreign_options_agreement_only",
+            "minimum_prior_position_observations": 126,
+            "position_lookback_observations": 252,
+            "position_strength_percentile": 0.70,
+            "minimum_prior_us_observations": 126,
+            "strong_move_lookback_observations": 252,
+            "strong_move_percentile": 0.70,
+            "minimum_prior_gap_observations": 126,
+            "gap_lookback_observations": 252,
+            "maximum_directional_gap_percentile": 0.70,
+            "stop_range_lookback_days": 20,
+            "stop_range_multiple": 1.0,
+            "maximum_calendar_gap_days": 4,
+            "maximum_holding_trading_days": 5,
+            "minimum_trading_days_to_expiry": 8,
+            "require_futures_position_and_change_agreement": True,
+            "weekend_holding": "allowed_and_reported",
+            "roll": "forbidden",
+            "stacking": "forbidden",
+            "same_day_reversal": "forbidden",
+        }
+        expected_windows = [
+            {"name": "historical_mechanism", "start": "2019-01-02", "end": "2022-12-30"},
+            {"name": "recent_oos", "start": "2023-01-03", "end": "2025-08-19"},
+        ]
+        if (
+            not isinstance(parameters, dict)
+            or any(parameters.get(key) != value for key, value in expected_parameters.items())
+            or not isinstance(event_filter, dict)
+            or event_filter.get("minimum_long_events") != 8
+            or event_filter.get("minimum_short_events") != 8
+            or event_filter.get("minimum_historical_mechanism_round_trips") != 10
+            or event_filter.get("minimum_recent_oos_round_trips") != 10
+            or normalized_windows != expected_windows
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "外資同向多日 Coverage 必須維持原訊號、五日持有、雙向及兩段事前門檻",
+            )
+        profile["event_filter"] = {
+            **expected_parameters,
+            "minimum_long_events": 8,
+            "minimum_short_events": 8,
+            "minimum_historical_mechanism_round_trips": 10,
+            "minimum_recent_oos_round_trips": 10,
+            "windows": expected_windows,
+        }
     if engine_id == "tx-taiwan-large-holder-exit-diffusion-multiday":
         parameters = candidate.get("parameters")
         expected_parameters = {
@@ -18920,6 +18995,7 @@ def command_health(_: argparse.Namespace):
                 "sideway_failed_breakout_exact_event_count": True,
                 "sideway_range_contraction_exact_event_count": True,
                 "taifex_closing_bid_ask_spread_exact_event_count": True,
+                "foreign_positioning_multiday_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -18940,6 +19016,161 @@ def command_fingerprint(args: argparse.Namespace):
             "整個實作檔與測試檔雜湊只作證據揭露，不納入 Engine Fingerprint",
         ],
     ), 0
+
+
+def foreign_positioning_multiday_daily_decisions(
+    *,
+    rows: list[dict[str, Any]],
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    institutional_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    config: dict[str, Any],
+    product_spec: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Adapt verified market data to the pure multi-day Coverage interface."""
+
+    event_filter = profile["event_filter"]
+    parent_keys = (
+        "mechanism",
+        "minimum_prior_position_observations",
+        "position_lookback_observations",
+        "position_strength_percentile",
+        "minimum_prior_us_observations",
+        "strong_move_lookback_observations",
+        "strong_move_percentile",
+        "minimum_prior_gap_observations",
+        "gap_lookback_observations",
+        "maximum_directional_gap_percentile",
+        "stop_range_lookback_days",
+        "stop_range_multiple",
+        "maximum_calendar_gap_days",
+        "require_futures_position_and_change_agreement",
+    )
+    signal_hypothesis = {
+        "parameters": {
+            **{key: event_filter[key] for key in parent_keys},
+            "end_of_day_flat": True,
+            "maximum_round_trips_per_day": 1,
+        }
+    }
+    signal_config = {
+        "cost_points_per_side": 0,
+        "annualization_periods": 252,
+        "point_value_twd": 200,
+        "evaluation_start_date": config["evaluation_start_date"],
+        "evaluation_end_date": config["evaluation_end_date"],
+    }
+    day_rows = contract_series(rows, "day")
+    night_rows = front_series(rows, "night")
+    day_by_date_contract = {
+        (str(item.get("date")), str(item.get("contract"))): item for item in day_rows
+    }
+    ordered_nights = sorted(night_rows, key=lambda item: str(item.get("date", "")))
+    night_cursor = 0
+    prior_night: dict[str, Any] | None = None
+    selected_contract_series: list[dict[str, Any]] = []
+    selected_contract_by_date: dict[str, str | None] = {}
+    for observation in series:
+        execution_day = parse_day(observation.get("date"), "Coverage execution date")
+        while (
+            night_cursor < len(ordered_nights)
+            and parse_day(ordered_nights[night_cursor].get("date"), "night date") < execution_day
+        ):
+            prior_night = ordered_nights[night_cursor]
+            night_cursor += 1
+        contract = str(prior_night.get("contract", "")) if prior_night else ""
+        selected_contract_by_date[execution_day.isoformat()] = contract or None
+        selected_contract_series.append(
+            {"date": execution_day.isoformat(), "near_contract": contract or None}
+        )
+    apply_contract_expiry_calendar(selected_contract_series, product_spec)
+    expiry_by_date = {
+        str(item["date"]): item.get("trading_days_to_last_trading_day")
+        for item in selected_contract_series
+    }
+
+    evaluation_start = parse_day(config["evaluation_start_date"], "evaluation start")
+    evaluation_end = parse_day(config["evaluation_end_date"], "evaluation end")
+    execution_days = [
+        parse_day(item.get("date"), "Coverage execution date")
+        for item in series
+        if evaluation_start
+        <= parse_day(item.get("date"), "Coverage execution date")
+        <= evaluation_end
+    ]
+    try:
+        raw_signals = build_institutional_coverage_signals(
+            day_rows,
+            night_rows,
+            institutional_rows,
+            signal_config,
+            signal_hypothesis,
+            execution_days,
+        )
+    except InstitutionalGlobalIntradayError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    decisions: list[dict[str, Any]] = []
+    prior_tag: dict[str, Any] | None = None
+    for observation, current_tag in zip(series, tags):
+        execution_day = parse_day(observation.get("date"), "Coverage execution date")
+        date_key = execution_day.isoformat()
+        if execution_day < evaluation_start:
+            prior_tag = current_tag
+            continue
+        if execution_day > evaluation_end:
+            break
+        raw = raw_signals[date_key]
+        current_contract = selected_contract_by_date.get(date_key)
+        selected_contract = raw.get("selected_contract")
+        day_row = day_by_date_contract.get((date_key, str(current_contract or "")))
+        regime_known = bool(
+            prior_tag
+            and prior_tag.get("direction") in {"Bull", "Bear", "Sideway"}
+            and prior_tag.get("volatility") in {"Low", "Normal", "High"}
+        )
+        block_reason = raw.get("decision_reason")
+        eligible = False
+        if raw.get("raw_signal") in {"long", "short"}:
+            if not regime_known:
+                block_reason = "regime_unknown"
+            elif selected_contract != current_contract or day_row is None:
+                block_reason = "selected_contract_mismatch"
+            elif (
+                not isinstance(expiry_by_date.get(date_key), int)
+                or isinstance(expiry_by_date.get(date_key), bool)
+                or int(expiry_by_date[date_key]) < event_filter["minimum_trading_days_to_expiry"]
+            ):
+                block_reason = "expiry_safety"
+            else:
+                guard = raw.get("opening_gap_guard")
+                try:
+                    direction = 1 if raw["raw_signal"] == "long" else -1
+                    opening_gap = float(day_row["open"]) / float(guard["prior_close"]) - 1
+                    threshold = float(guard["maximum_directional_gap_return"])
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    block_reason = "opening_gap_evidence_invalid"
+                else:
+                    if direction * opening_gap > threshold:
+                        block_reason = "opening_gap_blocked"
+                    else:
+                        block_reason = None
+                        eligible = True
+        decisions.append(
+            {
+                "date": date_key,
+                "raw_signal": raw.get("raw_signal"),
+                "entry_eligible": eligible,
+                "entry_block_reason": block_reason,
+                "selected_contract": selected_contract,
+                "contract": current_contract,
+                "regime_known": regime_known,
+                "regime_direction": prior_tag.get("direction") if prior_tag else "uncertain",
+                "regime_volatility": prior_tag.get("volatility") if prior_tag else "uncertain",
+            }
+        )
+        prior_tag = current_tag
+    return decisions
 
 
 def command_coverage(args: argparse.Namespace):
@@ -18963,7 +19194,10 @@ def command_coverage(args: argparse.Namespace):
     validate_product_alignment(candidate, product_spec, args.data, config)
     expected_session = (
         "cross_session_multi_day"
-        if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday"
+        if profile.get("engine_id") in {
+            "tx-taiwan-large-holder-exit-diffusion-multiday",
+            "tx-foreign-positioning-agreement-multiday",
+        }
         else "day"
     )
     if str(config.get("session", "day")) != expected_session:
@@ -18994,6 +19228,9 @@ def command_coverage(args: argparse.Namespace):
     )
     txo_oi_strike_magnet_engine = (
         profile.get("engine_id") == "txo-oi-strike-magnet-sideway-reversion-intraday"
+    )
+    foreign_positioning_multiday_engine = (
+        profile.get("engine_id") == "tx-foreign-positioning-agreement-multiday"
     )
     bounded_opening_minute_engine = opening_countermove_engine or opening_vwap_engine
     if bounded_opening_minute_engine:
@@ -19249,6 +19486,62 @@ def command_coverage(args: argparse.Namespace):
                 == "forbidden_in_coverage_scope",
             },
         )
+    if foreign_positioning_multiday_engine:
+        event_filter = profile["event_filter"]
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        expected_config = {
+            "maximum_holding_trading_days": event_filter["maximum_holding_trading_days"],
+            "minimum_trading_days_to_expiry": event_filter["minimum_trading_days_to_expiry"],
+            "weekend_holding": event_filter["weekend_holding"],
+            "roll": event_filter["roll"],
+            "stacking": event_filter["stacking"],
+            "same_day_reversal": event_filter["same_day_reversal"],
+            "performance_metrics": "forbidden_in_coverage_scope",
+        }
+        raw_config_windows = config.get("coverage_windows")
+        normalized_config_windows = (
+            [
+                {
+                    "name": item.get("name"),
+                    "start": str(item.get("start")),
+                    "end": str(item.get("end")),
+                }
+                for item in raw_config_windows
+            ]
+            if isinstance(raw_config_windows, list)
+            and all(isinstance(item, dict) for item in raw_config_windows)
+            else None
+        )
+        raw_final_unseen = config.get("final_unseen_history")
+        normalized_final_unseen = (
+            {
+                "start": str(raw_final_unseen.get("start")),
+                "end": str(raw_final_unseen.get("end")),
+                "access": raw_final_unseen.get("access"),
+            }
+            if isinstance(raw_final_unseen, dict)
+            else None
+        )
+        if (
+            start != date(2018, 6, 5)
+            or end != date(2025, 8, 19)
+            or evaluation_start != date(2019, 1, 2)
+            or evaluation_end != date(2025, 8, 19)
+            or any(config.get(key) != value for key, value in expected_config.items())
+            or normalized_config_windows != event_filter["windows"]
+            or normalized_final_unseen != expected_final_unseen
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "外資同向多日 Coverage Config 必須維持暖身、五日持有、封存期與零績效範圍",
+            )
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "外資同向多日 Coverage 必須驗證 TX 到期安全")
     market_start = start
     if profile.get("engine_id") in {
         "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
@@ -19284,6 +19577,15 @@ def command_coverage(args: argparse.Namespace):
             start,
             end,
             sealed_end=date(2025, 8, 19),
+        )
+    institutional_multiday_rows: list[dict[str, Any]] = []
+    institutional_multiday_evidence: list[dict[str, Any]] = []
+    if foreign_positioning_multiday_engine:
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        institutional_multiday_rows, institutional_multiday_evidence = (
+            load_institutional_derivatives_market(start, end)
         )
     large_holder_rows: list[dict[str, Any]] = []
     large_holder_evidence: list[dict[str, Any]] = []
@@ -21103,6 +21405,31 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if foreign_positioning_multiday_engine:
+        daily_decisions = foreign_positioning_multiday_daily_decisions(
+            rows=rows,
+            series=series,
+            tags=tags,
+            institutional_rows=institutional_multiday_rows,
+            profile=profile,
+            config=config,
+            product_spec=product_spec,
+        )
+        try:
+            exact_event_coverage = evaluate_foreign_positioning_multiday_coverage(
+                daily_decisions=daily_decisions,
+                maximum_holding_trading_days=profile["event_filter"]["maximum_holding_trading_days"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                windows=profile["event_filter"]["windows"],
+            )
+        except ForeignPositioningMultidayCoverageError as exc:
+            raise CliError(4, exc.code, exc.message, exc.details) from exc
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
         recent_windows = config.get("recent_oos_windows")
         recent_oos_2 = [
@@ -21170,6 +21497,14 @@ def command_coverage(args: argparse.Namespace):
             < profile["event_filter"]["minimum_recent_oos_2_round_trips"]
         ):
             exact_event_coverage["failed_gates"].append("minimum_recent_oos_2_round_trips")
+        if foreign_positioning_multiday_engine:
+            window_counts = exact_event_coverage["window_round_trips"]
+            if window_counts.get("historical_mechanism", 0) < profile["event_filter"]["minimum_historical_mechanism_round_trips"]:
+                exact_event_coverage["failed_gates"].append("minimum_historical_mechanism_round_trips")
+            if window_counts.get("recent_oos", 0) < profile["event_filter"]["minimum_recent_oos_round_trips"]:
+                exact_event_coverage["failed_gates"].append("minimum_recent_oos_round_trips")
+            if exact_event_coverage["incomplete_open_positions"] != 0:
+                exact_event_coverage["failed_gates"].append("maximum_open_positions_at_end")
         if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
             minimum_each_window = exact_event_coverage["minimum_events_each_recent_window"]
             exact_event_coverage["failed_gates"].extend(
@@ -21261,6 +21596,14 @@ def command_coverage(args: argparse.Namespace):
                 exact_event_coverage["recent_oos_2_round_trips"]
                 >= profile["event_filter"]["minimum_recent_oos_2_round_trips"]
             )
+        if foreign_positioning_multiday_engine:
+            coverage_passed = coverage_passed and (
+                exact_event_coverage["window_round_trips"].get("historical_mechanism", 0)
+                >= profile["event_filter"]["minimum_historical_mechanism_round_trips"]
+                and exact_event_coverage["window_round_trips"].get("recent_oos", 0)
+                >= profile["event_filter"]["minimum_recent_oos_round_trips"]
+                and exact_event_coverage["incomplete_open_positions"] == 0
+            )
         if profile.get("engine_id") == "tx-taiwan-weak-close-breadth-bear-continuation-intraday":
             coverage_passed = coverage_passed and all(
                 count >= exact_event_coverage["minimum_events_each_recent_window"]
@@ -21333,6 +21676,7 @@ def command_coverage(args: argparse.Namespace):
             item["sha256"]
             for item in [
                 *market_evidence,
+                *institutional_multiday_evidence,
                 *minute_coverage_evidence,
                 *turnover_evidence,
                 *down_turnover_evidence,
@@ -21409,6 +21753,7 @@ def command_coverage(args: argparse.Namespace):
                 "sha256": product_spec_hash,
             },
             *market_evidence,
+            *institutional_multiday_evidence,
             *minute_coverage_evidence,
             *turnover_evidence,
             *down_turnover_evidence,

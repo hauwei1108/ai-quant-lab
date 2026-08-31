@@ -55,7 +55,7 @@ parameters:
   minimum_prior_position_observations: 126
   position_lookback_observations: 252
   position_strength_percentile: 0.70
-  minimum_prior_strong_move_observations: 126
+  minimum_prior_us_observations: 126
   strong_move_lookback_observations: 252
   strong_move_percentile: 0.70
   minimum_prior_gap_observations: 126
@@ -63,6 +63,18 @@ parameters:
   maximum_directional_gap_percentile: 0.70
   stop_range_lookback_observations: 20
   stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  maximum_holding_trading_days: 5
+  minimum_trading_days_to_expiry: 8
+  require_futures_position_and_change_agreement: true
+  weekend_holding: allowed_and_reported
+  roll: forbidden
+  stacking: forbidden
+  same_day_reversal: forbidden
+coverage_position_model:
+  protective_stop_parameter_validated: true
+  protective_stop_touches_evaluated: false
+  reason: Coverage conservatively keeps positions until a non-price exit; exact stop touches belong to a later performance engine and cannot be used to reveal future prices during Coverage.
 coverage_gates_before_performance:
   minimum_complete_round_trips: 30
   minimum_long_round_trips: 8
@@ -82,6 +94,6 @@ cost_assumption: {baseline_points_per_side: 6, stress_points_per_side: 8}
 falsification_before_performance:
   - Any coverage gate fails.
   - Exact same-contract daily marks, expiry calendar, prior-only signal or Regime mapping is missing or ambiguous.
-  - Coverage requires PnL, return, win rate or future price access.
+  - Coverage requires PnL, return, win rate or any post-entry price access.
   - The final unseen holding-rule period is opened before every frozen pre-holdout gate passes.
 authority: {qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}

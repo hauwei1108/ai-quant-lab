@@ -1,15 +1,15 @@
 research_conclusion_schema_version: 1
 cycle_id: research-20260831-foreign-options-agreement-multiday
 concluded_at: 2026-08-31T10:38:00+08:00
-status: blocked_before_coverage
-decision: retain_frozen_hypothesis_pending_registered_coverage_engine
+status: rejected_coverage_insufficient_before_performance
+decision: no_backtest_run
 plain_language_conclusion: >-
   外資期貨與選擇權同向後持有數日，是與目前每日平倉策略不同且有經濟理由的假設；Repository 沒有相同研究。
-  但現有 Backtest 只有日內版本，無法正確計算重疊訊號、持有五日、週末、固定停損、反向訊號退出與同契約限制。
-  因此目前沒有看事件數或損益，假設未被證偽，也沒有取得 Strategy 或 Paper 資格。
+  Coverage-only Engine 已正確計算重疊訊號、五日持有、週末、反向訊號退出與同契約限制；完整交易只有 19 筆，
+  低於 30 筆門檻，多方 7 筆也低於 8 筆，2019–2022 只有 5 筆且低於 10 筆。因此停止且不看損益。
 frozen_hypothesis:
   path: hypotheses/tx-foreign-options-agreement-multiday-persistence-0.1.0.yaml
-  sha256: 092853b882303b4313666e9df6c0f78a98e56b563d88691a2fbe5a6cb32e35de
+  sha256: 81544667606590c776633ba887ce71a607d4a3ff83588b2f1656735a8e233039
 memory:
   exact_hypothesis_recall_results: 0
   parent_family_recall_results: 11
@@ -21,17 +21,39 @@ data:
   frozen_pre_holdout_end: 2025-08-19
   final_unseen_holding_rule_period: 2025-08-20 through 2026-08-19 sealed
 coverage:
-  executed: false
-  event_count_seen: false
+  executed: true
+  run_id: 8073d3615ea84b51acd02b8ec304801a
+  precheck_id: coverage-40573c16dcc8d73b1417
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: bcad25c5871b8e14b4bf3195345c6fde467f854e53796b85035777f88b72c97b
+  decision: coverage_insufficient
+  complete_round_trips: {observed: 19, minimum: 30, passed: false}
+  long_round_trips: {observed: 7, minimum: 8, passed: false}
+  short_round_trips: {observed: 12, minimum: 8, passed: true}
+  historical_mechanism_round_trips: {observed: 5, minimum: 10, passed: false}
+  recent_oos_round_trips: {observed: 14, minimum: 10, passed: true}
+  closed_session_crossings: 17
+  overlapping_entry_attempts: 3
+  incomplete_open_positions: 0
+  held_contract_substitutions: 0
+  forbidden_regime_entries: 0
+  protective_stop_touches_evaluated: false
+  future_price_observations_used: 0
   performance_metrics_calculated: false
-  blocker: tool-gaps/foreign-options-agreement-multiday-coverage.md
-  backtest_health_run_id: fdbc21aab300479bbbb13bff19d8f0f1
-  missing_engine: tx-foreign-positioning-agreement-multiday
+  final_unseen_opened: false
 classification:
-  reject_type: infrastructure_mismatch_current_tooling
-  edge_status: untested
-  candidate_created: false
+  reject_type: insufficient_coverage
+  edge_status: not_evaluated
+  candidate_created: true
   strategy_registered: false
   paper_eligible: false
-next_action: Obtain explicit platform-tool implementation authority, add the performance-free Coverage-only engine and run the unchanged frozen gate. Do not implement a performance engine or read final holdout in the same step.
+no_rescue:
+  minimum_total_lowered: false
+  minimum_long_lowered_from_8_to_7: false
+  historical_window_removed: false
+  maximum_holding_changed: false
+  direction_removed: false
+  stop_used_to_increase_event_count: false
+  final_unseen_opened: false
+next_action: Leave this frozen version rejected without performance. A future direction must use a separately frozen mechanism; do not rescue it by retaining only recent data or short signals.
 effects: {strategy_library: none, performance: none, qualification: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

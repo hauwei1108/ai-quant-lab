@@ -1,0 +1,105 @@
+candidate_schema_version: 5
+strategy_id: tx-foreign-options-agreement-multiday-persistence
+version: 0.1.0
+stage: idea
+created_at: 2026-08-31T10:36:00+08:00
+owner: Research Agent
+engine_id: tx-foreign-positioning-agreement-multiday
+strategy_role: return_seeking
+hypothesis: 外資 TX 期貨部位與變化同向、且外資 TXO 部位同方向確認後，以同一明確契約持有最多五個交易日。
+falsifiable_claim: 原日內訊號門檻完全不變時，非重疊多日交易必須通過雙向與前後窗口 Coverage；若通過，後續基準與壓力成本才可檢查 Edge。
+market: {product: TX, session: cross_session_multi_day, signal_frequency: daily, mark_frequency: daily}
+rules:
+  signal: completed prior foreign TX futures position and change agree, confirmed by completed foreign TXO positioning
+  direction: positive confirmation long; negative confirmation short; conflict or missing evidence cash
+  entry: next eligible day after the unchanged historical opening-gap guard
+  holding: neutral days hold; no stacking; one explicit contract for at most five trading days
+  exit: opposite complete signal, uncertain prior Regime, explicit contract change, expiry safety, or fifth complete trading-day close
+  same_day_reversal: forbidden
+  roll: forbidden
+parameters:
+  mechanism: foreign_options_agreement_only
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_days: 20
+  stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  maximum_holding_trading_days: 5
+  minimum_trading_days_to_expiry: 8
+  require_futures_position_and_change_agreement: true
+  weekend_holding: allowed_and_reported
+  roll: forbidden
+  stacking: forbidden
+  same_day_reversal: forbidden
+parameter_space:
+  position_strength_percentile: [0.70]
+  strong_move_percentile: [0.70]
+  maximum_directional_gap_percentile: [0.70]
+  stop_range_multiple: [1.0]
+  maximum_holding_trading_days: [5]
+  minimum_trading_days_to_expiry: [8]
+parameter_constraints:
+  - every positioning, Regime, gap and stop reference precedes the execution day
+  - parent signal thresholds and bidirectional mapping are unchanged
+  - maximum one explicit contract; stacking and same-day reversal are forbidden
+  - neutral signals do not extend or reset the five-day clock
+  - contract change exits without substitution; roll is forbidden
+  - Coverage validates the fixed stop parameter but does not read post-entry prices or evaluate stop touches
+  - final holdout remains sealed until the unchanged pre-holdout Coverage and later performance gates pass
+regime_attribution_lag: completed_daily_observation_at_entry_and_exit
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long, short]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [long, short]}
+    - {direction: Sideway, volatility: [Low, Normal, High], allowed_positions: [long, short]}
+  prohibited: {direction: [uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: only_uncertain_exits; known label changes are attribution only
+  minimum_live_market_agent_confidence: 0.70
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - total complete round trips below 30, either direction below 8, or either frozen window below 10
+  - any future-reference, forbidden-Regime entry, overlap, contract substitution or end-position failure
+  - later baseline or stress performance is non-positive or depends on one winner
+data_reuse_policy:
+  parent_day_flat_results_seen: true
+  bull_high_post_selected_subset_seen: true
+  exact_multiday_holding_performance_seen: false
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+  required_next_evidence_if_retained: frozen AWS Development replay and prospective TMF evidence
+research_lineage:
+  family_id: foreign-options-agreement-multiday-persistence
+  cycle_id: research-20260831-foreign-options-agreement-multiday
+  hypothesis_fingerprint: 4da4cb8e24615052cc7d553bedfdeaa85e9d8ec6332ac06d99936c5008fefd3e
+  prior_result_access: full_parent_family_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: A multi-day holding horizon follows the slow institutional-positioning mechanism and reduces repeated entry cost without changing the parent signal.
+  data_reuse_disclosure: Parent day-flat and Regime-attribution results are known; no historical result can qualify this version independently.
+research_coverage:
+  minimum_eligible_regime_observations: 30
+  event_filter:
+    minimum_long_events: 8
+    minimum_short_events: 8
+    minimum_historical_mechanism_round_trips: 10
+    minimum_recent_oos_round_trips: 10
+    windows:
+      - {name: historical_mechanism, start: 2019-01-02, end: 2022-12-30}
+      - {name: recent_oos, start: 2023-01-03, end: 2025-08-19}
+  status: pending_registered_coverage_engine

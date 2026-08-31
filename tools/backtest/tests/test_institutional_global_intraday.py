@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import unittest
+from datetime import date
 
 from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
     build_selected_contract_opening_gap_history,
+    build_institutional_coverage_signals,
     evaluate_institutional_global_intraday,
     evaluate_institutional_signal,
 )
@@ -137,6 +139,33 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
         self.assertEqual([item["date"] for item in history], ["2026-07-21", "2026-07-23"])
         self.assertAlmostEqual(history[0]["absolute_gap"], 0.01)
         self.assertAlmostEqual(history[1]["absolute_gap"], 0.01)
+
+    def test_batch_coverage_signal_matches_single_day_parent_signal(self) -> None:
+        hypothesis = {
+            **self.hypothesis,
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_options_agreement_only",
+            },
+        }
+        expected = evaluate_institutional_signal(
+            self.day_rows,
+            self.night_rows,
+            self.institutional_rows,
+            [],
+            self.config,
+            hypothesis,
+            "2026-07-31",
+        )
+        batch = build_institutional_coverage_signals(
+            self.day_rows,
+            self.night_rows,
+            self.institutional_rows,
+            self.config,
+            hypothesis,
+            [date(2026, 7, 31)],
+        )
+        self.assertEqual(batch["2026-07-31"], expected)
 
     def test_foreign_direction_can_override_us_when_foreign_options_confirm(self) -> None:
         result = evaluate_institutional_global_intraday(

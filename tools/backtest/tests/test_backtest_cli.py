@@ -22,6 +22,24 @@ SPEC.loader.exec_module(BACKTEST)
 
 
 class BacktestHealthCapabilityTests(unittest.TestCase):
+    def test_health_exposes_foreign_positioning_multiday_as_coverage_only(self):
+        payload, code = BACKTEST.command_health(Namespace())
+
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            payload["data"]["research_regime_coverage_precheck"][
+                "foreign_positioning_multiday_exact_event_count"
+            ]
+        )
+        self.assertIn(
+            "tx-foreign-positioning-agreement-multiday",
+            payload["data"]["coverage_only_engines"],
+        )
+        self.assertNotIn(
+            "tx-foreign-positioning-agreement-multiday",
+            payload["data"]["supported_strategies"],
+        )
+
     def test_health_exposes_gap_rejection_exact_event_count(self):
         (payload, code) = BACKTEST.command_health(Namespace())
 

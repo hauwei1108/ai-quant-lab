@@ -685,6 +685,129 @@ def evaluate_institutional_signal(
     }
 
 
+def build_institutional_coverage_signals(
+    day_rows: list[dict[str, Any]],
+    night_rows: list[dict[str, Any]],
+    institutional_rows: list[dict[str, Any]],
+    config: dict[str, Any],
+    hypothesis: dict[str, Any],
+    execution_days: list[date],
+) -> dict[str, dict[str, Any]]:
+    """Build the unchanged parent signal once for a bounded Coverage date set."""
+
+    parameters = _validate(config, hypothesis)
+    if parameters["mechanism"] != "foreign_options_agreement_only":
+        raise InstitutionalGlobalIntradayError(
+            "institutional_coverage_mechanism_unsupported",
+            "Multi-day Coverage only supports the frozen options-agreement parent signal",
+        )
+    foreign_features = _position_features(institutional_rows, parameters)
+    foreign_days = [item["day"] for item in foreign_features]
+    nights = sorted(night_rows, key=lambda item: str(item.get("date", "")))
+    night_days = [_day(item.get("date")) for item in nights]
+    opening_gap_history = build_selected_contract_opening_gap_history(
+        day_rows,
+        night_rows,
+        maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
+    )
+    opening_gap_days = [item["day"] for item in opening_gap_history]
+    contract_history: dict[str, list[dict[str, Any]]] = {}
+    for row in sorted(day_rows, key=lambda item: str(item.get("date", ""))):
+        contract_history.setdefault(str(row.get("contract", "")), []).append(row)
+
+    signals: dict[str, dict[str, Any]] = {}
+    for execution_day in sorted(set(execution_days)):
+        foreign_index = bisect_left(foreign_days, execution_day) - 1
+        night_index = bisect_left(night_days, execution_day) - 1
+        foreign = foreign_features[foreign_index] if foreign_index >= 0 else None
+        night = nights[night_index] if night_index >= 0 else None
+        if (
+            foreign is None
+            or night is None
+            or (execution_day - foreign["day"]).days > parameters["maximum_calendar_gap_days"]
+            or (execution_day - _day(night.get("date"))).days > parameters["maximum_calendar_gap_days"]
+        ):
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "positioning_or_night_context_stale"
+            )
+            continue
+        contract = str(night.get("contract", ""))
+        if _contract_is_expiry_unsafe(contract, execution_day):
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "execution_contract_unsafe"
+            )
+            continue
+        position = _mechanism_position(parameters["mechanism"], foreign, None)
+        if position == 0:
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "foreign_signal_not_confirmed"
+            )
+            continue
+        histories = [
+            item
+            for item in contract_history.get(contract, [])
+            if _day(item.get("date")) < execution_day
+        ]
+        if not histories:
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "selected_contract_history_missing"
+            )
+            continue
+        try:
+            prior_close = float(histories[-1]["close"])
+        except (KeyError, TypeError, ValueError):
+            prior_close = 0
+        prior_gap_index = bisect_left(opening_gap_days, execution_day)
+        prior_gaps = [
+            item["absolute_gap"]
+            for item in opening_gap_history[
+                max(0, prior_gap_index - parameters["gap_lookback_observations"]):prior_gap_index
+            ]
+        ]
+        prior_ranges = []
+        for item in histories[-parameters["stop_range_lookback_days"] :]:
+            try:
+                high, low = float(item["high"]), float(item["low"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if high >= low > 0:
+                prior_ranges.append(high - low)
+        if prior_close <= 0 or len(prior_gaps) < parameters["minimum_prior_gap_observations"]:
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "opening_gap_history_missing"
+            )
+            continue
+        if len(prior_ranges) < parameters["stop_range_lookback_days"]:
+            signals[execution_day.isoformat()] = _cash_signal(
+                execution_day, "stop_history_missing"
+            )
+            continue
+        signals[execution_day.isoformat()] = {
+            "as_of": execution_day.isoformat(),
+            "raw_signal": "long" if position > 0 else "short",
+            "effective_session": "day",
+            "decision_reason": "foreign_position_and_options_confirmed",
+            "institutional_date": foreign["date"],
+            "night_context_date": str(night.get("date")),
+            "selected_contract": contract,
+            "opening_gap_guard": {
+                "execution_date": execution_day.isoformat(),
+                "contract": contract,
+                "prior_close": prior_close,
+                "maximum_directional_gap_return": _percentile(
+                    prior_gaps,
+                    parameters["maximum_directional_gap_percentile"],
+                ),
+            },
+            "protective_stop_distance_points": statistics.median(prior_ranges)
+            * parameters["stop_range_multiple"],
+            "maximum_round_trips_per_day": 1,
+            "end_of_day_flat": True,
+            "uses_execution_day_close": False,
+        }
+    return signals
+
+
 def _cash_signal(execution_day: date, reason: str) -> dict[str, Any]:
     return {
         "as_of": execution_day.isoformat(),
