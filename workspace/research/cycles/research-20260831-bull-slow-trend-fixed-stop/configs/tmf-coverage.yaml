@@ -5,6 +5,7 @@ config_id: tmf-bull-slow-trend-fixed-stop-coverage
 engine_id: tx-trend-following-full-session-fixed-stop
 product: TMF
 session: full_session_multi_day
+point_value_twd: 10
 start_date: 2024-07-29
 end_date: 2025-08-19
 evaluation_start_date: 2025-01-20

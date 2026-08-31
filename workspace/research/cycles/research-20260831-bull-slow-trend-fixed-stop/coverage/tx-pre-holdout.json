@@ -1,0 +1,159 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-trend-following-full-session-fixed-stop",
+    "event_filter": {
+      "maximum_incomplete_open_positions": 0,
+      "minimum_complete_round_trips": 100,
+      "minimum_historical_mechanism_round_trips": 50,
+      "minimum_long_events": 100,
+      "minimum_recent_round_trips": 30,
+      "minimum_short_events": 0,
+      "minimum_total_events": 100,
+      "require_day_night_closed_gap_stop_evidence": true
+    },
+    "minimum_eligible_regime_observations": 100,
+    "parameters": {
+      "closed_gap_fill": "next_tradable_session_open",
+      "entry_timing": "next_tradable_session_open_after_completed_day_signal",
+      "fast_window": 20,
+      "fixed_stop_points": 1200,
+      "maximum_holding_trading_days": 20,
+      "minimum_trading_days_to_expiry": 3,
+      "reset_condition": "completed_Regime_not_Bull_or_fast_not_above_slow",
+      "slow_window": 120,
+      "stop_active_sessions": [
+        "day",
+        "night"
+      ],
+      "stop_rearm": "reset_required_before_new_entry",
+      "take_profit": "forbidden",
+      "trailing_stop": "forbidden"
+    },
+    "product": "TX",
+    "regime_attribution_lag": "signal_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bull",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bear",
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "64c2a1b186dca6c13ee627e21b5ba7c6de9af220c4a78c2c1162985fa3e37883",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-bull-slow-trend-fixed-stop\\candidates\\tx-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml",
+    "sha256": "7259841c4c68ce3afde7a8873506f93b70ed43900da2302d1b79bfbd9095a7ee"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2005-01-03",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-bull-slow-trend-fixed-stop\\configs\\tx-coverage.yaml",
+    "sha256": "c5e4019e01579581a39ada3340c2f3a828a820181add65dfa82bbb28d58267bd",
+    "start_date": "1998-07-21"
+  },
+  "coverage": {
+    "applicable_regime_observations": {},
+    "blocked_immediate_reentries": 7,
+    "classification_ready_observations": 5075,
+    "closed_gap_stop_exits": 0,
+    "complete_round_trips": 193,
+    "contract_substitutions": 0,
+    "eligible_long_events": 193,
+    "eligible_regime_observations": 193,
+    "eligible_regime_ratio": 0.03802955665024631,
+    "eligible_short_events": 0,
+    "evaluation_observations": 5075,
+    "expiry_unsafe_entry_observations": 247,
+    "failed_gates": [],
+    "future_session_observations_used": 0,
+    "incomplete_open_positions": 0,
+    "incomplete_pending_actions": 0,
+    "market_day_observations": 6728,
+    "maximum_holding_exit_episodes": 3,
+    "minimum_eligible_regime_observations": 100,
+    "missing_required_session_segments": 0,
+    "normal_session_stop_exits": 2,
+    "performance_metrics_calculated": false,
+    "planned_loss_overrun_observations": 0,
+    "rearmed_entries": 2,
+    "reset_observations": 2,
+    "session_intersection_observations": 5075,
+    "signal_exit_episodes": 191,
+    "signal_generated": false,
+    "stop_exits": 2,
+    "window_round_trips": {
+      "historical_mechanism": 133,
+      "recent": 60
+    }
+  },
+  "created_at": "2026-08-31T20:11:42.331950+08:00",
+  "decision": "coverage_sufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-bull-slow-trend-fixed-stop\\candidates\\tx-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml",
+      "sha256": "7259841c4c68ce3afde7a8873506f93b70ed43900da2302d1b79bfbd9095a7ee",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-bull-slow-trend-fixed-stop\\configs\\tx-coverage.yaml",
+      "sha256": "c5e4019e01579581a39ada3340c2f3a828a820181add65dfa82bbb28d58267bd",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-21_2025-08-19.b8ed4c1bbcd34f0b9a749dd52763120a.jsonl",
+      "manifest_sha256": "4fd6538ffb4019d7496722f92803eb4cbf920a8024db27788a74c34d6fe7f844",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-21_2025-08-19.b8ed4c1bbcd34f0b9a749dd52763120a.manifest.json",
+      "sha256": "4604042b78555c6d0123442c78fc55c26a03cf95ef8c48aa8c26a6f060ea09f6",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-019b33d2686d0713d1a6",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

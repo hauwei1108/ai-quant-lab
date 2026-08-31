@@ -5,7 +5,10 @@ tmf_status_run_id: e56801c0b54e4456ae1557a4e64c2dd4
 tx: {data_start: 1998-07-21, data_end: 2026-08-19, record_count: 220804, frozen_evaluation_end: 2025-08-19}
 tmf: {data_start: 2024-07-29, data_end: 2026-08-19, record_count: 13815, frozen_evaluation_end: 2025-08-19}
 daily_parent_engine: available
-full_session_multi_day_stop_intersection: unknown_pending_coverage_engine
-night_and_closed_gap_stop_ordering: unsupported_by_parent_tx_trend_following
+frozen_snapshot_syncs:
+  tx: {run_id: b8ed4c1bbcd34f0b9a749dd52763120a, start: 1998-07-21, end: 2025-08-19, data_sha256: 4604042b78555c6d0123442c78fc55c26a03cf95ef8c48aa8c26a6f060ea09f6}
+  tmf: {run_id: 8a86a68ab9f248079f051fc690649e67, start: 2024-07-29, end: 2025-08-19, data_sha256: 5b216da5aaa81ddd39fa5834ff42f47dc194f3c82b1fd2af8a070a56d82c9677}
+full_session_multi_day_stop_intersection: coverage_implemented
+night_and_closed_gap_stop_ordering: coverage_only_verified
 qualification_eligible: false
 authority_effect: none

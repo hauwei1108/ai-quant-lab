@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260831-bull-slow-trend-fixed-stop
 created_at: 2026-08-31T18:36:00+08:00
 owner: Research Agent
-status: blocked_by_registered_tool_gap
+status: completed_tmf_coverage_insufficient
 mode: research
 context: workspace/context/bull-slow-trend-fixed-stop-research-1.0.0.yaml
 objective: 驗證Bull slow 20／120多日趨勢加入1,200點全Session固定停損與reset rearm後的Edge與風險適配。
@@ -16,6 +16,7 @@ owner_decisions:
   reentry: reset_required
   signal_entry_exit: next_tradable_session_open
   success_gates_approved: true
+  implementation_details_delegated_to_agent: true
 research_family: index-bull-slow-dual-moving-average-regime-specialist
 memory_recall:
   index: workspace/memory/indexes/2026-08-31/memory-index-dcbbccdad96352465e33.json
@@ -28,7 +29,7 @@ memory_recall:
   closed_gap_stop_recall_sha256: a1bdf74f380a8ed71d440340ca0318244360fa633f38763d1d7079b1febe5e6a
   rearm_reset_recall: workspace/memory/recalls/2026-08-31/memory-recall-791e4b30396d61fa2258.json
   rearm_reset_recall_sha256: 0799ca2de55d65a4d038a15fcb493387fa3fd758f60db077171fa2ac31d01fb4
-  conclusion: Parent Bull trend is retained and exact full-session fixed-stop/reset variants were not recalled.
+  conclusion: Parent Bull trend was retained and exact full-session fixed-stop/reset variants were not recalled.
 library_snapshot: library-snapshot.yaml
 data_readiness: data-readiness.yaml
 idea: ideas/bull-slow-trend-full-session-fixed-stop-0.2.0.yaml
@@ -49,13 +50,38 @@ sample_recency:
   final_unseen: 2025-08-20 through 2026-08-19 sealed
   historical_validation_allowed: false
   evaluation_use: exploratory_only
+platform_change:
+  engine_id: tx-trend-following-full-session-fixed-stop
+  engine_version: 2.5.0
+  coverage_only: true
+  performance_support: false
 coverage:
-  attempted: true
-  event_count_seen: false
-  performance_seen: false
-  capability_status: registered_tool_gap
-  run_id: 253f2c0444354a8cb1762ecdb30b7591
-  error_code: research_coverage_engine_invalid
-  artifact_created: false
-  tool_gap: tool-gaps/full-session-trend-stop-coverage.md
+  tx:
+    run_id: 14d2c56278314389b34575042533ce34
+    precheck_id: coverage-019b33d2686d0713d1a6
+    artifact: coverage/tx-pre-holdout.json
+    artifact_sha256: 7699a3ccdc4609aa5669158f464beeeb3226b1211612e7fa231b71776d81beae
+    decision: coverage_sufficient
+    complete_round_trips: 193
+    historical_mechanism_round_trips: 133
+    recent_round_trips: 60
+    stop_exits: 2
+    integrity_failures: 0
+  tmf:
+    run_id: 24ff566703c24809b95e2f57dce366c4
+    precheck_id: coverage-71dbfd016e0306fbee43
+    artifact: coverage/tmf-pre-holdout.json
+    artifact_sha256: 41405dd8609bff9e64d41b96f3cd17758b146987fb903d36e5167b1fe805bd99
+    decision: coverage_insufficient
+    complete_round_trips: 1
+    required_round_trips: 12
+    stop_exits: 0
+    integrity_failures: 0
+    failed_gates: [minimum_total_events, minimum_long_events]
+performance: {attempted: false, metrics_seen: false, reason: TMF Coverage failed before performance capability or run}
+verification:
+  backtest_tests: 312 passed
+  strategy_tests: 36 passed
+  go_tests_and_vet: passed
+  parent_daily_engine_parity: {run_id: bt-c3a40f471ddf9815163c, net_pnl_points: 23412, round_trips: 208, matched_parent: true, artifact_removed: true}
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

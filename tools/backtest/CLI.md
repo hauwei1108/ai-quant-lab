@@ -49,6 +49,15 @@ Paper、Risk、Broker 或 Live 狀態。
 
 `tx-regime-transition-intraday` 只接受凍結 Research Hypothesis，且只使用交易日前三個已完成日盤的 `tx-daily-two-dimensional` Regime 標籤。若方向依序為「不是 Bull、Bull、Bull」，下一個完整 TX 日盤開盤做多；若依序為「不是 Bear、Bear、Bear」，則開盤做空。三天中任何方向或波動標籤為 `uncertain`、執行日主力契約已改變、契約到期不安全或明確契約價格缺漏，都不建立部位。每次最多一口、同日日盤收盤歸零，不讀取執行日尚未完成的 Regime，也不重複交易持續不變的 Bull／Bear 狀態。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。
 
+`tx-trend-following-full-session-fixed-stop` 是 Coverage-only 多日狀態機。它只接受已凍結的TX／TMF
+Bull slow `0.2.0` drafts：完成日Bull且SMA20>SMA120後，下一個可交易Session open以同一明確契約
+進場；固定1,200點停損在日夜盤有效，Session開盤已越過停損時使用open，否則low touch只計為stop
+可評估；Regime、均線、20日持有、到期或主力契約改變在日盤完成後，下一個Session open退出。停損
+後必須先看到Regime或均線reset，才允許新episode。Coverage只計完整episode、normal／gap stop、
+planned-loss overrun、reset/rearm、缺Session與樣本末持倉，不計return、PnL、成本、勝率、Sharpe或
+Signal。此Engine不支援`run`、Strategy registration、Paper、Risk、Broker、Automation、Deployment
+或Live。
+
 `tx-dealer-hedging-pressure-intraday` 只接受凍結 Research Hypothesis。它以 FinMind 前一完整日的
 自營商 TX 期貨成交淨流量與 TXO 買權減賣權方向流量為輸入；兩者必須方向相反，期貨流量絕對值
 達到只用前 252 筆、至少 126 筆計算的 70 百分位。Bull 中還要求期貨流量為負、選擇權方向流量

@@ -1,0 +1,164 @@
+from argparse import Namespace
+from datetime import date, timedelta
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools.backtest.lib.full_session_trend_stop import (
+    evaluate_full_session_trend_stop_coverage,
+)
+
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "backtest.py"
+SPEC = importlib.util.spec_from_file_location("full_session_trend_stop_cli", MODULE_PATH)
+BACKTEST = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(BACKTEST)
+
+
+def frozen_parameters() -> dict:
+    return {
+        "fast_window": 20,
+        "slow_window": 120,
+        "maximum_holding_trading_days": 20,
+        "minimum_trading_days_to_expiry": 3,
+        "fixed_stop_points": 1200,
+        "entry_timing": "next_tradable_session_open_after_completed_day_signal",
+        "stop_active_sessions": ["day", "night"],
+        "closed_gap_fill": "next_tradable_session_open",
+        "trailing_stop": "forbidden",
+        "take_profit": "forbidden",
+        "stop_rearm": "reset_required_before_new_entry",
+        "reset_condition": "completed_Regime_not_Bull_or_fast_not_above_slow",
+    }
+
+
+def synthetic_inputs():
+    days = [date(2025, 1, 1) + timedelta(days=index) for index in range(160)]
+    series = []
+    day_rows = []
+    night_rows = []
+    tags = []
+    for index, trading_day in enumerate(days):
+        close = 20000.0 if index < 120 else 20000.0 + (index - 119) * 100.0
+        series.append(
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": close - 20,
+                "high": close + 100,
+                "low": close - 100,
+                "close": close,
+                "trading_days_to_last_trading_day": 10,
+            }
+        )
+        common = {
+            "date": trading_day.isoformat(),
+            "contract": "202512",
+            "open": close,
+            "high": close + 200,
+            "low": close - 200,
+            "close": close + 50,
+        }
+        day_rows.append(dict(common))
+        night = dict(common)
+        if index == 125:
+            night["open"] = 20000.0
+            night["high"] = 20100.0
+            night["low"] = 18000.0
+            night["close"] = 19000.0
+        night_rows.append(night)
+        direction = (
+            "Bull"
+            if 120 <= index <= 129 or 131 <= index <= 144
+            else "Sideway"
+        )
+        tags.append({"direction": direction, "volatility": "Normal"})
+    return days, series, tags, day_rows, night_rows
+
+
+class FullSessionTrendStopTests(unittest.TestCase):
+    def test_stop_latches_until_reset_then_rearms(self):
+        days, series, tags, day_rows, night_rows = synthetic_inputs()
+        result = evaluate_full_session_trend_stop_coverage(
+            day_series=series,
+            regime_tags=tags,
+            day_contract_rows=day_rows,
+            night_contract_rows=night_rows,
+            parameters=frozen_parameters(),
+            evaluation_start=days[120],
+            evaluation_end=days[-1],
+            coverage_windows=[{"name": "recent", "start": days[120].isoformat(), "end": days[-1].isoformat()}],
+        )
+        self.assertEqual(result["complete_round_trips"], 2)
+        self.assertEqual(result["stop_exits"], 1)
+        self.assertEqual(result["reset_observations"], 1)
+        self.assertEqual(result["rearmed_entries"], 1)
+        self.assertGreater(result["blocked_immediate_reentries"], 0)
+        self.assertEqual(result["incomplete_open_positions"], 0)
+        self.assertFalse(result["performance_metrics_calculated"])
+        self.assertFalse(result["signal_generated"])
+
+    def test_frozen_candidate_is_coverage_only(self):
+        root = Path(__file__).resolve().parents[3]
+        candidate_path = root / "workspace/research/cycles/research-20260831-bull-slow-trend-fixed-stop/candidates/tx-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml"
+        candidate, _, _ = BACKTEST.load_yaml(str(candidate_path), "Research Candidate")
+        profile = BACKTEST.research_coverage_profile(candidate)
+        self.assertEqual(profile["engine_id"], "tx-trend-following-full-session-fixed-stop")
+        self.assertEqual(profile["parameters"]["fixed_stop_points"], 1200)
+        self.assertIn(profile["engine_id"], BACKTEST.COVERAGE_ONLY_ENGINES)
+        self.assertNotIn(profile["engine_id"], BACKTEST.SUPPORTED_STRATEGIES)
+
+        with patch.object(
+            BACKTEST,
+            "load_run_subject",
+            return_value=(candidate, candidate_path, "candidate-hash", candidate["strategy_id"], candidate["version"], "research_hypothesis"),
+        ):
+            with self.assertRaises(BACKTEST.CliError) as error:
+                BACKTEST.command_run(Namespace(strategy=None, version=None, hypothesis_file=str(candidate_path), data="TX", config="never-loaded.yaml"))
+        self.assertEqual(error.exception.error_code, "strategy_unsupported")
+
+    def test_public_coverage_cli_has_no_performance(self):
+        repository = Path(__file__).resolve().parents[3]
+        candidate_path = repository / "workspace/research/cycles/research-20260831-bull-slow-trend-fixed-stop/candidates/tx-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml"
+        config_path = repository / "workspace/research/cycles/research-20260831-bull-slow-trend-fixed-stop/configs/tx-coverage.yaml"
+        candidate, _, _ = BACKTEST.load_yaml(str(candidate_path), "Research Candidate")
+        config, _, _ = BACKTEST.load_yaml(str(config_path), "Backtest Config")
+        days, series, tags, day_rows, night_rows = synthetic_inputs()
+        with tempfile.TemporaryDirectory() as temporary:
+            temporary_root = Path(temporary)
+            output_path = "workspace/research/cycles/test/coverage.json"
+            with (
+                patch.object(BACKTEST, "ROOT", temporary_root),
+                patch.object(BACKTEST, "load_yaml", side_effect=lambda _path, label: ((candidate, temporary_root / "candidate.yaml", "candidate-hash") if label == "Research Candidate" else (config, temporary_root / "config.yaml", "config-hash"))),
+                patch.object(BACKTEST, "load_regime_spec", return_value=({"regime_spec_id": "tx-daily-two-dimensional", "version": "1.0.0"}, temporary_root / "regime.yaml", "regime-hash")),
+                patch.object(BACKTEST, "load_product_spec", return_value=({"product": "TX", "point_value_twd": 200}, temporary_root / "product.json", "product-hash")),
+                patch.object(BACKTEST, "validate_product_alignment", return_value=None),
+                patch.object(BACKTEST, "load_bounded_market_snapshot", return_value=([], [{"type": "market_manifest", "sha256": "market-hash"}])),
+                patch.object(BACKTEST, "front_series", return_value=series),
+                patch.object(BACKTEST, "contract_series", side_effect=lambda _rows, session: day_rows if session == "day" else night_rows),
+                patch.object(BACKTEST, "apply_contract_expiry_calendar", return_value=None),
+                patch.object(BACKTEST, "tag_regimes", return_value=tags),
+            ):
+                payload, code = BACKTEST.command_coverage(Namespace(candidate="candidate.yaml", data="TX", config="config.yaml", output=output_path))
+            artifact = json.loads((temporary_root / output_path).read_text(encoding="utf-8"))
+            self.assertEqual(code, 0)
+            self.assertEqual(payload["data"]["coverage"]["complete_round_trips"], 2)
+            self.assertFalse(artifact["performance_metrics_calculated"])
+            self.assertFalse(artifact["signal_generated"])
+            serialized = json.dumps(artifact, sort_keys=True).lower()
+            self.assertNotIn("net_pnl", serialized)
+            self.assertNotIn("sharpe", serialized)
+
+    def test_health_exposes_coverage_only_state_machine(self):
+        payload, code = BACKTEST.command_health(Namespace())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["research_regime_coverage_precheck"]["full_session_trend_stop_exact_episode_count"])
+        self.assertIn("tx-trend-following-full-session-fixed-stop", payload["data"]["coverage_only_engines"])
+        self.assertNotIn("tx-trend-following-full-session-fixed-stop", payload["data"]["supported_strategies"])
+
+
+if __name__ == "__main__":
+    unittest.main()

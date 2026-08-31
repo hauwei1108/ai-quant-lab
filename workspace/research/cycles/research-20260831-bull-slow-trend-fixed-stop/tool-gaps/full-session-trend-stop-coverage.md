@@ -31,3 +31,9 @@ Only after both frozen Coverage drafts pass may a separate performance implement
 ## Authority
 
 The Owner delegated non-risk technical details to the Agent after approving the exact 12,000 TWD／1,200-point design. This authorizes the minimum Coverage-only implementation, but not Performance, Strategy registration, Paper activation, Risk-policy change or deployment.
+
+## Resolution
+
+Backtest Engine `2.5.0` now provides the exact Coverage-only state machine. TX Coverage passed with 193 complete episodes, including 133 old-mechanism and 60 recent episodes; stop touches were 2 and all integrity counts were zero. TMF Coverage had only 1 complete pre-holdout episode versus 12 required, so the research stopped before Performance. The Engine remains absent from `supported_strategies` and has no Signal, Paper, Risk, Broker, Automation, Deployment or Live authority.
+
+Verification: Backtest 312 passed, Strategy 36 passed, all Go tests and `go vet` passed, and the unchanged parent daily Engine reproduced 23,412 net points across 208 round trips.

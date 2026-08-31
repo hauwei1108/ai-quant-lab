@@ -776,6 +776,14 @@ tools:
             recent_retained_window_minimums: {recent_oos_1: 30, recent_oos_2: 30}
             performance_metrics: forbidden
             signal_effect: none
+          tx-trend-following-full-session-fixed-stop:
+            products: [TX, TMF]
+            fixed_stop_points: 1200
+            stop_active_sessions: [day, night]
+            closed_gap_fill: next_tradable_session_open
+            reset_before_rearm: required
+            performance_metrics: forbidden
+            signal_effect: none
           tx-regime-opening-countermove-failure-intraday:
             specialists: [bull_long, bear_short]
             total_minimum_events_each: 40
@@ -862,6 +870,7 @@ tools:
       - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-twse-sector-five-day-leadership-sideway-continuation-intraday
     coverage_only_engines:
+      - tx-trend-following-full-session-fixed-stop
       - tx-bull-opening-vwap-excessive-positive-gap-veto-intraday
       - tx-bull-opening-vwap-oi-center-downward-veto-intraday
       - txo-oi-center-migration-regime-continuation-intraday
@@ -887,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 2.4.0
+    engine_version: 2.5.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic

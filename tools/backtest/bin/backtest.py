@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.4.0"
+ENGINE_VERSION = "2.5.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
     "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
@@ -293,6 +294,10 @@ from tools.backtest.lib.implied_realized_regime import (
     ImpliedRealizedRegimeError,
     evaluate_implied_realized_regime_coverage,
     evaluate_implied_realized_regime_diagnostic,
+)
+from tools.backtest.lib.full_session_trend_stop import (
+    FullSessionTrendStopError,
+    evaluate_full_session_trend_stop_coverage,
 )
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
@@ -905,6 +910,8 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "tx-foreign-positioning-agreement-multiday",
     }:
         allowed_regime_lags = (*allowed_regime_lags, "completed_daily_observation_at_entry_and_exit")
+    if engine_id == "tx-trend-following-full-session-fixed-stop":
+        allowed_regime_lags = (*allowed_regime_lags, "signal_completed_day")
     if regime_attribution_lag not in allowed_regime_lags:
         raise CliError(
             2,
@@ -1546,6 +1553,75 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_vetoed_conflict_events": 20,
             "minimum_recent_window_events": dict(minimum_recent),
             "recent_windows": normalized_windows,
+        }
+    if engine_id == "tx-trend-following-full-session-fixed-stop":
+        parameters = candidate.get("parameters")
+        event_filter = coverage.get("event_filter")
+        product = str(market.get("product", "")).upper()
+        expected_parameters = {
+            "fast_window": 20,
+            "slow_window": 120,
+            "maximum_holding_trading_days": 20,
+            "minimum_trading_days_to_expiry": 3,
+            "fixed_stop_points": 1200,
+            **({"planned_loss_twd_per_contract": 12000} if product == "TMF" else {}),
+            "stop_active_sessions": ["day", "night"],
+            "closed_gap_fill": "next_tradable_session_open",
+            "trailing_stop": False,
+            "take_profit": False,
+            "immediate_reentry_after_stop": False,
+            "reset_condition": "completed_Regime_not_Bull_or_fast_not_above_slow",
+        }
+        expected_eligibility = [
+            {
+                "direction": "Bull",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["long"],
+            }
+        ]
+        expected_minimum = 100 if product == "TX" else 12 if product == "TMF" else None
+        if (
+            expected_minimum is None
+            or parameters != expected_parameters
+            or candidate.get("regime_attribution_lag") != "signal_completed_day"
+            or eligibility.get("applicable") != expected_eligibility
+            or not isinstance(event_filter, dict)
+            or coverage.get("minimum_eligible_regime_observations") != expected_minimum
+            or event_filter.get("minimum_complete_round_trips") != expected_minimum
+            or event_filter.get("require_day_night_closed_gap_stop_evidence") is not True
+            or event_filter.get("maximum_incomplete_open_positions") != 0
+            or (
+                product == "TX"
+                and (
+                    event_filter.get("minimum_historical_mechanism_round_trips") != 50
+                    or event_filter.get("minimum_recent_round_trips") != 30
+                )
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "Full-session trend-stop Coverage must keep the frozen Bull, stop, session, reset and episode gates",
+            )
+        profile["parameters"] = {
+            "fast_window": 20,
+            "slow_window": 120,
+            "maximum_holding_trading_days": 20,
+            "minimum_trading_days_to_expiry": 3,
+            "fixed_stop_points": 1200,
+            "entry_timing": "next_tradable_session_open_after_completed_day_signal",
+            "stop_active_sessions": ["day", "night"],
+            "closed_gap_fill": "next_tradable_session_open",
+            "trailing_stop": "forbidden",
+            "take_profit": "forbidden",
+            "stop_rearm": "reset_required_before_new_entry",
+            "reset_condition": "completed_Regime_not_Bull_or_fast_not_above_slow",
+        }
+        profile["event_filter"] = {
+            **event_filter,
+            "minimum_total_events": expected_minimum,
+            "minimum_long_events": expected_minimum,
+            "minimum_short_events": 0,
         }
     if engine_id == "tx-taiwan-total-turnover-participation-intraday":
         event_filter = coverage.get("event_filter")
@@ -19310,6 +19386,7 @@ def command_health(_: argparse.Namespace):
                 "txo_oi_center_migration_exact_event_count": True,
                 "vwap_oi_center_veto_exact_event_count": True,
                 "vwap_excessive_gap_veto_exact_event_count": True,
+                "full_session_trend_stop_exact_episode_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -19507,7 +19584,9 @@ def command_coverage(args: argparse.Namespace):
         raise CliError(4, "research_coverage_regime_required", "預檢 Candidate 必須使用版本化 Regime")
     validate_product_alignment(candidate, product_spec, args.data, config)
     expected_session = (
-        "cross_session_multi_day"
+        "full_session_multi_day"
+        if profile.get("engine_id") == "tx-trend-following-full-session-fixed-stop"
+        else "cross_session_multi_day"
         if profile.get("engine_id") in {
             "tx-taiwan-large-holder-exit-diffusion-multiday",
             "tx-foreign-positioning-agreement-multiday",
@@ -19557,12 +19636,81 @@ def command_coverage(args: argparse.Namespace):
     foreign_positioning_multiday_engine = (
         profile.get("engine_id") == "tx-foreign-positioning-agreement-multiday"
     )
+    full_session_trend_stop_engine = (
+        profile.get("engine_id") == "tx-trend-following-full-session-fixed-stop"
+    )
     bounded_opening_minute_engine = (
         opening_countermove_engine
         or opening_vwap_engine
         or vwap_oi_center_veto_engine
         or vwap_excessive_gap_veto_engine
     )
+    if full_session_trend_stop_engine:
+        event_filter = profile["event_filter"]
+        expected_final_unseen = {
+            "start": "2025-08-20",
+            "end": "2026-08-19",
+            "access": "sealed",
+        }
+        raw_final_unseen = config.get("final_unseen_history")
+        normalized_final_unseen = (
+            {
+                "start": str(raw_final_unseen.get("start")),
+                "end": str(raw_final_unseen.get("end")),
+                "access": raw_final_unseen.get("access"),
+            }
+            if isinstance(raw_final_unseen, dict)
+            else None
+        )
+        expected_common = {
+            "fast_window": 20,
+            "slow_window": 120,
+            "max_holding_trading_days": 20,
+            "minimum_trading_days_to_expiry": 3,
+            "fixed_stop_points": 1200,
+            "entry_timing": "next_tradable_session_open_after_completed_day_signal",
+            "stop_active_sessions": ["day", "night"],
+            "closed_gap_fill": "next_tradable_session_open",
+            "trailing_stop": "forbidden",
+            "take_profit": "forbidden",
+            "stop_rearm": "reset_required_before_new_entry",
+            "reset_condition": "completed_Regime_not_Bull_or_fast_not_above_slow",
+            "performance_metrics": "forbidden_in_coverage_scope",
+        }
+        if (
+            end != date(2025, 8, 19)
+            or evaluation_end != date(2025, 8, 19)
+            or any(config.get(key) != value for key, value in expected_common.items())
+            or config.get("minimum_complete_round_trips")
+            != event_filter["minimum_complete_round_trips"]
+            or normalized_final_unseen != expected_final_unseen
+            or (
+                args.data.upper() == "TX"
+                and (
+                    start != date(1998, 7, 21)
+                    or evaluation_start != date(2005, 1, 3)
+                    or config.get("comparison_warmup") != 252
+                    or config.get("minimum_historical_mechanism_round_trips")
+                    != event_filter["minimum_historical_mechanism_round_trips"]
+                    or config.get("minimum_recent_round_trips")
+                    != event_filter["minimum_recent_round_trips"]
+                )
+            )
+            or (
+                args.data.upper() == "TMF"
+                and (
+                    start != date(2024, 7, 29)
+                    or evaluation_start != date(2025, 1, 20)
+                    or config.get("comparison_warmup") != 120
+                    or config.get("planned_loss_twd_per_contract") != 12000
+                )
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "Full-session trend-stop Coverage Config must match the frozen product, stop, session, reset and sealed-window rules",
+            )
     if bounded_opening_minute_engine:
         sealed_end = date(2025, 8, 19)
         expected_final_unseen = {
@@ -20056,6 +20204,7 @@ def command_coverage(args: argparse.Namespace):
         or txo_oi_strike_magnet_engine
         or txo_oi_center_migration_engine
         or vwap_oi_center_veto_engine
+        or full_session_trend_stop_engine
     )
     rows, market_evidence = (
         load_bounded_market_snapshot(args.data, market_start, end)
@@ -20063,6 +20212,37 @@ def command_coverage(args: argparse.Namespace):
         else load_market(args.data, market_start, end)
     )
     series = front_series(rows, "day")
+    trend_stop_day_rows: list[dict[str, Any]] = []
+    trend_stop_night_rows: list[dict[str, Any]] = []
+    trend_stop_regime_tags: list[dict[str, Any]] | None = None
+    trend_stop_regime_evidence: list[dict[str, Any]] = []
+    if full_session_trend_stop_engine:
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "Full-session trend-stop Coverage requires Product Spec")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        trend_stop_day_rows = contract_series(rows, "day")
+        trend_stop_night_rows = contract_series(rows, "night")
+        if args.data.upper() == "TMF":
+            tx_rows, trend_stop_regime_evidence = load_bounded_market_snapshot(
+                "TX", date(2019, 1, 2), end
+            )
+            tx_series = front_series(tx_rows, "day")
+            tx_tags_by_date = {
+                str(observation["date"]): tag
+                for observation, tag in zip(
+                    tx_series,
+                    tag_regimes(tx_series, regime_spec),
+                )
+            }
+            trend_stop_regime_tags = [
+                tx_tags_by_date.get(
+                    str(observation["date"]),
+                    {"direction": "uncertain", "volatility": "uncertain"},
+                )
+                for observation in series
+            ]
     minute_coverage_days: list[dict[str, Any]] = []
     minute_coverage_evidence: list[dict[str, Any]] = []
     if bounded_opening_minute_engine:
@@ -21323,6 +21503,8 @@ def command_coverage(args: argparse.Namespace):
     eligible_regime_observations = 0
     session_intersection_observations = 0
     coverage_tags = tags
+    if full_session_trend_stop_engine and trend_stop_regime_tags is not None:
+        coverage_tags = trend_stop_regime_tags
     if profile.get("regime_attribution_lag") in {"prior_complete_day", "prior_completed_day"}:
         coverage_tags = [
             {"direction": "uncertain", "volatility": "uncertain"},
@@ -21347,6 +21529,41 @@ def command_coverage(args: argparse.Namespace):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
     exact_event_coverage: dict[str, Any] = {}
+    if full_session_trend_stop_engine:
+        coverage_windows = (
+            [
+                {"name": "historical_mechanism", "start": "2005-01-03", "end": "2018-12-28"},
+                {"name": "recent", "start": "2019-01-02", "end": "2025-08-19"},
+            ]
+            if args.data.upper() == "TX"
+            else [
+                {"name": "recent", "start": "2025-01-20", "end": "2025-08-19"}
+            ]
+        )
+        try:
+            exact_event_coverage = evaluate_full_session_trend_stop_coverage(
+                day_series=series,
+                regime_tags=coverage_tags,
+                day_contract_rows=trend_stop_day_rows,
+                night_contract_rows=trend_stop_night_rows,
+                parameters=profile["parameters"],
+                evaluation_start=evaluation_start,
+                evaluation_end=evaluation_end,
+                coverage_windows=coverage_windows,
+            )
+        except FullSessionTrendStopError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+        complete_round_trips = exact_event_coverage["complete_round_trips"]
+        exact_event_coverage.update(
+            {
+                "eligible_regime_observations": complete_round_trips,
+                "eligible_long_events": complete_round_trips,
+                "eligible_short_events": 0,
+                "applicable_regime_observations": {},
+            }
+        )
+        eligible_regime_observations = complete_round_trips
+        applicable_by_regime = defaultdict(int)
     if profile.get("engine_id") in {
         "tx-taifex-closing-bid-ask-spread-bear-continuation-intraday",
         "tx-taifex-closing-bid-ask-spread-sideway-reversal-intraday",
@@ -22077,6 +22294,21 @@ def command_coverage(args: argparse.Namespace):
                 exact_event_coverage["failed_gates"].append("minimum_recent_oos_round_trips")
             if exact_event_coverage["incomplete_open_positions"] != 0:
                 exact_event_coverage["failed_gates"].append("maximum_open_positions_at_end")
+        if full_session_trend_stop_engine:
+            window_counts = exact_event_coverage["window_round_trips"]
+            if args.data.upper() == "TX":
+                if window_counts.get("historical_mechanism", 0) < profile["event_filter"]["minimum_historical_mechanism_round_trips"]:
+                    exact_event_coverage["failed_gates"].append("minimum_historical_mechanism_round_trips")
+                if window_counts.get("recent", 0) < profile["event_filter"]["minimum_recent_round_trips"]:
+                    exact_event_coverage["failed_gates"].append("minimum_recent_round_trips")
+            for field, gate_name in (
+                ("missing_required_session_segments", "maximum_missing_required_session_segments"),
+                ("contract_substitutions", "maximum_contract_substitutions"),
+                ("incomplete_open_positions", "maximum_open_positions_at_end"),
+                ("incomplete_pending_actions", "maximum_pending_actions_at_end"),
+            ):
+                if exact_event_coverage[field] != 0:
+                    exact_event_coverage["failed_gates"].append(gate_name)
         if (
             (vwap_oi_center_veto_engine or vwap_excessive_gap_veto_engine)
             and exact_event_coverage["vetoed_conflict_events"]
@@ -22187,6 +22419,23 @@ def command_coverage(args: argparse.Namespace):
                 >= profile["event_filter"]["minimum_recent_oos_round_trips"]
                 and exact_event_coverage["incomplete_open_positions"] == 0
             )
+        if full_session_trend_stop_engine:
+            window_counts = exact_event_coverage["window_round_trips"]
+            coverage_passed = coverage_passed and (
+                exact_event_coverage["missing_required_session_segments"] == 0
+                and exact_event_coverage["contract_substitutions"] == 0
+                and exact_event_coverage["incomplete_open_positions"] == 0
+                and exact_event_coverage["incomplete_pending_actions"] == 0
+                and (
+                    args.data.upper() != "TX"
+                    or (
+                        window_counts.get("historical_mechanism", 0)
+                        >= profile["event_filter"]["minimum_historical_mechanism_round_trips"]
+                        and window_counts.get("recent", 0)
+                        >= profile["event_filter"]["minimum_recent_round_trips"]
+                    )
+                )
+            )
         if vwap_oi_center_veto_engine or vwap_excessive_gap_veto_engine:
             coverage_passed = coverage_passed and (
                 exact_event_coverage["vetoed_conflict_events"]
@@ -22291,6 +22540,7 @@ def command_coverage(args: argparse.Namespace):
                 *market_cap_leadership_evidence,
                 *closing_bid_ask_evidence,
                 *large_holder_evidence,
+                *trend_stop_regime_evidence,
                 *txo_option_evidence,
             ]
         ).encode("utf-8")
@@ -22368,6 +22618,7 @@ def command_coverage(args: argparse.Namespace):
             *market_cap_leadership_evidence,
             *closing_bid_ask_evidence,
             *large_holder_evidence,
+            *trend_stop_regime_evidence,
             *txo_option_evidence,
         ],
         "backtest_executed": False,
