@@ -877,6 +877,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status",
             str(operations),
         )
+        self.assertIn(
+            "agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context",
+            str(operations),
+        )
+        self.assertIn("agent-paper-recovery-cleanup-context", allowed)
 
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
@@ -935,6 +940,42 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         recovery_function = script.split("recovery_status()", 1)[1].split("run_safety()", 1)[0]
         self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)
         self.assertNotIn("systemctl enable", recovery_function)
+
+    def test_stale_agent_paper_context_cleanup_requires_safe_pause_and_zero_position(self) -> None:
+        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
+        allowed = operations["parameters"]["Action"]["allowedValues"]
+        self.assertIn("agent-paper-recovery-cleanup-context", allowed)
+        self.assertIn(
+            "agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context",
+            str(operations),
+        )
+        self.assertIn(
+            "agent-paper-recovery-cleanup-context",
+            self.operations_workflow_path.read_text(encoding="utf-8"),
+        )
+
+        host = self.host_control_script
+        cleanup_start = host.index("recover_stale_agent_paper_context() {")
+        cleanup_end = host.index("release_alert() {", cleanup_start)
+        cleanup = host[cleanup_start:cleanup_end]
+        for guard in (
+            'test "$enabled_state" = disabled',
+            'test "$active_state" = inactive',
+            'test ! -e /srv/aiql/paper/runtime/agent-paper-runtime-context.json',
+            '.mode == "simulation"',
+            '.test_only == true',
+            '.products == ["TMF"]',
+            '"simulation-snapshot"',
+            '.data.production_accessed == false',
+            '.data.current_total_contracts == 0',
+            '.data.position_count == 0',
+        ):
+            self.assertIn(guard, cleanup)
+        removal = 'rm -f "$context" "$market_context" "$snapshot"'
+        self.assertIn(removal, cleanup)
+        self.assertLess(cleanup.index(".data.current_total_contracts == 0"), cleanup.index(removal))
+        self.assertNotIn("systemctl enable", cleanup)
+        self.assertNotIn("aiql-live", cleanup)
 
     def test_agent_paper_recovery_can_cancel_only_one_exact_replay_order(self) -> None:
         operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]

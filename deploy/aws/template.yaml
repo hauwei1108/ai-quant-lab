@@ -750,6 +750,64 @@ Resources:
                 return 1
               }
 
+              recover_stale_agent_paper_context() {
+                local context market_context snapshot snapshot_container trading_date stamp request encoded output
+                local unit enabled_state active_state
+                for unit in \
+                  aiql-agent-paper-decision-premarket.timer \
+                  aiql-agent-paper-decision-intraday.timer \
+                  aiql-agent-paper-session.timer \
+                  aiql-agent-paper-eod.timer; do
+                  enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+                  active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
+                  test "$enabled_state" = disabled && test "$active_state" = inactive || {
+                    echo "stale Agent Paper context cleanup requires safely paused timers" >&2
+                    return 1
+                  }
+                done
+                test ! -e /srv/aiql/paper/runtime/agent-paper-runtime-context.json || {
+                  echo "stale Agent Paper context cleanup requires the active Runtime Context to be absent" >&2
+                  return 1
+                }
+                context=/srv/aiql/paper/workspace/automation/agent-paper-broker-context.json
+                market_context=/srv/aiql/paper/workspace/automation/agent-paper-market-context.json
+                test -s "$context" || { echo "no stale Agent Paper Broker Context is present" >&2; return 1; }
+                jq -e '
+                  (.task_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
+                  .mode == "simulation" and .status == "active" and .test_only == true and
+                  .products == ["TMF"] and .trading == true and
+                  .execution_authorization_ttl_minutes == 15
+                ' "$context" >/dev/null || {
+                  echo "stale Agent Paper Broker Context is not an approved Simulation Context" >&2
+                  return 1
+                }
+                systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || {
+                  echo "stale Agent Paper context cleanup requires the Host Broker" >&2
+                  return 1
+                }
+                trading_date=$(TZ=Asia/Taipei date +%Y%m%d)
+                stamp=$(TZ=Asia/Taipei date +%Y%m%dT%H%M%S.%N)
+                snapshot="/srv/aiql/paper/workspace/risk/snapshots/agent-paper-$trading_date-simulation-$stamp.json"
+                snapshot_container="/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")"
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$snapshot")"
+                request=$(jq -nc --arg output "$snapshot_container" \
+                  '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
+                encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
+                output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
+                output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
+                printf '%s' "$output" | jq -e '
+                  .schema_version == "1" and .status == "ok" and
+                  .data.simulation == true and .data.production_accessed == false and
+                  .data.identifiers_redacted == true and
+                  .data.current_total_contracts == 0 and .data.position_count == 0
+                ' >/dev/null || {
+                  echo "stale Agent Paper Context was retained because zero position was not verified" >&2
+                  return 1
+                }
+                rm -f "$context" "$market_context" "$snapshot"
+                echo '{"status":"stale_context_removed","position_contracts":0,"simulation":true,"live_effect":"none"}'
+              }
+
               release_alert() {
                 local message="$1"
                 aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1 || true
@@ -836,7 +894,7 @@ Resources:
               shift
               case "$action" in
                 status|logs|container-name) ;;
-                run-host-tool)
+                run-host-tool|recover-agent-paper-context)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   ;;
@@ -878,6 +936,10 @@ Resources:
                 install-agent-paper)
                   test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
                   install_agent_paper_host_control optional
+                  ;;
+                recover-agent-paper-context)
+                  test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }
+                  recover_stale_agent_paper_context
                   ;;
                 container-name)
                   test "$#" -eq 1 || { echo "usage: aiql-host container-name ENV" >&2; exit 2; }
@@ -967,7 +1029,7 @@ Resources:
                   aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
                   ;;
                 *)
-                  echo "action must be deploy, release, stage-live, validate-shioaji, install-agent-paper, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+                  echo "action must be deploy, release, stage-live, validate-shioaji, install-agent-paper, recover-agent-paper-context, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
                   exit 2
                   ;;
               esac
@@ -1519,6 +1581,7 @@ Resources:
               - upload-artifact
               - agent-paper-status
               - agent-paper-timeline
+              - agent-paper-recovery-cleanup-context
               - agent-paper-replay-entry
               - agent-paper-recovery-status
               - agent-paper-recovery-order
@@ -1579,6 +1642,7 @@ Resources:
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
                       agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
                       agent-paper-timeline) sudo /usr/local/bin/aiql-agent-paper timeline "$SSM_RelativePath" ;;
+                      agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context ;;
                       agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper-service replay replay-entry "$SSM_ObjectKey" ;;
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
