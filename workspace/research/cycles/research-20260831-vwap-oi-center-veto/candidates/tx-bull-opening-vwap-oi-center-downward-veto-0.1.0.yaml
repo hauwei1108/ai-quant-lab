@@ -1,0 +1,99 @@
+candidate_schema_version: 5
+strategy_id: tx-bull-opening-vwap-oi-center-downward-veto
+version: 0.1.0
+stage: idea
+created_at: 2026-08-31T11:50:00+08:00
+owner: Research Agent
+engine_id: tx-bull-opening-vwap-oi-center-downward-veto-intraday
+strategy_role: regime_specialist
+hypothesis: Bull 中 09:15 站穩早盤 VWAP 的多單，若前一完成日 TXO OI 加權重心明顯下移則取消；其他有效 OI 狀態不改變原多單。
+falsifiable_claim: 保留原 VWAP 與 OI 公式、時點、0.25% 向下 veto、樣本切分與成本不變；Coverage 及後續條件差異、成本與穩健性任一失敗即淘汰。
+market: {product: TX, signal_products: [TX, TXO], execution_product: TX, session: day, frequency: 1m}
+rules:
+  base_signal: prior complete Regime Bull and 09:15 close strictly above 08:46–09:15 volume-weighted HLC3
+  veto: prior complete day same-contract paired-strike TXO OI center migration at or below -0.25 percent
+  direction: long only; veto, missing filter data, forbidden Regime or invalid bars mean cash
+  entry: 09:16 bar open
+  exit: 13:45 bar close
+  overnight: forbidden
+parameters:
+  base_observation: {start: '08:46', end: '09:15', required_complete_bars: 30}
+  base_price_formula: typical_price_hlc3
+  base_weighting_field: volume
+  base_comparison: close_strictly_above_vwap
+  oi_source_day: prior_complete_day
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 5, maximum: 20}
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest_formula: call_open_interest_plus_put_open_interest
+  weighted_center_formula: sum_strike_times_combined_oi_divided_by_sum_combined_oi
+  center_comparison: consecutive_complete_same_option_contract
+  maximum_center_observation_calendar_gap_days: 4
+  normalization: current_center_minus_previous_center_divided_by_current_tx_settlement
+  downward_veto_threshold_inclusive: -0.0025
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+parameter_space:
+  observation_window: [{start: '08:46', end: '09:15'}]
+  bar_price_formula: [typical_price_hlc3]
+  expiry_calendar_days: [{minimum: 5, maximum: 20}]
+  minimum_distinct_paired_strikes: [10]
+  maximum_center_observation_calendar_gap_days: [4]
+  downward_veto_threshold_inclusive: [-0.0025]
+parameter_constraints:
+  - OI is veto-only and cannot create short exposure, reverse a position, add size or change confidence.
+  - A valid OI observation is required; missing, ambiguous, unpaired or same-contract failure means cash.
+  - No VWAP time, magnitude, price formula, volatility subtype, stop, target or holding-time variant is allowed.
+  - Entry occurs only after the 09:15 bar completes and the strategy must be flat at day close.
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  minimum_live_market_agent_confidence: 0.70
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 100 retained long events or fewer than 30 retained events in either recent window
+  - fewer than 20 otherwise valid base longs are vetoed by a downward OI conflict
+  - later retained net points are non-positive at either cost, either recent window is non-positive at 6 points per side, or removing the largest winner makes net non-positive
+  - later retained mean gross does not exceed vetoed mean gross by at least 12 points overall and remain higher in both recent windows
+  - any future reference, filter-data ambiguity, option-contract mismatch, invalid bar, forbidden Regime, overnight or end-of-day integrity failure
+data_reuse_policy:
+  base_vwap_performance_seen: true
+  oi_center_coverage_seen: true
+  exact_interaction_results_seen: false
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+  required_next_evidence_if_retained: frozen AWS Development rerun and prospective confirmation
+research_lineage:
+  family_id: tx-bull-opening-vwap-oi-center-veto
+  cycle_id: research-20260831-vwap-oi-center-veto
+  hypothesis_fingerprint: 151a14215299aee3c5c34674f03fdd318b62b0ecadfbf99ee45747ec98194b59
+  parent_base: tx-bull-opening-vwap-acceptance-long@0.1.0 rejected_cost_destroyed
+  parent_filter: txo-oi-center-migration-regime-continuation@0.1.0 coverage_insufficient_as_strategy
+  evaluation_use: exploratory_only
+  trial_declared_before_combination_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Economic conflict veto between intraday price acceptance and prior-day option positioning reference, with no permutation search.
+  data_reuse_disclosure: Both parent results and TX target history are known; exact combination history cannot independently qualify the family.
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    minimum_total_events: 100
+    minimum_long_events: 100
+    minimum_short_events: 0
+    minimum_vetoed_conflict_events: 20
+    minimum_recent_window_events: {recent_oos_1: 30, recent_oos_2: 30}
+    recent_windows:
+      - {name: recent_oos_1, start: 2020-03-23, end: 2022-12-30}
+      - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19}
+  status: pending_registered_coverage_engine

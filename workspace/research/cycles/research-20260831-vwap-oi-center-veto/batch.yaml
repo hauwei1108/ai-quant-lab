@@ -1,0 +1,53 @@
+research_batch_schema_version: 1
+cycle_id: research-20260831-vwap-oi-center-veto
+created_at: 2026-08-31T11:50:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+mode: research
+context: workspace/context/tx-bull-opening-vwap-oi-center-veto-research-1.0.0.yaml
+objective: 驗證 prior-day TXO OI 重心向下是否只作為 Bull 早盤 VWAP 多單的有效 veto。
+owner_approval: Owner approved the proposed Track B veto direction in the current thread before combination coverage or performance results.
+research_family: tx-bull-opening-vwap-oi-center-veto
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+selection_completed_before_new_combination_results: true
+memory_recall:
+  index: workspace/memory/indexes/2026-08-31/memory-index-1f78a27d9d48da1023b5.json
+  index_sha256: c2011a1b57fb4f536bb79dd9655a90ae03f06411f54de165bfd8d02789f5a8ae
+  exact_combination_recall: workspace/memory/recalls/2026-08-31/memory-recall-3edead1165496fa52be6.json
+  exact_combination_recall_sha256: 570f23d0452f5f9a6c62e99271869db01f2a126406a473d60b20f0bf80b892cd
+  base_vwap_recall: workspace/memory/recalls/2026-08-31/memory-recall-63db963f065d7c110151.json
+  base_vwap_recall_sha256: 39ffe30d4cd55431d894526d4e246db5754e3d88f692a95b5ce592c9982d51e2
+  oi_center_recall: workspace/memory/recalls/2026-08-31/memory-recall-2048cd00fb0cad67efd4.json
+  oi_center_recall_sha256: 713c8625fe51eae50ce1469c3b7d626c4bc3f6d51bff99a3cc02ef0f811a8a13
+  conclusion: No exact interaction was recalled. The rejected cost-destroyed VWAP base and coverage-insufficient OI-center strategy were explicitly recalled and may only be recycled as fixed parent signals.
+library_snapshot: library-snapshot.yaml
+idea: ideas/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
+hypothesis: hypotheses/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
+hypothesis_sha256: 151a14215299aee3c5c34674f03fdd318b62b0ecadfbf99ee45747ec98194b59
+candidate_draft: candidates/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
+coverage_config: configs/pre-holdout-coverage.yaml
+sample_recency:
+  research_as_of: 2026-08-31T11:45:53+08:00
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  evaluation_use: exploratory_only
+coverage:
+  attempted: true
+  event_count_seen: false
+  performance_seen: false
+  capability_status: registered_tool_gap
+  run_id: d7d8b293e5384c308c02177d299e3e0b
+  error_code: research_coverage_engine_invalid
+  artifact_created: false
+  tool_gap: tool-gaps/vwap-oi-center-veto-coverage.md
+data_reuse:
+  vwap_parent_result: rejected_cost_destroyed
+  oi_center_parent_result: coverage_insufficient_as_standalone_strategy
+  exact_combination_result_seen: false
+  independent_historical_validation_allowed: false
+platform_change:
+  approved: false
+  note: Research direction approval does not authorize adding a new Backtest engine; exact Coverage-only capability is now documented and awaits Owner approval.
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,25 @@
+research_idea_schema_version: 1
+idea_id: tx-bull-opening-vwap-oi-center-downward-veto
+version: 0.1.0
+status: selected_before_combination_coverage
+created_at: 2026-08-31T11:49:00+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+plain_hypothesis: Bull 早盤站穩 VWAP 只有弱多方資訊；若前一完成日 TXO 整體未平倉重心明顯下移，代表選擇權部位參考區與多單衝突，應取消該多單。
+mechanism:
+  base_signal: Bull Regime 中的早盤價格接受代表買方暫時掌握盤勢，但單獨不足以支付成本。
+  veto_signal: 前一完成日選擇權整體未平倉重心向下搬移，表示部位參考區下移，可能辨識較差的早盤多單。
+  interaction: 只有方向衝突時取消交易；OI 訊號不新增方向、不加碼，也不把多單反轉成空單。
+fixed_parent_signals:
+  opening_vwap: tx-bull-opening-vwap-acceptance-long@0.1.0
+  oi_center: txo-oi-center-migration-regime-continuation@0.1.0 downward branch
+anti_snooping:
+  - 不搜尋其他 VWAP 時間、幅度、價格公式或 Bull 波動子類。
+  - 不搜尋其他 OI 門檻、到期區間、履約價公式或上移確認分支。
+  - OI 只能 veto；不得看到結果後改成 confidence、反轉或獨立訊號。
+failure_conditions:
+  - 組合後保留事件低於原 Bull VWAP 的 100 筆或任一近期窗口低於 30 筆。
+  - 少於 20 筆原始 VWAP 多單實際被向下 OI 衝突取消，無法檢驗互動。
+  - 後續保留交易在 6 與 8 點單邊成本後任一為非正。
+  - 後續保留與取消兩組沒有事前預期的品質差，或結果依賴單一贏家。
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

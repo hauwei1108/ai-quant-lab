@@ -1,0 +1,39 @@
+strategy_library_snapshot_schema_version: 1
+captured_at: 2026-08-31T11:45:58.701614+08:00
+command: strategy list
+run_id: fc88c26ad25d4ec2bc5dc9c9c3b402df
+count: 27
+exact_combination_present: false
+strategies:
+  - {strategy_id: tmf-bull-slow-dual-moving-average-regime-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tmf-day-price-shock-night-reversal, version: 0.2.0, stage: experimental_paper}
+  - {strategy_id: tmf-foreign-options-agreement-only, version: 0.1.0, stage: experimental_paper}
+  - {strategy_id: tmf-prior-day-volume-confirmed-return-long-only, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-bull-slow-dual-moving-average-regime-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tx-discovery-prior-day-price-shock-intraday-reversal, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-discovery-prior-day-term-structure-intraday, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-high-volatility-breakout-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tx-prior-day-close-location-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-prior-day-return-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-prior-day-volume-confirmed-return-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-prior-day-volume-confirmed-return-long-only, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-regime-aligned-prior-return-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-regime-aligned-prior-return-pullback, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-sideway-calendar-spread-convergence-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tx-sideway-confirmed-reversion-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tx-sideway-directional-carry-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tx-sideway-directional-carry-specialist, version: 0.2.0, stage: backtested}
+  - {strategy_id: tx-sideway-range-contraction-reversal, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-slow-dual-moving-average-regime-specialist, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-slow-dual-moving-average-regime-specialist, version: 0.2.0, stage: backtested}
+  - {strategy_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-taiwan-securities-lending-fee-crowding-sideway-rebound, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-taiwan-total-turnover-bull-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: tx-twse-sector-five-day-leadership-sideway-continuation, version: 0.1.0, stage: idea}
+  - {strategy_id: txo-oi-strike-magnet-sideway-reversion, version: 0.1.0, stage: idea}
+  - {strategy_id: txo-oi-strike-magnet-sideway-reversion, version: 0.1.1, stage: idea}
+relevant_entries:
+  - {strategy_id: txo-oi-strike-magnet-sideway-reversion, versions: [0.1.0, 0.1.1], stage: idea}
+  - {strategy_id: tmf-foreign-options-agreement-only, version: 0.1.0, stage: experimental_paper}
+deduplication_conclusion: No registered Strategy combines Bull opening VWAP acceptance with a prior-day dynamic TXO OI-center downward veto.
+authority_effect: none

@@ -1,0 +1,95 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bull-opening-vwap-oi-center-downward-veto
+version: 0.1.0
+created_at: 2026-08-31T11:50:00+08:00
+owner: Research Agent
+status: frozen_pending_coverage_capability
+mode: research
+family_id: tx-bull-opening-vwap-oi-center-veto
+strategy_role: regime_specialist
+engine_id: tx-bull-opening-vwap-oi-center-downward-veto-intraday
+market: {base_signal_product: TX, veto_signal_product: TXO, execution_product: TX, session: day, frequency: 1m}
+idea_sha256: 855db69f7e71a17b99ed8dba71804c6f9d41eb8c093da271c93607b83d728b79
+claim: 前一完成日為 Bull 且執行日 09:15 收盤嚴格高於 08:46–09:15 成交量加權典型價格時，原始 09:16 多單只有在前一完成日 TXO OI 重心未明顯向下衝突時保留；這個事前固定 veto 必須把原本成本後為負的弱訊號改善為成本後正 Edge。
+information_cutoff:
+  regime: prior complete TX day
+  oi_veto: prior complete TXO position observation, known before execution day
+  opening_confirmation: completed 09:15 TX bar
+  entry: 09:16 TX bar open
+base_signal:
+  mechanism: opening_vwap_acceptance
+  specialist: bull_long
+  observation_start_timestamp: '08:46'
+  observation_end_timestamp: '09:15'
+  required_complete_bars: 30
+  bar_price_formula: typical_price_hlc3
+  weighting_field: volume
+  comparison: 09:15_close_strictly_above_vwap
+  equality_zero_volume_or_missing_bar_result: cash
+oi_veto:
+  role: veto_only
+  source_day: prior_complete_day
+  option_contract: nearest eligible monthly TXO contract
+  minimum_calendar_days_to_expiry: 5
+  maximum_calendar_days_to_expiry: 20
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest: call_open_interest_plus_put_open_interest
+  weighted_center: sum_strike_times_combined_open_interest_divided_by_sum_combined_open_interest
+  comparison: current and previous complete observations must use the same option contract
+  maximum_center_observation_calendar_gap_days: 4
+  normalized_migration: current_center_minus_previous_center_divided_by_current_TX_settlement
+  downward_veto_threshold_inclusive: -0.0025
+  upward_flat_or_below_absolute_threshold_with_valid_observation: retain_base_long
+  missing_ambiguous_unpaired_or_contract_mismatch: cash
+  short_or_reverse_authority: forbidden
+execution_contract:
+  entry: 09:16 bar open
+  exit: 13:45 bar close
+  stop_loss: none
+  take_profit: none
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  end_of_day_position: 0
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  no_matching_regime_result: cash
+  signal_conflict_result: cash
+coverage_gates_before_performance:
+  minimum_retained_events: 100
+  minimum_recent_oos_1_retained_events: 30
+  minimum_recent_oos_2_retained_events: 30
+  minimum_vetoed_conflict_events: 20
+  performance_metrics: forbidden
+performance_gate_if_coverage_passes:
+  costs_per_side: [6, 8]
+  retained_net_positive_at_both_costs: true
+  retained_recent_oos_1_net_positive_at_6: true
+  retained_recent_oos_2_net_positive_at_6: true
+  retained_net_without_largest_winner_positive_at_6: true
+  retained_mean_gross_minus_vetoed_mean_gross_minimum_points: 12
+  retained_mean_gross_above_vetoed_mean_gross_in_each_recent_window: true
+  compare_only_base_signals_with_valid_oi_filter_observation: true
+  integrity_all_zero: true
+sample_plan:
+  data_start: 2020-03-23
+  recent_oos_1: 2020-03-23 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+data_reuse_disclosure:
+  base_vwap_results_seen: true
+  oi_center_coverage_results_seen: true
+  exact_combination_results_seen: false
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+  qualification_requires: unchanged frozen AWS Development replay plus prospective evidence
+falsification:
+  - Any frozen Coverage gate fails.
+  - Veto requires a new VWAP time, magnitude, volatility subtype, OI threshold, expiry window or formula.
+  - OI signal must add a direction, reverse the position or use execution-day incomplete option data.
+  - Any later performance or interaction gate fails.
+  - Final unseen history is opened before all unchanged pre-holdout gates pass.
+authority: {signal: false, qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}

@@ -1,0 +1,44 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+config_id: tx-bull-opening-vwap-oi-center-downward-veto-pre-holdout-coverage
+engine_id: tx-bull-opening-vwap-oi-center-downward-veto-intraday
+product: TX
+session: day
+point_value_twd: 200
+start_date: 2020-03-23
+end_date: 2025-08-19
+evaluation_start_date: 2020-03-23
+evaluation_end_date: 2025-08-19
+base_signal:
+  specialist: bull_long
+  observation_start_timestamp: '08:46'
+  observation_end_timestamp: '09:15'
+  bar_price_formula: typical_price_hlc3
+  weighting_field: volume
+  comparison: close_strictly_above_vwap
+  entry_timestamp: '09:16'
+  exit_timestamp: '13:45'
+oi_veto:
+  source_day: prior_complete_day
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 5, maximum: 20}
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest_formula: call_open_interest_plus_put_open_interest
+  weighted_center_formula: sum_strike_times_combined_oi_divided_by_sum_combined_oi
+  center_comparison: consecutive_complete_same_option_contract
+  maximum_center_observation_calendar_gap_days: 4
+  normalization: current_center_minus_previous_center_divided_by_current_tx_settlement
+  veto_when_migration_at_or_below: -0.0025
+  valid_non_veto_migration_result: retain_base_long
+  missing_or_ambiguous_observation_result: cash
+recent_oos_windows:
+  - {name: recent_oos_1, start: 2020-03-23, end: 2022-12-30, minimum_retained_events: 30}
+  - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19, minimum_retained_events: 30}
+minimum_retained_events: 100
+minimum_vetoed_conflict_events: 20
+parameter_search: forbidden
+performance_metrics: forbidden_in_coverage_scope
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}

@@ -1,0 +1,32 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-vwap-oi-center-veto
+created_at: 2026-08-31T11:51:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+decision: coverage_not_started_engine_missing
+plain_language_conclusion: 組合規則已在看新筆數或損益前固定，但現有工具只能分別計算 VWAP 與 OI 重心，還不能依正確日期把 OI 向下訊號只當作多單取消條件。因此目前尚不知道樣本是否足夠，也沒有看到任何新績效。
+selection_integrity:
+  exact_combination_result_seen_before_freeze: false
+  parent_results_disclosed_before_freeze: true
+  parameter_search_used: false
+  thresholds_changed_after_results: false
+  final_unseen_content_accessed: false
+coverage_attempt:
+  command: backtest coverage
+  run_id: d7d8b293e5384c308c02177d299e3e0b
+  timestamp: 2026-08-31T11:50:40.903235+08:00
+  status: error_before_data
+  error_code: research_coverage_engine_invalid
+  event_count_seen: false
+  performance_seen: false
+  output_artifact_created: false
+tool_gap: tool-gaps/vwap-oi-center-veto-coverage.md
+frozen_files:
+  hypothesis: hypotheses/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
+  hypothesis_sha256: 151a14215299aee3c5c34674f03fdd318b62b0ecadfbf99ee45747ec98194b59
+  candidate: candidates/tx-bull-opening-vwap-oi-center-downward-veto-0.1.0.yaml
+  candidate_sha256: e82073b7a59b77d839a0bbab9923a00476339cccb98c2fd301d0ad400e616c46
+  config: configs/pre-holdout-coverage.yaml
+  config_sha256: 16d4ef8f9f25444493029fb35728875f82f233131c55e3971dc1b6732378f7d3
+next_step: Owner approval is required to add the exact Coverage-only engine; after that, rerun only frozen pre-holdout Coverage before any performance work.
+effects: {strategy_library: none, validation: none, experimental_paper: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
