@@ -1,0 +1,74 @@
+candidate_schema_version: 5
+strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+version: 0.2.0
+stage: idea
+created_at: 2026-08-31T18:36:00+08:00
+owner: Research Agent
+engine_id: tx-trend-following-full-session-fixed-stop
+strategy_role: regime_specialist
+hypothesis: Bull 20／120慢趨勢加入1,200點全Session固定停損與reset rearm後，應保留長期Edge並降低巨大虧損。
+falsifiable_claim: 固定20／120、20日持有、3日到期安全、下一Session開盤進出、1,200點日夜盤停損、closed-gap開盤成交與reset rearm不變，Coverage與全部Edge／穩健性Gate任一失敗即淘汰。
+market: {product: TX, session: full_session_multi_day, frequency: daily, signal_session: completed_day, execution_sessions: [night, day]}
+rules:
+  signal: completed Bull Regime and SMA20 strictly above SMA120
+  direction: long only; Bear, Sideway, uncertain or non-bullish MA means cash
+  entry: first tradable session open after completed day signal, same explicit contract
+  stop: fixed 1200 points in day and night; closed-gap crossing fills next session open
+  exit: stop or first session open after Regime/MA/max20day/expiry/contract exit becomes known
+  rearm: stop requires a later Regime-or-MA reset before a new Bull/MA episode may enter
+parameters:
+  fast_window: 20
+  slow_window: 120
+  maximum_holding_trading_days: 20
+  minimum_trading_days_to_expiry: 3
+  fixed_stop_points: 1200
+  stop_active_sessions: [day, night]
+  closed_gap_fill: next_tradable_session_open
+  trailing_stop: false
+  take_profit: false
+  immediate_reentry_after_stop: false
+  reset_condition: completed_Regime_not_Bull_or_fast_not_above_slow
+parameter_space:
+  fast_window: [20]
+  slow_window: [120]
+  maximum_holding_trading_days: [20]
+  minimum_trading_days_to_expiry: [3]
+  fixed_stop_points: [1200]
+parameter_constraints:
+  - signal uses only completed day close and completed Regime
+  - entry and non-stop exits use the next tradable session open
+  - held-contract substitution, same-session reversal, trailing stop and take profit are forbidden
+  - stop remains fixed from actual entry price and is active in every open day/night session
+  - stop exit latches the episode until a reset condition is observed and later requalifies
+regime_attribution_lag: signal_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}]
+  prohibited: {direction: [Bear, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  minimum_live_market_agent_confidence: 0.70
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than100 full-session stop-evaluable round trips, fewer than50 old-mechanism trips, or fewer than30 recent trips
+  - baseline or stress net non-positive, either becomes non-positive without largest winner, or fewer than2 of3 broad periods positive
+  - any missing session segment, impossible stop ordering, future reference, contract substitution, expiry, rearm, gap-fill or open-position failure
+data_reuse_policy: {parent_results_seen: true, historical_validation_allowed: false, evaluation_use: exploratory_only, required_next_evidence_if_retained: frozen_AWS_Development_replay_and_prospective_observation}
+research_lineage:
+  family_id: index-bull-slow-dual-moving-average-regime-specialist
+  cycle_id: research-20260831-bull-slow-trend-fixed-stop
+  hypothesis_fingerprint: 769a4f6ba165fa6febd2ccc0ae88d893f450a693b6a3fee31967665e9fe1d6de
+  parent: tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+  prior_result_access: full_parent_results_seen
+  evaluation_use: exploratory_only
+trial_governance: {ideas_considered: 1, formal_candidates_selected: 2, formal_candidate_rank: 1, selection_basis: risk-capped version of the only retained Bull multi-day Edge, data_reuse_disclosure: parent signal and target history already seen}
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    minimum_complete_round_trips: 100
+    minimum_historical_mechanism_round_trips: 50
+    minimum_recent_round_trips: 30
+    require_day_night_closed_gap_stop_evidence: true
+    maximum_incomplete_open_positions: 0
+  status: pending_registered_coverage_engine

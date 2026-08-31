@@ -1,0 +1,9 @@
+backtest_config_schema_version: 1
+status: frozen_conditional_on_coverage_pass
+mode: research
+config_id: tmf-bull-slow-trend-fixed-stop-baseline
+coverage_config: configs/tmf-coverage.yaml
+cost_points_per_side: 6
+point_value_twd: 10
+annualization_periods: 252
+performance_gates: {minimum_round_trips: 12, net_positive: true, net_without_largest_winner_positive: true, disclose_all_planned_loss_overruns: true}

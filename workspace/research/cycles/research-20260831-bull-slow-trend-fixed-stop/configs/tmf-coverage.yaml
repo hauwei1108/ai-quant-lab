@@ -1,0 +1,28 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+config_id: tmf-bull-slow-trend-fixed-stop-coverage
+engine_id: tx-trend-following-full-session-fixed-stop
+product: TMF
+session: full_session_multi_day
+start_date: 2024-07-29
+end_date: 2025-08-19
+evaluation_start_date: 2025-01-20
+evaluation_end_date: 2025-08-19
+fast_window: 20
+slow_window: 120
+max_holding_trading_days: 20
+minimum_trading_days_to_expiry: 3
+comparison_warmup: 120
+fixed_stop_points: 1200
+planned_loss_twd_per_contract: 12000
+entry_timing: next_tradable_session_open_after_completed_day_signal
+stop_active_sessions: [day, night]
+closed_gap_fill: next_tradable_session_open
+trailing_stop: forbidden
+take_profit: forbidden
+stop_rearm: reset_required_before_new_entry
+reset_condition: completed_Regime_not_Bull_or_fast_not_above_slow
+minimum_complete_round_trips: 12
+performance_metrics: forbidden_in_coverage_scope
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}

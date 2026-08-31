@@ -1,0 +1,11 @@
+market_data_readiness_schema_version: 1
+captured_at: 2026-08-31T18:30:58.715621+08:00
+tx_status_run_id: 072e0200266c499983b0fb91d753672f
+tmf_status_run_id: e56801c0b54e4456ae1557a4e64c2dd4
+tx: {data_start: 1998-07-21, data_end: 2026-08-19, record_count: 220804, frozen_evaluation_end: 2025-08-19}
+tmf: {data_start: 2024-07-29, data_end: 2026-08-19, record_count: 13815, frozen_evaluation_end: 2025-08-19}
+daily_parent_engine: available
+full_session_multi_day_stop_intersection: unknown_pending_coverage_engine
+night_and_closed_gap_stop_ordering: unsupported_by_parent_tx_trend_following
+qualification_eligible: false
+authority_effect: none

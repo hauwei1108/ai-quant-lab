@@ -1,0 +1,23 @@
+research_idea_schema_version: 1
+idea_id: bull-slow-trend-full-session-fixed-stop
+version: 0.2.0
+status: selected_before_coverage
+created_at: 2026-08-31T18:35:00+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+plain_hypothesis: 已有正Edge的Bull 20／120慢趨勢若加入1,200點全Session固定停損，並在停損後等待趨勢條件reset才rearm，可能保留大部分趨勢Edge同時降低單筆巨大虧損。
+economic_mechanism:
+  parent_edge: Bull中長期趨勢持續，少數大贏家支付多次小虧與交易成本。
+  risk_overlay: 1,200點只處理明顯失效或巨大逆向移動，不以移動停損或停利截斷趨勢上行。
+  reset_rearm: 停損表示當前趨勢episode失效；至少一次Bull或均線條件失效後重新成立，才允許新episode。
+fixed_parent: tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+failure_conditions:
+  - Full-session stop and closed-gap fill data cannot cover the frozen parent episodes.
+  - TX normal/stress Edge, largest-winner robustness or broad-period gate fails.
+  - TMF has fewer than12 complete trades or fails normal/stress and largest-winner gates.
+  - Stop, next-session entry/exit, reset rearm, contract identity, expiry, weekend or final-position integrity fails.
+anti_snooping:
+  - no alternative stop distance, trailing rule, target, entry time, moving-average window, holding period or Regime subtype
+  - no immediate reentry or one-day cooldown variant
+  - historical results are exploratory only and cannot independently qualify the post-parent risk overlay
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

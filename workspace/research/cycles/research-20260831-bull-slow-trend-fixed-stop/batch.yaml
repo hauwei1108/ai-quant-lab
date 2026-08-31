@@ -1,0 +1,61 @@
+research_batch_schema_version: 1
+cycle_id: research-20260831-bull-slow-trend-fixed-stop
+created_at: 2026-08-31T18:36:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+mode: research
+context: workspace/context/bull-slow-trend-fixed-stop-research-1.0.0.yaml
+objective: 驗證Bull slow 20／120多日趨勢加入1,200點全Session固定停損與reset rearm後的Edge與風險適配。
+owner_decisions:
+  planned_loss_twd_tmf: 12000
+  stop_active_sessions: [day, night]
+  closed_gap_fill: next_session_open
+  stop_type: fixed_only
+  trailing_stop: forbidden
+  take_profit: forbidden
+  reentry: reset_required
+  signal_entry_exit: next_tradable_session_open
+  success_gates_approved: true
+research_family: index-bull-slow-dual-moving-average-regime-specialist
+memory_recall:
+  index: workspace/memory/indexes/2026-08-31/memory-index-dcbbccdad96352465e33.json
+  index_sha256: 133f131f0ac67119ba84c4c70cb15df7c1488ec5972f799724385e7485b02a88
+  exact_stop_recall: workspace/memory/recalls/2026-08-31/memory-recall-39f9f0665dc007a75764.json
+  exact_stop_recall_sha256: c3f55ee07f8090581fe2c1b0809c14515886b21e28ebc7ef76fbf1852d4703b4
+  parent_recall: workspace/memory/recalls/2026-08-31/memory-recall-1ecf2ce2953e4840545b.json
+  parent_recall_sha256: 8f852e6d7ba4465849395fe4ea4cc90c78eba125dc25567a60437ea90485e501
+  closed_gap_stop_recall: workspace/memory/recalls/2026-08-31/memory-recall-74ef2a28ef28be7dda41.json
+  closed_gap_stop_recall_sha256: a1bdf74f380a8ed71d440340ca0318244360fa633f38763d1d7079b1febe5e6a
+  rearm_reset_recall: workspace/memory/recalls/2026-08-31/memory-recall-791e4b30396d61fa2258.json
+  rearm_reset_recall_sha256: 0799ca2de55d65a4d038a15fcb493387fa3fd758f60db077171fa2ac31d01fb4
+  conclusion: Parent Bull trend is retained and exact full-session fixed-stop/reset variants were not recalled.
+library_snapshot: library-snapshot.yaml
+data_readiness: data-readiness.yaml
+idea: ideas/bull-slow-trend-full-session-fixed-stop-0.2.0.yaml
+hypotheses:
+  tx: hypotheses/tx-bull-slow-trend-fixed-stop-0.2.0.yaml
+  tmf: hypotheses/tmf-bull-slow-trend-fixed-stop-0.2.0.yaml
+candidates:
+  tx: candidates/tx-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml
+  tmf: candidates/tmf-bull-slow-dual-moving-average-regime-specialist-0.2.0.yaml
+coverage_configs:
+  tx: configs/tx-coverage.yaml
+  tmf: configs/tmf-coverage.yaml
+performance_configs:
+  tx: [configs/tx-baseline.yaml, configs/tx-stress.yaml]
+  tmf: [configs/tmf-baseline.yaml, configs/tmf-stress.yaml]
+sample_recency:
+  exact_variant_evaluation_end: 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+coverage:
+  attempted: true
+  event_count_seen: false
+  performance_seen: false
+  capability_status: registered_tool_gap
+  run_id: 253f2c0444354a8cb1762ecdb30b7591
+  error_code: research_coverage_engine_invalid
+  artifact_created: false
+  tool_gap: tool-gaps/full-session-trend-stop-coverage.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

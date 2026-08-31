@@ -1,0 +1,58 @@
+context_schema_version: 3
+context_id: bull-slow-trend-fixed-stop-research
+version: 1.0.0
+task_id: bull-slow-trend-fixed-stop-research-20260831
+mode: research
+status: active
+created_at: 2026-08-31T18:35:00+08:00
+owner: AI Quant Team
+objective: 研究 Bull slow 20／120 多日趨勢加入1,200點全Session固定停損與reset rearm後，能否保留Edge並改善巨大虧損風險形狀。
+scope:
+  discovery_product: TX
+  transfer_product: TMF
+  sessions: [day, night, closed_interval]
+  maximum_contracts: 1
+  maximum_holding_trading_days: 20
+  current_paper_unchanged: true
+  current_risk_policy_unchanged: true
+research_controls:
+  maximum_ideas: 1
+  maximum_formal_candidates: 2
+  formal_selection_before_new_results: true
+  coverage_only_first: true
+  performance_before_coverage_pass: forbidden
+  one_stop_distance_points: 1200
+  trailing_stop: forbidden
+  take_profit: forbidden
+  immediate_reentry_after_stop: forbidden
+  no_post_result_signal_stop_session_rearm_or_gate_change: true
+historical_research:
+  as_of: 2026-08-31T18:31:16+08:00
+  evaluation_use: exploratory_only
+  tx_period: 2005-01-03 through 2025-08-19
+  tmf_period: 2024-07-29 through 2025-08-19
+  recent_windows:
+    - {name: recent_oos_1, start: 2019-01-02, end: 2022-12-30}
+    - {name: recent_oos_2, start: 2023-01-03, end: 2025-08-19}
+  final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed_for_exact_variant}
+  independent_oos_claim: forbidden_due_to_seen_parent_family_and_target_history
+permissions:
+  market_data_read: true
+  memory_recall: true
+  strategy_research: true
+  research_coverage_precheck: true
+  deterministic_performance_backtest: false
+  strategy_registration: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  aws_change: false
+  live_trading: false
+safety:
+  live_enabled: false
+  missing_session_contract_stop_or_gap_data_result: cash_or_coverage_failure
+  final_unseen_history_must_remain_sealed: true
+completion:
+  accepted_outcomes: [coverage_insufficient, coverage_sufficient_ready_for_backtest_handoff, blocked_by_registered_tool_gap]
+  required_output: exact full-session stop Coverage or Tool Gap before any performance

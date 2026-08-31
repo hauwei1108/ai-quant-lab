@@ -1,0 +1,11 @@
+strategy_library_snapshot_schema_version: 1
+captured_at: 2026-08-31T18:30:59.213533+08:00
+repository_commit: 8363f35192893903debb895ee2b60ce9f2ce3388
+command: strategy list
+run_id: 6f999b7860b143879cb7880384559f7b
+count: 27
+parent_strategies:
+  - {strategy_id: tx-bull-slow-dual-moving-average-regime-specialist, version: 0.1.0, stage: backtested}
+  - {strategy_id: tmf-bull-slow-dual-moving-average-regime-specialist, version: 0.1.0, stage: backtested}
+exact_fixed_stop_versions_present: false
+authority_effect: none

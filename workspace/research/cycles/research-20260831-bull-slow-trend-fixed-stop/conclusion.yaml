@@ -1,0 +1,12 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260831-bull-slow-trend-fixed-stop
+created_at: 2026-08-31T19:52:00+08:00
+owner: Research Agent
+status: blocked_by_registered_tool_gap
+decision: coverage_not_started_engine_missing
+plain_language_conclusion: 新版本與成功標準已在看筆數或損益前凍結；但現有Trend Engine只有日線收盤到收盤，不能證明日夜盤停損、休市跳空成交與reset rearm。Coverage在讀任何事件數或績效前停止，Agent將依Owner技術授權先實作Coverage-only狀態機。
+selection_integrity: {parent_results_disclosed: true, exact_stop_results_seen: false, stop_distance_changed_after_results: false, final_unseen_opened: false}
+coverage_attempt: {run_id: 253f2c0444354a8cb1762ecdb30b7591, timestamp: 2026-08-31T19:51:30.023999+08:00, status: error_before_data, error_code: research_coverage_engine_invalid, event_count_seen: false, performance_seen: false}
+tool_gap: tool-gaps/full-session-trend-stop-coverage.md
+next_step: Implement exact Coverage-only state machine under delegated technical authority; do not implement performance before both drafts pass.
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,9 @@
+backtest_config_schema_version: 1
+status: frozen_conditional_on_coverage_pass
+mode: research
+config_id: tx-bull-slow-trend-fixed-stop-baseline
+coverage_config: configs/tx-coverage.yaml
+cost_points_per_side: 6
+point_value_twd: 200
+annualization_periods: 252
+performance_gates: {net_positive: true, net_without_largest_winner_positive: true, minimum_positive_broad_periods: 2}

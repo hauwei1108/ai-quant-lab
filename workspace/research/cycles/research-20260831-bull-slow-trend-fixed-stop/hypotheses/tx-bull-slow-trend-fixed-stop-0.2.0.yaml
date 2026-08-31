@@ -1,0 +1,52 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bull-slow-trend-fixed-stop
+version: 0.2.0
+created_at: 2026-08-31T18:36:00+08:00
+owner: Research Agent
+status: frozen_pending_coverage_capability
+mode: research
+engine_id: tx-trend-following-full-session-fixed-stop
+family_id: index-bull-slow-dual-moving-average-regime-specialist
+strategy_role: regime_specialist
+market: {product: TX, signal_session: completed_day, execution_sessions: [night, day], holding: cross_session_multi_day, frequency: daily}
+parent: {strategy_id: tx-bull-slow-dual-moving-average-regime-specialist, version: 0.1.0, results_seen: true}
+signal:
+  moving_average_fast: 20 completed daily front closes
+  moving_average_slow: 120 completed daily front closes
+  direction: long only when fast strictly above slow and completed Regime is Bull
+  prohibited: [Bear, Sideway, uncertain, fast_not_above_slow]
+entry:
+  timing: first tradable session open after completed day signal
+  preferred: same trading date night open 15:00
+  fallback: next available session open
+  contract: signal-day explicit front contract
+  maximum_contracts: 1
+exit:
+  fixed_stop_points: 1200
+  stop_active_sessions: [day, night]
+  in_session_fill: stop_price_unless_session_open_already_below_then_session_open
+  closed_interval_gap_fill: next_tradable_session_open
+  trailing_stop: forbidden
+  take_profit: forbidden
+  signal_exit_conditions: [completed_Regime_not_Bull, fast_not_above_slow, maximum_20_trading_days, expiry_unsafe, contract_change]
+  signal_exit_timing: first tradable session open after condition becomes known
+  held_contract_substitution: forbidden
+rearm:
+  stop_exit_latches_episode: true
+  immediate_reentry: forbidden
+  reset_required: completed_Regime_not_Bull_or_fast_not_above_slow
+  new_entry_requires_after_reset: Bull_and_fast_strictly_above_slow
+costs: {baseline_points_per_side: 6, stress_points_per_side: 8}
+success_gates:
+  minimum_complete_round_trips: 100
+  baseline_and_stress_net_positive: true
+  baseline_and_stress_positive_without_largest_winner: true
+  minimum_positive_broad_periods_at_baseline: {required: 2, periods: [2005-2011, 2012-2018, 2019-2025]}
+  full_session_stop_and_gap_integrity_zero_failures: true
+sample_plan:
+  data_start: 1998-07-21
+  evaluation_start: 2005-01-03
+  evaluation_end: 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed for exact variant
+data_reuse_policy: {parent_results_seen: true, historical_validation_allowed: false, evaluation_use: exploratory_only, prospective_required_for_qualification: true}
+authority: {signal: false, qualification: false, paper: false, risk: false, broker: false, automation: false, live: false}
