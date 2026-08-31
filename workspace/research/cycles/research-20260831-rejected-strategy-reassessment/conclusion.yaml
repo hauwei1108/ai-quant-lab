@@ -2,8 +2,8 @@ research_conclusion_schema_version: 1
 cycle_id: research-20260831-rejected-strategy-reassessment
 created_at: 2026-08-31T21:33:29+08:00
 owner: Research Agent
-status: completed_method_review_and_four_screens
-decision: one_promising_unqualified_one_weak_filter_and_two_exploratory_negative_with_remaining_engine_queue
+status: completed_method_review_and_five_screens
+decision: two_promising_unqualified_one_weak_filter_and_two_exploratory_negative_with_remaining_engine_queue
 
 scope:
   repository_commit_before_change: eaf1d49
@@ -37,17 +37,17 @@ inventory_review:
       - research-20260831-txo-oi-center-migration
       - research-20260825-tx-bear-friday-de-risking
       - research-20260825-tx-regime-opening-countermove-failure/bull_long
+      - research-20260824-finmind-government-bank-support
     later_equivalent_performance_already_available:
       - research-20260822-finmind-day-trading-breadth-overheat
     pending_exact_engine_support:
-      count: 31
+      count: 30
       cycles:
         - research-20260822-cross-sectional-coherence-recency-replication
         - research-20260822-finmind-cross-sectional-coherence
         - research-20260822-finmind-total-turnover-participation
         - research-20260822-total-turnover-recency-replication
         - research-20260824-finmind-cross-sectional-dispersion-reversal
-        - research-20260824-finmind-government-bank-support
         - research-20260824-finmind-leveraged-inverse-etf-attention
         - research-20260824-finmind-margin-deleveraging
         - research-20260824-finmind-margin-short-covering
@@ -117,6 +117,20 @@ first_exploratory_screen:
     end_of_day_open_positions: 0
   reassessment: exploratory_promising_unqualified
   interpretation: 原本的正式 Reject 保持不變，但成本後、兩段時間、三種 Bear 波動狀態及移除最大贏家後皆為正，值得優先取得正式 Coverage 或新資料證據。
+  lifecycle_effect: none
+
+fifth_exploratory_screen:
+  hypothesis: taiwan-government-bank-support-sideway-rebound@0.1.0
+  old_decision: coverage_insufficient_due_recent_oos_1_13_below_20
+  final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_opened}
+  coverage_binding: {decision: coverage_insufficient, artifact_sha256: 0bbfc8b2af67240b735fb4a4b6ee95344fae6da27f377eeded4db642d246d6ae, total: 61, recent_oos_1: 13, recent_oos_2: 48, reproduced_exactly: true}
+  baseline_cost_6_points_per_side:
+    {run_id: bt-e9a9b532f8403ab27af3, artifact_sha256: a3fa53f2420740a7169e86015e69278ed90b534fbfdad5002ca5cabde425062b, gross_pnl_points: 1378, net_pnl_points: 646, win_rate: 0.606557, net_without_largest_winner_points: 302, recent_oos_1_net: 171, recent_oos_2_net: 475, Sideway_Low_net: 563, Sideway_Normal_net: 83}
+  stress_cost_8_points_per_side:
+    {run_id: bt-318a702a95e8b65e584d, artifact_sha256: 05cafee1f520e7876b3a170ee0236e2631521e47df8444dc988867eafed3c58c, net_pnl_points: 402, net_without_largest_winner_points: 62, recent_oos_1_net: 119, recent_oos_2_net: 283}
+  integrity: {future_support_observations_used: 0, post_sealed_history_observations_used: 0, forbidden_regime_exposures: 0, contract_mismatch_exposures: 0, overnight_exposure_observations: 0, end_of_day_open_positions: 0}
+  reassessment: exploratory_promising_unqualified
+  interpretation: 兩段、兩種Sideway波動與兩種成本皆為正，壓力成本移除最大贏家後仍為正；值得優先取得正式Coverage與AWS Development證據，但目前不得進Strategy或Paper。
   lifecycle_effect: none
 
 second_exploratory_screen:
@@ -271,7 +285,6 @@ fourth_exploratory_screen:
 
 next_screen_priority:
   tier_1_near_miss_or_high_information:
-    - {cycle: research-20260824-finmind-government-bank-support, observed: 61, required: 60, reason: 總數剛過、第一段13低於20}
     - {cycle: research-20260824-twse-sector-relative-strength-ai-era, observed: 61, required: 60, reason: 多空均達標、第一段27低於30}
     - {cycle: research-20260831-vwap-excessive-gap-veto, retained: 171, veto_conflicts: 15, required_conflicts: 20, reason: 適合檢查Filter是否真的排除虧損交易}
   tier_2_moderate_shortfall:

@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.9.0"
+ENGINE_VERSION = "3.0.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -49,7 +49,6 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
-    "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
     "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
     "tx-taiwan-market-cap-relative-breadth-sideway-breakdown-intraday",
@@ -61,6 +60,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
@@ -107,6 +107,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
@@ -140,6 +141,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
     "txo-oi-center-migration-regime-continuation-intraday",
@@ -297,6 +299,7 @@ from tools.backtest.lib.opening_countermove_failure_intraday import (
     OpeningCountermoveFailureError,
     evaluate_opening_countermove_failure_intraday,
 )
+from tools.backtest.lib.government_bank_support_intraday import GovernmentBankSupportError, evaluate_government_bank_support_intraday
 from tools.backtest.lib.vwap_oi_center_veto import (
     VwapOiCenterVetoError,
     evaluate_vwap_oi_center_veto_coverage,
@@ -7529,6 +7532,21 @@ def load_opening_countermove_coverage_binding(
         {"type": "research_coverage_config", "path": str(coverage_config_path), "sha256": coverage_config_hash},
         {"type": "research_coverage_precheck", "path": str(paths["coverage"]), "sha256": expected_hashes["coverage"]},
     ]
+
+
+def load_government_bank_coverage_binding(hypothesis: dict[str, Any], run_config: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    root = ROOT / "workspace/research/cycles/research-20260824-finmind-government-bank-support"
+    candidate_path = root / "candidates/tx-taiwan-government-bank-support-sideway-rebound-0.1.0.yaml"
+    config_path = root / "configs/recent-pre-holdout-coverage.yaml"
+    coverage_path = root / "coverage/recent-pre-holdout-coverage.json"
+    expected = {candidate_path: "0d8725d82c5642973918d455f18c2e07520250b93a9a7f70b61a92bd8a0506ba", config_path: "86f7e4381b2808ae3cca4dd816a9258f2945ef2032d2ec34102b14cbec2a7a68", coverage_path: "0bbfc8b2af67240b735fb4a4b6ee95344fae6da27f377eeded4db642d246d6ae"}
+    if any(not path.is_file() or file_hash(path) != digest for path, digest in expected.items()): raise CliError(4, "government_bank_binding_invalid", "Original government-bank evidence changed")
+    candidate, _, candidate_hash = load_yaml(str(candidate_path), "Government-bank Candidate"); coverage_config, _, coverage_config_hash = load_yaml(str(config_path), "Government-bank Coverage Config"); artifact = json.loads(coverage_path.read_text(encoding="utf-8")); coverage = artifact.get("coverage", {}); profile = research_coverage_profile(candidate)
+    run_windows = [{"name": str(x.get("name")), "start": str(x.get("start")), "end": str(x.get("end"))} for x in run_config.get("recent_oos_windows", [])]; old_windows = [{"name": str(x.get("name")), "start": str(x.get("start")), "end": str(x.get("end"))} for x in coverage_config.get("recent_oos_windows", [])]
+    if hypothesis.get("hypothesis_id") != "taiwan-government-bank-support-sideway-rebound-exploratory-reassessment" or artifact.get("decision") != "coverage_insufficient" or artifact.get("candidate_source", {}).get("sha256") != candidate_hash or artifact.get("candidate_coverage_profile") != profile or artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile) or coverage.get("eligible_regime_observations") != 61 or coverage.get("recent_window_event_counts") != {"recent_oos_1": 13, "recent_oos_2": 48} or coverage.get("failed_gates") != ["minimum_recent_oos_1_events"] or run_windows != old_windows or float(run_config.get("cost_points_per_side", -1)) not in {6.0, 8.0}:
+        raise CliError(4, "government_bank_binding_invalid", "Government-bank reassessment does not match original 61-event evidence")
+    binding = {"decision": "coverage_insufficient", "evidence_use": "exploratory_performance_screen_only", "lifecycle_effect": "none", "coverage_artifact_sha256": expected[coverage_path], "eligible_total_events": 61, "recent_window_event_counts": {"recent_oos_1": 13, "recent_oos_2": 48}}
+    return binding, [{"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash}, {"type": "research_coverage_config", "path": str(config_path), "sha256": coverage_config_hash}, {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": expected[coverage_path]}]
 
 
 def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
@@ -23946,6 +23964,8 @@ def command_run(args: argparse.Namespace):
             strategy_hash,
             config,
         )
+    if engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        coverage_binding, coverage_binding_evidence = load_government_bank_coverage_binding(strategy, config)
     if engine_id == "tx-regime-opening-countermove-failure-intraday":
         coverage_binding, coverage_binding_evidence = load_opening_countermove_coverage_binding(
             strategy, strategy_path, strategy_hash, config
@@ -24033,6 +24053,7 @@ def command_run(args: argparse.Namespace):
         "txo-oi-strike-magnet-sideway-reversion-intraday",
         "txo-oi-center-migration-regime-continuation-intraday",
         "tx-bear-friday-de-risking-intraday",
+        "tx-taiwan-government-bank-support-sideway-rebound-intraday",
         "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     }:
         if product_spec is None:
@@ -24068,6 +24089,7 @@ def command_run(args: argparse.Namespace):
     oi_strike_magnet_option_rows: list[dict[str, Any]] | None = None
     oi_strike_magnet_futures_curve: list[dict[str, Any]] | None = None
     securities_lending_run_rows: list[dict[str, Any]] | None = None
+    government_bank_run_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -24142,6 +24164,11 @@ def command_run(args: argparse.Namespace):
             load_taiwan_securities_lending_fee_crowding(start, end)
         )
         data_evidence = [*data_evidence, *securities_lending_run_evidence]
+    if engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        government_bank_run_rows, government_bank_evidence = load_finmind_government_bank_buy_sell_support(
+            start, end, required_dates={parse_day(item.get("date"), "資料日期") for item in series}
+        )
+        data_evidence = [*data_evidence, *government_bank_evidence]
     if engine_id == "tx-twse-market-breadth-intraday":
         twse_breadth_rows, twse_breadth_evidence = load_twse_market_breadth(start, end)
         data_evidence = [*data_evidence, *twse_breadth_evidence]
@@ -24400,6 +24427,8 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "opening_countermove_failure_intraday.py").resolve()
         )
+    elif engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+        engine_source_paths.append((ROOT / "tools/backtest/lib/government_bank_support_intraday.py").resolve())
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "range_contraction_intraday.py").resolve()
@@ -24705,6 +24734,12 @@ def command_run(args: argparse.Namespace):
                     series, minute_days or [], tag_regimes(series, regime_spec), config, strategy
                 )
             except OpeningCountermoveFailureError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
+            if regime_spec is None: raise CliError(4, "regime_spec_required", "Government-bank support requires Regime")
+            try:
+                result = evaluate_government_bank_support_intraday(series, government_bank_run_rows or [], tag_regimes(series, regime_spec), config, strategy)
+            except GovernmentBankSupportError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
             if regime_spec is None:

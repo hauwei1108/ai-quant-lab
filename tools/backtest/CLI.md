@@ -326,7 +326,9 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   Regime 為 Sideway Low／Normal、TX 訊號日 open-to-close 下跌且公股行庫淨買超嚴格大於零時，
   才計算下一完整同契約 TX 日盤 open-to-close 多方事件。訊號日與下一交易日間隔最多四個日曆日，
   且兩日都必須通過到期安全。官方五個已知 Provider 缺漏日只視為現金；其他必要 TX 交易日缺漏
-  直接拒絕。它不使用分位數或尾端門檻、不開啟 Final Holdout，也不計算績效。
+  直接拒絕。它不使用分位數或尾端門檻、不開啟 Final Holdout。原結果為61筆、兩段13與48，只有
+  第一段不足；reassessment wrapper 可精確綁定原 Coverage，以 `run --hypothesis-file` 執行原本固定
+  的6／8點單邊成本。結果只供探索，不支援Strategy Qualification、Signal、Paper、Risk、Broker或Live。
 - `tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday` 是 coverage-only Engine。它只在
   同日四碼證券的市值加權 open-to-close 報酬嚴格大於零、橫截面報酬中位數嚴格小於零、TX 同日
   也收漲，且前一完成 Regime 為 Sideway Low／Normal 時，計入下一完整 TX 日盤的空方事件。

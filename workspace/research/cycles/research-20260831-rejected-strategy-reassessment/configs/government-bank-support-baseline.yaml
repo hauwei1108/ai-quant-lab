@@ -1,0 +1,20 @@
+backtest_config_schema_version: 1
+config_id: government-bank-support-exploratory-baseline
+status: frozen
+mode: research
+engine_id: tx-taiwan-government-bank-support-sideway-rebound-intraday
+product: TX
+session: day
+start_date: 2021-06-30
+end_date: 2025-08-19
+evaluation_start_date: 2021-07-01
+evaluation_end_date: 2025-08-19
+cost_points_per_side: 6
+recent_oos_windows: [{name: recent_oos_1, start: 2021-07-01, end: 2023-06-30}, {name: recent_oos_2, start: 2023-07-03, end: 2025-08-19}]
+final_unseen_history: {start: 2025-08-20, end: 2026-08-19, access: sealed}
+parameter_search: forbidden
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

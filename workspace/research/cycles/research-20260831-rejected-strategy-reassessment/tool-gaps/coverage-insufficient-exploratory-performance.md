@@ -6,7 +6,7 @@
 Discovery／Pre-holdout 區間執行一次無資格效果的探索損益。現行 Backtest CLI 多數近期 Engine
 只有 `coverage`，沒有確定性 `run --hypothesis-file` 績效能力。
 
-Bear opening VWAP、TXO OI center migration、Bear Friday 與 Bull opening countermove 已完成有界探索實作；其餘項目不得用 Notebook、臨時
+Bear opening VWAP、TXO OI center、Bear Friday、Bull opening countermove與government-bank support已完成；其餘項目不得用 Notebook、臨時
 腳本或直接讀資料庫取代正式 CLI。
 
 ## 最小能力
@@ -22,8 +22,7 @@ Bear opening VWAP、TXO OI center migration、Bear Friday 與 Bull opening count
 
 ## 優先順序
 
-1. Government-bank support：61／60，但第一段近期13／20。
-2. TWSE sector relative strength AI-era：61／60，多空達標但第一段27／30。
-3. Bull opening VWAP excessive-gap veto：保留171筆，但衝突15／20；需比較 veto 與 retained 的原始交易結果。
+1. TWSE sector relative strength AI-era：61／60，多空達標但第一段27／30。
+2. Bull opening VWAP excessive-gap veto：保留171筆，但衝突15／20；需比較 veto 與 retained 的原始交易結果。
 
 完成一條只解除該 Engine 的探索損益能力，不授予其他 Engine 或任何交易權限。
