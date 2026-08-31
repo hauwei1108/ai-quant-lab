@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
+
+from tools.backtest.lib.txo_atm_pair import select_atm_settlement_pair
+from tools.backtest.lib.txo_open_interest_chain import select_monthly_option_contract
 
 
 class TxoAtmImpliedMoveError(Exception):
@@ -23,69 +26,6 @@ def _day(value: Any) -> date:
             "txo_atm_implied_move_date_invalid",
             "TXO ATM implied-move input contains an invalid date",
         ) from exc
-
-
-def _third_wednesday(year: int, month: int) -> date:
-    first = date(year, month, 1)
-    return first + timedelta(days=(2 - first.weekday()) % 7 + 14)
-
-
-def _monthly_contract_for_day(
-    trading_day: date,
-    contracts: set[str],
-    minimum_days: int,
-    maximum_days: int,
-) -> str | None:
-    eligible: list[tuple[int, str]] = []
-    for contract in contracts:
-        if len(contract) != 6 or not contract.isdigit():
-            continue
-        year = int(contract[:4])
-        month = int(contract[4:])
-        if month < 1 or month > 12:
-            continue
-        days = (_third_wednesday(year, month) - trading_day).days
-        if minimum_days <= days <= maximum_days:
-            eligible.append((days, contract))
-    return min(eligible)[1] if eligible else None
-
-
-def _select_atm_pair(
-    rows: list[dict[str, Any]],
-    *,
-    futures_price: float,
-    maximum_error: float,
-    minimum_open_interest: float,
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    by_strike: dict[float, dict[str, dict[str, Any]]] = defaultdict(dict)
-    for row in rows:
-        call_put = row.get("call_put")
-        if call_put not in {"call", "put"}:
-            continue
-        try:
-            strike = float(row["strike_price"])
-            settlement = float(row["settlement_price"])
-            open_interest = float(row["open_interest"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        if (
-            not all(math.isfinite(value) for value in (strike, settlement, open_interest))
-            or strike <= 0
-            or settlement <= 0
-            or open_interest < minimum_open_interest
-            or abs(strike / futures_price - 1.0) > maximum_error
-        ):
-            continue
-        by_strike[strike][str(call_put)] = row
-    pairs = [
-        (abs(strike / futures_price - 1.0), strike, legs["call"], legs["put"])
-        for strike, legs in by_strike.items()
-        if set(legs) == {"call", "put"}
-    ]
-    if not pairs:
-        return None
-    _, _, call, put = min(pairs, key=lambda item: (item[0], item[1]))
-    return call, put
 
 
 def _percentile(values: list[float], fraction: float) -> float:
@@ -160,7 +100,7 @@ def evaluate_txo_atm_implied_move_coverage(
         curve = curve_by_date.get(day_text)
         if curve is None:
             continue
-        contract = _monthly_contract_for_day(
+        contract = select_monthly_option_contract(
             trading_day,
             contracts_by_day.get(day_text, set()),
             minimum_days,
@@ -181,12 +121,18 @@ def evaluate_txo_atm_implied_move_coverage(
         if not math.isfinite(futures_price) or futures_price <= 0:
             continue
         futures_reference_days += 1
-        pair = _select_atm_pair(
-            option_by_day_contract[(day_text, contract)],
-            futures_price=futures_price,
-            maximum_error=maximum_error,
-            minimum_open_interest=minimum_open_interest,
-        )
+        try:
+            pair = select_atm_settlement_pair(
+                option_by_day_contract[(day_text, contract)],
+                futures_price=futures_price,
+                maximum_error=maximum_error,
+                minimum_open_interest=minimum_open_interest,
+            )
+        except ValueError as exc:
+            raise TxoAtmImpliedMoveError(
+                "txo_atm_implied_move_pair_invalid",
+                str(exc),
+            ) from exc
         if pair is None:
             continue
         paired_option_days += 1

@@ -1,36 +1,76 @@
 market_research_conclusion_schema_version: 1
 cycle_id: research-20260831-txo-implied-realized-regime
-created_at: 2026-08-31T16:57:00+08:00
+created_at: 2026-08-31T17:26:00+08:00
 owner: Research Agent
-status: blocked_by_registered_tool_gap
-decision: coverage_not_started_command_missing
-plain_language_conclusion: TX與TXO資料足以支援高覆蓋研究，exact implied/realized ratio也沒有被Repository重複研究；但正式CLI沒有無損益Regime Coverage與diagnostic命令。工具在讀任何ratio筆數、趨勢效率、範圍或損益前停止，因此目前尚無研究結果。
+status: completed
+decision: diagnostic_rejected_no_strategy_backtest
+plain_language_conclusion: Ratio資料非常充足，但沒有通過事前定義的趨勢／震盪分辨標準。High狀態趨勢效率中位數0.498、Low為0.466，差0.033低於0.05門檻；High日內範圍反而只有Low的94.2%，不是預期的至少110%。因此不得把這個ratio加入每日Regime、策略選擇或Paper，也不調整分位、公式與效果門檻救援。
 selection_integrity:
   exact_ratio_result_seen_before_freeze: false
   atm_parent_family_disclosed_before_freeze: true
   formula_threshold_outcome_and_effect_size_frozen_before_results: true
   parameter_search_used: false
   final_unseen_content_accessed: false
-data_readiness:
-  tx_data_status: available
-  prior_atm_monthly_contract_observations: 1538
-  prior_atm_paired_option_observations: 1537
-  exact_ratio_and_outcome_alignment: unsupported
-coverage_attempt:
-  command: backtest regime-coverage
-  run_id: b7122a3415bf423da3e4dfc0107c674b
-  timestamp: 2026-08-31T16:56:37.630613+08:00
-  status: error_before_data
-  error_code: invalid_input
-  ratio_or_outcome_count_seen: false
-  trend_efficiency_or_range_seen: false
-  strategy_performance_seen: false
-  output_artifact_created: false
-tool_gap: tool-gaps/implied-realized-regime-coverage-and-diagnostic.md
+tool_resolution:
+  engine_version: 2.4.0
+  commands: [regime-coverage, regime-diagnostic]
+  coverage_before_diagnostic_enforced: true
+  strategy_performance_support: false
+  strategy_signal_support: false
+  parent_atm_real_data_parity: {events: 39, paired_option_observations: 1537}
+coverage:
+  run_id: 3714bb8837e545f6b35ef518c4cb838f
+  coverage_id: regime-coverage-d16a93eabdf355a0b933
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: a2b2c1c715b0268e22d89a3ada218fc8cb798f7aab0c6abdf2b77d0677c2b58a
+  decision: coverage_sufficient
+  observed:
+    ratio_ready_outcomes: 1023
+    high_state_outcomes: 237
+    low_state_outcomes: 224
+    recent_oos_1: {high: 109, low: 116}
+    recent_oos_2: {high: 127, low: 108}
+  required:
+    ratio_ready_outcomes: 1000
+    each_extreme_state: 150
+    each_state_each_recent_window: 60
+  failed_gates: []
+  outcome_metrics_calculated: false
+diagnostic:
+  run_id: 69e8ab53b21d4a4bac75b45b690178d4
+  diagnostic_id: regime-diagnostic-03ffb52fcc2bd9fd13c9
+  artifact: diagnostics/pre-holdout.json
+  artifact_sha256: b161cd2c2e88e957411487e82468993fa035761be0f8fcf8e3bc00de8f50d1b6
+  decision: diagnostic_rejected
+  overall:
+    high_median_directional_efficiency: 0.498422712933754
+    low_median_directional_efficiency: 0.465606557377049
+    observed_difference: 0.0328161555567048
+    required_difference: 0.05
+    high_divided_by_low_normalized_range: 0.941586898362976
+    required_range_ratio: 1.10
+  recent_oos_1:
+    directional_efficiency_difference: 0.0114774114774114
+    normalized_range_ratio: 0.8949392006002731
+  recent_oos_2:
+    directional_efficiency_difference: 0.0262662063412566
+    normalized_range_ratio: 1.0113642583685936
+  failed_gates: [minimum_overall_directional_efficiency_difference, minimum_overall_normalized_range_ratio, positive_normalized_range_difference_each_window]
+  strategy_performance: {execution: not_run, metrics_calculated: false, signal_generated: false}
+interpretation:
+  - High ratio在兩段時期的趨勢效率都略高，但差距只有約0.011與0.026，不足以成為可靠Regime分類。
+  - High ratio沒有預測更大日內範圍；舊窗口方向相反，新窗口僅高約1.1%，整體仍低於Low。
+  - Ratio可能主要反映選擇權風險溢價或避險需求，而不是下一日盤是否容易走趨勢。
+  - 不得只保留正向的趨勢效率結果、刪除range門檻、改p20/p80、lookback或outcome公式救援。
+research_frontier:
+  rejected_exact_method: TXO ATM implied-move divided by tenor-scaled TX volatility20 as a high-versus-low next-day trend-efficiency Regime
+  retained_value: 建立了高Coverage、無PnL且hash-bound的Regime研究能力，可供真正不同的事前市場狀態假設使用。
+  next_direction_requirement: 下一步不再用option premium relative to realized volatility預測trend/chop；回到near-miss observation queue或研究具有直接市場結構機制的新Regime變數。
 frozen_files:
   hypothesis: hypotheses/txo-implied-realized-trend-efficiency-regime-0.1.0.yaml
   hypothesis_sha256: d81e143485a039231aa6835ec89012fe5d0d2a94a96705ed22f44a87e6f24b97
   coverage_config: configs/pre-holdout-coverage.yaml
   coverage_config_sha256: 24869a9f109355d15733a308e67502cc64dd30aa5c6fb7d700b8894a66043649
-next_step: Owner approval is required to add the two no-PnL Regime research commands.
+final_unseen_history: {period: 2025-08-20 through 2026-08-19, access: sealed_not_read}
+next_step: Do not create a Strategy or run PnL from this ratio.
 effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

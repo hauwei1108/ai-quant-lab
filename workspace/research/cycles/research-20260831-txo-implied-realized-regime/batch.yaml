@@ -2,11 +2,11 @@ market_research_batch_schema_version: 1
 cycle_id: research-20260831-txo-implied-realized-regime
 created_at: 2026-08-31T16:52:00+08:00
 owner: Research Agent
-status: blocked_by_registered_tool_gap
+status: completed_diagnostic_rejected
 mode: research
 context: workspace/context/txo-implied-realized-regime-research-1.0.0.yaml
 objective: 驗證 TXO implied-move / TX tenor-scaled realized-volatility ratio 能否高覆蓋區分下一日盤趨勢與震盪。
-owner_approval: Owner approved this Regime-research direction before exact ratio Coverage or outcome results.
+owner_approval: Owner approved the Regime direction and later the two no-PnL CLI commands before exact Coverage or diagnostic outcomes.
 research_family: txo-implied-realized-trend-efficiency-regime
 memory_recall:
   index: workspace/memory/indexes/2026-08-31/memory-index-1f9f8501a61d868e84b0.json
@@ -19,7 +19,7 @@ memory_recall:
   trend_efficiency_recall_sha256: c874619271817be4cb15ebfd714676b839131bcd11f4113d0d67d612f67f8c67
   variance_ratio_recall: workspace/memory/recalls/2026-08-31/memory-recall-eca98b6feb30ea696730.json
   variance_ratio_recall_sha256: 81c08eeb41dccb8be7492ace6e60fd49aa76815f90d10fd619a74deff59960bf
-  conclusion: No exact implied/realized ratio or trend-efficiency Regime diagnostic was recalled. The ATM implied-move Bear tail family was recalled and must not be relabeled as this continuous market-state study.
+  conclusion: No exact ratio or trend-efficiency diagnostic was recalled; the related ATM Bear tail family remained distinct and unchanged.
 library_snapshot: library-snapshot.yaml
 data_readiness: data-readiness.yaml
 hypothesis: hypotheses/txo-implied-realized-trend-efficiency-regime-0.1.0.yaml
@@ -35,15 +35,44 @@ sample_recency:
   evaluation_use: exploratory_only
 coverage:
   attempted: true
-  ratio_or_outcome_count_seen: false
-  strategy_performance_seen: false
-  capability_status: registered_tool_gap
-  run_id: b7122a3415bf423da3e4dfc0107c674b
-  error_code: invalid_input
-  artifact_created: false
-  tool_gap: tool-gaps/implied-realized-regime-coverage-and-diagnostic.md
-diagnostic:
-  attempted: false
+  run_id: 3714bb8837e545f6b35ef518c4cb838f
+  coverage_id: regime-coverage-d16a93eabdf355a0b933
+  artifact: coverage/pre-holdout.json
+  artifact_sha256: a2b2c1c715b0268e22d89a3ada218fc8cb798f7aab0c6abdf2b77d0677c2b58a
+  decision: coverage_sufficient
+  ratio_ready_outcomes: 1023
+  state_outcomes: {high: 237, low: 224}
+  recent_oos_1: {high: 109, low: 116}
+  recent_oos_2: {high: 127, low: 108}
+  failed_gates: []
   outcome_metrics_seen: false
   strategy_performance_seen: false
+diagnostic:
+  attempted: true
+  run_id: 69e8ab53b21d4a4bac75b45b690178d4
+  diagnostic_id: regime-diagnostic-03ffb52fcc2bd9fd13c9
+  artifact: diagnostics/pre-holdout.json
+  artifact_sha256: b161cd2c2e88e957411487e82468993fa035761be0f8fcf8e3bc00de8f50d1b6
+  decision: diagnostic_rejected
+  overall:
+    high_median_directional_efficiency: 0.498422712933754
+    low_median_directional_efficiency: 0.465606557377049
+    high_minus_low_directional_efficiency: 0.0328161555567048
+    high_divided_by_low_normalized_range: 0.941586898362976
+  recent_oos_1: {efficiency_difference: 0.0114774114774114, normalized_range_ratio: 0.8949392006002731}
+  recent_oos_2: {efficiency_difference: 0.0262662063412566, normalized_range_ratio: 1.0113642583685936}
+  failed_gates: [minimum_overall_directional_efficiency_difference, minimum_overall_normalized_range_ratio, positive_normalized_range_difference_each_window]
+  strategy_performance_seen: false
+platform_change:
+  approved: true
+  completed: true
+  engine_version: 2.4.0
+  commands: [regime-coverage, regime-diagnostic]
+  strategy_or_signal_support: false
+verification:
+  backtest_tests: 308 passed
+  strategy_tests: 36 passed
+  parent_atm_real_data_parity: {events: 39, paired_option_observations: 1537}
+  future_ratio_observations_used: 0
+  final_unseen_opened: false
 effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

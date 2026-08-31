@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.3.0"
+ENGINE_VERSION = "2.4.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
     "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
@@ -288,6 +288,11 @@ from tools.backtest.lib.vwap_oi_center_veto import (
 from tools.backtest.lib.vwap_excessive_gap_veto import (
     VwapExcessiveGapVetoError,
     evaluate_vwap_excessive_gap_veto_coverage,
+)
+from tools.backtest.lib.implied_realized_regime import (
+    ImpliedRealizedRegimeError,
+    evaluate_implied_realized_regime_coverage,
+    evaluate_implied_realized_regime_diagnostic,
 )
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
@@ -19271,6 +19276,14 @@ def command_health(_: argparse.Namespace):
             "engine_fingerprint": True,
             "fingerprint_schema_version": FINGERPRINT_SCHEMA_VERSION,
             "fingerprint_supported_engines": sorted(ENGINE_FINGERPRINT_SPECS),
+            "market_regime_research": {
+                "regime_coverage": True,
+                "regime_diagnostic": True,
+                "implied_realized_trend_efficiency": True,
+                "strategy_performance_metrics_calculated": False,
+                "strategy_signal_generated": False,
+                "lifecycle_effect": "none",
+            },
             "research_regime_coverage_precheck": {
                 "implemented": True,
                 "candidate_schema_version": 5,
@@ -22399,6 +22412,411 @@ def command_coverage(args: argparse.Namespace):
         ),
         0,
     )
+
+
+def load_implied_realized_regime_plan(plan_value: str) -> dict[str, Any]:
+    plan, plan_path, plan_hash = load_yaml(
+        plan_value, "TXO implied/realized Regime plan"
+    )
+    if (
+        plan.get("market_research_plan_schema_version") != 1
+        or plan.get("plan_id")
+        != "txo-implied-realized-trend-efficiency-regime-0.1.0"
+        or plan.get("status") != "frozen_before_coverage_or_diagnostic"
+        or plan.get("mode") != "research"
+        or plan.get("effects")
+        != {
+            "market_regime_spec": "none",
+            "strategy": "none",
+            "signal": "none",
+            "paper": "none",
+            "risk": "none",
+            "broker": "none",
+            "automation": "none",
+            "deployment": "none",
+            "live": "none",
+        }
+    ):
+        raise CliError(
+            2,
+            "implied_realized_regime_plan_invalid",
+            "Implied/realized Regime plan violates the frozen identity or effects",
+        )
+    plan_root = plan_path.parent
+    hypothesis_path = (plan_root / str(plan.get("hypothesis", ""))).resolve()
+    config_path = (plan_root / str(plan.get("coverage_config", ""))).resolve()
+    try:
+        hypothesis_path.relative_to(plan_root)
+        config_path.relative_to(plan_root)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "implied_realized_regime_plan_invalid",
+            "Implied/realized Regime inputs must stay inside the research cycle",
+        ) from exc
+    if (
+        not hypothesis_path.is_file()
+        or not config_path.is_file()
+        or file_hash(hypothesis_path) != plan.get("hypothesis_sha256")
+        or file_hash(config_path) != plan.get("coverage_config_sha256")
+    ):
+        raise CliError(
+            4,
+            "implied_realized_regime_binding_invalid",
+            "Implied/realized Regime frozen input hashes do not match",
+        )
+    hypothesis, _, hypothesis_hash = load_yaml(
+        str(hypothesis_path), "Implied/realized Regime hypothesis"
+    )
+    config, _, config_hash = load_yaml(
+        str(config_path), "Implied/realized Regime config"
+    )
+    authority = hypothesis.get("authority")
+    if (
+        hypothesis.get("market_research_hypothesis_schema_version") != 1
+        or hypothesis.get("hypothesis_id")
+        != "txo-implied-realized-trend-efficiency-regime"
+        or str(hypothesis.get("version")) != "0.1.0"
+        or hypothesis.get("status") != "frozen_pending_coverage_capability"
+        or hypothesis.get("mode") != "research"
+        or hypothesis.get("research_role") != "market_regime_diagnostic"
+        or not isinstance(authority, dict)
+        or any(value is not False for value in authority.values())
+    ):
+        raise CliError(
+            2,
+            "implied_realized_regime_hypothesis_invalid",
+            "Implied/realized Regime hypothesis is not the frozen no-authority study",
+        )
+    expected_config = {
+        "market_research_config_schema_version": 1,
+        "status": "frozen",
+        "mode": "research",
+        "config_id": "txo-implied-realized-trend-efficiency-regime-pre-holdout-coverage",
+        "research_engine_id": "txo-implied-realized-trend-efficiency-regime",
+        "product": "TX",
+        "signal_product": "TXO",
+        "start_date": date(2019, 1, 2),
+        "end_date": date(2025, 8, 19),
+        "evaluation_start_date": date(2019, 1, 2),
+        "evaluation_end_date": date(2025, 8, 19),
+        "option_expiry_calendar_days": {"minimum": 15, "maximum": 45},
+        "maximum_absolute_atm_moneyness_error": 0.005,
+        "minimum_option_open_interest_each_leg": 1,
+        "realized_volatility_lookback_returns": 20,
+        "realized_volatility_annualization_periods": 252,
+        "tenor_scaling_calendar_basis_days": 365,
+        "ratio_reference_observations": 252,
+        "minimum_prior_ratio_observations": 126,
+        "ratio_percentiles": {"low": 0.20, "high": 0.80},
+        "percentile_method": "linear_interpolation",
+        "maximum_outcome_calendar_gap_days": 4,
+        "minimum_trading_days_to_expiry": 3,
+        "minimum_ratio_ready_outcomes": 1000,
+        "minimum_high_state_outcomes": 150,
+        "minimum_low_state_outcomes": 150,
+        "minimum_each_state_each_recent_window": 60,
+        "recent_oos_windows": [
+            {"name": "recent_oos_1", "start": date(2019, 1, 2), "end": date(2022, 12, 30)},
+            {"name": "recent_oos_2", "start": date(2023, 1, 3), "end": date(2025, 8, 19)},
+        ],
+        "parameter_search": "forbidden",
+        "strategy_performance_metrics": "forbidden",
+        "final_unseen_history": {
+            "start": date(2025, 8, 20),
+            "end": date(2026, 8, 19),
+            "access": "sealed",
+        },
+    }
+    if config != expected_config:
+        raise CliError(
+            2,
+            "implied_realized_regime_config_invalid",
+            "Implied/realized Regime config does not match the frozen contract",
+        )
+    parameters = {
+        key: config[key]
+        for key in (
+            "option_expiry_calendar_days",
+            "maximum_absolute_atm_moneyness_error",
+            "minimum_option_open_interest_each_leg",
+            "realized_volatility_lookback_returns",
+            "realized_volatility_annualization_periods",
+            "tenor_scaling_calendar_basis_days",
+            "ratio_reference_observations",
+            "minimum_prior_ratio_observations",
+            "ratio_percentiles",
+            "percentile_method",
+            "maximum_outcome_calendar_gap_days",
+            "minimum_trading_days_to_expiry",
+        )
+    }
+    windows = [
+        {
+            "name": str(item["name"]),
+            "start": item["start"].isoformat(),
+            "end": item["end"].isoformat(),
+        }
+        for item in config["recent_oos_windows"]
+    ]
+    return {
+        "plan": plan,
+        "plan_path": plan_path,
+        "plan_hash": plan_hash,
+        "hypothesis_path": hypothesis_path,
+        "hypothesis_hash": hypothesis_hash,
+        "config_path": config_path,
+        "config_hash": config_hash,
+        "parameters": parameters,
+        "windows": windows,
+        "start": config["start_date"],
+        "end": config["end_date"],
+        "evaluation_start": config["evaluation_start_date"],
+        "evaluation_end": config["evaluation_end_date"],
+        "gates": {
+            "minimum_ratio_ready_outcomes": config["minimum_ratio_ready_outcomes"],
+            "minimum_high_state_outcomes": config["minimum_high_state_outcomes"],
+            "minimum_low_state_outcomes": config["minimum_low_state_outcomes"],
+            "minimum_each_state_each_recent_window": config[
+                "minimum_each_state_each_recent_window"
+            ],
+        },
+    }
+
+
+def load_implied_realized_regime_data(binding: dict[str, Any]):
+    rows, market_evidence = load_bounded_market_snapshot(
+        "TX", binding["start"], binding["end"]
+    )
+    series = front_series(rows, "day")
+    product_spec, product_spec_path, product_spec_hash = load_product_spec(
+        {
+            "product_spec": {
+                "id": "taifex-tx-monthly-contract",
+                "version": "1.0.0",
+                "path": "rules/product-specs/tx-1.0.0.json",
+            }
+        }
+    )
+    for observation in series:
+        observation["near_contract"] = observation.get("contract")
+    apply_contract_expiry_calendar(series, product_spec)
+    futures_curve = term_structure_series(rows, "day")
+    option_rows, option_evidence = load_txo_option_daily(
+        binding["start"], binding["end"]
+    )
+    evidence = [
+        {
+            "type": "market_research_plan",
+            "path": str(binding["plan_path"]),
+            "sha256": binding["plan_hash"],
+        },
+        {
+            "type": "market_research_hypothesis",
+            "path": str(binding["hypothesis_path"]),
+            "sha256": binding["hypothesis_hash"],
+        },
+        {
+            "type": "market_research_config",
+            "path": str(binding["config_path"]),
+            "sha256": binding["config_hash"],
+        },
+        {
+            "type": "product_spec",
+            "path": str(product_spec_path),
+            "sha256": product_spec_hash,
+        },
+        *market_evidence,
+        *option_evidence,
+    ]
+    data_hash = hashlib.sha256(
+        "|".join(str(item.get("sha256") or item.get("manifest_sha256")) for item in evidence).encode("utf-8")
+    ).hexdigest()
+    return series, futures_curve, option_rows, evidence, data_hash
+
+
+def command_regime_coverage(args: argparse.Namespace):
+    binding = load_implied_realized_regime_plan(args.plan)
+    series, futures_curve, option_rows, evidence, data_hash = (
+        load_implied_realized_regime_data(binding)
+    )
+    try:
+        coverage = evaluate_implied_realized_regime_coverage(
+            series=series,
+            futures_curve=futures_curve,
+            option_rows=option_rows,
+            parameters=binding["parameters"],
+            evaluation_start=binding["evaluation_start"],
+            evaluation_end=binding["evaluation_end"],
+            recent_windows=binding["windows"],
+        )
+    except ImpliedRealizedRegimeError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    gates = binding["gates"]
+    state_counts = coverage["state_outcome_counts"]
+    failed_gates = [
+        name
+        for name, failed in (
+            (
+                "minimum_ratio_ready_outcomes",
+                coverage["ratio_ready_outcomes"]
+                < gates["minimum_ratio_ready_outcomes"],
+            ),
+            (
+                "minimum_high_state_outcomes",
+                state_counts["high"] < gates["minimum_high_state_outcomes"],
+            ),
+            (
+                "minimum_low_state_outcomes",
+                state_counts["low"] < gates["minimum_low_state_outcomes"],
+            ),
+        )
+        if failed
+    ]
+    for window_name, counts in coverage[
+        "recent_window_state_outcome_counts"
+    ].items():
+        for state in ("high", "low"):
+            if counts[state] < gates["minimum_each_state_each_recent_window"]:
+                failed_gates.append(f"minimum_{window_name}_{state}_outcomes")
+    decision = "coverage_sufficient" if not failed_gates else "coverage_insufficient"
+    coverage_id = "regime-coverage-" + hashlib.sha256(
+        "|".join((binding["plan_hash"], binding["config_hash"], data_hash)).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "implied_realized_regime_coverage_schema_version": 1,
+        "coverage_id": coverage_id,
+        "created_at": now(),
+        "decision": decision,
+        "plan": {"path": str(binding["plan_path"]), "sha256": binding["plan_hash"]},
+        "hypothesis": {"path": str(binding["hypothesis_path"]), "sha256": binding["hypothesis_hash"]},
+        "config": {"path": str(binding["config_path"]), "sha256": binding["config_hash"]},
+        "data_sha256": data_hash,
+        "coverage": {**coverage, **gates, "failed_gates": failed_gates},
+        "evidence": evidence,
+        "outcome_metrics_calculated": False,
+        "strategy_performance_metrics_calculated": False,
+        "strategy_signal_generated": False,
+        "strategy_registered": False,
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "automation_effect": "none",
+        "deployment_effect": "none",
+        "live_effect": "none",
+        "lifecycle_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "implied_realized_regime_coverage_conflict",
+        "Existing implied/realized Regime Coverage artifact is immutable",
+    )
+    return output(
+        "regime-coverage",
+        data={
+            "coverage_id": coverage_id,
+            "decision": decision,
+            "coverage": artifact["coverage"],
+            "artifact": str(target),
+            "sha256": file_hash(target),
+            "outcome_metrics_calculated": False,
+            "strategy_performance_metrics_calculated": False,
+            "lifecycle_effect": "none",
+        },
+        evidence=evidence,
+        warnings=(
+            ["Regime Coverage failed; diagnostic outcome metrics remain inaccessible."]
+            if decision == "coverage_insufficient"
+            else ["Coverage passed; this is not a Strategy, Signal, or performance result."]
+        ),
+    ), 0
+
+
+def command_regime_diagnostic(args: argparse.Namespace):
+    binding = load_implied_realized_regime_plan(args.plan)
+    coverage_path = coverage_artifact_path(args.coverage)
+    if not coverage_path.is_file():
+        raise CliError(4, "implied_realized_regime_coverage_missing", "Regime Coverage artifact is missing")
+    try:
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "implied_realized_regime_coverage_invalid", "Regime Coverage artifact is invalid") from exc
+    coverage_hash = file_hash(coverage_path)
+    if (
+        coverage_artifact.get("implied_realized_regime_coverage_schema_version") != 1
+        or coverage_artifact.get("decision") != "coverage_sufficient"
+        or coverage_artifact.get("plan", {}).get("sha256") != binding["plan_hash"]
+        or coverage_artifact.get("hypothesis", {}).get("sha256") != binding["hypothesis_hash"]
+        or coverage_artifact.get("config", {}).get("sha256") != binding["config_hash"]
+        or coverage_artifact.get("outcome_metrics_calculated") is not False
+        or coverage_artifact.get("strategy_performance_metrics_calculated") is not False
+        or coverage_artifact.get("strategy_signal_generated") is not False
+    ):
+        raise CliError(4, "implied_realized_regime_coverage_invalid", "Regime Coverage is not an eligible passed no-PnL input")
+    series, futures_curve, option_rows, evidence, data_hash = (
+        load_implied_realized_regime_data(binding)
+    )
+    if data_hash != coverage_artifact.get("data_sha256"):
+        raise CliError(4, "implied_realized_regime_data_drift", "Regime diagnostic data no longer matches Coverage")
+    try:
+        diagnostic = evaluate_implied_realized_regime_diagnostic(
+            series=series,
+            futures_curve=futures_curve,
+            option_rows=option_rows,
+            parameters=binding["parameters"],
+            evaluation_start=binding["evaluation_start"],
+            evaluation_end=binding["evaluation_end"],
+            recent_windows=binding["windows"],
+        )
+    except ImpliedRealizedRegimeError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    diagnostic_id = "regime-diagnostic-" + hashlib.sha256(
+        "|".join((binding["plan_hash"], coverage_hash, data_hash)).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "implied_realized_regime_diagnostic_schema_version": 1,
+        "diagnostic_id": diagnostic_id,
+        "created_at": now(),
+        "decision": diagnostic["decision"],
+        "plan": {"path": str(binding["plan_path"]), "sha256": binding["plan_hash"]},
+        "coverage": {"path": str(coverage_path), "sha256": coverage_hash},
+        "data_sha256": data_hash,
+        "diagnostic": diagnostic,
+        "evidence": [*evidence, {"type": "passed_regime_coverage", "path": str(coverage_path), "sha256": coverage_hash}],
+        "strategy_performance_metrics_calculated": False,
+        "strategy_signal_generated": False,
+        "strategy_registered": False,
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "automation_effect": "none",
+        "deployment_effect": "none",
+        "live_effect": "none",
+        "lifecycle_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "implied_realized_regime_diagnostic_conflict",
+        "Existing implied/realized Regime diagnostic artifact is immutable",
+    )
+    return output(
+        "regime-diagnostic",
+        data={
+            "diagnostic_id": diagnostic_id,
+            "decision": diagnostic["decision"],
+            "diagnostic": diagnostic,
+            "artifact": str(target),
+            "sha256": file_hash(target),
+            "strategy_performance_metrics_calculated": False,
+            "lifecycle_effect": "none",
+        },
+        evidence=artifact["evidence"],
+        warnings=["Market-behavior diagnostic only; no Strategy, Signal, PnL, Paper, or Live authority."],
+    ), 0
 
 
 def command_drift_coverage(args: argparse.Namespace):
@@ -26179,6 +26597,21 @@ def parser():
     coverage.add_argument("--config", required=True)
     coverage.add_argument("--output", required=True)
     coverage.set_defaults(handler=command_coverage, label="coverage")
+    regime_coverage = commands.add_parser("regime-coverage")
+    regime_coverage.add_argument("--plan", required=True)
+    regime_coverage.add_argument("--output", required=True)
+    regime_coverage.set_defaults(
+        handler=command_regime_coverage,
+        label="regime-coverage",
+    )
+    regime_diagnostic = commands.add_parser("regime-diagnostic")
+    regime_diagnostic.add_argument("--plan", required=True)
+    regime_diagnostic.add_argument("--coverage", required=True)
+    regime_diagnostic.add_argument("--output", required=True)
+    regime_diagnostic.set_defaults(
+        handler=command_regime_diagnostic,
+        label="regime-diagnostic",
+    )
     drift_coverage = commands.add_parser("drift-coverage")
     drift_coverage.add_argument("--plan", required=True)
     drift_coverage.add_argument("--output", required=True)

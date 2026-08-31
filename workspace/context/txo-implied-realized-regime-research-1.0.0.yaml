@@ -3,7 +3,7 @@ context_id: txo-implied-realized-regime-research
 version: 1.0.0
 task_id: txo-implied-realized-regime-research-20260831
 mode: research
-status: active
+status: completed
 created_at: 2026-08-31T16:52:00+08:00
 owner: AI Quant Team
 objective: 研究 TXO ATM 預期波動相對 TX 近期實際波動，能否高覆蓋地區分下一日盤趨勢日與震盪日。
@@ -34,7 +34,8 @@ permissions:
   memory_recall: true
   market_regime_research: true
   deterministic_coverage: true
-  deterministic_regime_diagnostic: false
+  deterministic_regime_diagnostic: true
+  platform_tool_modification: approved_and_completed_no_pnl_regime_research
   strategy_registration: false
   paper_trading: false
   risk_authorization: false

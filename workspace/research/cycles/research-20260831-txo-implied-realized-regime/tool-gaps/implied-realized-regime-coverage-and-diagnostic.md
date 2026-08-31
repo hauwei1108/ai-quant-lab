@@ -41,6 +41,13 @@ The Diagnostic command must verify exact Plan and passed Coverage hashes before 
 
 It must not return trade direction, strategy return, PnL, cost-adjusted metrics, win rate, Sharpe, position, order, Strategy registration, Signal, Paper, Risk, Broker, Automation, Deployment or Live effects. Data after `2025-08-19` must remain inaccessible until unchanged pre-holdout stages pass. Parent ATM Bear Coverage and every existing Backtest Engine must retain real-data parity.
 
-## Current authority
+## Resolution
 
-The Owner approved the research direction, not this new external CLI contract. Implementation requires explicit approval before either command is added.
+The Owner explicitly approved both no-PnL commands. Backtest Engine `2.4.0` now provides hash-bound `regime-coverage` and `regime-diagnostic`; neither command supports Strategy performance, direction, Signal, Paper or Live.
+
+- Backtest tests: 308 passed.
+- Strategy tests: 36 passed.
+- Parent ATM Bear real-data parity: 39 events and 1,537 paired observations.
+- Coverage: 1,023 ratio-ready outcomes; high 237, low 224; all gates passed.
+- Diagnostic: rejected; directional-efficiency difference 0.0328 below 0.05 and normalized-range ratio 0.9416 below 1.10.
+- Strategy PnL, Signal, Strategy registration, Paper, Risk, Broker, Automation, Deployment and Live effects: none.

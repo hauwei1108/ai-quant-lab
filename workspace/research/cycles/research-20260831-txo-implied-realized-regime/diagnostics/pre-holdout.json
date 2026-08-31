@@ -1,0 +1,234 @@
+{
+  "automation_effect": "none",
+  "broker_effect": "none",
+  "coverage": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\coverage\\pre-holdout.json",
+    "sha256": "a2b2c1c715b0268e22d89a3ada218fc8cb798f7aab0c6abdf2b77d0677c2b58a"
+  },
+  "created_at": "2026-08-31T17:25:08.420450+08:00",
+  "data_sha256": "fb5cca6c9ee3385ab34ecf95200d41a3282915e29b62dee7deb90ad396139511",
+  "decision": "diagnostic_rejected",
+  "deployment_effect": "none",
+  "diagnostic": {
+    "decision": "diagnostic_rejected",
+    "failed_gates": [
+      "minimum_overall_directional_efficiency_difference",
+      "minimum_overall_normalized_range_ratio",
+      "positive_normalized_range_difference_each_window"
+    ],
+    "future_ratio_observations_used": 0,
+    "overall": {
+      "high_count": 237,
+      "high_divided_by_low_normalized_range": 0.9415868983629757,
+      "high_median_directional_efficiency": 0.49842271293375395,
+      "high_median_normalized_range": 0.009764185703758291,
+      "high_minus_low_directional_efficiency": 0.03281615555670475,
+      "low_count": 224,
+      "low_median_directional_efficiency": 0.4656065573770492,
+      "low_median_normalized_range": 0.010369925198337095
+    },
+    "post_outcome_observations_used": 0,
+    "recent_windows": {
+      "recent_oos_1": {
+        "high_count": 109,
+        "high_divided_by_low_normalized_range": 0.8949392006002731,
+        "high_median_directional_efficiency": 0.5,
+        "high_median_normalized_range": 0.009851658928773639,
+        "high_minus_low_directional_efficiency": 0.011477411477411437,
+        "low_count": 116,
+        "low_median_directional_efficiency": 0.48852258852258856,
+        "low_median_normalized_range": 0.01100818795529989
+      },
+      "recent_oos_2": {
+        "high_count": 127,
+        "high_divided_by_low_normalized_range": 1.0113642583685936,
+        "high_median_directional_efficiency": 0.47346938775510206,
+        "high_median_normalized_range": 0.009474156295548828,
+        "high_minus_low_directional_efficiency": 0.026266206341256648,
+        "low_count": 108,
+        "low_median_directional_efficiency": 0.4472031814138454,
+        "low_median_normalized_range": 0.009367699339930553
+      }
+    },
+    "strategy_performance_metrics_calculated": false,
+    "strategy_signal_generated": false
+  },
+  "diagnostic_id": "regime-diagnostic-03ffb52fcc2bd9fd13c9",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\research-plan.yaml",
+      "sha256": "7ea61899f7ca7e51e251eb3669cb77e393450421ec83ab83b490eee4ea21996b",
+      "type": "market_research_plan"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\hypotheses\\txo-implied-realized-trend-efficiency-regime-0.1.0.yaml",
+      "sha256": "d81e143485a039231aa6835ec89012fe5d0d2a94a96705ed22f44a87e6f24b97",
+      "type": "market_research_hypothesis"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\configs\\pre-holdout-coverage.yaml",
+      "sha256": "24869a9f109355d15733a308e67502cc64dd30aa5c6fb7d700b8894a66043649",
+      "type": "market_research_config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "batch_id": "b79ae47b45224da59a690e4a9cdec985",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-06-30",
+      "requested_start": "2019-01-02",
+      "sha256": "42314372a0b2a11bb379c0dd505e4530621e6bf9f9d35c646fca45dda3f11937",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "b72042d6a6a94db290bfe290942dbfab",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2019-12-31",
+      "requested_start": "2019-07-01",
+      "sha256": "fde5536ff2280cc2cf1a8a41c0650054090b2dfedac481dcd57ada2a333c863e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "84e1c07609a74efe8ebe94ab93d84493",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-06-30",
+      "requested_start": "2020-01-01",
+      "sha256": "ab46257ccc65e1dae0351648e477c94e8279658f1c861711034bae10fad499a9",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "6ed137be5e51473ca2358a44a9440478",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2020-12-31",
+      "requested_start": "2020-07-01",
+      "sha256": "c643dc90353678b798c5ab43c3cc6e2c187534fcc25f4b30d600b2264fae8ec2",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fc1bf387d229431985fafe031cd8b19f",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-06-30",
+      "requested_start": "2021-01-01",
+      "sha256": "8cb94a7dc8aac31ecaf8df7b9fbab0f116f44a4fbbb0f90ed67d2cd945b5a982",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "03d201acbb6e44189471864b72be246e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2021-12-31",
+      "requested_start": "2021-07-01",
+      "sha256": "6c6af31083c08001e6538337ef754d87973c023f9c690dc43e55b27f4f7eda0e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "fdadc4398f554b2fa8cbe92763db02e8",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-06-30",
+      "requested_start": "2022-01-01",
+      "sha256": "a82b39792722b0d2a53a1f57e03211277db87aef5f0fd21d658805519532b25c",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "05d8634369f84a28bef24fedfbd6862e",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2022-12-31",
+      "requested_start": "2022-07-01",
+      "sha256": "ef3120fcb12da5366aee604876b118776c32ac77779a86c16fb8b437fa7124ca",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "624114f6024c4805b95a742cacc4ebed",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-06-30",
+      "requested_start": "2023-01-01",
+      "sha256": "427a9f00391d4c5a778f649a6753f2c17daa9d5c7b38fca6edd1498925b15f11",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "47546042987045ccb3515c22f1e7a1e1",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2023-12-31",
+      "requested_start": "2023-07-01",
+      "sha256": "ab8229157fcda2fa481b6b111e9e7ddf495838b2144709a519c6cbb709bab64e",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "1b3ec202db8a46979178e979323a43c0",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-06-30",
+      "requested_start": "2024-01-01",
+      "sha256": "683bfc80b55218471a48e093c4a75ed92f8ac29b6fec7140577d6f47774976f4",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "b6fb7efd13664775a155a42a340cb138",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2024-12-31",
+      "requested_start": "2024-07-01",
+      "sha256": "3ac6003bd1cbd02b21549949776636a77a84f37f99e769d16dfdd6b55bce0130",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "batch_id": "0d134917590b48c99ca5b159fb685f35",
+      "bounded_research_snapshot": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\research-history.duckdb",
+      "qualification_eligible": false,
+      "requested_end": "2025-08-19",
+      "requested_start": "2025-01-01",
+      "sha256": "0d6e1344768f6949d5398f1a5182d09c47e4de5c08e0445c15a48212ac6b0e0f",
+      "type": "txo_option_daily_market_database_batch"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\coverage\\pre-holdout.json",
+      "sha256": "a2b2c1c715b0268e22d89a3ada218fc8cb798f7aab0c6abdf2b77d0677c2b58a",
+      "type": "passed_regime_coverage"
+    }
+  ],
+  "implied_realized_regime_diagnostic_schema_version": 1,
+  "lifecycle_effect": "none",
+  "live_effect": "none",
+  "paper_effect": "none",
+  "plan": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260831-txo-implied-realized-regime\\research-plan.yaml",
+    "sha256": "7ea61899f7ca7e51e251eb3669cb77e393450421ec83ab83b490eee4ea21996b"
+  },
+  "risk_effect": "none",
+  "strategy_performance_metrics_calculated": false,
+  "strategy_registered": false,
+  "strategy_signal_generated": false
+}
