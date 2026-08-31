@@ -448,6 +448,48 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         )
         self.assertIn("trap - RETURN", template[decision_start:decision_end])
 
+    def test_decision_containers_bind_host_context_paths(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+
+        daily_start = source.index("create_agent_paper_decision() {")
+        daily_end = source.index("create_trial_paper_decision() {", daily_start)
+        daily = source[daily_start:daily_end]
+        self.assertIn(
+            'run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT_HOST"',
+            daily,
+        )
+        self.assertIn(
+            'run_decision_container "$phase" fallback "" "" "" "$RUNTIME_CONTEXT_HOST"',
+            daily,
+        )
+        self.assertNotIn(
+            'run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT"',
+            daily,
+        )
+
+        trial_start = daily_end
+        trial_end = source.index("notify_agent_paper() {", trial_start)
+        trial = source[trial_start:trial_end]
+        self.assertIn('"$TRIAL_RUNTIME_CONTEXT_HOST"', trial)
+        self.assertNotIn(
+            'run_decision_container "$phase" codex "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT"',
+            trial,
+        )
+
+        rehearsal_start = source.index("rehearse_agent_paper_decision() {")
+        rehearsal_end = source.index("cleanup_agent_paper_day() {", rehearsal_start)
+        rehearsal = source[rehearsal_start:rehearsal_end]
+        self.assertIn('context_host_path="$3"', rehearsal)
+        self.assertIn('release_id="$4"', rehearsal)
+        self.assertIn(
+            'run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"',
+            rehearsal,
+        )
+        self.assertIn(
+            'rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"',
+            source,
+        )
+
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = paper_runtime_source()
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)
@@ -809,8 +851,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
         template = paper_runtime_source()
         self.assertIn('qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"', template)
-        self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', template)
-        self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"\n                  stage_decision', template)
+        self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"', template)
+        self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"\n                  stage_decision', template)
         self.assertIn("agent-paper-rehearse-premarket-input", template)
         self.assertIn("agent-paper-rehearse-intraday-input", template)
         self.assertIn("agent-paper-prepare-release", template)

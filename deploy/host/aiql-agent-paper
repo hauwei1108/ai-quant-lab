@@ -530,7 +530,7 @@ prepare_input() {
 }
 
 rehearse_agent_paper_decision() {
-  local phase="$1" context_path="$2" release_id="$3" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container=""
+  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container=""
   local -a capture_args
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
@@ -569,7 +569,7 @@ rehearse_agent_paper_decision() {
   chmod 0440 "$input_host.pending"
   mv "$input_host.pending" "$input_host"
   rm -f "$bundle"
-  run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_path"
+  run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"
   test -s "$output_root/paper-decision.json"
   echo "Agent Paper zero-order decision rehearsal passed release_id=$release_id phase=$phase simulation=true live_effect=none"
   if test "$phase" = intraday; then rm -rf "$qa_root"; fi
@@ -692,13 +692,13 @@ create_agent_paper_decision() {
   decision_mode=""
   for attempt in 1 2; do
     decision_deadline_open "$phase" || break
-    if run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT"; then
+    if run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT_HOST"; then
       decision_mode=codex
       break
     fi
     test "$attempt" -eq 2 || sleep 15
   done
-  if test -z "$decision_mode" && decision_deadline_open "$phase" && run_decision_container "$phase" fallback "" "" "" "$RUNTIME_CONTEXT"; then
+  if test -z "$decision_mode" && decision_deadline_open "$phase" && run_decision_container "$phase" fallback "" "" "" "$RUNTIME_CONTEXT_HOST"; then
     decision_mode=fallback
   fi
   test -n "$decision_mode" || { echo "Agent Paper $phase decision failed closed" >&2; return 1; }
@@ -737,7 +737,7 @@ create_trial_paper_decision() {
     decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT" || break
     premarket_container=""
     if test "$phase" = intraday; then premarket_container="$TRIAL_INBOX_ROOT/$trading_date/premarket.json"; fi
-    if run_decision_container "$phase" codex "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT"; then
+    if run_decision_container "$phase" codex "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT_HOST"; then
       decision_mode=codex
       break
     fi
@@ -746,7 +746,7 @@ create_trial_paper_decision() {
   if test -z "$decision_mode" && decision_deadline_open "$phase" "$TRIAL_RUNTIME_CONTEXT"; then
     premarket_container=""
     if test "$phase" = intraday; then premarket_container="$TRIAL_INBOX_ROOT/$trading_date/premarket.json"; fi
-    if run_decision_container "$phase" fallback "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT"; then
+    if run_decision_container "$phase" fallback "$input_target" "$TRIAL_DECISION_ROOT/$trading_date/$phase/output" "$premarket_container" "$TRIAL_RUNTIME_CONTEXT_HOST"; then
       decision_mode=fallback
     fi
   fi
@@ -1908,7 +1908,7 @@ status)
     load_rehearsal_command "$1"
     release_id=$(jq -er '.release_id' "$CONTROL_ENVELOPE")
     test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
-    rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"
+    rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"
     ;;
   prepare-release)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper prepare-release OBJECT_KEY" >&2; exit 2; }

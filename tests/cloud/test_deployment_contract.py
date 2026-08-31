@@ -881,7 +881,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
         self.assertIn("quant-cloud-runtime paper-day rehearse-control", script)
-        self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$release_id"', script)
+        self.assertIn(
+            'rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"',
+            script,
+        )
         self.assertIn("quant-cloud-runtime paper-day activate", script)
         self.assertIn("release activate-experimental-paper", script)
         self.assertNotIn("release activate-canary", script)
