@@ -10,6 +10,7 @@ import yaml
 
 from tools.backtest.lib.txo_oi_center_migration import (
     evaluate_txo_oi_center_migration_coverage,
+    evaluate_txo_oi_center_migration_intraday,
 )
 
 
@@ -35,7 +36,8 @@ def option_chain(day: date, contract: str, center: int) -> list[dict]:
 
 def market_day(day: date, contract: str = "202609") -> dict:
     return {
-        "date": day.isoformat(), "contract": contract, "open": 20000, "close": 20100,
+        "date": day.isoformat(), "contract": contract, "open": 20000,
+        "high": 20200, "low": 19900, "close": 20100,
         "trading_days_to_last_trading_day": 10,
     }
 
@@ -52,7 +54,7 @@ def parameters() -> dict:
 
 
 class TxoOiCenterMigrationTests(unittest.TestCase):
-    def test_frozen_candidate_profile_is_registered_but_run_is_forbidden(self):
+    def test_original_pending_hypothesis_cannot_bypass_reassessment_wrapper(self):
         root = Path(__file__).resolve().parents[3]
         candidate_path = root / "workspace/research/cycles/research-20260831-txo-oi-center-migration/candidates/txo-oi-center-migration-regime-continuation-0.1.0.yaml"
         candidate, _, _ = BACKTEST.load_yaml(str(candidate_path), "Research Candidate")
@@ -63,22 +65,106 @@ class TxoOiCenterMigrationTests(unittest.TestCase):
         )
         self.assertEqual(profile["parameters"]["minimum_absolute_migration_fraction"], 0.0025)
 
-        with patch.object(
-            BACKTEST,
-            "load_run_subject",
-            return_value=(candidate, candidate_path, "candidate-hash", candidate["strategy_id"], candidate["version"], "research_hypothesis"),
-        ):
-            with self.assertRaises(BACKTEST.CliError) as error:
-                BACKTEST.command_run(
-                    Namespace(
-                        strategy=None,
-                        version=None,
-                        hypothesis_file="candidate.yaml",
-                        data="TX",
-                        config="never-loaded.yaml",
-                    )
+        original_hypothesis = root / "workspace/research/cycles/research-20260831-txo-oi-center-migration/hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml"
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_run(
+                Namespace(
+                    strategy=None,
+                    version=None,
+                    hypothesis_file=str(original_hypothesis),
+                    data="TX",
+                    config="never-loaded.yaml",
                 )
-        self.assertEqual(error.exception.error_code, "strategy_unsupported")
+            )
+        self.assertEqual(error.exception.error_code, "research_hypothesis_invalid")
+
+    def test_reassessment_binding_accepts_only_original_97_event_coverage(self):
+        root = Path(__file__).resolve().parents[3]
+        cycle = root / "workspace/research/cycles/research-20260831-rejected-strategy-reassessment"
+        hypothesis, hypothesis_path, hypothesis_hash = BACKTEST.load_yaml(
+            str(cycle / "hypotheses/txo-oi-center-migration-exploratory-reassessment-0.1.0.yaml"),
+            "Research Hypothesis",
+        )
+        config, _, _ = BACKTEST.load_yaml(
+            str(cycle / "configs/txo-oi-center-baseline.yaml"),
+            "Backtest Config",
+        )
+
+        binding, evidence = BACKTEST.load_txo_oi_center_migration_coverage_binding(
+            hypothesis,
+            hypothesis_path,
+            hypothesis_hash,
+            config,
+        )
+
+        self.assertEqual(binding["decision"], "coverage_insufficient")
+        self.assertEqual(binding["evidence_use"], "exploratory_performance_screen_only")
+        self.assertEqual(binding["eligible_total_events"], 97)
+        self.assertEqual(binding["eligible_long_events"], 66)
+        self.assertEqual(binding["eligible_short_events"], 31)
+        self.assertEqual(len(evidence), 4)
+
+    def test_exploratory_performance_applies_frozen_stop_and_cost(self):
+        root = Path(__file__).resolve().parents[3]
+        cycle = root / "workspace/research/cycles/research-20260831-rejected-strategy-reassessment"
+        hypothesis, _, _ = BACKTEST.load_yaml(
+            str(cycle / "hypotheses/txo-oi-center-migration-exploratory-reassessment-0.1.0.yaml"),
+            "Research Hypothesis",
+        )
+        config, _, _ = BACKTEST.load_yaml(
+            str(cycle / "configs/txo-oi-center-baseline.yaml"),
+            "Backtest Config",
+        )
+        events = []
+        for index in range(97):
+            long_trade = index < 66
+            entry_date = "2020-01-02" if index < 57 else "2024-01-03"
+            events.append(
+                {
+                    "signal_date": "2020-01-01" if index < 57 else "2024-01-02",
+                    "entry_date": entry_date,
+                    "exit_date": entry_date,
+                    "contract": "202401",
+                    "direction": "long" if long_trade else "short",
+                    "regime_direction": "Bull" if long_trade else "Bear",
+                    "regime_volatility": "Normal",
+                    "option_contract": "202401",
+                    "previous_weighted_center": 20000.0,
+                    "current_weighted_center": 20100.0 if long_trade else 19900.0,
+                    "normalized_migration": 0.005 if long_trade else -0.005,
+                    "entry_price": 20000.0,
+                    "execution_high": 20100.0,
+                    "execution_low": 19500.0 if index == 0 else 19900.0,
+                    "execution_close": 20000.0,
+                }
+            )
+        reproduced_coverage = {
+            "eligible_regime_observations": 97,
+            "eligible_long_events": 66,
+            "eligible_short_events": 31,
+            "recent_window_event_counts": {"recent_oos_1": 57, "recent_oos_2": 40},
+            "_eligible_events": events,
+        }
+        with patch(
+            "tools.backtest.lib.txo_oi_center_migration.evaluate_txo_oi_center_migration_coverage",
+            return_value=reproduced_coverage,
+        ):
+            result = evaluate_txo_oi_center_migration_intraday(
+                [],
+                [],
+                [],
+                [],
+                config,
+                hypothesis,
+            )
+
+        self.assertEqual(result["metrics"]["round_trips"], 97)
+        self.assertEqual(result["metrics"]["long_round_trips"], 66)
+        self.assertEqual(result["metrics"]["short_round_trips"], 31)
+        self.assertEqual(result["metrics"]["protective_stop_triggers"], 1)
+        self.assertEqual(result["metrics"]["gross_pnl_points"], -380.0)
+        self.assertEqual(result["metrics"]["net_pnl_points"], -1544.0)
+        self.assertEqual(result["integrity"]["post_sealed_history_observations_used"], 0)
 
     def test_bull_up_center_counts_long_without_performance(self):
         days = [date(2026, 8, 3) + timedelta(days=index) for index in range(3)]

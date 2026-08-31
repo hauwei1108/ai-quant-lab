@@ -22,7 +22,7 @@ SPEC.loader.exec_module(BACKTEST)
 
 
 class BacktestHealthCapabilityTests(unittest.TestCase):
-    def test_health_exposes_txo_oi_center_migration_as_coverage_only(self):
+    def test_health_exposes_txo_oi_center_migration_coverage_and_run_support(self):
         payload, code = BACKTEST.command_health(Namespace())
 
         self.assertEqual(code, 0)
@@ -31,11 +31,11 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
                 "txo_oi_center_migration_exact_event_count"
             ]
         )
-        self.assertIn(
+        self.assertNotIn(
             "txo-oi-center-migration-regime-continuation-intraday",
             payload["data"]["coverage_only_engines"],
         )
-        self.assertNotIn(
+        self.assertIn(
             "txo-oi-center-migration-regime-continuation-intraday",
             payload["data"]["supported_strategies"],
         )

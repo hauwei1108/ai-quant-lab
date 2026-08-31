@@ -26,12 +26,11 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "2.6.0"
+ENGINE_VERSION = "2.7.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
     "tx-bull-opening-vwap-oi-center-downward-veto-intraday",
-    "txo-oi-center-migration-regime-continuation-intraday",
     "tx-foreign-positioning-agreement-multiday",
     "txo-atm-implied-move-bear-continuation-intraday",
     "txo-downside-skew-bear-continuation-intraday",
@@ -64,6 +63,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "txo-oi-center-migration-regime-continuation-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
@@ -107,6 +107,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
     "tx-prior-day-minute-structure-intraday",
@@ -137,6 +138,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "txo-oi-center-migration-regime-continuation-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-regime-opening-vwap-acceptance-intraday",
     "tx-same-day-opening-intraday",
@@ -281,6 +283,7 @@ from tools.backtest.lib.txo_oi_strike_magnet import (
 from tools.backtest.lib.txo_oi_center_migration import (
     TxoOiCenterMigrationError,
     evaluate_txo_oi_center_migration_coverage,
+    evaluate_txo_oi_center_migration_intraday,
 )
 from tools.backtest.lib.vwap_oi_center_veto import (
     VwapOiCenterVetoError,
@@ -7172,6 +7175,143 @@ def load_oi_strike_magnet_coverage_binding(
             "path": str(resolved_coverage_config_path),
             "sha256": coverage_config_hash,
         },
+        {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
+    ]
+
+
+def load_txo_oi_center_migration_coverage_binding(
+    hypothesis: dict[str, Any],
+    hypothesis_path: Path,
+    hypothesis_hash: str,
+    run_config: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Bind the reassessment wrapper to the original frozen 97-event evidence."""
+
+    original_root = (
+        ROOT
+        / "workspace"
+        / "research"
+        / "cycles"
+        / "research-20260831-txo-oi-center-migration"
+    )
+    expected_paths = {
+        "original_hypothesis": original_root / "hypotheses" / "txo-oi-center-migration-regime-continuation-0.1.0.yaml",
+        "original_candidate": original_root / "candidates" / "txo-oi-center-migration-regime-continuation-0.1.0.yaml",
+        "original_coverage": original_root / "coverage" / "pre-holdout.json",
+    }
+    resolved_references: dict[str, tuple[Path, str]] = {}
+    for key, expected_path in expected_paths.items():
+        reference = hypothesis.get(key)
+        if not isinstance(reference, dict):
+            raise CliError(4, "txo_oi_center_binding_invalid", "OI-center reassessment reference is missing")
+        path_value = reference.get("path")
+        declared_hash = reference.get("sha256")
+        if not isinstance(path_value, str) or not isinstance(declared_hash, str):
+            raise CliError(4, "txo_oi_center_binding_invalid", "OI-center reassessment reference is invalid")
+        resolved = (ROOT / path_value).resolve()
+        if resolved != expected_path.resolve() or not resolved.is_file():
+            raise CliError(4, "txo_oi_center_binding_invalid", "OI-center reassessment reference path changed")
+        actual_hash = file_hash(resolved)
+        if actual_hash != declared_hash:
+            raise CliError(4, "txo_oi_center_binding_invalid", "OI-center reassessment reference hash changed")
+        resolved_references[key] = (resolved, actual_hash)
+
+    original_hypothesis, _, original_hypothesis_hash = load_yaml(
+        str(resolved_references["original_hypothesis"][0]),
+        "Original OI-center Hypothesis",
+    )
+    candidate, candidate_path, candidate_hash = load_yaml(
+        str(resolved_references["original_candidate"][0]),
+        "Original OI-center Candidate",
+    )
+    coverage_path = resolved_references["original_coverage"][0]
+    try:
+        coverage_artifact = json.loads(coverage_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "txo_oi_center_binding_invalid", "OI-center Coverage artifact is invalid") from exc
+    coverage_config_path = original_root / "configs" / "pre-holdout-coverage.yaml"
+    coverage_config, resolved_coverage_config_path, coverage_config_hash = load_yaml(
+        str(coverage_config_path),
+        "Original OI-center Coverage Config",
+    )
+    coverage = coverage_artifact.get("coverage") if isinstance(coverage_artifact, dict) else None
+    profile = research_coverage_profile(candidate)
+    original_costs = original_hypothesis.get("cost_assumption")
+    normalized_coverage_windows = [
+        {"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))}
+        for item in coverage_config.get("recent_oos_windows", [])
+    ]
+    normalized_run_windows = [
+        {"name": str(item.get("name")), "start": str(item.get("start")), "end": str(item.get("end"))}
+        for item in run_config.get("recent_oos_windows", [])
+    ]
+    if (
+        hypothesis.get("hypothesis_id")
+        != "txo-oi-center-migration-regime-continuation-exploratory-reassessment"
+        or hypothesis.get("engine_id")
+        != "txo-oi-center-migration-regime-continuation-intraday"
+        or hypothesis.get("evaluation_use") != "exploratory_performance_screen_only"
+        or original_hypothesis_hash != "fbb2461393584732f80511b4dcc39bb68066f9e096c2d2e4d2e2927568ec6cfd"
+        or candidate_hash != "9fd26d92bdf77578b0148aaf6ee89e90e43e957b22741897dae973e9b122f087"
+        or candidate.get("engine_id") != hypothesis.get("engine_id")
+        or candidate.get("parameters") != hypothesis.get("parameters")
+        or coverage_artifact.get("candidate_source", {}).get("sha256") != candidate_hash
+        or coverage_artifact.get("config", {}).get("sha256") != coverage_config_hash
+        or coverage_artifact.get("decision") != "coverage_insufficient"
+        or coverage_artifact.get("candidate_coverage_profile") != profile
+        or coverage_artifact.get("candidate_coverage_profile_sha256") != canonical_sha256(profile)
+        or coverage_artifact.get("performance_metrics_calculated") is not False
+        or coverage_artifact.get("signal_generated") is not False
+        or not isinstance(coverage, dict)
+        or coverage.get("eligible_regime_observations") != 97
+        or coverage.get("eligible_long_events") != 66
+        or coverage.get("eligible_short_events") != 31
+        or coverage.get("recent_window_event_counts") != {"recent_oos_1": 57, "recent_oos_2": 40}
+        or coverage.get("failed_gates") != ["minimum_total_events"]
+        or original_costs != {"baseline_points_per_side": 6, "stress_points_per_side": 8}
+        or run_config.get("status") != "frozen"
+        or run_config.get("mode") != "research"
+        or run_config.get("engine_id") != hypothesis.get("engine_id")
+        or run_config.get("product") != "TX"
+        or run_config.get("session") != "day"
+        or str(run_config.get("start_date")) != "2019-01-02"
+        or str(run_config.get("end_date")) != "2025-08-19"
+        or str(run_config.get("evaluation_start_date")) != "2019-01-02"
+        or str(run_config.get("evaluation_end_date")) != "2025-08-19"
+        or normalized_run_windows != normalized_coverage_windows
+        or run_config.get("final_unseen_history") != coverage_config.get("final_unseen_history")
+        or float(run_config.get("cost_points_per_side", -1)) not in {6.0, 8.0}
+        or int(run_config.get("protective_stop_points", -1)) != 380
+        or run_config.get("parameter_search") != "forbidden"
+        or run_config.get("evaluation_use") != "exploratory_performance_screen_only"
+        or any(
+            run_config.get(field) != "none"
+            for field in ("signal_effect", "paper_effect", "risk_effect", "broker_effect", "live_effect")
+        )
+    ):
+        raise CliError(
+            4,
+            "txo_oi_center_binding_invalid",
+            "OI-center reassessment must match the original Hypothesis, Candidate, Coverage, costs and sealed window",
+        )
+    coverage_hash = file_hash(coverage_path)
+    binding = {
+        "decision": "coverage_insufficient",
+        "evidence_use": "exploratory_performance_screen_only",
+        "lifecycle_effect": "none",
+        "original_hypothesis_sha256": original_hypothesis_hash,
+        "candidate_sha256": candidate_hash,
+        "coverage_config_sha256": coverage_config_hash,
+        "coverage_artifact_sha256": coverage_hash,
+        "eligible_total_events": 97,
+        "eligible_long_events": 66,
+        "eligible_short_events": 31,
+        "recent_window_event_counts": {"recent_oos_1": 57, "recent_oos_2": 40},
+    }
+    return binding, [
+        {"type": "original_research_hypothesis", "path": str(resolved_references["original_hypothesis"][0]), "sha256": original_hypothesis_hash},
+        {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
+        {"type": "research_coverage_config", "path": str(resolved_coverage_config_path), "sha256": coverage_config_hash},
         {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": coverage_hash},
     ]
 
@@ -23598,6 +23738,13 @@ def command_run(args: argparse.Namespace):
             strategy_hash,
             config,
         )
+    if engine_id == "txo-oi-center-migration-regime-continuation-intraday":
+        coverage_binding, coverage_binding_evidence = load_txo_oi_center_migration_coverage_binding(
+            strategy,
+            strategy_path,
+            strategy_hash,
+            config,
+        )
     regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
     product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
     validate_product_alignment(strategy, product_spec, args.data, config)
@@ -23627,6 +23774,7 @@ def command_run(args: argparse.Namespace):
             "tx-dealer-hedging-pressure-intraday",
             "tx-regime-opening-vwap-acceptance-intraday",
             "txo-oi-strike-magnet-sideway-reversion-intraday",
+            "txo-oi-center-migration-regime-continuation-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -23656,6 +23804,7 @@ def command_run(args: argparse.Namespace):
         "tx-prior-day-range-contraction-sideway-reversal-intraday",
         "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
         "txo-oi-strike-magnet-sideway-reversion-intraday",
+        "txo-oi-center-migration-regime-continuation-intraday",
         "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     }:
         if product_spec is None:
@@ -23746,7 +23895,10 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *txo_put_call_evidence]
-    if engine_id == "txo-oi-strike-magnet-sideway-reversion-intraday":
+    if engine_id in {
+        "txo-oi-strike-magnet-sideway-reversion-intraday",
+        "txo-oi-center-migration-regime-continuation-intraday",
+    }:
         oi_strike_magnet_futures_curve = term_structure_series(rows, "day")
         oi_strike_magnet_option_rows, oi_strike_magnet_evidence = load_txo_option_daily(
             start,
@@ -24003,6 +24155,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-regime-opening-vwap-acceptance-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "opening_vwap_acceptance_intraday.py").resolve()
+        )
+    elif engine_id == "txo-oi-center-migration-regime-continuation-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "txo_oi_center_migration.py").resolve()
         )
     elif engine_id == "tx-prior-day-range-contraction-sideway-reversal-intraday":
         engine_source_paths.append(
@@ -24266,6 +24422,24 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except TxoOiStrikeMagnetError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "txo-oi-center-migration-regime-continuation-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "OI-center migration requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_txo_oi_center_migration_intraday(
+                    series,
+                    oi_strike_magnet_futures_curve or [],
+                    oi_strike_magnet_option_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except TxoOiCenterMigrationError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
             if regime_spec is None:

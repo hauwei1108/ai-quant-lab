@@ -200,8 +200,12 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   相鄰完整觀察，重心移動除以當日同月份TX結算價後絕對值至少0.25%。重心上移且Regime為Bull才計
   多方，重心下移且Regime為Bear才計空方；Sideway、方向相反、換月、到期不安全或隔日缺價皆cash。
   Coverage固定要求總數100、多空各30、2019–2022與2023–2025各40，不計return、PnL、勝率、
-  Sharpe、最佳交易或Signal，並禁止讀取2025-08-20之後資料。此Engine不支援`run`、Strategy
-  Qualification、Paper、Risk、Broker、Automation、Deployment或Live。
+  Sharpe、最佳交易或Signal，並禁止讀取2025-08-20之後資料。原版結果為總數97、多方66、空方31、
+  兩段近期57與40，只有總數不足；因此只能透過 `research-20260831-rejected-strategy-reassessment` 的
+  frozen wrapper，以 `run --hypothesis-file` 執行原本事前固定的6／8點單邊成本、380點停損與同日收盤
+  歸零。Run 必須精確綁定原 Hypothesis、Candidate、Coverage Config 與97筆 Coverage Artifact，並固定
+  標記 `exploratory_performance_screen_only`。它不改舊 Reject，也不支援 Strategy Qualification、Signal、
+  Paper、Risk、Broker、Automation、Deployment或Live。
 - `tx-bull-opening-vwap-oi-center-downward-veto-intraday` 是 Coverage-only interaction Engine。它先
   使用前一完成日 Bull Regime 與執行日 08:46–09:15 HLC3 成交量 VWAP，找出 09:15 close 嚴格站上
   VWAP 的原始多方機會；再使用前一完成日、同一月契約的 Call＋Put OI 加權重心移動作為 veto。

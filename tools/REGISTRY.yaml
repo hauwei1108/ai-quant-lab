@@ -836,6 +836,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - txo-oi-center-migration-regime-continuation-intraday
       - tx-regime-opening-vwap-acceptance-intraday
       - tx-prior-day-range-contraction-sideway-reversal-intraday
       - tx-trend-following
@@ -873,7 +874,6 @@ tools:
       - tx-trend-following-full-session-fixed-stop
       - tx-bull-opening-vwap-excessive-positive-gap-veto-intraday
       - tx-bull-opening-vwap-oi-center-downward-veto-intraday
-      - txo-oi-center-migration-regime-continuation-intraday
       - tx-foreign-positioning-agreement-multiday
       - txo-atm-implied-move-bear-continuation-intraday
       - txo-downside-skew-bear-continuation-intraday
@@ -896,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 2.6.0
+    engine_version: 2.7.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -952,6 +952,26 @@ tools:
         execution_intersection: next_complete_day_same_contract_TX_open_stop_or_close
         protective_stop_points_frozen_for_future_performance_only: 380
         sealed_evaluation_end: '2025-08-19'
+        qualification_eligible: false
+        overnight_exposure: forbidden
+      txo-oi-center-migration-regime-continuation-intraday:
+        capability: coverage_plus_bounded_exploratory_performance_screen
+        run_runtime: reassessment_wrapper_with_exact_original_97_event_coverage_binding
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        provider_dataset: TaiwanOptionDaily
+        provider_product: TXO
+        option_scope: nearest_monthly_position_session_5_to_20_calendar_days_to_third_wednesday
+        strike_scope: minimum_10_strikes_each_with_call_and_put
+        weighted_center: sum_strike_times_call_plus_put_open_interest_divided_by_total_open_interest
+        migration: consecutive_complete_same_contract_center_change_over_current_TX_settlement
+        minimum_absolute_migration_fraction: 0.0025
+        regime_gate: completed_Bull_up_long_or_Bear_down_short
+        execution_intersection: next_complete_day_same_contract_TX_open_stop_or_close
+        protective_stop_points: 380
+        costs_points_per_side: [6, 8]
+        sealed_evaluation_end: '2025-08-19'
+        evidence_use: exploratory_performance_screen_only
         qualification_eligible: false
         overnight_exposure: forbidden
       txo-atm-implied-move-bear-continuation-intraday:

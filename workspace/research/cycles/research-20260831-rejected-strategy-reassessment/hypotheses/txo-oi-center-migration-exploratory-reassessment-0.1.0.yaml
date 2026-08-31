@@ -1,0 +1,52 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: txo-oi-center-migration-regime-continuation-exploratory-reassessment
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-31T21:45:00+08:00
+owner: Research Agent
+engine_id: txo-oi-center-migration-regime-continuation-intraday
+evaluation_use: exploratory_performance_screen_only
+market: {product: TX, signal_product: TXO, execution_product: TX, session: day, frequency: daily}
+parameters:
+  option_session: position
+  monthly_contract_only: true
+  expiry_calendar_days: {minimum: 5, maximum: 20}
+  require_call_and_put_same_strike: true
+  minimum_distinct_paired_strikes: 10
+  combined_open_interest_formula: call_open_interest_plus_put_open_interest
+  weighted_center_formula: sum_strike_times_combined_oi_divided_by_sum_combined_oi
+  center_comparison: consecutive_complete_same_option_contract
+  maximum_center_observation_calendar_gap_days: 4
+  normalization: current_center_minus_previous_center_divided_by_current_tx_settlement
+  minimum_absolute_migration_fraction: 0.0025
+  minimum_trading_days_to_expiry: 3
+  maximum_execution_calendar_gap_days: 4
+  protective_stop_points: 380
+regime_attribution_lag: prior_complete_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+original_hypothesis:
+  path: workspace/research/cycles/research-20260831-txo-oi-center-migration/hypotheses/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+  sha256: fbb2461393584732f80511b4dcc39bb68066f9e096c2d2e4d2e2927568ec6cfd
+original_candidate:
+  path: workspace/research/cycles/research-20260831-txo-oi-center-migration/candidates/txo-oi-center-migration-regime-continuation-0.1.0.yaml
+  sha256: 9fd26d92bdf77578b0148aaf6ee89e90e43e957b22741897dae973e9b122f087
+original_coverage:
+  path: workspace/research/cycles/research-20260831-txo-oi-center-migration/coverage/pre-holdout.json
+  sha256: 188ed7ad6bc293c6c6f81897a48cf5aaadafc95c51dab3af2edc001db371b744
+sample_plan:
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen: 2025-08-20 through 2026-08-19 sealed
+parameter_search: forbidden
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
