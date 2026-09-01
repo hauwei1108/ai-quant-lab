@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "3.0.0"
+ENGINE_VERSION = "3.1.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -47,7 +47,6 @@ COVERAGE_ONLY_ENGINES = {
     "tx-tick-time-burst-sideway-reversal-intraday",
     "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
     "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
-    "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday",
     "tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday",
     "tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday",
@@ -60,6 +59,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
@@ -107,6 +107,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
@@ -141,6 +142,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
     "tx-regime-opening-countermove-failure-intraday",
     "tx-bear-friday-de-risking-intraday",
@@ -260,6 +262,7 @@ from tools.backtest.lib.range_contraction_intraday import (
 from tools.backtest.lib.sector_leadership_intraday import (
     SectorLeadershipIntradayError,
     evaluate_sector_five_day_leadership_intraday,
+    evaluate_sector_relative_reversal_intraday,
 )
 from tools.backtest.lib.gap_rejection_intraday import (
     GapRejectionIntradayError,
@@ -7547,6 +7550,14 @@ def load_government_bank_coverage_binding(hypothesis: dict[str, Any], run_config
         raise CliError(4, "government_bank_binding_invalid", "Government-bank reassessment does not match original 61-event evidence")
     binding = {"decision": "coverage_insufficient", "evidence_use": "exploratory_performance_screen_only", "lifecycle_effect": "none", "coverage_artifact_sha256": expected[coverage_path], "eligible_total_events": 61, "recent_window_event_counts": {"recent_oos_1": 13, "recent_oos_2": 48}}
     return binding, [{"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash}, {"type": "research_coverage_config", "path": str(config_path), "sha256": coverage_config_hash}, {"type": "research_coverage_precheck", "path": str(coverage_path), "sha256": expected[coverage_path]}]
+
+
+def load_sector_relative_coverage_binding(hypothesis: dict[str, Any], run_config: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    root=ROOT/"workspace/research/cycles/research-20260824-twse-sector-relative-strength-ai-era"; cp=root/"candidates/tx-twse-electronic-financial-relative-strength-sideway-reversal-0.1.0.yaml"; cfg=root/"configs/ai-era-pre-holdout-coverage.yaml"; cov=root/"coverage/ai-era-pre-holdout-coverage.json"; hashes={cp:"2bab0cf012017bb803a1518b52759388c604b95fc4b62eab3c912a2bf25216b1",cfg:"fa9d725cd15cae6e24f227b10b172209318918059b72cd32f68656f8b4162b0d",cov:"41ecca9e82666ddd565a62ce0c148ebd835d5e8528121b5982de9bdf6cc8d69d"}
+    if any(file_hash(p)!=h for p,h in hashes.items()): raise CliError(4,"sector_relative_binding_invalid","Original sector-relative evidence changed")
+    candidate,_,ch=load_yaml(str(cp),"Candidate"); oldcfg,_,cfgh=load_yaml(str(cfg),"Coverage Config"); artifact=json.loads(cov.read_text(encoding="utf-8")); c=artifact["coverage"]
+    if hypothesis.get("hypothesis_id")!="twse-sector-relative-strength-sideway-reversal-exploratory-reassessment" or artifact.get("decision")!="coverage_insufficient" or artifact.get("candidate_source",{}).get("sha256")!=ch or c.get("eligible_regime_observations")!=61 or c.get("eligible_long_events")!=30 or c.get("eligible_short_events")!=31 or c.get("recent_window_event_counts")!={"ai_era_oos_1":27,"ai_era_oos_2":34} or float(run_config.get("cost_points_per_side",-1)) not in {6.0,8.0}: raise CliError(4,"sector_relative_binding_invalid","Sector-relative reassessment mismatch")
+    return {"decision":"coverage_insufficient","evidence_use":"exploratory_performance_screen_only","lifecycle_effect":"none","coverage_artifact_sha256":hashes[cov],"eligible_total_events":61}, [{"type":"research_candidate","path":str(cp),"sha256":ch},{"type":"research_coverage_config","path":str(cfg),"sha256":cfgh},{"type":"research_coverage_precheck","path":str(cov),"sha256":hashes[cov]}]
 
 
 def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
@@ -23966,6 +23977,8 @@ def command_run(args: argparse.Namespace):
         )
     if engine_id == "tx-taiwan-government-bank-support-sideway-rebound-intraday":
         coverage_binding, coverage_binding_evidence = load_government_bank_coverage_binding(strategy, config)
+    if engine_id == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+        coverage_binding, coverage_binding_evidence = load_sector_relative_coverage_binding(strategy, config)
     if engine_id == "tx-regime-opening-countermove-failure-intraday":
         coverage_binding, coverage_binding_evidence = load_opening_countermove_coverage_binding(
             strategy, strategy_path, strategy_hash, config
@@ -24054,6 +24067,7 @@ def command_run(args: argparse.Namespace):
         "txo-oi-center-migration-regime-continuation-intraday",
         "tx-bear-friday-de-risking-intraday",
         "tx-taiwan-government-bank-support-sideway-rebound-intraday",
+        "tx-twse-sector-relative-strength-sideway-reversal-intraday",
         "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
     }:
         if product_spec is None:
@@ -24306,8 +24320,8 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *dealer_hedging_evidence]
-    if engine_id == "tx-twse-sector-five-day-leadership-sideway-continuation-intraday":
-        sector_start = parse_day(config.get("sector_data_start_date"), "TWSE 類股資料開始日期")
+    if engine_id in {"tx-twse-sector-five-day-leadership-sideway-continuation-intraday", "tx-twse-sector-relative-strength-sideway-reversal-intraday"}:
+        sector_start = parse_day(config.get("sector_data_start_date", config.get("start_date")), "TWSE 類股資料開始日期")
         if not start <= sector_start <= parse_day(
             config.get("evaluation_start_date", config.get("start_date")),
             "評估開始日期",
@@ -24437,6 +24451,8 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "sector_leadership_intraday.py").resolve()
         )
+    elif engine_id == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+        engine_source_paths.append((ROOT / "tools/backtest/lib/sector_leadership_intraday.py").resolve())
     elif engine_id == "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "securities_lending_fee_crowding.py").resolve()
@@ -24792,6 +24808,10 @@ def command_run(args: argparse.Namespace):
                 )
             except SectorLeadershipIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-twse-sector-relative-strength-sideway-reversal-intraday":
+            if regime_spec is None: raise CliError(4,"regime_spec_required","Sector relative requires Regime")
+            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],tag_regimes(series,regime_spec),config,strategy)
+            except SectorLeadershipIntradayError as exc: raise CliError(2,exc.code,exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:
                 raise CliError(

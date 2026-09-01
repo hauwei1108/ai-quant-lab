@@ -31,6 +31,7 @@ affected_callers:
   - tools/backtest/lib/bear_friday_intraday.py
   - tools/backtest/lib/opening_countermove_failure_intraday.py
   - tools/backtest/lib/government_bank_support_intraday.py
+  - tools/backtest/lib/sector_leadership_intraday.py
   - tools/REGISTRY.yaml
 runtime_and_operations:
   aws_runtime: unchanged
@@ -42,7 +43,8 @@ data_and_secrets:
   new_external_data_contract: none
   secrets: none
 verification:
-  backtest_tests: 322_passed
+  backtest_tests: 323_passed
+  sector_relative_baseline_and_stress_integrity: passed
   skill_validation: passed
   bear_vwap_baseline_and_stress_integrity: passed
   txo_oi_center_baseline_and_stress_integrity: passed

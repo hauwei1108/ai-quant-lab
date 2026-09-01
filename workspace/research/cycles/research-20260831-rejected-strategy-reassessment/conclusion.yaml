@@ -2,8 +2,8 @@ research_conclusion_schema_version: 1
 cycle_id: research-20260831-rejected-strategy-reassessment
 created_at: 2026-08-31T21:33:29+08:00
 owner: Research Agent
-status: completed_method_review_and_five_screens
-decision: two_promising_unqualified_one_weak_filter_and_two_exploratory_negative_with_remaining_engine_queue
+status: completed_method_review_and_six_screens
+decision: three_promising_unqualified_one_weak_filter_and_two_exploratory_negative_with_remaining_engine_queue
 
 scope:
   repository_commit_before_change: eaf1d49
@@ -38,10 +38,11 @@ inventory_review:
       - research-20260825-tx-bear-friday-de-risking
       - research-20260825-tx-regime-opening-countermove-failure/bull_long
       - research-20260824-finmind-government-bank-support
+      - research-20260824-twse-sector-relative-strength-ai-era
     later_equivalent_performance_already_available:
       - research-20260822-finmind-day-trading-breadth-overheat
     pending_exact_engine_support:
-      count: 30
+      count: 29
       cycles:
         - research-20260822-cross-sectional-coherence-recency-replication
         - research-20260822-finmind-cross-sectional-coherence
@@ -54,7 +55,6 @@ inventory_review:
         - research-20260824-finmind-market-cap-narrow-leadership
         - research-20260824-finmind-taiex-tpex-risk-appetite
         - research-20260824-finmind-weak-close-breadth
-        - research-20260824-twse-sector-relative-strength-ai-era
         - research-20260825-finmind-cross-sectional-median-two-day-sideway-breakdown
         - research-20260825-finmind-down-turnover-dominance-sideway-continuation
         - research-20260825-finmind-market-cap-relative-breadth-bear-continuation
@@ -117,6 +117,17 @@ first_exploratory_screen:
     end_of_day_open_positions: 0
   reassessment: exploratory_promising_unqualified
   interpretation: 原本的正式 Reject 保持不變，但成本後、兩段時間、三種 Bear 波動狀態及移除最大贏家後皆為正，值得優先取得正式 Coverage 或新資料證據。
+  lifecycle_effect: none
+
+sixth_exploratory_screen:
+  hypothesis: twse-electronic-financial-relative-strength-sideway-reversal@0.1.0
+  old_decision: coverage_insufficient_due_ai_era_oos_1_27_below_30
+  final_unseen_history: {access: sealed_not_opened}
+  coverage: {total: 61, long: 30, short: 31, ai_era_oos_1: 27, ai_era_oos_2: 34, reproduced_exactly: true}
+  baseline: {run_id: bt-02138781dd40d2a3b73c, artifact_sha256: 4cf513de118456a8d7bec5cab0d0b9127576e4cd0048eced8cf016368d7346e2, gross_pnl_points: 2356, net_pnl_points: 1624, win_rate: 0.622951, net_without_largest_winner: 1290, long_net: 468, short_net: 1156, oos_1_net: 124, oos_2_net: 1500}
+  stress: {run_id: bt-a49f2446044afc34626d, artifact_sha256: 146f8e5abf2746d391a8134c37cfe671c40260b3df47e6c771c1a6b48197fde2, net_pnl_points: 1380, net_without_largest_winner: 1050, long_net: 348, short_net: 1032, oos_1_net: 16, oos_2_net: 1364}
+  reassessment: exploratory_promising_unqualified
+  interpretation: 多空、兩段AI時代窗口、兩種成本與移除最大贏家後皆為正；為目前重審最強線索，但第一段仍少3筆，正式資格不變。
   lifecycle_effect: none
 
 fifth_exploratory_screen:
@@ -285,7 +296,6 @@ fourth_exploratory_screen:
 
 next_screen_priority:
   tier_1_near_miss_or_high_information:
-    - {cycle: research-20260824-twse-sector-relative-strength-ai-era, observed: 61, required: 60, reason: 多空均達標、第一段27低於30}
     - {cycle: research-20260831-vwap-excessive-gap-veto, retained: 171, veto_conflicts: 15, required_conflicts: 20, reason: 適合檢查Filter是否真的排除虧損交易}
   tier_2_moderate_shortfall:
     - research-20260824-finmind-cross-sectional-dispersion-reversal

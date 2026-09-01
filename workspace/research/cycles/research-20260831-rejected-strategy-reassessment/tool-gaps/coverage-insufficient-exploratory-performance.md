@@ -22,7 +22,6 @@ Bear opening VWAP、TXO OI center、Bear Friday、Bull opening countermove與gov
 
 ## 優先順序
 
-1. TWSE sector relative strength AI-era：61／60，多空達標但第一段27／30。
-2. Bull opening VWAP excessive-gap veto：保留171筆，但衝突15／20；需比較 veto 與 retained 的原始交易結果。
+1. Bull opening VWAP excessive-gap veto：保留171筆，但衝突15／20；需比較 veto 與 retained 的原始交易結果。
 
 完成一條只解除該 Engine 的探索損益能力，不授予其他 Engine 或任何交易權限。

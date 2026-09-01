@@ -1,0 +1,16 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: twse-sector-relative-strength-sideway-reversal-exploratory-reassessment
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-twse-sector-relative-strength-sideway-reversal-intraday
+evaluation_use: exploratory_performance_screen_only
+market: {product: TX, session: day, frequency: daily}
+parameters: {source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN, source_dataset: TwseSectorTotalReturn, electronic_field: electronic_total_return_index, financial_field: financial_insurance_total_return_index, signal_field: electronic_return_minus_financial_return, reference_observations: 252, lower_percentile: 0.20, upper_percentile: 0.80, threshold_comparison: strict, quantile_method: nearest_rank, reference_excludes_current: true, minimum_trading_days_to_expiry: 3, maximum_calendar_gap_days: 4, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

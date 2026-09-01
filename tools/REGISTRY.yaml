@@ -836,6 +836,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - tx-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-taiwan-government-bank-support-sideway-rebound-intraday
       - tx-regime-opening-countermove-failure-intraday
       - tx-bear-friday-de-risking-intraday
@@ -887,7 +888,6 @@ tools:
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
       - tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
-      - tx-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday
       - tx-taiwan-market-cap-narrow-leadership-sideway-reversal-intraday
       - tx-taiwan-market-cap-relative-breadth-bear-continuation-intraday
@@ -896,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 3.0.0
+    engine_version: 3.1.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -935,6 +935,11 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      tx-twse-sector-relative-strength-sideway-reversal-intraday:
+        capability: coverage_plus_bounded_exploratory_performance_screen
+        evidence_use: exploratory_performance_screen_only
+        sealed_evaluation_end: '2025-08-19'
+        qualification_eligible: false
       tx-taiwan-government-bank-support-sideway-rebound-intraday:
         capability: coverage_plus_bounded_exploratory_performance_screen
         run_runtime: exact_original_61_event_coverage_binding
