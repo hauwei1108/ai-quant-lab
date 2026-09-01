@@ -89,6 +89,13 @@
 
 在已授權範圍內，Agent 必須使用目前可用的 Tool、CLI、App、Connector、正式控制面或本機能力完成工作，不得把可自行完成的步驟轉嫁給使用者。只有權限擴張、秘密輪替、實質風險選擇或法律／財務／本人行動才要求人類處理。
 
+## 計畫性 Paper 暫停必須同任務恢復鐵律
+
+1. 部署、切版、活動 Context 更換、計畫性維護或驗證需要暫停 Paper 前，Agent 必須先記錄 `paper_was_active`，精確確認當時活動 Release、Context、固定策略、硬風險上限與四個 Paper timers 狀態。
+2. `paper_was_active=true` 時，原工作不因部署、修復、回滾、測試或局部驗證完成而結束。Agent 必須在同一任務內恢復原本已批准的 Paper，並驗證四個 Paper timers 都是 `enabled`／`active`、Paper healthy、活動 Context 與 exact image 一致、Live stopped；未完成前不得宣稱任務完成。
+3. 部署成功與部署回滾都適用本鐵律。除非使用者明確要求保持暫停，Agent 不得把計畫性關閉後的 Paper 留在 `disabled`／`inactive`，也不得把重新啟用轉嫁給下一個 Thread 或下一個交易日。
+4. 本鐵律不允許盲目越過安全暫停。若 Broker、Risk、委託、部位、歸零或對帳任一安全終態不明，Paper 必須保持暫停，先完成 Snapshot、Reconciliation、Recovery Gate 與必要人類批准；安全恢復完成後，仍回到原任務完成應有的 Paper 恢復。
+
 ## 長時間任務持續執行鐵律
 
 1. 已授權的長時間任務，例如歷史資料補抓、研究、回測、驗證、部署或修復，只要主目標尚未完成，Agent 必須持續執行；完成一個月、一個批次、一組測試或一份中間 Artifact 只算進度，不得自行當成任務終點。

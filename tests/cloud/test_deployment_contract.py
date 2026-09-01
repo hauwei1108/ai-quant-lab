@@ -90,6 +90,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertFalse(path.exists() and any(item.is_file() for item in path.rglob("*")), retired_path)
         self.assertNotIn("quant-runtime-service", self.dockerfile)
 
+    def test_planned_paper_pause_must_restore_previous_active_state(self) -> None:
+        policy = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("計畫性 Paper 暫停必須同任務恢復鐵律", policy)
+        self.assertIn("paper_was_active", policy)
+        self.assertIn("四個 Paper timers", policy)
+        self.assertIn("不得宣稱任務完成", policy)
+        self.assertIn("Broker、Risk、委託、部位、歸零或對帳", policy)
+
     def test_disabled_multi_day_core_is_tested_in_the_release_image_build(self) -> None:
         self.assertIn("./internal/multidaypaper", self.dockerfile)
 

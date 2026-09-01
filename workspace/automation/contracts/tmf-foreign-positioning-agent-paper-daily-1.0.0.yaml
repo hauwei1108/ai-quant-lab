@@ -8,12 +8,12 @@ timezone: Asia/Taipei
 purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260831-r17
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260901-r18
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
   live_effect: none
-runtime_image_decision: workspace/decisions/2026-08-31-zero-position-stale-paper-context-recovery.md
+runtime_image_decision: workspace/decisions/2026-09-01-resume-fixed-paper-after-planned-pause.md
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
