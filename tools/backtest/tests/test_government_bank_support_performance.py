@@ -16,5 +16,6 @@ class GovernmentBankSupportPerformanceTests(unittest.TestCase):
         config, _, _ = BACKTEST.load_yaml(str(cycle / "configs/government-bank-support-baseline.yaml"), "Config")
         binding, evidence = BACKTEST.load_government_bank_coverage_binding(hypothesis, config)
         self.assertEqual(binding["eligible_total_events"], 61); self.assertEqual(binding["recent_window_event_counts"], {"recent_oos_1": 13, "recent_oos_2": 48}); self.assertEqual(len(evidence), 3)
+        holdout,_,_=BACKTEST.load_yaml(str(cycle / "configs/government-bank-final-holdout-baseline.yaml"),"Holdout"); binding,_=BACKTEST.load_government_bank_coverage_binding(hypothesis,holdout); self.assertEqual(binding["decision"],"coverage_insufficient")
 
 if __name__ == "__main__": unittest.main()

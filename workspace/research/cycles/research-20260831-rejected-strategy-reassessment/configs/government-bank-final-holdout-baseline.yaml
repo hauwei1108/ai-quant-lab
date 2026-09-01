@@ -1,0 +1,17 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+purpose: final_holdout_confirmation
+engine_id: tx-taiwan-government-bank-support-sideway-rebound-intraday
+product: TX
+session: day
+start_date: 2021-06-30
+end_date: 2026-08-19
+evaluation_start_date: 2025-08-20
+evaluation_end_date: 2026-08-19
+cost_points_per_side: 6
+recent_oos_windows: [{name: final_holdout, start: 2025-08-20, end: 2026-08-19}]
+minimum_holdout_events: 15
+minimum_regime_events_for_nonnegative_gate: 5
+final_holdout_open_count: 1
+parameter_search: forbidden

@@ -145,6 +145,18 @@ promotion_attempts:
     stress: {run_id: bt-54ccd122826f2d11a176, artifact_sha256: 54805f28a684aa43d15a116a869948a94cfeda856c88f14acb593b9ec9435858, round_trips: 0}
     interpretation: final holdout沒有策略允許的Sideway Low／Normal事件；不能擴張到Bull或Sideway High。Edge未被績效否定，但新證據不足，停止AWS升級。
     lifecycle_effect: none
+  government_bank_final_holdout:
+    decision: insufficient_holdout_coverage_no_aws_development
+    owner_decision: workspace/decisions/2026-09-01-government-bank-final-holdout.md
+    period: 2025-08-20 through 2026-08-19
+    market_sync_run_id: 2845f9a0ca344cbab8bdbb64643296f7
+    official_support_observations: 242
+    predeclared_minimum_events: 15
+    exact_events: 0
+    baseline: {run_id: bt-dab89b541121818fb8f9, artifact_sha256: 170a1273f9fb499e7e112854b2ccc4dd684d7e32b981479e0c73c610502d3621, round_trips: 0}
+    stress: {run_id: bt-41ba1764766afbb4939a, artifact_sha256: 635f2d0234709953dc84da9119fffc41aebcc2d50f287295d955ec1438657cf7, round_trips: 0}
+    interpretation: final holdout沒有Sideway Low／Normal合法事件；不能擴張到Bull。新證據不足，停止AWS升級。
+    lifecycle_effect: none
 
 fifth_exploratory_screen:
   hypothesis: taiwan-government-bank-support-sideway-rebound@0.1.0

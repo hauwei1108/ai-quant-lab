@@ -46,6 +46,7 @@ verification:
   backtest_tests: 323_passed
   sector_relative_baseline_and_stress_integrity: passed
   sector_relative_final_holdout_opened_once_with_zero_eligible_events: passed
+  government_bank_final_holdout_opened_once_with_zero_eligible_events: passed
   skill_validation: passed
   bear_vwap_baseline_and_stress_integrity: passed
   txo_oi_center_baseline_and_stress_integrity: passed
