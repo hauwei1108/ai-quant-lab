@@ -9046,8 +9046,21 @@ def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, A
         if digest(qualification_path) != reference.get("sha256"):
             raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 雜湊不一致")
         qualification = load_document(qualification_path, "Trial Qualification")
-        if not isinstance(qualification, dict) or qualification.get("decision") != "eligible_for_experimental_paper":
-            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 不允許Experimental Paper")
+        assessment = qualification.get("assessment") if isinstance(qualification, dict) else None
+        qualified = isinstance(qualification, dict) and qualification.get("decision") == "eligible_for_experimental_paper"
+        provisional = (
+            isinstance(assessment, dict)
+            and assessment.get("qualification_decision") == "eligible_for_provisional_paper_observation"
+            and assessment.get("qualification_authority") is False
+            and assessment.get("strategy_id") == reservation.get("strategy_id")
+            and assessment.get("version") == reservation.get("version")
+            and assessment.get("status") in {"pending", "reserved_for_observation", "active_roster"}
+            and qualification.get("risk_approved") is False
+            and qualification.get("broker_authorized") is False
+            and qualification.get("live_effect") == "none"
+        )
+        if not qualified and not provisional:
+            raise CliError(4, "paper_trial_qualification_invalid", "Trial Qualification 不允許Experimental Paper observation")
         signal_config = reservation.get("paper_signal_config_reference")
         if not isinstance(signal_config, dict):
             raise CliError(4, "paper_trial_signal_config_invalid", "Trial 缺少凍結Signal設定")
@@ -9055,10 +9068,12 @@ def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, A
         if digest(signal_config_path) != signal_config.get("sha256"):
             raise CliError(4, "paper_trial_signal_config_invalid", "Trial Signal設定雜湊不一致")
         context_builder = prepare_trial_rehearsal_context if args.rehearsal else prepare_trial_context
+        decision_path = "workspace/decisions/2026-09-01-provisional-paper-opportunity-activation.md" if provisional else "workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md"
+        queue_path = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml" if provisional else "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
         context = context_builder(
             reservation, trial_date=trial_day, release_id=args.release_id,
-            image_digest=args.image_digest, decision_sha256=digest(repository_path("workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", "Trial Decision")),
-            queue_contract_sha256=digest(repository_path("workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml", "Trial Queue Contract")), now=datetime.now(TAIPEI),
+            image_digest=args.image_digest, decision_sha256=digest(repository_path(decision_path, "Trial Decision")),
+            queue_contract_sha256=digest(repository_path(queue_path, "Trial Queue Contract")), now=datetime.now(TAIPEI),
         )
     except PaperTrialQueueError as exc:
         raise CliError(4, "paper_trial_context_invalid", str(exc)) from exc

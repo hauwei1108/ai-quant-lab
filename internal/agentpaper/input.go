@@ -112,7 +112,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	if !snapshot.Position.Verified || !snapshot.Position.IdentifiersRedacted || snapshot.Position.Contracts < -1 || snapshot.Position.Contracts > 1 || positionAsOf.After(now) || positionAsOf.Before(issued.Add(-5*time.Minute)) || positionAsOf.After(issued.Add(5*time.Minute)) {
 		return fmt.Errorf("%w: Paper position", ErrInvalidDecision)
 	}
-	if snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" {
+	if snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
 		return fmt.Errorf("%w: exact strategy", ErrInvalidDecision)
 	}
 	if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {

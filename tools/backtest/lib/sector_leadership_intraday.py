@@ -132,6 +132,157 @@ def _trade_evidence(round_trips: list[dict[str, Any]], key_field: str) -> dict[s
     return dict(sorted(buckets.items()))
 
 
+def _relative_cash_signal(execution_day: date, reason: str) -> dict[str, Any]:
+    return {
+        "as_of": execution_day.isoformat(),
+        "raw_signal": "flat",
+        "effective_session": "day",
+        "decision_reason": reason,
+        "maximum_round_trips_per_day": 1,
+        "end_of_day_flat": True,
+        "uses_execution_day_close": False,
+    }
+
+
+def evaluate_sector_relative_reversal_signal(
+    series: list[dict[str, Any]],
+    sector_rows: list[dict[str, Any]],
+    tx_series: list[dict[str, Any]],
+    tx_regime_tags: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    as_of: str | date,
+) -> dict[str, Any]:
+    """Calculate one prospective TMF signal without execution-day close data."""
+
+    execution_day = _day(as_of)
+    expected_parameters = {
+        "source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+        "source_dataset": "TwseSectorTotalReturn",
+        "electronic_field": "electronic_total_return_index",
+        "financial_field": "financial_insurance_total_return_index",
+        "signal_field": "electronic_return_minus_financial_return",
+        "reference_observations": 252,
+        "lower_percentile": 0.20,
+        "upper_percentile": 0.80,
+        "threshold_comparison": "strict",
+        "quantile_method": "nearest_rank",
+        "reference_excludes_current": True,
+        "minimum_trading_days_to_expiry": 3,
+        "maximum_calendar_gap_days": 4,
+        "maximum_round_trips_per_day": 1,
+        "end_of_day_flat": True,
+        "protective_stop_points": 380,
+        "maximum_directional_gap_return": 0.10,
+    }
+    parameters = strategy.get("parameters")
+    if (
+        strategy.get("strategy_id")
+        != "tmf-sector-relative-sideway-reversal-provisional"
+        or strategy.get("engine_id")
+        != "tmf-twse-sector-relative-strength-sideway-reversal-intraday"
+        or not isinstance(parameters, dict)
+        or any(parameters.get(key) != value for key, value in expected_parameters.items())
+        or config.get("status") != "frozen"
+        or config.get("mode") != "research"
+        or config.get("purpose") != "tmf_provisional_transfer"
+        or config.get("product") != "TMF"
+        or config.get("session") != "day"
+        or int(config.get("protective_stop_points", 0)) != 380
+        or float(config.get("cost_points_per_side", -1)) != 6.0
+    ):
+        raise SectorLeadershipIntradayError(
+            "sector_relative_signal_contract_invalid",
+            "TMF sector-relative Signal contract changed",
+        )
+
+    completed = sorted(
+        (item for item in series if _day(item.get("date")) < execution_day),
+        key=lambda item: str(item.get("date")),
+    )
+    if not completed:
+        return _relative_cash_signal(execution_day, "tmf_history_missing")
+    signal_day = completed[-1]
+    signal_date = _day(signal_day.get("date"))
+    if (execution_day - signal_date).days > parameters["maximum_calendar_gap_days"]:
+        return _relative_cash_signal(execution_day, "tmf_signal_stale")
+    contract = str(signal_day.get("contract") or "")
+    try:
+        prior_close = float(signal_day.get("close"))
+        expiry_days = int(signal_day.get("trading_days_to_last_trading_day"))
+    except (TypeError, ValueError):
+        return _relative_cash_signal(execution_day, "tmf_contract_evidence_missing")
+    if not contract or prior_close <= 0 or expiry_days <= parameters["minimum_trading_days_to_expiry"]:
+        return _relative_cash_signal(execution_day, "tmf_contract_unsafe")
+
+    ordered_sector = sorted(
+        (item for item in sector_rows if _day(item.get("date")) <= signal_date),
+        key=lambda item: str(item.get("date")),
+    )
+    relative: list[tuple[date, float]] = []
+    for prior, current in zip(ordered_sector, ordered_sector[1:]):
+        try:
+            electronic = float(current["electronic_total_return_index"]) / float(prior["electronic_total_return_index"])
+            financial = float(current["financial_insurance_total_return_index"]) / float(prior["financial_insurance_total_return_index"])
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            return _relative_cash_signal(execution_day, "sector_row_invalid")
+        relative.append((_day(current["date"]), electronic - financial))
+    relative_index = next((index for index, item in enumerate(relative) if item[0] == signal_date), None)
+    reference_count = parameters["reference_observations"]
+    if relative_index is None or relative_index < reference_count:
+        return _relative_cash_signal(execution_day, "sector_reference_not_ready")
+    reference = sorted(value for _, value in relative[relative_index-reference_count:relative_index])
+    current_relative = relative[relative_index][1]
+    lower = reference[math.ceil(parameters["lower_percentile"] * len(reference)) - 1]
+    upper = reference[math.ceil(parameters["upper_percentile"] * len(reference)) - 1]
+    position = 1 if current_relative < lower else -1 if current_relative > upper else 0
+    if position == 0:
+        return _relative_cash_signal(execution_day, "sector_relative_not_extreme")
+
+    if len(tx_series) != len(tx_regime_tags):
+        raise SectorLeadershipIntradayError(
+            "sector_relative_signal_regime_invalid", "TX Regime evidence is misaligned"
+        )
+    prior_tx = [
+        (item, tag)
+        for item, tag in zip(tx_series, tx_regime_tags)
+        if _day(item.get("date")) < signal_date
+    ]
+    if not prior_tx:
+        return _relative_cash_signal(execution_day, "prior_tx_regime_missing")
+    regime_row, regime = prior_tx[-1]
+    regime_date = _day(regime_row.get("date"))
+    if (
+        (signal_date - regime_date).days > parameters["maximum_calendar_gap_days"]
+        or regime.get("direction") != "Sideway"
+        or regime.get("volatility") not in {"Low", "Normal"}
+    ):
+        return _relative_cash_signal(execution_day, "prior_tx_regime_not_applicable")
+
+    return {
+        "as_of": execution_day.isoformat(),
+        "raw_signal": "long" if position > 0 else "short",
+        "effective_session": "day",
+        "decision_reason": "sector_relative_extreme_with_prior_sideway_regime",
+        "sector_signal_date": signal_date.isoformat(),
+        "historical_regime_information_date": regime_date.isoformat(),
+        "selected_contract": contract,
+        "relative_return": current_relative,
+        "lower_threshold": lower,
+        "upper_threshold": upper,
+        "opening_gap_guard": {
+            "execution_date": execution_day.isoformat(),
+            "contract": contract,
+            "prior_close": prior_close,
+            "maximum_directional_gap_return": parameters["maximum_directional_gap_return"],
+        },
+        "protective_stop_distance_points": parameters["protective_stop_points"],
+        "maximum_round_trips_per_day": 1,
+        "end_of_day_flat": True,
+        "uses_execution_day_close": False,
+    }
+
+
 def evaluate_sector_five_day_leadership_intraday(
     series: list[dict[str, Any]],
     sector_rows: list[dict[str, Any]],

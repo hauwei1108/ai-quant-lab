@@ -1,0 +1,25 @@
+- strategy_id: tmf-sector-relative-sideway-reversal-provisional
+  version: 0.1.0
+  status: pending
+  qualification_decision: eligible_for_provisional_paper_observation
+  qualification_authority: false
+  admission_class: provisional
+  admitted_at: "2026-09-01T15:00:00+08:00"
+  product: TMF
+  session: day
+  simulation: true
+  live_effect: none
+  maximum_contracts: 1
+  end_of_day_flat_required: true
+  frozen_planned_loss_twd: 3960
+  qualification_reference:
+    path: workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json
+    sha256: 64e04728764830dc3102a1580e1e5bde8fe31e2753049ed119ad86692f371c1a
+  market_evidence_roots:
+    - workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+    - workspace/data/market/finmind/TaiwanFuturesDaily/TX
+    - workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  paper_signal_config_reference:
+    path: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml
+    sha256: fc892a61fb69ee03fe695eacea3c820636accda8c13e5d4743d7e4a32df7c1e1
+  new_risk: false

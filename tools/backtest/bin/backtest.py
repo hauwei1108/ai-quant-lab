@@ -266,6 +266,7 @@ from tools.backtest.lib.sector_leadership_intraday import (
     SectorLeadershipIntradayError,
     evaluate_sector_five_day_leadership_intraday,
     evaluate_sector_relative_reversal_intraday,
+    evaluate_sector_relative_reversal_signal,
 )
 from tools.backtest.lib.gap_rejection_intraday import (
     GapRejectionIntradayError,
@@ -23771,6 +23772,7 @@ def command_signal(args: argparse.Namespace):
         "tx-foreign-positioning-global-intraday",
         "tx-day-price-shock-night-reversal",
         "tx-day-price-shock-cross-session-reversal",
+        "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -23835,6 +23837,7 @@ def command_signal(args: argparse.Namespace):
         as_of.year
     )
     apply_official_future_expiry_calendar(curve_series, official_calendar)
+    signal_extra_evidence: list[dict[str, Any]] = []
     if engine_id == "tx-foreign-positioning-global-intraday":
         try:
             signal = evaluate_institutional_signal(
@@ -23880,6 +23883,50 @@ def command_signal(args: argparse.Namespace):
             ),
             official_calendar=official_calendar,
         )
+    elif engine_id == "tmf-twse-sector-relative-strength-sideway-reversal-intraday":
+        for observation in price_series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(price_series, product_spec)
+        apply_official_future_expiry_calendar(price_series, official_calendar)
+        sector_start = parse_day(
+            config.get("sector_data_start_date", config.get("start_date")),
+            "TWSE 類股資料開始日期",
+        )
+        sector_rows, sector_evidence = load_twse_sector_total_return(
+            sector_start,
+            as_of,
+            required_dates={
+                parse_day(item.get("date"), "資料日期")
+                for item in price_series
+                if sector_start <= parse_day(item.get("date"), "資料日期") < as_of
+            },
+        )
+        tx_rows, tx_evidence = load_market("TX", date(2021, 1, 4), as_of)
+        tx_series = front_series(tx_rows, "day")
+        tx_regime_path = ROOT / "rules/market-regime/tx-daily-1.0.0.yaml"
+        tx_regime_spec, tx_regime_path, tx_regime_hash = load_yaml(
+            str(tx_regime_path), "TX Regime Specification"
+        )
+        try:
+            signal = evaluate_sector_relative_reversal_signal(
+                price_series,
+                sector_rows,
+                tx_series,
+                tag_regimes(tx_series, tx_regime_spec),
+                config,
+                strategy,
+                as_of,
+            )
+        except SectorLeadershipIntradayError as exc:
+            raise CliError(2, exc.code, exc.message) from exc
+        data_evidence = [*data_evidence, *sector_evidence, *tx_evidence]
+        signal_extra_evidence.append(
+            {
+                "type": "historical_tx_regime_spec",
+                "path": str(tx_regime_path),
+                "sha256": tx_regime_hash,
+            }
+        )
     else:
         signal = evaluate_directional_carry_signal(
             curve_series,
@@ -23908,6 +23955,7 @@ def command_signal(args: argparse.Namespace):
             "sha256": calendar_hash,
         },
         *data_evidence,
+        *signal_extra_evidence,
         *(
             [operational_evidence_item]
             if operational_evidence_item is not None

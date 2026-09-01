@@ -1,0 +1,98 @@
+candidate_schema_version: 4
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+version: 0.1.0
+stage: idea
+created_at: "2026-09-01T15:00:00+08:00"
+owner: Research Agent
+engine_id: tmf-twse-sector-relative-strength-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Extreme prior-day electronic-minus-financial total-return leadership tends to reverse during a Sideway Low or Normal TMF day session.
+falsifiable_claim: The frozen bidirectional rule remains positive on authentic TMF after 16 points of round-trip stress cost, without its largest winner, and can be calculated before entry without execution-day close data.
+market: {product: TMF, session: day, frequency: daily}
+rules:
+  signal: Use the prior completed TWSE electronic and financial total-return indices; compare their one-day relative return with a prior-only 252-observation p20/p80 distribution.
+  direction: Below p20 maps to long, above p80 maps to short, otherwise cash.
+  regime: The historical raw signal retains the frozen prior-completed TX regime condition; the same-day Market Agent must also classify TMF as Sideway Low or Normal with confidence at least 0.70.
+  entry: Enter at most one TMF contract after the completed 08:46 opening observation and contract checks pass.
+  exit: Protective stop at 380 points or mandatory 13:45 flatten.
+  missing_stale_or_mismatched_evidence: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  source_dataset: TwseSectorTotalReturn
+  electronic_field: electronic_total_return_index
+  financial_field: financial_insurance_total_return_index
+  signal_field: electronic_return_minus_financial_return
+  reference_observations: 252
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  threshold_comparison: strict
+  quantile_method: nearest_rank
+  reference_excludes_current: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  protective_stop_points: 380
+  maximum_directional_gap_return: 0.10
+parameter_constraints:
+  - reference_observations == 252
+  - reference_excludes_current == true
+  - lower_percentile == 0.20 and upper_percentile == 0.80
+  - prior completed relative return below p20 maps to long and above p80 maps to short
+  - prior completed TX regime condition remains frozen
+  - same-day Market Agent mismatch maps to cash
+  - protective_stop_points == 380
+  - maximum_directional_gap_return == 0.10
+  - maximum_round_trips_per_day == 1
+  - end_of_day_flat == true
+regime_spec:
+  id: tmf-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tmf-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility: [Low, Normal]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [Bull, Bear, uncertain]
+    volatility: [High, uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.70
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - Missing, stale, incomplete or mismatched sector, TX regime, contract or expiry evidence.
+  - Stress-cost net PnL or net PnL without the largest winner is not positive.
+  - More than one round trip, any overnight exposure or any end-of-day open position.
+  - Signal Runtime uses execution-day close data or changes the frozen historical contract.
+research_lineage:
+  family_id: tmf-sector-relative-sideway-reversal
+  cycle_id: research-20260901-provisional-paper-tmf-transfer
+  hypothesis_fingerprint: 619f1875e1113c1db7f1c5abebcd1dac5bc88a4804598c9d85a5447634615d0c
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 3
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Strongest reassessed candidate with authentic TMF transfer, both directions represented, positive stress cost and positive result without the largest winner.
+  data_reuse_disclosure: The historical evidence is not treated as independent Qualification; it only admits one bounded provisional Paper observation.
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/aws-development-evidence.yaml
+    sha256: 2ff79789dee541f86807c9600e1e973b07c0951582f489164e016ed4ce4db176
+provisional_paper_admission:
+  path: workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json
+  sha256: 64e04728764830dc3102a1580e1e5bde8fe31e2753049ed119ad86692f371c1a
+qualification_authority: false
+live_effect: none

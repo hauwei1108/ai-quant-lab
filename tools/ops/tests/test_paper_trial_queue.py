@@ -45,6 +45,27 @@ class PaperTrialQueueTests(unittest.TestCase):
         ])
         self.assertEqual(result, {"status": "empty", "new_risk": False, "live_effect": "none"})
 
+    def test_accepts_provisional_observation_without_qualification_authority(self):
+        provisional = admission(
+            "provisional", "2026-09-01T15:00:00+08:00", 3960,
+            qualification_decision="eligible_for_provisional_paper_observation",
+            admitted_at="2026-09-01T15:00:00+08:00",
+            admission_class="provisional", qualification_authority=False,
+            qualification_reference={"path": "workspace/validation/provisional-paper/example.json", "sha256": "a" * 64},
+        )
+        result = next_trial([provisional])
+        self.assertEqual(result["strategy_id"], "provisional")
+        self.assertEqual(result["qualification_decision"], "eligible_for_provisional_paper_observation")
+        context = prepare_trial_context(
+            result, trial_date=date(2026, 9, 2), release_id="trial-release-1",
+            image_digest="example.invalid/runtime@sha256:" + "b" * 64,
+            decision_sha256="c" * 64, queue_contract_sha256="d" * 64,
+            now=datetime(2026, 9, 1, tzinfo=timezone.utc),
+        )
+        self.assertEqual(context["eligible_strategy_stage"], "provisional_paper")
+        provisional["qualification_authority"] = True
+        self.assertEqual(next_trial([provisional])["status"], "empty")
+
     def test_rejects_duplicate_identity(self):
         with self.assertRaises(PaperTrialQueueError):
             next_trial([
@@ -61,6 +82,7 @@ class PaperTrialQueueTests(unittest.TestCase):
             now=datetime(2026, 8, 29, tzinfo=timezone.utc),
         )
         self.assertEqual(context["eligible_strategy_id"], "first")
+        self.assertEqual(context["eligible_strategy_stage"], "experimental_paper")
         self.assertEqual(context["maximum_planned_loss_twd"], 3800)
         self.assertEqual(context["trial_date"], "2026-09-01")
         self.assertEqual(context["paper_signal_config_reference"]["path"], "workspace/research/configs/paper.yaml")

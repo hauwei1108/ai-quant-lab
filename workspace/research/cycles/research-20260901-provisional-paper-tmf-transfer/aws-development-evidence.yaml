@@ -1,0 +1,52 @@
+aws_development_evidence_schema_version: 1
+evidence_id: tmf-sector-relative-sideway-reversal-provisional-aws-development-20260901
+created_at: 2026-09-01T14:55:00+08:00
+environment: aws_development
+repository_commit: 250036b3e06ed1f5e1d8c6dc672917224b899ff2
+runtime_release:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/33478039011
+  result: succeeded
+  vulnerability_scan: {critical: 0, high: 0}
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/hypotheses/tmf-sector-relative-reversal-provisional-0.1.0.yaml
+  hypothesis_sha256: 619f1875e1113c1db7f1c5abebcd1dac5bc88a4804598c9d85a5447634615d0c
+  product: TMF
+  evaluation_period: {start: 2024-07-29, end: 2026-08-19}
+baseline:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/33479517218
+  run_id: bt-86826435009e42b0a7ea
+  artifact_path: workspace/backtests/runs/bt-86826435009e42b0a7ea.json
+  artifact_sha256: 1faac1bc78f0ad9c8a6ac57b3fcd2235ca2388830a75be4dd9b7d5dac6d14aa9
+  cost_points_per_side: 6
+  metrics:
+    round_trips: 33
+    long_round_trips: 17
+    short_round_trips: 16
+    net_pnl_points: 1559
+    net_without_largest_winner_points: 1228
+    win_rate: 0.6666666666666666
+    end_of_day_open_positions: 0
+stress:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/33479647822
+  run_id: bt-9d27d6d93f9e4582807b
+  artifact_path: workspace/backtests/runs/bt-9d27d6d93f9e4582807b.json
+  artifact_sha256: 46dcda9fa8ba1860b19acf998bad6770ac665eee061fabb9798a8b198f98b627
+  cost_points_per_side: 8
+  metrics:
+    round_trips: 33
+    long_round_trips: 17
+    short_round_trips: 16
+    net_pnl_points: 1427
+    net_without_largest_winner_points: 1100
+    win_rate: 0.6666666666666666
+    end_of_day_open_positions: 0
+integrity:
+  data_integrity_passed: true
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  strategy_stage_unchanged: true
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none

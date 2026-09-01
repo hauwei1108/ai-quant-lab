@@ -21,6 +21,7 @@ var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}
 const paperDayPlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
 
 const paperTrialQueueContractPath = "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
+const provisionalPaperRosterContractPath = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml"
 
 type RuntimeContext struct {
 	SchemaVersion             int       `json:"context_schema_version"`
@@ -62,6 +63,7 @@ type TrialRuntimeContext struct {
 	MaximumPlannedLossTWD      float64           `json:"maximum_planned_loss_twd"`
 	EligibleStrategyID         string            `json:"eligible_strategy_id"`
 	EligibleStrategyVersion    string            `json:"eligible_strategy_version"`
+	EligibleStrategyStage      string            `json:"eligible_strategy_stage"`
 	TrialDate                  string            `json:"trial_date"`
 	NotBefore                  time.Time         `json:"not_before"`
 	ExpiresAt                  time.Time         `json:"expires_at"`
@@ -189,6 +191,15 @@ func (c ExecutionContext) StrategyVersion() string {
 	}
 	return ""
 }
+func (c ExecutionContext) StrategyStage() string {
+	if c.trial != nil {
+		return c.trial.EligibleStrategyStage
+	}
+	if c.fixed != nil {
+		return "experimental_paper"
+	}
+	return ""
+}
 func (c ExecutionContext) MarketEvidenceRoots() []string {
 	if c.trial != nil {
 		return append([]string(nil), c.trial.MarketEvidenceRoots...)
@@ -255,18 +266,13 @@ func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		statusValid = value.Status == "rehearsal"
 		timeValid = now.Before(value.ExpiresAt)
 	}
-	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || !statusValid || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validEvidenceReference(value.PaperSignalConfigReference) || !validEvidenceReference(value.QualificationReference) || !value.Simulation || value.LiveEffect != "none" || value.AutomationInitialState != "PAUSED" || !validDate(value.TrialDate) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || !timeValid || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
+	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || !statusValid || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || value.EligibleStrategyStage != "experimental_paper" && value.EligibleStrategyStage != "provisional_paper" || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validEvidenceReference(value.PaperSignalConfigReference) || !validEvidenceReference(value.QualificationReference) || !value.Simulation || value.LiveEffect != "none" || value.AutomationInitialState != "PAUSED" || !validDate(value.TrialDate) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || !timeValid || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
-	bindings := []struct{ relative, expected string }{{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md", value.DecisionSHA256}, {paperTrialQueueContractPath, value.QueueContractSHA256}}
-	for _, binding := range bindings {
-		if !hashPattern.MatchString(binding.expected) {
-			return TrialRuntimeContext{}, "", ErrSessionInvalid
-		}
-		content, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(binding.relative)))
-		if readErr != nil || digest(content) != binding.expected {
-			return TrialRuntimeContext{}, "", ErrSessionInvalid
-		}
+	qualifiedBindings := matchesRepositoryBinding(repositoryRoot, value.DecisionSHA256, []string{"workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md"}) && matchesRepositoryBinding(repositoryRoot, value.QueueContractSHA256, []string{paperTrialQueueContractPath})
+	provisionalBindings := matchesRepositoryBinding(repositoryRoot, value.DecisionSHA256, []string{"workspace/decisions/2026-09-01-provisional-paper-opportunity-activation.md"}) && matchesRepositoryBinding(repositoryRoot, value.QueueContractSHA256, []string{provisionalPaperRosterContractPath})
+	if !qualifiedBindings && !provisionalBindings {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	config, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(value.PaperSignalConfigReference.Path)))
 	if readErr != nil || digest(config) != value.PaperSignalConfigReference.SHA256 {
@@ -277,11 +283,26 @@ func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	var qualificationValue struct {
-		Decision        string `yaml:"decision"`
-		StrategyID      string `yaml:"strategy_id"`
-		StrategyVersion string `yaml:"strategy_version"`
+		Decision         string `yaml:"decision"`
+		StrategyID       string `yaml:"strategy_id"`
+		StrategyVersion  string `yaml:"strategy_version"`
+		RiskApproved     bool   `yaml:"risk_approved"`
+		BrokerAuthorized bool   `yaml:"broker_authorized"`
+		LiveEffect       string `yaml:"live_effect"`
+		Assessment       struct {
+			QualificationDecision  string `yaml:"qualification_decision"`
+			QualificationAuthority bool   `yaml:"qualification_authority"`
+			StrategyID             string `yaml:"strategy_id"`
+			Version                string `yaml:"version"`
+			Status                 string `yaml:"status"`
+		} `yaml:"assessment"`
 	}
-	if yaml.Unmarshal(qualification, &qualificationValue) != nil || qualificationValue.Decision != "eligible_for_experimental_paper" || qualificationValue.StrategyID != value.EligibleStrategyID || qualificationValue.StrategyVersion != value.EligibleStrategyVersion {
+	if yaml.Unmarshal(qualification, &qualificationValue) != nil {
+		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	qualified := qualificationValue.Decision == "eligible_for_experimental_paper" && qualificationValue.StrategyID == value.EligibleStrategyID && qualificationValue.StrategyVersion == value.EligibleStrategyVersion
+	provisional := qualificationValue.Assessment.QualificationDecision == "eligible_for_provisional_paper_observation" && !qualificationValue.Assessment.QualificationAuthority && qualificationValue.Assessment.StrategyID == value.EligibleStrategyID && qualificationValue.Assessment.Version == value.EligibleStrategyVersion && (qualificationValue.Assessment.Status == "pending" || qualificationValue.Assessment.Status == "reserved_for_observation" || qualificationValue.Assessment.Status == "active_roster") && !qualificationValue.RiskApproved && !qualificationValue.BrokerAuthorized && qualificationValue.LiveEffect == "none"
+	if !qualified && !provisional || qualified && (!qualifiedBindings || value.EligibleStrategyStage != "experimental_paper") || provisional && (!provisionalBindings || value.EligibleStrategyStage != "provisional_paper") {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
 	}
 	digestValue := sha256.Sum256(raw)
@@ -293,13 +314,28 @@ func validEvidenceReference(value EvidenceReference) bool {
 	return clean == value.Path && strings.HasPrefix(value.Path, "workspace/") && hashPattern.MatchString(value.SHA256)
 }
 
+func matchesRepositoryBinding(repositoryRoot, expected string, candidates []string) bool {
+	if !hashPattern.MatchString(expected) {
+		return false
+	}
+	for _, relative := range candidates {
+		content, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(relative)))
+		if err == nil && digest(content) == expected {
+			return true
+		}
+	}
+	return false
+}
+
 func validMarketEvidenceRoots(roots []string) bool {
 	if len(roots) == 0 || len(roots) > 8 {
 		return false
 	}
 	supported := map[string]bool{
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                    true,
-		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL": true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                                    true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TX":                                     true,
+		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                 true,
+		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN": true,
 	}
 	seen := map[string]bool{}
 	for _, root := range roots {

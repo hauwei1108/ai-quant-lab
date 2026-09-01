@@ -520,7 +520,7 @@ func signalValue(direction int) string {
 
 func paperStage(stage string) bool {
 	switch stage {
-	case "experimental_paper", "validated_candidate", "paper", "live_eligible", "live":
+	case "provisional_paper", "experimental_paper", "validated_candidate", "paper", "live_eligible", "live":
 		return true
 	default:
 		return false

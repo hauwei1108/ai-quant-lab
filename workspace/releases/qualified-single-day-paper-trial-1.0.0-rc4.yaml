@@ -24,6 +24,6 @@ bindings:
   - {name: trial_risk_policy, path: rules/paper-trial-risk-policy-tmf-1.0.0.yaml, sha256: f96dc6b34a0aa59398d0e75454f725e199d65f98fec6f56917afefb75bc183d0}
   - {name: premarket_prompt, path: workspace/automation/prompts/agent-paper-trial-premarket-1.0.0.md, sha256: b401bc20f40de5be3586db2c69ce9b6a69cfcd72f2d8486add856dc68721be75}
   - {name: intraday_prompt, path: workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md, sha256: 66aa4c71a63202143b30d943dddc6da00c640d6fc8e1ecfa9c236cef3224b4c4}
-  - {name: queue_runtime, path: tools/ops/lib/paper_trial_queue.py, sha256: ad1c02ba7c6e795ef42199d99840a9c8cbbee9be32bea66e6563cb4c1b7745ad}
-  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 059cb403b24b73c0603914386d206d70a6210a4a789db00dc948da2e13744b4c}
+  - {name: queue_runtime, path: tools/ops/lib/paper_trial_queue.py, sha256: 536a67e3f9a325426053159a7c8b085741b5f442883304dfbe7d0462020920e9}
+  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 412e2e1a3b9c45653ce237cf5a39ce0f4d1412207315c4e35567c23bd42caa26}
   - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: 3c71f52f0add846a8b4f6e98b2431c2ed3db165784d045053a09a304ee20cc4c}

@@ -1,0 +1,45 @@
+provisional_paper_candidate_schema_version: 1
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+version: 0.1.0
+admitted_at: "2026-09-01T15:00:00+08:00"
+product: TMF
+session: day
+simulation: true
+live_effect: none
+maximum_contracts: 1
+end_of_day_flat_required: true
+frozen_planned_loss_twd: 3960
+complete_round_trips: 33
+normal_cost_net_twd: 15590
+stress_cost_net_twd: 14270
+net_without_largest_winner_twd: 11000
+data_integrity_passed: true
+evidence_environment: aws_development
+aws_development_evidence_reference:
+  path: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/aws-development-evidence.yaml
+  sha256: 2ff79789dee541f86807c9600e1e973b07c0951582f489164e016ed4ce4db176
+data_contract_reference:
+  path: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/paper/tmf-sector-relative-sideway-reversal-contract-0.1.0.yaml
+  sha256: b072dd7227f60e9f381e9158997a10fb0b615a0ba0e9eb84bee8ff092f8273cc
+paper_signal_config_reference:
+  path: workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml
+  sha256: fc892a61fb69ee03fe695eacea3c820636accda8c13e5d4743d7e4a32df7c1e1
+evidence_gaps:
+  - recent_window_duration_insufficient
+failure_classes: []
+frozen_contract:
+  hypothesis: Extreme prior-day electronic-versus-financial leadership reverses during Sideway Low or Normal TMF day sessions.
+  direction: Below prior-only p20 is long; above prior-only p80 is short; otherwise cash.
+  regime: Sideway Low or Normal only with Market Agent confidence at least 0.70.
+  signal: Prior completed TWSE sector total-return data with 252 observations excluding the current signal day.
+  entry: One TMF contract only after the completed 08:46 opening observation, the directional gap is within 10%, and all contract checks pass.
+  exit: 380-point protective stop or mandatory 13:45 flatten.
+  holding: Same day session only, one round trip maximum, no overnight exposure.
+  cost: 6 points per side baseline and 8 points per side stress.
+  risk: Maximum planned loss TWD 3,960 under stress cost, absolute cap TWD 4,000, Simulation only.
+frozen_contract_sha256: b072dd7227f60e9f381e9158997a10fb0b615a0ba0e9eb84bee8ff092f8273cc
+qualification_authority: false
+paper_activated: false
+risk_approved: false
+broker_authorized: false
+live_effect: none

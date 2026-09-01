@@ -238,7 +238,7 @@ func validateStrategyBinding(root string, binding StrategyBinding) error {
 		Version    string `json:"version"`
 		Stage      string `json:"stage"`
 	}
-	if json.Unmarshal(stateRaw, &state) != nil || state.StrategyID != binding.ID || state.Version != binding.Version || state.Stage != binding.Stage || state.Stage != "experimental_paper" && state.Stage != "paper" {
+	if json.Unmarshal(stateRaw, &state) != nil || state.StrategyID != binding.ID || state.Version != binding.Version || state.Stage != binding.Stage || state.Stage != "provisional_paper" && state.Stage != "experimental_paper" && state.Stage != "paper" {
 		return fmt.Errorf("%w: strategy is not Paper eligible", ErrInvalidDecision)
 	}
 	return nil

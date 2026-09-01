@@ -173,7 +173,7 @@ func agentInputStrategy(root string, contextValue agentpaper.ExecutionContext) (
 	if err != nil {
 		return agentpaper.StrategyBinding{}, err
 	}
-	return agentpaper.StrategyBinding{ID: contextValue.StrategyID(), Version: contextValue.StrategyVersion(), Stage: "experimental_paper", DefinitionSHA256: definitionSHA, StateSHA256: stateSHA}, nil
+	return agentpaper.StrategyBinding{ID: contextValue.StrategyID(), Version: contextValue.StrategyVersion(), Stage: contextValue.StrategyStage(), DefinitionSHA256: definitionSHA, StateSHA256: stateSHA}, nil
 }
 
 func fileSHA(path string) (string, error) {

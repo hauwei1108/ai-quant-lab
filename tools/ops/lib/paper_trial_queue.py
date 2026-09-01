@@ -15,7 +15,9 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
 SUPPORTED_TRIAL_MARKET_EVIDENCE_ROOTS = {
     "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
+    "workspace/data/market/finmind/TaiwanFuturesDaily/TX",
     "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL",
+    "workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
 }
 
 
@@ -53,8 +55,15 @@ def next_trial(admissions: list[dict[str, Any]], *, absolute_planned_loss_twd: i
         seen.add(identity)
         if item.get("status") != "pending":
             continue
+        decision = item.get("qualification_decision")
+        qualified = decision == "eligible_for_experimental_paper"
+        provisional = (
+            decision == "eligible_for_provisional_paper_observation"
+            and item.get("admission_class") == "provisional"
+            and item.get("qualification_authority") is False
+        )
         if (
-            item.get("qualification_decision") != "eligible_for_experimental_paper"
+            not qualified and not provisional
             or item.get("product") != "TMF"
             or item.get("session") != "day"
             or item.get("simulation") is not True
@@ -66,7 +75,7 @@ def next_trial(admissions: list[dict[str, Any]], *, absolute_planned_loss_twd: i
         planned_loss = item.get("frozen_planned_loss_twd")
         if not isinstance(planned_loss, int) or isinstance(planned_loss, bool) or not 0 < planned_loss <= absolute_planned_loss_twd:
             continue
-        eligible.append((_time(item.get("qualified_at")), strategy_id, version, planned_loss, item))
+        eligible.append((_time(item.get("qualified_at") if qualified else item.get("admitted_at")), strategy_id, version, planned_loss, item))
     if not eligible:
         return {
             "status": "empty",
@@ -84,6 +93,7 @@ def next_trial(admissions: list[dict[str, Any]], *, absolute_planned_loss_twd: i
         "simulation": True,
         "end_of_day_flat_required": True,
         "qualification_reference": source.get("qualification_reference"),
+        "qualification_decision": source.get("qualification_decision"),
         "market_evidence_roots": source.get("market_evidence_roots"),
         "paper_signal_config_reference": source.get("paper_signal_config_reference"),
         "new_risk": False,
@@ -133,6 +143,7 @@ def prepare_trial_context(
         "maximum_planned_loss_twd": reservation["frozen_planned_loss_twd"],
         "eligible_strategy_id": reservation["strategy_id"],
         "eligible_strategy_version": reservation["version"],
+        "eligible_strategy_stage": "provisional_paper" if reservation.get("qualification_decision") == "eligible_for_provisional_paper_observation" else "experimental_paper",
         "market_evidence_roots": roots,
         "paper_signal_config_reference": signal_config,
         "trial_date": trial_date.isoformat(), "not_before": starts.isoformat(), "expires_at": expires.isoformat(),

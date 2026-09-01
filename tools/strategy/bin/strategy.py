@@ -62,6 +62,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-prior-day-failed-breakout-sideway-reversal-intraday",
     "tx-prior-day-range-contraction-sideway-reversal-intraday",
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
+    "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     "txo-oi-strike-magnet-sideway-reversion-intraday",
     "tx-taiwan-securities-lending-fee-crowding-sideway-rebound-intraday",
 }
@@ -1410,12 +1411,53 @@ def regime_allows_signal(
     return False, "market_regime_not_applicable"
 
 
+def validate_provisional_paper_state(
+    state: dict[str, Any], strategy_id: str, version: str
+) -> None:
+    reference = state.get("provisional_paper_admission")
+    if not isinstance(reference, dict):
+        raise CliError(5, "provisional_paper_admission_missing", "Provisional Paper 缺少 admission")
+    relative = reference.get("path")
+    expected = reference.get("sha256")
+    if not isinstance(relative, str) or not relative.startswith("workspace/") or ".." in relative or not SHA256.fullmatch(str(expected or "")):
+        raise CliError(5, "provisional_paper_admission_invalid", "Provisional Paper admission 參考無效")
+    path = (ROOT / relative).resolve()
+    try:
+        path.relative_to(ROOT)
+    except ValueError as exc:
+        raise CliError(5, "provisional_paper_admission_invalid", "Provisional Paper admission 離開 Repository") from exc
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise CliError(5, "provisional_paper_admission_drift", "Provisional Paper admission 漂移")
+    try:
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(5, "provisional_paper_admission_invalid", "Provisional Paper admission 無效") from exc
+    assessment = artifact.get("assessment")
+    if (
+        not isinstance(assessment, dict)
+        or assessment.get("strategy_id") != strategy_id
+        or assessment.get("version") != version
+        or assessment.get("admission_class") != "provisional"
+        or assessment.get("qualification_decision")
+        != "eligible_for_provisional_paper_observation"
+        or assessment.get("qualification_authority") is not False
+        or assessment.get("status") not in {"pending", "reserved_for_observation", "active_roster"}
+        or artifact.get("risk_approved") is not False
+        or artifact.get("broker_authorized") is not False
+        or artifact.get("live_effect") != "none"
+    ):
+        raise CliError(5, "provisional_paper_admission_invalid", "Provisional Paper admission 不允許 observation")
+
+
 def command_evaluate(args: argparse.Namespace):
     registration, strategy_path, strategy_hash = get_registered(args.id, args.version)
     candidate = registration.get("candidate", {})
     state = load_state(args.id, args.version)
     stage = state.get("stage")
+    if stage == "provisional_paper":
+        validate_provisional_paper_state(state, args.id, args.version)
     if stage not in (
+        "provisional_paper",
         "experimental_paper",
         "validated_candidate",
         "paper",
@@ -1435,6 +1477,7 @@ def command_evaluate(args: argparse.Namespace):
         raise CliError(2, "market_regime_required", "Paper／Live Signal 必須提供 Market Agent Regime Artifact")
     if purpose == "paper" and (
         stage not in (
+            "provisional_paper",
             "experimental_paper",
             "validated_candidate",
             "paper",
