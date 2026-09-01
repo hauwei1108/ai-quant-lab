@@ -96,6 +96,11 @@ class ProvisionalPaperTests(unittest.TestCase):
         self.assertIn("stress_cost_net_twd_not_positive", result["reasons"])
         self.assertIn("more_than_one_evidence_gap", result["reasons"])
 
+    def test_default_cap_matches_current_four_thousand_mandate(self):
+        result = assess_provisional_admission(candidate(frozen_planned_loss_twd=5000))
+        self.assertEqual(result["status"], "ineligible")
+        self.assertIn("planned_loss_invalid_or_over_cap", result["reasons"])
+
     def test_rejects_non_provisional_failure_or_incomplete_frozen_contract(self):
         result = admitted(failure_classes=["data_quality"], frozen_contract={})
         self.assertEqual(result["status"], "ineligible")

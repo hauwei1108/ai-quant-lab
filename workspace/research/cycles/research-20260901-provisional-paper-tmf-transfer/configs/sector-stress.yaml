@@ -1,0 +1,22 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+purpose: tmf_provisional_transfer
+engine_id: tmf-twse-sector-relative-strength-sideway-reversal-intraday
+product: TMF
+point_value_twd: 10
+session: day
+start_date: 2024-07-29
+sector_data_start_date: 2021-01-04
+end_date: 2026-08-19
+evaluation_start_date: 2024-07-29
+evaluation_end_date: 2026-08-19
+cost_points_per_side: 8
+protective_stop_points: 380
+recent_oos_windows: [{name: tmf_available, start: 2024-07-29, end: 2026-08-19}]
+parameter_search: forbidden
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -836,6 +836,7 @@ tools:
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
+      - tmf-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-twse-sector-relative-strength-sideway-reversal-intraday
       - tx-taiwan-government-bank-support-sideway-rebound-intraday
       - tx-regime-opening-countermove-failure-intraday
@@ -896,7 +897,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 3.3.0
+    engine_version: 3.4.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -935,6 +936,14 @@ tools:
         paper_runtime: unsupported
         operational_effect: none
     research_only_engines:
+      tmf-twse-sector-relative-strength-sideway-reversal-intraday:
+        capability: tmf_provisional_transfer_backtest
+        signal_source: official_sector_data_plus_prior_completed_TX_regime
+        execution_product: TMF
+        protective_stop_points: 380
+        signal_runtime: pending
+        paper_runtime: pending
+        qualification_eligible: false_until_aws_development
       tx-twse-sector-relative-strength-sideway-reversal-intraday:
         capability: coverage_plus_bounded_exploratory_performance_screen
         evidence_use: exploratory_performance_screen_only
@@ -2429,6 +2438,7 @@ tools:
       - qa fault-probe
       - paper-decision submit
       - paper-trial preview|preview-context
+      - provisional-paper assess
     authority:
       investment_decision: false
       market: false

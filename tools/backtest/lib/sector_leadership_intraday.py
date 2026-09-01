@@ -411,14 +411,20 @@ def evaluate_sector_relative_reversal_intraday(
     series: list[dict[str, Any]], sector_rows: list[dict[str, Any]], regime_tags: list[dict[str, Any]], config: dict[str, Any], hypothesis: dict[str, Any]
 ) -> dict[str, Any]:
     """Reverse prior-only p20/p80 electronic-minus-financial extremes in Sideway."""
+    provisional = hypothesis.get("hypothesis_id") == "tmf-twse-sector-relative-strength-sideway-reversal-provisional"
     expected = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True}
+    if provisional: expected["protective_stop_points"] = 380
     windows = [{"name": str(x.get("name")), "start": str(x.get("start")), "end": str(x.get("end"))} for x in config.get("recent_oos_windows", [])]
     final = config.get("final_unseen_history", {})
     holdout = config.get("purpose") == "final_holdout_confirmation"
-    evaluation_start = date(2025,8,20) if holdout else date(2023,1,3)
-    evaluation_end = date(2026,8,19) if holdout else date(2025,8,19)
-    expected_windows = ([{"name":"final_holdout","start":"2025-08-20","end":"2026-08-19"}] if holdout else [{"name":"ai_era_oos_1","start":"2023-01-03","end":"2024-06-28"},{"name":"ai_era_oos_2","start":"2024-07-01","end":"2025-08-19"}])
-    if hypothesis.get("hypothesis_id") != "twse-sector-relative-strength-sideway-reversal-exploratory-reassessment" or hypothesis.get("parameters") != expected or config.get("status") != "frozen" or config.get("mode") != "research" or config.get("product") != "TX" or config.get("session") != "day" or _day(config.get("start_date")) != date(2021,1,4) or _day(config.get("evaluation_start_date")) != evaluation_start or _day(config.get("end_date")) != evaluation_end or windows != expected_windows or (not holdout and {"start":str(final.get("start")),"end":str(final.get("end")),"access":final.get("access")} != {"start":"2025-08-20","end":"2026-08-19","access":"sealed"}) or (holdout and (config.get("minimum_holdout_events") != 20 or config.get("minimum_direction_events_for_nonnegative_gate") != 10 or config.get("final_holdout_open_count") != 1)) or float(config.get("cost_points_per_side",-1)) not in {6.0,8.0}:
+    transfer = config.get("purpose") == "tmf_provisional_transfer"
+    evaluation_start = date(2024,7,29) if transfer else date(2025,8,20) if holdout else date(2023,1,3)
+    evaluation_end = date(2026,8,19) if (holdout or transfer) else date(2025,8,19)
+    expected_windows = ([{"name":"tmf_available","start":"2024-07-29","end":"2026-08-19"}] if transfer else [{"name":"final_holdout","start":"2025-08-20","end":"2026-08-19"}] if holdout else [{"name":"ai_era_oos_1","start":"2023-01-03","end":"2024-06-28"},{"name":"ai_era_oos_2","start":"2024-07-01","end":"2025-08-19"}])
+    expected_id = "tmf-twse-sector-relative-strength-sideway-reversal-provisional" if transfer else "twse-sector-relative-strength-sideway-reversal-exploratory-reassessment"
+    expected_product = "TMF" if transfer else "TX"
+    expected_start = date(2024,7,29) if transfer else date(2021,1,4)
+    if hypothesis.get("hypothesis_id") != expected_id or hypothesis.get("parameters") != expected or config.get("status") != "frozen" or config.get("mode") != "research" or config.get("product") != expected_product or config.get("session") != "day" or _day(config.get("start_date")) != expected_start or _day(config.get("evaluation_start_date")) != evaluation_start or _day(config.get("end_date")) != evaluation_end or windows != expected_windows or (not holdout and not transfer and {"start":str(final.get("start")),"end":str(final.get("end")),"access":final.get("access")} != {"start":"2025-08-20","end":"2026-08-19","access":"sealed"}) or (holdout and (config.get("minimum_holdout_events") != 20 or config.get("minimum_direction_events_for_nonnegative_gate") != 10 or config.get("final_holdout_open_count") != 1)) or (transfer and config.get("protective_stop_points") != 380) or float(config.get("cost_points_per_side",-1)) not in {6.0,8.0}:
         raise SectorLeadershipIntradayError("sector_relative_contract_invalid", "Sector-relative reassessment contract changed")
     ordered = sorted(sector_rows, key=lambda x: str(x.get("date"))); relative=[]
     for prior,row in zip(ordered,ordered[1:]):
@@ -440,11 +446,16 @@ def evaluate_sector_relative_reversal_intraday(
         regime_ready+=1
         if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
         if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
-        execution_ready+=1; entry=float(execution["open"]); exit_price=float(execution["close"]); gross=position*(exit_price-entry); net=gross-2*cost
-        trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"end_of_day_position":0})
-    ranges=({"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})
+        execution_ready+=1; entry=float(execution["open"]); exit_price=float(execution["close"]); stop_triggered=False
+        if transfer:
+            stop=entry-380 if position>0 else entry+380
+            stop_triggered=float(execution["low"])<=stop if position>0 else float(execution["high"])>=stop
+            if stop_triggered: exit_price=stop
+        gross=position*(exit_price-entry); net=gross-2*cost
+        trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"stop_triggered":stop_triggered,"end_of_day_position":0})
+    ranges=({"tmf_available":(date(2024,7,29),date(2026,8,19))} if transfer else {"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})
     counts={name:sum(start<=_day(t["signal_date"]) and _day(t["entry_date"])<=end for t in trades) for name,(start,end) in ranges.items()}
-    if not holdout and (len(trades)!=61 or sum(t["direction"]=="long" for t in trades)!=30 or sum(t["direction"]=="short" for t in trades)!=31 or counts!={"ai_era_oos_1":27,"ai_era_oos_2":34}): raise SectorLeadershipIntradayError("sector_relative_coverage_reproduction_mismatch","Sector-relative run must reproduce 61 events")
+    if not holdout and not transfer and (len(trades)!=61 or sum(t["direction"]=="long" for t in trades)!=30 or sum(t["direction"]=="short" for t in trades)!=31 or counts!={"ai_era_oos_1":27,"ai_era_oos_2":34}): raise SectorLeadershipIntradayError("sector_relative_coverage_reproduction_mismatch","Sector-relative run must reproduce 61 events")
     values=[t["net_pnl_points"] for t in trades]; total=sum(values); best=max(values) if values else None; positive=sum(v for v in values if v>0)
     winmetrics={name:{"round_trips":sum(a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b for t in trades),"net_pnl_points":sum(t["net_pnl_points"] for t in trades if a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b)} for name,(a,b) in ranges.items()}
     n=len(trades); long_n=sum(t["direction"]=="long" for t in trades); short_n=n-long_n

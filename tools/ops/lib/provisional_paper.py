@@ -72,7 +72,7 @@ def _artifact_reference(value: Any) -> bool:
 
 
 def assess_provisional_admission(
-    candidate: dict[str, Any], *, absolute_planned_loss_twd: int = 6000,
+    candidate: dict[str, Any], *, absolute_planned_loss_twd: int = 4000,
 ) -> dict[str, Any]:
     """Assess one frozen candidate without activating it.
 

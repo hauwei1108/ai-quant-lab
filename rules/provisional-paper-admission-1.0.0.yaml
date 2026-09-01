@@ -1,9 +1,9 @@
 policy_id: provisional-paper-admission
 version: 1.0.0
-status: disabled_pending_phased_implementation
+status: active_for_candidate_admission_runtime_release_pending
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 scope: {product: TMF, simulation: true, live_effect: none}
-absolute_maximum_planned_loss_twd: 6000
+absolute_maximum_planned_loss_twd: 4000
 historical_entry:
   minimum_complete_round_trips: 8
   normal_cost_net_positive: true
@@ -38,5 +38,5 @@ live_transition:
   automatic_live_activation: false
   terminal_without_human_approval: live_ready_candidate_only
   human_approval_requires: [strategy_id, strategy_version, capital_twd, maximum_loss_twd, starts_on, expires_at, stop_conditions]
-activation: {automatic: false, current_paper_effect: none, live_effect: none}
-authority: {qualification: false, paper: false_until_separate_release, risk: false, broker: false, live: false}
+activation: {automatic: false, current_paper_effect: valid_signal_preempts_fixed_after_separate_release, live_effect: none}
+authority: {qualification: false, paper: candidate_admission_only_until_separate_release, risk: false, broker: false, live: false}

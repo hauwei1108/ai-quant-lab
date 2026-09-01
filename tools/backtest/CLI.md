@@ -306,6 +306,9 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   一般`signal`、Paper或Live。原結果61筆、兩段27與34，僅第一段少3筆；reassessment wrapper可精確
   綁定原Coverage，以`run --hypothesis-file`執行固定6／8點成本。Owner另可用一次性、事前固定標準的
   final-holdout config開啟2025-08-20至2026-08-19；兩種結果都只供研究，不直接授予資格。
+  `tmf-twse-sector-relative-strength-sideway-reversal-intraday` 是獨立TMF移植版本：訊號仍使用相同官方
+  類股資料與前一完成TX Regime，執行改為同契約TMF隔日open、380點保護停損或close，成本固定6／8
+  點每邊。它只供本機淘汰與AWS Development重跑；未完成Signal Runtime與Paper Release前不得進Paper。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 是 research-only Engine。它使用同一份
   TWSE 官方電子類與金融保險類報酬指數，比較訊號日與前四個完整觀察所形成的五觀察累積報酬；電子
   嚴格領先計為下一日多方，金融嚴格領先計為下一日空方。只計前一完成 Regime 為 Sideway Low／Normal、

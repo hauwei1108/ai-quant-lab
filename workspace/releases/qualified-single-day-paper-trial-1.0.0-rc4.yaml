@@ -1,6 +1,6 @@
 operational_release_manifest_schema_version: 2
-release_id: qualified-single-day-paper-trial-1.0.0-rc3
-version: 1.0.0-rc3
+release_id: qualified-single-day-paper-trial-1.0.0-rc4
+version: 1.0.0-rc4
 semantic_cross_binding_validation:
   schema_version: 1
   required: true
@@ -25,5 +25,5 @@ bindings:
   - {name: premarket_prompt, path: workspace/automation/prompts/agent-paper-trial-premarket-1.0.0.md, sha256: b401bc20f40de5be3586db2c69ce9b6a69cfcd72f2d8486add856dc68721be75}
   - {name: intraday_prompt, path: workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md, sha256: 66aa4c71a63202143b30d943dddc6da00c640d6fc8e1ecfa9c236cef3224b4c4}
   - {name: queue_runtime, path: tools/ops/lib/paper_trial_queue.py, sha256: ad1c02ba7c6e795ef42199d99840a9c8cbbee9be32bea66e6563cb4c1b7745ad}
-  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 3f4541412cf1ac232e23fce52a96c0bc3617e214c9614469d657a1c05504db51}
-  - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: e873dd364bc64bb4f721a49354a160bebeb49c1fb5fd29f3f9e2b79ce144102c}
+  - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 059cb403b24b73c0603914386d206d70a6210a4a789db00dc948da2e13744b4c}
+  - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: 3c71f52f0add846a8b4f6e98b2431c2ed3db165784d045053a09a304ee20cc4c}

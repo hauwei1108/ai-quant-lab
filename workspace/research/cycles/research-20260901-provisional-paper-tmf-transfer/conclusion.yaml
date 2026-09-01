@@ -1,0 +1,13 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260901-provisional-paper-tmf-transfer
+created_at: 2026-09-01T09:30:00+08:00
+status: local_transfer_survived_pending_aws_development
+strategy: tmf-twse-sector-relative-strength-sideway-reversal-provisional@0.1.0
+source_strategy: tx-twse-electronic-financial-relative-strength-sideway-reversal@0.1.0
+execution: {product: TMF, session: day, maximum_contracts: 1, protective_stop_points: 380, end_of_day_flat: true}
+local_result:
+  engine_version: 3.4.0
+  baseline: {run_id: bt-03f46c02b00df7d6df1e, artifact_sha256: 5f7bb266c79f933ac3515c7098b564891bb76cf15462106969e027a9922f3de6, round_trips: 33, long: 17, short: 16, net_pnl_points: 1559, net_without_largest_winner_points: 1228}
+  stress: {run_id: bt-b57c466dbefcf1e7474a, artifact_sha256: af4ff9d7e889b5e9bac51a485a5e3a608ea412eea0c9ef007b11a03efd9872f2, net_pnl_points: 1427, net_without_largest_winner_points: 1100}
+interpretation: TMF移植在本機存活；須以相同Config在AWS Development重跑後才能建立正式Provisional admission Evidence。
+effects: {strategy_library: none, provisional_admission: pending_aws, paper: none, risk: none, broker: none, live: none}

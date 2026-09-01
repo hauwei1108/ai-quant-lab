@@ -1,13 +1,13 @@
 automation_validation_contract_schema_version: 1
 contract_id: provisional-paper-roster
 version: 1.0.0
-status: disabled_pending_phased_implementation
+status: active_candidate_admission_runtime_pending
 decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
 policy: rules/provisional-paper-admission-1.0.0.yaml
 implementation: tools/ops/lib/provisional_paper.py
-cli_binding: deferred_until_new_release_after_current_fixed_paper
+cli_binding: ops_provisional_paper_assess
 timezone: Asia/Taipei
-absolute_maximum_planned_loss_twd: 6000
+absolute_maximum_planned_loss_twd: 4000
 selection:
   day_lane_maximum_selected: 1
   provisional_queue_order: admitted_at_then_strategy_id_then_version
@@ -24,4 +24,4 @@ authority:
   simulation: true
   live: forbidden
   automatic_activation: false
-  current_fixed_paper_effect: none
+  current_fixed_paper_effect: valid_signal_preempts_after_operational_release

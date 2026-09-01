@@ -58,6 +58,7 @@ from tools.common.provenance import (
     parse_artifact_reference,
 )
 from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context, prepare_trial_rehearsal_context
+from tools.ops.lib.provisional_paper import ProvisionalPaperError, assess_provisional_admission
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -9007,6 +9008,27 @@ def command_paper_trial_preview(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def command_provisional_paper_assess(args: argparse.Namespace) -> dict[str, Any]:
+    source = repository_path(args.candidate, "Provisional Paper candidate")
+    candidate = load_document(source, "Provisional Paper candidate")
+    if not isinstance(candidate, dict):
+        raise CliError(2, "provisional_candidate_invalid", "Provisional Paper candidate 必須是物件")
+    try:
+        result = assess_provisional_admission(candidate, absolute_planned_loss_twd=4000)
+    except ProvisionalPaperError as exc:
+        raise CliError(4, "provisional_candidate_invalid", str(exc)) from exc
+    output = Path(args.output).resolve()
+    try:
+        relative = output.relative_to(ROOT)
+    except ValueError as exc:
+        raise CliError(2, "provisional_output_invalid", "Provisional admission輸出必須位於Repository") from exc
+    if tuple(relative.parts[:3]) != ("workspace", "validation", "provisional-paper"):
+        raise CliError(2, "provisional_output_invalid", "Provisional admission輸出必須位於workspace/validation/provisional-paper")
+    payload = {"provisional_paper_admission_schema_version": 1, "policy": "rules/provisional-paper-admission-1.0.0.yaml", "candidate_source": {"path": relative_repo_path(source), "sha256": digest(source)}, "assessment": result, "paper_activated": False, "risk_approved": False, "broker_authorized": False, "live_effect": "none"}
+    target, checksum, replayed = write_json_immutable(output, payload)
+    return {"artifact": relative_repo_path(target), "sha256": checksum, "status": result["status"], "replayed": replayed, "paper_activated": False, "live_effect": "none"}
+
+
 def command_paper_trial_preview_context(args: argparse.Namespace) -> dict[str, Any]:
     source = repository_path(args.admissions, "Paper Trial admissions")
     admissions = load_document(source, "Paper Trial admissions")
@@ -9090,6 +9112,13 @@ def build_parser() -> Parser:
     preview_context.add_argument("--image-digest", required=True)
     preview_context.add_argument("--rehearsal", action="store_true", help="產生只能供零委託control smoke使用的未來Trial Context")
     preview_context.set_defaults(handler=command_paper_trial_preview_context)
+
+    provisional_paper = commands.add_parser("provisional-paper")
+    provisional_commands = provisional_paper.add_subparsers(dest="provisional_paper_command", required=True)
+    provisional_assess = provisional_commands.add_parser("assess")
+    provisional_assess.add_argument("--candidate", required=True)
+    provisional_assess.add_argument("--output", required=True)
+    provisional_assess.set_defaults(handler=command_provisional_paper_assess)
 
     db = commands.add_parser("db")
     db_commands = db.add_subparsers(dest="db_command", required=True)
