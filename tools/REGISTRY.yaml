@@ -896,7 +896,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 3.1.0
+    engine_version: 3.2.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -939,6 +939,7 @@ tools:
         capability: coverage_plus_bounded_exploratory_performance_screen
         evidence_use: exploratory_performance_screen_only
         sealed_evaluation_end: '2025-08-19'
+        one_time_final_holdout_confirmation: 2025-08-20_through_2026-08-19_owner_approved
         qualification_eligible: false
       tx-taiwan-government-bank-support-sideway-rebound-intraday:
         capability: coverage_plus_bounded_exploratory_performance_screen

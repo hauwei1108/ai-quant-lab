@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import defaultdict
 from datetime import date
 from typing import Any
 
@@ -413,30 +414,38 @@ def evaluate_sector_relative_reversal_intraday(
     expected = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True}
     windows = [{"name": str(x.get("name")), "start": str(x.get("start")), "end": str(x.get("end"))} for x in config.get("recent_oos_windows", [])]
     final = config.get("final_unseen_history", {})
-    if hypothesis.get("hypothesis_id") != "twse-sector-relative-strength-sideway-reversal-exploratory-reassessment" or hypothesis.get("parameters") != expected or config.get("status") != "frozen" or config.get("mode") != "research" or config.get("product") != "TX" or config.get("session") != "day" or _day(config.get("start_date")) != date(2021,1,4) or _day(config.get("evaluation_start_date")) != date(2023,1,3) or _day(config.get("end_date")) != date(2025,8,19) or windows != [{"name":"ai_era_oos_1","start":"2023-01-03","end":"2024-06-28"},{"name":"ai_era_oos_2","start":"2024-07-01","end":"2025-08-19"}] or {"start":str(final.get("start")),"end":str(final.get("end")),"access":final.get("access")} != {"start":"2025-08-20","end":"2026-08-19","access":"sealed"} or float(config.get("cost_points_per_side",-1)) not in {6.0,8.0}:
+    holdout = config.get("purpose") == "final_holdout_confirmation"
+    evaluation_start = date(2025,8,20) if holdout else date(2023,1,3)
+    evaluation_end = date(2026,8,19) if holdout else date(2025,8,19)
+    expected_windows = ([{"name":"final_holdout","start":"2025-08-20","end":"2026-08-19"}] if holdout else [{"name":"ai_era_oos_1","start":"2023-01-03","end":"2024-06-28"},{"name":"ai_era_oos_2","start":"2024-07-01","end":"2025-08-19"}])
+    if hypothesis.get("hypothesis_id") != "twse-sector-relative-strength-sideway-reversal-exploratory-reassessment" or hypothesis.get("parameters") != expected or config.get("status") != "frozen" or config.get("mode") != "research" or config.get("product") != "TX" or config.get("session") != "day" or _day(config.get("start_date")) != date(2021,1,4) or _day(config.get("evaluation_start_date")) != evaluation_start or _day(config.get("end_date")) != evaluation_end or windows != expected_windows or (not holdout and {"start":str(final.get("start")),"end":str(final.get("end")),"access":final.get("access")} != {"start":"2025-08-20","end":"2026-08-19","access":"sealed"}) or (holdout and (config.get("minimum_holdout_events") != 20 or config.get("minimum_direction_events_for_nonnegative_gate") != 10 or config.get("final_holdout_open_count") != 1)) or float(config.get("cost_points_per_side",-1)) not in {6.0,8.0}:
         raise SectorLeadershipIntradayError("sector_relative_contract_invalid", "Sector-relative reassessment contract changed")
     ordered = sorted(sector_rows, key=lambda x: str(x.get("date"))); relative=[]
     for prior,row in zip(ordered,ordered[1:]):
         relative.append((_day(row["date"]), float(row["electronic_total_return_index"])/float(prior["electronic_total_return_index"])-float(row["financial_insurance_total_return_index"])/float(prior["financial_insurance_total_return_index"])))
-    rel_index={day.isoformat():i for i,(day,_) in enumerate(relative)}; cost=float(config["cost_points_per_side"]); trades=[]
+    rel_index={day.isoformat():i for i,(day,_) in enumerate(relative)}; cost=float(config["cost_points_per_side"]); trades=[]; reference_ready=0; extreme_ready=0; regime_ready=0; execution_ready=0; holdout_tag_counts=defaultdict(int)
     for i,signal in enumerate(series[:-1]):
         sd=_day(signal["date"]); execution=series[i+1]; ed=_day(execution["date"])
-        if sd<date(2023,1,3) or ed>date(2025,8,19): continue
+        if sd<evaluation_start or ed>evaluation_end: continue
         ri=rel_index.get(sd.isoformat())
         if ri is None or ri<252: continue
-        ref=sorted(value for _,value in relative[ri-252:ri]); current=relative[ri][1]
+        reference_ready+=1; ref=sorted(value for _,value in relative[ri-252:ri]); current=relative[ri][1]
         lower=ref[math.ceil(.2*len(ref))-1]; upper=ref[math.ceil(.8*len(ref))-1]
         position=1 if current<lower else -1 if current>upper else 0
         if not position: continue
+        extreme_ready+=1
         tag=regime_tags[i-1] if i>0 else {}
+        holdout_tag_counts[f"{tag.get('direction')}|{tag.get('volatility')}"]+=1
         if tag.get("direction")!="Sideway" or tag.get("volatility") not in {"Low","Normal"}: continue
+        regime_ready+=1
         if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
         if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
-        entry=float(execution["open"]); exit_price=float(execution["close"]); gross=position*(exit_price-entry); net=gross-2*cost
+        execution_ready+=1; entry=float(execution["open"]); exit_price=float(execution["close"]); gross=position*(exit_price-entry); net=gross-2*cost
         trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"end_of_day_position":0})
-    counts={name:sum(start<=_day(t["signal_date"]) and _day(t["entry_date"])<=end for t in trades) for name,(start,end) in {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))}.items()}
-    if len(trades)!=61 or sum(t["direction"]=="long" for t in trades)!=30 or sum(t["direction"]=="short" for t in trades)!=31 or counts!={"ai_era_oos_1":27,"ai_era_oos_2":34}: raise SectorLeadershipIntradayError("sector_relative_coverage_reproduction_mismatch","Sector-relative run must reproduce 61 events")
-    values=[t["net_pnl_points"] for t in trades]; total=sum(values); best=max(values); positive=sum(v for v in values if v>0)
-    ranges={"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))}
+    ranges=({"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})
+    counts={name:sum(start<=_day(t["signal_date"]) and _day(t["entry_date"])<=end for t in trades) for name,(start,end) in ranges.items()}
+    if not holdout and (len(trades)!=61 or sum(t["direction"]=="long" for t in trades)!=30 or sum(t["direction"]=="short" for t in trades)!=31 or counts!={"ai_era_oos_1":27,"ai_era_oos_2":34}): raise SectorLeadershipIntradayError("sector_relative_coverage_reproduction_mismatch","Sector-relative run must reproduce 61 events")
+    values=[t["net_pnl_points"] for t in trades]; total=sum(values); best=max(values) if values else None; positive=sum(v for v in values if v>0)
     winmetrics={name:{"round_trips":sum(a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b for t in trades),"net_pnl_points":sum(t["net_pnl_points"] for t in trades if a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b)} for name,(a,b) in ranges.items()}
-    return {"metrics":{"round_trips":61,"long_round_trips":30,"short_round_trips":31,"gross_pnl_points":sum(t["gross_pnl_points"] for t in trades),"total_cost_points":122*cost,"net_pnl_points":total,"win_rate":sum(v>0 for v in values)/61,"largest_winner_pnl_points":best,"largest_winner_share_of_positive_pnl":best/positive if positive else None,"net_without_largest_winner_points":total-best,"end_of_day_open_positions":0},"round_trip_log":trades,"recent_oos_window_metrics":winmetrics,"direction_evidence":{"long":{"round_trips":30,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="long")},"short":{"round_trips":31,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="short")}},"coverage_reproduction":{"eligible_regime_observations":61,"eligible_long_events":30,"eligible_short_events":31,"recent_window_event_counts":counts},"integrity":{"future_sector_observations_used":0,"post_sealed_history_observations_used":0,"forbidden_regime_exposures":0,"overnight_exposure_observations":0,"end_of_day_open_positions":0},"warnings":["Exploratory sector-relative performance only; no Strategy, Paper, Risk, Broker, or Live authority"]}
+    n=len(trades); long_n=sum(t["direction"]=="long" for t in trades); short_n=n-long_n
+    return {"metrics":{"round_trips":n,"long_round_trips":long_n,"short_round_trips":short_n,"gross_pnl_points":sum(t["gross_pnl_points"] for t in trades),"total_cost_points":2*n*cost,"net_pnl_points":total,"win_rate":sum(v>0 for v in values)/n if n else None,"largest_winner_pnl_points":best if values else None,"largest_winner_share_of_positive_pnl":best/positive if values and positive else None,"net_without_largest_winner_points":total-best if values else None,"end_of_day_open_positions":0},"round_trip_log":trades,"recent_oos_window_metrics":winmetrics,"direction_evidence":{"long":{"round_trips":long_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="long")},"short":{"round_trips":short_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="short")}},"coverage_reproduction":{"eligible_regime_observations":n,"eligible_long_events":long_n,"eligible_short_events":short_n,"recent_window_event_counts":counts},"integrity":{"future_sector_observations_used":0,"post_sealed_history_observations_used":0,"forbidden_regime_exposures":0,"overnight_exposure_observations":0,"end_of_day_open_positions":0},"warnings":["Final holdout opened once; no Strategy, Paper, Risk, Broker, or Live authority" if holdout else "Exploratory sector-relative performance only; no Strategy, Paper, Risk, Broker, or Live authority"]}

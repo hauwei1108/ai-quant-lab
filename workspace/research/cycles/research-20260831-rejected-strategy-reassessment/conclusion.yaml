@@ -130,6 +130,22 @@ sixth_exploratory_screen:
   interpretation: 多空、兩段AI時代窗口、兩種成本與移除最大贏家後皆為正；為目前重審最強線索，但第一段仍少3筆，正式資格不變。
   lifecycle_effect: none
 
+promotion_attempts:
+  sector_relative_final_holdout:
+    decision: insufficient_holdout_coverage_no_aws_development
+    owner_decision: workspace/decisions/2026-09-01-promising-reassessment-final-holdout.md
+    period: 2025-08-20 through 2026-08-19
+    official_sector_observations: 242
+    market_sync_run_id: ee09aadb1a964c729601110224ee2781
+    predeclared_minimum_events: 20
+    exact_events: 0
+    stage_diagnostic: {reference_ready: 241, extreme: 130, Sideway_Low_Normal: 0, execution_ready: 0}
+    extreme_regime_distribution: {Bull_High: 84, Bull_Low: 25, Bull_Normal: 18, Sideway_High: 3}
+    baseline: {run_id: bt-0afb7c34a12abe63192a, artifact_sha256: 289543a13c4fdd1486c22b4b4fce0a8c09f4e0f924f2cb5b7f80a76e4a87d4ae, round_trips: 0}
+    stress: {run_id: bt-54ccd122826f2d11a176, artifact_sha256: 54805f28a684aa43d15a116a869948a94cfeda856c88f14acb593b9ec9435858, round_trips: 0}
+    interpretation: final holdout沒有策略允許的Sideway Low／Normal事件；不能擴張到Bull或Sideway High。Edge未被績效否定，但新證據不足，停止AWS升級。
+    lifecycle_effect: none
+
 fifth_exploratory_screen:
   hypothesis: taiwan-government-bank-support-sideway-rebound@0.1.0
   old_decision: coverage_insufficient_due_recent_oos_1_13_below_20

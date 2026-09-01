@@ -304,7 +304,8 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
   空方。下一完整日必須維持同一明確 TX 契約且到期安全。Artifact 分開記錄多方、空方與兩段 AI 時代
   窗口事件數，且每個窗口可事前固定不同的最低事件門檻；不計算 PnL、勝率或 Sharpe，也不支援
   一般`signal`、Paper或Live。原結果61筆、兩段27與34，僅第一段少3筆；reassessment wrapper可精確
-  綁定原Coverage，以`run --hypothesis-file`執行固定6／8點成本，但結果只供探索。
+  綁定原Coverage，以`run --hypothesis-file`執行固定6／8點成本。Owner另可用一次性、事前固定標準的
+  final-holdout config開啟2025-08-20至2026-08-19；兩種結果都只供研究，不直接授予資格。
 - `tx-twse-sector-five-day-leadership-sideway-continuation-intraday` 是 research-only Engine。它使用同一份
   TWSE 官方電子類與金融保險類報酬指數，比較訊號日與前四個完整觀察所形成的五觀察累積報酬；電子
   嚴格領先計為下一日多方，金融嚴格領先計為下一日空方。只計前一完成 Regime 為 Sideway Low／Normal、
