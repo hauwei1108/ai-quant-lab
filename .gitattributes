@@ -5,6 +5,9 @@ workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yam
 workspace/validation/compatibility/tmf-night-price-shock-engine-1.20.1-reproduction-2026-07-28.yaml -text
 workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml -text
 
+# Sector-relative frozen coverage is raw-byte bound by the backtest engine.
+workspace/research/cycles/research-20260824-twse-sector-relative-strength-ai-era/coverage/ai-era-pre-holdout-coverage.json -text -diff
+
 # RC8/RC9 Operational Release與QA不可變Artifact以原始位元組雜湊，禁止換行正規化。
 workspace/automation/definitions/tmf-paper-rc-20260731-8.yaml -text -diff
 workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-8.yaml -text -diff
