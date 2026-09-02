@@ -98,6 +98,26 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("不得宣稱任務完成", policy)
         self.assertIn("Broker、Risk、委託、部位、歸零或對帳", policy)
 
+    def test_operational_completion_covers_the_full_affected_chain(self) -> None:
+        context = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
+        policy = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("端到端營運完成（End-to-end Operational Completion）", context)
+        self.assertIn("受影響端到端範圍與完成鐵律", policy)
+        for boundary in (
+            "Scheduler／Trigger",
+            "service 最終 Result 與 exit code",
+            "Agent／Decision",
+            "Risk／Broker／Order／Fill／Position",
+            "取消／停損／歸零／Reconciliation",
+            "SQLite／Operation Log／Alert／Dashboard",
+            "Rollback／Recovery／後續排程",
+            "Live 隔離",
+            "不得以內層成功",
+            "not_observed",
+        ):
+            self.assertIn(boundary, policy)
+        self.assertIn("只驗證受影響鏈", policy)
+
     def test_disabled_multi_day_core_is_tested_in_the_release_image_build(self) -> None:
         self.assertIn("./internal/multidaypaper", self.dockerfile)
 

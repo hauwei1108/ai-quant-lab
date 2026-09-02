@@ -40,6 +40,10 @@ _Avoid_: 自動 Live、Paper 畢業即實盤
 依已批准的投資政策租約與固定 Tool Contract 計算訊號、執行風控、委託、對帳、排程與 Evidence 的執行主體；它不做投資判斷。
 _Avoid_: 投資 Agent、Codex 排程
 
+**端到端營運完成（End-to-end Operational Completion）**：
+一項投資或平台營運工作所實際影響的授權、輸入、觸發、決策、執行、安全、留證與使用者可觀察結果，都已到達約定終態；單一 Module、內層命令或中間 Artifact 成功不代表整體完成。
+_Avoid_: 編譯成功即完成、Agent 有輸出即完成、Workflow 綠燈即完成
+
 **Broker Gateway**：
 在正式執行環境中，承接確定性 Runtime 的固定 Broker／即時行情 Tool 請求，並維持 Broker Tool 為唯一券商出口的受限邊界；它不授予交易權限，也不是公開服務。
 _Avoid_: 公開 Broker API、任意遠端 Shell、交易權限開關

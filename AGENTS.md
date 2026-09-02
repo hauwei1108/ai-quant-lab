@@ -89,6 +89,15 @@
 
 在已授權範圍內，Agent 必須使用目前可用的 Tool、CLI、App、Connector、正式控制面或本機能力完成工作，不得把可自行完成的步驟轉嫁給使用者。只有權限擴張、秘密輪替、實質風險選擇或法律／財務／本人行動才要求人類處理。
 
+## 受影響端到端範圍與完成鐵律
+
+1. AI Quant Lab 的完整價值鏈是：Market／Data／Research → Strategy／Backtest／Qualification → Policy／Context／Decision／Definition／Registry → Build／Release／Deployment → Scheduler／Trigger → service 最終 Result 與 exit code → Agent／Decision → Portfolio／Risk → Risk／Broker／Order／Fill／Position → 取消／停損／歸零／Reconciliation／EOD → SQLite／Operation Log／Alert／Dashboard → Rollback／Recovery／後續排程 → Paper／Live 隔離。Agent 開始工作時必須先畫出本次實際受影響鏈與預期終態，不得只看正在修改的 Module。
+2. 驗證仍遵守最小治理：只驗證受影響鏈、直接依賴、失敗回復與使用者可觀察結果，不得因「端到端」無界擴張到無關策略、商品、Session、歷史 Evidence 或整個 Repository。
+3. 不得以內層成功冒充端到端完成。程式編譯、單元測試、Image 發布、Workflow 綠燈、Agent 產出決策、SQLite 寫入其中任一項，都只能證明該層；下游仍失敗、未執行或狀態矛盾時，不得宣稱任務完成。
+4. Paper／Live Runtime 任務至少逐項判定：正式 Scheduler／Trigger 是否實際觸發；systemd／container／job 的 service 最終 Result 與 exit code 是否符合預期；Agent／Decision 是否有效且被接受；Risk／Broker／Order／Fill／Position 是否正確；取消／停損／歸零／Reconciliation／EOD 是否完成；SQLite／Operation Log／Alert／Dashboard 是否一致；Rollback／Recovery／後續排程是否回到預期狀態；Live 隔離是否仍成立。
+5. cash、Risk 拒絕或尚未到未來交易時間可以是正確結果，但未實際走過的委託、成交、持倉、停損、歸零或對帳層必須標記 `not_observed`，不得宣稱完整交易週期已驗證。`UNKNOWN`、`failed`、service 非零退出或 Evidence 互相矛盾，必須明確回報實際影響，不得以其他層成功抵銷。
+6. 完成回報必須分開寫明 `code_fixed`、`control_plane_verified`、`runtime_started`、`full_cycle_completed`；沒有對應 Evidence 的欄位只能是 `false` 或 `UNKNOWN`。最不能接受的失敗是使用者被告知「已修好／可正常運作」，但正式排程未觸發、外層 service 仍失敗、安全終態不明、未來排程未恢復或 Live 隔離失效。
+
 ## 計畫性 Paper 暫停必須同任務恢復鐵律
 
 1. 部署、切版、活動 Context 更換、計畫性維護或驗證需要暫停 Paper 前，Agent 必須先記錄 `paper_was_active`，精確確認當時活動 Release、Context、固定策略、硬風險上限與四個 Paper timers 狀態。
