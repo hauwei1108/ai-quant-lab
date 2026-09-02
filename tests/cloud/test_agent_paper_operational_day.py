@@ -41,6 +41,56 @@ def agent_paper_log_uploader_source() -> str:
     return source.split(marker, 1)[1].split("\nAGENT_PAPER_LOG_UPLOADER", 1)[0]
 
 
+def run_agent_paper_decision_return_trap_chain() -> subprocess.CompletedProcess[str]:
+    source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    prepare = source[
+        source.index("prepare_input() {") : source.index("rehearse_agent_paper_decision() {")
+    ]
+    decision = source[
+        source.index("run_decision_container() {") : source.index("create_agent_paper_decision() {")
+    ]
+    prepare_trap = next(
+        line.strip() for line in prepare.splitlines() if line.strip().startswith("trap '")
+    )
+    decision_trap = next(
+        line.strip() for line in decision.splitlines() if line.strip().startswith("trap '")
+    )
+    harness = f'''set -euo pipefail
+prepare_input() {{
+  local bundle=/tmp/aiql-test-bundle snapshot=/tmp/aiql-test-snapshot
+  {prepare_trap}
+}}
+run_decision_container() {{
+  local proxy_name=aiql-test-proxy proxy_pid=""
+  {decision_trap}
+  return 0
+}}
+notify_agent_paper() {{ return 0; }}
+create_agent_paper_decision() {{
+  prepare_input
+  if run_decision_container; then decision_mode=codex; fi
+  notify_agent_paper || true
+}}
+create_agent_paper_decision
+printf 'decision-command-status=0\n'
+'''
+    if os.name == "nt":
+        bash = pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+        if not bash.exists():
+            raise AssertionError("Git Bash is required to exercise the generated Linux return traps")
+        bash_command = str(bash)
+    else:
+        bash_command = shutil.which("bash") or "bash"
+    return subprocess.run(
+        [bash_command, "-s"],
+        cwd=ROOT,
+        input=harness,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
 def run_agent_paper_service_wrapper(
     command_status: int,
     inner_status: str = "succeeded",
@@ -447,6 +497,12 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             "create_agent_paper_decision() {", decision_start
         )
         self.assertIn("trap - RETURN", template[decision_start:decision_end])
+
+    def test_input_cleanup_return_trap_does_not_poison_successful_decision_exit(self):
+        result = run_agent_paper_decision_return_trap_chain()
+
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertIn("decision-command-status=0", result.stdout)
 
     def test_decision_containers_bind_host_context_paths(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

@@ -497,7 +497,7 @@ prepare_input() {
   fi
   bundle="$export_root/market-data-$phase-$$.tar.gz"
   snapshot="$input_target.pending"
-  trap 'rm -f "$bundle" "$snapshot"' RETURN
+  trap 'rm -f "$bundle" "$snapshot"; trap - RETURN' RETURN
   tar -C /srv/aiql/paper -czf "$bundle" \
     workspace/data/market/finmind/TaiwanFuturesDaily/TMF \
     workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL
