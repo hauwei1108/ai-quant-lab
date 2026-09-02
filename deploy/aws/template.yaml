@@ -1252,14 +1252,13 @@ Resources:
               test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
               validation_dir=/srv/aiql/operational/runtime/candidate-validation
               market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
-              agent_paper_context=/srv/aiql/operational/workspace/automation/agent-paper-broker-context.json
-              agent_paper_context_created=false
+              agent_paper_context=/srv/aiql/operational/workspace/automation/agent-paper-candidate-validation-context.yaml
               cleanup_validation() {
                 local cleanup_secrets=false
                 docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation aiql-shioaji-simulation-validation >/dev/null 2>&1 || true
                 rm -rf "$validation_dir"
                 rm -f "$market_artifact"
-                if test "$agent_paper_context_created" = true; then rm -f "$agent_paper_context"; fi
+                rm -f "$agent_paper_context"
                 if test -n "$prior_image" && test "$prior_image" != "$image"; then
                   if ! /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1; then
                     systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
@@ -1297,8 +1296,7 @@ Resources:
               MARKET_CONTEXT
               chown 10001:aiql-runtime "$validation_dir"/*.yaml
               chmod 0440 "$validation_dir"/*.yaml
-              test ! -e "$agent_paper_context" || { echo "Agent Paper context already exists; candidate validation fails closed" >&2; exit 1; }
-              agent_paper_context_created=true
+              rm -f "$agent_paper_context"
               cat >"$agent_paper_context" <<'AGENT_PAPER_CONTEXT'
               task_id: agent-paper-candidate-validation
               mode: simulation
@@ -1342,7 +1340,7 @@ Resources:
                 --env AIQL_ENVIRONMENT=operational-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-                "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json) || simulation_status=$?
+                "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml --contract TMFR1 --format json) || simulation_status=$?
               simulation_output=$(printf '%s\n' "$simulation_output" | sed -n '/^{/,$p')
               test "$simulation_status" -eq 0 || validation_failure simulation "$simulation_output" "$simulation_status"
               printf '%s' "$simulation_output" | jq -e 'select(.schema_version == "1" and .status == "ok" and .data.product == "TMF" and .data.simulation == true and .data.production_accessed == false and .data.read_only == true and .data.instrument.reference > 0)' >/dev/null

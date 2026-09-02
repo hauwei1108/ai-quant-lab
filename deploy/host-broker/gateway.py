@@ -56,6 +56,9 @@ AGENT_PAPER_COMMANDS = {
     "execution-reconcile",
 }
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
+AGENT_PAPER_VALIDATION_CONTEXT = (
+    "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
+)
 AGENT_PAPER_ORDER_ID = re.compile(
     r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit)$"
 )
@@ -150,7 +153,11 @@ class Gateway:
     def _validate_agent_paper_command(self, arguments: list[str]) -> None:
         command = arguments[0]
         options = self._options(arguments[1:])
-        if options.get("--context") != AGENT_PAPER_CONTEXT:
+        context = options.get("--context")
+        if command == "simulation-instrument":
+            if context not in {AGENT_PAPER_CONTEXT, AGENT_PAPER_VALIDATION_CONTEXT}:
+                raise ProtocolError("Agent Paper simulation context is required")
+        elif context != AGENT_PAPER_CONTEXT:
             raise ProtocolError("Agent Paper simulation context is required")
         if "--confirm-taiwan-ip" in options or "--dry-run" in options:
             raise ProtocolError("production or dry-run execution is not allowed")

@@ -139,6 +139,46 @@ class HostBrokerGatewayTest(unittest.TestCase):
 
         self.assertEqual(len(self.calls), 1)
 
+    def test_candidate_validation_context_can_only_read_the_simulation_instrument(self) -> None:
+        validation_context = "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "simulation-instrument",
+                    "--context",
+                    validation_context,
+                    "--contract",
+                    "TMFR1",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+
+        denied = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "execution-submit",
+                    "--context",
+                    validation_context,
+                    "--authorization",
+                    "/opt/aiql/workspace/execution/authorizations/agent-paper-20260814-entry.json",
+                    "--client-order-id",
+                    "agent-paper-20260814-entry",
+                    "--confirm-simulation",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(denied["exit_code"], 2)
+        self.assertEqual(len(self.calls), 1)
+
     def test_allows_agent_paper_cancel_only_with_simulation_confirmation(self) -> None:
         client_order_id = "agent-paper-20260814-entry"
         base = [

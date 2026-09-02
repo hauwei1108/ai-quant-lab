@@ -727,6 +727,18 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("quant-host-tool broker simulation-instrument", self.validation_script)
         self.assertIn(".data.production_accessed == false", self.validation_script)
         self.assertIn('rm -f "$agent_paper_context"', self.validation_script)
+        self.assertIn(
+            "agent-paper-candidate-validation-context.yaml",
+            self.validation_script,
+        )
+        self.assertNotIn(
+            "agent-paper-broker-context.json",
+            self.validation_script,
+        )
+        self.assertNotIn(
+            "Agent Paper context already exists; candidate validation fails closed",
+            self.validation_script,
+        )
         self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", self.validation_script)
         self.assertNotIn("place_order", self.validation_script)
