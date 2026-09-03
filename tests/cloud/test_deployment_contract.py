@@ -201,6 +201,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
         self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
         self.assertIn("! test -e \"$recovery_gate\"", self.host_control_script)
+        self.assertNotIn('if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"', self.host_control_script)
+        self.assertIn('if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then', self.host_control_script)
+        self.assertIn('if ! test -e "$recovery_gate"; then', self.host_control_script)
         self.assertIn('test -e "$host_broker_required"', self.host_control_script)
         alarm = self.resources["PaperContainerAlarm"]["Properties"]
         self.assertEqual(alarm["MetricName"], "PaperContainerHealthy")

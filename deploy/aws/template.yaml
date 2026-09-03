@@ -1067,24 +1067,25 @@ Resources:
               paper_container=$(/usr/local/bin/aiql-host container-name paper)
               recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
               host_broker_required=/srv/aiql/deployments/paper.host-broker-required
-              if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"; then
+              if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
                 metric=1
-              fi
-              if test "$metric" -eq 1 && test -s /srv/aiql/deployments/paper.current; then
-                if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
-                  image=$(cat /srv/aiql/deployments/paper.current)
-                  /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+                state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+                if ! test -e "$recovery_gate"; then
+                  if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
+                    image=$(cat /srv/aiql/deployments/paper.current)
+                    /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+                  fi
+                  if test "$state" != "running healthy"; then
+                    image=$(cat /srv/aiql/deployments/paper.current)
+                    /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+                    for attempt in $(seq 1 18); do
+                      sleep 5
+                      state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+                      test "$state" = "running healthy" && break
+                    done
+                  fi
                 fi
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-                if test "$state" != "running healthy"; then
-                  image=$(cat /srv/aiql/deployments/paper.current)
-                  /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
-                  for attempt in $(seq 1 18); do
-                    sleep 5
-                    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-                    test "$state" = "running healthy" && break
-                  done
-                fi
                 test "$state" = "running healthy" || metric=0
                 if test -e "$host_broker_required"; then
                   systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || metric=0
