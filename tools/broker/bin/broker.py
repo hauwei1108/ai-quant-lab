@@ -1952,6 +1952,7 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
     validate_simulation_test_window(
         taiwan_ip_confirmed=args.confirm_taiwan_ip,
     )
+    quantity_reduction_sent = False
     with simulation_session(fetch_contract=False) as (api, _, accounts, version):
         account = default_futures_account(api, accounts)
         output = io.StringIO()
@@ -1970,7 +1971,27 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 request["custom_field"],
             )
         status = simulation_order_status(trade)
-    external_state = safe_execution_state(status)
+        external_state = safe_execution_state(status)
+        if external_state == "submitted":
+            order_quantity = int(status.get("order_quantity") or 0)
+            remaining_quantity = order_quantity - int(status.get("deal_quantity") or 0) - int(status.get("cancel_quantity") or 0)
+            if remaining_quantity > 0 and remaining_quantity <= order_quantity:
+                quantity_reduction_sent = True
+                try:
+                    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                        api.update_order(trade=trade, qty=remaining_quantity, timeout=5000)
+                        api.update_status(account=account, timeout=5000)
+                        trade = unique_simulation_trade(
+                            list(api.list_trades() or []),
+                            request["custom_field"],
+                        )
+                except Exception:
+                    # The final external state below is authoritative. The
+                    # fallback is risk-reducing and its provider error is not
+                    # allowed to bypass terminal-state verification.
+                    pass
+                status = simulation_order_status(trade)
+                external_state = safe_execution_state(status)
     if external_state not in {"cancelled", "filled", "rejected"}:
         append_execution_event(
             execution_dir,
@@ -2003,6 +2024,7 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 "client_order_id": args.client_order_id,
                 "state": external_state,
                 "cancel_sent": True,
+                "quantity_reduction_sent": quantity_reduction_sent,
                 "broker_status": status,
                 "shioaji_version": version,
                 "event": str(event_path),

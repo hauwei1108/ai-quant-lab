@@ -100,6 +100,7 @@ class FakeSimulationApi:
         self.place_order_calls = 0
         self.update_status_calls = 0
         self.cancel_order_calls = 0
+        self.update_order_calls = 0
         self.trades: list[SimpleNamespace] = []
         contract = SimpleNamespace(
             code="TXFR1",
@@ -183,6 +184,11 @@ class FakeSimulationApi:
         self.cancel_order_calls += 1
         trade.status.status = "Cancelled"
         trade.status.cancel_quantity = 1
+
+    def update_order(self, *, trade: SimpleNamespace, qty: int, timeout: int) -> None:
+        self.update_order_calls += 1
+        trade.status.status = "Cancelled"
+        trade.status.cancel_quantity = qty
 
 
 class FakeFuturesOrder:
@@ -2367,7 +2373,12 @@ class BrokerCliTest(unittest.TestCase):
             self.assertEqual(timeout, 5000)
             api.cancel_order_calls += 1
 
+        def ignore_update(*, trade: SimpleNamespace, qty: int, timeout: int) -> None:
+            self.assertEqual((trade.status.order_quantity, qty, timeout), (1, 1, 5000))
+            api.update_order_calls += 1
+
         api.cancel_order = ignore_cancel  # type: ignore[method-assign]
+        api.update_order = ignore_update  # type: ignore[method-assign]
         with tempfile.TemporaryDirectory() as temp_dir:
             context = write_context(temp_dir, mode="simulation")
             authorization = write_execution_authorization(temp_dir, mode="simulation")
@@ -2403,6 +2414,57 @@ class BrokerCliTest(unittest.TestCase):
                     broker_cli.command_execution_cancel(cancel_args)
         self.assertEqual(raised.exception.error_code, "execution_cancel_unconfirmed")
         self.assertEqual(api.cancel_order_calls, 1)
+
+    def test_simulation_cancel_reduces_remaining_quantity_when_cancel_stays_active(self) -> None:
+        account = SimpleNamespace(
+            account_type="F",
+            broker_id="F002000",
+            account_id="1234567",
+            signed=False,
+        )
+        api = FakeSimulationApi(account)
+
+        def ignore_cancel(_trade: SimpleNamespace, timeout: int) -> None:
+            self.assertEqual(timeout, 5000)
+            api.cancel_order_calls += 1
+
+        api.cancel_order = ignore_cancel  # type: ignore[method-assign]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            authorization = write_execution_authorization(temp_dir, mode="simulation")
+            submit_args = SimpleNamespace(
+                context=str(context),
+                authorization=str(authorization),
+                client_order_id="exec-sim-reduce-cancel",
+                dry_run=False,
+                confirm_simulation=True,
+                confirm_taiwan_ip=False,
+            )
+            cancel_args = SimpleNamespace(
+                context=str(context),
+                client_order_id=submit_args.client_order_id,
+                dry_run=False,
+                confirm_simulation=True,
+                confirm_taiwan_ip=False,
+            )
+            with (
+                patch.object(
+                    broker_cli,
+                    "validate_simulation_test_window",
+                    return_value=datetime(2026, 9, 3, 16, 40, tzinfo=ZoneInfo("Asia/Taipei")),
+                ),
+                patch.object(
+                    broker_cli,
+                    "simulation_session",
+                    side_effect=lambda **_: fake_simulation_session(account, api),
+                ),
+            ):
+                broker_cli.command_execution_submit(submit_args)
+                result, exit_code = broker_cli.command_execution_cancel(cancel_args)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(result["data"]["state"], "cancelled")
+        self.assertEqual(api.cancel_order_calls, 1)
+        self.assertEqual(api.update_order_calls, 1)
 
     def test_simulation_recovery_cancels_one_exact_active_replay_order_without_local_artifacts(self) -> None:
         account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)

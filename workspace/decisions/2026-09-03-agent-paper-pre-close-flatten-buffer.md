@@ -31,6 +31,7 @@ Owner 選擇把固定策略日常 Paper 的正常平倉提前至 13:43，並把�
 - Simulation only；Live 保持關閉。
 - 最多一口、最大計畫損失 TWD 4,000、停損、Risk 與策略判斷均不變。
 - 原平倉單只有在券商已驗證取消後，安全程序才可使用同週期唯一的 `recovery-exit` 冪等鍵再平倉一次；原單仍等待、已成交或狀態不明時不得建立補救單，也不得建立第二個 recovery key。
+- 一口 Simulation 預約單的一般取消若仍未成為終態，可用永豐官方減量介面將唯一剩餘口數減掉一次；操作後仍須外部刷新確認 cancelled、filled 或 rejected，否則不得進入補救平倉。
 - Simulation Recovery Gate 只阻止 Paper 啟動、新風險與排程，不阻止修復程式發布。發布時必須先證明四個日常 timers disabled／inactive、所有 Paper services idle、Live stopped，且發布成功或回滾後 Gate 都保持存在；零部位與對帳完成前仍不得啟用 Paper。
 - Paper container／Host Broker 的健康告警只反映服務是否真的健康；Recovery Gate 或模擬排程安全暫停不是容器故障，不得單獨把 `PaperContainerHealthy` 設為 0。Live 停止告警與交易 Gate 不變。
 - 不修改 Qualification Trial、夜盤、商品、策略選擇或交易權限。
