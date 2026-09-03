@@ -25,6 +25,8 @@ live_effect: none
 
 Owner 選擇把固定策略日常 Paper 的正常平倉提前至 13:43，並把獨立安全歸零與對帳提前至 13:44。兩次處理都必須在 TAIFEX 日盤 13:45 收盤前開始；不得再把市場收盤時間當成開始送單時間。
 
+Owner 另選擇在 2026-09-04 執行一次延後 recovery Paper：舊模擬預約單於日盤開盤成為終態並驗證零部位後，08:50 執行 Agent 決策、09:10 啟動 session、09:11 取得恢復日 opening observation、09:12 最早進場。該日交易只驗證排程、決策、Risk、Broker、Order、Fill、持有與 EOD，不得列入策略正式績效；完成後移除臨時時間並恢復正常日常 Paper。
+
 ## Boundary
 
 - 僅修改既有 TMF 日盤、固定 `tmf-foreign-options-agreement-only@0.1.0` 的日常 Experimental Paper 收盤時間。

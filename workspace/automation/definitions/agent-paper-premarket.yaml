@@ -18,7 +18,7 @@ model: gpt-5.6-sol
 reasoning_effort: high
 notification_policy: every_phase_result_and_failure
 prompt_file: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
-prompt_sha256: eebeb017d2f4a10d41061b207b79bab58f6c51e89036d517de49676ba120d7dd
+prompt_sha256: 99bf7380f825a1749e61a994b663516e4b6d4d9c2415350e9f524a5e23767a67
 prompt: >-
   只使用 AWS 去識別快照與 Repository 定義的 Market／Portfolio Agents，為 tmf-foreign-options-agreement-only@0.1.0 建立一口以內的盤前 enter 或 cash 決策。缺資料、Context、Release、Regime、Signal、資格或零部位證據時 cash。Codex Job 不得取得 AWS、Broker、Risk 或 Live 權限。
 authority:

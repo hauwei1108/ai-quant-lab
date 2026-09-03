@@ -32,7 +32,7 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 		"primary_flatten": plan.Phases.Close.PrimaryFlattenAt.On(day, Taipei()).Format("15:04"),
 		"safety":          plan.Phases.Close.IndependentSafetyAt.On(day, Taipei()).Format("15:04"),
 	}
-	expected := map[string]string{"premarket": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
+	expected := map[string]string{"premarket": "08:50", "session": "09:10", "opening": "09:11", "entry": "09:12", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
 	for key, expectedValue := range expected {
 		if want[key] != expectedValue {
 			t.Fatalf("%s=%s, want %s", key, want[key], expectedValue)
@@ -86,7 +86,7 @@ func TestSessionSystemdTimeoutIsDerivedFromThePlan(t *testing.T) {
 	}
 	for _, timer := range timers {
 		if timer.Action == ActionSession {
-			if timer.TimeoutSeconds != 18_840 {
+			if timer.TimeoutSeconds != 16_740 {
 				t.Fatalf("session timeout=%d", timer.TimeoutSeconds)
 			}
 			return

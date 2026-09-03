@@ -15,7 +15,7 @@ day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
 required_sessions: [day]
 exposure_scope:
   signal: completed_prior_day_foreign_tx_futures_position_and_change_with_same_direction_txo_confirmation
-  execution: completed_08_46_open_guard_then_08_47_lmt_rod_at_08_46_close
+  execution: recovery_day_2026_09_04_uses_09_11_open_guard_then_09_12_lmt_rod_and_is_not_strategy_performance_evidence
   holding: day_session_only_with_frozen_volatility_stop_capped_by_account_overlay
   exit: protective_stop_or_13_43_primary_flat_with_13_44_independent_safety_before_13_45_day_close
 strategy:

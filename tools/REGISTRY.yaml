@@ -2469,14 +2469,14 @@ automations:
     id: ai-quant-lab-paper-premarket
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: 4ee06d86a2a5731f305ccf84b2763c2d0dd1aa49661e1e9f811f69e73668829a
+    definition_sha256: d8d3e0f57f86f8c6e44f2ef5838e176014345650260fb17d9465629dd96f19c2
     prompt: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
-    prompt_sha256: eebeb017d2f4a10d41061b207b79bab58f6c51e89036d517de49676ba120d7dd
+    prompt_sha256: 99bf7380f825a1749e61a994b663516e4b6d4d9c2415350e9f524a5e23767a67
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: 4ee06d86a2a5731f305ccf84b2763c2d0dd1aa49661e1e9f811f69e73668829a
+    versioned_definition_sha256: d8d3e0f57f86f8c6e44f2ef5838e176014345650260fb17d9465629dd96f19c2
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92ae8a0994fd0bc65f7099c83108217ec80a8b1f311911a28543632819341036
+    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
     day_plan_phase: premarket_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2505,7 +2505,7 @@ automations:
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
     versioned_definition_sha256: 932a928fe797e11d2c5836568601bc8898f31cc5fcd9a04fdd50dc486c7ff798
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92ae8a0994fd0bc65f7099c83108217ec80a8b1f311911a28543632819341036
+    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
     day_plan_phase: intraday_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2527,14 +2527,14 @@ automations:
     id: aiql-agent-paper
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    definition_sha256: 92ae8a0994fd0bc65f7099c83108217ec80a8b1f311911a28543632819341036
+    definition_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: enabled_after_release_activation
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92ae8a0994fd0bc65f7099c83108217ec80a8b1f311911a28543632819341036
+    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
     maximum_switches_per_day: 0
     local_aws_sso_dependency: forbidden

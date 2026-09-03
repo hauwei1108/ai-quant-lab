@@ -1631,6 +1631,27 @@ Unit=aiql-agent-paper-eod.service
 [Install]
 WantedBy=timers.target
 AGENT_PAPER_EOD_TIMER
+  cat >/etc/systemd/system/aiql-agent-paper-recovery-activate.service <<'AGENT_PAPER_RECOVERY_ACTIVATE_SERVICE'
+[Unit]
+Description=Recover stale Simulation state and activate the delayed 2026-09-04 Paper session
+After=docker.service network-online.target aiql-watchdog.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper recovery-activate paper-controls/r23/activate.json
+ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert session'
+TimeoutStartSec=10m
+AGENT_PAPER_RECOVERY_ACTIVATE_SERVICE
+  cat >/etc/systemd/system/aiql-agent-paper-recovery-activate.timer <<'AGENT_PAPER_RECOVERY_ACTIVATE_TIMER'
+[Unit]
+Description=Activate the one-day delayed Agent Paper recovery session
+[Timer]
+OnCalendar=Fri 2026-09-04 08:46:00 Asia/Taipei
+Persistent=true
+Unit=aiql-agent-paper-recovery-activate.service
+[Install]
+WantedBy=timers.target
+AGENT_PAPER_RECOVERY_ACTIVATE_TIMER
   cat >/etc/systemd/system/aiql-qualified-paper-trial-session.service <<'TRIAL_PAPER_SESSION_SERVICE'
 [Unit]
 Description=AI Quant Lab one-day qualified strategy Paper trial session
@@ -1750,10 +1771,42 @@ TRIAL_PAPER_EOD_TIMER
     disable_agent_paper_runtime
   fi
   disable_trial_paper_runtime || return 1
+  if [[ "$(TZ=Asia/Taipei date +%F)" < 2026-09-05 ]]; then
+    systemctl enable --now aiql-agent-paper-recovery-activate.timer
+  else
+    systemctl disable --now aiql-agent-paper-recovery-activate.timer >/dev/null 2>&1 || true
+  fi
   if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
      ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
     echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
   fi
+}
+
+recover_and_activate_delayed_paper() {
+  local object_key="$1" local_date local_time cleaned=false
+  local_date=$(TZ=Asia/Taipei date +%F)
+  local_time=$(TZ=Asia/Taipei date +%H:%M)
+  test "$local_date" = 2026-09-04 || { echo "delayed Paper recovery is valid only on 2026-09-04" >&2; return 1; }
+  [[ "$local_time" < 09:05 ]] || { echo "delayed Paper recovery missed the 09:05 activation cutoff" >&2; return 1; }
+  require_agent_paper_runtime_safe_paused
+  for attempt in $(seq 1 8); do
+    if /usr/local/bin/aiql-host recover-agent-paper-context >/dev/null 2>&1; then
+      cleaned=true
+      break
+    fi
+    test "$attempt" -eq 8 || sleep 30
+  done
+  test "$cleaned" = true || { echo "delayed Paper recovery could not verify zero Simulation position" >&2; return 1; }
+  /usr/local/bin/aiql-agent-paper recovery-status >/dev/null
+  /usr/local/bin/aiql-host complete-recovery >/dev/null
+  if ! /usr/local/bin/aiql-agent-paper activate "$object_key"; then
+    touch "$RECOVERY_GATE"
+    disable_agent_paper_runtime || true
+    echo "delayed Paper activation failed and recovery gate was restored" >&2
+    return 1
+  fi
+  systemctl disable aiql-agent-paper-recovery-activate.timer >/dev/null 2>&1 || true
+  echo '{"status":"delayed_paper_active","trading_date":"2026-09-04","performance_eligible":false,"simulation":true,"live_effect":"none"}'
 }
 
 install_systemd() {
@@ -1785,7 +1838,13 @@ case "$action" in
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input)
     require_healthy_paper
     ;;
-  rehearse|trial-rehearse|trial-activate|trial-prepare-release|rehearse-input|prepare-release|activate|replay-entry)
+  rehearse|rehearse-input|prepare-release)
+    exec 9>"$CONTROL_LOCK"
+    flock -x 9
+    require_agent_paper_runtime_safe_paused
+    require_healthy_paper
+    ;;
+  trial-rehearse|trial-activate|trial-prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1795,9 +1854,12 @@ case "$action" in
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     ;;
+  recovery-activate)
+    require_healthy_paper
+    ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, recovery-activate, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2046,5 +2108,9 @@ status)
   recovery-order)
     test "$#" -eq 1 || exit 2
     recovery_order "$1"
+    ;;
+  recovery-activate)
+    test "$#" -eq 1 || exit 2
+    recover_and_activate_delayed_paper "$1"
     ;;
 esac

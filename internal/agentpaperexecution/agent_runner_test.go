@@ -126,7 +126,7 @@ func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t 
 	})
 	for _, stage := range []string{"broker_create", "recovery", "snapshot", "close", "reconcile"} {
 		t.Run(stage, func(t *testing.T) {
-			now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
+			now := time.Date(2026, 8, 21, 9, 10, 0, 0, agentTaipei())
 			config, dbPath := newFailedSafetyConfig(t, now)
 			sentinel := errors.New(stage + " failed")
 			config.Now = func() time.Time { return now }

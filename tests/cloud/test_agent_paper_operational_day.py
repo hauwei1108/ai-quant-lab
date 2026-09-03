@@ -376,6 +376,24 @@ exit "$wrapper_status"
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
+    def test_one_day_delayed_recovery_activation_is_aws_native_and_fail_closed(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        self.assertIn("aiql-agent-paper-recovery-activate.timer", source)
+        self.assertIn("OnCalendar=Fri 2026-09-04 08:46:00 Asia/Taipei", source)
+        self.assertIn("Persistent=true", source)
+        recovery = source[source.index("recover_and_activate_delayed_paper() {"):source.index("install_systemd() {")]
+        self.assertLess(recovery.index("recover-agent-paper-context"), recovery.index("recovery-status"))
+        self.assertLess(recovery.index("recovery-status"), recovery.index("complete-recovery"))
+        self.assertLess(recovery.index("complete-recovery"), recovery.index(" activate "))
+        self.assertIn("paper-controls/r23/activate.json", source)
+        self.assertIn("require_agent_paper_runtime_safe_paused", recovery)
+        self.assertIn("09:05", recovery)
+        preparation_gate = source[source.index('case "$action" in'):source.index('case "$action" in', source.index('case "$action" in') + 1)]
+        self.assertIn("rehearse|rehearse-input|prepare-release)", preparation_gate)
+        activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release)", 1)[1]
+        self.assertIn("activate|replay-entry", activation_gate)
+        self.assertIn('test ! -e "$RECOVERY_GATE"', activation_gate)
+
     def test_qualified_single_day_trial_is_isolated_and_disabled_by_default(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         self.assertIn("TRIAL_INBOX_ROOT=/srv/aiql/paper/workspace/automation/qualified-paper-trial-inbox", source)

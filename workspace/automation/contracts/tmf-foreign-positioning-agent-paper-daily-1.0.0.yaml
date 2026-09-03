@@ -5,10 +5,10 @@ created_at: 2026-08-24T10:30:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
-purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
+purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper；2026-09-04 先用延後 recovery session 驗證修復，結果不列入策略正式績效，完成後恢復正常日常時間。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260903-r22
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260904-r23
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
@@ -27,13 +27,14 @@ principles:
   - 13:43 正常歸零，13:44 獨立保底歸零與對帳；兩次都在 13:45 日盤收盤前開始，安全完成後 timers 保持啟用。
   - 正常平倉單經券商外部驗證為 cancelled 且部位仍存在時，安全流程最多使用同週期唯一 recovery-exit 再平倉一次；不得在 submitted、filled 或 unknown 時重送，也不得開倉或增加口數。
   - Simulation 一口委託的一般取消若未成為終態，只允許用官方減量介面將唯一剩餘口數減掉一次並重新驗證；仍為活動狀態時保持暫停。
+  - 2026-09-04 recovery session 固定 08:50 決策、09:10 session、09:11 opening observation、09:12 最早進場；只驗證營運週期，績效資格為 false，完成後必須移除延後時間並恢復正常日常排程。
   - 只有無法確認或建立安全終態時才停用 timers 並建立 Recovery Gate。
 schedules:
   - schedule_id: agent-paper-premarket
     automation_id: ai-quant-lab-paper-premarket
     execution_owner: aws_systemd_isolated_codex
     session: day
-    scheduled_time: "08:15"
+    scheduled_time: "08:50"
     start_deadline_seconds: 1200
     terminal_deadline_seconds: 1500
     allowed_outcomes: [enter_submitted, cash_submitted, failed_closed]
@@ -61,7 +62,7 @@ schedules:
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd
     session: day
-    scheduled_time: "08:35"
+    scheduled_time: "09:10"
     start_deadline_seconds: 840
     terminal_deadline_seconds: 19800
     allowed_outcomes: [completed, safe_cash, stopped_risk_rejected, failed_closed]

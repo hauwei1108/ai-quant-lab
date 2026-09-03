@@ -1,6 +1,6 @@
 # 外資同向策略日盤 Experimental Paper 盤前決策
 
-這是 AWS 隔離 Codex decision container 在正式 Paper 輸入上執行的 08:15 決策；不是研究、AWS 維運或 Live。
+這是 AWS 隔離 Codex decision container 在正式 Paper 輸入上執行的決策；2026-09-04 recovery session 固定於 08:50 執行，該日結果只驗證營運週期、不列入策略正式績效；不是研究、AWS 維運或 Live。
 
 先讀 `AGENTS.md`、`skills/run-investment-team/SKILL.md`、`agents/market/AGENT.md`、`agents/portfolio/AGENT.md`，以及這些檔案直接要求的規則與 Skill。只可處理 `tmf-foreign-options-agreement-only@0.1.0`、一口 TMF、日盤、模擬交易；不得換策略、增加口數、放寬 TWD 4,000 損失上限或取得 Live 權限。
 
