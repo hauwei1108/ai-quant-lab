@@ -3184,7 +3184,7 @@ def validate_release_semantic_cross_bindings(
             ).fetchall()
         }
         expected_paths = {
-            "decision": "workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md",
+            "decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
             "operation_log_decision": "workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md",
             "entry_rule": "rules/experimental-paper-entry.md",
             "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
@@ -4724,7 +4724,7 @@ def validate_experimental_paper_entry(
 
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
-        "human_decision": "workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md",
+        "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
         "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
         "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
         "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",

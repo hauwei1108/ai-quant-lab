@@ -21,7 +21,7 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 	}
 	repositoryRoot := t.TempDir()
 	for _, relative := range []string{
-		"workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md",
+		"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
 		"workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
@@ -52,7 +52,7 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: nowValue.Add(-time.Hour), ExpiresAt: nowValue.Add(24 * time.Hour), OperationalReleaseID: "agent-paper-input-context-test", ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-09-03-agent-paper-pre-close-flatten-buffer.md")),
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-24-aws-codex-agent-paper-schedule.md")),
 		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
 		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
 		DayPlanSHA256:             digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")),

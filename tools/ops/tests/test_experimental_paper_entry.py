@@ -38,7 +38,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             root = pathlib.Path(temporary)
             paths = {
                 "entry_rule": "rules/experimental-paper-entry.md",
-                "human_decision": "workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md",
+                "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
                 "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
                 "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
                 "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",

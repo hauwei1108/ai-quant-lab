@@ -19,7 +19,6 @@ import (
 var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
 
 const paperDayPlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
-const paperDailyDecisionPath = "workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md"
 
 const paperTrialQueueContractPath = "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
 const provisionalPaperRosterContractPath = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml"
@@ -369,7 +368,7 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{
-		{paperDailyDecisionPath, contextValue.DecisionSHA256},
+		{"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md", contextValue.DecisionSHA256},
 		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
 		{paperDayPlanPath, contextValue.DayPlanSHA256},

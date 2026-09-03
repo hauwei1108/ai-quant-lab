@@ -26,4 +26,4 @@ bindings:
   - {name: intraday_prompt, path: workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md, sha256: 66aa4c71a63202143b30d943dddc6da00c640d6fc8e1ecfa9c236cef3224b4c4}
   - {name: queue_runtime, path: tools/ops/lib/paper_trial_queue.py, sha256: 536a67e3f9a325426053159a7c8b085741b5f442883304dfbe7d0462020920e9}
   - {name: queue_cli, path: tools/ops/bin/ops.py, sha256: 412e2e1a3b9c45653ce237cf5a39ce0f4d1412207315c4e35567c23bd42caa26}
-  - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: 3c71f52f0add846a8b4f6e98b2431c2ed3db165784d045053a09a304ee20cc4c}
+  - {name: tool_registry, path: tools/REGISTRY.yaml, sha256: fbbd57fba2f6fb4daddd9de4c69708a9307c904f4af1063dbe35e1ddc6ce50d4}

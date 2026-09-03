@@ -16,7 +16,7 @@ runtime_release:
 runtime_image_decision: workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-decision: workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md
+decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
 operation_log_decision: workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
