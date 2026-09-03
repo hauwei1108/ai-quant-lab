@@ -21,12 +21,24 @@ func TestResolveRejectsLateDecisionAndKeepsSafetyIndependent(t *testing.T) {
 	}
 }
 
+func TestResolveUsesDelayedWindowOnlyOnApprovedRecoveryDate(t *testing.T) {
+	plan := validTestPlan(t)
+	recoveryAt := time.Date(2026, 9, 4, 8, 50, 0, 0, Taipei())
+	directive, err := plan.Resolve(ActionPremarketDecision, recoveryAt)
+	if err != nil || directive.DueAt.Format("15:04") != "08:50" || directive.DeadlineAt.Format("15:04") != "09:10" {
+		t.Fatalf("recovery directive=%+v err=%v", directive, err)
+	}
+	if _, err = plan.Resolve(ActionPremarketDecision, time.Date(2026, 9, 7, 8, 50, 0, 0, Taipei())); !errors.Is(err, ErrNotDue) {
+		t.Fatalf("normal day accepted delayed decision: %v", err)
+	}
+}
+
 func TestTimersAreRenderedFromPlan(t *testing.T) {
 	timers, err := validTestPlan(t).Timers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"aiql-agent-paper-decision-premarket": "Mon..Fri *-*-* 08:50:00 Asia/Taipei", "aiql-agent-paper-session": "Mon..Fri *-*-* 09:10:00 Asia/Taipei", "aiql-agent-paper-decision-intraday": "Mon..Fri *-*-* 11:00:00 Asia/Taipei", "aiql-agent-paper-eod": "Mon..Fri *-*-* 13:44:00 Asia/Taipei"}
+	want := map[string]string{"aiql-agent-paper-decision-premarket": "Mon..Fri *-*-* 08:15:00 Asia/Taipei", "aiql-agent-paper-session": "Mon..Fri *-*-* 08:35:00 Asia/Taipei", "aiql-agent-paper-decision-intraday": "Mon..Fri *-*-* 11:00:00 Asia/Taipei", "aiql-agent-paper-eod": "Mon..Fri *-*-* 13:44:00 Asia/Taipei"}
 	if len(timers) != len(want) {
 		t.Fatalf("timers=%v", timers)
 	}

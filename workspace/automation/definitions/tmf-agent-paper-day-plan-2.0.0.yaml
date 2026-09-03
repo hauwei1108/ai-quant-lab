@@ -19,14 +19,14 @@ limits:
 
 phases:
   premarket_decision:
-    due_at: "08:50"
-    deadline_at: "09:10"
+    due_at: "08:15"
+    deadline_at: "08:35"
     allowed_actions: [enter, cash]
     missing_effect: cash
   session:
-    start_at: "09:10"
-    opening_observation_at: "09:11"
-    earliest_entry_at: "09:12"
+    start_at: "08:35"
+    opening_observation_at: "08:46"
+    earliest_entry_at: "08:47"
     protective_stop_poll_seconds: 60
   intraday_decision:
     due_at: "11:00"
@@ -56,3 +56,14 @@ operation:
   safe_day_keeps_future_schedules_active: true
   safety_unknown_effect: pause_and_recovery_gate
   missed_schedule_backfill: forbidden
+
+recovery_override:
+  date: "2026-09-04"
+  performance_eligible: false
+  premarket_decision:
+    due_at: "08:50"
+    deadline_at: "09:10"
+  session:
+    start_at: "09:10"
+    opening_observation_at: "09:11"
+    earliest_entry_at: "09:12"

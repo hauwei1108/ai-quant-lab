@@ -39,6 +39,7 @@ func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
 		return Directive{}, err
 	}
 	now = now.In(Taipei())
+	p = p.ForDate(now)
 	directive := Directive{Action: action}
 	switch action {
 	case ActionPremarketDecision:

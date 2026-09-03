@@ -4773,7 +4773,7 @@ def validate_experimental_paper_entry(
     }
     recovery_entry = (
         expected_release_id
-        == "tmf-foreign-positioning-agent-paper-daily-20260904-r23"
+        == "tmf-foreign-positioning-agent-paper-daily-20260904-r24"
     )
     expected_operation = {
         "agent_decision_times": ["08:50", "11:00"] if recovery_entry else ["08:15", "11:00"],

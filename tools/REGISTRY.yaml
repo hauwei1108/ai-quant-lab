@@ -2476,7 +2476,7 @@ automations:
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
     versioned_definition_sha256: d8d3e0f57f86f8c6e44f2ef5838e176014345650260fb17d9465629dd96f19c2
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
+    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
     day_plan_phase: premarket_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2505,7 +2505,7 @@ automations:
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
     versioned_definition_sha256: 932a928fe797e11d2c5836568601bc8898f31cc5fcd9a04fdd50dc486c7ff798
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
+    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
     day_plan_phase: intraday_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2527,14 +2527,14 @@ automations:
     id: aiql-agent-paper
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    definition_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
+    definition_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: enabled_after_release_activation
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 26f27afa28e25d9179f3049b230d6efc37eaa4ebb036ab3323b27c24733efc6d
+    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
     maximum_switches_per_day: 0
     local_aws_sso_dependency: forbidden

@@ -32,11 +32,26 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 		"primary_flatten": plan.Phases.Close.PrimaryFlattenAt.On(day, Taipei()).Format("15:04"),
 		"safety":          plan.Phases.Close.IndependentSafetyAt.On(day, Taipei()).Format("15:04"),
 	}
-	expected := map[string]string{"premarket": "08:50", "session": "09:10", "opening": "09:11", "entry": "09:12", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
+	expected := map[string]string{"premarket": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
 	for key, expectedValue := range expected {
 		if want[key] != expectedValue {
 			t.Fatalf("%s=%s, want %s", key, want[key], expectedValue)
 		}
+	}
+}
+
+func TestRecoveryDateUsesDelayedDecisionAndSessionWithoutChangingFollowingDays(t *testing.T) {
+	plan := validTestPlan(t)
+	recovery := plan.ForDate(time.Date(2026, 9, 4, 8, 46, 0, 0, Taipei()))
+	if recovery.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 50}) {
+		t.Fatalf("recovery premarket=%+v", recovery.Phases.PremarketDecision.DueAt)
+	}
+	if recovery.Phases.Session.StartAt != (ClockTime{Hour: 9, Minute: 10}) || recovery.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 9, Minute: 11}) || recovery.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 9, Minute: 12}) {
+		t.Fatalf("recovery session=%+v", recovery.Phases.Session)
+	}
+	normal := plan.ForDate(time.Date(2026, 9, 7, 8, 0, 0, 0, Taipei()))
+	if normal.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || normal.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) {
+		t.Fatalf("normal schedule did not restore: premarket=%+v session=%+v", normal.Phases.PremarketDecision, normal.Phases.Session)
 	}
 }
 
@@ -86,7 +101,7 @@ func TestSessionSystemdTimeoutIsDerivedFromThePlan(t *testing.T) {
 	}
 	for _, timer := range timers {
 		if timer.Action == ActionSession {
-			if timer.TimeoutSeconds != 16_740 {
+			if timer.TimeoutSeconds != 18_840 {
 				t.Fatalf("session timeout=%d", timer.TimeoutSeconds)
 			}
 			return

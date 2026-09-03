@@ -90,7 +90,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                 )
             self.assertEqual(validated["entry_id"], "markdown-reference-entry")
 
-            recovery_release = "tmf-foreign-positioning-agent-paper-daily-20260904-r23"
+            recovery_release = "tmf-foreign-positioning-agent-paper-daily-20260904-r24"
             entry["release"]["release_id"] = recovery_release
             entry["operation"] = {
                 "agent_decision_times": ["08:50", "11:00"],

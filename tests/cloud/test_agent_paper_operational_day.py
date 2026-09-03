@@ -380,19 +380,27 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         self.assertIn("aiql-agent-paper-recovery-activate.timer", source)
         self.assertIn("OnCalendar=Fri 2026-09-04 08:46:00 Asia/Taipei", source)
+        self.assertIn("aiql-agent-paper-recovery-premarket.timer", source)
+        self.assertIn("OnCalendar=Fri 2026-09-04 08:50:00 Asia/Taipei", source)
+        self.assertIn("aiql-agent-paper-recovery-session.timer", source)
+        self.assertIn("OnCalendar=Fri 2026-09-04 09:10:00 Asia/Taipei", source)
+        self.assertIn("aiql-agent-paper-normal-schedule-restore.timer", source)
+        self.assertIn("OnCalendar=Sat 2026-09-05 00:05:00 Asia/Taipei", source)
         self.assertIn("Persistent=true", source)
         recovery = source[source.index("recover_and_activate_delayed_paper() {"):source.index("install_systemd() {")]
         self.assertLess(recovery.index("recover-agent-paper-context"), recovery.index("recovery-status"))
         self.assertLess(recovery.index("recovery-status"), recovery.index("complete-recovery"))
-        self.assertLess(recovery.index("complete-recovery"), recovery.index(" activate "))
-        self.assertIn("paper-controls/r23/activate.json", source)
+        self.assertLess(recovery.index("complete-recovery"), recovery.index(" activate-delayed "))
+        self.assertIn("paper-controls/r24/activate.json", source)
         self.assertIn("require_agent_paper_runtime_safe_paused", recovery)
         self.assertIn("09:05", recovery)
         preparation_gate = source[source.index('case "$action" in'):source.index('case "$action" in', source.index('case "$action" in') + 1)]
         self.assertIn("rehearse|rehearse-input|prepare-release)", preparation_gate)
         activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release)", 1)[1]
-        self.assertIn("activate|replay-entry", activation_gate)
+        self.assertIn("activate|activate-delayed|replay-entry", activation_gate)
         self.assertIn('test ! -e "$RECOVERY_GATE"', activation_gate)
+        self.assertIn("restore_normal_daily_schedule()", source)
+        self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', source)
 
     def test_qualified_single_day_trial_is_isolated_and_disabled_by_default(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
