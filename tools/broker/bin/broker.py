@@ -1979,7 +1979,7 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 quantity_reduction_sent = True
                 try:
                     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                        api.update_order(trade=trade, qty=remaining_quantity, timeout=5000)
+                        api.update_order(trade=trade, qty=0, timeout=5000)
                         api.update_status(account=account, timeout=5000)
                         trade = unique_simulation_trade(
                             list(api.list_trades() or []),

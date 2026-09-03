@@ -101,6 +101,7 @@ class FakeSimulationApi:
         self.update_status_calls = 0
         self.cancel_order_calls = 0
         self.update_order_calls = 0
+        self.last_update_qty: int | None = None
         self.trades: list[SimpleNamespace] = []
         contract = SimpleNamespace(
             code="TXFR1",
@@ -187,8 +188,9 @@ class FakeSimulationApi:
 
     def update_order(self, *, trade: SimpleNamespace, qty: int, timeout: int) -> None:
         self.update_order_calls += 1
+        self.last_update_qty = qty
         trade.status.status = "Cancelled"
-        trade.status.cancel_quantity = qty
+        trade.status.cancel_quantity = trade.status.order_quantity
 
 
 class FakeFuturesOrder:
@@ -2374,7 +2376,7 @@ class BrokerCliTest(unittest.TestCase):
             api.cancel_order_calls += 1
 
         def ignore_update(*, trade: SimpleNamespace, qty: int, timeout: int) -> None:
-            self.assertEqual((trade.status.order_quantity, qty, timeout), (1, 1, 5000))
+            self.assertEqual((trade.status.order_quantity, qty, timeout), (1, 0, 5000))
             api.update_order_calls += 1
 
         api.cancel_order = ignore_cancel  # type: ignore[method-assign]
@@ -2465,6 +2467,7 @@ class BrokerCliTest(unittest.TestCase):
         self.assertEqual(result["data"]["state"], "cancelled")
         self.assertEqual(api.cancel_order_calls, 1)
         self.assertEqual(api.update_order_calls, 1)
+        self.assertEqual(api.last_update_qty, 0)
 
     def test_simulation_recovery_cancels_one_exact_active_replay_order_without_local_artifacts(self) -> None:
         account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)
