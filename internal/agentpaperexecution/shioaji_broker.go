@@ -617,7 +617,7 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 	}
 }
 func validClientOrderID(value, cycleID string) bool {
-	return value == cycleID+"-entry" || value == cycleID+"-exit"
+	return value == cycleID+"-entry" || value == cycleID+"-exit" || value == cycleID+"-recovery-exit"
 }
 func digestText(value string) string {
 	sum := sha256.Sum256([]byte(value))

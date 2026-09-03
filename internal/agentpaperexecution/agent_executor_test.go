@@ -218,6 +218,77 @@ func TestAgentExecutorCanAdoptAndFlattenVerifiedPositionWithoutEntryDecision(t *
 	}
 }
 
+func TestAgentExecutorUsesOneRecoveryExitAfterVerifiedCancelledPrimaryExit(t *testing.T) {
+	at := time.Date(2026, 9, 3, 15, 5, 0, 0, taipei())
+	cycleID := "agent-paper-20260903"
+	primaryID := cycleID + "-exit"
+	broker := &recordingBroker{
+		snapshots: []AccountSnapshot{
+			snapshotFixture(at, -1, 0),
+			snapshotFixture(at, -1, 0),
+			snapshotFixture(at, 0, 0),
+		},
+		knownStatuses: map[string]OrderStatus{
+			primaryID: {ClientOrderID: primaryID, State: "cancelled", ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA},
+		},
+	}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	riskReduction := agentpaper.Decision{
+		TradingDate: "2026-09-03", Side: agentpaper.SideSell,
+		Strategy: agentpaper.StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper"},
+		Limits:   agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none",
+	}
+	if err = executor.AdoptForRiskReducingClose(context.Background(), riskReduction); err != nil {
+		t.Fatal(err)
+	}
+	if fills, closeErr := executor.Close(context.Background(), "end_of_day_safety"); closeErr != nil || fills != 1 {
+		t.Fatalf("fills=%d err=%v", fills, closeErr)
+	}
+	if len(broker.orders) != 1 || broker.orders[0].ClientOrderID != cycleID+"-recovery-exit" || broker.orders[0].PositionEffect != Close || broker.orders[0].Side != Buy {
+		t.Fatalf("recovery orders=%+v", broker.orders)
+	}
+}
+
+func TestAgentExecutorClientOrderIDsAllowOnlyOneBoundedRecoveryExit(t *testing.T) {
+	cycleID := "agent-paper-20260903"
+	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit"} {
+		if !validClientOrderID(id, cycleID) {
+			t.Fatalf("expected allowed client order id %s", id)
+		}
+	}
+	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-recovery-exit-2", "agent-paper-20260904-recovery-exit"} {
+		if validClientOrderID(id, cycleID) {
+			t.Fatalf("unexpected allowed client order id %s", id)
+		}
+	}
+}
+
+func TestAgentExecutorRecoveryExitRequiresCancelledPrimaryAndHasNoSecondFallback(t *testing.T) {
+	cycleID := "agent-paper-20260903"
+	primaryID := cycleID + "-exit"
+	recoveryID := cycleID + "-recovery-exit"
+	status := func(id, state string) OrderStatus {
+		return OrderStatus{ClientOrderID: id, State: state, ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}
+	}
+	broker := &recordingBroker{knownStatuses: map[string]OrderStatus{primaryID: status(primaryID, "submitted")}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, resolveErr := executor.exitClientOrderID(context.Background()); resolveErr != nil || id != primaryID {
+		t.Fatalf("submitted primary id=%q err=%v", id, resolveErr)
+	}
+
+	broker.knownStatuses[primaryID] = status(primaryID, "cancelled")
+	broker.knownStatuses[recoveryID] = status(recoveryID, "cancelled")
+	if id, resolveErr := executor.exitClientOrderID(context.Background()); !errors.Is(resolveErr, ErrBrokerStateUnknown) || id != "" {
+		t.Fatalf("second recovery id=%q err=%v", id, resolveErr)
+	}
+}
+
 func TestAgentExecutorFinalReconcileRetriesOnlyTheReadOnlySnapshot(t *testing.T) {
 	at := time.Date(2026, 8, 26, 14, 45, 0, 0, taipei())
 	broker := &recordingBroker{snapshotFailures: 1, snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0)}}
@@ -294,6 +365,7 @@ type recordingBroker struct {
 	opening           OpeningObservation
 	statusFailures    int
 	reconcileFailures int
+	knownStatuses     map[string]OrderStatus
 }
 
 func (b *recordingBroker) ReferencePrice(context.Context, string) (float64, error) {
@@ -323,13 +395,20 @@ func (b *recordingBroker) Snapshot(context.Context, string) (AccountSnapshot, er
 func (b *recordingBroker) Submit(_ context.Context, order AuthorizedOrder) (OrderStatus, error) {
 	b.operations = append(b.operations, "submit:"+order.ClientOrderID)
 	b.orders = append(b.orders, order)
-	return verifiedStatus(order.ClientOrderID), nil
+	status := verifiedStatus(order.ClientOrderID)
+	if b.knownStatuses != nil {
+		b.knownStatuses[order.ClientOrderID] = status
+	}
+	return status, nil
 }
 func (b *recordingBroker) Status(_ context.Context, id string) (OrderStatus, error) {
 	b.operations = append(b.operations, "status:"+id)
 	if b.statusFailures > 0 {
 		b.statusFailures--
 		return OrderStatus{}, errors.New("transient status failure")
+	}
+	if status, ok := b.knownStatuses[id]; ok {
+		return status, nil
 	}
 	return verifiedStatus(id), nil
 }
@@ -339,13 +418,19 @@ func (b *recordingBroker) Reconcile(_ context.Context, id string) (OrderStatus, 
 		b.reconcileFailures--
 		return OrderStatus{}, errors.New("transient reconciliation failure")
 	}
+	if status, ok := b.knownStatuses[id]; ok {
+		return status, nil
+	}
 	return verifiedStatus(id), nil
 }
 func (b *recordingBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
 	b.operations = append(b.operations, "cancel:"+id)
 	return OrderStatus{ClientOrderID: id, State: "cancelled", ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}, nil
 }
-func (b *recordingBroker) KnownOrder(string) bool { return false }
+func (b *recordingBroker) KnownOrder(id string) bool {
+	_, ok := b.knownStatuses[id]
+	return ok
+}
 
 func verifiedStatus(id string) OrderStatus {
 	return OrderStatus{ClientOrderID: id, State: "filled", Filled: true, ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}

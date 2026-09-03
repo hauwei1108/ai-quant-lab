@@ -265,7 +265,11 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		return 0, err
 	}
 	e.record("risk.exit", "succeeded", "", map[string]any{"reason_code": riskDecision.ReasonCode()})
-	clientOrderID := e.config.CycleID + "-exit"
+	clientOrderID, err := e.exitClientOrderID(ctx)
+	if err != nil {
+		e.record("broker.exit_identity", "failed", "broker_order_state_unknown", nil)
+		return 0, err
+	}
 	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: closeSide, PositionEffect: Close, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", LimitPrice: 0, RiskDecision: riskDecision}
 	e.record("order.exit_intent", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "reason": reason, "side": closeSide, "quantity": 1, "position_effect": Close, "price_type": "MKT"})
 	if err = e.config.Journal.Record(ctx, "agent_exit_submitted", map[string]any{"client_order_id": clientOrderID, "reason": reason, "submission_result": "pending_reconciliation"}, e.now()); err != nil {
@@ -305,6 +309,41 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 	e.lastOrderID = clientOrderID
 	e.fillsObserved++
 	return 1, nil
+}
+
+// exitClientOrderID preserves the canonical idempotency key unless the Broker
+// has externally verified that the primary exit was cancelled. In that one
+// case a single, deterministic recovery key is allowed so a safety process can
+// flatten the still-open position without deleting or rewriting the original
+// execution chain.
+func (e *AgentExecutor) exitClientOrderID(ctx context.Context) (string, error) {
+	primary := e.config.CycleID + "-exit"
+	if !e.config.Broker.KnownOrder(primary) {
+		return primary, nil
+	}
+	status, err := verifiedOrderState(ctx, e.config.Broker, primary)
+	if err != nil {
+		return "", errors.Join(ErrBrokerStateUnknown, err)
+	}
+	switch status.State {
+	case "submitted":
+		return primary, nil
+	case "cancelled":
+		recovery := e.config.CycleID + "-recovery-exit"
+		if !e.config.Broker.KnownOrder(recovery) {
+			return recovery, nil
+		}
+		recoveryStatus, recoveryErr := verifiedOrderState(ctx, e.config.Broker, recovery)
+		if recoveryErr != nil {
+			return "", errors.Join(ErrBrokerStateUnknown, recoveryErr)
+		}
+		if recoveryStatus.State == "submitted" {
+			return recovery, nil
+		}
+		return "", ErrBrokerStateUnknown
+	default:
+		return "", ErrBrokerStateUnknown
+	}
 }
 
 func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {

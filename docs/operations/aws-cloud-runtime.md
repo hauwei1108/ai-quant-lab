@@ -56,6 +56,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
 
+正常平倉單若已由券商外部驗證為 `cancelled`、但 Simulation 部位仍存在，獨立安全流程最多可使用同週期唯一的 `recovery-exit` 冪等鍵再次送出一口平倉。原單仍是 submitted、已成交或狀態不明時不得建立補救單；補救單也不得再次衍生另一個委託 ID。
+
 Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
 
 Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。

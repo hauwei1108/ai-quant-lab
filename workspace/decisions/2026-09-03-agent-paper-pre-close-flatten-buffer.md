@@ -6,7 +6,7 @@ owner: AI Hedge Fund Manager
 status: approved
 impact_scan_status: completed
 unresolved_items: 0
-decision_type: recurring_experimental_paper_close_schedule_correction
+decision_type: recurring_experimental_paper_close_schedule_and_bounded_recovery_correction
 decision_source: 使用者確認採用 A，將正常平倉改為 13:43、獨立安全歸零改為 13:44
 amends: aws-codex-agent-paper-schedule-20260824
 authority_effect: reduce_existing_fixed_daily_simulation_exposure_before_day_close
@@ -29,6 +29,7 @@ Owner 選擇把固定策略日常 Paper 的正常平倉提前至 13:43，並把�
 
 - 僅修改既有 TMF 日盤、固定 `tmf-foreign-options-agreement-only@0.1.0` 的日常 Experimental Paper 收盤時間。
 - Simulation only；Live 保持關閉。
-- 最多一口、最大計畫損失 TWD 4,000、停損、Risk、Broker 與策略判斷均不變。
+- 最多一口、最大計畫損失 TWD 4,000、停損、Risk 與策略判斷均不變。
+- 原平倉單只有在券商已驗證取消後，安全程序才可使用同週期唯一的 `recovery-exit` 冪等鍵再平倉一次；原單仍等待、已成交或狀態不明時不得建立補救單，也不得建立第二個 recovery key。
 - 不修改 Qualification Trial、夜盤、商品、策略選擇或交易權限。
 - 發布後只有在確認既有委託終態、零部位、外部對帳及 Recovery Gate 完成後，才可恢復四個日常 Paper timers。

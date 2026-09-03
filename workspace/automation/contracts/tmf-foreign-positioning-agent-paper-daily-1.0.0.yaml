@@ -25,6 +25,7 @@ principles:
   - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
   - AI 只在固定時點決策；AWS Runtime 有持倉時每 60 秒監控損益與停損。
   - 13:43 正常歸零，13:44 獨立保底歸零與對帳；兩次都在 13:45 日盤收盤前開始，安全完成後 timers 保持啟用。
+  - 正常平倉單經券商外部驗證為 cancelled 且部位仍存在時，安全流程最多使用同週期唯一 recovery-exit 再平倉一次；不得在 submitted、filled 或 unknown 時重送，也不得開倉或增加口數。
   - 只有無法確認或建立安全終態時才停用 timers 並建立 Recovery Gate。
 schedules:
   - schedule_id: agent-paper-premarket
