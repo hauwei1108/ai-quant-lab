@@ -177,6 +177,9 @@ func (p Plan) validate(trial bool) error {
 	if p.Phases.Session.StartAt != p.Phases.PremarketDecision.DeadlineAt || p.Phases.IntradayDecision.ApplyAt != p.Phases.IntradayDecision.DeadlineAt || p.Phases.Session.ProtectiveStopPollSeconds != 60 || p.Phases.Close.RequiredPosition != 0 || p.Phases.Close.ExternalReconciliation != "required" {
 		return fmt.Errorf("%w: runtime safety", ErrPlanInvalid)
 	}
+	if !trial && (p.Phases.Close.PrimaryFlattenAt != (ClockTime{Hour: 13, Minute: 43}) || p.Phases.Close.IndependentSafetyAt != (ClockTime{Hour: 13, Minute: 44})) {
+		return fmt.Errorf("%w: daily flatten attempts must start before the 13:45 day-session close", ErrPlanInvalid)
+	}
 	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != "flatten" || p.Phases.IntradayDecision.MissingWithoutPositionEffect != "cash" {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
 	}

@@ -1,0 +1,34 @@
+---
+decision_schema_version: 1
+decision_id: agent-paper-pre-close-flatten-buffer-20260903
+created_at: 2026-09-03T14:20:00+08:00
+owner: AI Hedge Fund Manager
+status: approved
+impact_scan_status: completed
+unresolved_items: 0
+decision_type: recurring_experimental_paper_close_schedule_correction
+decision_source: 使用者確認採用 A，將正常平倉改為 13:43、獨立安全歸零改為 13:44
+amends: aws-codex-agent-paper-schedule-20260824
+authority_effect: reduce_existing_fixed_daily_simulation_exposure_before_day_close
+investment_decision: unchanged_fixed_strategy_or_cash
+risk_approval: existing_one_contract_twd_4000_only
+execution_authorization: simulation_only
+paper_expansion_permitted: false
+live_effect: none
+---
+
+# Agent Paper pre-close flatten buffer
+
+## Human decision
+
+2026-09-03 的日常 Experimental Paper 在 13:45 才開始執行正常平倉。Risk 與 Broker 處理完成時日盤已收盤，模擬平倉單成為下一交易時段的預約單，13:46 無法證明零部位。
+
+Owner 選擇把固定策略日常 Paper 的正常平倉提前至 13:43，並把獨立安全歸零與對帳提前至 13:44。兩次處理都必須在 TAIFEX 日盤 13:45 收盤前開始；不得再把市場收盤時間當成開始送單時間。
+
+## Boundary
+
+- 僅修改既有 TMF 日盤、固定 `tmf-foreign-options-agreement-only@0.1.0` 的日常 Experimental Paper 收盤時間。
+- Simulation only；Live 保持關閉。
+- 最多一口、最大計畫損失 TWD 4,000、停損、Risk、Broker 與策略判斷均不變。
+- 不修改 Qualification Trial、夜盤、商品、策略選擇或交易權限。
+- 發布後只有在確認既有委託終態、零部位、外部對帳及 Recovery Gate 完成後，才可恢復四個日常 Paper timers。

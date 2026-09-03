@@ -8,15 +8,15 @@ timezone: Asia/Taipei
 purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260901-r20
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260903-r21
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
   live_effect: none
-runtime_image_decision: workspace/decisions/2026-09-01-resume-fixed-paper-after-planned-pause.md
+runtime_image_decision: workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
+decision: workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md
 operation_log_decision: workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
@@ -24,7 +24,7 @@ principles:
   - 資料、Context、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
   - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
   - AI 只在固定時點決策；AWS Runtime 有持倉時每 60 秒監控損益與停損。
-  - 13:45 正常歸零，13:46 獨立保底歸零與對帳；安全完成後 timers 保持啟用。
+  - 13:43 正常歸零，13:44 獨立保底歸零與對帳；兩次都在 13:45 日盤收盤前開始，安全完成後 timers 保持啟用。
   - 只有無法確認或建立安全終態時才停用 timers 並建立 Recovery Gate。
 schedules:
   - schedule_id: agent-paper-premarket
@@ -70,7 +70,7 @@ schedules:
       stopped_risk_rejected: [risk_rejected_zero_order_reconciled]
       failed_closed: [unsafe_or_unknown]
     required_events: [completed_08_46_observation, intraday_recheck, end_of_day_flat, external_reconciliation]
-    safety_timer: "13:46"
+    safety_timer: "13:44"
   - schedule_id: agent-paper-failure-safety
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd_on_failure
@@ -88,7 +88,7 @@ schedules:
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd
     session: day
-    scheduled_time: "13:46"
+    scheduled_time: "13:44"
     start_deadline_seconds: 60
     terminal_deadline_seconds: 900
     allowed_outcomes: [safe_cash, flat_reconciled, failed_closed]

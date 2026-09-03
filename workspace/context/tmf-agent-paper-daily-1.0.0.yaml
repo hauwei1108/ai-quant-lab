@@ -23,5 +23,5 @@ activation_requires:
   - same_runtime_zero_order_rehearsal
   - recurring_experimental_paper_entry
   - at_least_one_eligible_strategy
-decision: workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md
+decision: workspace/decisions/2026-09-03-agent-paper-pre-close-flatten-buffer.md
 day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml

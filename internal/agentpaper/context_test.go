@@ -11,7 +11,7 @@ import (
 func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	root := t.TempDir()
 	paths := []string{
-		"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
+		paperDailyDecisionPath,
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
 		"workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",

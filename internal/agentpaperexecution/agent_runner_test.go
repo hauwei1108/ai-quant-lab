@@ -22,10 +22,10 @@ func TestRecordAgentSessionSchedulePersistsReadOnlyTimingEvidence(t *testing.T) 
 	at := time.Date(2026, 9, 3, 8, 35, 0, 0, taipei())
 	trace := &recordingOperationLog{}
 	decision := agentpaper.Decision{CycleID: "agent-paper-20260903", TradingDate: "2026-09-03", Strategy: agentpaper.StrategyBinding{ID: "strategy", Version: "1.0.0"}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}}
-	recordAgentSessionSchedule(AgentSessionConfig{OperationLog: trace}, decision, at.Add(12*time.Minute), at.Add(2*time.Hour+45*time.Minute), at.Add(5*time.Hour+10*time.Minute), at)
+	recordAgentSessionSchedule(AgentSessionConfig{OperationLog: trace}, decision, at.Add(12*time.Minute), at.Add(2*time.Hour+45*time.Minute), at.Add(5*time.Hour+8*time.Minute), at)
 
 	event := operationEvent(t, trace.events, "runtime.session_schedule")
-	if event.Component != "runtime" || event.Details["eod_flat_at"] != "2026-09-03T13:45:00+08:00" || event.Details["maximum_contracts"] != 1 || event.Details["maximum_planned_loss_twd"] != float64(4000) {
+	if event.Component != "runtime" || event.Details["eod_flat_at"] != "2026-09-03T13:43:00+08:00" || event.Details["maximum_contracts"] != 1 || event.Details["maximum_planned_loss_twd"] != float64(4000) {
 		t.Fatalf("schedule event=%+v", event)
 	}
 	if _, err := operationlog.Normalize(event); err != nil {
@@ -319,7 +319,7 @@ func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, str
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-24-aws-codex-agent-paper-schedule.md")),
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-09-03-agent-paper-pre-close-flatten-buffer.md")),
 		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
 		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
 		DayPlanSHA256:             digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")),

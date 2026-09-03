@@ -32,7 +32,7 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 		"primary_flatten": plan.Phases.Close.PrimaryFlattenAt.On(day, Taipei()).Format("15:04"),
 		"safety":          plan.Phases.Close.IndependentSafetyAt.On(day, Taipei()).Format("15:04"),
 	}
-	expected := map[string]string{"premarket": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:45", "safety": "13:46"}
+	expected := map[string]string{"premarket": "08:15", "session": "08:35", "opening": "08:46", "entry": "08:47", "intraday": "11:00", "intraday_apply": "11:20", "primary_flatten": "13:43", "safety": "13:44"}
 	for key, expectedValue := range expected {
 		if want[key] != expectedValue {
 			t.Fatalf("%s=%s, want %s", key, want[key], expectedValue)
@@ -40,13 +40,33 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 	}
 }
 
+func TestDailyPlanKeepsBothFlattenAttemptsBeforeDaySessionClose(t *testing.T) {
+	plan := validTestPlan(t)
+	day := time.Date(2026, 9, 3, 0, 0, 0, 0, Taipei())
+	primary := plan.Phases.Close.PrimaryFlattenAt.On(day, Taipei())
+	safety := plan.Phases.Close.IndependentSafetyAt.On(day, Taipei())
+	marketClose := time.Date(2026, 9, 3, 13, 45, 0, 0, Taipei())
+
+	if primary.Format("15:04") != "13:43" {
+		t.Fatalf("primary flatten starts at %s, want 13:43", primary.Format("15:04"))
+	}
+	if safety.Format("15:04") != "13:44" {
+		t.Fatalf("independent safety starts at %s, want 13:44", safety.Format("15:04"))
+	}
+	if !primary.Before(safety) || !safety.Before(marketClose) {
+		t.Fatalf("flatten attempts must both precede day-session close: primary=%s safety=%s close=%s", primary.Format(time.RFC3339), safety.Format(time.RFC3339), marketClose.Format(time.RFC3339))
+	}
+}
+
 func TestPlanCannotGrantLiveSwitchingOrMoreRisk(t *testing.T) {
 	plan := validTestPlan(t)
 	for name, mutate := range map[string]func(*Plan){
-		"live":      func(value *Plan) { value.LiveEffect = "orders" },
-		"contracts": func(value *Plan) { value.Limits.MaximumTotalContracts = 2 },
-		"loss":      func(value *Plan) { value.Limits.MaximumPlannedLossTWD = 4001 },
-		"switch":    func(value *Plan) { value.Limits.MaximumSwitchesPerDay = 1 },
+		"live":                 func(value *Plan) { value.LiveEffect = "orders" },
+		"contracts":            func(value *Plan) { value.Limits.MaximumTotalContracts = 2 },
+		"loss":                 func(value *Plan) { value.Limits.MaximumPlannedLossTWD = 4001 },
+		"switch":               func(value *Plan) { value.Limits.MaximumSwitchesPerDay = 1 },
+		"late_primary_flatten": func(value *Plan) { value.Phases.Close.PrimaryFlattenAt = ClockTime{Hour: 13, Minute: 45} },
+		"late_safety_flatten":  func(value *Plan) { value.Phases.Close.IndependentSafetyAt = ClockTime{Hour: 13, Minute: 46} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := plan
@@ -66,7 +86,7 @@ func TestSessionSystemdTimeoutIsDerivedFromThePlan(t *testing.T) {
 	}
 	for _, timer := range timers {
 		if timer.Action == ActionSession {
-			if timer.TimeoutSeconds != 18_960 {
+			if timer.TimeoutSeconds != 18_840 {
 				t.Fatalf("session timeout=%d", timer.TimeoutSeconds)
 			}
 			return

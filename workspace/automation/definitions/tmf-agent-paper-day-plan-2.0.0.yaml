@@ -36,8 +36,8 @@ phases:
     missing_with_position_effect: flatten
     missing_without_position_effect: cash
   close:
-    primary_flatten_at: "13:45"
-    independent_safety_at: "13:46"
+    primary_flatten_at: "13:43"
+    independent_safety_at: "13:44"
     independent_safety_deadline_at: "13:59"
     failure_safety_deadline_at: "14:00"
     required_position: 0
