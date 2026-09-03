@@ -1962,15 +1962,37 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 request["custom_field"],
             )
             api.cancel_order(trade, timeout=5000)
-            api.update_status(trade=trade, timeout=5000)
+            # Shioaji's futures cancellation flow requires an account refresh
+            # after cancel_order before the terminal status is authoritative.
+            api.update_status(account=account, timeout=5000)
+            trade = unique_simulation_trade(
+                list(api.list_trades() or []),
+                request["custom_field"],
+            )
         status = simulation_order_status(trade)
+    external_state = safe_execution_state(status)
+    if external_state not in {"cancelled", "filled", "rejected"}:
+        append_execution_event(
+            execution_dir,
+            request_hash,
+            events,
+            hashes,
+            event_type="cancel-unconfirmed",
+            state=external_state,
+            broker_status=status,
+        )
+        raise CliError(
+            7,
+            "execution_cancel_unconfirmed",
+            "Simulation 委託取消後仍為活動狀態",
+        )
     event_path, event_hash = append_execution_event(
         execution_dir,
         request_hash,
         events,
         hashes,
-        event_type="cancelled",
-        state="cancelled",
+        event_type="cancelled" if external_state == "cancelled" else "external-terminal",
+        state=external_state,
         broker_status=status,
     )
     return (
@@ -1979,7 +2001,7 @@ def command_execution_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], 
             data={
                 "mode": "simulation",
                 "client_order_id": args.client_order_id,
-                "state": "cancelled",
+                "state": external_state,
                 "cancel_sent": True,
                 "broker_status": status,
                 "shioaji_version": version,

@@ -113,6 +113,7 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - 永豐模擬測試 Adapter 固定使用官方要求的 `FuturesOCType.Auto`；Risk 核准的 `position_effect` 仍保留於 Authorization 與稽核，不能由 Agent 修改。
 - `execution-status` 預設只驗證本地事件鏈；Simulation 指定 `--refresh` 時會登入模擬環境，以 `custom_field` 唯一對應委託並追加外部狀態事件。
 - `execution-cancel` 只允許取消同一 `client_order_id`；Simulation 必須以不可逆 `custom_field` 安全找到唯一委託，找不到即停止。
+- Simulation `execution-cancel` 呼叫券商後必須再次確認外部狀態已是 cancelled、filled 或 rejected；仍為 Submitted／PreSubmitted 時記錄未確認事件並失敗關閉，不得回報已取消或允許補救單。
 - `execution-reconcile` 核對 Authorization 雜湊、精確 order、task 與事件鏈；Simulation 只有指定 `--refresh` 且外部狀態與最後事件一致時，才回傳 `external_state_verified: true`。
 - 每個 Request 與 Event 都使用 SHA-256 串接，事件只能新增、不得覆寫。
 - 相同 `client_order_id` 重送只回放狀態；若綁定不同 Authorization 則拒絕。

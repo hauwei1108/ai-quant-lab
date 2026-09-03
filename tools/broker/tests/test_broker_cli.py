@@ -2354,6 +2354,56 @@ class BrokerCliTest(unittest.TestCase):
         self.assertTrue(reconciled["data"]["matched"])
         self.assertTrue(reconciled["data"]["external_state_verified"])
 
+    def test_simulation_cancel_fails_closed_when_broker_keeps_order_active(self) -> None:
+        account = SimpleNamespace(
+            account_type="F",
+            broker_id="F002000",
+            account_id="1234567",
+            signed=False,
+        )
+        api = FakeSimulationApi(account)
+
+        def ignore_cancel(_trade: SimpleNamespace, timeout: int) -> None:
+            self.assertEqual(timeout, 5000)
+            api.cancel_order_calls += 1
+
+        api.cancel_order = ignore_cancel  # type: ignore[method-assign]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            authorization = write_execution_authorization(temp_dir, mode="simulation")
+            submit_args = SimpleNamespace(
+                context=str(context),
+                authorization=str(authorization),
+                client_order_id="exec-sim-active-after-cancel",
+                dry_run=False,
+                confirm_simulation=True,
+                confirm_taiwan_ip=False,
+            )
+            cancel_args = SimpleNamespace(
+                context=str(context),
+                client_order_id=submit_args.client_order_id,
+                dry_run=False,
+                confirm_simulation=True,
+                confirm_taiwan_ip=False,
+            )
+            with (
+                patch.object(
+                    broker_cli,
+                    "validate_simulation_test_window",
+                    return_value=datetime(2026, 9, 3, 15, 10, tzinfo=ZoneInfo("Asia/Taipei")),
+                ),
+                patch.object(
+                    broker_cli,
+                    "simulation_session",
+                    side_effect=lambda **_: fake_simulation_session(account, api),
+                ),
+            ):
+                broker_cli.command_execution_submit(submit_args)
+                with self.assertRaises(broker_cli.CliError) as raised:
+                    broker_cli.command_execution_cancel(cancel_args)
+        self.assertEqual(raised.exception.error_code, "execution_cancel_unconfirmed")
+        self.assertEqual(api.cancel_order_calls, 1)
+
     def test_simulation_recovery_cancels_one_exact_active_replay_order_without_local_artifacts(self) -> None:
         account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)
         api = FakeSimulationApi(account)
