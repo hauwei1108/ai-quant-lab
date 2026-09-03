@@ -90,6 +90,7 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 ## Recovery
 
 - 一般程式發布由同一次 AWS release 自動回復。
+- Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有四個日常 timers 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。
 - Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
 - Watchdog 每五分鐘檢查 Paper Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。Live skeleton 不受 Watchdog 啟動。

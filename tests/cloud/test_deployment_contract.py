@@ -676,12 +676,27 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', user_data)
         self.assertIn("flock -x 9", user_data)
         self.assertIn(
-            "recovery in progress; only status, logs, and complete-recovery are allowed",
+            "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
             user_data,
         )
         start_watchdog = user_data.index("systemctl start aiql-watchdog.timer")
         clear_gate = user_data.index('rm -f "$RECOVERY_GATE"')
         self.assertLess(start_watchdog, clear_gate)
+
+    def test_simulation_recovery_gate_allows_only_safe_paused_release_repair(self) -> None:
+        script = self.host_control_script
+        self.assertIn("paper_daily_schedule_safe_paused()", script)
+        release = script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
+        self.assertIn('if test -e "$RECOVERY_GATE"; then', release)
+        self.assertIn("paper_daily_schedule_safe_paused", release)
+        self.assertIn("Live must remain stopped during Paper recovery release", release)
+        dispatch = script.split('action="$1"', 1)[1].split('case "$action" in', 2)[1]
+        self.assertIn("run-host-tool|recover-agent-paper-context|release)", dispatch)
+        self.assertIn(
+            "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
+            script,
+        )
+        self.assertIn('if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then', script)
 
     def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
         repository = self.resources["RuntimeRepository"]["Properties"]

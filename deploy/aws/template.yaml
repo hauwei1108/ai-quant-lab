@@ -424,6 +424,7 @@ Resources:
               RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
               CONTROL_LOCK="/var/lib/aiql-host/control.lock"
               HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
+              recovery_release=false
               install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
               install -d -m 0700 /var/lib/aiql-host
 
@@ -588,6 +589,20 @@ Resources:
                 done
               }
 
+              paper_daily_schedule_safe_paused() {
+                local unit enabled active
+                for unit in \
+                  aiql-agent-paper-decision-premarket.timer \
+                  aiql-agent-paper-decision-intraday.timer \
+                  aiql-agent-paper-session.timer \
+                  aiql-agent-paper-eod.timer; do
+                  enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+                  active=$(systemctl is-active "$unit" 2>/dev/null || true)
+                  test "$enabled" = disabled || return 1
+                  test "$active" = inactive || return 1
+                done
+              }
+
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
@@ -642,7 +657,7 @@ Resources:
                 base="/srv/aiql/$environment"
                 current="/srv/aiql/deployments/$environment.current"
                 previous="/srv/aiql/deployments/$environment.previous"
-                if test "$environment" = paper && test -e "$RECOVERY_GATE"; then
+                if test "$environment" = paper && test -e "$RECOVERY_GATE" && test "$recovery_release" != true; then
                   echo "Paper recovery requires approved Broker reconciliation" >&2
                   exit 1
                 fi
@@ -823,11 +838,16 @@ Resources:
               }
 
               release_paper_candidate() {
-                local image="$1" previous="" daily_schedule_was_active=false
+                local image="$1" previous="" daily_schedule_was_active=false recovery_release=false recovery_gate_retained=false live_state
                 require_image_digest "$image"
                 require_paper_services_idle
                 if paper_daily_schedule_active; then daily_schedule_was_active=true; fi
-                test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires approved Broker reconciliation" >&2; return 1; }
+                if test -e "$RECOVERY_GATE"; then
+                  paper_daily_schedule_safe_paused || { echo "Paper recovery release requires all daily timers safely paused" >&2; return 1; }
+                  live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+                  test "$live_state" != running || { echo "Live must remain stopped during Paper recovery release" >&2; return 1; }
+                  recovery_release=true
+                fi
                 test ! -s /srv/aiql/deployments/paper.current || previous=$(cat /srv/aiql/deployments/paper.current)
 
                 reclaim_unused_docker_images
@@ -849,7 +869,8 @@ Resources:
 
                 require_paper_services_idle
                 if deploy_container paper "$image" && wait_healthy paper && install_agent_paper_host_control required; then
-                  echo "Paper release succeeded image=$image transaction_authority=false live_effect=none"
+                  if test -e "$RECOVERY_GATE"; then recovery_gate_retained=true; fi
+                  echo "Paper release succeeded image=$image recovery_gate_retained=$recovery_gate_retained transaction_authority=false live_effect=none"
                   return 0
                 fi
 
@@ -894,7 +915,7 @@ Resources:
               shift
               case "$action" in
                 status|logs|container-name) ;;
-                run-host-tool|recover-agent-paper-context)
+                run-host-tool|recover-agent-paper-context|release)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   ;;
@@ -906,7 +927,7 @@ Resources:
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   if test -e "$RECOVERY_GATE"; then
-                    echo "recovery in progress; only status, logs, and complete-recovery are allowed" >&2
+                    echo "recovery in progress; only status, logs, release repair, and complete-recovery are allowed" >&2
                     exit 1
                   fi
                   ;;
