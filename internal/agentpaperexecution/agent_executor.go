@@ -39,6 +39,7 @@ type AgentExecutor struct {
 	pendingOrderID          string
 	fillsObserved           int
 	protectiveMarketLossTWD float64
+	protectiveStopPriceTWD  float64
 }
 
 func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
@@ -114,7 +115,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		e.record("broker.snapshot.initial", "failed", "broker_snapshot_invalid", map[string]any{"position": snapshot.Position, "verified": snapshot.Verified})
 		return 0, fmt.Errorf("%w: initial snapshot", ErrBrokerStateUnknown)
 	}
-	e.record("broker.snapshot.initial", "succeeded", "", map[string]any{"position": snapshot.Position, "verified": snapshot.Verified})
+	e.record("broker.snapshot.initial", "succeeded", "", e.snapshotDetails(snapshot))
 	request, err := e.riskRequest(decision)
 	if err != nil {
 		e.record("risk.request", "failed", "risk_request_invalid", nil)
@@ -124,19 +125,20 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	if decision.Side == agentpaper.SideSell {
 		side = Sell
 	}
+	e.protectiveStopPriceTWD = protectiveStopPrice(request, side, observation.Close)
 	e.record("risk.evaluate", "started", "", map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": decision.Limits.MaximumPlannedLossTWD})
 	riskDecision, err := evaluateRisk(ctx, request, snapshot, Open, side, observation.Close, e.now())
 	if err != nil {
 		e.record("risk.evaluate", "failed", operationErrorCode(err), map[string]any{"reason_code": riskDecision.ReasonCode()})
 		return 0, err
 	}
-	e.record("risk.evaluate", "succeeded", "", map[string]any{"reason_code": riskDecision.ReasonCode()})
+	e.record("risk.evaluate", "succeeded", "", map[string]any{"reason_code": riskDecision.ReasonCode(), "stop_price_twd": e.protectiveStopPriceTWD, "planned_loss_twd": request.ProtectiveStopLossTWD})
 	if err = e.config.Journal.Record(ctx, "agent_risk_approved", map[string]any{"reason_code": riskDecision.ReasonCode(), "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version}, e.now()); err != nil {
 		return 0, err
 	}
 	clientOrderID := e.config.CycleID + "-entry"
 	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: side, PositionEffect: Open, Quantity: 1, PriceType: "LMT", TimeInForce: "ROD", LimitPrice: observation.Close, RiskDecision: riskDecision}
-	e.record("order.intent", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "side": side, "quantity": 1, "position_effect": Open, "price_type": "LMT"})
+	e.record("order.intent", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "side": side, "quantity": 1, "position_effect": Open, "price_type": "LMT", "limit_price_twd": observation.Close})
 	if err = e.config.Journal.Record(ctx, "agent_entry_submitted", map[string]any{"client_order_id": clientOrderID, "submission_result": "pending_reconciliation"}, e.now()); err != nil {
 		return 0, err
 	}
@@ -175,7 +177,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		e.record("broker.snapshot.entry", "failed", "broker_snapshot_invalid", nil)
 		return 0, fmt.Errorf("%w: entry snapshot", ErrBrokerStateUnknown)
 	}
-	e.record("broker.snapshot.entry", "succeeded", "", map[string]any{"position": post.Position})
+	e.record("broker.snapshot.entry", "succeeded", "", e.snapshotDetails(post))
 	if verified.State == "cancelled" {
 		if post.Position != 0 {
 			return 0, fmt.Errorf("%w: cancelled entry position mismatch", ErrBrokerStateUnknown)
@@ -187,7 +189,11 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		return 0, fmt.Errorf("%w: entry position mismatch", ErrBrokerStateUnknown)
 	}
 	e.fillsObserved++
-	e.record("entry.result", "succeeded", "", map[string]any{"state": "filled", "position": post.Position})
+	details := e.snapshotDetails(post)
+	details["client_order_id"] = clientOrderID
+	details["state"] = "filled"
+	details["filled"] = true
+	e.record("entry.result", "succeeded", "", details)
 	return 1, nil
 }
 
@@ -243,7 +249,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		e.record("broker.snapshot.close", "failed", "broker_snapshot_invalid", map[string]any{"position": snapshot.Position})
 		return 0, fmt.Errorf("%w: close snapshot", ErrBrokerStateUnknown)
 	}
-	e.record("broker.snapshot.close", "succeeded", "", map[string]any{"position": snapshot.Position})
+	e.record("broker.snapshot.close", "succeeded", "", e.snapshotDetails(snapshot))
 	request, err := e.riskRequest(*e.current)
 	if err != nil {
 		return 0, err
@@ -261,7 +267,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 	e.record("risk.exit", "succeeded", "", map[string]any{"reason_code": riskDecision.ReasonCode()})
 	clientOrderID := e.config.CycleID + "-exit"
 	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: closeSide, PositionEffect: Close, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", LimitPrice: 0, RiskDecision: riskDecision}
-	e.record("order.exit_intent", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "reason": reason, "side": closeSide})
+	e.record("order.exit_intent", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "reason": reason, "side": closeSide, "quantity": 1, "position_effect": Close, "price_type": "MKT"})
 	if err = e.config.Journal.Record(ctx, "agent_exit_submitted", map[string]any{"client_order_id": clientOrderID, "reason": reason, "submission_result": "pending_reconciliation"}, e.now()); err != nil {
 		return 0, err
 	}
@@ -281,7 +287,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		e.record("broker.exit_reconcile", "failed", "broker_order_state_unknown", nil)
 		return 0, err
 	}
-	e.record("broker.exit_reconcile", "succeeded", "", map[string]any{"state": verified.State})
+	e.record("broker.exit_reconcile", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "state": verified.State, "filled": verified.Filled})
 	if err = e.config.Journal.Record(ctx, "agent_exit_reconciled", orderEvidence(verified), e.now()); err != nil {
 		return 0, err
 	}
@@ -294,7 +300,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		e.record("broker.snapshot.final", "failed", "final_position_not_flat", map[string]any{"position": post.Position})
 		return 0, ErrFinalPositionNotFlat
 	}
-	e.record("broker.snapshot.final", "succeeded", "", map[string]any{"position": 0})
+	e.record("broker.snapshot.final", "succeeded", "", e.snapshotDetails(post))
 	e.current = nil
 	e.lastOrderID = clientOrderID
 	e.fillsObserved++
@@ -318,7 +324,7 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 		e.record("broker.position_poll", "failed", "broker_snapshot_invalid", nil)
 		return false, ErrBrokerStateUnknown
 	}
-	e.record("broker.position_poll", "succeeded", "", map[string]any{"position": snapshot.Position})
+	e.record("broker.position_poll", "succeeded", "", e.snapshotDetails(snapshot))
 	return snapshot.Position != 0, nil
 }
 
@@ -418,7 +424,10 @@ func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64
 		threshold = maximumLossTWD - 80
 	}
 	exceeded := snapshot.Position != 0 && snapshot.DailyUnrealizedPNLTWD <= -threshold
-	e.record("risk.protective_stop_check", "succeeded", "", map[string]any{"position": snapshot.Position, "loss_exceeded": exceeded, "threshold_twd": threshold})
+	details := e.snapshotDetails(snapshot)
+	details["loss_exceeded"] = exceeded
+	details["threshold_twd"] = threshold
+	e.record("risk.protective_stop_check", "succeeded", "", details)
 	return exceeded, nil
 }
 
@@ -478,6 +487,32 @@ func (e *AgentExecutor) riskRequest(decision agentpaper.Decision) (Request, erro
 }
 
 func (e *AgentExecutor) now() time.Time { return e.config.Now().In(agentTaipei()) }
+
+func (e *AgentExecutor) snapshotDetails(snapshot AccountSnapshot) map[string]any {
+	details := map[string]any{
+		"position":               snapshot.Position,
+		"verified":               snapshot.Verified,
+		"as_of":                  snapshot.AsOf,
+		"daily_realized_pnl_twd": snapshot.DailyRealizedPNLTWD,
+		"unrealized_pnl_twd":     snapshot.DailyUnrealizedPNLTWD,
+	}
+	if snapshot.PositionProduct != "" {
+		details["product"] = snapshot.PositionProduct
+	}
+	if snapshot.PositionContract != "" {
+		details["contract"] = snapshot.PositionContract
+	}
+	if snapshot.AverageEntryPriceTWD > 0 {
+		details["entry_price_twd"] = snapshot.AverageEntryPriceTWD
+	}
+	if snapshot.MarkPriceTWD > 0 {
+		details["mark_price_twd"] = snapshot.MarkPriceTWD
+	}
+	if e.protectiveStopPriceTWD > 0 && snapshot.Position != 0 {
+		details["stop_price_twd"] = e.protectiveStopPriceTWD
+	}
+	return details
+}
 
 func orderEvidence(status OrderStatus) map[string]any {
 	return map[string]any{"client_order_id": status.ClientOrderID, "state": status.State, "external_verified": status.ExternalVerified, "request_sha256": status.RequestSHA256, "last_event_sha256": status.LastEventSHA256}

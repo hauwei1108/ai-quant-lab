@@ -250,6 +250,79 @@ type HistoricalDayResponse struct {
 	Trades      HistoricalTradesResponse `json:"trades"`
 	Timeline    TimelineResponse         `json:"timeline"`
 	System      SystemStatusResponse     `json:"system_status"`
+	Session     TradingSessionView       `json:"session"`
+}
+
+type TradingSessionState string
+
+const (
+	SessionWaitingForEntry TradingSessionState = "waiting_for_entry"
+	SessionEntrySubmitted  TradingSessionState = "entry_submitted"
+	SessionFilled          TradingSessionState = "filled"
+	SessionHolding         TradingSessionState = "holding"
+	SessionStopTriggered   TradingSessionState = "stop_triggered"
+	SessionExitSubmitted   TradingSessionState = "exit_submitted"
+	SessionFlat            TradingSessionState = "flat"
+	SessionCompleted       TradingSessionState = "completed"
+	SessionFailedClosed    TradingSessionState = "failed_closed"
+	SessionNoPosition      TradingSessionState = "no_active_position"
+)
+
+type TradingSessionView struct {
+	State                *TradingSessionState `json:"state"`
+	Strategy             *SessionStrategyView `json:"strategy"`
+	Position             PositionView         `json:"position"`
+	TodayRealizedPNLTWD  *float64             `json:"today_realized_pnl_twd"`
+	TodayFeesTWD         *float64             `json:"today_fees_twd"`
+	HoldingSince         *time.Time           `json:"holding_since"`
+	EODFlatAt            *time.Time           `json:"eod_flat_at"`
+	NextExpectedAction   *string              `json:"next_expected_action"`
+	DistanceToStopPoints *float64             `json:"distance_to_stop_points"`
+	Risk                 SessionRiskView      `json:"risk"`
+	Orders               []SessionOrderView   `json:"orders"`
+	PriceSeries          []SessionPricePoint  `json:"price_series"`
+	Timeline             []TimelineEvent      `json:"timeline"`
+	UnknownFields        []string             `json:"unknown_fields"`
+}
+
+type SessionStrategyView struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	Action  string `json:"action"`
+	Side    string `json:"side,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+type SessionRiskView struct {
+	Status                string     `json:"status"`
+	PositionContracts     *int       `json:"position_contracts"`
+	MaximumContracts      *int       `json:"maximum_contracts"`
+	MaximumPlannedLossTWD *float64   `json:"maximum_planned_loss_twd"`
+	StopActive            *bool      `json:"stop_active"`
+	DailyLossWithinLimit  *bool      `json:"daily_loss_within_limit"`
+	EODFlatArmed          *bool      `json:"eod_flat_armed"`
+	BrokerConnected       *bool      `json:"broker_connected"`
+	AsOf                  *time.Time `json:"as_of"`
+}
+
+type SessionOrderView struct {
+	ClientOrderID string     `json:"client_order_id"`
+	Effect        string     `json:"effect"`
+	Side          *string    `json:"side"`
+	Quantity      *int       `json:"quantity"`
+	PriceType     *string    `json:"price_type"`
+	LimitPriceTWD *float64   `json:"limit_price_twd"`
+	Status        string     `json:"status"`
+	SubmittedAt   *time.Time `json:"submitted_at"`
+	ConfirmedAt   *time.Time `json:"confirmed_at"`
+	FillPriceTWD  *float64   `json:"fill_price_twd"`
+	ExitReason    *string    `json:"exit_reason"`
+}
+
+type SessionPricePoint struct {
+	At               time.Time `json:"at"`
+	PriceTWD         float64   `json:"price_twd"`
+	UnrealizedPNLTWD *float64  `json:"unrealized_pnl_twd"`
 }
 
 type ResponseMeta struct {

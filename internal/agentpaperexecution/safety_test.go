@@ -108,7 +108,7 @@ func TestShioajiBrokerAcceptsSDKNoiseOnlyBeforeTheFinalEnvelope(t *testing.T) {
 }
 
 func TestSimulationTMFPositionRejectsOtherProducts(t *testing.T) {
-	_, _, err := simulationTMFPosition([]simulationPosition{{Code: "TXFR1", Direction: "Buy", Quantity: 1}})
+	_, _, _, _, _, _, err := simulationTMFPosition([]simulationPosition{{Code: "TXFR1", Direction: "Buy", Quantity: 1}})
 	if !errors.Is(err, ErrBrokerStateUnknown) {
 		t.Fatalf("err=%v", err)
 	}

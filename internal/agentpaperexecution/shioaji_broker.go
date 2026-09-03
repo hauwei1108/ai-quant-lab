@@ -141,7 +141,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot timestamp invalid", ErrBrokerStateUnknown)
 	}
-	position, pnl, err := simulationTMFPosition(snapshot.Positions)
+	position, pnl, positionProduct, positionContract, entryPrice, markPrice, err := simulationTMFPosition(snapshot.Positions)
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position invalid", ErrBrokerStateUnknown)
 	}
@@ -153,7 +153,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if available < 0 {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl}, nil
+	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl, PositionProduct: positionProduct, PositionContract: positionContract, AverageEntryPriceTWD: entryPrice, MarkPriceTWD: markPrice}, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
@@ -438,12 +438,14 @@ type simulationPosition struct {
 	PNL       float64 `json:"pnl"`
 }
 
-func simulationTMFPosition(positions []simulationPosition) (int, float64, error) {
+func simulationTMFPosition(positions []simulationPosition) (int, float64, string, string, float64, float64, error) {
 	position, pnl := 0, 0.0
+	var observed simulationPosition
 	for _, item := range positions {
 		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || item.Quantity != 1 || (item.Direction != "Buy" && item.Direction != "Sell") {
-			return 0, 0, ErrBrokerStateUnknown
+			return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
 		}
+		observed = item
 		if item.Direction == "Buy" {
 			position++
 		} else {
@@ -452,9 +454,12 @@ func simulationTMFPosition(positions []simulationPosition) (int, float64, error)
 		pnl += item.PNL
 	}
 	if position < -1 || position > 1 {
-		return 0, 0, ErrBrokerStateUnknown
+		return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
 	}
-	return position, pnl, nil
+	if len(positions) != 1 || position == 0 {
+		return position, pnl, "", "", 0, 0, nil
+	}
+	return position, pnl, "TMF", observed.Code, observed.Price, observed.LastPrice, nil
 }
 
 func matchesPaperArtifactPath(artifact, output, workspaceRoot string) bool {

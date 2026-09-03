@@ -90,6 +90,53 @@ func TestAgentExecutorTracePinpointsInitialBrokerSnapshotFailure(t *testing.T) {
 	}
 }
 
+func TestAgentExecutorPersistsReadOnlyActiveTradeMarketEvidence(t *testing.T) {
+	at := time.Date(2026, 9, 3, 8, 47, 0, 0, taipei())
+	active := snapshotFixture(at, -1, -1050)
+	active.PositionProduct = "TMF"
+	active.PositionContract = "TMF202609"
+	active.AverageEntryPriceTWD = 22_315
+	active.MarkPriceTWD = 22_210
+	active.DailyUnrealizedPNLTWD = 1_050
+	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 22_315, Close: 22_315, Completed: true}, snapshots: []AccountSnapshot{
+		snapshotFixture(at, 0, 0),
+		active,
+		active,
+	}}
+	trace := &recordingOperationLog{}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260903", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), TradingDate: "2026-09-03", OperationLog: trace, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-09-03", Action: agentpaper.ActionEnter, Side: agentpaper.SideSell, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "short", EffectiveSignal: "short", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-09-03", Contract: "202609", PriorClose: 22_300, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 392, ProtectiveStopDistancePoints: 392}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	if _, err = executor.Open(context.Background(), decision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = executor.HasPosition(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	risk := operationEvent(t, trace.events, "risk.evaluate")
+	if risk.Details["stop_price_twd"] != float64(22_707) || risk.Details["planned_loss_twd"] != float64(4000) {
+		t.Fatalf("risk details=%+v", risk.Details)
+	}
+	poll := operationEvent(t, trace.events, "broker.position_poll")
+	if poll.Details["product"] != "TMF" || poll.Details["contract"] != "TMF202609" || poll.Details["entry_price_twd"] != float64(22_315) || poll.Details["mark_price_twd"] != float64(22_210) || poll.Details["unrealized_pnl_twd"] != float64(1_050) || poll.Details["stop_price_twd"] != float64(22_707) {
+		t.Fatalf("position details=%+v", poll.Details)
+	}
+}
+
+func operationEvent(t *testing.T, events []operationlog.Event, stage string) operationlog.Event {
+	t.Helper()
+	for _, event := range events {
+		if event.Stage == stage && event.Status == "succeeded" {
+			return event
+		}
+	}
+	t.Fatalf("missing succeeded operation event %s", stage)
+	return operationlog.Event{}
+}
+
 func TestBoundedExecutionCauseKeepsOnlyRegisteredToolCode(t *testing.T) {
 	if got := boundedExecutionCause(errors.New("market opening-observation failed: opening_observation_incomplete"), "opening_observation_unavailable"); got != "opening_observation_incomplete" {
 		t.Fatalf("got=%s", got)

@@ -5,6 +5,7 @@ import {
   OverviewPanel,
   PerformancePanel,
   StrategiesPanel,
+  TradingSessionPanel,
   TradeDialog,
   TradesPanel,
 } from "./workspace/dashboard-pages";
@@ -20,6 +21,7 @@ import "./styles.css";
 
 const tabLabels: Record<Tab, [string, string]> = {
   overview: ["Overview", "總覽"],
+  session: ["Trading Session", "交易進行"],
   performance: ["Performance", "績效"],
   trades: ["Trades", "交易"],
   strategies: ["Strategies", "策略"],
@@ -179,8 +181,9 @@ function App() {
                 event.preventDefault();
                 const next =
                   event.key === "ArrowRight"
-                    ? (index + 1) % 5
-                    : (index + 4) % 5;
+                    ? (index + 1) % Object.keys(tabLabels).length
+                    : (index + Object.keys(tabLabels).length - 1) %
+                      Object.keys(tabLabels).length;
                 selectTab((Object.keys(tabLabels) as Tab[])[next]);
                 document
                   .getElementById(
@@ -204,6 +207,10 @@ function App() {
           state={overview}
           onGoTab={selectTab}
           onSelectTrade={setSelectedTrade}
+        />
+        <TradingSessionPanel
+          active={activeTab === "session"}
+          state={overview}
         />
         <PerformancePanel
           active={activeTab === "performance"}

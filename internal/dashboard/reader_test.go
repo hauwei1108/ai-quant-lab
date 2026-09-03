@@ -70,6 +70,10 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	if len(timeline.Events) == 0 || !timelineHasStage(timeline.Events, StageDecision) || !timelineHasStage(timeline.Events, StageGapCheck) || !timelineHasStage(timeline.Events, StageEOD) || !timelineHasStage(timeline.Events, StageReconcile) {
 		t.Fatalf("timeline=%+v", timeline)
 	}
+	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
+	if err != nil || day.Session.State == nil || *day.Session.State != SessionCompleted {
+		t.Fatalf("completed session=%+v err=%v", day.Session, err)
+	}
 
 	if _, err = reader.db.ExecContext(context.Background(), "CREATE TABLE dashboard_write_probe(value TEXT)"); err == nil {
 		t.Fatal("dashboard reader unexpectedly accepted a write")
@@ -120,6 +124,62 @@ func TestReaderKeepsAgentPaperPnlAndExecutionFieldsUnknown(t *testing.T) {
 	}
 	if status, err := reader.SystemStatus(context.Background(), "2026-08-26"); err != nil || status.Status != SystemWarning {
 		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}
+
+func TestHistoricalDayProjectsVerifiedActiveTradingSession(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	operationDB := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	recorder, err := operationlog.OpenSQLite(operationDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 9, 3, 8, 47, 0, 0, taipei)
+	for _, event := range []operationlog.Event{
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: at.Add(-28 * time.Minute), Details: map[string]any{"action": "enter", "side": "Sell", "strategy_id": "tmf-foreign-options-agreement-only", "strategy_version": "0.1.0", "rationale": "verified short signal"}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "runtime", Stage: "runtime.session_schedule", Status: "succeeded", OccurredAt: at.Add(-12 * time.Minute), Details: map[string]any{"entry_window_at": "2026-09-03T08:47:00+08:00", "intraday_review_at": "2026-09-03T11:20:00+08:00", "eod_flat_at": "2026-09-03T13:45:00+08:00", "maximum_contracts": 1, "maximum_planned_loss_twd": 4000}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "market", Stage: "market.opening_observation", Status: "succeeded", OccurredAt: at.Add(-time.Minute), Details: map[string]any{"contract": "TMF202609"}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "execution", Stage: "risk.evaluate", Status: "succeeded", OccurredAt: at, Details: map[string]any{"stop_price_twd": 22707, "planned_loss_twd": 4000}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: at, Details: map[string]any{"client_order_id": "agent-paper-20260903-entry", "side": "Sell", "quantity": 1, "position_effect": "Open", "price_type": "LMT", "limit_price_twd": 22315}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: at.Add(time.Second), Details: map[string]any{"client_order_id": "agent-paper-20260903-entry", "state": "filled", "filled": true, "position": -1, "verified": true, "product": "TMF", "contract": "TMF202609", "entry_price_twd": 22315, "mark_price_twd": 22315, "unrealized_pnl_twd": 0, "stop_price_twd": 22707, "as_of": "2026-09-03T08:47:01+08:00"}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "execution", Stage: "broker.position_poll", Status: "succeeded", OccurredAt: at.Add(time.Hour), Details: map[string]any{"position": -1, "verified": true, "product": "TMF", "contract": "TMF202609", "entry_price_twd": 22315, "mark_price_twd": 22210, "unrealized_pnl_twd": 1050, "daily_realized_pnl_twd": -80, "stop_price_twd": 22707, "as_of": "2026-09-03T09:47:00+08:00"}},
+		{Mode: "paper", TradingDate: "2026-09-03", CycleID: "agent-paper-20260903", Component: "execution", Stage: "risk.protective_stop_check", Status: "succeeded", OccurredAt: at.Add(time.Hour), Details: map[string]any{"position": -1, "verified": true, "loss_exceeded": false, "threshold_twd": 3920, "product": "TMF", "contract": "TMF202609", "entry_price_twd": 22315, "mark_price_twd": 22210, "unrealized_pnl_twd": 1050, "stop_price_twd": 22707, "as_of": "2026-09-03T09:47:00+08:00"}},
+	} {
+		recorder.Record(event)
+	}
+	if err = recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: func() time.Time { return at.Add(2 * time.Hour) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := day.Session
+	if session.State == nil || *session.State != SessionHolding || session.Strategy == nil || session.Strategy.ID != "tmf-foreign-options-agreement-only" {
+		t.Fatalf("session=%+v", session)
+	}
+	if session.Position.Contracts == nil || *session.Position.Contracts != -1 || session.Position.EntryPriceTWD == nil || *session.Position.EntryPriceTWD != 22315 || session.Position.CurrentPriceTWD == nil || *session.Position.CurrentPriceTWD != 22210 || session.Position.UnrealizedPNLTWD == nil || *session.Position.UnrealizedPNLTWD != 1050 || session.Position.StopPriceTWD == nil || *session.Position.StopPriceTWD != 22707 {
+		t.Fatalf("position=%+v", session.Position)
+	}
+	if session.TodayRealizedPNLTWD == nil || *session.TodayRealizedPNLTWD != -80 || session.DistanceToStopPoints == nil || *session.DistanceToStopPoints != 497 || session.Risk.Status != "normal" || len(session.Orders) != 1 || session.Orders[0].Status != "filled" || session.Orders[0].FillPriceTWD == nil || len(session.PriceSeries) != 2 || session.EODFlatAt == nil {
+		t.Fatalf("active session detail=%+v", session)
+	}
+}
+
+func TestIntradayStateKeepsTheSelectedStrategyIdentity(t *testing.T) {
+	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
+	at := time.Date(2026, 9, 3, 8, 19, 0, 0, taipei)
+	data.collectIntent(agentEvent{cycleID: "agent-paper-20260903", stage: "agent.decision", at: at, source: "operation_log", details: map[string]any{"action": "enter", "side": "Sell", "strategy_id": "tmf-foreign-options-agreement-only", "strategy_version": "0.1.0", "rationale": "short signal"}})
+	data.collectIntent(agentEvent{cycleID: "agent-paper-20260903", state: "intraday_decision_applied", at: at.Add(3 * time.Hour), source: "runtime_evidence", details: map[string]any{"action": "hold"}})
+
+	if data.decision == nil || data.decision.Action != "hold" || data.decision.Side != "Sell" || data.decision.StrategyID != "tmf-foreign-options-agreement-only" || data.decision.StrategyVersion != "0.1.0" || data.decision.Rationale != "short signal" {
+		t.Fatalf("intraday decision lost strategy context: %+v", data.decision)
 	}
 }
 

@@ -1,5 +1,6 @@
 export type Tab =
   | "overview"
+  | "session"
   | "performance"
   | "trades"
   | "strategies"

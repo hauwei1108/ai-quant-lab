@@ -24,6 +24,21 @@ export const labels: Record<string, string> = {
   long: "偏多",
   short: "偏空",
   holding: "持倉",
+  waiting_for_entry: "等待進場",
+  entry_submitted: "進場委託已送出",
+  stop_triggered: "停損已觸發",
+  exit_submitted: "出場委託已送出",
+  flat: "已平倉",
+  failed_closed: "安全停止",
+  no_active_position: "目前沒有部位",
+  await_entry_checks: "等待進場條件確認",
+  await_order_confirmation: "等待券商確認委託",
+  await_flat_reconciliation: "等待平倉與對帳",
+  await_eod_reconciliation: "等待收盤安全對帳",
+  session_complete: "今日交易已安全完成",
+  risk_reduction_only: "只允許降低風險",
+  await_next_scheduled_check: "等待下一次排程檢查",
+  stop_or_eod_flat: "停損觸發或收盤平倉",
   completed: "已完成",
   normal: "正常",
   warning: "注意",
@@ -32,6 +47,9 @@ export const labels: Record<string, string> = {
   failed: "失敗",
   skipped: "略過",
   observed: "已觀察",
+  buy: "買進",
+  sell: "賣出",
+  intent_recorded: "準備送出",
   filled: "已成交",
   decision: "決策",
   gap_check: "缺口檢查",
@@ -111,8 +129,8 @@ export function statusTone(
     ].includes(normalized)
   )
     return "positive";
-  if (["failed", "error"].includes(normalized)) return "negative";
-  if (["warning", "partial", "started", "running"].includes(normalized))
+  if (["failed", "error", "failed_closed", "stop_triggered"].includes(normalized)) return "negative";
+  if (["warning", "partial", "started", "running", "entry_submitted", "exit_submitted", "waiting_for_entry"].includes(normalized))
     return "warning";
   return "neutral";
 }

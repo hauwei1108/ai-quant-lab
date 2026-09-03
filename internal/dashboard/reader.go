@@ -584,6 +584,9 @@ func (d dashboardData) pnl() pnlData {
 		todayKnown = false
 		cumulativeKnown = false
 	}
+	if d.position.dailyRealized != nil {
+		result.todayRealized = d.position.dailyRealized
+	}
 	if !todayKnown && d.agent.dayResult != nil && d.agent.dayResult.complete && d.agent.dayResult.fillCount == 0 {
 		todayKnown = true
 		todayRealized, todayFees = 0, 0
@@ -1268,6 +1271,7 @@ type positionEvidence struct {
 	currentPrice      *float64
 	unrealized        *float64
 	stopPrice         *float64
+	dailyRealized     *float64
 	asOf, at          *time.Time
 	source            string
 	verified          bool
@@ -1404,6 +1408,20 @@ func (d *agentData) collectIntent(event agentEvent) {
 		if action == "cash" || action == "flat" {
 			d.explicitCash = true
 		}
+		if d.decision != nil {
+			if side == "" {
+				side = d.decision.Side
+			}
+			if strategyID == "" {
+				strategyID = d.decision.StrategyID
+			}
+			if strategyVersion == "" {
+				strategyVersion = d.decision.StrategyVersion
+			}
+			if rationale == "" {
+				rationale = d.decision.Rationale
+			}
+		}
 		decision := &DecisionSummary{Action: action, Side: side, StrategyID: strategyID, StrategyVersion: strategyVersion, Rationale: rationale}
 		decision.At = timePtr(event.at)
 		decision.Source = event.source
@@ -1511,12 +1529,30 @@ func (d agentData) positionEvidence(event agentEvent, position int) positionEvid
 		value := "flat"
 		direction = &value
 	}
-	contract := d.contract[event.cycleID]
+	contract := stringValue(event.details, "contract")
+	if contract == "" {
+		contract = d.contract[event.cycleID]
+	}
 	var contractPtr *string
 	if contract != "" {
 		contractPtr = &contract
 	}
-	return positionEvidence{known: true, contracts: position, cycleID: event.cycleID, direction: direction, contract: contractPtr, at: timePtr(event.at), asOf: timePtr(event.at), source: event.source, verified: event.source == "runtime_evidence"}
+	var productPtr *string
+	if product := stringValue(event.details, "product"); product != "" {
+		productPtr = stringPtr(product)
+	}
+	entryPrice, _ := floatValuePtr(event.details, "entry_price_twd")
+	currentPrice, _ := floatValuePtr(event.details, "mark_price_twd")
+	unrealized, _ := floatValuePtr(event.details, "unrealized_pnl_twd")
+	stopPrice, _ := floatValuePtr(event.details, "stop_price_twd")
+	dailyRealized, _ := floatValuePtr(event.details, "daily_realized_pnl_twd")
+	asOf := timePtr(event.at)
+	if value := stringValue(event.details, "as_of"); value != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+			asOf = timePtr(parsed)
+		}
+	}
+	return positionEvidence{known: true, contracts: position, cycleID: event.cycleID, product: productPtr, direction: direction, contract: contractPtr, entryPrice: entryPrice, currentPrice: currentPrice, unrealized: unrealized, stopPrice: stopPrice, dailyRealized: dailyRealized, at: timePtr(event.at), asOf: asOf, source: event.source, verified: event.source == "runtime_evidence" || boolValue(event.details, "verified")}
 }
 
 func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide string) {
@@ -1552,7 +1588,12 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 	if id == "" {
 		id = orderID
 	}
-	d.trades = append(d.trades, TradeView{ID: id, Contract: contract, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
+	price, _ := floatValuePtr(event.details, "entry_price_twd")
+	var product *string
+	if value := stringValue(event.details, "product"); value != "" {
+		product = stringPtr(value)
+	}
+	d.trades = append(d.trades, TradeView{ID: id, Product: product, Contract: contract, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, PriceTWD: price, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
 }
 
 func (d dashboardData) timeline() []TimelineEvent {
@@ -1814,6 +1855,33 @@ func intValueOK(values map[string]any, key string) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func floatValueOK(values map[string]any, key string) (float64, bool) {
+	if values == nil {
+		return 0, false
+	}
+	switch value := values[key].(type) {
+	case int:
+		return float64(value), true
+	case int64:
+		return float64(value), true
+	case float64:
+		return value, true
+	case json.Number:
+		parsed, err := value.Float64()
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func floatValuePtr(values map[string]any, key string) (*float64, bool) {
+	value, ok := floatValueOK(values, key)
+	if !ok {
+		return nil, false
+	}
+	return float64Ptr(value), true
 }
 
 func boolValue(values map[string]any, key string) bool {

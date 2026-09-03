@@ -63,6 +63,10 @@ type AccountSnapshot struct {
 	DailyRealizedPNLTWD   float64
 	DailyUnrealizedPNLTWD float64
 	ActiveStopConditions  []string
+	PositionProduct       string
+	PositionContract      string
+	AverageEntryPriceTWD  float64
+	MarkPriceTWD          float64
 }
 
 type AuthorizedOrder struct {
@@ -120,12 +124,8 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 	}
 	order := paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSide(side), PositionEffect: paperrisk.PositionEffect(effect), PointValueTWD: paperrisk.TMFPointValueTWD, CostsTWD: paperrisk.TMFRoundTripCostsTWD, EstimatedMarginTWD: 31_800}
 	if effect == Open {
-		distance := (request.ProtectiveStopLossTWD - paperrisk.TMFRoundTripCostsTWD) / paperrisk.TMFPointValueTWD
 		order.EntryPriceTWD = referencePrice
-		order.ProtectiveStopTWD = referencePrice - distance
-		if side == Sell {
-			order.ProtectiveStopTWD = referencePrice + distance
-		}
+		order.ProtectiveStopTWD = protectiveStopPrice(request, side, referencePrice)
 		order.PlannedLossTWD = request.ProtectiveStopLossTWD
 	}
 	riskSnapshot := paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: snapshot.Verified, AsOf: snapshot.AsOf, EquityTWD: snapshot.EquityTWD, AccountHighWaterTWD: snapshot.AccountHighWaterTWD, AvailableMarginTWD: snapshot.AvailableMarginTWD, CurrentTotalContracts: int(math.Abs(float64(snapshot.Position))), DailyRealizedPNLTWD: snapshot.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: snapshot.DailyUnrealizedPNLTWD, ActiveStopConditions: append([]string(nil), snapshot.ActiveStopConditions...)}
@@ -137,6 +137,14 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 		return decision, fmt.Errorf("%w: %s", ErrRiskRejected, decision.ReasonCode())
 	}
 	return decision, nil
+}
+
+func protectiveStopPrice(request Request, side Side, referencePrice float64) float64 {
+	distance := (request.ProtectiveStopLossTWD - paperrisk.TMFRoundTripCostsTWD) / paperrisk.TMFPointValueTWD
+	if side == Sell {
+		return referencePrice + distance
+	}
+	return referencePrice - distance
 }
 
 func verifiedOrder(ctx context.Context, broker Broker, clientOrderID string) (OrderStatus, error) {

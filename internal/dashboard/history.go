@@ -377,6 +377,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	}
 	data := snapshot.forDate(date)
 	today, position, pnl, timeline, system := composeDailyViews(data)
+	session := data.tradingSession(pnl)
 	rows := snapshot.historicalTrades()
 	dayRows := make([]HistoricalTrade, 0)
 	for _, row := range rows {
@@ -397,6 +398,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	unknown = append(unknown, pnl.UnknownFields...)
 	unknown = append(unknown, timeline.UnknownFields...)
 	unknown = append(unknown, system.UnknownFields...)
+	unknown = append(unknown, session.UnknownFields...)
 	unknown = append(unknown, historyUnknownFields(snapshot, projection)...)
 	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: r.mode, TradingDate: date, UnknownFields: uniqueStrings(unknown)}
 	return HistoricalDayResponse{
@@ -409,6 +411,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 		Trades:       historicalTrades,
 		Timeline:     timeline,
 		System:       system,
+		Session:      session,
 	}, nil
 }
 

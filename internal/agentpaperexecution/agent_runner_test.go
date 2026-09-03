@@ -13,9 +13,25 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
+
+func TestRecordAgentSessionSchedulePersistsReadOnlyTimingEvidence(t *testing.T) {
+	at := time.Date(2026, 9, 3, 8, 35, 0, 0, taipei())
+	trace := &recordingOperationLog{}
+	decision := agentpaper.Decision{CycleID: "agent-paper-20260903", TradingDate: "2026-09-03", Strategy: agentpaper.StrategyBinding{ID: "strategy", Version: "1.0.0"}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}}
+	recordAgentSessionSchedule(AgentSessionConfig{OperationLog: trace}, decision, at.Add(12*time.Minute), at.Add(2*time.Hour+45*time.Minute), at.Add(5*time.Hour+10*time.Minute), at)
+
+	event := operationEvent(t, trace.events, "runtime.session_schedule")
+	if event.Component != "runtime" || event.Details["eod_flat_at"] != "2026-09-03T13:45:00+08:00" || event.Details["maximum_contracts"] != 1 || event.Details["maximum_planned_loss_twd"] != float64(4000) {
+		t.Fatalf("schedule event=%+v", event)
+	}
+	if _, err := operationlog.Normalize(event); err != nil {
+		t.Fatalf("schedule evidence invalid: %v", err)
+	}
+}
 
 func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testing.T) {
 	ctx := context.Background()

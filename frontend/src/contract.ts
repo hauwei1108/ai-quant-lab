@@ -58,6 +58,11 @@ function nullableString(value: unknown, location: string): void {
     fail(location, "a string or null");
 }
 
+function nullableBoolean(value: unknown, location: string): void {
+  if (value !== null && typeof value !== "boolean")
+    fail(location, "a boolean or null");
+}
+
 function stringArray(value: unknown, location: string): void {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     fail(location, "a string array");
@@ -257,6 +262,62 @@ function day(value: unknown): void {
   stringArray(
     required(timeline, "missing_stages", "historical_day.timeline"),
     "historical_day.timeline.missing_stages",
+  );
+  const session = record(
+    required(result, "session", "historical_day"),
+    "historical_day.session",
+  );
+  nullableString(
+    required(session, "state", "historical_day.session"),
+    "historical_day.session.state",
+  );
+  position(
+    required(session, "position", "historical_day.session"),
+    "historical_day.session.position",
+  );
+  for (const key of [
+    "today_realized_pnl_twd",
+    "today_fees_twd",
+    "distance_to_stop_points",
+  ]) {
+    nullableNumber(
+      required(session, key, "historical_day.session"),
+      "historical_day.session." + key,
+    );
+  }
+  for (const key of ["holding_since", "eod_flat_at", "next_expected_action"]) {
+    nullableString(
+      required(session, key, "historical_day.session"),
+      "historical_day.session." + key,
+    );
+  }
+  const risk = record(
+    required(session, "risk", "historical_day.session"),
+    "historical_day.session.risk",
+  );
+  stringValue(
+    required(risk, "status", "historical_day.session.risk"),
+    "historical_day.session.risk.status",
+  );
+  for (const key of ["position_contracts", "maximum_contracts", "maximum_planned_loss_twd"]) {
+    nullableNumber(
+      required(risk, key, "historical_day.session.risk"),
+      "historical_day.session.risk." + key,
+    );
+  }
+  for (const key of ["stop_active", "daily_loss_within_limit", "eod_flat_armed", "broker_connected"]) {
+    nullableBoolean(
+      required(risk, key, "historical_day.session.risk"),
+      "historical_day.session.risk." + key,
+    );
+  }
+  for (const key of ["orders", "price_series", "timeline"]) {
+    if (!Array.isArray(required(session, key, "historical_day.session")))
+      fail("historical_day.session." + key, "an array");
+  }
+  stringArray(
+    required(session, "unknown_fields", "historical_day.session"),
+    "historical_day.session.unknown_fields",
   );
 }
 

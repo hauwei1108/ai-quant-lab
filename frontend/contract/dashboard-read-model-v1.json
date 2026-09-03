@@ -150,6 +150,76 @@
       "unknown_fields": [],
       "status": "warning",
       "reasons": ["pnl_observation_unavailable"]
+    },
+    "session": {
+      "state": "holding",
+      "strategy": {
+        "id": "fixture-strategy",
+        "version": "1.0.0",
+        "action": "enter",
+        "side": "Buy",
+        "reason": "fixture only"
+      },
+      "position": {
+        "product": "TMF",
+        "contract": "TMF202609",
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": 44608,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      },
+      "today_realized_pnl_twd": null,
+      "today_fees_twd": null,
+      "holding_since": "2026-08-26T08:47:00+08:00",
+      "eod_flat_at": "2026-08-26T13:45:00+08:00",
+      "next_expected_action": "stop_or_eod_flat",
+      "distance_to_stop_points": 492,
+      "risk": {
+        "status": "normal",
+        "position_contracts": 1,
+        "maximum_contracts": 1,
+        "maximum_planned_loss_twd": 4000,
+        "stop_active": true,
+        "daily_loss_within_limit": true,
+        "eod_flat_armed": true,
+        "broker_connected": true,
+        "as_of": "2026-08-26T09:04:00+08:00"
+      },
+      "orders": [
+        {
+          "client_order_id": "fixture-cycle-entry",
+          "effect": "entry",
+          "side": "Buy",
+          "quantity": 1,
+          "price_type": "LMT",
+          "limit_price_twd": 45000,
+          "status": "filled",
+          "submitted_at": "2026-08-26T08:47:00+08:00",
+          "confirmed_at": "2026-08-26T08:47:01+08:00",
+          "fill_price_twd": 45000,
+          "exit_reason": null
+        }
+      ],
+      "price_series": [
+        {"at": "2026-08-26T08:47:01+08:00", "price_twd": 45000, "unrealized_pnl_twd": 0},
+        {"at": "2026-08-26T09:04:00+08:00", "price_twd": 45100, "unrealized_pnl_twd": 1000}
+      ],
+      "timeline": [
+        {
+          "id": "decision-1",
+          "stage": "decision",
+          "source": "runtime_evidence",
+          "cycle_id": "fixture-cycle",
+          "status": "succeeded",
+          "at": "2026-08-26T09:00:00+08:00"
+        }
+      ],
+      "unknown_fields": ["session.today_realized_pnl_twd", "session.today_fees_twd"]
     }
   },
   "historical_performance": {

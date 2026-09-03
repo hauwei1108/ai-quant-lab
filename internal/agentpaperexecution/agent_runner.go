@@ -115,6 +115,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	reviewAt := plan.Phases.IntradayDecision.ApplyAt.On(now, agentTaipei())
 	closeAt := plan.Phases.Close.PrimaryFlattenAt.On(now, agentTaipei())
 	pollInterval := time.Duration(plan.Phases.Session.ProtectiveStopPollSeconds) * time.Second
+	recordAgentSessionSchedule(config, premarket, openAt, reviewAt, closeAt, now)
 	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
 	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
@@ -142,6 +143,31 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 		}
 	}
 	return AgentSessionResult{Session: sessionResult, Progress: progress, Simulation: true, LiveEffect: "none"}, runErr
+}
+
+func recordAgentSessionSchedule(config AgentSessionConfig, decision agentpaper.Decision, openAt, reviewAt, closeAt, at time.Time) {
+	recorder := config.OperationLog
+	if recorder == nil {
+		recorder = operationlog.Noop()
+	}
+	mode := config.OperationMode
+	if mode == "" {
+		mode = "paper"
+	}
+	recorder.Record(operationlog.Event{
+		Mode: mode, TradingDate: decision.TradingDate, CycleID: decision.CycleID,
+		Component: "runtime", Stage: "runtime.session_schedule", Status: "succeeded",
+		OccurredAt: at, Replay: config.Replay,
+		Details: map[string]any{
+			"entry_window_at":          openAt.Format(time.RFC3339),
+			"intraday_review_at":       reviewAt.Format(time.RFC3339),
+			"eod_flat_at":              closeAt.Format(time.RFC3339),
+			"strategy_id":              decision.Strategy.ID,
+			"strategy_version":         decision.Strategy.Version,
+			"maximum_contracts":        decision.Limits.MaximumContracts,
+			"maximum_planned_loss_twd": decision.Limits.MaximumPlannedLossTWD,
+		},
+	})
 }
 
 // performBoundAgentEODSafetyActions opens only the simulation broker before

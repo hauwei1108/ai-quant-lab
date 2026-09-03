@@ -255,4 +255,74 @@ export interface HistoricalDayResponse extends ResponseMeta {
   trades: HistoricalTradesResponse;
   timeline: TimelineResponse;
   system_status: { status: SystemState; reasons: string[] } & ResponseMeta;
+  session: TradingSessionView;
+}
+
+export type TradingSessionState =
+  | "waiting_for_entry"
+  | "entry_submitted"
+  | "filled"
+  | "holding"
+  | "stop_triggered"
+  | "exit_submitted"
+  | "flat"
+  | "completed"
+  | "failed_closed"
+  | "no_active_position";
+
+export interface SessionStrategyView {
+  id: string;
+  version: string;
+  action: string;
+  side?: string;
+  reason?: string;
+}
+
+export interface SessionRiskView {
+  status: string;
+  position_contracts: Nullable<number>;
+  maximum_contracts: Nullable<number>;
+  maximum_planned_loss_twd: Nullable<number>;
+  stop_active: Nullable<boolean>;
+  daily_loss_within_limit: Nullable<boolean>;
+  eod_flat_armed: Nullable<boolean>;
+  broker_connected: Nullable<boolean>;
+  as_of: Nullable<string>;
+}
+
+export interface SessionOrderView {
+  client_order_id: string;
+  effect: string;
+  side: Nullable<string>;
+  quantity: Nullable<number>;
+  price_type: Nullable<string>;
+  limit_price_twd: Nullable<number>;
+  status: string;
+  submitted_at: Nullable<string>;
+  confirmed_at: Nullable<string>;
+  fill_price_twd: Nullable<number>;
+  exit_reason: Nullable<string>;
+}
+
+export interface SessionPricePoint {
+  at: string;
+  price_twd: number;
+  unrealized_pnl_twd: Nullable<number>;
+}
+
+export interface TradingSessionView {
+  state: Nullable<TradingSessionState>;
+  strategy: Nullable<SessionStrategyView>;
+  position: PositionView;
+  today_realized_pnl_twd: Nullable<number>;
+  today_fees_twd: Nullable<number>;
+  holding_since: Nullable<string>;
+  eod_flat_at: Nullable<string>;
+  next_expected_action: Nullable<string>;
+  distance_to_stop_points: Nullable<number>;
+  risk: SessionRiskView;
+  orders: SessionOrderView[];
+  price_series: SessionPricePoint[];
+  timeline: TimelineEvent[];
+  unknown_fields: string[];
 }
