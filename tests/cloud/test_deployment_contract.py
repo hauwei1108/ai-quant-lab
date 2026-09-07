@@ -517,19 +517,15 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("report_agent_paper_timer", self.host_control_script)
         for unit in (
             "aiql-agent-paper-session.timer",
+            "aiql-agent-paper-decision-premarket.timer",
+            "aiql-agent-paper-decision-intraday.timer",
             "aiql-agent-paper-eod.timer",
-            "aiql-agent-paper-recovery-activate.timer",
-            "aiql-agent-paper-recovery-premarket.timer",
-            "aiql-agent-paper-recovery-session.timer",
-            "aiql-agent-paper-normal-schedule-restore.timer",
         ):
             self.assertIn(f'report_agent_paper_timer "{unit}"', status_block)
         for unit in (
             "aiql-agent-paper-session.service",
             "aiql-agent-paper-failure-safety.service",
             "aiql-agent-paper-eod.service",
-            "aiql-agent-paper-recovery-activate.service",
-            "aiql-agent-paper-normal-schedule-restore.service",
         ):
             self.assertIn(f'report_agent_paper_service "{unit}"', status_block)
         self.assertIn("LoadState --value", self.host_control_script)
@@ -803,8 +799,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertEqual(script.count("Persistent=false"), 6)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 6)
+        self.assertEqual(script.count("Persistent=false"), 4)
+        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
         self.assertIn("aiql-qualified-paper-trial-session.timer", script)
         self.assertIn('disable_trial_paper_runtime || return 1', self.agent_paper_script)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
@@ -961,7 +957,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 6)
+        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
         self.assertIn('systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', self.agent_paper_script)
 
     def test_trial_prepare_freezes_plan_through_registered_python_report_tool(self) -> None:
@@ -1064,8 +1060,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertEqual(definition["paper_day_plan_schema_version"], 1)
         self.assertEqual(definition["timezone"], "Asia/Taipei")
         self.assertEqual(definition["phases"]["session"]["start_at"], "08:35")
-        self.assertEqual(definition["recovery_override"]["date"], "2026-09-04")
-        self.assertFalse(definition["recovery_override"]["performance_eligible"])
+        self.assertNotIn("recovery_override", definition)
         self.assertEqual(definition["phases"]["intraday_decision"]["apply_at"], "11:20")
         self.assertEqual(definition["phases"]["close"]["primary_flatten_at"], "13:43")
         self.assertEqual(definition["phases"]["close"]["independent_safety_at"], "13:44")

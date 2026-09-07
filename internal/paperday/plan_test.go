@@ -40,21 +40,6 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 	}
 }
 
-func TestRecoveryDateUsesDelayedDecisionAndSessionWithoutChangingFollowingDays(t *testing.T) {
-	plan := validTestPlan(t)
-	recovery := plan.ForDate(time.Date(2026, 9, 4, 8, 46, 0, 0, Taipei()))
-	if recovery.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 50}) {
-		t.Fatalf("recovery premarket=%+v", recovery.Phases.PremarketDecision.DueAt)
-	}
-	if recovery.Phases.Session.StartAt != (ClockTime{Hour: 9, Minute: 10}) || recovery.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 9, Minute: 11}) || recovery.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 9, Minute: 12}) {
-		t.Fatalf("recovery session=%+v", recovery.Phases.Session)
-	}
-	normal := plan.ForDate(time.Date(2026, 9, 7, 8, 0, 0, 0, Taipei()))
-	if normal.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || normal.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) {
-		t.Fatalf("normal schedule did not restore: premarket=%+v session=%+v", normal.Phases.PremarketDecision, normal.Phases.Session)
-	}
-}
-
 func TestDailyPlanKeepsBothFlattenAttemptsBeforeDaySessionClose(t *testing.T) {
 	plan := validTestPlan(t)
 	day := time.Date(2026, 9, 3, 0, 0, 0, 0, Taipei())

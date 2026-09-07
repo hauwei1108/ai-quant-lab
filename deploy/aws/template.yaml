@@ -983,17 +983,11 @@ Resources:
                   report_agent_paper_timer "aiql-agent-paper-decision-premarket.timer"
                   report_agent_paper_timer "aiql-agent-paper-decision-intraday.timer"
                   report_agent_paper_timer "aiql-agent-paper-eod.timer"
-                  report_agent_paper_timer "aiql-agent-paper-recovery-activate.timer"
-                  report_agent_paper_timer "aiql-agent-paper-recovery-premarket.timer"
-                  report_agent_paper_timer "aiql-agent-paper-recovery-session.timer"
-                  report_agent_paper_timer "aiql-agent-paper-normal-schedule-restore.timer"
                   report_agent_paper_service "aiql-agent-paper-decision-premarket.service"
                   report_agent_paper_service "aiql-agent-paper-decision-intraday.service"
                   report_agent_paper_service "aiql-agent-paper-session.service"
                   report_agent_paper_service "aiql-agent-paper-failure-safety.service"
                   report_agent_paper_service "aiql-agent-paper-eod.service"
-                  report_agent_paper_service "aiql-agent-paper-recovery-activate.service"
-                  report_agent_paper_service "aiql-agent-paper-normal-schedule-restore.service"
                   report_agent_paper_service "aiql-dashboard.service"
                   report_dashboard_files
                   report_dashboard_journal

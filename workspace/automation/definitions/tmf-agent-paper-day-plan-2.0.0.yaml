@@ -56,14 +56,3 @@ operation:
   safe_day_keeps_future_schedules_active: true
   safety_unknown_effect: pause_and_recovery_gate
   missed_schedule_backfill: forbidden
-
-recovery_override:
-  date: "2026-09-04"
-  performance_eligible: false
-  premarket_decision:
-    due_at: "08:50"
-    deadline_at: "09:10"
-  session:
-    start_at: "09:10"
-    opening_observation_at: "09:11"
-    earliest_entry_at: "09:12"

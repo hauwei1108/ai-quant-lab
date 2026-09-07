@@ -4771,22 +4771,14 @@ def validate_experimental_paper_entry(
         "sqlite_and_runtime_logs_traceable",
         "core_safety_tests_passed",
     }
-    recovery_entry = (
-        expected_release_id
-        == "tmf-foreign-positioning-agent-paper-daily-20260904-r24"
-    )
     expected_operation = {
-        "agent_decision_times": ["08:50", "11:00"] if recovery_entry else ["08:15", "11:00"],
+        "agent_decision_times": ["08:15", "11:00"],
         "continuous_agent_market_redecision": False,
         "aws_protective_poll_seconds": 60,
-        "normal_flat_time": "13:43" if recovery_entry else "13:45",
-        "independent_safety_time": "13:44" if recovery_entry else "13:46",
+        "normal_flat_time": "13:43",
+        "independent_safety_time": "13:44",
     }
-    performance_eligibility_valid = (
-        entry.get("performance_eligible") is False
-        if recovery_entry
-        else entry.get("performance_eligible", True) is True
-    )
+    performance_eligibility_valid = entry.get("performance_eligible", True) is True
     valid = (
         entry.get("experimental_paper_entry_schema_version") == 2
         and isinstance(entry.get("entry_id"), str)

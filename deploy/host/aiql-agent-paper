@@ -38,12 +38,6 @@ TRIAL_PAPER_TIMER_UNITS=(
   aiql-qualified-paper-trial-session.timer
   aiql-qualified-paper-trial-eod.timer
 )
-RECOVERY_PAPER_TIMER_UNITS=(
-  aiql-agent-paper-recovery-activate.timer
-  aiql-agent-paper-recovery-premarket.timer
-  aiql-agent-paper-recovery-session.timer
-)
-
 require_healthy_paper() {
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PAPER_CONTAINER" 2>/dev/null || true)
   test "$state" = "running healthy" || { echo "Paper runtime is not healthy" >&2; exit 1; }
@@ -356,6 +350,22 @@ disable_trial_paper_runtime() {
   done
   rm -f "$TRIAL_RUNTIME_CONTEXT_HOST" "$TRIAL_RUNTIME_CONTEXT" || return 1
   test ! -e "$TRIAL_RUNTIME_CONTEXT_HOST" && test ! -e "$TRIAL_RUNTIME_CONTEXT"
+}
+
+remove_retired_recovery_schedule() {
+  local unit
+  local -a units=(
+    aiql-agent-paper-recovery-activate.timer
+    aiql-agent-paper-recovery-premarket.timer
+    aiql-agent-paper-recovery-session.timer
+    aiql-agent-paper-normal-schedule-restore.timer
+    aiql-agent-paper-recovery-activate.service
+    aiql-agent-paper-normal-schedule-restore.service
+  )
+  systemctl disable --now "${units[@]}" >/dev/null 2>&1 || true
+  for unit in "${units[@]}"; do
+    rm -f "/etc/systemd/system/$unit"
+  done
 }
 
 require_agent_paper_runtime_safe_paused() {
@@ -1472,6 +1482,7 @@ install_paper_systemd_units() {
   local trial_timer_plan trial_premarket_calendar trial_session_calendar trial_session_timeout_seconds trial_intraday_calendar trial_eod_calendar
   local preserve_daily_schedule=true
   agent_paper_runtime_fully_active || preserve_daily_schedule=false
+  remove_retired_recovery_schedule
   install_agent_paper_logging || true
   install_dashboard_paper_service || true
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
@@ -1636,66 +1647,6 @@ Unit=aiql-agent-paper-eod.service
 [Install]
 WantedBy=timers.target
 AGENT_PAPER_EOD_TIMER
-  cat >/etc/systemd/system/aiql-agent-paper-recovery-activate.service <<'AGENT_PAPER_RECOVERY_ACTIVATE_SERVICE'
-[Unit]
-Description=Recover stale Simulation state and activate the delayed 2026-09-04 Paper session
-After=docker.service network-online.target aiql-watchdog.service
-Wants=network-online.target
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/aiql-agent-paper recovery-activate paper-controls/r24/activate.json
-ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert session'
-TimeoutStartSec=10m
-AGENT_PAPER_RECOVERY_ACTIVATE_SERVICE
-  cat >/etc/systemd/system/aiql-agent-paper-recovery-activate.timer <<'AGENT_PAPER_RECOVERY_ACTIVATE_TIMER'
-[Unit]
-Description=Activate the one-day delayed Agent Paper recovery session
-[Timer]
-OnCalendar=Fri 2026-09-04 08:46:00 Asia/Taipei
-Persistent=true
-Unit=aiql-agent-paper-recovery-activate.service
-[Install]
-WantedBy=timers.target
-AGENT_PAPER_RECOVERY_ACTIVATE_TIMER
-  cat >/etc/systemd/system/aiql-agent-paper-recovery-premarket.timer <<'AGENT_PAPER_RECOVERY_PREMARKET_TIMER'
-[Unit]
-Description=Run the delayed 2026-09-04 Agent Paper decision
-[Timer]
-OnCalendar=Fri 2026-09-04 08:50:00 Asia/Taipei
-Persistent=false
-Unit=aiql-agent-paper-decision-premarket.service
-[Install]
-WantedBy=timers.target
-AGENT_PAPER_RECOVERY_PREMARKET_TIMER
-  cat >/etc/systemd/system/aiql-agent-paper-recovery-session.timer <<'AGENT_PAPER_RECOVERY_SESSION_TIMER'
-[Unit]
-Description=Start the delayed 2026-09-04 Agent Paper session
-[Timer]
-OnCalendar=Fri 2026-09-04 09:10:00 Asia/Taipei
-Persistent=false
-Unit=aiql-agent-paper-session.service
-[Install]
-WantedBy=timers.target
-AGENT_PAPER_RECOVERY_SESSION_TIMER
-  cat >/etc/systemd/system/aiql-agent-paper-normal-schedule-restore.service <<'AGENT_PAPER_NORMAL_RESTORE_SERVICE'
-[Unit]
-Description=Restore normal recurring Agent Paper timers after the delayed recovery day
-After=docker.service network-online.target
-Wants=network-online.target
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/aiql-agent-paper restore-normal-schedule
-AGENT_PAPER_NORMAL_RESTORE_SERVICE
-  cat >/etc/systemd/system/aiql-agent-paper-normal-schedule-restore.timer <<'AGENT_PAPER_NORMAL_RESTORE_TIMER'
-[Unit]
-Description=Restore normal Agent Paper schedule for the next trading week
-[Timer]
-OnCalendar=Sat 2026-09-05 00:05:00 Asia/Taipei
-Persistent=true
-Unit=aiql-agent-paper-normal-schedule-restore.service
-[Install]
-WantedBy=timers.target
-AGENT_PAPER_NORMAL_RESTORE_TIMER
   cat >/etc/systemd/system/aiql-qualified-paper-trial-session.service <<'TRIAL_PAPER_SESSION_SERVICE'
 [Unit]
 Description=AI Quant Lab one-day qualified strategy Paper trial session
@@ -1815,57 +1766,10 @@ TRIAL_PAPER_EOD_TIMER
     disable_agent_paper_runtime
   fi
   disable_trial_paper_runtime || return 1
-  if [[ "$(TZ=Asia/Taipei date +%F)" < 2026-09-05 ]]; then
-    systemctl enable --now "${RECOVERY_PAPER_TIMER_UNITS[@]}" aiql-agent-paper-normal-schedule-restore.timer
-  else
-    systemctl disable --now "${RECOVERY_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || true
-  fi
   if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
      ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
     echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
   fi
-}
-
-recover_and_activate_delayed_paper() {
-  local object_key="$1" local_date local_time cleaned=false
-  local_date=$(TZ=Asia/Taipei date +%F)
-  local_time=$(TZ=Asia/Taipei date +%H:%M)
-  test "$local_date" = 2026-09-04 || { echo "delayed Paper recovery is valid only on 2026-09-04" >&2; return 1; }
-  [[ "$local_time" < 09:05 ]] || { echo "delayed Paper recovery missed the 09:05 activation cutoff" >&2; return 1; }
-  require_agent_paper_runtime_safe_paused
-  for attempt in $(seq 1 8); do
-    if /usr/local/bin/aiql-host recover-agent-paper-context >/dev/null 2>&1; then
-      cleaned=true
-      break
-    fi
-    test "$attempt" -eq 8 || sleep 30
-  done
-  test "$cleaned" = true || { echo "delayed Paper recovery could not verify zero Simulation position" >&2; return 1; }
-  /usr/local/bin/aiql-agent-paper recovery-status >/dev/null
-  /usr/local/bin/aiql-host complete-recovery >/dev/null
-  if ! /usr/local/bin/aiql-agent-paper activate-delayed "$object_key"; then
-    touch "$RECOVERY_GATE"
-    disable_agent_paper_runtime || true
-    echo "delayed Paper activation failed and recovery gate was restored" >&2
-    return 1
-  fi
-  systemctl disable aiql-agent-paper-recovery-activate.timer >/dev/null 2>&1 || true
-  echo '{"status":"delayed_paper_active","trading_date":"2026-09-04","performance_eligible":false,"simulation":true,"live_effect":"none"}'
-}
-
-restore_normal_daily_schedule() {
-  local local_date eod_result
-  local_date=$(TZ=Asia/Taipei date +%F)
-  [[ "$local_date" > 2026-09-04 ]] || { echo "normal schedule restore is not due" >&2; return 1; }
-  test ! -e "$RECOVERY_GATE" || { echo "normal schedule restore blocked by recovery gate" >&2; return 1; }
-  test -s "$RUNTIME_CONTEXT_HOST" || { echo "normal schedule restore requires active Paper context" >&2; return 1; }
-  eod_result=$(systemctl show aiql-agent-paper-eod.service --property=Result --value 2>/dev/null || true)
-  test "$eod_result" = success || { echo "normal schedule restore requires successful recovery-day EOD" >&2; return 1; }
-  systemctl disable --now "${RECOVERY_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || true
-  systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"
-  agent_paper_runtime_fully_active
-  systemctl disable aiql-agent-paper-normal-schedule-restore.timer >/dev/null 2>&1 || true
-  echo '{"status":"normal_daily_schedule_restored","simulation":true,"live_effect":"none"}'
 }
 
 install_systemd() {
@@ -1903,7 +1807,7 @@ case "$action" in
     require_agent_paper_runtime_safe_paused
     require_healthy_paper
     ;;
-  trial-rehearse|trial-activate|trial-prepare-release|activate|activate-delayed|replay-entry)
+  trial-rehearse|trial-activate|trial-prepare-release|activate|replay-entry)
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1913,12 +1817,9 @@ case "$action" in
     exec 9>"$CONTROL_LOCK"
     flock -x 9
     ;;
-  recovery-activate|restore-normal-schedule)
-    require_healthy_paper
-    ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, recovery-activate, restore-normal-schedule, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, activate-delayed, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2036,32 +1937,6 @@ status)
     trap cleanup_control EXIT
     load_prepare_command "$1"
     prepare_experimental_paper_release
-    ;;
-  activate-delayed)
-    test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate-delayed OBJECT_KEY" >&2; exit 2; }
-    trap cleanup_control EXIT
-    load_activate_command "$1"
-    activation_stage=""
-    if ! require_draft_release; then
-      activation_stage="draft release verification"
-    elif ! require_agent_paper_runtime_safe_paused; then
-      activation_stage="safe-paused verification"
-    elif ! activate_release; then
-      activation_stage="entry and context installation"
-    elif ! systemctl enable --now aiql-agent-paper-decision-intraday.timer aiql-agent-paper-eod.timer aiql-agent-paper-recovery-premarket.timer aiql-agent-paper-recovery-session.timer; then
-      activation_stage="delayed timer enablement"
-    elif systemctl is-enabled --quiet aiql-agent-paper-decision-premarket.timer || systemctl is-active --quiet aiql-agent-paper-decision-premarket.timer || systemctl is-enabled --quiet aiql-agent-paper-session.timer || systemctl is-active --quiet aiql-agent-paper-session.timer; then
-      activation_stage="normal timer isolation"
-    fi
-    if test -n "$activation_stage"; then
-      echo "Delayed Experimental Paper activation failed at: $activation_stage" >&2
-      if ! rollback_agent_paper_activation; then
-        touch "$RECOVERY_GATE"
-        echo "Delayed Agent Paper activation rollback failed; recovery requires reconciliation" >&2
-      fi
-      agent_paper_alert session || true
-      exit 1
-    fi
     ;;
   activate)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
@@ -2196,13 +2071,5 @@ status)
   recovery-order)
     test "$#" -eq 1 || exit 2
     recovery_order "$1"
-    ;;
-  recovery-activate)
-    test "$#" -eq 1 || exit 2
-    recover_and_activate_delayed_paper "$1"
-    ;;
-  restore-normal-schedule)
-    test "$#" -eq 0 || exit 2
-    restore_normal_daily_schedule
     ;;
 esac

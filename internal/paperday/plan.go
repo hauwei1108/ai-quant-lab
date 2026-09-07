@@ -107,19 +107,6 @@ type Plan struct {
 		SafetyUnknownEffect         string `yaml:"safety_unknown_effect"`
 		MissedScheduleBackfill      string `yaml:"missed_schedule_backfill"`
 	} `yaml:"operation"`
-	RecoveryOverride struct {
-		Date                string `yaml:"date"`
-		PerformanceEligible bool   `yaml:"performance_eligible"`
-		PremarketDecision   struct {
-			DueAt      ClockTime `yaml:"due_at"`
-			DeadlineAt ClockTime `yaml:"deadline_at"`
-		} `yaml:"premarket_decision"`
-		Session struct {
-			StartAt              ClockTime `yaml:"start_at"`
-			OpeningObservationAt ClockTime `yaml:"opening_observation_at"`
-			EarliestEntryAt      ClockTime `yaml:"earliest_entry_at"`
-		} `yaml:"session"`
-	} `yaml:"recovery_override"`
 }
 
 func Load(repositoryRoot string) (Plan, string, error) {
@@ -197,10 +184,6 @@ func (p Plan) validate(trial bool) error {
 		if p.Phases.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 15}) || p.Phases.PremarketDecision.DeadlineAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.StartAt != (ClockTime{Hour: 8, Minute: 35}) || p.Phases.Session.OpeningObservationAt != (ClockTime{Hour: 8, Minute: 46}) || p.Phases.Session.EarliestEntryAt != (ClockTime{Hour: 8, Minute: 47}) {
 			return fmt.Errorf("%w: recurring daily schedule", ErrPlanInvalid)
 		}
-		recovery := p.RecoveryOverride
-		if recovery.Date != "2026-09-04" || recovery.PerformanceEligible || recovery.PremarketDecision.DueAt != (ClockTime{Hour: 8, Minute: 50}) || recovery.PremarketDecision.DeadlineAt != (ClockTime{Hour: 9, Minute: 10}) || recovery.Session.StartAt != recovery.PremarketDecision.DeadlineAt || recovery.Session.OpeningObservationAt != (ClockTime{Hour: 9, Minute: 11}) || recovery.Session.EarliestEntryAt != (ClockTime{Hour: 9, Minute: 12}) {
-			return fmt.Errorf("%w: bounded recovery override", ErrPlanInvalid)
-		}
 	}
 	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != "flatten" || p.Phases.IntradayDecision.MissingWithoutPositionEffect != "cash" {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
@@ -209,20 +192,6 @@ func (p Plan) validate(trial bool) error {
 		return fmt.Errorf("%w: operating policy", ErrPlanInvalid)
 	}
 	return nil
-}
-
-// ForDate applies the single approved recovery-day timing override without
-// changing the recurring weekday timer contract used after that date.
-func (p Plan) ForDate(day time.Time) Plan {
-	if p.trial || p.RecoveryOverride.Date == "" || day.In(Taipei()).Format(time.DateOnly) != p.RecoveryOverride.Date {
-		return p
-	}
-	p.Phases.PremarketDecision.DueAt = p.RecoveryOverride.PremarketDecision.DueAt
-	p.Phases.PremarketDecision.DeadlineAt = p.RecoveryOverride.PremarketDecision.DeadlineAt
-	p.Phases.Session.StartAt = p.RecoveryOverride.Session.StartAt
-	p.Phases.Session.OpeningObservationAt = p.RecoveryOverride.Session.OpeningObservationAt
-	p.Phases.Session.EarliestEntryAt = p.RecoveryOverride.Session.EarliestEntryAt
-	return p
 }
 
 func sameStrings(left, right []string) bool {

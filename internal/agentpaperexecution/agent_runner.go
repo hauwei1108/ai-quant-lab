@@ -73,7 +73,6 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
 		return AgentSessionResult{}, err
 	}
-	plan = plan.ForDate(now)
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
 	if err != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
@@ -201,7 +200,6 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 		if _, planErr = plan.Resolve(paperday.ActionFailureSafety, now); planErr != nil {
 			return planErr
 		}
-		plan = plan.ForDate(now)
 		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, "agent-paper-eod-safety", plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
 	}
 	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
@@ -216,7 +214,6 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	if _, err = plan.Resolve(safetyAction, now); err != nil {
 		return err
 	}
-	plan = plan.ForDate(now)
 	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, contextValue.MaximumPlannedLossTWD(), cycleID, contextValue.TaskID(), contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
 }
 
@@ -243,7 +240,7 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if contextErr == nil {
 		profile, profileErr := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 		planErr = profileErr
-		plan = profile.Plan().ForDate(now)
+		plan = profile.Plan()
 	}
 	if planErr != nil || contextErr != nil {
 		return result, agentEODSafetyError(safetyErr, errors.Join(planErr, contextErr))

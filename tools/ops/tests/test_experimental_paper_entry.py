@@ -73,7 +73,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                     "stop_flatten_and_reconcile_available", "active_context_and_exact_strategy_verified",
                     "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed",
                 )},
-                "operation": {"agent_decision_times": ["08:15", "11:00"], "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "normal_flat_time": "13:45", "independent_safety_time": "13:46"},
+                "operation": {"agent_decision_times": ["08:15", "11:00"], "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "normal_flat_time": "13:43", "independent_safety_time": "13:44"},
                 "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True},
                 "references": {name: {"path": relative, "sha256": OPS.digest(root / relative)} for name, relative in paths.items()},
             }
@@ -89,27 +89,6 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                     expected_release_id="experimental-paper-test-release",
                 )
             self.assertEqual(validated["entry_id"], "markdown-reference-entry")
-
-            recovery_release = "tmf-foreign-positioning-agent-paper-daily-20260904-r24"
-            entry["release"]["release_id"] = recovery_release
-            entry["operation"] = {
-                "agent_decision_times": ["08:50", "11:00"],
-                "continuous_agent_market_redecision": False,
-                "aws_protective_poll_seconds": 60,
-                "normal_flat_time": "13:43",
-                "independent_safety_time": "13:44",
-            }
-            entry["performance_eligible"] = False
-            entry_path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
-            with (
-                mock.patch.object(OPS, "ROOT", root),
-                mock.patch.object(OPS, "is_taifex_trading_date", return_value=True),
-            ):
-                _, recovery, _ = OPS.validate_experimental_paper_entry(
-                    "workspace/automation/runtime-control/experimental-paper-entries/test.json",
-                    expected_release_id=recovery_release,
-                )
-            self.assertFalse(recovery["performance_eligible"])
 
     def test_lightweight_entry_activates_after_same_context_zero_order_smoke(self):
         with tempfile.TemporaryDirectory() as temporary:
