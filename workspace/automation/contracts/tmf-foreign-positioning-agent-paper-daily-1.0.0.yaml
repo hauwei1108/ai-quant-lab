@@ -8,7 +8,7 @@ timezone: Asia/Taipei
 purpose: 以 AWS 隔離官方 Codex container 提出盤前決策與盤中觀察建議，並由確定性 Runtime 執行單一 TMF 日盤 Experimental Paper，並在安全完成或 cash 後持續保留下一交易日的正常排程。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260908-r25
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260908-r26
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
