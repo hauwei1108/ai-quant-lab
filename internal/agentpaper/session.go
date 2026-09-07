@@ -43,11 +43,12 @@ type SessionDependencies struct {
 }
 
 type SessionRequest struct {
-	Premarket    Decision
-	OpenAt       time.Time
-	ReviewAt     time.Time
-	CloseAt      time.Time
-	PollInterval time.Duration
+	Premarket          Decision
+	OpenAt             time.Time
+	ReviewAt           time.Time
+	CloseAt            time.Time
+	PollInterval       time.Duration
+	IntradayAdviceOnly bool `json:"intraday_advice_only"`
 }
 
 type SessionResult struct {
@@ -57,6 +58,8 @@ type SessionResult struct {
 	Reconciled        bool   `json:"reconciled"`
 	FillCount         int    `json:"fill_count"`
 	ExitReason        string `json:"exit_reason"`
+	AdviceObserved    bool   `json:"advice_observed"`
+	AdviceRecorded    bool   `json:"advice_recorded"`
 }
 
 type Session struct{ dependencies SessionDependencies }
@@ -100,7 +103,30 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 	if positionErr != nil {
 		return s.flattenAndReconcile(ctx, result, "position_unknown", positionErr)
 	}
-	if reviewErr != nil || !validIntradayReview(review, request.Premarket) {
+	if request.IntradayAdviceOnly {
+		checker, ok := s.dependencies.Executor.(interface {
+			IntradayCheck(context.Context, Decision) error
+		})
+		if !ok {
+			return s.flattenAndReconcile(ctx, result, "intraday_check_unavailable", ErrSessionInvalid)
+		}
+		if err := checker.IntradayCheck(ctx, request.Premarket); err != nil {
+			return s.flattenAndReconcile(ctx, result, "intraday_check_failed", err)
+		}
+		result.IntradayRechecked = true
+		if err := s.dependencies.Observer.Record(ctx, "intraday_safety_checked", map[string]any{"decision_owner": "runtime", "has_position": hasPosition}, s.dependencies.Clock.Now()); err != nil {
+			return s.flattenAndReconcile(ctx, result, "intraday_evidence_unavailable", err)
+		}
+		advice := map[string]any{"status": "unavailable", "position_effect": "none"}
+		if reviewErr == nil && review.Origin != "fallback" && validIntradayReview(review, request.Premarket) && (review.Action != ActionHold || review.Strategy == request.Premarket.Strategy) {
+			result.AdviceObserved = true
+			advice["status"], advice["action"], advice["issued_at"], advice["rationale"] = "observed", review.Action, review.IssuedAt, review.Rationale
+			advice["input_sha256"] = review.Binding.InputSnapshotSHA256
+		}
+		// Advice is not an execution decision. A missing proposal or a failure
+		// to record it cannot change the frozen exit; the result exposes the gap.
+		result.AdviceRecorded = s.dependencies.Observer.Record(ctx, "intraday_advice_observed", advice, s.dependencies.Clock.Now()) == nil
+	} else if reviewErr != nil || !validIntradayReview(review, request.Premarket) {
 		if cancelErr := s.dependencies.Executor.CancelPending(context.WithoutCancel(ctx), "intraday_recheck_unavailable"); cancelErr != nil {
 			return s.flattenAndReconcile(ctx, result, "intraday_recheck_unavailable", cancelErr)
 		}

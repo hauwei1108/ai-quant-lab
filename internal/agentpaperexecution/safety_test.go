@@ -19,6 +19,58 @@ type fakeHostTool struct {
 	calls   []hostToolCall
 }
 
+func TestSafetyBindsVerifiedExecutionOwnerThroughHostGateway(t *testing.T) {
+	root := t.TempDir()
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"execution-evidence","status":"ok","data":{"cycle_id":"agent-paper-20260907","task_id":"original-task","records":[{"task_id":"original-task","client_order_id":"agent-paper-20260907-entry"}],"simulation":true,"production_accessed":false,"read_only":true}}`)}}}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260907", TaskID: "fallback-task", HostTool: host, RiskReducingOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := broker.contextPath
+	if err := broker.BindExecutionOwner(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if broker.ExecutionTaskID() != "original-task" || !broker.riskReducingOnly || broker.contextPath == oldPath {
+		t.Fatal("verified ownership was not rebound to an isolated safety context")
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("old owned context still present: %v", err)
+	}
+	raw, err := os.ReadFile(broker.contextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var value map[string]any
+	if json.Unmarshal(raw, &value) != nil || value["task_id"] != "original-task" || value["risk_reducing_only"] != true || value["execution_cycle_id"] != "agent-paper-20260907" {
+		t.Fatalf("invalid rebound context: %s", raw)
+	}
+}
+
+func TestConcurrentSafetyAdaptersOwnSeparateContexts(t *testing.T) {
+	root := t.TempDir()
+	config := ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260907", TaskID: "agent-paper-eod-safety", RiskReducingOnly: true, HostTool: &fakeHostTool{}}
+	first, err := NewShioajiBroker(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewShioajiBroker(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.contextPath == second.contextPath {
+		t.Fatal("independent safety invocations share context ownership")
+	}
+	if err := first.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(second.contextPath); err != nil {
+		t.Fatalf("another safety invocation lost its context: %v", err)
+	}
+	if err := second.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type hostToolCall struct {
 	tool      string
 	arguments []string

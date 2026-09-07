@@ -22,7 +22,7 @@ func TestDefaultExecutionProfileKeepsFixedPlanAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile.Plan().ID != "tmf-agent-paper-day-plan" || len(profile.PlanSHA256()) != 64 || prompt.Name != "agent-paper-premarket-1.2.0.md" || prompt.Version != "1.2.0" {
+	if profile.Plan().ID != "tmf-agent-paper-day-plan" || len(profile.PlanSHA256()) != 64 || prompt.Name != "agent-paper-premarket-1.3.0.md" || prompt.Version != "1.3.0" {
 		t.Fatalf("profile=%+v prompt=%+v", profile, prompt)
 	}
 }

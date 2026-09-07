@@ -516,6 +516,34 @@ def write_paper_account_snapshot(
 
 
 class BrokerCliTest(unittest.TestCase):
+    def test_execution_evidence_recovers_verified_owner_without_login(self):
+        with tempfile.TemporaryDirectory() as directory:
+            normal=write_context(directory,mode="simulation")
+            authorization_path=write_execution_authorization(directory,mode="simulation",product="TMF")
+            authorization=json.loads(authorization_path.read_text())
+            cycle="agent-paper-20260907"
+            client_id=cycle+"-entry"
+            execution_dir,request_path=broker_cli.execution_paths(str(normal),client_id)
+            request={"client_order_id":client_id,"task_id":"broker-test","mode":"simulation","authorization_path":str(authorization_path),"authorization_id":authorization["authorization_id"],"authorization_sha256":hashlib.sha256(authorization_path.read_bytes()).hexdigest(),"order":authorization["order"]}
+            request_sha=broker_cli.write_json_artifact(request_path,request)
+            broker_cli.append_execution_event(execution_dir,request_sha,[],[],event_type="submitted",state="submitted")
+            safety=normal.parent/"safety.yaml"
+            safety.write_text("task_id: recovery-only\nmode: simulation\nstatus: active\ntest_only: true\ntrading: true\nrisk_reducing_only: true\nexecution_cycle_id: "+cycle+"\n",encoding="utf-8")
+            with patch.object(broker_cli,"simulation_session") as session:
+                payload,code=broker_cli.command_execution_evidence(SimpleNamespace(context=str(safety),cycle_id=cycle))
+            self.assertEqual(code,0)
+            self.assertEqual(payload["data"]["task_id"],"broker-test")
+            self.assertEqual(len(payload["data"]["records"]),1)
+            session.assert_not_called()
+            safety.write_text(safety.read_text().replace("recovery-only","broker-test"),encoding="utf-8")
+            status,code=broker_cli.command_execution_status(SimpleNamespace(context=str(safety),client_order_id=client_id,refresh=False))
+            self.assertEqual(code,0)
+            self.assertEqual(status["data"]["state"],"submitted")
+            authorization["task_id"]="different-owner"
+            authorization_path.write_text(json.dumps(authorization),encoding="utf-8")
+            with self.assertRaises(broker_cli.CliError):
+                broker_cli.command_execution_evidence(SimpleNamespace(context=str(safety),cycle_id=cycle))
+
     def test_workspace_root_resolves_context_archive_subdirectory(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace = Path(temp_dir) / "workspace"
@@ -1546,6 +1574,31 @@ class BrokerCliTest(unittest.TestCase):
         self.assertFalse(envelope["data"]["order_sent"])
         self.assertTrue(envelope["data"]["would_use_simulation"])
         session_mock.assert_not_called()
+
+    def test_safety_only_context_cannot_submit_open_even_with_risk_authorization(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write("\nrisk_reducing_only: true\n")
+            authorization = write_execution_authorization(temp_dir, mode="simulation", product="TMF")
+            args = SimpleNamespace(context=str(context), authorization=str(authorization), client_order_id="safety-open-test", dry_run=True, confirm_simulation=False, confirm_taiwan_ip=False)
+            with patch.object(broker_cli, "simulation_session") as session_mock:
+                with self.assertRaises(broker_cli.CliError) as error:
+                    broker_cli.command_execution_submit(args)
+            self.assertEqual(error.exception.error_code, "risk_reducing_context_open_forbidden")
+            session_mock.assert_not_called()
+
+    def test_safety_only_context_cannot_use_simulation_test_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write("\nrisk_reducing_only: true\n")
+            args = simulation_args(context, "safety-test-order")
+            args.dry_run = True
+            with patch.object(broker_cli, "validate_simulation_test_window", return_value=datetime.now(ZoneInfo("Asia/Taipei"))):
+                with self.assertRaises(broker_cli.CliError) as error:
+                    broker_cli.command_simulation_test_futures_order(args)
+            self.assertEqual(error.exception.error_code, "risk_reducing_context_open_forbidden")
 
     def test_paper_execution_lifecycle_is_authorized_and_reconciled(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

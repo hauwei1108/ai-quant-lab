@@ -14,6 +14,27 @@
       "to": "backtested",
       "at": "2026-08-15T14:20:04.821202+08:00",
       "evidence": "bt-03835e8028101b2f6d08"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-backtested-strategy-recency-triage/conclusion.yaml",
+        "sha256": "3b5eb3faa5912ad7fcdfd8c775def12eb277f945e424a21c3f19fe3615e0123b"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:36.397863+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-backtested-strategy-recency-triage/conclusion.yaml",
+      "sha256": "3b5eb3faa5912ad7fcdfd8c775def12eb277f945e424a21c3f19fe3615e0123b"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:36.397863+08:00"
+  }
 }

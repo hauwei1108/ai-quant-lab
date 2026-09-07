@@ -21,6 +21,7 @@ const (
 	RiskPostureSelectInitial  RiskPosture = "select_initial"
 	RiskPostureMaintainReduce RiskPosture = "maintain_or_reduce"
 	RiskPostureSafetyFlatten  RiskPosture = "safety_flatten"
+	RiskPostureObserveOnly    RiskPosture = "observe_only"
 )
 
 type Directive struct {
@@ -56,6 +57,9 @@ func (p Plan) Resolve(action Action, now time.Time) (Directive, error) {
 		directive.DeadlineAt = p.Phases.IntradayDecision.DeadlineAt.On(now, Taipei())
 		directive.RiskPosture = RiskPostureMaintainReduce
 		directive.MissingEffect = p.Phases.IntradayDecision.MissingWithPositionEffect
+		if p.Phases.IntradayDecision.AdviceOnly {
+			directive.RiskPosture = RiskPostureObserveOnly
+		}
 	case ActionEODSafety:
 		directive.DueAt = p.Phases.Close.IndependentSafetyAt.On(now, Taipei())
 		directive.DeadlineAt = p.Phases.Close.IndependentSafetyDeadlineAt.On(now, Taipei())

@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T20:05:03.862951+08:00",
       "evidence": "dee05e288a54cd7cd1ba4f44d762391018f060226d9d09c330779f05e550fdd0"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "needs_evidence",
+      "reason": "固定一口點數損益為正，但約21.6年僅22筆、價格正規化總報酬與Sharpe略負，無法證明穩定且可重複的策略 Edge",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/conclusion.yaml",
+        "sha256": "c40636b0ef682a17b66566711075e7d5c644ae5059468878b11a2f1de539428f"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:34.473283+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "needs_evidence",
+    "reason": "固定一口點數損益為正，但約21.6年僅22筆、價格正規化總報酬與Sharpe略負，無法證明穩定且可重複的策略 Edge",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/conclusion.yaml",
+      "sha256": "c40636b0ef682a17b66566711075e7d5c644ae5059468878b11a2f1de539428f"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:34.473283+08:00"
+  }
 }

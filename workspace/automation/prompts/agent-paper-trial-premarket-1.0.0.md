@@ -22,4 +22,4 @@ cash 時使用：
 
 `python tools/ops/bin/ops.py paper-decision submit --phase premarket --action cash --input-snapshot .paper-inputs/input.json --task-context .paper-inputs/trial-context.json --rationale "<白話理由>" --output .codex-output/paper-decision.json`
 
-完成後讀取決策 JSON，計算 SHA-256 並以標準 base64、不換行編碼。最終回覆只能是符合 `workspace/automation/schemas/agent-paper-codex-result-1.0.0.json` 的 JSON：`status=decision_ready`、`phase=premarket`、`envelope_b64=<原檔 base64>`、`sha256=<原檔 SHA-256>`；不加其他文字。
+檔案建立後最終只回覆 `{"status":"decision_ready","phase":"premarket"}`。Worker 自行讀取與驗證原檔並計算 SHA-256；不需要 Agent 回傳 base64 或重複決策內容。

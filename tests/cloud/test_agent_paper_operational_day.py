@@ -4,6 +4,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import shlex
 import time
 import unittest
 
@@ -89,6 +90,39 @@ printf 'decision-command-status=0\n'
         capture_output=True,
         check=False,
     )
+
+
+class AgentPaperCleanupTest(unittest.TestCase):
+    def test_cleanup_requires_archived_evidence_and_both_primary_services_stopped(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function = source[source.index("cleanup_agent_paper_day() {"):source.index("trading_day_state() {")]
+        bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
+        for archived, fixed_state, trial_state, expected in (("false", "inactive", "inactive", False), ("true", "active", "inactive", False), ("true", "inactive", "activating", False), ("true", "inactive", "", False), ("true", "failed", "inactive", True)):
+            with self.subTest(archived=archived, fixed=fixed_state, trial=trial_state):
+                harness = "set -euo pipefail\n" + function + f'''
+INBOX_ROOT=/test/inbox
+DECISION_ROOT=/test/decisions
+systemctl() {{
+  case "$2" in
+    aiql-agent-paper-session.service) printf '%s' {shlex.quote(fixed_state)} ;;
+    aiql-qualified-paper-trial-session.service) printf '%s' {shlex.quote(trial_state)} ;;
+    *) return 1 ;;
+  esac
+}}
+date() {{ printf '%s' 2026-09-08; }}
+rm() {{ printf 'remove:%s\\n' "$*"; }}
+cleanup_agent_paper_day {archived} 2026-09-07
+'''
+                result = subprocess.run([bash, "-s"], cwd=ROOT, input=harness, text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if expected:
+                    self.assertIn("agent-paper-20260907-recovery-exit", result.stdout)
+                    self.assertIn("/test/inbox/2026-09-07", result.stdout)
+                    self.assertNotIn("20260908", result.stdout)
+                    self.assertIn("agent-paper-20260907-simulation-", result.stdout)
+                    self.assertEqual(result.stdout.count("remove:"), 9)
+                else:
+                    self.assertEqual(result.stdout, "")
 
 
 def run_agent_paper_service_wrapper(
@@ -1009,7 +1043,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             source.index("func performBoundAgentEODSafetyActions"):
             source.index("func RunAgentEODSafety")
         ]
-        self.assertLess(risk_first_source.index("NewShioajiBroker"), risk_first_source.index("LoadExecutionContext"))
+        # Context may supply identity, but its absence must retain the bounded
+        # failure-safety path. The Go stale-position regression executes that path.
+        self.assertIn("BindExecutionOwner", risk_first_source)
+        self.assertIn("if !config.FailureTriggered", risk_first_source)
+        self.assertIn("paperday.ActionFailureSafety", risk_first_source)
         self.assertLess(safety_source.index("executor.Close"), safety_source.index("opsruntime.Open"))
         self.assertIn("deferredAgentJournal", safety_source)
         self.assertIn("plan.Schedules.EndOfDaySafetyID", safety_source)

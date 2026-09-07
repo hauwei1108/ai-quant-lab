@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from argparse import Namespace
 from pathlib import Path
+from unittest.mock import patch
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "strategy.py"
@@ -78,6 +79,46 @@ def autonomous_candidate():
 
 
 class CandidateSchemaTests(unittest.TestCase):
+    def test_research_disposition_preserves_lifecycle_and_detects_source_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = root / "strategies/library/tx-test-strategy/0.1.0.yaml"
+            state = root / "strategies/state/tx-test-strategy/0.1.0.json"
+            evidence = root / "workspace/research/cycles/test/conclusion.yaml"
+            for path in (library, state, evidence):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            library.write_text(json.dumps({"candidate":candidate()}), encoding="utf-8")
+            original = {"stage":"backtested","history":[],"portfolio_eligible":False,"live_eligible":False}
+            state.write_text(json.dumps(original), encoding="utf-8")
+            evidence.write_text("decision: rejected\n", encoding="utf-8")
+            args = Namespace(id="tx-test-strategy",version="0.1.0",status="retired",reason="原凍結規則成本後已失敗",evidence=evidence.relative_to(root).as_posix(),dry_run=True)
+            with patch.multiple(STRATEGY,ROOT=root,LIBRARY=root/"strategies/library",STATE_ROOT=root/"strategies/state"):
+                STRATEGY.command_research_disposition(args)
+                self.assertEqual(json.loads(state.read_text()), original)
+                args.dry_run=False
+                STRATEGY.command_research_disposition(args)
+                _, code = STRATEGY.command_research_disposition(args)
+                recorded = json.loads(state.read_text(encoding="utf-8"))
+                self.assertEqual(code,0)
+                self.assertEqual(recorded["stage"],"backtested")
+                self.assertFalse(recorded["portfolio_eligible"])
+                self.assertEqual(len(recorded["history"]),1)
+                self.assertEqual(STRATEGY.verified_research_disposition(recorded)["status"],"retired")
+                evidence.write_text("decision: changed\n",encoding="utf-8")
+                self.assertEqual(STRATEGY.verified_research_disposition(recorded)["status"],"unknown")
+
+    def test_research_disposition_cannot_change_an_operational_strategy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            path=root/"tx-test-strategy/0.1.0.json"
+            path.parent.mkdir(parents=True)
+            before=json.dumps({"stage":"experimental_paper","portfolio_eligible":True})
+            path.write_text(before,encoding="utf-8")
+            args=Namespace(id="tx-test-strategy",version="0.1.0",status="retired",reason="研究整理不能變更營運策略",evidence="unused",dry_run=False)
+            with patch.object(STRATEGY,"STATE_ROOT",root),patch.object(STRATEGY,"get_registered",return_value=({},path,"")):
+                with self.assertRaises(STRATEGY.CliError): STRATEGY.command_research_disposition(args)
+            self.assertEqual(path.read_text(),before)
+
     def test_securities_lending_fee_candidate_accepts_exact_coverage_evidence(self):
         candidate_path = (
             STRATEGY.ROOT

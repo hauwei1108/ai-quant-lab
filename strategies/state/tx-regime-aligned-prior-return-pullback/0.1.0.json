@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T20:08:12.639768+08:00",
       "evidence": "a9f67c1ce7bd19abe465fec63c3309224068410c3400f67e66444f10438d3b98"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "成本前每筆約6.53點，僅固定12點往返成本的一半；多空方向成本後皆負，依事前停止規則淘汰",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml",
+        "sha256": "9801468311535cd7d39cf3d6708cc1297b718f4dafbfc0e1ca8a3c3fd2d8dce2"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:34.883348+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "成本前每筆約6.53點，僅固定12點往返成本的一半；多空方向成本後皆負，依事前停止規則淘汰",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml",
+      "sha256": "9801468311535cd7d39cf3d6708cc1297b718f4dafbfc0e1ca8a3c3fd2d8dce2"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:34.883348+08:00"
+  }
 }

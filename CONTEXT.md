@@ -1,6 +1,6 @@
 # AI Quant Lab
 
-AI Quant Lab 是由投資 Agent 提出受治理的投資政策、並由確定性 Runtime 執行與留證的投資作業系統。這份文件只固定領域語言，不描述程式實作。
+AI Quant Lab 支援 Owner 的個人量化交易。Agent 協助研究、開發與證據判讀；固定策略由確定性 Runtime 執行，AI 額外判斷以可重現比較決定是否有價值。這份文件只固定領域語言，不描述程式實作。
 
 ## Language
 

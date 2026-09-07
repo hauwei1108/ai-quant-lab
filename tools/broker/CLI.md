@@ -19,6 +19,7 @@ broker execution-submit --context <task_context> --authorization <authorization.
 broker execution-status --context <task_context> --client-order-id <id> [--refresh]
 broker execution-cancel --context <task_context> --client-order-id <id> [--dry-run] [--confirm-simulation]
 broker execution-reconcile --context <task_context> --client-order-id <id> [--refresh]
+broker execution-evidence --context <simulation_context> --cycle-id <agent-paper-YYYYMMDD>
 broker paper-settle --context <task_context> --client-order-id <id> --market-evidence <market-summary.json> [--dry-run]
 broker paper-monitor-stops --context <task_context> --market-evidence <market-summary.json> [--dry-run]
 broker paper-risk-exit --context <task_context> --market-evidence <fresh-market-quote.json> --decision <rejected-risk-monitor.json> [--dry-run]
@@ -116,6 +117,8 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - Simulation `execution-cancel` 呼叫券商後必須再次確認外部狀態已是 cancelled、filled 或 rejected；仍為 Submitted／PreSubmitted 時記錄未確認事件並失敗關閉，不得回報已取消或允許補救單。
 - 一口 Simulation 委託若一般取消後仍為活動狀態，Tool 可依官方減量介面把唯一剩餘口數減掉一次，再刷新整個期貨帳戶；最後仍非終態就失敗關閉。此 fallback 只能減少既有委託，不得建立新單或改價。
 - `execution-reconcile` 核對 Authorization 雜湊、精確 order、task 與事件鏈；Simulation 只有指定 `--refresh` 且外部狀態與最後事件一致時，才回傳 `external_state_verified: true`。
+- `execution-evidence` 不登入券商，驗證精確 Cycle 的 entry／exit／recovery-exit 原始授權與事件鏈，回傳去識別的委託、事件摘要及原始雜湊。一般 Context 仍要求相同 task；唯一且限定 Cycle 的 `risk_reducing_only` Context 可讀取已驗證原 owner，供取消、歸零與對帳使用，不能建立開倉委託。封存成功不等於券商現況已驗證。
+- Go Runtime 將此摘要寫入 append-only SQLite；獨立安全程序只清理自己建立的 Context。Host 只有在安全對帳、永久封存成功且主程序已停止後，才移除當日 execution 暫存與共用 Context。
 - 每個 Request 與 Event 都使用 SHA-256 串接，事件只能新增、不得覆寫。
 - 相同 `client_order_id` 重送只回放狀態；若綁定不同 Authorization 則拒絕。
 

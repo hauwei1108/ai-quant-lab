@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T03:12:49.043658+08:00",
       "evidence": "08850071aca5740c99f327586bd4b3735f9a0325571a1f56a5ab0d6902e2e290"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "成本前平均每筆僅約1.87點，遠低於事前12點往返成本；成本後整體、長向與短向皆為負，不值得跑參數鄰域或轉移至TMF",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-tx-discovery/conclusion.yaml",
+        "sha256": "75cd72058ef273247f89e532e6861492313d1d57f4957901cfc764561f000f65"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:33.424057+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "成本前平均每筆僅約1.87點，遠低於事前12點往返成本；成本後整體、長向與短向皆為負，不值得跑參數鄰域或轉移至TMF",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-tx-discovery/conclusion.yaml",
+      "sha256": "75cd72058ef273247f89e532e6861492313d1d57f4957901cfc764561f000f65"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:33.424057+08:00"
+  }
 }

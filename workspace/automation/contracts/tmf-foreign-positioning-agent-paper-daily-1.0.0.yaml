@@ -5,7 +5,7 @@ created_at: 2026-08-24T10:30:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
-purpose: 以 AWS 隔離官方 Codex container 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，並在安全完成或 cash 後持續保留下一交易日的正常排程。
+purpose: 以 AWS 隔離官方 Codex container 提出盤前決策與盤中觀察建議，並由確定性 Runtime 執行單一 TMF 日盤 Experimental Paper，並在安全完成或 cash 後持續保留下一交易日的正常排程。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
   release_id: tmf-foreign-positioning-agent-paper-daily-20260908-r25
@@ -21,7 +21,7 @@ operation_log_decision: workspace/decisions/2026-08-26-paper-live-operation-log-
 entry_rule: rules/experimental-paper-entry.md
 principles:
   - AWS 隔離 Codex container 只讀去識別輸入；不持有 AWS、Broker、Risk、SQLite 或 Live 權限。
-  - 資料、Context、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
+  - 盤前必要資料或資格不明則 cash；盤中 Runtime 檢查資料、部位與風控，異常則降低風險。AI 盤中建議缺失或不同意見不改變原策略退出。
   - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
   - AI 只在固定時點決策；AWS Runtime 有持倉時每 60 秒監控損益與停損。
   - 13:43 正常歸零，13:44 獨立保底歸零與對帳；兩次都在 13:45 日盤收盤前開始，安全完成後 timers 保持啟用。
@@ -53,10 +53,10 @@ schedules:
     allowed_outcomes: [hold_submitted, flatten_submitted, failed_closed]
     readiness_success_outcomes: [hold_submitted, flatten_submitted]
     readiness_transaction_states:
-      hold_submitted: [protected_exposure_monitored]
-      flatten_submitted: [flat_reconciled]
+      hold_submitted: [advisory_only]
+      flatten_submitted: [advisory_only]
       failed_closed: [unsafe_or_unknown]
-    retry_policy: {enabled: true, max_retries: 1, retry_scope: before_deadline, exhausted_effect: flatten, immutable_phase_key: true}
+    retry_policy: {enabled: true, max_retries: 1, retry_scope: before_deadline, exhausted_effect: record_advice_unavailable, immutable_phase_key: true}
   - schedule_id: agent-paper-aws-runtime
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd
@@ -108,12 +108,14 @@ runtime:
   eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
   strategy_selection_mode: fixed
   continuous_agent_market_redecision: false
+  intraday_advice_only: true
+  improvement_decision: workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
   account_stop_distance_cap_points: 392
   maximum_switches_per_day: 0
   missing_premarket_effect: cash_for_day_then_retry_next_trading_day
-  missing_intraday_with_position_effect: flatten_for_day_then_retry_next_trading_day
+  missing_intraday_with_position_effect: advice_unavailable_without_position_effect
   end_of_day_position: 0
   external_reconciliation: required
   failure_safety_schedule_id: agent-paper-failure-safety

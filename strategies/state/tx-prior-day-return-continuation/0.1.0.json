@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T08:02:22.196951+08:00",
       "evidence": "076547377322b21b279ae508c19f01843d75b2d7d6618fb46c075cc661fc83fa"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "成本前平均每筆僅約0.89點，遠低於事前12點往返成本；多空兩側成本後皆為負，不值得跑鄰近門檻或轉移至TMF",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-day-flat-features/conclusion.yaml",
+        "sha256": "249e0c5636ba9dbf816000d7fb19d3bfff3afe0e240d71fd2b1c2c3a5a103084"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:34.066946+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "成本前平均每筆僅約0.89點，遠低於事前12點往返成本；多空兩側成本後皆為負，不值得跑鄰近門檻或轉移至TMF",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-day-flat-features/conclusion.yaml",
+      "sha256": "249e0c5636ba9dbf816000d7fb19d3bfff3afe0e240d71fd2b1c2c3a5a103084"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:34.066946+08:00"
+  }
 }

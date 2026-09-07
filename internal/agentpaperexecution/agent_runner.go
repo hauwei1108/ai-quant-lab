@@ -45,12 +45,13 @@ type AgentSessionResult struct {
 }
 
 type AgentEODSafetyResult struct {
-	TradingDate string `json:"trading_date"`
-	WasOpen     bool   `json:"was_open"`
-	Flattened   bool   `json:"flattened"`
-	Reconciled  bool   `json:"reconciled"`
-	Simulation  bool   `json:"simulation"`
-	LiveEffect  string `json:"live_effect"`
+	ExecutionCleanupReady bool   `json:"execution_cleanup_ready"`
+	TradingDate           string `json:"trading_date"`
+	WasOpen               bool   `json:"was_open"`
+	Flattened             bool   `json:"flattened"`
+	Reconciled            bool   `json:"reconciled"`
+	Simulation            bool   `json:"simulation"`
+	LiveEffect            string `json:"live_effect"`
 }
 
 func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessionResult, error) {
@@ -116,9 +117,12 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	closeAt := plan.Phases.Close.PrimaryFlattenAt.On(now, agentTaipei())
 	pollInterval := time.Duration(plan.Phases.Session.ProtectiveStopPollSeconds) * time.Second
 	recordAgentSessionSchedule(config, premarket, openAt, reviewAt, closeAt, now)
-	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval})
+	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval, IntradayAdviceOnly: plan.Phases.IntradayDecision.AdviceOnly})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
 	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
+		if archiveErr := broker.ArchiveExecutionEvidence(ctx, journal); archiveErr != nil && runErr == nil {
+			runErr = archiveErr
+		}
 		if recordErr := store.RecordAgentPaperDayResult(ctx, opsruntime.AgentPaperDayResultInput{ReleaseID: contextValue.ReleaseID(), CycleID: premarket.CycleID, Result: day, At: config.Now()}); recordErr != nil && runErr == nil {
 			runErr = recordErr
 		}
@@ -137,11 +141,8 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if _, terminalErr := store.Terminal(ctx, opsruntime.TerminalInput{CycleID: operationalCycle.CycleID, ScheduleID: plan.Schedules.RuntimeID, Attempt: 1, Token: claim.Token, Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: config.Now()}); terminalErr != nil && runErr == nil {
 		runErr = terminalErr
 	}
-	if runErr == nil {
-		if cleanupErr := broker.Cleanup(); cleanupErr != nil {
-			runErr = cleanupErr
-		}
-	}
+	// Shared execution files remain available to concurrent independent safety.
+	// The Host owns final cleanup after durable safety evidence and stopped services.
 	return AgentSessionResult{Session: sessionResult, Progress: progress, Simulation: true, LiveEffect: "none"}, runErr
 }
 
@@ -170,37 +171,50 @@ func recordAgentSessionSchedule(config AgentSessionConfig, decision agentpaper.D
 	})
 }
 
-// performBoundAgentEODSafetyActions opens only the simulation broker before
-// loading Context or SQLite. Normal EOD keeps requiring the active Context.
+// performBoundAgentEODSafetyActions uses a valid Context for identity when
+// available, and Broker-verified execution ownership for risk reduction.
+// Missing Context never grants entry; safety actions precede SQLite work.
 // Failure safety may instead use the canonical fixed Paper plan to close an
 // externally verified stale position after recovery has removed that Context;
 // this fallback cannot open exposure and remains inside the same one-contract
 // and TWD 4,000 limits.
 func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
+	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	taskID := "tmf-agent-paper-canary-operational-release"
+	if contextErr == nil {
+		taskID = contextValue.TaskID()
+	}
 	newBroker := config.newSafetyBroker
 	if newBroker == nil {
 		newBroker = func(brokerConfig ShioajiBrokerConfig) (agentSafetyBroker, error) {
 			return NewShioajiBroker(brokerConfig)
 		}
 	}
-	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: "agent-paper-eod-safety", Now: config.Now})
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now, RiskReducingOnly: true})
 	if err != nil {
 		return err
 	}
 	defer broker.Cleanup()
-	contextValue, _, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	if err != nil {
-		if !config.FailureTriggered {
+	if binding, ok := broker.(interface{ BindExecutionOwner(context.Context) error }); ok {
+		if err := binding.BindExecutionOwner(ctx); err != nil {
 			return err
+		}
+	}
+	if owner, ok := broker.(interface{ ExecutionTaskID() string }); ok {
+		taskID = owner.ExecutionTaskID()
+	}
+	if contextErr != nil {
+		if !config.FailureTriggered {
+			return contextErr
 		}
 		plan, _, planErr := paperday.Load(config.RepositoryRoot)
 		if planErr != nil {
-			return errors.Join(err, planErr)
+			return errors.Join(contextErr, planErr)
 		}
 		if _, planErr = plan.Resolve(paperday.ActionFailureSafety, now); planErr != nil {
 			return planErr
 		}
-		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, "agent-paper-eod-safety", plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
+		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, taskID, plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
 	}
 	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 	if err != nil {
@@ -214,7 +228,7 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	if _, err = plan.Resolve(safetyAction, now); err != nil {
 		return err
 	}
-	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, contextValue.MaximumPlannedLossTWD(), cycleID, contextValue.TaskID(), contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
+	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, contextValue.MaximumPlannedLossTWD(), cycleID, taskID, contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
 }
 
 // RunAgentEODSafety is an independent risk-reducing fallback. It never opens
@@ -245,7 +259,7 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if planErr != nil || contextErr != nil {
 		return result, agentEODSafetyError(safetyErr, errors.Join(planErr, contextErr))
 	}
-	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, plan, cycleID, contextValue.TaskID(), now, result, journal, safetyErr)
+	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, plan, cycleID, contextValue.TaskID(), now, &result, journal, safetyErr)
 	return result, agentEODSafetyError(safetyErr, evidenceErr)
 }
 
@@ -260,7 +274,7 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 			return NewShioajiBroker(brokerConfig)
 		}
 	}
-	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now})
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now, RiskReducingOnly: true})
 	if err != nil {
 		return err
 	}
@@ -316,10 +330,17 @@ func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionCon
 	if recordErr := journal.Record(context.WithoutCancel(ctx), "agent_end_of_day_safety_completed", map[string]any{"was_open": result.WasOpen, "flattened": result.Flattened, "reconciled": result.Reconciled}, now); recordErr != nil {
 		return recordErr
 	}
+	if archive, ok := broker.(interface {
+		ArchiveExecutionEvidence(context.Context, Journal) error
+	}); ok {
+		if err := archive.ArchiveExecutionEvidence(context.WithoutCancel(ctx), journal); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig, plan paperday.Plan, cycleID, taskID string, now time.Time, result AgentEODSafetyResult, journal *deferredAgentJournal, safetyErr error) error {
+func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig, plan paperday.Plan, cycleID, taskID string, now time.Time, result *AgentEODSafetyResult, journal *deferredAgentJournal, safetyErr error) error {
 	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil || contextValue.TaskID() != taskID {
 		return fmt.Errorf("active Agent Paper context required after safety attempt")
@@ -343,6 +364,8 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 	if now.Before(scheduledAt) {
 		scheduledAt = now
 	}
+	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.ReleaseID(), cycleID: cycleID, contextSHA: contextSHA}
+	journalErr := journal.Flush(ctx, durableJournal)
 	claim, claimErr := store.Claim(ctx, opsruntime.ClaimInput{
 		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Claimant: claimant, Attempt: 1,
 		ScheduledAt: scheduledAt, At: now, Lease: 15 * time.Minute,
@@ -350,15 +373,16 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 	if claimErr != nil {
 		status, statusErr := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, At: now})
 		if statusErr == nil && status.State == "terminal" {
+			var mainErr error
 			if config.FailureTriggered {
-				return terminalMissingAgentPaperRuntime(ctx, store, plan, operationalCycle, result, safetyErr != nil, now)
+				mainErr = terminalMissingAgentPaperRuntime(ctx, store, plan, operationalCycle, *result, safetyErr != nil, now)
 			}
-			return nil
+			primary, primaryErr := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: plan.Schedules.RuntimeID, At: now})
+			result.ExecutionCleanupReady = primaryErr == nil && (primary.State == "terminal" || primary.State == "missing") && safetyErr == nil && journalErr == nil && mainErr == nil && result.Reconciled
+			return errors.Join(journalErr, mainErr, primaryErr)
 		}
-		return claimErr
+		return errors.Join(journalErr, claimErr)
 	}
-	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.ReleaseID(), cycleID: cycleID, contextSHA: contextSHA}
-	journalErr := journal.Flush(ctx, durableJournal)
 	outcome := "safe_cash"
 	transactionState := "safe_cash"
 	governanceState := "completed"
@@ -374,8 +398,10 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 	})
 	var mainTerminalErr error
 	if config.FailureTriggered {
-		mainTerminalErr = terminalMissingAgentPaperRuntime(ctx, store, plan, operationalCycle, result, safetyErr != nil, now)
+		mainTerminalErr = terminalMissingAgentPaperRuntime(ctx, store, plan, operationalCycle, *result, safetyErr != nil, now)
 	}
+	primary, primaryErr := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: plan.Schedules.RuntimeID, At: now})
+	result.ExecutionCleanupReady = primaryErr == nil && (primary.State == "terminal" || primary.State == "missing") && safetyErr == nil && journalErr == nil && terminalErr == nil && mainTerminalErr == nil && result.Reconciled
 	return errors.Join(journalErr, terminalErr, mainTerminalErr)
 }
 

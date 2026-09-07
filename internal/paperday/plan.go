@@ -77,6 +77,7 @@ type Plan struct {
 			ProtectiveStopPollSeconds int       `yaml:"protective_stop_poll_seconds"`
 		} `yaml:"session"`
 		IntradayDecision struct {
+			AdviceOnly                   bool      `yaml:"advice_only"`
 			DueAt                        ClockTime `yaml:"due_at"`
 			DeadlineAt                   ClockTime `yaml:"deadline_at"`
 			ApplyAt                      ClockTime `yaml:"apply_at"`
@@ -185,7 +186,11 @@ func (p Plan) validate(trial bool) error {
 			return fmt.Errorf("%w: recurring daily schedule", ErrPlanInvalid)
 		}
 	}
-	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != "flatten" || p.Phases.IntradayDecision.MissingWithoutPositionEffect != "cash" {
+	intradayMissingPosition, intradayMissingFlat := "flatten", "cash"
+	if p.Phases.IntradayDecision.AdviceOnly {
+		intradayMissingPosition, intradayMissingFlat = "record_unavailable", "record_unavailable"
+	}
+	if !sameStrings(p.Phases.PremarketDecision.AllowedActions, []string{"cash", "enter"}) || p.Phases.PremarketDecision.MissingEffect != "cash" || !sameStrings(p.Phases.IntradayDecision.AllowedActions, []string{"flatten", "hold"}) || p.Phases.IntradayDecision.MissingWithPositionEffect != intradayMissingPosition || p.Phases.IntradayDecision.MissingWithoutPositionEffect != intradayMissingFlat {
 		return fmt.Errorf("%w: fail-closed decisions", ErrPlanInvalid)
 	}
 	if (!trial && (p.Schedules.RuntimeID != "agent-paper-aws-runtime" || p.Schedules.FailureSafetyID != "agent-paper-failure-safety" || p.Schedules.EndOfDaySafetyID != "agent-paper-eod-safety" || p.Operation.Duration != "until_human_pause_or_safety_failure" || !p.Operation.SafeDayKeepsFutureSchedules)) || (trial && (p.Schedules.RuntimeID != "qualified-paper-trial-runtime" || p.Schedules.FailureSafetyID != "qualified-paper-trial-failure-safety" || p.Schedules.EndOfDaySafetyID != "qualified-paper-trial-eod-safety" || p.Operation.Duration != "single_trading_day_then_paused" || p.Operation.SafeDayKeepsFutureSchedules)) || p.Schedules.WatchdogIntervalMinutes != 5 || p.Operation.SessionTimeoutGraceMinutes != 5 || p.Operation.MarketClosedEffect != "skipped_safe" || p.Operation.SafetyUnknownEffect != "pause_and_recovery_gate" || p.Operation.MissedScheduleBackfill != "forbidden" {

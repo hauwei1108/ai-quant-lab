@@ -40,8 +40,9 @@ type AgentPaperControlStatus struct {
 }
 
 type AgentPaperStateRecord struct {
-	State string    `json:"state"`
-	At    time.Time `json:"at"`
+	State   string         `json:"state"`
+	At      time.Time      `json:"at"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 func (s *Store) AgentPaperNotificationDelivered(ctx context.Context, key string) (bool, error) {
@@ -97,14 +98,15 @@ func (s *Store) AgentPaperStates(ctx context.Context, releaseID, tradingDate str
 			return nil, err
 		}
 		var payload struct {
-			SchemaVersion int    `json:"agent_paper_state_schema_version"`
-			State         string `json:"state"`
+			SchemaVersion int            `json:"agent_paper_state_schema_version"`
+			State         string         `json:"state"`
+			Details       map[string]any `json:"details"`
 		}
 		at, timeErr := time.Parse("2006-01-02T15:04:05.999999Z07:00", created)
 		if json.Unmarshal([]byte(raw), &payload) != nil || payload.SchemaVersion != 1 || !validIdentifier(payload.State) || timeErr != nil {
 			return nil, ErrConflict
 		}
-		states = append(states, AgentPaperStateRecord{State: payload.State, At: at})
+		states = append(states, AgentPaperStateRecord{State: payload.State, At: at, Details: payload.Details})
 	}
 	return states, rows.Err()
 }

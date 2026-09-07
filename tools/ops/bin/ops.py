@@ -8956,6 +8956,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         "automation_id": automation_id,
         "action": args.action,
         "rationale": args.rationale,
+        "origin": "agent",
         "limits": {"maximum_contracts": 1, "maximum_planned_loss_twd": maximum_planned_loss_twd},
         "simulation": True,
         "live_effect": "none",

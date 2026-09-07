@@ -1,9 +1,6 @@
 package paperday
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -17,12 +14,11 @@ func TestCodexLastMessageMustMatchExactDecisionFile(t *testing.T) {
 	directory := t.TempDir()
 	decisionPath := filepath.Join(directory, "paper-decision.json")
 	lastPath := filepath.Join(directory, "codex-result.json")
-	decision := []byte(`{"action":"cash"}`)
+	decision := []byte(`{"action":"cash","phase":"premarket"}`)
 	if err := os.WriteFile(decisionPath, decision, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256(decision)
-	result := map[string]any{"status": "decision_ready", "phase": "premarket", "envelope_b64": base64.StdEncoding.EncodeToString(decision), "sha256": hex.EncodeToString(digest[:])}
+	result := map[string]any{"status": "decision_ready", "phase": "premarket"}
 	raw, _ := json.Marshal(result)
 	if err := os.WriteFile(lastPath, raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -30,13 +26,24 @@ func TestCodexLastMessageMustMatchExactDecisionFile(t *testing.T) {
 	if err := validateCodexLastMessage(lastPath, decisionPath, agentpaper.PhasePremarket); err != nil {
 		t.Fatal(err)
 	}
-	result["sha256"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	result["untrusted_extra"] = "must be rejected"
 	raw, _ = json.Marshal(result)
 	if err := os.WriteFile(lastPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateCodexLastMessage(lastPath, decisionPath, agentpaper.PhasePremarket); err == nil {
-		t.Fatal("digest mismatch accepted")
+		t.Fatal("unknown receipt field accepted")
+	}
+	delete(result, "untrusted_extra")
+	raw, _ = json.Marshal(result)
+	if err := os.WriteFile(lastPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(decisionPath, []byte(`{"action":"flatten","phase":"intraday"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateCodexLastMessage(lastPath, decisionPath, agentpaper.PhasePremarket); err == nil {
+		t.Fatal("receipt for a different phase accepted")
 	}
 }
 

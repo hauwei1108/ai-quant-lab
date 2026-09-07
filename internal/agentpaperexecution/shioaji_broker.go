@@ -3,6 +3,7 @@ package agentpaperexecution
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,12 +21,13 @@ import (
 )
 
 type ShioajiBrokerConfig struct {
-	RepositoryRoot string
-	WorkspaceRoot  string
-	CycleID        string
-	TaskID         string
-	Now            func() time.Time
-	HostTool       HostToolRunner
+	RepositoryRoot   string
+	WorkspaceRoot    string
+	CycleID          string
+	TaskID           string
+	Now              func() time.Time
+	HostTool         HostToolRunner
+	RiskReducingOnly bool
 }
 
 type ShioajiBroker struct {
@@ -37,6 +39,7 @@ type ShioajiBroker struct {
 	cycleID           string
 	taskID            string
 	now               func() time.Time
+	riskReducingOnly  bool
 }
 
 func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
@@ -59,11 +62,21 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 		config.Now = time.Now
 	}
 	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), marketContextPath: filepath.Join(workspace, "automation", "agent-paper-market-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
+	adapter.riskReducingOnly = config.RiskReducingOnly
+	if config.RiskReducingOnly {
+		var nonce [12]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return nil, err
+		}
+		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-safety-"+hex.EncodeToString(nonce[:])+".json")
+	}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
 	}
-	if err = adapter.ensureMarketContext(); err != nil {
-		return nil, err
+	if !config.RiskReducingOnly {
+		if err = adapter.ensureMarketContext(); err != nil {
+			return nil, err
+		}
 	}
 	return adapter, nil
 }
@@ -263,14 +276,25 @@ func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
 }
 
 func (b *ShioajiBroker) Cleanup() error {
+	if b.riskReducingOnly {
+		// The independent safety process owns only its context. Removing the
+		// session's context or execution files races the primary close/reconcile.
+		err := os.Remove(b.contextPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
 	targets := []string{
 		b.contextPath,
 		filepath.Join(b.workspaceRoot, "automation", "agent-paper-market-context.json"),
 		filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
+		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-recovery-exit.json"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-exit"),
+		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-recovery-exit"),
 	}
 	realtimeMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-*"))
 	if err != nil {
@@ -296,6 +320,9 @@ func (b *ShioajiBroker) Cleanup() error {
 }
 
 func (b *ShioajiBroker) validateOrder(order AuthorizedOrder) error {
+	if b.riskReducingOnly && order.PositionEffect != Close {
+		return ErrInvalidRequest
+	}
 	validOpen := order.PositionEffect == Open && order.PriceType == "LMT" && order.TimeInForce == "ROD" && order.LimitPrice > 0
 	validClose := order.PositionEffect == Close && order.PriceType == "MKT" && order.TimeInForce == "IOC" && order.LimitPrice == 0
 	if order.CycleID != b.cycleID || !validClientOrderID(order.ClientOrderID, b.cycleID) || order.Contract != "TMFR1" || (order.Side != Buy && order.Side != Sell) || order.Quantity != 1 || (!validOpen && !validClose) || !order.RiskDecision.Allowed() || !order.RiskDecision.Evidence().Present() {
@@ -306,7 +333,78 @@ func (b *ShioajiBroker) validateOrder(order AuthorizedOrder) error {
 
 func (b *ShioajiBroker) ensureContext() error {
 	payload := map[string]any{"task_id": b.taskID, "mode": "simulation", "status": "active", "test_only": true, "products": []string{"TMF"}, "trading": true, "execution_authorization_ttl_minutes": 15}
+	if b.riskReducingOnly {
+		payload["risk_reducing_only"] = true
+		payload["execution_cycle_id"] = b.cycleID
+	}
 	return writeImmutableOrEqual(b.contextPath, payload)
+}
+
+// BindExecutionOwner obtains ownership from the Broker's verified request,
+// authorization and event chain. It grants no opening-order capability.
+func (b *ShioajiBroker) BindExecutionOwner(ctx context.Context) error {
+	if !b.riskReducingOnly {
+		return ErrInvalidRequest
+	}
+	evidence, err := b.executionEvidence(ctx)
+	if err != nil {
+		return err
+	}
+	owner, found := stringValue(evidence, "task_id")
+	if !found || owner == "" || owner == b.taskID {
+		return nil
+	}
+	replacement, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: b.repositoryRoot, WorkspaceRoot: b.workspaceRoot, CycleID: b.cycleID, TaskID: owner, Now: b.now, HostTool: b.hostTool, RiskReducingOnly: true})
+	if err != nil {
+		return err
+	}
+	if err = b.Cleanup(); err != nil {
+		_ = replacement.Cleanup()
+		return err
+	}
+	*b = *replacement
+	return nil
+}
+
+func (b *ShioajiBroker) ExecutionTaskID() string { return b.taskID }
+
+func (b *ShioajiBroker) executionEvidence(ctx context.Context) (map[string]any, error) {
+	result, err := b.run(ctx, "execution-evidence", "--context", b.contextPath, "--cycle-id", b.cycleID, "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	if result.Data["cycle_id"] != b.cycleID || result.Data["simulation"] != true || result.Data["read_only"] != true {
+		return nil, ErrBrokerStateUnknown
+	}
+	records, ok := result.Data["records"].([]any)
+	if !ok || len(records) > 3 {
+		return nil, ErrBrokerStateUnknown
+	}
+	owner, _ := stringValue(result.Data, "task_id")
+	if len(records) > 0 && owner == "" {
+		return nil, ErrBrokerStateUnknown
+	}
+	seen := map[string]bool{}
+	for _, item := range records {
+		record, ok := item.(map[string]any)
+		if !ok {
+			return nil, ErrBrokerStateUnknown
+		}
+		id, _ := stringValue(record, "client_order_id")
+		if !validClientOrderID(id, b.cycleID) || seen[id] || record["task_id"] != owner {
+			return nil, ErrBrokerStateUnknown
+		}
+		seen[id] = true
+	}
+	return result.Data, nil
+}
+
+func (b *ShioajiBroker) ArchiveExecutionEvidence(ctx context.Context, journal Journal) error {
+	data, err := b.executionEvidence(ctx)
+	if err != nil {
+		return err
+	}
+	return journal.Record(ctx, "agent_execution_evidence_archived", data, b.now())
 }
 
 func (b *ShioajiBroker) ensureMarketContext() error {
@@ -335,7 +433,7 @@ type brokerResult struct {
 }
 
 func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...string) (brokerResult, error) {
-	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true, "execution-cancel": true}
+	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true, "execution-cancel": true, "execution-evidence": true}
 	if !allowed[command] {
 		return brokerResult{}, ErrInvalidRequest
 	}

@@ -94,6 +94,7 @@ type Decision struct {
 	Strategy      StrategyBinding `json:"strategy,omitempty"`
 	Signal        SignalBinding   `json:"signal,omitempty"`
 	Rationale     string          `json:"rationale"`
+	Origin        string          `json:"origin,omitempty"`
 	Limits        Limits          `json:"limits"`
 	Simulation    bool            `json:"simulation"`
 	LiveEffect    string          `json:"live_effect"`

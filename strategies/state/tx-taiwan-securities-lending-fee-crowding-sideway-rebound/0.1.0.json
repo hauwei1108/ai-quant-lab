@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-26T08:55:50.419804+08:00",
       "evidence": "d1fef4af03cd30ffe9260abb6c7a9f6d1d4c3f7d88d532534873bdff188ef9fd"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "watch",
+      "reason": "既有研究保留觀察，但近期樣本或目前執行適配性不足，不進一步授予 Paper。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/conclusion.yaml",
+        "sha256": "17b3fa997c723ab3eb91e1e60a5e909cf5a30c7b48dc184134a61345be5b5589"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:36.828758+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "watch",
+    "reason": "既有研究保留觀察，但近期樣本或目前執行適配性不足，不進一步授予 Paper。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/conclusion.yaml",
+      "sha256": "17b3fa997c723ab3eb91e1e60a5e909cf5a30c7b48dc184134a61345be5b5589"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:36.828758+08:00"
+  }
 }

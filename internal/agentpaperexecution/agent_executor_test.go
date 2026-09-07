@@ -45,7 +45,7 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 	if exit := broker.orders[1]; exit.PriceType != "MKT" || exit.TimeInForce != "IOC" || exit.LimitPrice != 0 {
 		t.Fatalf("exit order must be MKT IOC: %+v", exit)
 	}
-	wantStates := []string{"agent_risk_approved", "agent_entry_submitted", "agent_entry_reconciled", "agent_exit_submitted", "agent_exit_reconciled"}
+	wantStates := []string{"agent_opening_observation_verified", "agent_risk_approved", "agent_entry_submitted", "agent_entry_reconciled", "agent_exit_submitted", "agent_exit_reconciled"}
 	if !equalStatePrefix(journal.states, wantStates) {
 		t.Fatalf("journal states=%v", journal.states)
 	}
@@ -67,7 +67,7 @@ func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T)
 	if len(broker.orders) != 0 {
 		t.Fatalf("gap failure must not submit an order: %+v", broker.orders)
 	}
-	if len(journal.states) != 1 || journal.states[0] != "agent_entry_reduced_to_cash" {
+	if !equalStatePrefix(journal.states, []string{"agent_opening_observation_verified", "agent_entry_reduced_to_cash"}) || len(journal.states) != 2 {
 		t.Fatalf("journal states=%v", journal.states)
 	}
 }
@@ -356,6 +356,48 @@ func TestAgentExecutorAcceptsBoundedFrozenTrialLoss(t *testing.T) {
 }
 
 const agentTestSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+type intradayTestBroker struct {
+	*recordingBroker
+	quote agentpaper.MarketQuote
+}
+
+func (b *intradayTestBroker) IntradayQuote(context.Context) (agentpaper.MarketQuote, error) {
+	return b.quote, nil
+}
+
+func TestIntradayCheckRejectsWrongPositionStaleQuoteAndWrongDelivery(t *testing.T) {
+	at := time.Date(2026, 9, 7, 11, 0, 0, 0, taipei())
+	for _, name := range []string{"valid", "opposite_position", "stale", "wrong_delivery", "invalid_delivery"} {
+		t.Run(name, func(t *testing.T) {
+			position := 1
+			quote := agentpaper.MarketQuote{Contract: "TMFR1", DeliveryMonth: "202609", ObservedAt: at, Open: 100, High: 102, Low: 98, Last: 101, Verified: true}
+			switch name {
+			case "opposite_position":
+				position = -1
+			case "stale":
+				quote.ObservedAt = at.Add(-6 * time.Minute)
+			case "wrong_delivery":
+				quote.DeliveryMonth = "202610"
+			case "invalid_delivery":
+				quote.DeliveryMonth = "202613"
+			}
+			broker := &intradayTestBroker{recordingBroker: &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, position, 0)}}, quote: quote}
+			executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260907", TaskID: "test", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			decision := agentpaper.Decision{Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Signal: agentpaper.SignalBinding{OpeningGapGuard: agentpaper.OpeningGapGuard{Contract: "202609"}}}
+			err = executor.IntradayCheck(context.Background(), decision)
+			if (err == nil) != (name == "valid") {
+				t.Fatalf("err=%v", err)
+			}
+			if len(broker.orders) != 0 {
+				t.Fatal("checking safety submitted an order")
+			}
+		})
+	}
+}
 
 type recordingBroker struct {
 	snapshots         []AccountSnapshot

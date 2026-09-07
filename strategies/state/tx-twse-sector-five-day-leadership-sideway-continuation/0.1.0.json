@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-25T15:28:55.746844+08:00",
       "evidence": "6ccc3db398e3dc42bfa95312ed851d200cb19e0cabc70f36c716979560c1b305"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-twse-sector-leadership-sideway-continuation/conclusion.yaml",
+        "sha256": "36a03b0645e9f0e3cb9fe283124284d60e471a7785b8eee4b190822384b1af40"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:37.255971+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-twse-sector-leadership-sideway-continuation/conclusion.yaml",
+      "sha256": "36a03b0645e9f0e3cb9fe283124284d60e471a7785b8eee4b190822384b1af40"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:37.255971+08:00"
+  }
 }

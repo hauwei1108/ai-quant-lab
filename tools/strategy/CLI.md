@@ -1,5 +1,11 @@
 # Strategy CLI
 
+## 研究處置狀態
+
+`strategy research-disposition --id <id> --version <version> --status <retired|needs_evidence|watch|reference_only|promising_unqualified> --evidence workspace/research/cycles/<cycle>/conclusion.yaml --reason "具體原因" [--dry-run]`
+
+只為 `idea`／`backtested` 且無 Portfolio 資格的版本，依現有研究結論追加研究處置與來源雜湊。原始 Candidate、stage、Qualification 與交易權限不變；相同內容冪等，狀態並行改變時拒絕覆寫。`list`／`show` 顯示研究處置，來源漂移時標記 `unknown`。此命令不能停用營運策略或授予 Paper／Live。
+
 Strategy CLI 管理 Strategy Library、生命週期與凍結策略的原始 Signal Artifact。它不選策略、不配置資金、不執行風控，也不下單。
 
 ```text

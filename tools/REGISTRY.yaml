@@ -675,6 +675,14 @@ tools:
     status: implemented
     implementation: lifecycle_integrity_and_frozen_multi_engine_signal_runtime_verified
     launcher: strategy.cmd
+    research_disposition:
+      command: research-disposition
+      allowed_stages: [idea, backtested]
+      evidence: current_research_conclusion_sha256
+      statuses: [retired, needs_evidence, watch, reference_only, promising_unqualified]
+      lifecycle_effect: none
+      paper_effect: none
+      live_effect: none
     lifecycle: idea_to_backtested_to_agent_experimental_paper_to_live_eligible_recommendation
     candidate_schema_version: 5
     legacy_candidate_schema_versions:
@@ -832,6 +840,23 @@ tools:
       workflow: workflows/research/autonomous-funnel.md
   backtest:
     contract: tools/backtest/CLI.md
+    trial_history:
+      command: trial-history
+      durable_development_database: /var/lib/aiql/research-trials.sqlite3
+      automatic_run_recording: aws_development
+      local_database: explicit_temporary_qa_only
+      append_only: true
+      cross_version_family_inventory: true
+      missing_historical_trials: unknown
+      run_count_is_independent_trial_count: false
+      incomplete_history_dsr: null_needs_prospective_evidence
+    policy_comparison:
+      command: compare-policies
+      inputs: frozen_plan_and_paired_opportunity_predictions
+      policies: [baseline, simple_rule, small_model]
+      missing_predictions: not_measurable
+      evaluation_use: exploratory_only
+      qualification_authority: false
     status: implemented
     implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
@@ -1880,6 +1905,7 @@ tools:
       - execution-status
       - execution-cancel
       - execution-reconcile
+      - execution-evidence
       - simulation-capabilities
       - simulation-snapshot
       - simulation-instrument
@@ -2469,14 +2495,14 @@ automations:
     id: ai-quant-lab-paper-premarket
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: d8d3e0f57f86f8c6e44f2ef5838e176014345650260fb17d9465629dd96f19c2
-    prompt: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
-    prompt_sha256: 99bf7380f825a1749e61a994b663516e4b6d4d9c2415350e9f524a5e23767a67
+    definition_sha256: 22ab966ef0e1ee9fcd018087e7ba02aff10f08f5b83954f5b30216e68edb43ce
+    prompt: workspace/automation/prompts/agent-paper-premarket-1.3.0.md
+    prompt_sha256: 40234155ca3a08dba70a6fdd2fe62d28254a19dccb1ee1b7b6df2d2ca5c0c2e3
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: d8d3e0f57f86f8c6e44f2ef5838e176014345650260fb17d9465629dd96f19c2
+    versioned_definition_sha256: 22ab966ef0e1ee9fcd018087e7ba02aff10f08f5b83954f5b30216e68edb43ce
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
+    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
     day_plan_phase: premarket_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2490,6 +2516,7 @@ automations:
     reasoning_effort: high
     desired_status: PAUSED_PENDING_AWS_REHEARSAL
     transport: aws_isolated_codex_container
+    provider_usage: official_codex_turn_completed_to_operation_log
     aws_sso_required: false
     live_effect: none
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
@@ -2498,14 +2525,14 @@ automations:
     id: ai-quant-lab-paper-intraday
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 932a928fe797e11d2c5836568601bc8898f31cc5fcd9a04fdd50dc486c7ff798
-    prompt: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
-    prompt_sha256: 95eaf3d2ecebfadade965b2e3d633ebfa1fc3e13bc63410bb51ec5f7b37af7f1
+    definition_sha256: 28dda8a9bdeebc52f2e21e269f93242dba36bdbd0778ce3f80ec05f83fed9ff5
+    prompt: workspace/automation/prompts/agent-paper-intraday-1.3.0.md
+    prompt_sha256: 2c643f4c3d1c59933b2a25e18dca767e410ace366b1ab09d0dc7c3aba0c7e7cd
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: 932a928fe797e11d2c5836568601bc8898f31cc5fcd9a04fdd50dc486c7ff798
+    versioned_definition_sha256: 28dda8a9bdeebc52f2e21e269f93242dba36bdbd0778ce3f80ec05f83fed9ff5
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
+    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
     day_plan_phase: intraday_decision
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
@@ -2527,14 +2554,14 @@ automations:
     id: aiql-agent-paper
     status: paused_pending_aws_rehearsal
     definition: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    definition_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
+    definition_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: enabled_after_release_activation
     day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: dfce9d2c91d56cbae8cbfcf8a643f5d97db42e8a90ca406e91c99dd65722a377
+    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
     eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
     maximum_switches_per_day: 0
     local_aws_sso_dependency: forbidden

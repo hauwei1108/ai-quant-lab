@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -84,6 +85,9 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		return 0, fmt.Errorf("%w: completed opening observation identity", ErrBrokerStateUnknown)
 	}
 	e.record("market.opening_observation", "succeeded", "", map[string]any{"contract": observation.Contract, "delivery_month": observation.DeliveryMonth, "observed_at": observation.ObservedAt, "evaluated_at": observation.EvaluatedAt})
+	if err := e.config.Journal.Record(ctx, "agent_opening_observation_verified", map[string]any{"observed_at": observation.ObservedAt, "evaluated_at": observation.EvaluatedAt}, e.now()); err != nil {
+		return 0, err
+	}
 	direction := 1
 	if decision.Side == agentpaper.SideSell {
 		direction = -1
@@ -397,6 +401,46 @@ func (e *AgentExecutor) ObservedFillCount() int {
 		return 0
 	}
 	return e.fillsObserved
+}
+
+// IntradayCheck makes the fixed strategy's midday checks without consulting
+// AI advice. Unknown position identity or stale price evidence fails closed.
+func (e *AgentExecutor) IntradayCheck(ctx context.Context, decision agentpaper.Decision) error {
+	if e == nil {
+		return ErrInvalidRequest
+	}
+	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
+	if err != nil || !validSnapshot(snapshot, e.now()) {
+		return ErrBrokerStateUnknown
+	}
+	if snapshot.Position == 0 {
+		return nil
+	}
+	expected := 1
+	if decision.Side == agentpaper.SideSell {
+		expected = -1
+	}
+	if decision.Action != agentpaper.ActionEnter || (decision.Side != agentpaper.SideBuy && decision.Side != agentpaper.SideSell) || snapshot.Position != expected {
+		return ErrBrokerStateUnknown
+	}
+	source, ok := e.config.Broker.(interface {
+		IntradayQuote(context.Context) (agentpaper.MarketQuote, error)
+	})
+	if !ok {
+		return ErrBrokerStateUnknown
+	}
+	quote, err := source.IntradayQuote(ctx)
+	for _, price := range []float64{quote.Open, quote.High, quote.Low, quote.Last} {
+		if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+			return ErrBrokerStateUnknown
+		}
+	}
+	month, monthErr := time.Parse("200601", quote.DeliveryMonth)
+	if err != nil || !quote.Verified || quote.Contract != "TMFR1" || monthErr != nil || month.Format("200601") != quote.DeliveryMonth || quote.DeliveryMonth != decision.Signal.OpeningGapGuard.Contract || quote.ObservedAt.IsZero() || quote.ObservedAt.After(e.now()) || e.now().Sub(quote.ObservedAt) > 5*time.Minute || quote.High < quote.Low || quote.Last < quote.Low || quote.Last > quote.High || quote.Open < quote.Low || quote.Open > quote.High {
+		return ErrBrokerStateUnknown
+	}
+	e.record("risk.intraday_check", "succeeded", "", map[string]any{"position": snapshot.Position, "observed_at": quote.ObservedAt})
+	return nil
 }
 
 // RecoverPendingForRiskReduction is used only by the independent EOD safety

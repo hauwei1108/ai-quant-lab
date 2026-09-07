@@ -401,6 +401,37 @@ func (d dashboardData) todayStatus() (*TodayStatus, string) {
 }
 
 func (d dashboardData) completed() bool {
+	if !d.runtimeChainValid {
+		return false
+	}
+	seen := map[string]bool{}
+	for index := len(d.schedules) - 1; index >= 0; index-- {
+		schedule := d.schedules[index]
+		key := schedule.cycleID + ":" + schedule.scheduleID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if schedule.outcome == "failed_closed" || schedule.transactionState == "unsafe_or_unknown" || schedule.governanceState == "failed_closed" {
+			return false
+		}
+	}
+	latest := map[string]operationEvent{}
+	for _, event := range d.operationEvents {
+		if event.replay || event.tradingDate != d.tradingDate {
+			continue
+		}
+		if event.stage == "paper-day.session" || event.stage == "paper-day.eod-safety" {
+			if previous, exists := latest[event.stage]; !exists || event.at.After(previous.at) {
+				latest[event.stage] = event
+			}
+		}
+	}
+	for _, event := range latest {
+		if event.status == "failed" {
+			return false
+		}
+	}
 	if d.agent.completed {
 		return true
 	}
@@ -410,6 +441,9 @@ func (d dashboardData) completed() bool {
 		}
 	}
 	for _, schedule := range d.schedules {
+		if schedule.scheduleID != "agent-paper-aws-runtime" && schedule.scheduleID != "qualified-paper-trial-runtime" {
+			continue
+		}
 		if schedule.state != "terminal" || schedule.transactionState == "unsafe_or_unknown" {
 			continue
 		}

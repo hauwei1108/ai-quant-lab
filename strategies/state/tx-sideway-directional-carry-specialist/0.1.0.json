@@ -14,6 +14,27 @@
       "to": "backtested",
       "at": "2026-08-15T12:37:27.165814+08:00",
       "evidence": "bt-2b7b4f9c1890fe1c1a65"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "reference_only",
+      "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-backtested-strategy-recency-triage/conclusion.yaml",
+        "sha256": "3b5eb3faa5912ad7fcdfd8c775def12eb277f945e424a21c3f19fe3615e0123b"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:35.546034+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "reference_only",
+    "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-backtested-strategy-recency-triage/conclusion.yaml",
+      "sha256": "3b5eb3faa5912ad7fcdfd8c775def12eb277f945e424a21c3f19fe3615e0123b"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:35.546034+08:00"
+  }
 }

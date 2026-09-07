@@ -50,7 +50,7 @@ func (p ExecutionProfile) Prompt(phase agentpaper.Phase) (PromptSpec, error) {
 		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.0.0.md", Version: "1.0.0"}, nil
 	}
 	if p.promptRoot == "agent-paper" {
-		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.2.0.md", Version: "1.2.0"}, nil
+		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.3.0.md", Version: "1.3.0"}, nil
 	}
 	return PromptSpec{}, fmt.Errorf("%w: prompt profile", ErrPlanInvalid)
 }

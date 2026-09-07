@@ -13,16 +13,16 @@ schedule:
   phase: intraday_decision
   source: day_plan
   persistent_catch_up_before_deadline: true
-  retry_contract: one_immediate_automatic_retry_before_11_20_then_flatten
+  retry_contract: one_immediate_automatic_retry_before_11_20_then_advice_unavailable
 model: gpt-5.6-sol
 reasoning_effort: high
 notification_policy: every_phase_result_and_failure
-prompt_file: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
-prompt_sha256: 95eaf3d2ecebfadade965b2e3d633ebfa1fc3e13bc63410bb51ec5f7b37af7f1
+prompt_file: workspace/automation/prompts/agent-paper-intraday-1.3.0.md
+prompt_sha256: 2c643f4c3d1c59933b2a25e18dca767e410ace366b1ab09d0dc7c3aba0c7e7cd
 prompt: >-
-  只使用同日盤前決策、AWS 去識別 Paper 部位與五分鐘內行情，為相同的 tmf-foreign-options-agreement-only@0.1.0 決定 hold 或 flatten。不得新進場、換策略、改方向或增加口數；任一證據 UNKNOWN 時 flatten。
+  只使用同日盤前決策、AWS 去識別 Paper 部位與五分鐘內行情，為相同的 tmf-foreign-options-agreement-only@0.1.0 提出 hold 或 flatten 的觀察建議，不改變部位。Runtime 獨立驗證資料與部位並執行固定策略退出；建議缺失或不同意見只記錄供比較。
 authority:
-  investment_decision: hold_or_flatten_same_strategy_only
+  investment_decision: advisory_only_no_position_effect
   risk_approval: false
   broker: false
   live: false

@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+func TestAdvisoryIntradayDoesNotChangeFixedExit(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	fallback := sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "first")
+	fallback.Origin = "fallback"
+	for name, advice := range map[string]fixedReview{
+		"flatten":         {decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "first")},
+		"missing":         {err: errors.New("AI unavailable")},
+		"fallback":        {decision: fallback},
+		"journal_failure": {decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "first")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			executor := &recordingExecutor{}
+			observer := &recordingSessionObserver{failAdvice: name == "journal_failure"}
+			session, err := NewSession(SessionDependencies{Executor: executor, Review: advice, Clock: &sessionClock{now: at}, Observer: observer})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(5 * time.Hour), PollInterval: time.Minute}
+			request.IntradayAdviceOnly = true
+			result, err := session.Run(context.Background(), request)
+			if err != nil || !equalStrings(executor.operations, []string{"open:first", "close:end_of_day", "reconcile"}) || !result.IntradayRechecked {
+				t.Fatalf("AI advice changed the fixed strategy: operations=%v result=%+v err=%v", executor.operations, result, err)
+			}
+			if result.AdviceObserved != (name == "flatten" || name == "journal_failure") || result.AdviceRecorded != (name != "journal_failure") {
+				t.Fatalf("advice status=%+v", result)
+			}
+		})
+	}
+}
+
 func TestSessionFlattensWhenIntradayDecisionIsMissing(t *testing.T) {
 	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	executor := &recordingExecutor{}
@@ -162,16 +192,23 @@ func (e *recordingExecutor) Reconcile(context.Context) (bool, error) {
 	e.operations = append(e.operations, "reconcile")
 	return e.position == nil, nil
 }
-func (e *recordingExecutor) ObservedFillCount() int { return 0 }
+func (e *recordingExecutor) ObservedFillCount() int                        { return 0 }
+func (e *recordingExecutor) IntradayCheck(context.Context, Decision) error { return nil }
 
 type fixedReview struct {
 	decision Decision
 	err      error
 }
 
-type recordingSessionObserver struct{ states []string }
+type recordingSessionObserver struct {
+	states     []string
+	failAdvice bool
+}
 
 func (o *recordingSessionObserver) Record(_ context.Context, state string, _ map[string]any, _ time.Time) error {
+	if o.failAdvice && state == "intraday_advice_observed" {
+		return errors.New("advice journal unavailable")
+	}
 	o.states = append(o.states, state)
 	return nil
 }

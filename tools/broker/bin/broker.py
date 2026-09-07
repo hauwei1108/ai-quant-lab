@@ -54,6 +54,7 @@ SIMULATION_TEST_COMMANDS = (
     "simulation-test-futures-order",
 )
 AUTHORIZED_EXECUTION_COMMANDS = (
+    "execution-evidence",
     "execution-submit",
     "execution-status",
     "execution-cancel",
@@ -1591,6 +1592,8 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
     )
     mode = authorization["mode"]
     order_spec = authorization["order"]
+    if context_data.get("risk_reducing_only") is True and order_spec.get("position_effect") != "Close":
+        raise CliError(5, "risk_reducing_context_open_forbidden", "安全處理 Context 只允許平倉，不能建立新部位")
     custom_field = hashlib.sha256(
         args.client_order_id.encode("utf-8")
     ).hexdigest()[:6].upper()
@@ -1805,6 +1808,40 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
         ),
         0,
     )
+
+
+def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    context_data, evidence = validate_context(args.context, required=True)
+    require_simulation_context(context_data)
+    cycle = args.cycle_id
+    if not re.fullmatch(r"agent-paper-(?:[0-9]{8}|replay-[0-9]{8}-[a-z0-9]{6,24})", cycle):
+        raise CliError(2,"execution_cycle_invalid","只允許精確 Paper／Replay Cycle")
+    safety = context_data.get("risk_reducing_only") is True
+    if safety and context_data.get("execution_cycle_id") != cycle:
+        raise CliError(5,"execution_cycle_mismatch","安全 Context 不屬於本 Cycle")
+    records=[]
+    owners=set()
+    for suffix in ("entry","exit","recovery-exit"):
+        client_id=cycle+"-"+suffix
+        _, path=execution_paths(args.context,client_id)
+        if not path.exists(): continue
+        request,request_sha,events,hashes=load_execution_chain(args.context,client_id)
+        authorization_path=path_within(workspace_path_from_context(args.context)/"execution"/"authorizations",str(request.get("authorization_path","")),label="Execution Authorization",suffix=".json")
+        authorization,authorization_sha=load_json_artifact(authorization_path,"Execution Authorization")
+        order=request.get("order") or {}
+        owner=request.get("task_id")
+        if (request.get("client_order_id")!=client_id or request.get("mode")!="simulation" or authorization.get("mode")!="simulation" or not isinstance(owner,str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,127}",owner) or authorization.get("task_id")!=owner or authorization.get("source_tool")!="risk" or authorization.get("authorized") is not True or authorization.get("overridable") is not False or request.get("authorization_sha256")!=authorization_sha or request.get("authorization_id")!=authorization.get("authorization_id") or authorization.get("order")!=order or order.get("product")!="TMF" or order.get("contract")!="TMFR1" or order.get("quantity")!=1 or not safety and owner!=context_data.get("task_id")):
+            raise CliError(5,"execution_evidence_invalid","Execution 身分、授權、商品或雜湊不一致")
+        owners.add(owner)
+        safe_order={key:order.get(key) for key in ("product","contract","action","position_effect","quantity","price_type","price","time_in_force")}
+        safe_events=[]
+        for event,digest in zip(events,hashes):
+            status=event.get("broker_status") or {}
+            safe_events.append({"sequence":event.get("sequence"),"state":event.get("state"),"created_at":event.get("created_at"),"sha256":digest,"broker_status":{key:status.get(key) for key in ("status","status_code","order_quantity","deal_quantity","cancel_quantity")}})
+        records.append({"client_order_id":client_id,"task_id":owner,"mode":"simulation","order":safe_order,"request_sha256":request_sha,"authorization_sha256":authorization_sha,"authorization_id":authorization.get("authorization_id"),"events":safe_events})
+    if len(owners)>1:
+        raise CliError(5,"execution_ownership_ambiguous","同一 Cycle 的既有委託屬於不同任務")
+    return make_envelope("execution-evidence",data={"cycle_id":cycle,"task_id":next(iter(owners),None),"records":records,"simulation":True,"production_accessed":False,"read_only":True,"external_state_verified":False},evidence=evidence),0
 
 
 def command_execution_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -3906,6 +3943,8 @@ def command_simulation_test_futures_order(
 ) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
+    if context_data.get("risk_reducing_only") is True:
+        raise CliError(5, "risk_reducing_context_open_forbidden", "安全處理 Context 不允許測試開倉")
     validate_simulation_order_input(args)
     checked_at = validate_simulation_test_window(
         taiwan_ip_confirmed=args.confirm_taiwan_ip,
@@ -4214,6 +4253,10 @@ def build_parser() -> argparse.ArgumentParser:
         command_label="execution-submit",
     )
 
+    execution_evidence = commands.add_parser("execution-evidence", help="唯讀驗證同一 Simulation Cycle 的委託歸屬與可封存紀錄")
+    add_common_options(execution_evidence, context_required=True)
+    execution_evidence.add_argument("--cycle-id", required=True)
+    execution_evidence.set_defaults(handler=command_execution_evidence, command_label="execution-evidence")
     execution_status = commands.add_parser(
         "execution-status",
         help="驗證本地不可覆寫 Execution Event Chain 並查詢狀態",

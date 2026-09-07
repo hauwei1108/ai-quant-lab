@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -1800,6 +1801,9 @@ def command_list(args: argparse.Namespace):
                     "strategy_id": candidate.get("strategy_id"),
                     "version": candidate.get("version"),
                     "stage": current_stage,
+                    "portfolio_eligible": lifecycle.get("portfolio_eligible") is True,
+                    "live_eligible": lifecycle.get("live_eligible") is True,
+                    "research_disposition": verified_research_disposition(lifecycle),
                     "name": candidate.get("name"),
                     "candidate_schema_version": candidate.get("candidate_schema_version", 1),
                     "engine_id": candidate.get("engine_id") or candidate.get("strategy_id"),
@@ -1836,6 +1840,7 @@ def command_show(args: argparse.Namespace):
     lifecycle.setdefault("portfolio_eligible", False)
     lifecycle.setdefault("live_eligible", False)
     value["lifecycle"] = lifecycle
+    value["research_disposition"] = verified_research_disposition(lifecycle)
     warnings = []
     candidate = value.get("candidate") if isinstance(value.get("candidate"), dict) else {}
     reuse_policy = (
@@ -1864,6 +1869,55 @@ def command_show(args: argparse.Namespace):
         evidence=[{"type": "strategy", "path": str(path), "sha256": digest}],
         warnings=warnings,
     ), 0
+
+
+def verified_research_disposition(state: dict[str, Any]) -> dict[str, Any] | None:
+    disposition = state.get("research_disposition")
+    if not isinstance(disposition, dict):
+        return None
+    evidence = disposition.get("evidence", {})
+    path = (ROOT / str(evidence.get("path", ""))).resolve()
+    allowed = (ROOT / "workspace" / "research" / "cycles").resolve()
+    verified = path.is_relative_to(allowed) and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == evidence.get("sha256")
+    return {**disposition, "evidence_verified": verified, "status": disposition.get("status") if verified else "unknown", "authority_effect": "none"}
+
+
+def command_research_disposition(args: argparse.Namespace):
+    if not IDENTIFIER.fullmatch(args.id) or not VERSION.fullmatch(args.version):
+        raise CliError(2, "invalid_strategy_identity", "策略身分無效")
+    get_registered(args.id, args.version)
+    path = state_path(args.id, args.version)
+    before = path.read_bytes()
+    state = json.loads(before)
+    if state.get("stage") not in ("idea", "backtested") or state.get("portfolio_eligible") is True:
+        raise CliError(5, "research_disposition_operational_strategy", "此命令只整理尚未取得營運資格的研究版本")
+    allowed = {"retired", "needs_evidence", "watch", "reference_only", "promising_unqualified"}
+    if args.status not in allowed or len(args.reason.strip()) < 8:
+        raise CliError(2, "research_disposition_invalid", "研究狀態與具體原因必須明確")
+    evidence_path = (ROOT / args.evidence).resolve()
+    if not evidence_path.is_relative_to((ROOT / "workspace" / "research" / "cycles").resolve()) or not evidence_path.is_file() or evidence_path.suffix not in (".yaml", ".yml", ".md"):
+        raise CliError(2, "research_disposition_evidence_invalid", "必須引用現行研究結論")
+    evidence = {"path": evidence_path.relative_to(ROOT).as_posix(), "sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest()}
+    item = {"status": args.status, "reason": args.reason.strip(), "evidence": evidence, "authority_effect": "none"}
+    existing = state.get("research_disposition", {})
+    replayed = all(existing.get(key) == value for key, value in item.items())
+    if not args.dry_run and not replayed:
+        item["recorded_at"] = datetime.now(TAIPEI).isoformat()
+        state["research_disposition"] = item
+        state.setdefault("history", []).append({"event": "research_disposition_recorded", **item})
+        pending = path.with_suffix(".research-disposition.pending")
+        owned = False
+        try:
+            with pending.open("x", encoding="utf-8", newline="\n") as stream:
+                owned = True
+                stream.write(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+            if path.read_bytes() != before:
+                raise CliError(7, "strategy_state_changed", "策略狀態已被其他工作修改，未覆寫")
+            os.replace(pending, path)
+        finally:
+            if owned:
+                pending.unlink(missing_ok=True)
+    return wrap("research-disposition", data={"strategy_id": args.id, "version": args.version, "stage": state["stage"], "research_disposition": existing if replayed else item, "dry_run": args.dry_run, "replayed": replayed, "lifecycle_effect": "none", "paper_effect": "none", "live_effect": "none"}), 0
 
 
 def command_evidence(args: argparse.Namespace):
@@ -2453,6 +2507,14 @@ def command_record_validation(args: argparse.Namespace):
 def parser() -> argparse.ArgumentParser:
     root = Parser(prog="strategy")
     commands = root.add_subparsers(dest="command", required=True)
+    disposition = commands.add_parser("research-disposition")
+    disposition.add_argument("--id", required=True)
+    disposition.add_argument("--version", required=True)
+    disposition.add_argument("--status", required=True, choices=("retired", "needs_evidence", "watch", "reference_only", "promising_unqualified"))
+    disposition.add_argument("--evidence", required=True)
+    disposition.add_argument("--reason", required=True)
+    disposition.add_argument("--dry-run", action="store_true")
+    disposition.set_defaults(handler=command_research_disposition, label="research-disposition")
     health = commands.add_parser("health")
     health.set_defaults(handler=command_health, label="health")
     register = commands.add_parser("register")

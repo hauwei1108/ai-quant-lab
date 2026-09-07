@@ -54,7 +54,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash／盤中 flatten。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 會在 11:20 直接重新驗證並取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
+啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash；Plan 為 advice_only 時盤中只記錄建議缺失。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 在 11:20 執行資料與部位檢查；advice_only 時盤中 AI 意見不改變原定退出；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
 
 正常平倉單若已由券商外部驗證為 `cancelled`、但 Simulation 部位仍存在，獨立安全流程最多可使用同週期唯一的 `recovery-exit` 冪等鍵再次送出一口平倉。原單仍是 submitted、已成交或狀態不明時不得建立補救單；補救單也不得再次衍生另一個委託 ID。
 
@@ -99,3 +99,9 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 ## 專案 Context
 
 Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約與有效 Context 都在 Repository。秘密、資料、SQLite 與營運狀態在 AWS。短期 AWS SSO 只授權當前高權限操作；唯一長期例外是版本化 Decision 批准且以 permissions boundary、DPAPI 與 `credential_process` 限制的 Codex development profile，不得複製成其他 User、Key 或 Runtime 能力。
+
+## 個人量化改善的開發變更
+
+新版本的盤中 advice_only、獨立安全 Context、如實完成回報與持久研究試驗紀錄，只在對應 exact-image 發布後生效。部署前仍須核對原 Paper 狀態及 Recovery；Repository 的開發完成不代表已恢復正式排程。
+
+官方 Codex JSONL 的 turn.completed 用量會以 agent.usage 寫入既有 Operation Log，只保留實測 input/output/cached tokens 與模型，沒有帳單就不估造金額。固定決策使用完整而有界的版本化 Prompt，project_doc_max_bytes=0 避免自動載入互動式 AGENTS；Risk、Broker、Context 與輸入驗證仍由程式強制執行。來源：https://learn.chatgpt.com/zh-Hant/docs/non-interactive-mode 、https://learn.chatgpt.com/docs/config-file/config-reference 。

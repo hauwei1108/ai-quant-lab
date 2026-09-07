@@ -95,7 +95,7 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	config, dbPath := newFailedSafetyConfig(t, now)
 	safetyErr := errors.New("broker state unknown")
-	if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
+	if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, &AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,6 +112,43 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 		if state != "terminal" || outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
 			t.Fatalf("schedule=%s state=%q outcome=%q transaction_state=%q", scheduleID, state, outcome, transactionState)
 		}
+	}
+}
+
+func TestRepeatedSafetyArchivesNewEvidenceWithoutRewritingPriorTerminal(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 21, 13, 44, 0, 0, agentTaipei())
+	config, dbPath := newFailedSafetyConfig(t, now)
+	for attempt := 0; attempt < 2; attempt++ {
+		at := now.Add(time.Duration(attempt) * time.Minute)
+		journal := &deferredAgentJournal{}
+		if err := journal.Record(ctx, "agent_execution_evidence_archived", map[string]any{"attempt": attempt}, at); err != nil {
+			t.Fatal(err)
+		}
+		result := AgentEODSafetyResult{TradingDate: "2026-08-21", Reconciled: attempt == 1, Simulation: true, LiveEffect: "none"}
+		var safetyErr error
+		if attempt == 0 {
+			safetyErr = errors.New("first safety attempt failed")
+		}
+		if err := recordAgentEODSafetyEvidence(ctx, config, loadAgentPaperPlan(t), "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", at, &result, journal, safetyErr); err != nil {
+			t.Fatal(err)
+		}
+		if result.ExecutionCleanupReady != (attempt == 1) {
+			t.Fatalf("attempt=%d cleanup=%v", attempt, result.ExecutionCleanupReady)
+		}
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM runtime_events WHERE json_extract(payload_json, '$.state')='agent_execution_evidence_archived'`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("count=%d err=%v", count, err)
+	}
+	var outcome string
+	if err := db.QueryRow(`SELECT outcome FROM schedule_runs WHERE schedule_id='agent-paper-failure-safety'`).Scan(&outcome); err != nil || outcome != "failed_closed" {
+		t.Fatalf("historical outcome=%s err=%v", outcome, err)
 	}
 }
 
@@ -239,6 +276,45 @@ func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing
 		t.Fatalf("missing final-flat Operation Log Evidence: %+v", event)
 	}
 }
+
+func TestEODSafetyCanFollowDailyStatusWithoutContextConflict(t *testing.T) {
+	now := time.Date(2026, 9, 7, 13, 44, 11, 0, agentTaipei())
+	config, _ := newFailedSafetyConfig(t, now)
+	config.WorkspaceRoot = filepath.Join(t.TempDir(), "workspace")
+	config.FailureTriggered = false
+	config.Now = func() time.Time { return now }
+	daily, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: "agent-paper-20260907", TaskID: "tmf-agent-paper-canary-operational-release", Now: config.Now, HostTool: &fakeHostTool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dailyContext, err := os.ReadFile(daily.contextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.newSafetyBroker = func(value ShioajiBrokerConfig) (agentSafetyBroker, error) {
+		value.HostTool = &fakeHostTool{}
+		adapter, err := NewShioajiBroker(value)
+		if err != nil {
+			return nil, err
+		}
+		return &contextSafetyBroker{failingAgentSafetyBroker: &failingAgentSafetyBroker{now: now}, adapter: adapter}, nil
+	}
+	result, err := RunAgentEODSafety(context.Background(), config)
+	if err != nil || !result.Reconciled {
+		t.Fatalf("EOD failed after a normal daily status created the shared Broker Context: result=%+v err=%v", result, err)
+	}
+	after, err := os.ReadFile(daily.contextPath)
+	if err != nil || string(after) != string(dailyContext) {
+		t.Fatalf("safety cleanup removed or changed the daily Broker Context: %v", err)
+	}
+}
+
+type contextSafetyBroker struct {
+	*failingAgentSafetyBroker
+	adapter *ShioajiBroker
+}
+
+func (b *contextSafetyBroker) Cleanup() error { return b.adapter.Cleanup() }
 
 type failingAgentSafetyBroker struct {
 	stage         string

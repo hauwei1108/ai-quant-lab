@@ -29,12 +29,13 @@ phases:
     earliest_entry_at: "08:47"
     protective_stop_poll_seconds: 60
   intraday_decision:
+    advice_only: true
     due_at: "11:00"
     deadline_at: "11:20"
     apply_at: "11:20"
     allowed_actions: [hold, flatten]
-    missing_with_position_effect: flatten
-    missing_without_position_effect: cash
+    missing_with_position_effect: record_unavailable
+    missing_without_position_effect: record_unavailable
   close:
     primary_flatten_at: "13:43"
     independent_safety_at: "13:44"

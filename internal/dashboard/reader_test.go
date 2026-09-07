@@ -20,6 +20,20 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+func TestDailyCompletionDoesNotHideRuntimeFailureOrSafetyOnlyResult(t *testing.T) {
+	data := dashboardData{tradingDate: "2026-09-07", runtimeChainValid: true}
+	data.agent.completed = true
+	data.schedules = []scheduleRow{{cycleID: "day", scheduleID: "agent-paper-aws-runtime", state: "terminal", outcome: "failed_closed", transactionState: "unsafe_or_unknown"}}
+	if data.completed() {
+		t.Fatal("day-result completion hid a failed Runtime schedule")
+	}
+	data.agent.completed = false
+	data.schedules = []scheduleRow{{cycleID: "day", scheduleID: "agent-paper-eod-safety", state: "terminal", outcome: "safe_cash", transactionState: "safe_cash"}}
+	if data.completed() {
+		t.Fatal("independent safety success was presented as a completed daily session")
+	}
+}
+
 func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	records := validAuditRecords(t)

@@ -1,5 +1,23 @@
 # Backtest CLI
 
+## 持久研究試驗摘要
+
+AWS Development 的 `backtest run` 將成功與完整性失敗 Run 的最小摘要追加至 `/var/lib/aiql/research-trials.sqlite3`，與可丟棄的回測明細分開。它不寫 Paper／Live 資料庫、不改策略狀態。保存失敗會明確失敗回報，既有 Run 不覆寫。本機探索預設不建立永久 SQLite；`--trial-ledger <path>` 只用於有界、工作後移除的 QA。
+
+- `backtest trial-history --import-existing [--dry-run] [--trial-ledger <QA path>]`：匯入目前仍存在的 Run 摘要，不重跑回測、不修改來源。
+- `backtest trial-history --run <reference-run> --as-of <ISO-8601 with timezone> [--trial-ledger <QA path>]`：跨版本查同一家族、同期間、商品與成本條件的已記錄試驗。
+- `backtest readiness ... [--trial-ledger <QA path>]`：優先使用持久摘要；缺少紀錄庫時，只揭露仍存檔案的局部歷史。查詢切片與雜湊封存在 Readiness 結果內。
+
+匯入不能補造已遺失試驗，也不能證明試驗互相獨立。`historical_coverage_complete=false` 時 DSR 為 `null`，沿用既有 `needs_prospective_evidence` 語意；可另看 `conditional_dsr_on_recorded_runs` 作診斷，但不得把它當作完整多重試驗校正。這不改變既有 Experimental Paper 五條安全線或舊資格結論。
+
+## 小型政策比較
+
+`backtest compare-policies --plan <yaml> --dataset <json>` 比較同一組原始交易機會下的 baseline、simple_rule 與 small_model 預測。Plan 固定 `mode: research`、`qualification_authority: false`、三個 policy 名稱、`minimum_paired_observations`、`round_trip_cost_points` 與 `point_value_twd`。每筆機會提供唯一 `opportunity_id`、`features_as_of`、`decision_at`、`outcome_at`、`model_training_end`、固定策略的 `gross_pnl_points`，以及三個 policy 的布林 `selected`。
+
+Plan 的 `source_bindings` 必須以相對路徑與 SHA-256 綁定四份 JSON：`opportunity_universe`（完整機會集合）、`feature_spec`（一至三個數值特徵）、`simple_rule`（單一門檻）及 `small_model`（`linear_score`、固定係數、截距、門檻與訓練截止時間）。Dataset 的機會、時間、損益與特徵必須符合來源，程式會重新計算規則與模型選擇，拒絕偽造預測或事後刪除機會；格式範例見 `tools/backtest/tests/test_policy_comparison.py`。
+
+資料必須先於決策、模型訓練必須早於被比較的決策。缺來源或預測時整組回報 `not_measurable`。輸出交易次數、成本、淨損益、回撤、移除最佳機會後損益與相對 baseline 的差額。來源雜湊只證明檔案一致，歷史凍結時間尚無外部佐證，故 `freeze_timing_externally_attested=false`；結果只供探索，不能據此宣稱樣本外優勢。工具不自行訓練或替 Agent 選模型，也不授予策略、Paper 或 Live 資格。
+
 Backtest CLI 執行已明確凍結的正式策略或研究假說；Tool 本身不提出假說、不調參數、不宣告策略合格。
 
 Candidate Schema v4／v5 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。

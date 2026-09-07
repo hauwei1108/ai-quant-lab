@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-25T14:42:51.102644+08:00",
       "evidence": "da4d5cda468fcd39fdff5b54dbb0b3cf3562981d431c809769a094bb29e94ef7"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-tx-sideway-range-contraction-reversal/conclusion.yaml",
+        "sha256": "7ffb4c9e0b86af1b7f3a64bbf72b1bce32ccb355aa5f9a93f10528087dfb538a"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:35.962727+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-tx-sideway-range-contraction-reversal/conclusion.yaml",
+      "sha256": "7ffb4c9e0b86af1b7f3a64bbf72b1bce32ccb355aa5f9a93f10528087dfb538a"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:35.962727+08:00"
+  }
 }

@@ -183,6 +183,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
+from tools.backtest.lib import trial_history
+from tools.backtest.lib.policy_comparison import compare as compare_frozen_policies
 from tools.market.lib import historical_store
 from tools.common.qualification_export import (
     QualificationExportError,
@@ -25238,6 +25240,7 @@ def command_run(args: argparse.Namespace):
         }
         RUN_ROOT.mkdir(parents=True, exist_ok=True)
         failed_path = RUN_ROOT / f"{run_id}.json"
+        failed_artifact["created_at"] = original_trial_creation(args, run_id, failed_artifact["created_at"])
         if failed_path.exists():
             existing = json.loads(failed_path.read_text(encoding="utf-8"))
             failed_artifact["created_at"] = existing.get("created_at")
@@ -25262,6 +25265,7 @@ def command_run(args: argparse.Namespace):
                 + "\n",
                 encoding="utf-8",
             )
+        trial_record = record_trial_summary(args, failed_artifact, strategy, failed_path)
         return (
             output(
                 "run",
@@ -25271,6 +25275,7 @@ def command_run(args: argparse.Namespace):
                     "artifact": str(failed_path),
                     "sha256": file_hash(failed_path),
                     "execution_status": "failed",
+                    "trial_history": trial_record,
                     "integrity_failure": failed_artifact["integrity_failure"],
                     "metrics": None,
                     "strategy_stage_unchanged": True,
@@ -25391,6 +25396,7 @@ def command_run(args: argparse.Namespace):
     }
     RUN_ROOT.mkdir(parents=True, exist_ok=True)
     path = RUN_ROOT / f"{run_id}.json"
+    artifact["created_at"] = original_trial_creation(args, run_id, artifact["created_at"])
     if path.exists():
         existing = json.loads(path.read_text(encoding="utf-8"))
         artifact["created_at"] = existing.get("created_at")
@@ -25403,9 +25409,11 @@ def command_run(args: argparse.Namespace):
             json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+    trial_record = record_trial_summary(args, artifact, strategy, path)
     return output(
         "run",
         data={
+            "trial_history": trial_record,
             "run_id": run_id,
             "artifact": str(path),
             "sha256": file_hash(path),
@@ -25465,6 +25473,151 @@ def command_export(args: argparse.Namespace):
         ],
         warnings=["匯出內容只供 Qualification 驗證，不改變策略、Paper 或 Live 狀態"],
     ), 0
+
+
+def trial_database(args: argparse.Namespace) -> Path | None:
+    configured=getattr(args,"trial_ledger",None)
+    return Path(configured).resolve() if configured else trial_history.default_database(ROOT)
+
+
+def original_trial_creation(args: argparse.Namespace, run_id: str, fallback: str) -> str:
+    database=trial_database(args)
+    if database is None: return fallback
+    previous=trial_history.lookup(database,run_id)
+    return previous["run_created_at"] if previous else fallback
+
+
+def trial_subject(run: dict[str, Any]) -> dict[str, Any]:
+    kind=run.get("subject_type","strategy")
+    if kind not in ("strategy","formal_strategy","research_hypothesis"):
+        raise CliError(4,"trial_subject_invalid","未知的試驗 Subject 類型")
+    references=[item for item in run.get("evidence",[]) if item.get("type")==kind]
+    if references:
+        reference=references[0]
+        try:
+            path=resolve_relocated_artifact_path(ROOT,reference["path"])
+            if not path.is_file() and kind in ("strategy", "formal_strategy"):
+                library_root = (ROOT / "strategies" / "library").resolve()
+                path = (library_root / str(run["strategy_id"]) / (str(run["strategy_version"]) + ".yaml")).resolve()
+                if not path.is_relative_to(library_root):
+                    raise ValueError("subject path outside strategy library")
+            elif not path.is_file() and kind == "research_hypothesis":
+                recorded = str(reference["path"]).replace("\\", "/")
+                marker = "workspace/research/"
+                if marker in recorded:
+                    research_root = (ROOT / "workspace" / "research").resolve()
+                    path = (research_root / recorded.split(marker, 1)[1]).resolve()
+                    if not path.is_relative_to(research_root):
+                        raise ValueError("subject path outside research workspace")
+            raw=path.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=reference.get("sha256"): raise ValueError("subject hash mismatch")
+            value=yaml.safe_load(raw)
+            candidate=value.get("candidate",{}) if kind in ("strategy","formal_strategy") else value
+            identity=candidate.get("strategy_id") or candidate.get("hypothesis_id")
+            if identity!=run["strategy_id"] or str(candidate.get("version"))!=str(run["strategy_version"]): raise ValueError("subject identity mismatch")
+            return candidate
+        except (ValueError,KeyError,OSError,TypeError) as exc:
+            raise CliError(4,"trial_subject_unavailable","試驗 Subject 原始來源無法驗證") from exc
+    if kind=="research_hypothesis":
+        raise CliError(4,"trial_subject_unavailable","Research Hypothesis 試驗缺少來源引用")
+    # Older registered runs did not declare subject_type, but the immutable
+    # Library still provides their identity and family when available.
+    candidate,_,_=load_strategy(run["strategy_id"],str(run["strategy_version"]))
+    return candidate
+
+
+def record_trial_summary(args: argparse.Namespace, artifact: dict[str, Any], subject: dict[str, Any], path: Path) -> dict[str, Any]:
+    configured = getattr(args, "trial_ledger", None)
+    database = Path(configured).resolve() if configured else trial_history.default_database(ROOT)
+    if database is None:
+        return {"status": "not_recorded", "reason": "local_exploration_without_durable_ledger", "authority_effect": "none"}
+    try:
+        item = trial_history.summary(artifact, subject, file_hash(path))
+        return trial_history.record(database, item)
+    except (ValueError, OSError, KeyError) as exc:
+        raise CliError(4, "trial_history_write_failed", "回測完成但試驗摘要尚未永久保存；不覆寫既有試驗") from exc
+
+
+def readiness_trial_inventory(args: argparse.Namespace, run: dict[str, Any], as_of: str) -> dict[str, Any]:
+    subject = trial_subject(run)
+    cohort = trial_history.summary(run, subject, canonical_sha256(run))
+    configured = getattr(args, "trial_ledger", None)
+    database = Path(configured).resolve() if configured else trial_history.default_database(ROOT)
+    if database is not None and database.is_file():
+        try:
+            return trial_history.inventory(database, cohort["family_id"], as_of, cohort)
+        except (ValueError, OSError) as exc:
+            raise CliError(4, "trial_history_invalid", "試驗歷史無法驗證") from exc
+    # Legacy files can disclose what is still known; they cannot establish a
+    # complete multiple-testing correction after previous files were removed.
+    rows = []
+    for path in sorted(RUN_ROOT.glob("bt-*.json")):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            candidate = trial_subject(value)
+            item = trial_history.summary(value, candidate, file_hash(path))
+        except (CliError, ValueError, KeyError):
+            continue
+        if item["created_at"] <= trial_history.stamp(as_of):
+            rows.append(item)
+    comparable = [item for item in rows if item["family_id"] == cohort["family_id"] and item["sharpe_zero_rate"] is not None and all(item.get(key) == cohort.get(key) for key in ("sample", "data_product", "cost_points_per_side", "annualization_periods"))]
+    return {"family_id":cohort["family_id"],"as_of":trial_history.stamp(as_of),"project_recorded_run_count":len(rows),"family_recorded_run_count":sum(item["family_id"] == cohort["family_id"] for item in rows),"comparable_runs":comparable,"historical_coverage_complete":False,"coverage":"partial_legacy_files","independent_trial_count":None,"authority_effect":"none"}
+
+
+def command_compare_policies(args: argparse.Namespace):
+    plan, plan_path, plan_sha = load_yaml(args.plan, "Policy Comparison Plan")
+    dataset_path = (ROOT / args.dataset).resolve()
+    dataset_bytes = dataset_path.read_bytes()
+    source_evidence=[]
+    try:
+        rows = json.loads(dataset_bytes)
+        if not isinstance(rows, list): raise ValueError("dataset must be an array")
+        bindings=plan.get("source_bindings")
+        sources=None
+        if bindings is not None:
+            sources={}
+            for name in ("opportunity_universe","feature_spec","simple_rule","small_model"):
+                reference=bindings[name]
+                path=(plan_path.parent/reference["path"]).resolve()
+                if path.suffix!=".json":raise ValueError("comparison sources must be JSON")
+                raw=path.read_bytes()
+                checksum=hashlib.sha256(raw).hexdigest()
+                if checksum!=reference["sha256"]:raise ValueError("frozen comparison source hash mismatch")
+                sources[name]=json.loads(raw)
+                source_evidence.append({"type":name,"path":str(path),"sha256":checksum})
+        result = compare_frozen_policies(plan, rows, sources)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CliError(4,"policy_comparison_invalid",str(exc)) from exc
+    return output("compare-policies", data=result, evidence=[{"type":"comparison_plan","path":str(plan_path),"sha256":plan_sha},{"type":"paired_opportunities","path":str(dataset_path),"sha256":hashlib.sha256(dataset_bytes).hexdigest()},*source_evidence]),0
+
+
+def command_trial_history(args: argparse.Namespace):
+    database = Path(args.trial_ledger).resolve() if args.trial_ledger else trial_history.default_database(ROOT)
+    if database is None:
+        raise CliError(2, "trial_ledger_required", "本機只能明確指定工作期間的 QA 試驗紀錄庫")
+    if args.import_existing:
+        recorded = []
+        unavailable=[]
+        for path in sorted(RUN_ROOT.glob("bt-*.json")):
+            run = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                subject = trial_subject(run)
+            except CliError:
+                unavailable.append(run.get("run_id",path.stem))
+                continue
+            item = trial_history.summary(run, subject, file_hash(path))
+            if not args.dry_run:
+                trial_history.record(database, item)
+            recorded.append(item["run_id"])
+        return output("trial-history", data={"imported_runs":recorded,"unavailable_subjects":unavailable,"dry_run":args.dry_run,"historical_coverage_complete":False,"authority_effect":"none"}), 0
+    if not args.run or not args.as_of:
+        raise CliError(2, "trial_query_required", "查詢須提供 --run 與帶時區的 --as-of")
+    cohort=trial_history.lookup(database,args.run)
+    if cohort is None:
+        run, path = load_run(args.run)
+        subject = trial_subject(run)
+        cohort = trial_history.summary(run, subject, file_hash(path))
+    return output("trial-history", data=trial_history.inventory(database,cohort["family_id"],args.as_of,cohort)), 0
 
 
 def command_compare(args: argparse.Namespace):
@@ -26296,46 +26449,17 @@ def command_readiness(args: argparse.Namespace):
     observed_sharpe = sharpe_ratio(normalized_returns, annualization)
     if observed_sharpe is None:
         raise CliError(4, "readiness_statistics_unavailable", "無法計算 Sharpe 校正")
-    validation_created = datetime.fromisoformat(str(validation["created_at"]))
-    family_trials: list[tuple[dict[str, Any], Path, str]] = []
-    project_trial_count = 0
-    for path in sorted(RUN_ROOT.glob("bt-*.json")):
-        run = json.loads(path.read_text(encoding="utf-8"))
-        created_value = run.get("created_at")
-        if not created_value:
-            continue
-        try:
-            created = datetime.fromisoformat(str(created_value))
-        except ValueError:
-            continue
-        if created > validation_created:
-            continue
-        project_trial_count += 1
-        metrics = run.get("result", {}).get("metrics") if run.get("result") else None
-        sample = run.get("result", {}).get("sample") if run.get("result") else None
-        if (
-            isinstance(metrics, dict)
-            and metrics.get("sharpe_zero_rate") is not None
-            and run.get("strategy_id") == enriched_run.get("strategy_id")
-            and str(run.get("strategy_version"))
-            == str(enriched_run.get("strategy_version"))
-            and sample == enriched_run["result"]["sample"]
-        ):
-            family_trials.append((run, path, file_hash(path)))
-    if len(family_trials) < 2:
-        raise CliError(4, "trial_inventory_insufficient", "同策略家族試驗不足以計算 DSR")
-    family_sharpes = [
-        float(run["result"]["metrics"]["sharpe_zero_rate"])
-        for run, _, _ in family_trials
-    ]
-    trial_sharpe_deviation = statistics.stdev(family_sharpes)
+    inventory = readiness_trial_inventory(args, enriched_run, str(validation["created_at"]))
+    inventory_sha = canonical_sha256(inventory)
+    family_sharpes = [float(item["sharpe_zero_rate"]) for item in inventory["comparable_runs"]]
     trial_count = len(family_sharpes)
-    euler_gamma = 0.5772156649015329
+    trial_sharpe_deviation = statistics.stdev(family_sharpes) if trial_count > 1 else 0.0
     normal = NormalDist()
+    euler_gamma = 0.5772156649015329
     expected_max_sharpe = trial_sharpe_deviation * (
         (1 - euler_gamma) * normal.inv_cdf(1 - 1 / trial_count)
         + euler_gamma * normal.inv_cdf(1 - 1 / (trial_count * math.e))
-    )
+    ) if trial_count > 1 else 0.0
     periodic_sharpe = observed_sharpe / math.sqrt(annualization)
     periodic_threshold = expected_max_sharpe / math.sqrt(annualization)
     skewness = sample_skewness(normalized_returns)
@@ -26352,11 +26476,14 @@ def command_readiness(args: argparse.Namespace):
     psr = normal.cdf(
         periodic_sharpe * math.sqrt(sample_length - 1) / denominator
     )
-    dsr = normal.cdf(
+    conditional_dsr = normal.cdf(
         (periodic_sharpe - periodic_threshold)
         * math.sqrt(sample_length - 1)
         / denominator
     )
+    if trial_count < 2:
+        conditional_dsr = None
+    dsr = conditional_dsr if inventory["historical_coverage_complete"] else None
     statistics_plan = plan.get("selection_bias_model", {})
     minimum_psr = float(statistics_plan.get("minimum_psr", 0.95))
     minimum_dsr = float(statistics_plan.get("minimum_dsr", 0.95))
@@ -26500,7 +26627,7 @@ def command_readiness(args: argparse.Namespace):
             "failure_effect": "needs_prospective_evidence",
             "actual": dsr,
             "limit": minimum_dsr,
-            "passed": dsr >= minimum_dsr,
+            "passed": dsr is not None and dsr >= minimum_dsr,
         },
         {
             "rule": "cash_only_portfolio_baseline_evaluated",
@@ -26562,13 +26689,9 @@ def command_readiness(args: argparse.Namespace):
             if execution_profile is not None
             else []
         ),
-        *[
-            {"type": "family_trial", "path": str(path), "sha256": digest}
-            for _, path, digest in family_trials
-        ],
     ]
     readiness_id = "ready-" + hashlib.sha256(
-        "|".join(sorted(item["sha256"] for item in evidence)).encode("utf-8")
+        ("|".join(sorted(item["sha256"] for item in evidence)) + "|" + inventory_sha).encode("utf-8")
     ).hexdigest()[:20]
     result = {
         "schema_version": "1",
@@ -26610,7 +26733,10 @@ def command_readiness(args: argparse.Namespace):
         "selection_bias_model": {
             "method": "Bailey_Lopez_de_Prado_DSR_family_trial_correction",
             "family_trial_count": trial_count,
-            "project_backtest_artifact_count_before_validation": project_trial_count,
+            "project_recorded_run_count_before_validation": inventory["project_recorded_run_count"],
+            "trial_inventory": inventory,
+            "trial_inventory_sha256": inventory_sha,
+            "conditional_dsr_on_recorded_runs": conditional_dsr,
             "family_trial_sharpe_standard_deviation": trial_sharpe_deviation,
             "expected_maximum_sharpe": expected_max_sharpe,
             "observed_sharpe": observed_sharpe,
@@ -27475,6 +27601,7 @@ def parser():
     run.add_argument("--version")
     run.add_argument("--data", required=True)
     run.add_argument("--config", required=True)
+    run.add_argument("--trial-ledger", help="正式 Development 使用專用持久 SQLite；本機僅供有界 QA")
     run.set_defaults(handler=command_run, label="run")
     signal = commands.add_parser("signal")
     signal.add_argument("--strategy", required=True)
@@ -27510,7 +27637,19 @@ def parser():
     readiness.add_argument("--run", required=True)
     readiness.add_argument("--validation", required=True)
     readiness.add_argument("--plan", required=True)
+    readiness.add_argument("--trial-ledger")
     readiness.set_defaults(handler=command_readiness, label="readiness")
+    history = commands.add_parser("trial-history")
+    history.add_argument("--trial-ledger")
+    history.add_argument("--run")
+    history.add_argument("--as-of")
+    history.add_argument("--import-existing", action="store_true")
+    history.add_argument("--dry-run", action="store_true")
+    history.set_defaults(handler=command_trial_history, label="trial-history")
+    comparison = commands.add_parser("compare-policies")
+    comparison.add_argument("--plan", required=True)
+    comparison.add_argument("--dataset", required=True)
+    comparison.set_defaults(handler=command_compare_policies, label="compare-policies")
     return root
 
 

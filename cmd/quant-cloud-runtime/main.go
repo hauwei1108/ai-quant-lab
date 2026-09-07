@@ -212,6 +212,14 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			Mode:               paperday.ProposalMode(*proposalMode),
 			Now:                runtimeNow,
 			Log:                stderr,
+			ObserveUsage: func(usage paperday.ProviderUsage) {
+				at := runtimeNow().In(paperday.Taipei())
+				details := map[string]any{"phase": *phaseValue, "model": "gpt-5.6-sol", "input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens}
+				if usage.CachedInputTokens != nil {
+					details["cached_input_tokens"] = *usage.CachedInputTokens
+				}
+				operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: at.Format(time.DateOnly), CycleID: "agent-paper-" + at.Format("20060102"), Component: "decision", Stage: "agent.usage", Status: "succeeded", OccurredAt: at, Details: details})
+			},
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Paper day proposal failed closed:", err)
@@ -356,6 +364,15 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		contextValue, contextSHA, err := loadContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
+			if dispatchCommand == "status" {
+				plan, _, planErr := paperday.Load(*repositoryRoot)
+				host, hostErr := paperday.LoadHostSnapshot(*hostSnapshotPath)
+				if planErr == nil && hostErr == nil {
+					observation := plan.Observe(runtimeNow(), opsruntime.AgentPaperControlStatus{}, nil, nil, host)
+					observation.Unknowns = append(observation.Unknowns, "active_runtime_context")
+					return encode(stdout, stderr, map[string]any{"status": "observed", "context_valid": false, "observation": observation, "simulation": true, "live_effect": "none"})
+				}
+			}
 			fmt.Fprintln(stderr, "Agent Paper control context is invalid")
 			return 1
 		}

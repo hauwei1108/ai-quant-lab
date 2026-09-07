@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,6 +36,7 @@ type WorkerConfig struct {
 	Now                func() time.Time
 	Log                io.Writer
 	RunCodex           func(context.Context, CodexRequest) error
+	ObserveUsage       func(ProviderUsage)
 }
 
 type CodexRequest struct {
@@ -46,6 +46,7 @@ type CodexRequest struct {
 	LastMessage    string
 	CodexHome      string
 	Log            io.Writer
+	ObserveUsage   func(ProviderUsage)
 }
 
 type ProposalResult struct {
@@ -116,10 +117,11 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		request := CodexRequest{
 			RepositoryRoot: config.RepositoryRoot,
 			PromptPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "prompts", prompt.Name),
-			SchemaPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "schemas", "agent-paper-codex-result-1.0.0.json"),
+			SchemaPath:     filepath.Join(config.RepositoryRoot, "workspace", "automation", "schemas", "agent-paper-codex-result-2.0.0.json"),
 			LastMessage:    lastMessage,
 			CodexHome:      filepath.Join(codexHome, ".codex"),
 			Log:            config.Log,
+			ObserveUsage:   config.ObserveUsage,
 		}
 		if err = config.RunCodex(ctx, request); err != nil {
 			return ProposalResult{}, err
@@ -155,6 +157,9 @@ func writeFallbackProposal(config WorkerConfig, plan Plan, maximumPlannedLossTWD
 		action = agentpaper.ActionFlatten
 		automationID = agentpaper.IntradayAutomationID
 		rationale = "Official Codex did not return one valid intraday decision before the deadline; flatten."
+		if plan.Phases.IntradayDecision.AdviceOnly {
+			rationale = "Intraday AI advice is unavailable; this advisory has no position effect and the Runtime keeps enforcing the frozen strategy."
+		}
 	}
 	decision := agentpaper.Decision{
 		SchemaVersion: 2,
@@ -166,6 +171,7 @@ func writeFallbackProposal(config WorkerConfig, plan Plan, maximumPlannedLossTWD
 		AutomationID:  automationID,
 		Action:        action,
 		Rationale:     rationale,
+		Origin:        "fallback",
 		Limits:        agentpaper.Limits{MaximumContracts: plan.Limits.MaximumTotalContracts, MaximumPlannedLossTWD: maximumPlannedLossTWD},
 		Simulation:    true,
 		LiveEffect:    "none",
@@ -203,6 +209,7 @@ func runOfficialCodex(ctx context.Context, request CodexRequest) error {
 		return err
 	}
 	config := `model_provider = "aws_paper_responses_proxy"
+project_doc_max_bytes = 0
 
 [model_providers.aws_paper_responses_proxy]
 name = "AWS Paper Responses Proxy"
@@ -211,15 +218,16 @@ wire_api = "responses"
 
 [shell_environment_policy]
 inherit = "core"
-exclude = ["OPENAI_API_KEY", "CODEX_HOME", "AWS_.*", "SHIOAJI_.*", "FINMIND_TOKEN"]
+exclude = ["OPENAI_API_KEY", "CODEX_HOME", "AWS_*", "SHIOAJI_*", "FINMIND_TOKEN"]
 set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin" }
 `
 	if err = os.WriteFile(filepath.Join(request.CodexHome, "config.toml"), []byte(config), 0o600); err != nil {
 		return err
 	}
-	command := exec.CommandContext(ctx, "codex", "--ask-for-approval", "never", "exec", "--ephemeral", "--strict-config", "--skip-git-repo-check", "--model", "gpt-5.6-sol", "--sandbox", "danger-full-access", "--cd", request.RepositoryRoot, "--output-schema", request.SchemaPath, "--output-last-message", request.LastMessage, "--config", `model_reasoning_effort="high"`, "-")
+	command := exec.CommandContext(ctx, "codex", "--ask-for-approval", "never", "exec", "--json", "--ephemeral", "--strict-config", "--skip-git-repo-check", "--model", "gpt-5.6-sol", "--sandbox", "danger-full-access", "--cd", request.RepositoryRoot, "--output-schema", request.SchemaPath, "--output-last-message", request.LastMessage, "--config", `model_reasoning_effort="high"`, "-")
 	command.Stdin = bytes.NewReader(prompt)
-	command.Stdout, command.Stderr = request.Log, request.Log
+	usage := &usageWriter{observe: request.ObserveUsage}
+	command.Stdout, command.Stderr = io.MultiWriter(request.Log, usage), request.Log
 	command.Env = append(os.Environ(), "CODEX_HOME="+request.CodexHome)
 	return command.Run()
 }
@@ -230,10 +238,8 @@ func validateCodexLastMessage(path, decisionPath string, phase agentpaper.Phase)
 		return agentpaper.ErrInvalidDecision
 	}
 	var result struct {
-		Status      string `json:"status"`
-		Phase       string `json:"phase"`
-		EnvelopeB64 string `json:"envelope_b64"`
-		SHA256      string `json:"sha256"`
+		Status string `json:"status"`
+		Phase  string `json:"phase"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -244,27 +250,9 @@ func validateCodexLastMessage(path, decisionPath string, phase agentpaper.Phase)
 	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) || result.Status != "decision_ready" || result.Phase != string(phase) {
 		return agentpaper.ErrInvalidDecision
 	}
-	envelope, err := base64.StdEncoding.Strict().DecodeString(result.EnvelopeB64)
-	if err != nil || len(envelope) == 0 || len(envelope) > 32*1024 {
-		return agentpaper.ErrInvalidDecision
-	}
-	decision, err := os.ReadFile(decisionPath)
-	if err != nil || len(decision) == 0 || len(decision) > 32*1024 {
-		return agentpaper.ErrInvalidDecision
-	}
-	digest := sha256.Sum256(decision)
-	if hex.EncodeToString(digest[:]) != result.SHA256 {
-		return agentpaper.ErrInvalidDecision
-	}
-	var envelopeValue, decisionValue any
-	if json.Unmarshal(envelope, &envelopeValue) != nil || json.Unmarshal(decision, &decisionValue) != nil || !valuesEqual(envelopeValue, decisionValue) {
+	decision, err := agentpaper.LoadDecision(decisionPath)
+	if err != nil || decision.Phase != phase {
 		return agentpaper.ErrInvalidDecision
 	}
 	return nil
-}
-
-func valuesEqual(left, right any) bool {
-	leftJSON, leftErr := json.Marshal(left)
-	rightJSON, rightErr := json.Marshal(right)
-	return leftErr == nil && rightErr == nil && bytes.Equal(leftJSON, rightJSON)
 }

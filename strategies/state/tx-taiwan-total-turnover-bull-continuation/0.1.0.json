@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-25T13:24:17.337048+08:00",
       "evidence": "8a2c2c5ee7b672b30f4db44f3ab0c06a63072523edd96141b4d3edc84599659e"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-finmind-total-turnover-bull-continuation/conclusion.yaml",
+        "sha256": "28643fcefb6944fb5fd827e900ebb3648f245230f4d834c644cbfa2d8e150166"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:37.044425+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-finmind-total-turnover-bull-continuation/conclusion.yaml",
+      "sha256": "28643fcefb6944fb5fd827e900ebb3648f245230f4d834c644cbfa2d8e150166"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:37.044425+08:00"
+  }
 }

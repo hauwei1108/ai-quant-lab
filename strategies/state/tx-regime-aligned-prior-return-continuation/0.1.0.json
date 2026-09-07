@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T20:08:12.637950+08:00",
       "evidence": "8f7dbd84a2e1521f19f4d2bc7b2889bd5dca1f1bd930c34c435f82f2a69b9e80"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "成本前已顯著為負，多空方向成本後皆負；依事前停止規則淘汰",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml",
+        "sha256": "9801468311535cd7d39cf3d6708cc1297b718f4dafbfc0e1ca8a3c3fd2d8dce2"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:34.667824+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "成本前已顯著為負，多空方向成本後皆負；依事前停止規則淘汰",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml",
+      "sha256": "9801468311535cd7d39cf3d6708cc1297b718f4dafbfc0e1ca8a3c3fd2d8dce2"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:34.667824+08:00"
+  }
 }

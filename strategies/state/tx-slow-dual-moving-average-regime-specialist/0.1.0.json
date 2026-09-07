@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-15T13:50:04.689878+08:00",
       "evidence": "405b8fed4080f034ae38179e15a9ba9c5699bb39e154b7111d97f4c2a405edf5"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "reference_only",
+      "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260815-slow-trend-regime-specialist/conclusion.yaml",
+        "sha256": "95bbffb303990821284a4c5c301ca5944d6cfca74cda6abff99bbfde2281e46f"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:36.174543+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "reference_only",
+    "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260815-slow-trend-regime-specialist/conclusion.yaml",
+      "sha256": "95bbffb303990821284a4c5c301ca5944d6cfca74cda6abff99bbfde2281e46f"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:36.174543+08:00"
+  }
 }

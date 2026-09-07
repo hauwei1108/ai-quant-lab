@@ -1,8 +1,8 @@
 # AI Quant Lab
 
-AI Quant Lab 是一套 **AI 自主量化投資平台 + AWS Operational Runtime**。
+AI Quant Lab 是一套 **以 AI 輔助研究的個人量化交易系統 + AWS Operational Runtime**。目標是可信的研究結果、可靠的執行與合理的個人維護成本；AI 的自主程度和角色數量不作為成果指標。
 
-AI 負責研究、淘汰與 Qualification 策略；候補策略經至少一個完整 Experimental Paper 交易日驗收後進入可用策略池，再由 Market Regime 與 Portfolio Agent 在每個交易日選擇符合當日市場狀態的策略或維持 Cash。AWS Operational Runtime 負責確定性的風控、Paper 執行、持倉管理、收盤歸零、Reconciliation 與 Evidence，並確保 AI 無法繞過交易安全邊界。
+目前使用已建立的資料、回測、策略與 AWS 能力。短期主線是修復日常 Paper 的執行與恢復、如實呈現完成範圍、集中驗證少量既有研究線索。固定策略的盤前權限沿用既有契約；本次開發將盤中 AI 建議改為觀察比較，原定退出與安全檢查由 Runtime 執行。正式部署狀態需另查 AWS，不能從本文件推定新版本已上線。
 
 ```text
 AI Research Agent
@@ -97,6 +97,6 @@ docs/         架構與其他說明文件
 - GitHub Actions 主要負責 Runtime 發布與受控 Cloud Operations；交易 Runtime Image 採 Linux ARM64 immutable image、ECR 掃描與 SSM 部署／回復流程。
 - Live Trading 預設關閉；任何 Paper 成果都不自動授予 Live 權限。
 
-下一階段重點是持續讓候補策略完成單日 Fixed Paper 驗收、擴充具不同 Edge mechanism 的策略池，並在策略池具有足夠選擇後導入 Daily AI Review，形成 `Research → Qualification → Paper → Strategy Pool → Regime → Portfolio → Execution → Review → Research` 的持續閉環。
+下一階段依序改善 Paper 可靠性、研究處置與試驗歷史、以及 AI 的增量效果比較。多策略動態配置、多日聯合避險、更多 Agent 與大型模型平台延後；上方策略池流程描述既有演進方向，並非目前日常 Paper 已具備的完整運作成果。工作範圍見 `workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md`。
 
 完整 Tool 能力與驗證狀態以 `tools/REGISTRY.yaml` 為準。CLI 缺少能力時，Agent 與 Runtime 都不得直接呼叫第三方 API 或以臨時程式繞過正式契約。

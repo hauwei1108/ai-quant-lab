@@ -35,6 +35,7 @@ ALLOWED_COMMANDS = {
         "execution-cancel",
         "execution-status",
         "execution-reconcile",
+        "execution-evidence",
     },
     "market": {"quote", "contracts", "opening-observation", "session-evidence"},
 }
@@ -47,6 +48,7 @@ PATH_OPTIONS = {
 }
 
 AGENT_PAPER_COMMANDS = {
+    "execution-evidence",
     "simulation-instrument",
     "simulation-snapshot",
     "simulation-recovery-order",
@@ -56,11 +58,12 @@ AGENT_PAPER_COMMANDS = {
     "execution-reconcile",
 }
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
+AGENT_PAPER_SAFETY_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-safety-[a-f0-9]{24}\.json$")
 AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit)$"
+    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit)$"
 )
 
 
@@ -154,10 +157,11 @@ class Gateway:
         command = arguments[0]
         options = self._options(arguments[1:])
         context = options.get("--context")
+        safety_context = isinstance(context, str) and AGENT_PAPER_SAFETY_CONTEXT.fullmatch(context) is not None
         if command == "simulation-instrument":
             if context not in {AGENT_PAPER_CONTEXT, AGENT_PAPER_VALIDATION_CONTEXT}:
                 raise ProtocolError("Agent Paper simulation context is required")
-        elif context != AGENT_PAPER_CONTEXT:
+        elif context != AGENT_PAPER_CONTEXT and not safety_context:
             raise ProtocolError("Agent Paper simulation context is required")
         if "--confirm-taiwan-ip" in options or "--dry-run" in options:
             raise ProtocolError("production or dry-run execution is not allowed")
@@ -173,6 +177,10 @@ class Gateway:
             ):
                 raise ProtocolError("Agent Paper snapshot path is invalid")
             return
+        if command == "execution-evidence":
+            if not re.fullmatch(r"agent-paper-(?:[0-9]{8}|replay-[0-9]{8}-[a-z0-9]{6,24})", options.get("--cycle-id", "")):
+                raise ProtocolError("exact Paper cycle is required")
+            return
         client_order_id = options.get("--client-order-id", "")
         if not AGENT_PAPER_ORDER_ID.fullmatch(client_order_id):
             raise ProtocolError("Agent Paper client order id is invalid")
@@ -185,6 +193,8 @@ class Gateway:
             if "--confirm-simulation" not in options:
                 raise ProtocolError("simulation confirmation is required")
         elif command == "execution-submit":
+            if safety_context and not client_order_id.endswith("-exit"):
+                raise ProtocolError("safety context cannot submit an opening order")
             expected = (
                 "/opt/aiql/workspace/execution/authorizations/"
                 f"{client_order_id}.json"

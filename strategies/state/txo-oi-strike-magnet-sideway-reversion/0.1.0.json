@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-26T00:12:02.599149+08:00",
       "evidence": "7fca9f783104e6b4825149c2f14297ddce9775545ec2b927b13aa9ad24d69857"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "reference_only",
+      "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260825-txo-oi-strike-magnet-sideway-reversion/conclusion.yaml",
+        "sha256": "2d2380d8b70bda8d7a89e2c02566a8758a17414bd936b90ea37f4f29f05810ab"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:37.486745+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "reference_only",
+    "reason": "此版本保留作研究參考或重現；最新版本及既有重審已承接活動研究判斷。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260825-txo-oi-strike-magnet-sideway-reversion/conclusion.yaml",
+      "sha256": "2d2380d8b70bda8d7a89e2c02566a8758a17414bd936b90ea37f4f29f05810ab"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:37.486745+08:00"
+  }
 }

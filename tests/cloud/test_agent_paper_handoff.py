@@ -70,7 +70,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         )
         self.assertIn("OPENAI_API_KEY", runner)
         self.assertIn("validateCodexLastMessage", runner)
-        self.assertIn("valuesEqual(envelopeValue, decisionValue)", runner)
+        self.assertIn("decision.Phase != phase", runner)
         self.assertIn("quant-cloud-runtime paper-day propose", template)
         self.assertIn("for attempt in 1 2", template)
         self.assertIn('run_decision_container "$phase" fallback', template)
@@ -88,8 +88,8 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         ):
             self.assertIn(f"Persistent=true\nUnit={timer_unit}", template)
 
-        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.2.0.md").read_text(encoding="utf-8")
-        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.2.0.md").read_text(encoding="utf-8")
+        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.3.0.md").read_text(encoding="utf-8")
+        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.3.0.md").read_text(encoding="utf-8")
         self.assertIn("--action enter", premarket_prompt)
         self.assertIn("--action cash", premarket_prompt)
         self.assertIn("--action flatten", intraday_prompt)

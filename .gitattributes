@@ -192,8 +192,8 @@ tools/ops/migrations/003_alert_delivery.sql -text
 workspace/automation/definitions/agent-paper-intraday.yaml -text -diff
 workspace/automation/definitions/agent-paper-premarket.yaml -text -diff
 workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml -text -diff
-workspace/automation/prompts/agent-paper-premarket-1.2.0.md -text -diff
-workspace/automation/prompts/agent-paper-intraday-1.2.0.md -text -diff
+workspace/automation/prompts/agent-paper-premarket-1.3.0.md -text -diff
+workspace/automation/prompts/agent-paper-intraday-1.3.0.md -text -diff
 tools/common/candidate_graph.py -text
 tools/common/tests/test_candidate_graph.py -text
 tools/common/automation_control_plane.py -text
@@ -233,3 +233,23 @@ rules/execution-profiles/tmf-day-foreign-positioning-1.0.0.yaml -text
 rules/product-specs/tmf-1.0.0.json -text
 rules/calendars/taifex-2026.json -text
 rules/paper-broker-policy.yaml -text
+
+# Current hash-bound research conclusions and Paper declarations retain Git bytes.
+strategies/library/tmf-day-price-shock-night-reversal/0.2.0.yaml -text
+workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml -text
+workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml -text
+workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md -text
+workspace/research/cycles/research-20260811-day-flat-features/conclusion.yaml -text
+workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml -text
+workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/conclusion.yaml -text
+workspace/research/cycles/research-20260811-tx-discovery/conclusion.yaml -text
+workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/conclusion.yaml -text
+workspace/research/cycles/research-20260811-volume-confirmed-return/conclusion.yaml -text
+workspace/research/cycles/research-20260815-slow-trend-regime-specialist/conclusion.yaml -text
+workspace/research/cycles/research-20260824-finmind-institutional-disagreement/conclusions/performance-result.yaml -text
+workspace/research/cycles/research-20260825-backtested-strategy-recency-triage/conclusion.yaml -text
+workspace/research/cycles/research-20260825-finmind-total-turnover-bull-continuation/conclusion.yaml -text
+workspace/research/cycles/research-20260825-twse-sector-leadership-sideway-continuation/conclusion.yaml -text
+workspace/research/cycles/research-20260825-tx-sideway-range-contraction-reversal/conclusion.yaml -text
+workspace/research/cycles/research-20260825-txo-oi-strike-magnet-sideway-reversion/conclusion.yaml -text
+workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/conclusion.yaml -text

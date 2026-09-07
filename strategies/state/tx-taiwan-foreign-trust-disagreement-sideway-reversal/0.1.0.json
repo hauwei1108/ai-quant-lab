@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-24T16:11:35.738048+08:00",
       "evidence": "02b1cdada449204c6fd87a90fb21053a07342ed1e3fc48254f5b77a164f88b24"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "retired",
+      "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260824-finmind-institutional-disagreement/conclusions/performance-result.yaml",
+        "sha256": "97b6beddafe036194df65dbde31741f7c15504afd36d972696f11002324260de"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:36.616007+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "retired",
+    "reason": "既有研究已淘汰原凍結規則；保留原 stage 與歷史，不再列為活動候選。",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260824-finmind-institutional-disagreement/conclusions/performance-result.yaml",
+      "sha256": "97b6beddafe036194df65dbde31741f7c15504afd36d972696f11002324260de"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:36.616007+08:00"
+  }
 }

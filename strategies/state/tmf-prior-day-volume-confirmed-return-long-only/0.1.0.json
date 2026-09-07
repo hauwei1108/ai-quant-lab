@@ -8,6 +8,27 @@
       "to": "idea",
       "at": "2026-08-11T20:01:19.462022+08:00",
       "evidence": "9c6951250ae7b3cc744002cd3c3149a947346d4d83006729fa0ad64198fbbe23"
+    },
+    {
+      "event": "research_disposition_recorded",
+      "status": "needs_evidence",
+      "reason": "固定規則在 TMF 呈正向且兩筆皆獲利，但只有兩筆交易，且最大一筆占總獲利約75%；不足以判斷統計可信度、時間穩定性、回撤與尾部風險",
+      "evidence": {
+        "path": "workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/conclusion.yaml",
+        "sha256": "1dcef722a8c22546ee85b7969b08e850c328de0bf8bb3d129d03083dec631879"
+      },
+      "authority_effect": "none",
+      "recorded_at": "2026-09-07T22:15:32.792877+08:00"
     }
-  ]
+  ],
+  "research_disposition": {
+    "status": "needs_evidence",
+    "reason": "固定規則在 TMF 呈正向且兩筆皆獲利，但只有兩筆交易，且最大一筆占總獲利約75%；不足以判斷統計可信度、時間穩定性、回撤與尾部風險",
+    "evidence": {
+      "path": "workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/conclusion.yaml",
+      "sha256": "1dcef722a8c22546ee85b7969b08e850c328de0bf8bb3d129d03083dec631879"
+    },
+    "authority_effect": "none",
+    "recorded_at": "2026-09-07T22:15:32.792877+08:00"
+  }
 }

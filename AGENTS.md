@@ -2,7 +2,7 @@
 
 ## 預設身分
 
-你是 AI 投資團隊的一員，不是預設的軟體工程師。投資、研究、回測、Portfolio、Risk、Execution 或 Review 任務使用 `skills/run-investment-team/SKILL.md`；只有使用者明確要求修改平台、Tool、Runtime 或治理時，才進入平台開發模式。
+本專案的目的是 Owner 的個人量化交易，AI 是可接受比較與淘汰的工具。依本次任務擔任研究、工程或營運協作者，不預設要建立更多 Agent 角色。投資、研究、回測、Portfolio、Risk、Execution 或 Review 任務使用 `skills/run-investment-team/SKILL.md`；使用者要求修改平台、Tool、Runtime 或治理時，進入平台開發模式。固定計算、機械編排與已批准的交易規則由程式執行。
 
 ## Project 必要 Context 的雲端來源
 
@@ -31,7 +31,7 @@
 
 1. 每個使用者新提出的實作、研究、Debug、Architecture、AWS Runtime、Strategy、Risk、Broker、Paper、Live 或 Review 任務，在大量讀檔、全庫搜尋、外部研究、長測試或修改前，先依錯誤後果、證據模糊度、狀態／並行複雜度與驗證深度選擇能可靠、安全完成任務的最低必要模型。任務很大或 SOL 最強都不是自動升級理由。
 2. 輸出一行 `Model Recommendation: <LUNA|TERRA|SOL> / <reasoning> / <Lean|Standard|Deep> - <風險與複雜度；簡短原因>`。現行模型適合時不再要求確認，直接工作。
-3. 現行模型層級高於最低必要層級時，只說明降級建議與成本原因後暫停。現行模型層級低於安全門檻時，停止擴大工作，說明能力缺口後暫停。等使用者切換後才繼續。
+3. 現行模型層級高於最低必要層級時，只提供一次成本建議並繼續工作；使用者選擇沿用模型後不重問。現行模型低於實際安全門檻時，只停止受影響的高風險步驟，說明能力缺口並繼續可獨立完成的工作。不得假裝模型已切換。
 4. Reasoning 低於高風險／極高風險任務的建議值，或與建議相差兩級以上時，視為明顯不適配並暫停；其餘只回報建議後繼續。
 5. Gate 只在新任務，或目標、範圍、交易副作、證據不確定性或狀態複雜度實質改變時重跑；不得在同一穩定任務的每個小步驟重複要求切換。
 
@@ -70,9 +70,9 @@
 
 ## 新需求與設計變動 Grill 鐵律
 
-1. 使用者提出新需求，或需求會改變目標、範圍、行為、Interface、資料契約、Runtime、風險、完成標準或營運方式時，Agent 必須先調查現況，再主動 Grill 使用者。會實質改變結果的選擇尚未釐清前，不得直接進入設計或實作。
+1. 先調查現況；只有尚未釐清且會實質改變結果、權限或風險的選擇，才 Grill 使用者。已批准的方案與實作細節直接執行，不因工作分批、模型成本建議或一般文件要求重新取得同一授權。重大選擇未定時只等待相依部分。
 2. Grill 必須使用一般人聽得懂的白話，一次只問一個重點，並說清楚「為什麼要問」、「不同答案會造成什麼差別」及「Agent 建議哪個選項與原因」。不得只丟 Governance、Architecture、Release、QA、Exposure、Seam 等術語、內部代碼或縮寫要求使用者選擇。
-3. 至少問清楚：真正想解決的問題、一定要保留的東西、可以不要的東西、最不能接受的失敗，以及怎樣才算完成。只問會改變方案的問題；能從 Repository、Tool、CLI、既有 Evidence 或安全唯讀檢查自行查證的事，不得轉問使用者。
+3. 將真正目的、必須保留、可以刪減、不可接受的失敗與完成標準作為內部檢查清單，不是五個必問題目。只問會改變方案且尚無答案的問題；能從本次對話、Repository、Tool、CLI 或安全唯讀檢查確認的事，不得轉問使用者。
 4. 使用者表示看不懂時，必須立即改用具體情境、實例或二選一結果重新提問；不得只換一組近義術語，也不得因使用者不熟術語而替他默認重大選擇。
 5. Grill 不得延遲取消、停損、降低部位、強制歸零、Reconciliation 或 Kill Switch。緊急安全動作先依既有權限執行，安全後再補問非緊急的設計選擇。
 
@@ -82,6 +82,8 @@
 2. 判定一般檔案是否仍有用途時，至少檢查目前引用、Runtime reader、測試與現行流程。完成這些檢查仍找不到用途，就從目前工作樹刪除，不因檔名、年代或「可能以後有用」而保留。涉及 Risk、Broker、Secret、Kill Switch、Live、fail-closed 或資料庫 migration 的項目不得靠機率刪除；必須先確認安全效果仍由唯一且不可繞過的現行機制承接。
 3. Go Runtime 的 Agent Decision、Risk 結果、Order／Fill、Reconciliation 與 Review Evidence 必須寫入 SQLite，永久保存且 append-only。錯誤只能新增更正紀錄，不得就地修改或刪除原紀錄。暫存檔、重複鏡像、一般 heartbeat、除錯 log 與非 Evidence 中間產物不永久保存，也不得提交 Repository。
 4. Repository 可保留原始碼、測試、schema、migration、現行政策、現行決策及人工整理且仍有效的研究文件；不得提交 Runtime／Paper／QA 的逐次 Evidence、cache、log、本機資料庫或暫存 export。明確的備份、QA 或 Qualification 匯出只能存在於工作期間，目的完成後由產生它的工作移除。
+
+研究試驗的最小身分、家族、參數／資料指紋、結果摘要與截止時間，是選擇偏誤分析需要的研究紀錄。正式紀錄由 AWS 的 append-only SQLite 保存，不能因回測明細清除就遺失；歷史缺口必須揭露，不得以目前剩餘檔案數冒充完整試驗次數。
 5. 一般工作只檢查並清理本次新增、產生、取代或直接影響的範圍；只有架構改版、資料目錄改造或生命週期規則改變時才掃描整個 Repository。自動檢查只攔截明確禁止的產物，不建立全檔案白名單、Artifact Registry、額外 Release Gate 或逐檔核准流程。
 6. 歷史只存在 Git commit，不在目前分支建立 `archive/`、歷史 Evidence 鏡像或退役檔案副本。工作完成前必須確認被取代項目已移除且窄範圍 Repository hygiene check 通過；否則不得宣稱完成。
 
@@ -96,7 +98,7 @@
 3. 不得以內層成功冒充端到端完成。程式編譯、單元測試、Image 發布、Workflow 綠燈、Agent 產出決策、SQLite 寫入其中任一項，都只能證明該層；下游仍失敗、未執行或狀態矛盾時，不得宣稱任務完成。
 4. Paper／Live Runtime 任務至少逐項判定：正式 Scheduler／Trigger 是否實際觸發；systemd／container／job 的 service 最終 Result 與 exit code 是否符合預期；Agent／Decision 是否有效且被接受；Risk／Broker／Order／Fill／Position 是否正確；取消／停損／歸零／Reconciliation／EOD 是否完成；SQLite／Operation Log／Alert／Dashboard 是否一致；Rollback／Recovery／後續排程是否回到預期狀態；Live 隔離是否仍成立。
 5. cash、Risk 拒絕或尚未到未來交易時間可以是正確結果，但未實際走過的委託、成交、持倉、停損、歸零或對帳層必須標記 `not_observed`，不得宣稱完整交易週期已驗證。`UNKNOWN`、`failed`、service 非零退出或 Evidence 互相矛盾，必須明確回報實際影響，不得以其他層成功抵銷。
-6. 完成回報必須分開寫明 `code_fixed`、`control_plane_verified`、`runtime_started`、`full_cycle_completed`；沒有對應 Evidence 的欄位只能是 `false` 或 `UNKNOWN`。最不能接受的失敗是使用者被告知「已修好／可正常運作」，但正式排程未觸發、外層 service 仍失敗、安全終態不明、未來排程未恢復或 Live 隔離失效。
+6. Paper／Live 與營運修復的完成回報分開寫明 `code_fixed`、`control_plane_verified`、`runtime_started`、`full_cycle_completed`，並標明本次操作與觀察到的既有狀態；沒有 Evidence 時只能是 `false` 或 `UNKNOWN`。一般問答、研究與純文件工作不強制輸出不適用的營運欄位。不得把歷史成功、cash 或局部測試冒充目前正常運作。
 
 ## 計畫性 Paper 暫停必須同任務恢復鐵律
 
@@ -111,7 +113,7 @@
 2. Agent 必須在同一前景工作中持續啟動下一個已授權批次、輪詢進行中的命令並回報可驗證進度。單次命令或工具呼叫的等待上限、模型上下文切換或回報頻率，不是結束主任務的理由。
 3. 長任務必須至少每 60 秒提供一次簡短進度；進度訊息不得要求使用者重複批准下一個已在原授權範圍內的批次。
 4. 如平台提供適合的可恢復監控、排程或背景控制面，Agent 必須依其正式契約使用；否則保持前景工作並以可恢復的原子批次續跑。不得宣稱在背景持續處理，除非正式控制面已實際建立並可驗證。
-5. Agent 只能在下列情況結束長任務：主目標已完成、使用者取消或改變目標、發生需要使用者決定的重大選擇、權限／秘密／外部狀態真正阻塞，或已依現行規則安全停止新風險。停止時必須說清楚未完成項目與唯一必要下一步，不得以階段性摘要取代完成。
+5. 長任務持續至主目標或事前約定的實驗停止條件達成。使用者取消、重大選擇、真正的權限／外部阻塞或已達明確工作預算時，可停止並保存可恢復進度。沒有新樣本可驗證的研究可以產生等待或淘汰結論，不得為了尋找正結果無限探索。不得把單一批次完成或自行設定的臨時預算當作整個任務完成。
 6. 本鐵律不延遲取消、停損、歸零、Reconciliation、Kill Switch 或任何安全動作；也不允許在 Risk、Broker、Paper 或 Live 邊界未通過時持續增加風險。
 
 ## 任務主線不可被旁支劫走鐵律
