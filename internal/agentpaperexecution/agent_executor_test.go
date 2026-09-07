@@ -431,6 +431,7 @@ func (b *recordingBroker) KnownOrder(id string) bool {
 	_, ok := b.knownStatuses[id]
 	return ok
 }
+func (b *recordingBroker) Cleanup() error { return nil }
 
 func verifiedStatus(id string) OrderStatus {
 	return OrderStatus{ClientOrderID: id, State: "filled", Filled: true, ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}

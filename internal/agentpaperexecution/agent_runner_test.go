@@ -192,6 +192,54 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 	}
 }
 
+func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing.T) {
+	now := time.Date(2026, 9, 7, 10, 31, 0, 0, agentTaipei())
+	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := &recordingBroker{snapshots: []AccountSnapshot{
+		snapshotFixture(now, -1, 0),
+		snapshotFixture(now, -1, 0),
+		snapshotFixture(now, -1, 0),
+		snapshotFixture(now, 0, 0),
+		snapshotFixture(now, 0, 0),
+	}}
+	trace := &recordingOperationLog{}
+	config := AgentSessionConfig{
+		RepositoryRoot:     repositoryRoot,
+		WorkspaceRoot:      filepath.Join(repositoryRoot, "workspace"),
+		DBPath:             filepath.Join(t.TempDir(), "runtime.sqlite3"),
+		TaskContextPath:    filepath.Join(t.TempDir(), "missing-runtime-context.json"),
+		RunningImageDigest: "test.invalid/aiql@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		FailureTriggered:   true,
+		OperationLog:       trace,
+		OperationMode:      "paper",
+		Now:                func() time.Time { return now },
+		newSafetyBroker: func(ShioajiBrokerConfig) (agentSafetyBroker, error) {
+			return broker, nil
+		},
+	}
+
+	result, runErr := RunAgentEODSafety(context.Background(), config)
+	if runErr == nil {
+		t.Fatal("missing Context must still make formal Evidence fail closed")
+	}
+	if !result.WasOpen || !result.Flattened || !result.Reconciled {
+		t.Fatalf("stale position was not safely closed: result=%+v err=%v", result, runErr)
+	}
+	if len(broker.orders) != 1 {
+		t.Fatalf("orders=%+v, want one risk-reducing close", broker.orders)
+	}
+	closeOrder := broker.orders[0]
+	if closeOrder.PositionEffect != Close || closeOrder.Side != Buy || closeOrder.Quantity != 1 || closeOrder.PriceType != "MKT" || closeOrder.TimeInForce != "IOC" {
+		t.Fatalf("unexpected recovery close: %+v", closeOrder)
+	}
+	if event := operationEvent(t, trace.events, "broker.snapshot.final"); event.Status != "succeeded" || event.Details["position"] != 0 {
+		t.Fatalf("missing final-flat Operation Log Evidence: %+v", event)
+	}
+}
+
 type failingAgentSafetyBroker struct {
 	stage         string
 	sentinel      error

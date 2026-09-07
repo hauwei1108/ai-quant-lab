@@ -172,9 +172,11 @@ func recordAgentSessionSchedule(config AgentSessionConfig, decision agentpaper.D
 }
 
 // performBoundAgentEODSafetyActions opens only the simulation broker before
-// loading Context or SQLite.  The Context is still required before it can
-// construct a strategy-bound close; a missing Context therefore fails closed
-// and leaves the recovery path in charge rather than inventing authority.
+// loading Context or SQLite. Normal EOD keeps requiring the active Context.
+// Failure safety may instead use the canonical fixed Paper plan to close an
+// externally verified stale position after recovery has removed that Context;
+// this fallback cannot open exposure and remains inside the same one-contract
+// and TWD 4,000 limits.
 func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
 	newBroker := config.newSafetyBroker
 	if newBroker == nil {
@@ -189,7 +191,18 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	defer broker.Cleanup()
 	contextValue, _, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil {
-		return err
+		if !config.FailureTriggered {
+			return err
+		}
+		plan, _, planErr := paperday.Load(config.RepositoryRoot)
+		if planErr != nil {
+			return errors.Join(err, planErr)
+		}
+		if _, planErr = plan.Resolve(paperday.ActionFailureSafety, now); planErr != nil {
+			return planErr
+		}
+		plan = plan.ForDate(now)
+		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, "agent-paper-eod-safety", plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
 	}
 	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
 	if err != nil {
@@ -259,7 +272,7 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 }
 
 func performAgentEODSafetyWithBroker(ctx context.Context, config AgentSessionConfig, broker agentSafetyBroker, plan paperday.Plan, maximumPlannedLossTWD float64, cycleID, taskID, strategyID, strategyVersion, strategyStage string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now, MaximumPlannedLossTWD: maximumPlannedLossTWD})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, TradingDate: result.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: maximumPlannedLossTWD})
 	if err != nil {
 		return err
 	}
