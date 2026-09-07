@@ -3,9 +3,9 @@ decision_schema_version: 1
 decision_id: personal-quant-reliability-and-research-20260907
 date: 2026-09-07
 owner: Repository Owner
-status: approved_for_development_and_milestone_verification
+status: approved_for_deployment_and_bounded_paper_recovery
 decision_source: Owner clarified that personal quantitative trading is the goal, selected observation-only intraday AI advice, and instructed the Agent to begin the twelve proposed improvements.
-authority_effect: bounded_development_and_research_preparation
+authority_effect: bounded_development_deployment_and_existing_paper_recovery
 investment_decision: false
 risk_approval: false
 execution_authorization: false
@@ -33,6 +33,12 @@ Affected chain: task instructions and research inputs → deterministic tools an
 Develop and verify the affected code, contracts and documentation in bounded batches. A tested code change is not a successful deployment, an enabled timer is not a triggered session, and a flat cash result is not proof of a completed round trip.
 
 Formal deployment and resumption must follow the existing release and recovery contracts and the Owner's applicable authorization. This decision itself does not clear a Recovery Gate, grant a new strategy admission, submit an order or enable Live. Existing safety reduction authority remains available.
+
+## Deployment authorization
+
+After reviewing the completed implementation at commit `bfb35e294cce09cd61a5521a1eed73e4efe7128c`, the Owner explicitly authorized deployment and verification followed by restoration of the previously approved fixed Paper scope. This authorizes the deployment and recovery work without another deployment-permission prompt. It does not waive required verification, resolve unknown Broker state, expand strategy or risk limits, or authorize Live.
+
+The AWS daily Operational QA compatibility gap is tracked in GitHub issue #39. Deployment and safe-paused configuration can be verified separately; the missing native QA path and same-Runtime control smoke must not be reported as passed. A change to the external QA/control contract is a separate design choice under the existing decision-change-control rule. Operational receipts remain in the formal AWS/GitHub controls.
 
 ## Bounded impact
 
