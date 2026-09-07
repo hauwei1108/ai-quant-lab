@@ -286,6 +286,8 @@ Frozen後才退役的Release仍必須保留並驗證原QA Plan，不能藉由退
 完全一致的Decision。Automation schema 1維持既有的`post_runtime_paused_observation_verified`契約。
 
 `activate-experimental-paper`是固定單一策略日常 Experimental Paper 的輕量入口。它驗證版本化 Entry、五條安全線、同一 Context 的雲端無委託 smoke 與精確 Release Binding後，由draft進入有界的canary狀態；不需要Frozen QA Plan，也不取得Qualification、擴大Paper或Live資格。每日執行仍受活動Context、期限、固定策略、商品、口數與金額上限約束；Context失效或安全狀態不明時必須停止。
+
+目前入口只接受 schema 2 的 `paper.agent_control_smoke`：同 Runtime 在隔離 SQLite 真正完成 Cycle、Claim、Heartbeat、Terminal、重複拒絕及事件鏈讀回，將去識別的 trace 與雜湊追加至正式 SQLite。舊版單一 smoke event 不作為新候選的恢復證據。有界修復的適用範圍與獨立檢視依 `rules/experimental-paper-fast-path.md`；演練不建立正式交易 Cycle 或 DayResult，不證明模擬成交或策略獲利。
 Windows Service schema 2 Result／Decision改以`post_runtime_stopped_observation_verified`與
 `legacy_automation_paused_verified`為必要criteria；不得沿用Automation的post-runtime PAUSED criterion。
 正式Service Scenario必須恰有一份`windows_service_runtime_receipt`，其建立時間必須晚於Frozen Plan，

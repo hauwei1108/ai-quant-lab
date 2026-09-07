@@ -42,6 +42,8 @@ Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`
 
 ## Operational Release
 
+既有範圍內的有界修復，先依 `rules/experimental-paper-fast-path.md` 專節分流；安全路徑仍須目標回歸與獨立檢視，不套用不相干的完整平台驗收。
+
 凡是可能進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、正式部署或一般排程，除 Milestone Verification 外，仍必須完整執行：
 
 - 版本化 Operational Preflight Manifest 與情境矩陣。

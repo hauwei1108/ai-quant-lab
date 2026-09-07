@@ -14,6 +14,19 @@
 
 候選修正只有在改變交易 Runtime Source、活動 Context、策略版本或五條安全線時，才重跑直接受影響的建置、測試或演練。已知但不突破安全線的資料品質、通知、觀察性或策略表現問題，保留 Log 後繼續日常 Paper。
 
+## 既有範圍內的有界修復
+
+依 2026-09-08 Owner 決定，修復的驗證範圍以預期交易與安全行為判定，不以修改到 Broker／Risk／Execution 檔案或函式名稱判定。只有全部符合下列條件，才能使用本節：
+
+- 固定策略、商品、Session、Broker、Simulation／Live 隔離、口數與損失硬上限保持原批准範圍。
+- 不新增進場、反向、重送、平倉或策略選擇能力；不改變 Signal、下單規格、Authorization、停損條件或原批准的退出規則。
+- 修改是恢復既有契約可執行，例如正確辨識原委託、避免並行刪除、保存每次安全操作的紀錄；不能僅以「修 bug」為由認定符合。
+- 明確列出實際受影響鏈、不可接受的失敗及解除阻塞所需證據，並完成目標回歸。涉及取消、歸零、對帳、冪等或安全證據的修復，必須由未修改受測物的獨立人員／Agent 檢視本次差異與原始結果。
+- 最終 exact image／Context 在正式 AWS 控制面完成零交易演練；必要的 Cycle、Claim、Heartbeat、Terminal、重複拒絕及 SQLite 事件鏈檢查使用隔離資料庫，結果追加至正式 SQLite，不建立正式交易 Cycle 或 DayResult。
+- 恢復前確認近期模擬部位與相關既有委託狀態；五條安全線任一無法證明，保持暫停並指出該項最短修復步驟。單獨零部位不代表沒有掛單。
+
+本節採受影響安全驗證與獨立檢視，不要求舊平台身分收據、Frozen QA Plan、無關 Session 或額外 Canary 天數，不宣稱 `operational_ready`。未實際觀察的委託、成交、持倉與完整日盤標記 `not_observed`。無法證明符合本節，或實質新增／改變交易或風險能力時，回到完整 Operational Release。
+
 ## 固定策略模式
 
 活動 Context 只允許一個固定策略時，沿用既有商品、Session、硬風險上限與每日歸零。固定策略的日常延續或不影響五條安全線的調整，不升級成完整 Operational Release。
@@ -33,6 +46,6 @@
 
 ## 升級邊界
 
-下列變更仍必須走完整 Operational Release 與獨立 QA：加入尚未單獨完成 Paper 的策略、增加商品或 Session、提高硬風險上限、允許盤中換策略、改變 Broker／Risk／Execution 行為、Qualification 或 Live。
+下列變更仍必須走完整 Operational Release 與獨立 QA：加入尚未單獨完成 Paper 的策略、增加商品或 Session、提高硬風險上限、允許盤中換策略、實質新增或改變 Broker／Risk／Execution 交易及風險能力、Qualification 或 Live。有界修復只適用本文件上一節列明的全部條件。
 
 `rules/experimental-paper-entry.md` 仍是五條安全線與既有固定策略 Release 的基礎契約。該規則所稱需要完整 QA 的「讓 Agent 選策略」，不包含本規則明確限定的 Paper 策略名單。

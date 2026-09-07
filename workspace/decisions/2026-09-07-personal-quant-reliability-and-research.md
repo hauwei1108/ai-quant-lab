@@ -38,7 +38,7 @@ Formal deployment and resumption must follow the existing release and recovery c
 
 After reviewing the completed implementation at commit `bfb35e294cce09cd61a5521a1eed73e4efe7128c`, the Owner explicitly authorized deployment and verification followed by restoration of the previously approved fixed Paper scope. This authorizes the deployment and recovery work without another deployment-permission prompt. It does not waive required verification, resolve unknown Broker state, expand strategy or risk limits, or authorize Live.
 
-The AWS daily Operational QA compatibility gap is tracked in GitHub issue #39. Deployment and safe-paused configuration can be verified separately; the missing native QA path and same-Runtime control smoke must not be reported as passed. A change to the external QA/control contract is a separate design choice under the existing decision-change-control rule. Operational receipts remain in the formal AWS/GitHub controls.
+The AWS daily Operational QA compatibility gap is tracked in GitHub issue #39. On 2026-09-08, after reviewing the original Paper decisions in Git history, the Owner approved the proposed QA routing correction and instructed work to begin: distinguish bounded repairs from new trading/risk capabilities; verify the affected safety paths with independent review; repair the existing AWS control rehearsal; and restore the approved fixed Paper scope. The authoritative repair criteria are in `rules/experimental-paper-fast-path.md`. This authorizes the bounded QA/control compatibility changes needed for that recovery, without new trading authority or a generic QA platform rebuild. Operational receipts remain in the formal AWS/GitHub controls.
 
 ## Bounded impact
 

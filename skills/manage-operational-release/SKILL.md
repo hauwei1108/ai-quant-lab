@@ -7,6 +7,8 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
 
 ## 原則
 
+- 先依 `rules/experimental-paper-fast-path.md` 判斷日常 Paper 與有界修復。符合者使用新的 exact-image Release／Context、同 Runtime 演練及 `activate-experimental-paper`；安全修復仍須獨立檢視。以下 Freeze／完整 QA 流程用於實質新增或改變交易／風險能力，不將有界修復重新套回完整平台驗收。
+
 - 完整讀取`rules/operational-release-freeze.md`、`rules/architecture-and-operational-release-gates.md`
   及活動Operating Scope。
 - 只透過`ops`與`report` CLI作業，不直接下SQL。

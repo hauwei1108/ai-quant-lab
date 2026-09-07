@@ -388,7 +388,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 				fmt.Fprintln(stderr, "Agent Paper control rehearsal failed closed:", smokeErr)
 				return 1
 			}
-			return encode(stdout, stderr, map[string]any{"status": "passed", "control": status, "task_context_sha256": contextSHA, "zero_transaction_authority": true, "market_access": false, "portfolio_access": false, "risk_access": false, "broker_access": false, "simulation_access": false, "live_effect": "none"})
+			return encode(stdout, stderr, map[string]any{"status": "passed", "control": status, "task_context_sha256": contextSHA, "exact_image_digest": os.Getenv("AIQL_IMAGE_DIGEST"), "execution_scope": "isolated_control_lifecycle", "observed_at": runtimeNow(), "zero_transaction_authority": true, "market_access": false, "portfolio_access": false, "risk_access": false, "broker_access": false, "simulation_access": false, "live_effect": "none"})
 		}
 		status, statusErr := store.AgentPaperControlStatus(ctx, contextValue.ReleaseID())
 		if statusErr != nil {

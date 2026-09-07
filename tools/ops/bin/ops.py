@@ -4842,6 +4842,22 @@ def experimental_paper_runtime_context_path(
     return resolved
 
 
+def control_rehearsal_checks_valid(smoke: dict[str, Any]) -> bool:
+    required = {"cycle_created", "claim_acquired", "duplicate_claim_rejected", "invalid_token_rejected", "heartbeat_recorded", "terminal_recorded", "terminal_replay_idempotent", "terminal_conflict_rejected", "terminal_readback", "event_chain_valid"}
+    checks = smoke.get("control_checks")
+    trace = smoke.get("control_trace")
+    if smoke.get("agent_paper_control_smoke_schema_version") != 2 or not isinstance(checks, dict) or set(checks) != required or not all(value is True for value in checks.values()):
+        return False
+    if not isinstance(trace, list) or len(trace) != 4 or any(not isinstance(item, dict) for item in trace):
+        return False
+    if [item.get("type") for item in trace] != ["cycle.opened", "schedule.claimed", "schedule.heartbeat", "schedule.terminal"]:
+        return False
+    if any(set(item) != {"type", "at", "sha256"} or not isinstance(item["sha256"], str) or not SHA256_RE.fullmatch(item["sha256"]) for item in trace):
+        return False
+    encoded = canonical(trace).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest() == smoke.get("control_trace_sha256")
+
+
 def command_release_activate_experimental_paper(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
     entry_path, entry, entry_hash = validate_experimental_paper_entry(
@@ -4925,6 +4941,7 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
             if (
                 smoke.get("candidate_release_id") == release_id
                 and smoke.get("task_context_sha256") == context_hash
+                and control_rehearsal_checks_valid(smoke)
                 and smoke.get("zero_transaction_authority") is True
                 and all(smoke.get(name) is False for name in (
                     "market_access", "portfolio_access", "risk_access",

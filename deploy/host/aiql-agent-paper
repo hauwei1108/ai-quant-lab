@@ -881,7 +881,7 @@ execution_authorization_ttl_minutes: 15
 RECOVERY_CONTEXT
   chown 10001:aiql-runtime "$recovery_context"
   chmod 0640 "$recovery_context"
-  request=$(jq -nc --arg output "/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")" '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
+  request=$(jq -nc --arg output "/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")" '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--check-orders","--format","json"]}')
   encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
   output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
   output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
@@ -890,10 +890,13 @@ RECOVERY_CONTEXT
     .data.simulation == true and .data.production_accessed == false and
     .data.identifiers_redacted == true and
     (.data.current_total_contracts | type == "number") and
-    (.data.position_count | type == "number")
+    (.data.position_count | type == "number") and
+    .data.orders_verified == true and
+    (.data.active_order_count | type == "number") and
+    (.data.unknown_order_count | type == "number")
   ' >/dev/null
-  printf '%s' "$output" | jq -c '{status:"verified",simulation:.data.simulation,production_accessed:.data.production_accessed,current_total_contracts:.data.current_total_contracts,position_count:.data.position_count,as_of:.data.as_of,live_effect:"none"}'
-  printf '%s' "$output" | jq -e '.data.current_total_contracts == 0 and .data.position_count == 0' >/dev/null
+  printf '%s' "$output" | jq -c '{status:"verified",simulation:.data.simulation,production_accessed:.data.production_accessed,current_total_contracts:.data.current_total_contracts,position_count:.data.position_count,orders_verified:.data.orders_verified,order_count:.data.order_count,active_order_count:.data.active_order_count,unknown_order_count:.data.unknown_order_count,as_of:.data.as_of,live_effect:"none"}'
+  printf '%s' "$output" | jq -e '.data.current_total_contracts == 0 and .data.position_count == 0 and .data.active_order_count == 0 and .data.unknown_order_count == 0' >/dev/null
 )
 
 recovery_order() (

@@ -16,6 +16,12 @@ SPEC.loader.exec_module(gateway_module)
 
 
 class HostBrokerGatewayTest(unittest.TestCase):
+    def test_recovery_snapshot_order_check_remains_a_read_only_bounded_command(self):
+        arguments = ["simulation-snapshot", "--context", "/opt/aiql/workspace/automation/agent-paper-broker-context.json", "--output", "/opt/aiql/workspace/risk/snapshots/agent-paper-20260908-simulation-20260908T001000.json", "--check-orders", "--format", "json"]
+        response = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": arguments})
+        self.assertEqual(response["exit_code"], 0, response)
+        self.assertIn("--check-orders", self.calls[0][1])
+
     def test_safety_execution_evidence_uses_bounded_context_without_login_flags(self) -> None:
         arguments = ["execution-evidence", "--context", "/opt/aiql/workspace/automation/agent-paper-safety-aaaaaaaaaaaaaaaaaaaaaaaa.json", "--cycle-id", "agent-paper-20260907", "--format", "json"]
         response = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": arguments})

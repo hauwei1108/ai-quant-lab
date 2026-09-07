@@ -2,6 +2,7 @@ package opsruntime
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -95,3 +96,85 @@ func TestAgentPaperNotificationDeliveryIsAppendOnlyAndIdempotent(t *testing.T) {
 }
 
 const testSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+func TestControlSmokeExecutesIsolatedLifecycleAndArchivesNativeChecks(t *testing.T) {
+	ctx := context.Background()
+	directory := t.TempDir()
+	store, err := Open(ctx, OpenConfig{Path: filepath.Join(directory, "runtime.sqlite3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.RecordAgentPaperControlSmoke(ctx, "repair-candidate", testSHA256, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := store.db.QueryRow(`SELECT payload_json FROM runtime_events WHERE event_type='paper.agent_control_smoke'`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Schema int              `json:"agent_paper_control_smoke_schema_version"`
+		Checks map[string]bool  `json:"control_checks"`
+		Trace  []map[string]any `json:"control_trace"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Schema != 2 {
+		t.Fatalf("smoke schema=%d, no lifecycle proof", payload.Schema)
+	}
+	for _, name := range []string{"cycle_created", "claim_acquired", "duplicate_claim_rejected", "invalid_token_rejected", "heartbeat_recorded", "terminal_recorded", "terminal_replay_idempotent", "terminal_conflict_rejected", "terminal_readback", "event_chain_valid"} {
+		if !payload.Checks[name] {
+			t.Fatalf("missing executed check %s", name)
+		}
+	}
+	if len(payload.Trace) < 4 {
+		t.Fatal("missing native trace")
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	canonicalTrace, err := canonicalJSON(decoded["control_trace"])
+	if err != nil || digest(canonicalTrace) != decoded["control_trace_sha256"] {
+		t.Fatal("trace hash does not survive canonical JSON decoding")
+	}
+	var cycles, schedules int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM cycles").Scan(&cycles); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM schedule_runs").Scan(&schedules); err != nil {
+		t.Fatal(err)
+	}
+	if cycles != 0 || schedules != 0 {
+		t.Fatal("rehearsal polluted operational cycles")
+	}
+	leftovers, err := filepath.Glob(filepath.Join(directory, ".agent-paper-control-*"))
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("temporary rehearsal remained: %v %v", leftovers, err)
+	}
+}
+
+func TestControlSmokeFailsWhenCanonicalEvidenceCannotBeWritten(t *testing.T) {
+	ctx := context.Background()
+	directory := t.TempDir()
+	store, err := Open(ctx, OpenConfig{Path: filepath.Join(directory, "runtime.sqlite3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.db.ExecContext(ctx, "PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordAgentPaperControlSmoke(ctx, "repair-candidate", testSHA256, time.Now()); err == nil {
+		t.Fatal("read-only canonical store reported success")
+	}
+	var count int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM runtime_events").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unexpected recorded success: count=%d err=%v", count, err)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(directory, ".agent-paper-control-*"))
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("temporary files remained: %v %v", leftovers, err)
+	}
+}

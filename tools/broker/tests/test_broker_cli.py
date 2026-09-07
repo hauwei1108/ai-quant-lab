@@ -1316,6 +1316,30 @@ class BrokerCliTest(unittest.TestCase):
         self.assertEqual(snapshot["available_margin"], 800000.0)
         self.assertEqual(snapshot["equity"], 1000000.0)
         self.assertEqual(envelope["data"]["position_count"], 0)
+        self.assertNotIn("orders_verified", snapshot)
+
+    def test_recovery_snapshot_refreshes_orders_and_exposes_unknown_state(self) -> None:
+        account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)
+        for status, active, unknown in (("Submitted", 1, 0), ("Filled", 0, 0), ("Unexpected", 0, 1)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temp_dir:
+                api = FakeSimulationApi(account)
+                api.trades = [SimpleNamespace(order=SimpleNamespace(account=account), status=SimpleNamespace(status=status, order_quantity=1, deal_quantity=0, cancel_quantity=0))]
+                context = write_context(temp_dir, mode="simulation")
+                output = Path(temp_dir) / "workspace/risk/snapshots/recovery.json"
+                args = snapshot_args(context, output, dry_run=False)
+                args.check_orders = True
+                original_positions = api.list_positions
+                def latest_positions(**kwargs):
+                    self.assertEqual(api.update_status_calls, 1)
+                    return original_positions(**kwargs)
+                with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)), patch.object(api, "list_positions", side_effect=latest_positions):
+                    envelope, code = broker_cli.command_simulation_snapshot(args)
+                self.assertEqual(code, 0)
+                self.assertEqual(api.update_status_calls, 1)
+                self.assertEqual(api.place_order_calls, 0)
+                self.assertEqual(envelope["data"]["active_order_count"], active)
+                self.assertEqual(envelope["data"]["unknown_order_count"], unknown)
+                self.assertTrue(envelope["data"]["orders_verified"])
 
     def test_simulation_instrument_returns_reference_without_production(self) -> None:
         account = SimpleNamespace(

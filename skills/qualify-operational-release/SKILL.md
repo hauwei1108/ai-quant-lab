@@ -7,6 +7,8 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
 
 ## 原則
 
+- 先依 `rules/experimental-paper-fast-path.md` 區分日常 Paper、有界修復與實質交易／風險能力變更。有界安全修復的獨立檢視只判斷本次受影響鏈、五條安全線、目標回歸與正式 AWS 零交易演練；不使用下面的全平台 Frozen Plan／Canary 流程。必要證據缺失仍阻止受影響恢復；通知、無關 Session 或舊平台收據不另設門檻。
+
 - 先讀取`agents/operational-qa/AGENT.md`、`rules/architecture-and-operational-release-gates.md`、
   `rules/operational-release-freeze.md`、`rules/runtime-cycle-integrity.md`及活動Automation Contract。
 - 以`workspace/templates/operational-qa-test-plan.yaml`建立版本化測試計畫；執行前先固定範圍、預期結果與必要Evidence。

@@ -3703,15 +3703,29 @@ def command_simulation_snapshot(
             ),
             0,
         )
+    order_check = {}
     with simulation_session(fetch_contract=False) as (api, _, accounts, version):
         account = default_futures_account(api, accounts)
+        if getattr(args, "check_orders", False):
+            # Refresh before reading; status is scoped to the simulation futures
+            # account. No account identifiers or raw Trade objects are exported.
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                api.update_status(account=account, timeout=5000)
+                trades = futures_trades(list(api.list_trades() or []))
+            statuses = [str(simulation_order_status(trade).get("status") or "").replace("_", "").lower() for trade in trades]
+            terminal = {"filled", "cancelled", "canceled", "failed", "rejected"}
+            order_check = {
+                "orders_verified": True,
+                "order_count": len(statuses),
+                "active_order_count": sum(value in ACTIVE_ORDER_STATUSES for value in statuses),
+                "unknown_order_count": sum(value not in ACTIVE_ORDER_STATUSES | terminal for value in statuses),
+            }
+        # Read positions after refreshing orders so a just-filled order cannot
+        # be paired with the earlier flat snapshot during recovery.
         margin = api.margin(account=account, timeout=5000)
         raw_positions = list(api.list_positions(account=account, timeout=5000) or [])
         positions = [
-            {
-                field: plain_value(getattr(position, field, None))
-                for field in POSITION_FIELDS
-            }
+            {field: plain_value(getattr(position, field, None)) for field in POSITION_FIELDS}
             for position in raw_positions
         ]
     snapshot = {
@@ -3748,6 +3762,7 @@ def command_simulation_snapshot(
         "positions": positions,
         "shioaji_version": version,
         "identifiers_redacted": True,
+        **order_check,
     }
     digest = write_json_artifact(output_path, snapshot)
     return (
@@ -3767,6 +3782,7 @@ def command_simulation_snapshot(
                 "simulation": True,
                 "production_accessed": False,
                 "identifiers_redacted": True,
+                **order_check,
             },
             evidence=evidence
             + [
@@ -4405,6 +4421,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(simulation_snapshot, context_required=True)
     simulation_snapshot.add_argument("--output", required=True)
     simulation_snapshot.add_argument("--dry-run", action="store_true")
+    simulation_snapshot.add_argument("--check-orders", action="store_true", help="恢復查核另讀取最新模擬期貨委託狀態；未知狀態不當成零掛單")
     simulation_snapshot.set_defaults(
         handler=command_simulation_snapshot,
         command_label="simulation-snapshot",

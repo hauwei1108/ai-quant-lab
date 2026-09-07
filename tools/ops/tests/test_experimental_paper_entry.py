@@ -1,6 +1,8 @@
 import argparse
+import copy
 import importlib.util
 import json
+import hashlib
 import pathlib
 import tempfile
 import unittest
@@ -18,6 +20,20 @@ SPEC.loader.exec_module(OPS)
 
 
 class ExperimentalPaperEntryTests(unittest.TestCase):
+    def test_control_rehearsal_rejects_legacy_incomplete_or_tampered_proof(self):
+        trace = [{"type": name, "at": "2026-09-08T00:00:00+08:00", "sha256": "b" * 64} for name in ("cycle.opened", "schedule.claimed", "schedule.heartbeat", "schedule.terminal")]
+        proof = {"agent_paper_control_smoke_schema_version": 2, "control_trace": trace,
+                 "control_checks": {name: True for name in ("cycle_created", "claim_acquired", "duplicate_claim_rejected", "invalid_token_rejected", "heartbeat_recorded", "terminal_recorded", "terminal_replay_idempotent", "terminal_conflict_rejected", "terminal_readback", "event_chain_valid")},
+                 "control_trace_sha256": hashlib.sha256(OPS.canonical(trace).encode()).hexdigest()}
+        self.assertTrue(OPS.control_rehearsal_checks_valid(proof))
+        for fault in ("legacy", "missing_terminal", "false_check", "tampered_hash"):
+            broken = copy.deepcopy(proof)
+            if fault == "legacy": broken["agent_paper_control_smoke_schema_version"] = 1
+            if fault == "missing_terminal": broken["control_trace"].pop()
+            if fault == "false_check": broken["control_checks"]["terminal_readback"] = False
+            if fault == "tampered_hash": broken["control_trace_sha256"] = "c" * 64
+            with self.subTest(fault=fault): self.assertFalse(OPS.control_rehearsal_checks_valid(broken))
+
     def test_absolute_runtime_context_is_limited_to_the_sqlite_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             runtime = pathlib.Path(temporary)
@@ -108,6 +124,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             context_hash = OPS.digest(context_path)
             with OPS.connect(db) as connection, OPS.immediate(connection):
                 timestamp = OPS.now()
+                trace = [{"type": name, "at": timestamp, "sha256": "b" * 64} for name in ("cycle.opened", "schedule.claimed", "schedule.heartbeat", "schedule.terminal")]
                 connection.execute(
                     """INSERT INTO releases(
                     release_id,version,state,manifest_path,manifest_sha256,
@@ -120,6 +137,10 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                     event_type="paper.agent_control_smoke",
                     payload={
                         "candidate_release_id": release_id,
+                        "agent_paper_control_smoke_schema_version": 2,
+                        "control_checks": {name: True for name in ("cycle_created", "claim_acquired", "duplicate_claim_rejected", "invalid_token_rejected", "heartbeat_recorded", "terminal_recorded", "terminal_replay_idempotent", "terminal_conflict_rejected", "terminal_readback", "event_chain_valid")},
+                        "control_trace": trace,
+                        "control_trace_sha256": hashlib.sha256(OPS.canonical(trace).encode()).hexdigest(),
                         "task_context_sha256": context_hash,
                         "zero_transaction_authority": True,
                         "market_access": False,

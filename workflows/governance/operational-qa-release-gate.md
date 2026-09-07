@@ -2,6 +2,8 @@
 
 ## 觸發條件
 
+先依 `rules/experimental-paper-fast-path.md` 分流；符合其全部條件的有界修復，使用受影響安全驗證、獨立檢視及現行 AWS 控制演練，以下 Frozen Plan／完整平台流程不適用。實質新增或改變交易／風險能力仍執行本流程。
+
 變更可能送單、取消、改變Risk／Broker行為、啟用正式排程、部署交易Runtime、改變Paper／Live權限，或準備啟用、恢復、Canary及`operational_ready`判定時。文件、報告、研究、成本紀錄、Agent交接格式與無交易副作用的Workflow調整不觸發。
 
 ## 流程

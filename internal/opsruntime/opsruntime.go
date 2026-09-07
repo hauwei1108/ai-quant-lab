@@ -50,6 +50,7 @@ type OpenConfig struct {
 
 type Store struct {
 	db        *sql.DB
+	path      string
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -138,7 +139,7 @@ func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store,
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &Store{db: db}
+	store := &Store{db: db, path: config.Path}
 	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("enable foreign keys: %w", err)

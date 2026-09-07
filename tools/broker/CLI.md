@@ -28,7 +28,7 @@ broker paper-close-session --context <task_context> --market-evidence <fresh-mar
 broker paper-snapshot --context <task_context> --market-evidence <market-summary.json> --output <workspace/risk/snapshots/*.json> [--dry-run]
 broker paper-aggregate-snapshots --context <task_context> --snapshot <day.json> --snapshot <night.json> --output <workspace/risk/snapshots/*.json> [--dry-run]
 broker simulation-capabilities --context <task_context>
-broker simulation-snapshot --context <task_context> --output <workspace/risk/snapshots/*.json> [--dry-run]
+broker simulation-snapshot --context <task_context> --output <workspace/risk/snapshots/*.json> [--dry-run] [--check-orders]
 broker simulation-instrument --context <task_context> --contract TXFR1|TMFR1
 broker simulation-recovery-order --context <task_context> --client-order-id <agent-paper-replay-...-entry|exit> --confirm-simulation
 broker simulation-test-futures-order --context <task_context> --contract TXFR1 --quantity 1 --client-order-id <id> [--dry-run] [--confirm-simulation]
@@ -157,6 +157,8 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - 不啟用 CA、不訂閱交易事件，完成後立即登出。
 
 ### `broker simulation-snapshot`
+
+- 恢復查核可指定 `--check-orders`，依[官方狀態查詢契約](https://sinotrade.github.io/tutor/order/UpdateStatus/)先刷新模擬期貨委託，再取得部位。只回傳去識別的委託數、活動數與未知狀態數；未知不可視為零掛單。此選項不建立、取消或修改委託；一般 Snapshot 的欄位契約保持原樣。
 
 - 只接受 `mode: simulation`，SDK 硬性使用 `simulation=True`。
 - 查詢模擬期貨 margin 與 positions，產生 Risk Tool 可直接驗證的 Snapshot。

@@ -47,6 +47,8 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 
 Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 
+- 先判定 `rules/experimental-paper-fast-path.md` 的有界修復條件。符合者完成受影響安全回歸、獨立檢視與最終 exact Runtime 的零交易演練後，依原批准範圍恢復 Paper；正式日盤結果於實際發生後記錄，不在進場前製造成交。
+
 - 只改 Dashboard、Repository 文件或不進 Image 的旁路控制面：不 dispatch Runtime release，只做目標測試。
 - 改進 Image 的 Log／觀察性但不改變 Strategy、Risk、Broker、Execution、委託或平倉：執行 Image 建置、掃描、Development／Paper health 與目標測試，不要求完整交易日。
 - 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，必須完成對應完整 Paper 流程與 Operational Release。

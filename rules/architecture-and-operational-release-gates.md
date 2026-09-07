@@ -21,6 +21,8 @@
 
 ## Operational Release觸發條件
 
+先依 `rules/experimental-paper-fast-path.md` 判斷有界修復是否適用；符合全部條件的修復採受影響安全驗證與獨立檢視。本節的行為變更指實質新增或改變交易／風險能力。無法證明仍在原批准契約內時，不得使用修復路徑。
+
 首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，是刻意保留的例外：只依 `rules/experimental-paper-entry.md` 通過五條安全線、核心安全測試與同一雲端 Runtime 無委託演練，不要求完整 Operational QA，也不得宣稱 `operational_ready`。
 
 除上述首次 Experimental Paper 外，變更可能造成下列任一副作用時才進入完整Operational Release：

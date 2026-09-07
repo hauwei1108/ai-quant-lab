@@ -45,4 +45,6 @@ Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略�
 
 ## 升級邊界
 
+既有範圍內的有界修復依 `rules/experimental-paper-fast-path.md` 的專節分流；涉及安全路徑仍須受影響回歸與獨立檢視。以下行為變更是指實質新增或改變交易／風險能力，不以檔案位置判定，也不豁免未被證明的五條安全線。
+
 增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變 Broker／Risk 行為、Qualification 或 Live，重新進入完整 Operational Release 與獨立 QA。固定單一策略在既有硬上限內改為日常 Experimental Paper，可依本規則的五條安全線、核心安全測試與同 Runtime 無委託演練進場。Live、入金及提高硬風險上限仍需人類明確批准。

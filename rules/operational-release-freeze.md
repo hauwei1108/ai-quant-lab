@@ -8,6 +8,8 @@
 
 ## 狀態
 
+固定 Paper 的有界修復依 `rules/experimental-paper-fast-path.md` 專節完成受影響安全驗證與獨立檢視，使用新的 exact-image Release／Context 與原輕量 Entry；不回填舊 Frozen Release，也不取得 `operational_ready`。
+
 `draft → frozen → canary → operational_ready → retired`
 
 - `draft`：可修改，不取得營運權限。

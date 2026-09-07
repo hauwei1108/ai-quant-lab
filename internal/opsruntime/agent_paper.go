@@ -31,12 +31,14 @@ type AgentPaperDayResultInput struct {
 }
 
 type AgentPaperControlStatus struct {
-	ReleaseID        string `json:"release_id"`
-	ReleaseState     string `json:"release_state"`
-	DayResultCount   int    `json:"day_result_count"`
-	IntegrityValid   bool   `json:"integrity_valid"`
-	EventCount       int    `json:"event_count"`
-	PendingArtifacts int    `json:"pending_artifacts"`
+	ReleaseID          string          `json:"release_id"`
+	ReleaseState       string          `json:"release_state"`
+	DayResultCount     int             `json:"day_result_count"`
+	IntegrityValid     bool            `json:"integrity_valid"`
+	EventCount         int             `json:"event_count"`
+	PendingArtifacts   int             `json:"pending_artifacts"`
+	ControlChecks      map[string]bool `json:"control_checks,omitempty"`
+	ControlTraceSHA256 string          `json:"control_trace_sha256,omitempty"`
 }
 
 type AgentPaperStateRecord struct {
@@ -257,6 +259,17 @@ func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, con
 	if s == nil || s.db == nil || !validIdentifier(releaseID) || !sha256Pattern.MatchString(contextSHA) || at.IsZero() {
 		return AgentPaperControlStatus{}, fmt.Errorf("agent Paper control smoke is invalid")
 	}
+	existing, err := s.Recover(ctx)
+	if err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	if !existing.IntegrityVerified {
+		return AgentPaperControlStatus{}, fmt.Errorf("%w: canonical event chain invalid", ErrConflict)
+	}
+	exercise, err := s.exerciseAgentControl(ctx, at)
+	if err != nil {
+		return AgentPaperControlStatus{}, fmt.Errorf("isolated control lifecycle: %w", err)
+	}
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return AgentPaperControlStatus{}, err
@@ -273,16 +286,20 @@ func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, con
 		return AgentPaperControlStatus{}, fmt.Errorf("%w: release is not Agent Paper control eligible", ErrConflict)
 	}
 	if err = s.recordEvent(ctx, tx, "paper.agent_control_smoke", eventReleaseID, "", "agent-paper-control-smoke", map[string]any{
-		"agent_paper_control_smoke_schema_version": 1,
-		"candidate_release_id":                     releaseID,
-		"task_context_sha256":                      contextSHA,
-		"zero_transaction_authority":               true,
-		"market_access":                            false,
-		"portfolio_access":                         false,
-		"risk_access":                              false,
-		"broker_access":                            false,
-		"simulation_access":                        false,
-		"live_effect":                              "none",
+		"agent_paper_control_smoke_schema_version": 2,
+		"control_checks":             exercise.Checks,
+		"control_trace":              exercise.Trace,
+		"control_trace_sha256":       exercise.TraceSHA256,
+		"execution_scope":            "isolated_control_lifecycle",
+		"candidate_release_id":       releaseID,
+		"task_context_sha256":        contextSHA,
+		"zero_transaction_authority": true,
+		"market_access":              false,
+		"portfolio_access":           false,
+		"risk_access":                false,
+		"broker_access":              false,
+		"simulation_access":          false,
+		"live_effect":                "none",
 	}, at); err != nil {
 		return AgentPaperControlStatus{}, err
 	}
@@ -294,9 +311,17 @@ func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, con
 		if recoverErr != nil {
 			return AgentPaperControlStatus{}, recoverErr
 		}
-		return AgentPaperControlStatus{ReleaseID: releaseID, ReleaseState: releaseState, IntegrityValid: recovery.IntegrityVerified, EventCount: recovery.EventCount, PendingArtifacts: recovery.PendingArtifacts}, nil
+		if !recovery.IntegrityVerified {
+			return AgentPaperControlStatus{}, ErrConflict
+		}
+		return AgentPaperControlStatus{ReleaseID: releaseID, ReleaseState: releaseState, IntegrityValid: recovery.IntegrityVerified, EventCount: recovery.EventCount, PendingArtifacts: recovery.PendingArtifacts, ControlChecks: exercise.Checks, ControlTraceSHA256: exercise.TraceSHA256}, nil
 	}
-	return s.AgentPaperControlStatus(ctx, releaseID)
+	status, err := s.AgentPaperControlStatus(ctx, releaseID)
+	if err == nil && !status.IntegrityValid {
+		err = ErrConflict
+	}
+	status.ControlChecks, status.ControlTraceSHA256 = exercise.Checks, exercise.TraceSHA256
+	return status, err
 }
 
 func requireAgentPaperRelease(ctx context.Context, tx *sql.Tx, releaseID string, allowFrozen bool) error {

@@ -25,6 +25,8 @@
 11. Go Runtime 的 Paper、Risk、Broker、Reconciliation 與 Review 營運紀錄以 SQLite 為主資料源；不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次才匯出，目的完成後移除目前工作樹中的匯出物。
 12. 策略研究可在本機使用不含秘密與帳戶能力的歷史資料快速回測，用於探索與淘汰想法；本機結果不得授予 Strategy 升級、Qualification、Signal、Paper、Risk、Broker 或 Live 權限。任何準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結的資料契約、參數、成本與樣本切分在 AWS Development 重跑，只有 AWS 結果可作為正式 Qualification Evidence。
 
+Paper 修復的 QA 分流以 `rules/experimental-paper-fast-path.md`「既有範圍內的有界修復」為唯一細則。涉及安全路徑仍需目標回歸、獨立檢視與同 Runtime 演練；只有符合全部條件者適用，不因標為修 bug 而豁免安全驗證。
+
 ## Model Routing Gate
 
 ### 執行時機與輸出
