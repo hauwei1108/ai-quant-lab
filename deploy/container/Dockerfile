@@ -37,6 +37,9 @@ RUN python -m venv /opt/venv && \
 
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
 
+# Workflow shell tests use jq, as does the GitHub runner. This dependency stays
+# in the build/test stage; only the broker wheelhouse is copied to the Runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
