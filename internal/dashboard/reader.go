@@ -31,6 +31,8 @@ var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 type Reader struct {
 	db                 *sql.DB
 	operationLogDBPath string
+	repositoryRoot     string
+	researchDBPath     string
 	mode               Mode
 	now                func() time.Time
 	closeOnce          sync.Once
@@ -56,7 +58,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, operationLogDBPath: config.OperationLogDBPath, mode: config.Mode, now: now}, nil
+	return &Reader{db: db, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, mode: config.Mode, now: now}, nil
 }
 
 func (r *Reader) Close() error {
@@ -87,6 +89,8 @@ func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, 
 		Decision:     data.decision,
 		Position:     position,
 		System:       data.systemStatus(pnl),
+		Execution:    data.executionSummary(),
+		Advice:       data.agent.advice,
 	}
 	return result, nil
 }
@@ -331,7 +335,7 @@ func (r *Reader) resolveTradingDate(value string) (string, error) {
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown)}
+	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf()}
 }
 
 func (d dashboardData) latestCycleID() string {
@@ -366,12 +370,21 @@ func (d dashboardData) todayStatus() (*TodayStatus, string) {
 		value := StatusCompleted
 		return &value, "runtime_evidence"
 	}
+	if d.executionFailure() != nil {
+		value := StatusFailed
+		return &value, "operation_log"
+	}
 	if d.position.known {
 		if d.position.contracts != 0 {
 			value := StatusHolding
 			return &value, d.position.source
 		}
-		value := StatusCash
+		value := StatusIncomplete
+		if d.agent.hasObservedFill {
+			value = StatusFlat
+		} else if d.agent.explicitCash || d.decision != nil && d.decision.Action == "cash" {
+			value = StatusCash
+		}
 		return &value, d.position.source
 	}
 	if d.decision != nil {
@@ -401,7 +414,7 @@ func (d dashboardData) todayStatus() (*TodayStatus, string) {
 }
 
 func (d dashboardData) completed() bool {
-	if !d.runtimeChainValid {
+	if !d.runtimeChainValid || d.executionFailure() != nil {
 		return false
 	}
 	seen := map[string]bool{}
@@ -416,40 +429,8 @@ func (d dashboardData) completed() bool {
 			return false
 		}
 	}
-	latest := map[string]operationEvent{}
-	for _, event := range d.operationEvents {
-		if event.replay || event.tradingDate != d.tradingDate {
-			continue
-		}
-		if event.stage == "paper-day.session" || event.stage == "paper-day.eod-safety" {
-			if previous, exists := latest[event.stage]; !exists || event.at.After(previous.at) {
-				latest[event.stage] = event
-			}
-		}
-	}
-	for _, event := range latest {
-		if event.status == "failed" {
-			return false
-		}
-	}
 	if d.agent.completed {
 		return true
-	}
-	for _, cycle := range d.cycles {
-		if cycle.state == "completed" && cycle.tradingDate == d.tradingDate {
-			return true
-		}
-	}
-	for _, schedule := range d.schedules {
-		if schedule.scheduleID != "agent-paper-aws-runtime" && schedule.scheduleID != "qualified-paper-trial-runtime" {
-			continue
-		}
-		if schedule.state != "terminal" || schedule.transactionState == "unsafe_or_unknown" {
-			continue
-		}
-		if schedule.outcome == "safe_cash" || schedule.outcome == "flat_reconciled" || schedule.transactionState == "flat_reconciled" || schedule.transactionState == "safe_cash" {
-			return true
-		}
 	}
 	for _, cycle := range d.audits.cycles {
 		if cycle.latestDate == d.tradingDate && cycle.completed {
@@ -1339,6 +1320,7 @@ type agentData struct {
 	entryOrder      map[string]string
 	exitOrder       map[string]string
 	contract        map[string]string
+	advice          *AdviceSummary
 }
 
 type agentEvent struct {
@@ -1382,9 +1364,7 @@ func extractAgentData(events []runtimeEvent, operations []operationEvent, date s
 			}
 			if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.SchemaVersion == 1 && payload.Result.TradingDate == date {
 				data.dayResult = &dayResultEvidence{fillCount: payload.Result.FillCount, complete: payload.Result.IntradayRechecked && payload.Result.EndOfDayFlat && payload.Result.Reconciled}
-				if data.dayResult.complete {
-					data.completed = true
-				}
+				data.completed = data.dayResult.complete
 			}
 		case "paper.agent_decision":
 			var payload struct {
@@ -1422,6 +1402,22 @@ func extractAgentData(events []runtimeEvent, operations []operationEvent, date s
 
 func (d *agentData) collectIntent(event agentEvent) {
 	if event.cycleID == "" {
+		return
+	}
+	if event.state == "intraday_advice_observed" {
+		advice := &AdviceSummary{Status: stringValue(event.details, "status"), At: timePtr(event.at), PositionEffect: stringValue(event.details, "position_effect")}
+		if value := stringValue(event.details, "action"); value != "" {
+			advice.Action = stringPtr(value)
+		}
+		if value := stringValue(event.details, "rationale"); value != "" {
+			advice.Rationale = stringPtr(value)
+		}
+		if d.advice == nil || !event.at.Before(*d.advice.At) {
+			d.advice = advice
+		}
+		return
+	}
+	if event.stage == "agent.decision" && stringValue(event.details, "phase") == "intraday" {
 		return
 	}
 	action := stringValue(event.details, "action")
@@ -1543,11 +1539,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	case "agent_end_of_day_safety_completed":
 		if boolValue(event.details, "reconciled") {
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
-			d.completed = true
 		}
-	}
-	if strings.HasSuffix(event.stage, "final_reconcile") && event.status == "succeeded" {
-		d.completed = true
 	}
 }
 
@@ -1593,12 +1585,6 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 	if orderID == "" {
 		orderID = stringValue(event.details, "client_order_id")
 	}
-	key := event.cycleID + "\x00" + effect
-	for _, existing := range d.trades {
-		if existing.CycleID+"\x00"+existing.Effect == key {
-			return
-		}
-	}
 	var side *string
 	if exposureSide != "" {
 		value := normalizeSide(exposureSide)
@@ -1610,10 +1596,17 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 		direction = &value
 	}
 	var contract *string
-	if value := d.contract[event.cycleID]; value != "" {
+	contractValue := stringValue(event.details, "contract")
+	if contractValue == "" {
+		contractValue = d.contract[event.cycleID]
+	}
+	if value := contractValue; value != "" {
 		contract = &value
 	}
 	quantity := d.quantity[event.cycleID]
+	if quantity == 0 {
+		quantity = intValue(event.details, "quantity")
+	}
 	var quantityPtr *int
 	if quantity > 0 {
 		quantityPtr = &quantity
@@ -1622,10 +1615,32 @@ func (d *agentData) addTrade(event agentEvent, effect, orderID, exposureSide str
 	if id == "" {
 		id = orderID
 	}
-	price, _ := floatValuePtr(event.details, "entry_price_twd")
+	price := observedFillPrice(event.details, effect)
 	var product *string
 	if value := stringValue(event.details, "product"); value != "" {
 		product = stringPtr(value)
+	}
+	for index := range d.trades {
+		existing := &d.trades[index]
+		if existing.CycleID != event.cycleID || existing.Effect != effect {
+			continue
+		}
+		if existing.Product == nil {
+			existing.Product = product
+		}
+		if existing.Contract == nil {
+			existing.Contract = contract
+		}
+		if existing.Side == nil {
+			existing.Side, existing.Direction = side, direction
+		}
+		if existing.Quantity == nil {
+			existing.Quantity = quantityPtr
+		}
+		if existing.PriceTWD == nil {
+			existing.PriceTWD = price
+		}
+		return
 	}
 	d.trades = append(d.trades, TradeView{ID: id, Product: product, Contract: contract, Effect: effect, Side: side, Direction: direction, Quantity: quantityPtr, PriceTWD: price, Status: "observed", At: event.at, CycleID: event.cycleID, Source: event.source})
 }
@@ -1668,6 +1683,10 @@ type timelineItem struct {
 func operationTimelineStage(stage string, details map[string]any) (TimelineStage, bool) {
 	lower := strings.ToLower(stage)
 	switch {
+	case lower == "paper-day.capture-input" || strings.HasPrefix(lower, "input.capture."):
+		return StagePreparation, true
+	case lower == "paper-day.session" || lower == "paper-day.activate":
+		return StageRuntime, true
 	case lower == "agent.decision" || lower == "decision" || strings.Contains(lower, "accept-decision"):
 		return StageDecision, true
 	case strings.Contains(lower, "opening_gap_guard"):

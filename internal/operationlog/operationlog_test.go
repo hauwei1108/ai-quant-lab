@@ -3,11 +3,35 @@ package operationlog
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestClosedWriterKeepsWALFilesForReadOnlyDashboard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	writer, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.Record(Event{Mode: "paper", TradingDate: "2026-09-08", CycleID: "paper", Component: "runtime", Stage: "input.capture.market_evidence", Status: "failed", ErrorCode: "input_market_evidence_failed", OccurredAt: time.Date(2026, 9, 8, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*3600))})
+	if err = writer.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// A WAL-mode database on a read-only Docker bind mount cannot create its
+	// own WAL/SHM files. They must remain readable after the last writer exits.
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err = os.Stat(path + suffix); err != nil {
+			t.Fatalf("read-only consumer prerequisite disappeared: %s: %v", suffix, err)
+		}
+	}
+	events, err := Timeline(context.Background(), path, "paper", "2026-09-08")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%v err=%v", events, err)
+	}
+}
 
 func TestPaperAndLiveTimelineIsOrderedAndRedacted(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")

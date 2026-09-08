@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HistoricalTrade, HistoryRange } from "./types";
 import {
   OperationsPanel,
   OverviewPanel,
   PerformancePanel,
   StrategiesPanel,
-  TradingSessionPanel,
   TradeDialog,
   TradesPanel,
 } from "./workspace/dashboard-pages";
@@ -20,12 +19,11 @@ import {
 import "./styles.css";
 
 const tabLabels: Record<Tab, [string, string]> = {
-  overview: ["Overview", "總覽"],
-  session: ["Trading Session", "交易進行"],
-  performance: ["Performance", "績效"],
-  trades: ["Trades", "交易"],
-  strategies: ["Strategies", "策略"],
-  operations: ["Operations", "流程"],
+  overview: ["交易總覽", "TODAY"],
+  performance: ["績效", "PERFORMANCE"],
+  trades: ["交易紀錄", "TRADES"],
+  strategies: ["策略研究", "STRATEGIES"],
+  operations: ["執行診斷", "OPERATIONS"],
 };
 
 function todayInTaipei(): string {
@@ -65,6 +63,17 @@ function App() {
   const [selectedTrade, setSelectedTrade] = useState<HistoricalTrade | null>(
     null,
   );
+  const previousToday = useRef(todayInTaipei());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const today = todayInTaipei();
+      const precedingToday = previousToday.current;
+      setSelectedDate((date) => date === precedingToday ? today : date);
+      previousToday.current = today;
+      setRefreshNonce((value) => value + 1);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const selectTab = (tab: Tab) => {
     setActiveTab(tab);
@@ -108,9 +117,12 @@ function App() {
     (activeTab === "trades" && trades.loading) ||
     (activeTab === "strategies" && strategies.loading) ||
     (activeTab === "operations" && operations.loading);
+  const activeState = { overview, performance, trades, strategies, operations }[activeTab];
   const notice = anyLoading
-    ? `更新中 · ${mode.toUpperCase()} · ${selectedDate}`
-    : `最後更新：${new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", hour12: false, dateStyle: "medium", timeStyle: "short" }).format(new Date())}`;
+    ? "正在讀取最新資料…"
+    : activeState.error ? "本次讀取失敗，請重新整理"
+    : activeState.fetchedAt === null ? "尚未取得資料"
+    : `頁面讀取 ${new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", hour12: false, timeStyle: "medium" }).format(activeState.fetchedAt)} · 每分鐘自動更新`;
 
   return (
     <div className="app-shell">
@@ -120,9 +132,9 @@ function App() {
             AQ
           </div>
           <div>
-            <div className="eyebrow">AI Quant Lab · Trading Desk</div>
+            <div className="eyebrow">AI QUANT LAB / PERSONAL QUANT</div>
             <h1>
-              日常交易觀察{" "}
+              量化交易工作台{" "}
               <span className="mode" aria-label="執行模式">
                 {mode.toUpperCase()}
               </span>
@@ -138,12 +150,12 @@ function App() {
               <span className="dot-separator" aria-hidden="true">
                 ·
               </span>
-              <span>不提供交易控制</span>
+              <span>唯讀觀察</span>
             </div>
           </div>
         </div>
         <div className="header-actions">
-          <label className="date-control" htmlFor="trading-date">
+          {activeTab === "overview" && <label className="date-control" htmlFor="trading-date">
             <span>交易日</span>
             <input
               id="trading-date"
@@ -151,7 +163,7 @@ function App() {
               value={selectedDate}
               onChange={(event) => setSelectedDate(event.target.value)}
             />
-          </label>
+          </label>}
           <button
             id="refresh"
             className="button button-primary"
@@ -207,10 +219,6 @@ function App() {
           state={overview}
           onGoTab={selectTab}
           onSelectTrade={setSelectedTrade}
-        />
-        <TradingSessionPanel
-          active={activeTab === "session"}
-          state={overview}
         />
         <PerformancePanel
           active={activeTab === "performance"}

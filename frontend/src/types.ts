@@ -1,6 +1,6 @@
 export type Nullable<T> = T | null;
 
-export type TodayStatus = "cash" | "long" | "short" | "holding" | "completed";
+export type TodayStatus = "cash" | "long" | "short" | "holding" | "completed" | "failed" | "incomplete" | "flat";
 export type SystemState = "normal" | "warning";
 export type HistoryRange =
   | "today"
@@ -18,6 +18,7 @@ export interface ResponseMeta {
   mode: "paper" | "live";
   trading_date: string;
   unknown_fields: string[];
+  evidence_as_of: Nullable<string>;
 }
 
 export interface PositionView {
@@ -56,6 +57,8 @@ export interface TodayResponse extends ResponseMeta {
   decision?: DecisionSummary;
   position: PositionView;
   system_status: SystemStatusView;
+  execution: { message: string; failed_stage: Nullable<string>; error_code: Nullable<string>; as_of: Nullable<string> };
+  advice: Nullable<{ status: string; action: Nullable<string>; rationale: Nullable<string>; at: Nullable<string>; position_effect: string }>;
 }
 
 export interface PNLResponse extends ResponseMeta {
@@ -70,6 +73,8 @@ export interface PNLResponse extends ResponseMeta {
 }
 
 export type TimelineStage =
+  | "preparation"
+  | "runtime"
   | "decision"
   | "gap_check"
   | "risk"
@@ -149,6 +154,7 @@ export interface HistoricalTrade {
   exit_price_twd: Nullable<number>;
   realized_pnl_twd: Nullable<number>;
   fee_twd: Nullable<number>;
+  net_pnl_twd: Nullable<number>;
   result: Nullable<string>;
   completeness: HistoryRecordCompleteness;
   verified: boolean;
@@ -199,6 +205,7 @@ export interface PerformancePoint {
 export interface HistoricalPerformanceResponse extends HistoryMeta {
   metrics: PerformanceMetrics;
   daily: PerformancePoint[];
+  observations: { observed_days: number; completed_days: number; failed_days: number; cash_days: number; known_pnl_days: number };
 }
 
 export interface StrategyPerformance {
@@ -226,6 +233,21 @@ export interface StrategyPoint {
 export interface HistoricalStrategiesResponse extends HistoryMeta {
   strategies: StrategyPerformance[];
   unknown_strategy_records: Nullable<number>;
+  library: StrategyProfile[];
+  research: { status: string; total_records: Nullable<number>; trials: ResearchTrial[] };
+}
+
+export interface ResearchTrial {
+  run_id: string; created_at: string; strategy_id: string; strategy_version: string;
+  data_product: Nullable<string>; sample: { start: string; end: string };
+  cost_points_per_side: Nullable<number>; round_trips: Nullable<number>;
+  net_pnl_points: Nullable<number>; integrity_failure: Nullable<string>; authority_effect: string;
+}
+
+export interface StrategyProfile {
+  id: string; version: string; stage: string; hypothesis: string;
+  product: string; session: string; signal: string; entry: string; exit: string;
+  round_trip_cost_points: Nullable<number>; evidence_note: string;
 }
 
 export interface HistoricalOperation {

@@ -26,6 +26,8 @@ type Config struct {
 	RuntimeDBPath      string
 	OperationLogDBPath string
 	Now                func() time.Time
+	RepositoryRoot     string
+	ResearchDBPath     string
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.
@@ -124,8 +126,17 @@ type HistoryBoundsResponse struct {
 
 type HistoricalPerformanceResponse struct {
 	HistoryMeta
-	Metrics PerformanceMetrics `json:"metrics"`
-	Daily   []PerformancePoint `json:"daily"`
+	Metrics      PerformanceMetrics `json:"metrics"`
+	Daily        []PerformancePoint `json:"daily"`
+	Observations ObservationSummary `json:"observations"`
+}
+
+type ObservationSummary struct {
+	ObservedDays  int `json:"observed_days"`
+	CompletedDays int `json:"completed_days"`
+	FailedDays    int `json:"failed_days"`
+	CashDays      int `json:"cash_days"`
+	KnownPNLDays  int `json:"known_pnl_days"`
 }
 
 type PerformanceMetrics struct {
@@ -186,6 +197,7 @@ type HistoricalTrade struct {
 	ExitPriceTWD    *float64                  `json:"exit_price_twd"`
 	RealizedPNLTWD  *float64                  `json:"realized_pnl_twd"`
 	FeeTWD          *float64                  `json:"fee_twd"`
+	NetPNLTWD       *float64                  `json:"net_pnl_twd"`
 	Result          *string                   `json:"result"`
 	Completeness    HistoryRecordCompleteness `json:"completeness"`
 	Verified        bool                      `json:"verified"`
@@ -197,6 +209,45 @@ type HistoricalStrategiesResponse struct {
 	HistoryMeta
 	Strategies             []StrategyPerformance `json:"strategies"`
 	UnknownStrategyRecords *int                  `json:"unknown_strategy_records"`
+	Library                []StrategyProfile     `json:"library"`
+	Research               ResearchView          `json:"research"`
+}
+
+type ResearchView struct {
+	Status       string          `json:"status"`
+	TotalRecords *int            `json:"total_records"`
+	Trials       []ResearchTrial `json:"trials"`
+}
+
+type ResearchTrial struct {
+	RunID           string  `json:"run_id"`
+	CreatedAt       string  `json:"created_at"`
+	StrategyID      string  `json:"strategy_id"`
+	StrategyVersion string  `json:"strategy_version"`
+	DataProduct     *string `json:"data_product"`
+	Sample          struct {
+		Start string `json:"start"`
+		End   string `json:"end"`
+	} `json:"sample"`
+	CostPointsPerSide *float64 `json:"cost_points_per_side"`
+	RoundTrips        *int     `json:"round_trips"`
+	NetPNLPoints      *float64 `json:"net_pnl_points"`
+	IntegrityFailure  *string  `json:"integrity_failure"`
+	AuthorityEffect   string   `json:"authority_effect"`
+}
+
+type StrategyProfile struct {
+	ID                  string   `json:"id"`
+	Version             string   `json:"version"`
+	Stage               string   `json:"stage"`
+	Hypothesis          string   `json:"hypothesis"`
+	Product             string   `json:"product"`
+	Session             string   `json:"session"`
+	Signal              string   `json:"signal"`
+	Entry               string   `json:"entry"`
+	Exit                string   `json:"exit"`
+	RoundTripCostPoints *float64 `json:"round_trip_cost_points"`
+	EvidenceNote        string   `json:"evidence_note"`
 }
 
 type HistoricalOperationsResponse struct {
@@ -326,20 +377,24 @@ type SessionPricePoint struct {
 }
 
 type ResponseMeta struct {
-	SchemaVersion int      `json:"schema_version"`
-	Mode          Mode     `json:"mode"`
-	TradingDate   string   `json:"trading_date"`
-	UnknownFields []string `json:"unknown_fields"`
+	SchemaVersion int        `json:"schema_version"`
+	Mode          Mode       `json:"mode"`
+	TradingDate   string     `json:"trading_date"`
+	UnknownFields []string   `json:"unknown_fields"`
+	EvidenceAsOf  *time.Time `json:"evidence_as_of"`
 }
 
 type TodayStatus string
 
 const (
-	StatusCash      TodayStatus = "cash"
-	StatusLong      TodayStatus = "long"
-	StatusShort     TodayStatus = "short"
-	StatusHolding   TodayStatus = "holding"
-	StatusCompleted TodayStatus = "completed"
+	StatusCash       TodayStatus = "cash"
+	StatusLong       TodayStatus = "long"
+	StatusShort      TodayStatus = "short"
+	StatusHolding    TodayStatus = "holding"
+	StatusCompleted  TodayStatus = "completed"
+	StatusFailed     TodayStatus = "failed"
+	StatusIncomplete TodayStatus = "incomplete"
+	StatusFlat       TodayStatus = "flat"
 )
 
 type TodayResponse struct {
@@ -350,6 +405,23 @@ type TodayResponse struct {
 	Decision     *DecisionSummary `json:"decision,omitempty"`
 	Position     PositionView     `json:"position"`
 	System       SystemStatusView `json:"system_status"`
+	Execution    ExecutionSummary `json:"execution"`
+	Advice       *AdviceSummary   `json:"advice"`
+}
+
+type AdviceSummary struct {
+	Status         string     `json:"status"`
+	Action         *string    `json:"action"`
+	Rationale      *string    `json:"rationale"`
+	At             *time.Time `json:"at"`
+	PositionEffect string     `json:"position_effect"`
+}
+
+type ExecutionSummary struct {
+	Message     string     `json:"message"`
+	FailedStage *string    `json:"failed_stage"`
+	ErrorCode   *string    `json:"error_code"`
+	AsOf        *time.Time `json:"as_of"`
 }
 
 type DecisionSummary struct {
@@ -419,18 +491,20 @@ type PNLResponse struct {
 type TimelineStage string
 
 const (
-	StageDecision  TimelineStage = "decision"
-	StageGapCheck  TimelineStage = "gap_check"
-	StageRisk      TimelineStage = "risk"
-	StageOrder     TimelineStage = "order"
-	StageFill      TimelineStage = "fill"
-	StageExit      TimelineStage = "exit"
-	StageEOD       TimelineStage = "eod"
-	StageReconcile TimelineStage = "reconcile"
+	StagePreparation TimelineStage = "preparation"
+	StageRuntime     TimelineStage = "runtime"
+	StageDecision    TimelineStage = "decision"
+	StageGapCheck    TimelineStage = "gap_check"
+	StageRisk        TimelineStage = "risk"
+	StageOrder       TimelineStage = "order"
+	StageFill        TimelineStage = "fill"
+	StageExit        TimelineStage = "exit"
+	StageEOD         TimelineStage = "eod"
+	StageReconcile   TimelineStage = "reconcile"
 )
 
 var ExpectedTimelineStages = []TimelineStage{
-	StageDecision, StageGapCheck, StageRisk, StageOrder,
+	StagePreparation, StageDecision, StageGapCheck, StageRisk, StageOrder,
 	StageFill, StageExit, StageEOD, StageReconcile,
 }
 

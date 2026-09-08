@@ -17,7 +17,7 @@ import type {
 import type { AsyncState } from "./types";
 
 function emptyState<T>(): AsyncState<T> {
-  return { data: null, loading: false, error: null };
+  return { data: null, loading: false, error: null, fetchedAt: null };
 }
 
 function requestErrorMessage(error: unknown): string {
@@ -54,6 +54,7 @@ export function useOverviewData(
       if (dayResult.status === "rejected") {
         setState({
           data: null,
+          fetchedAt: null,
           loading: false,
           error: requestErrorMessage(dayResult.reason),
         });
@@ -68,6 +69,7 @@ export function useOverviewData(
               : null,
         },
         loading: false,
+        fetchedAt: Date.now(),
         error: null,
       });
     });
@@ -95,11 +97,12 @@ export function usePerformanceData(
       range === "custom" ? to : undefined,
       controller.signal,
     )
-      .then((data) => setState({ data, loading: false, error: null }))
+      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
             data: null,
+            fetchedAt: null,
             loading: false,
             error: requestErrorMessage(error),
           });
@@ -123,11 +126,12 @@ export function useTradesData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadTrades(range, undefined, undefined, strategyID, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null }))
+      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
             data: null,
+            fetchedAt: null,
             loading: false,
             error: requestErrorMessage(error),
           });
@@ -150,11 +154,12 @@ export function useStrategiesData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadStrategies(range, undefined, undefined, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null }))
+      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
             data: null,
+            fetchedAt: null,
             loading: false,
             error: requestErrorMessage(error),
           });
@@ -177,11 +182,12 @@ export function useOperationsData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadOperations(range, undefined, undefined, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null }))
+      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
             data: null,
+            fetchedAt: null,
             loading: false,
             error: requestErrorMessage(error),
           });

@@ -13,6 +13,14 @@ image=$(cat "$DASHBOARD_IMAGE_FILE")
 test -d "$RUNTIME_DIR" || exit 1
 test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
 
+# Optional research summaries contain no account or execution capabilities.
+# The source remains in Development; do not copy it into the Paper database.
+research_args=()
+if test -r /srv/aiql/development/runtime/research-trials.sqlite3; then
+  research_args=(--env AIQL_DASHBOARD_RESEARCH_DB=/var/lib/aiql-research/research-trials.sqlite3
+    --mount type=bind,source=/srv/aiql/development/runtime/research-trials.sqlite3,target=/var/lib/aiql-research/research-trials.sqlite3,readonly)
+fi
+
 aws secretsmanager get-secret-value \
   --region "$REGION" \
   --secret-id "$SECRET_NAME" \
@@ -34,5 +42,6 @@ aws secretsmanager get-secret-value \
     --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
     --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
+    "${research_args[@]}" \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
     "$image" aiql-dashboard

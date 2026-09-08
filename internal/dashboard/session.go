@@ -109,6 +109,11 @@ func (d dashboardData) sessionOrders() []SessionOrderView {
 			order.SubmittedAt = timePtr(event.at)
 			order.Status = "intent_recorded"
 		case "broker.submit", "broker.exit_submit", "broker.order_state", "entry.result", "broker.exit_reconcile":
+			if strings.HasPrefix(event.stage, "broker.exit_") {
+				order.Effect = "exit"
+			} else if event.stage == "entry.result" {
+				order.Effect = "entry"
+			}
 			if state := stringValue(event.details, "state"); state != "" {
 				order.Status = state
 			} else if event.status == "failed" {
@@ -117,8 +122,8 @@ func (d dashboardData) sessionOrders() []SessionOrderView {
 			if event.stage == "entry.result" || event.stage == "broker.exit_reconcile" {
 				order.ConfirmedAt = timePtr(event.at)
 			}
-			if price, ok := floatValueOK(event.details, "entry_price_twd"); ok {
-				order.FillPriceTWD = float64Ptr(price)
+			if price := observedFillPrice(event.details, order.Effect); price != nil {
+				order.FillPriceTWD = price
 			}
 		}
 	}
@@ -205,6 +210,10 @@ func (d dashboardData) sessionState(orders []SessionOrderView, risk SessionRiskV
 		value := SessionCompleted
 		return &value
 	}
+	if d.executionFailure() != nil {
+		value := SessionFailedClosed
+		return &value
+	}
 	for _, schedule := range d.schedules {
 		if schedule.outcome == "failed_closed" || schedule.transactionState == "unsafe_or_unknown" {
 			value := SessionFailedClosed
@@ -218,6 +227,15 @@ func (d dashboardData) sessionState(orders []SessionOrderView, risk SessionRiskV
 	if d.position.known && d.position.contracts != 0 {
 		value := SessionHolding
 		return &value
+	}
+	if d.position.known && d.position.contracts == 0 {
+		for _, cycle := range d.audits.cycles {
+			trade, ok := historicalAuditTrade(cycle, strategyIdentity{})
+			if ok && trade.TradingDate == d.tradingDate && trade.Verified && trade.ExitAt != nil {
+				value := SessionFlat
+				return &value
+			}
+		}
 	}
 	for index := len(orders) - 1; index >= 0; index-- {
 		order := orders[index]

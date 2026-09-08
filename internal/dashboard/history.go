@@ -85,10 +85,26 @@ func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryReque
 	var totalRealized, totalFees float64
 	knownDayCount := 0
 	partialDays := false
+	observations := ObservationSummary{}
 	cumulative := 0.0
 	for _, date := range dates {
 		dayRows := filterHistoricalTrades(rows, date, request)
 		projection := snapshot.projectDay(date, dayRows)
+		if projection.status != HistoryDataEmpty {
+			observations.ObservedDays++
+			data := snapshot.forDate(date)
+			if data.completed() {
+				observations.CompletedDays++
+			} else if data.executionFailure() != nil {
+				observations.FailedDays++
+			}
+			if explicitCompleteCash(data) {
+				observations.CashDays++
+			}
+			if projection.net != nil {
+				observations.KnownPNLDays++
+			}
+		}
 		if projection.status == HistoryDataPartial {
 			partialDays = true
 		}
@@ -137,7 +153,7 @@ func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryReque
 	}
 	unknown := performanceUnknownFields(metrics)
 	meta := snapshot.historyMeta(window, dates, totalPartial > 0 || partialDays, unknown...)
-	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points}, nil
+	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points, Observations: observations}, nil
 }
 
 func performanceUnknownFields(metrics PerformanceMetrics) []string {
@@ -259,12 +275,13 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 			agg.verified++
 			if trade.RealizedPNLTWD != nil {
 				agg.realized += *trade.RealizedPNLTWD
-				if *trade.RealizedPNLTWD > 0 {
+				value, _ := netTradePNL(trade)
+				if value > 0 {
 					agg.wins++
-					agg.grossWins += *trade.RealizedPNLTWD
-				} else if *trade.RealizedPNLTWD < 0 {
+					agg.grossWins += value
+				} else if value < 0 {
 					agg.losses++
-					agg.grossLosses += -*trade.RealizedPNLTWD
+					agg.grossLosses += -value
 				}
 			}
 			if trade.FeeTWD != nil {
@@ -326,7 +343,7 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 	if meta.DataStatus == HistoryDataEmpty {
 		unknownPtr = nil
 	}
-	return HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr}, nil
+	return HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}, nil
 }
 
 // HistoricalOperations exposes the technical drill-down only.  It is kept
@@ -400,7 +417,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	unknown = append(unknown, system.UnknownFields...)
 	unknown = append(unknown, session.UnknownFields...)
 	unknown = append(unknown, historyUnknownFields(snapshot, projection)...)
-	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: r.mode, TradingDate: date, UnknownFields: uniqueStrings(unknown)}
+	meta := data.meta(unknown)
 	return HistoricalDayResponse{
 		ResponseMeta: meta,
 		DataStatus:   projection.status,
@@ -423,7 +440,7 @@ func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNL
 	if status == nil {
 		todayUnknown = append(todayUnknown, "today.status")
 	}
-	today := TodayResponse{ResponseMeta: data.meta(todayUnknown), Status: status, StatusSource: source, CycleID: data.latestCycleID(), Decision: data.decision, Position: positionView, System: data.systemStatus(pnlData)}
+	today := TodayResponse{ResponseMeta: data.meta(todayUnknown), Status: status, StatusSource: source, CycleID: data.latestCycleID(), Decision: data.decision, Position: positionView, System: data.systemStatus(pnlData), Execution: data.executionSummary(), Advice: data.agent.advice}
 	position := PositionResponse{ResponseMeta: data.meta(positionUnknownFields(data.position)), Position: positionView}
 	pnl := PNLResponse{ResponseMeta: data.meta(pnlUnknownFields(pnlData)), TodayRealizedPNLTWD: pnlData.todayRealized, CumulativeRealizedPNLTWD: pnlData.cumulativeRealized, TodayFeesTWD: pnlData.todayFees, CumulativeFeesTWD: pnlData.cumulativeFees, TodayNetPNLTWD: pnlData.todayNet, CumulativePNLTWD: pnlData.cumulative, CurrentUnrealizedPNLTWD: pnlData.currentUnrealized, AsOf: pnlData.asOf}
 	timelineEvents := data.timeline()
@@ -760,7 +777,8 @@ func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (Histori
 		fees := cycle.fees
 		trade.RealizedPNLTWD = &realized
 		trade.FeeTWD = &fees
-		result := tradeResult(realized)
+		trade.NetPNLTWD = float64Ptr(realized - fees)
+		result := tradeResult(realized - fees)
 		trade.Result = &result
 	}
 	if trade.StrategyID == nil {
@@ -1041,18 +1059,19 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 	wins, losses, flats := 0, 0, 0
 	grossWins, grossLosses, winSum, lossSum := 0.0, 0.0, 0.0, 0.0
 	for _, trade := range trades {
-		if trade.Completeness != HistoryRecordComplete || trade.RealizedPNLTWD == nil {
+		value, known := netTradePNL(trade)
+		if trade.Completeness != HistoryRecordComplete || !known {
 			continue
 		}
 		switch {
-		case *trade.RealizedPNLTWD > 0:
+		case value > 0:
 			wins++
-			grossWins += *trade.RealizedPNLTWD
-			winSum += *trade.RealizedPNLTWD
-		case *trade.RealizedPNLTWD < 0:
+			grossWins += value
+			winSum += value
+		case value < 0:
 			losses++
-			grossLosses += -*trade.RealizedPNLTWD
-			lossSum += *trade.RealizedPNLTWD
+			grossLosses += -value
+			lossSum += value
 		default:
 			flats++
 		}
@@ -1084,6 +1103,13 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 		metrics.RealizedDrawdownTWD, metrics.MaxRealizedDrawdownTWD = realizedDrawdownFromPoints(points)
 	}
 	return metrics
+}
+
+func netTradePNL(trade HistoricalTrade) (float64, bool) {
+	if trade.RealizedPNLTWD == nil || trade.FeeTWD == nil {
+		return 0, false
+	}
+	return *trade.RealizedPNLTWD - *trade.FeeTWD, true
 }
 
 func realizedDrawdownFromPoints(points []PerformancePoint) (*float64, *float64) {

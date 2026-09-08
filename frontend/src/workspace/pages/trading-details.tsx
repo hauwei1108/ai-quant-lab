@@ -1,7 +1,5 @@
 import {
   EmptyBlock,
-  ErrorBlock,
-  LoadingBlock,
   Panel,
   PanelHeading,
   StatusBadge,
@@ -20,110 +18,26 @@ import type {
   SessionOrderView,
   TradingSessionView,
 } from "../../types";
-import type { AsyncState } from "../types";
-import { TabPanel } from "../page-primitives";
-
-type SessionBundle = {
-  day: HistoricalDayResponse;
-  performance: unknown;
-};
-
-export function TradingSessionPanel({
-  active,
-  state,
-}: {
-  active: boolean;
-  state: AsyncState<SessionBundle>;
-}) {
-  return (
-    <TabPanel id="panel-session" tab="session" active={active}>
-      <div className="page-heading session-page-heading">
-        <div>
-          <div className="eyebrow">Trading Session · Active Trade</div>
-          <h2>當日策略執行</h2>
-          <p className="page-description">
-            目前部位、執行進度與風險狀態。所有內容只讀，缺少證據時保留空白。
-          </p>
-        </div>
-        {state.data && (
-          <div className="session-mode-lockup" aria-label="執行環境">
-            <strong>{state.data.day.mode.toUpperCase()}</strong>
-            <span>{state.data.day.mode === "paper" ? "Simulation" : "Read only"}</span>
-          </div>
-        )}
-      </div>
-      {state.loading && !state.data ? (
-        <LoadingBlock />
-      ) : state.error ? (
-        <ErrorBlock message={state.error} />
-      ) : state.data ? (
-        <TradingSessionContent day={state.data.day} />
-      ) : (
-        <EmptyBlock />
-      )}
-    </TabPanel>
-  );
-}
-
-function TradingSessionContent({ day }: { day: HistoricalDayResponse }) {
+export function TradingDetails({ day }: { day: HistoricalDayResponse }) {
   const session = day.session;
-  const position = session.position;
-  const hasPosition = position.contracts !== null && position.contracts !== 0;
-  const completed = session.state === "completed";
-  return (
-    <>
-      {hasPosition ? (
-        <ActiveTradeHero session={session} />
-      ) : completed ? (
-        <CompletedSessionHero day={day} />
-      ) : (
-        <NoPositionHero day={day} />
-      )}
-
+  const hasPosition = session.position.contracts !== null && session.position.contracts !== 0;
+  return <div className="trading-details">
+    {hasPosition && <ActiveTradeHero session={session} />}
+    {session.price_series.length > 1 && <Panel className="session-chart-panel">
+      <PanelHeading title="盤中價格與交易位置" action={<span className="panel-note">已保存的價格觀察</span>} />
+      <SessionPriceChart session={session} />
+    </Panel>}
+    <details className="detail-disclosure" open={hasPosition}>
+      <summary>風險與執行細節 <span>部位核對、委託、流程紀錄</span></summary>
       <div className="session-main-grid">
-        <Panel className="session-chart-panel">
-          <PanelHeading
-            eyebrow="Intraday price evidence"
-            title="當日價格與交易位置"
-            action={
-              <StatusBadge tone={session.price_series.length > 1 ? "positive" : "neutral"}>
-                {session.price_series.length > 1
-                  ? `${session.price_series.length} 個觀察點`
-                  : "資料不足"}
-              </StatusBadge>
-            }
-          />
-          <SessionPriceChart session={session} />
-        </Panel>
         <RiskPanel session={session} />
+        <Panel><PanelHeading title="委託與成交" /><SessionOrders orders={session.orders} /></Panel>
       </div>
-
-      <Panel className="timeline-panel session-timeline-panel">
-        <PanelHeading
-          eyebrow="Session progress"
-          title="今日執行進度"
-          action={
-            <StatusBadge tone={statusTone(session.state)}>
-              {humanize(session.state)}
-            </StatusBadge>
-          }
-        />
-        <TimelineSteps
-          expected={day.timeline.expected_stages}
-          events={session.timeline}
-        />
+      <Panel className="timeline-panel"><PanelHeading title="已保存的交易階段" />
+        <TimelineSteps expected={day.timeline.expected_stages} events={session.timeline} />
       </Panel>
-
-      <Panel className="session-orders-panel">
-        <PanelHeading
-          eyebrow="Execution"
-          title="委託與成交"
-          action={<span className="panel-note">不提供交易操作</span>}
-        />
-        <SessionOrders orders={session.orders} />
-      </Panel>
-    </>
-  );
+    </details>
+  </div>;
 }
 
 function ActiveTradeHero({ session }: { session: TradingSessionView }) {
@@ -146,8 +60,8 @@ function ActiveTradeHero({ session }: { session: TradingSessionView }) {
       </div>
       <div className="active-trade-prices">
         <HeroMetric label="進場" value={formatNumber(position.entry_price_twd)} />
-        <HeroMetric label="Mark" value={formatNumber(position.current_price_twd)} />
-        <HeroMetric label="Stop" value={formatNumber(position.stop_price_twd)} />
+        <HeroMetric label="最近價格" value={formatNumber(position.current_price_twd)} />
+        <HeroMetric label="停損價" value={formatNumber(position.stop_price_twd)} />
         <HeroMetric
           label="未實現"
           value={formatMoney(position.unrealized_pnl_twd)}
@@ -166,20 +80,20 @@ function ActiveTradeHero({ session }: { session: TradingSessionView }) {
       </div>
       <div className="active-trade-context">
         <div>
-          <span>Strategy</span>
+          <span>策略</span>
           <strong>{session.strategy ? strategyLabel(session.strategy.id) : "—"}</strong>
           {session.strategy?.version && <small>{session.strategy.version}</small>}
         </div>
         <div>
-          <span>State</span>
+          <span>執行狀態</span>
           <StatusBadge tone={statusTone(session.state)}>{humanize(session.state)}</StatusBadge>
         </div>
         <div>
-          <span>Holding</span>
+          <span>核對時持有時間</span>
           <strong>{holdingDuration(session)}</strong>
         </div>
         <div className="next-action">
-          <span>Next expected action</span>
+          <span>下一個時點</span>
           <strong>{nextActionLabel(session)}</strong>
         </div>
       </div>
@@ -206,54 +120,6 @@ function HeroMetric({
   );
 }
 
-function NoPositionHero({ day }: { day: HistoricalDayResponse }) {
-  const session = day.session;
-  return (
-    <section className="session-empty-hero" aria-label="沒有持倉">
-      <div>
-        <div className="eyebrow">Session status</div>
-        <h3>NO ACTIVE POSITION</h3>
-        <p>
-          {day.today.status === null
-            ? "目前沒有足夠證據確認部位。"
-            : day.today.decision?.action === "cash"
-              ? "今天決定保持現金。"
-              : "目前沒有可靠的非零部位。"}
-        </p>
-      </div>
-      <div className="session-empty-details">
-        <span>Today decision</span>
-        <strong>{humanize(day.today.decision?.action ?? day.today.status)}</strong>
-        <span>Reason</span>
-        <strong>{day.today.decision?.rationale ?? "—"}</strong>
-        <span>Next scheduled check</span>
-        <strong>{nextActionLabel(session)}</strong>
-      </div>
-    </section>
-  );
-}
-
-function CompletedSessionHero({ day }: { day: HistoricalDayResponse }) {
-  const trade = day.trades.trades[0];
-  return (
-    <section className="completed-session-hero" aria-label="今日交易摘要">
-      <div>
-        <div className="eyebrow">Session summary</div>
-        <h3>SESSION COMPLETED</h3>
-        <p>Runtime 已留下收盤歸零與對帳證據。</p>
-      </div>
-      <div className="completed-session-metrics">
-        <HeroMetric label="進場" value={formatNumber(trade?.entry_price_twd)} />
-        <HeroMetric label="出場" value={formatNumber(trade?.exit_price_twd)} />
-        <HeroMetric label="已實現損益" value={formatMoney(trade?.realized_pnl_twd)} tone={pnlTone(trade?.realized_pnl_twd)} emphasized />
-        <HeroMetric label="費用" value={formatMoney(trade?.fee_twd, false)} />
-        <HeroMetric label="策略" value={trade?.strategy_id ? strategyLabel(trade.strategy_id) : "—"} />
-        <HeroMetric label="結果" value={humanize(trade?.result)} />
-      </div>
-    </section>
-  );
-}
-
 function RiskPanel({ session }: { session: TradingSessionView }) {
   const risk = session.risk;
   return (
@@ -265,7 +131,7 @@ function RiskPanel({ session }: { session: TradingSessionView }) {
       />
       <dl className="risk-list">
         <RiskRow
-          label="Position"
+          label="口數"
           value={
             risk.position_contracts === null
               ? "未確認"
@@ -273,13 +139,13 @@ function RiskPanel({ session }: { session: TradingSessionView }) {
           }
           state={risk.position_contracts === null ? null : true}
         />
-        <RiskRow label="Stop" value={booleanLabel(risk.stop_active, "Active", "Inactive")} state={risk.stop_active} />
-        <RiskRow label="Daily loss" value={booleanLabel(risk.daily_loss_within_limit, "Within limit", "Limit reached")} state={risk.daily_loss_within_limit} />
-        <RiskRow label="EOD flat" value={booleanLabel(risk.eod_flat_armed, "Armed", "Not confirmed")} state={risk.eod_flat_armed} />
-        <RiskRow label="Broker" value={booleanLabel(risk.broker_connected, "Connected", "Unavailable")} state={risk.broker_connected} />
+        <RiskRow label="停損保護" value={booleanLabel(risk.stop_active, "已啟用", "未啟用")} state={risk.stop_active} />
+        <RiskRow label="當日損失" value={booleanLabel(risk.daily_loss_within_limit, "上限內", "已達上限")} state={risk.daily_loss_within_limit} />
+        <RiskRow label="收盤歸零" value={booleanLabel(risk.eod_flat_armed, "已有排程紀錄", "尚未確認")} state={risk.eod_flat_armed} />
+        <RiskRow label="券商連線" value={booleanLabel(risk.broker_connected, "已核對", "尚未確認")} state={risk.broker_connected} />
       </dl>
       <div className="risk-footer">
-        <span>Max planned loss</span>
+        <span>計畫損失上限</span>
         <strong>{formatMoney(risk.maximum_planned_loss_twd, false)}</strong>
         <small>{risk.as_of ? `證據 ${formatTime(risk.as_of)}` : "更新時間未確認"}</small>
       </div>
@@ -397,7 +263,7 @@ function nextActionLabel(session: TradingSessionView): string {
 }
 
 function booleanLabel(value: boolean | null, yes: string, no: string): string {
-  if (value === null) return "Unavailable";
+  if (value === null) return "尚未確認";
   return value ? yes : no;
 }
 

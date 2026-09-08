@@ -20,7 +20,14 @@ const timeFormatter = new Intl.DateTimeFormat("zh-TW", {
 });
 
 export const labels: Record<string, string> = {
-  cash: "現金",
+  cash: "策略空手",
+  enter: "進場",
+  hold: "維持",
+  flatten: "平倉",
+  unknown: "未確認",
+  unavailable: "尚無資料",
+  partial: "部分資料",
+  complete: "資料完整",
   long: "偏多",
   short: "偏空",
   holding: "持倉",
@@ -29,7 +36,14 @@ export const labels: Record<string, string> = {
   stop_triggered: "停損已觸發",
   exit_submitted: "出場委託已送出",
   flat: "已平倉",
-  failed_closed: "安全停止",
+  failed_closed: "執行受阻",
+  incomplete: "尚未完成",
+  experimental_paper: "Paper 觀察中",
+  backtested: "已回測",
+  idea: "研究想法",
+  validated: "已驗證",
+  rejected: "已淘汰",
+  day: "日盤",
   no_active_position: "目前沒有部位",
   await_entry_checks: "等待進場條件確認",
   await_order_confirmation: "等待券商確認委託",
@@ -52,6 +66,8 @@ export const labels: Record<string, string> = {
   intent_recorded: "準備送出",
   filled: "已成交",
   decision: "決策",
+  preparation: "資料準備",
+  runtime: "交易程序",
   gap_check: "缺口檢查",
   risk: "風險檢查",
   order: "委託",
@@ -63,6 +79,10 @@ export const labels: Record<string, string> = {
   operation_log: "操作紀錄",
   observation: "觀察紀錄",
 };
+
+export function strategyName(id: string): string {
+  return id === "tmf-foreign-options-agreement-only" ? "外資期貨與選擇權同向策略" : id;
+}
 
 export function humanize(value: string | null | undefined): string {
   if (!value) return "未確認";

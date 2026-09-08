@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 const SchemaVersion = 1
@@ -163,6 +163,25 @@ func OpenSQLite(path string) (*SQLiteRecorder, error) {
 			_ = db.Close()
 			return nil, err
 		}
+	}
+	// The dashboard mounts the database read-only. Keep the WAL index files
+	// after the last writer closes so that its reader never needs filesystem
+	// write access. This does not disable checkpointing or change SQL writes.
+	connection, err := db.Conn(context.Background())
+	if err == nil {
+		err = connection.Raw(func(driverConnection any) error {
+			control, ok := driverConnection.(sqlite.FileControl)
+			if !ok {
+				return fmt.Errorf("SQLite WAL file control unavailable")
+			}
+			_, controlErr := control.FileControlPersistWAL("main", 1)
+			return controlErr
+		})
+		_ = connection.Close()
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 	recorder := &SQLiteRecorder{db: db, events: make(chan Event, 512), done: make(chan struct{})}
 	go recorder.writeLoop()

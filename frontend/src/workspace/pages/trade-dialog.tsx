@@ -9,6 +9,12 @@ import {
 } from "../../format";
 import type { HistoricalTrade } from "../../types";
 
+const missingFieldLabels: Record<string, string> = {
+  strategy_id: "策略身分", strategy_version: "策略版本", product: "商品", contract: "合約",
+  entry_at: "進場時間", entry_price_twd: "進場成交價", exit_at: "出場時間", exit_price_twd: "出場成交價",
+  realized_pnl_twd: "已實現損益", fee_twd: "交易費用", result: "交易結果", verified_execution_evidence: "可核對的完整成交資料",
+};
+
 export function TradeDialog({
   trade,
   onClose,
@@ -86,6 +92,7 @@ export function TradeDialog({
               ],
               ["已實現損益", formatMoney(trade.realized_pnl_twd)],
               ["費用", formatMoney(trade.fee_twd, false)],
+              ["扣費後淨損益", formatMoney(trade.net_pnl_twd)],
               ["資料來源", humanize(trade.source)],
             ]}
           />
@@ -94,6 +101,7 @@ export function TradeDialog({
               ? "這筆交易由可驗證的 Runtime audit 組成。"
               : "這筆是觀察紀錄，缺少完整成交證據；不納入績效統計。"}
           </p>
+          {!trade.verified && <p className="dialog-note">尚缺：{[...new Set(trade.unknown_fields.map(field => missingFieldLabels[field]).filter(Boolean))].join("、") || "完整交易資料"}</p>}
         </>
       )}
     </dialog>

@@ -135,7 +135,7 @@ export function DataStatusNotice({
       <span className="data-notice-title">{dataStatusLabel(status)}</span>
       <span>{message}</span>
       {missingDates.length > 0 && (
-        <span>缺少 {missingDates.length} 天資料</span>
+        <span>{missingDates.length} 個日曆日無紀錄（包含非交易日）</span>
       )}
     </div>
   );
@@ -155,6 +155,8 @@ export function DetailList({ items }: { items: Array<[string, ReactNode]> }) {
 }
 
 const stageLabels: Record<TimelineStage, string> = {
+  preparation: "資料準備",
+  runtime: "交易程序",
   decision: "決策",
   gap_check: "缺口檢查",
   risk: "風險",
@@ -326,7 +328,7 @@ export function HistoricalTradeTable({
                 <th>方向</th>
                 <th>進場</th>
                 <th>出場</th>
-                <th>損益</th>
+                <th>淨損益</th>
                 <th>結果</th>
               </>
             )}
@@ -384,8 +386,8 @@ export function HistoricalTradeTable({
                       ? "—"
                       : formatNumber(trade.exit_price_twd)}
                   </td>
-                  <td className={`pnl-${pnlTone(trade.realized_pnl_twd)}`}>
-                    {formatMoney(trade.realized_pnl_twd)}
+                  <td className={`pnl-${pnlTone(trade.net_pnl_twd)}`}>
+                    {formatMoney(trade.net_pnl_twd)}
                   </td>
                   <td>
                     <StatusBadge

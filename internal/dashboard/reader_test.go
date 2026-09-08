@@ -34,6 +34,143 @@ func TestDailyCompletionDoesNotHideRuntimeFailureOrSafetyOnlyResult(t *testing.T
 	}
 }
 
+func TestCompletionRejectsPrimarySafetyPlaceholderAndUnresolvedCapture(t *testing.T) {
+	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
+	data := dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
+		schedules:       []scheduleRow{{cycleID: "day", scheduleID: "agent-paper-aws-runtime", state: "terminal", outcome: "safe_cash", transactionState: "safe_cash"}},
+		operationEvents: []operationEvent{{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at}}}
+	if data.completed() {
+		t.Fatal("failure-safety placeholder hid input failure")
+	}
+	data.agent.completed = true
+	if data.completed() {
+		t.Fatal("an earlier completed record hid a later unresolved failure")
+	}
+	data.agent.completed = false
+	data.operationEvents = nil
+	if data.completed() {
+		t.Fatal("safe_cash placeholder alone claimed daily completion")
+	}
+}
+
+func TestSuccessfulCaptureRetryResolvesItsEarlierSubstageFailure(t *testing.T) {
+	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
+	data := dashboardData{tradingDate: "2026-09-08", operationEvents: []operationEvent{
+		{cycleID: "agent-paper-20260908", tradingDate: "2026-09-08", stage: "input.capture.market_evidence", status: "failed", at: at},
+		{cycleID: "paper-day-20260908", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at},
+		{cycleID: "agent-paper-20260908", tradingDate: "2026-09-08", stage: "input.capture.write", status: "succeeded", at: at.Add(time.Minute)},
+		{cycleID: "paper-day-20260908", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "succeeded", at: at.Add(time.Minute)},
+	}}
+	if data.executionFailure() != nil {
+		t.Fatal("successful capture retry left an obsolete substage failure")
+	}
+}
+
+func TestAdviceOnlyFailureDoesNotUndoACompletedFixedRuleSession(t *testing.T) {
+	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
+	data := dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
+		decision: &DecisionSummary{Action: "enter", At: timePtr(at)},
+		agent:    agentData{completed: true, advice: &AdviceSummary{Status: "unavailable", PositionEffect: "none", At: timePtr(at.Add(3*time.Hour + 5*time.Minute))}},
+		operationEvents: []operationEvent{
+			{cycleID: "day", tradingDate: "2026-09-08", stage: "agent.decision", status: "failed", at: at.Add(3 * time.Hour), details: map[string]any{"phase": "intraday"}},
+			{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at.Add(3 * time.Hour)},
+		}}
+	if !data.completed() {
+		t.Fatal("unavailable advice was treated as failure of the completed fixed-rule session")
+	}
+	data.operationEvents = append(data.operationEvents, operationEvent{cycleID: "day", tradingDate: "2026-09-08", stage: "broker.final_reconcile", status: "failed", at: at.Add(6 * time.Hour)})
+	if data.completed() {
+		t.Fatal("advice-only status hid a real safety failure")
+	}
+}
+
+func TestCompletedTradeWithoutDailyResultIsFlatNotStrategyCash(t *testing.T) {
+	data := dashboardData{position: positionEvidence{known: true, contracts: 0}, agent: agentData{hasObservedFill: true}}
+	status, _ := data.todayStatus()
+	if status == nil || string(*status) != "flat" {
+		t.Fatal("a traded-and-closed day was called strategy cash")
+	}
+}
+
+func TestSessionOrdersUseOnlyTheExitFillForAnExit(t *testing.T) {
+	for _, withFill := range []bool{false, true} {
+		details := map[string]any{"client_order_id": "exit", "state": "filled", "entry_price_twd": 45000.0}
+		if withFill {
+			details["exit_price_twd"] = 45100.0
+		}
+		data := dashboardData{operationEvents: []operationEvent{{stage: "broker.exit_reconcile", status: "succeeded", details: details}}}
+		orders := data.sessionOrders()
+		if len(orders) != 1 || orders[0].Effect != "exit" {
+			t.Fatal("exit identity was not preserved")
+		}
+		if !withFill && orders[0].FillPriceTWD != nil || withFill && (orders[0].FillPriceTWD == nil || *orders[0].FillPriceTWD != 45100) {
+			t.Fatal("exit price projection is incorrect")
+		}
+	}
+}
+
+func TestReaderDoesNotCallFailedCaptureAndSafetyCleanupACompletedDay(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	operationDB := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
+	appendOperationEvents(t, operationDB,
+		operationlog.Event{Mode: "paper", TradingDate: "2026-09-08", CycleID: "agent-paper-20260908", Component: "runtime", Stage: "paper-day.capture-input", Status: "failed", ErrorCode: "action_failed", OccurredAt: at},
+		operationlog.Event{Mode: "paper", TradingDate: "2026-09-08", CycleID: "agent-paper-20260908", Component: "execution", Stage: "broker.final_reconcile", Status: "succeeded", OccurredAt: at.Add(20 * time.Minute), Details: map[string]any{"position": 0}},
+		operationlog.Event{Mode: "paper", TradingDate: "2026-09-08", CycleID: "agent-paper-20260908", Component: "runtime", Stage: "paper-day.eod-safety", Status: "succeeded", OccurredAt: at.Add(20 * time.Minute)},
+	)
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: func() time.Time { return at.Add(3 * time.Hour) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-08")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if day.Today.Status != nil && *day.Today.Status == StatusCompleted || day.Session.State != nil && *day.Session.State == SessionCompleted {
+		t.Fatalf("failed capture followed by safe cleanup was presented as completed: today=%v session=%v", day.Today.Status, day.Session.State)
+	}
+	if day.Position.Position.Contracts == nil || *day.Position.Position.Contracts != 0 {
+		t.Fatal("safe zero-position evidence was lost")
+	}
+	if day.Today.Execution.FailedStage == nil || !timelineHasStage(day.Timeline.Events, StagePreparation) {
+		t.Fatal("input failure is not visible in summary and diagnostic timeline")
+	}
+	if day.EvidenceAsOf == nil || !day.EvidenceAsOf.Equal(*day.Today.EvidenceAsOf) {
+		t.Fatal("top-level source observation time was lost")
+	}
+}
+
+func TestAgentAdviceDoesNotReplaceTheExecutedPremarketDecision(t *testing.T) {
+	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
+	events := []operationEvent{
+		{cycleID: "day", stage: "agent.decision", status: "succeeded", at: at, details: map[string]any{"phase": "premarket", "action": "enter", "side": "Buy"}},
+		{cycleID: "day", stage: "agent.decision", status: "succeeded", at: at.Add(3 * time.Hour), details: map[string]any{"phase": "intraday", "action": "flatten"}},
+	}
+	data := extractAgentData(nil, events, "2026-09-08")
+	if data.decision == nil || data.decision.Action != "enter" {
+		t.Fatalf("AI proposal changed executed decision: %+v", data.decision)
+	}
+	data.collectIntent(agentEvent{cycleID: "day", state: "intraday_advice_observed", at: at.Add(3 * time.Hour), details: map[string]any{"status": "observed", "action": "flatten", "position_effect": "none"}})
+	if data.advice == nil || data.advice.Action == nil || *data.advice.Action != "flatten" || data.advice.PositionEffect != "none" || data.decision.Action != "enter" {
+		t.Fatal("advice was not preserved separately")
+	}
+}
+
+func TestLaterFillDetailsEnrichTheSameObservedTrade(t *testing.T) {
+	data := extractAgentData(nil, nil, "2026-09-08")
+	at := time.Date(2026, 9, 8, 8, 47, 0, 0, taipei)
+	data.collectObservation(agentEvent{cycleID: "day", state: "agent_entry_fill_observed", at: at, source: "runtime_evidence", details: map[string]any{"client_order_id": "entry", "state": "filled"}})
+	data.collectObservation(agentEvent{cycleID: "day", stage: "entry.result", status: "succeeded", at: at.Add(time.Second), source: "operation_log", details: map[string]any{"client_order_id": "entry", "state": "filled", "product": "TMF", "contract": "TMFR1", "quantity": 1, "entry_price_twd": 45000.0}})
+	if len(data.trades) != 1 || data.trades[0].PriceTWD == nil || *data.trades[0].PriceTWD != 45000 || data.trades[0].Contract == nil || data.trades[0].Quantity == nil {
+		t.Fatalf("lost or duplicated enrichment: %+v", data.trades)
+	}
+	data.addTrade(agentEvent{cycleID: "day", at: at.Add(time.Hour), details: map[string]any{"entry_price_twd": 45000.0}}, "exit", "exit", "Sell")
+	if data.trades[1].PriceTWD != nil {
+		t.Fatal("entry average was mislabeled as exit fill price")
+	}
+}
+
 func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	records := validAuditRecords(t)
@@ -51,7 +188,9 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if today.Mode != ModePaper || today.Status == nil || *today.Status != StatusCompleted || today.Position.Contracts == nil || *today.Position.Contracts != 0 {
+	// A verified round trip proves a flat trade, but this fixture has no
+	// completed daily run record. Reconciliation alone must not invent one.
+	if today.Mode != ModePaper || today.Status == nil || *today.Status != StatusFlat || today.Position.Contracts == nil || *today.Position.Contracts != 0 {
 		t.Fatalf("today=%+v", today)
 	}
 	if today.Decision == nil || today.Decision.Rationale != "fixture rationale" {
@@ -85,7 +224,7 @@ func TestReaderProjectsAuditDataThroughReadOnlyInterface(t *testing.T) {
 		t.Fatalf("timeline=%+v", timeline)
 	}
 	day, err := reader.HistoricalDay(context.Background(), "2026-08-26")
-	if err != nil || day.Session.State == nil || *day.Session.State != SessionCompleted {
+	if err != nil || day.Session.State == nil || *day.Session.State != SessionFlat {
 		t.Fatalf("completed session=%+v err=%v", day.Session, err)
 	}
 

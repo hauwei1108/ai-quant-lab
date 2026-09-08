@@ -84,6 +84,7 @@ function responseMeta(value: unknown, location: string): JSONRecord {
     required(result, "unknown_fields", location),
     location + ".unknown_fields",
   );
+  nullableString(required(result, "evidence_as_of", location), location + ".evidence_as_of");
   return result;
 }
 
@@ -175,6 +176,7 @@ function historicalTrade(value: unknown, location: string): void {
     "exit_price_twd",
     "realized_pnl_twd",
     "fee_twd",
+    "net_pnl_twd",
   ]) {
     nullableNumber(required(result, key, location), location + "." + key);
   }
@@ -213,6 +215,15 @@ function day(value: unknown): void {
     required(result, "today", "historical_day"),
     "historical_day.today",
   );
+  const execution = record(required(today, "execution", "historical_day.today"), "execution");
+  stringValue(required(execution, "message", "execution"), "execution.message");
+  for (const key of ["failed_stage", "error_code", "as_of"]) nullableString(required(execution, key, "execution"), "execution." + key);
+  const advice = required(today, "advice", "historical_day.today");
+  if (advice !== null) {
+    const value = record(advice, "advice");
+    for (const key of ["status", "position_effect"]) stringValue(required(value, key, "advice"), "advice." + key);
+    for (const key of ["action", "rationale", "at"]) nullableString(required(value, key, "advice"), "advice." + key);
+  }
   nullableString(
     required(today, "status", "historical_day.today"),
     "historical_day.today.status",
@@ -323,6 +334,11 @@ function day(value: unknown): void {
 
 function performance(value: unknown): void {
   const result = historyMeta(value, "historical_performance");
+  const observations = record(required(result, "observations", "historical_performance"), "observations");
+  for (const key of ["observed_days", "completed_days", "failed_days", "cash_days", "known_pnl_days"]) {
+    const count = required(observations, key, "observations");
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) fail("observations." + key, "a nonnegative count");
+  }
   const metrics = record(
     required(result, "metrics", "historical_performance"),
     "historical_performance.metrics",
@@ -353,6 +369,27 @@ function performance(value: unknown): void {
 
 function strategies(value: unknown): void {
   const result = historyMeta(value, "historical_strategies");
+  const library = required(result, "library", "historical_strategies");
+  if (!Array.isArray(library)) fail("library", "an array");
+  library.forEach((value) => {
+    const profile = record(value, "strategy profile");
+    for (const key of ["id", "version", "stage", "hypothesis", "product", "session", "signal", "entry", "exit", "evidence_note"]) stringValue(required(profile, key, "profile"), "profile." + key);
+    nullableNumber(required(profile, "round_trip_cost_points", "profile"), "profile.round_trip_cost_points");
+  });
+  const research = record(required(result, "research", "strategies"), "research");
+  stringValue(required(research, "status", "research"), "research.status");
+  nullableNumber(required(research, "total_records", "research"), "research.total_records");
+  const trials = required(research, "trials", "research");
+  if (!Array.isArray(trials)) fail("research.trials", "an array");
+  trials.forEach((item) => {
+    const trial = record(item, "trial");
+    for (const key of ["run_id", "created_at", "strategy_id", "strategy_version", "authority_effect"]) stringValue(required(trial, key, "trial"), "trial." + key);
+    if (trial.authority_effect !== "none") fail("trial.authority_effect", "none");
+    for (const key of ["data_product", "integrity_failure"]) nullableString(required(trial, key, "trial"), "trial." + key);
+    for (const key of ["cost_points_per_side", "round_trips", "net_pnl_points"]) nullableNumber(required(trial, key, "trial"), "trial." + key);
+    const sample = record(required(trial, "sample", "trial"), "trial.sample");
+    for (const key of ["start", "end"]) stringValue(required(sample, key, "sample"), "sample." + key);
+  });
   if (!Array.isArray(required(result, "strategies", "historical_strategies")))
     fail("historical_strategies.strategies", "an array");
   nullableNumber(

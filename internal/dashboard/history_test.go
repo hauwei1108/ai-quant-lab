@@ -11,6 +11,14 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 )
 
+func TestPerformanceCountsALossAfterKnownFees(t *testing.T) {
+	trade := HistoricalTrade{Completeness: HistoryRecordComplete, RealizedPNLTWD: float64Ptr(30), FeeTWD: float64Ptr(80)}
+	metrics := performanceMetrics(nil, []HistoricalTrade{trade}, 1, 0, 30, 80, true)
+	if metrics.WinRate == nil || *metrics.WinRate != 0 || metrics.AverageLossTWD == nil || *metrics.AverageLossTWD != -50 {
+		t.Fatalf("gross gain was counted as a win despite fees: %+v", metrics)
+	}
+}
+
 func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t))

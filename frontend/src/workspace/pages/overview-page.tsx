@@ -1,329 +1,88 @@
-import {
-  DetailList,
-  EmptyBlock,
-  ErrorBlock,
-  HistoricalTradeTable,
-  LoadingBlock,
-  MetricTile,
-  Panel,
-  PanelHeading,
-  PerformanceChart,
-  StatusBadge,
-  TimelineSteps,
-} from "../../components";
-import {
-  formatMoney,
-  formatNumber,
-  formatTime,
-  humanize,
-  pnlTone,
-  statusTone,
-} from "../../format";
-import type {
-  HistoricalDayResponse,
-  HistoricalPerformanceResponse,
-  HistoricalTrade,
-} from "../../types";
+import { EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, MetricTile, Panel, PanelHeading, PerformanceChart, StatusBadge } from "../../components";
+import { formatMoney, formatNumber, formatTime, humanize, pnlTone, statusTone, strategyName } from "../../format";
+import type { HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade } from "../../types";
 import type { AsyncState, Tab } from "../types";
-import { metricValue, TabPanel } from "../page-primitives";
+import { TabPanel } from "../page-primitives";
+import { TradingDetails } from "./trading-details";
 
-export function OverviewPanel({
-  active,
-  state,
-  onGoTab,
-  onSelectTrade,
-}: {
+export function OverviewPanel({ active, state, onGoTab, onSelectTrade }: {
   active: boolean;
-  state: AsyncState<{
-    day: HistoricalDayResponse;
-    performance: HistoricalPerformanceResponse | null;
-  }>;
+  state: AsyncState<{ day: HistoricalDayResponse; performance: HistoricalPerformanceResponse | null }>;
   onGoTab: (tab: Tab) => void;
   onSelectTrade: (trade: HistoricalTrade) => void;
 }) {
-  return (
-    <TabPanel id="panel-overview" tab="overview" active={active}>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">
-            Today ·{" "}
-            <span>{state.data ? state.data.day.trading_date : "—"}</span>
-          </div>
-          <h2>今天發生了什麼</h2>
-        </div>
-        <div className="updated-stamp">
-          {state.data ? formatTime(state.data.day.today.decision?.at) : "—"}
-        </div>
-      </div>
-      {state.loading && !state.data ? (
-        <LoadingBlock />
-      ) : state.error ? (
-        <ErrorBlock message={state.error} />
-      ) : state.data ? (
-        <OverviewContent
-          bundle={state.data}
-          onGoTab={onGoTab}
-          onSelectTrade={onSelectTrade}
-        />
-      ) : (
-        <EmptyBlock />
-      )}
-    </TabPanel>
-  );
+  const data = state.data;
+  return <TabPanel id="panel-overview" tab="overview" active={active}>
+    <div className="page-heading">
+      <div><div className="eyebrow">01 / TODAY</div><h2>交易總覽</h2></div>
+      <span className="panel-note">{data?.day.trading_date ?? "—"} · 日盤觀察</span>
+    </div>
+    {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? <OverviewContent {...data} onGoTab={onGoTab} onSelectTrade={onSelectTrade} /> : <EmptyBlock />}
+  </TabPanel>;
 }
 
-function OverviewContent({
-  bundle,
-  onGoTab,
-  onSelectTrade,
-}: {
-  bundle: {
-    day: HistoricalDayResponse;
-    performance: HistoricalPerformanceResponse | null;
-  };
-  onGoTab: (tab: Tab) => void;
-  onSelectTrade: (trade: HistoricalTrade) => void;
+function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
+  day: HistoricalDayResponse; performance: HistoricalPerformanceResponse | null;
+  onGoTab: (tab: Tab) => void; onSelectTrade: (trade: HistoricalTrade) => void;
 }) {
-  const { day, performance } = bundle;
   const today = day.today;
   const position = day.position.position;
   const pnl = day.pnl;
-  const system = day.system_status;
-  const positionText =
-    position.contracts === null
-      ? "未確認"
-      : position.contracts === 0
-        ? "空手"
-        : `${formatNumber(position.contracts)} 口`;
-  return (
-    <>
-      <section className="kpi-grid" aria-label="今日摘要">
-        <MetricTile
-          label="今日狀態"
-          value={today.status ? humanize(today.status) : "未確認"}
-          detail={
-            today.status ? humanize(today.status_source) : "目前沒有足夠證據"
-          }
-          tone={statusTone(today.status)}
-          className="metric-tile-status"
-        />
-        <MetricTile
-          label="今日淨損益"
-          value={metricValue(pnl.today_net_pnl_twd)}
-          detail={
-            pnl.today_net_pnl_twd === null
-              ? "需要可靠損益證據"
-              : "已實現 − 費用 + 現有部位"
-          }
-          tone={pnlTone(pnl.today_net_pnl_twd)}
-        />
-        <MetricTile
-          label="目前部位"
-          value={positionText}
-          detail={`${humanize(position.direction)} · ${humanize(position.source)}`}
-          tone={
-            position.contracts && position.contracts !== 0
-              ? statusTone(position.direction)
-              : "neutral"
-          }
-        />
-        <MetricTile
-          label="系統"
-          value={system.status === "normal" ? "正常" : "注意"}
-          detail={
-            system.status === "normal"
-              ? "沒有需要處理的異常"
-              : "請到 Operations 查看"
-          }
-          tone={statusTone(system.status)}
-        />
-      </section>
-      <div className="overview-grid">
-        <Panel className="panel-pnl">
-          <PanelHeading
-            eyebrow="Evidence line"
-            title="今日損益脈絡"
-            action={
-              <StatusBadge tone={statusTone(day.data_status)}>
-                {humanize(day.data_status)}
-              </StatusBadge>
-            }
-          />
-          <div className="pnl-summary">
-            <div>
-              <span className="summary-label">今日已實現</span>
-              <strong className={`pnl-${pnlTone(pnl.today_realized_pnl_twd)}`}>
-                {formatMoney(pnl.today_realized_pnl_twd)}
-              </strong>
-            </div>
-            <div>
-              <span className="summary-label">今日費用</span>
-              <strong>{formatMoney(pnl.today_fees_twd, false)}</strong>
-            </div>
-            <div>
-              <span className="summary-label">累計淨損益</span>
-              <strong className={`pnl-${pnlTone(pnl.cumulative_pnl_twd)}`}>
-                {formatMoney(pnl.cumulative_pnl_twd)}
-              </strong>
-            </div>
-          </div>
-          {performance ? (
-            <PerformanceChart points={performance.daily} />
-          ) : (
-            <EmptyBlock message="目前沒有可靠的損益曲線資料" />
-          )}
-        </Panel>
-        <Panel className="panel-position">
-          <PanelHeading
-            eyebrow="Current evidence"
-            title="目前部位"
-            action={
-              <StatusBadge
-                tone={
-                  position.contracts === 0
-                    ? "neutral"
-                    : statusTone(position.direction)
-                }
-              >
-                {position.contracts === 0
-                  ? "空手"
-                  : position.contracts === null
-                    ? "未確認"
-                    : humanize(position.direction)}
-              </StatusBadge>
-            }
-          />
-          {position.contracts === 0 ? (
-            <div className="position-empty">
-              <strong>目前沒有持倉</strong>
-              <span>不佔用畫面空間，下一次有部位時會顯示細節。</span>
-            </div>
-          ) : (
-            <DetailList
-              items={[
-                ["商品", position.product ?? "—"],
-                ["合約", position.contract ?? "—"],
-                [
-                  "口數",
-                  position.contracts === null
-                    ? "—"
-                    : `${formatNumber(position.contracts)} 口`,
-                ],
-                ["進場價", formatNumber(position.entry_price_twd)],
-                ["Mark", formatNumber(position.current_price_twd)],
-                ["未實現損益", formatMoney(position.unrealized_pnl_twd)],
-                ["停損價", formatNumber(position.stop_price_twd)],
-                ["證據", position.verified ? "已驗證" : "部分資料"],
-              ]}
-            />
-          )}
-        </Panel>
+  const failed = today.status === "failed";
+  const hasCurve = performance?.daily.some(point => point.cumulative_net_realized_pnl_twd !== null);
+  const decision = today.decision;
+  const observations = performance?.observations;
+  const positionLabel = position.contracts === null ? "未確認"
+    : position.contracts === 0 ? "0 口 · 空手"
+    : Math.abs(position.contracts) + " 口 · " + (position.direction === "short" ? "空單" : "多單");
+  return <>
+    <section className={"run-summary run-" + (failed ? "failed" : today.status === "completed" ? "completed" : "pending")} aria-label="當日執行結果">
+      <div className="run-status-mark" aria-hidden="true">{failed ? "!" : today.status === "completed" ? "✓" : "·"}</div>
+      <div className="run-summary-copy"><span className="summary-label">今日執行</span>
+        <h3>{today.status === "cash" ? "策略選擇空手" : humanize(today.status)}</h3>
+        <p>{today.execution.message}</p>
       </div>
-      <Panel className="timeline-panel">
-        <PanelHeading
-          eyebrow="Execution path"
-          title="今日交易流程"
-          action={
-            <StatusBadge tone={statusTone(day.data_status)}>
-              {day.timeline.events.length}/{day.timeline.expected_stages.length}{" "}
-              個階段
-            </StatusBadge>
-          }
-        />
-        <div className="panel-note">
-          {day.timeline.missing_stages.length > 0
-            ? `尚未出現：${day.timeline.missing_stages.map(humanize).join("、")}`
-            : "預期階段都有紀錄"}
+      <button className="text-link" type="button" onClick={() => onGoTab("operations")}>查看執行原因 →</button>
+    </section>
+    <section className="desk-kpis" aria-label="交易與部位摘要">
+      <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.today_realized_pnl_twd === null ? "尚未取得已實現損益" : "費用另列，不當作帳戶報酬率"} tone={pnlTone(pnl.today_realized_pnl_twd)} />
+      <MetricTile label="最近核對部位" value={positionLabel} detail={position.as_of ? formatTime(position.as_of) + " 核對" : "尚無部位核對時間"} />
+      <MetricTile label="持倉未實現損益" value={formatMoney(position.unrealized_pnl_twd)} detail={position.contracts === 0 ? "最近核對時沒有持倉" : "依最近價格觀察"} tone={pnlTone(position.unrealized_pnl_twd)} />
+      <MetricTile label="可計算完整交易" value={formatNumber(performance?.metrics.verified_trades)} detail={formatNumber(performance?.metrics.partial_records) + " 筆紀錄仍有欄位缺漏"} />
+    </section>
+    <div className="desk-main-grid">
+      <Panel className="desk-performance">
+        <PanelHeading eyebrow="PERFORMANCE" title="累計交易成果" action={<button className="text-link" onClick={() => onGoTab("performance")}>查看績效 →</button>} />
+        <div className="desk-pnl-value">{formatMoney(performance?.metrics.net_realized_pnl_twd)}</div>
+        <p className="panel-note">可計算交易的已實現損益 − 費用 · {performance?.requested_from || "—"} 至 {performance?.requested_to || "—"}</p>
+        {hasCurve && performance ? <PerformanceChart points={performance.daily} /> :
+          <div className="evidence-empty"><strong>尚未累積可用的損益曲線</strong><span>交易與紀錄缺漏可直接在交易頁檢查；空白不代表零報酬。</span></div>}
+        {observations && <div className="observation-strip">
+          <span><strong>{observations.completed_days}</strong> 已完成日盤</span>
+          <span><strong>{observations.cash_days}</strong> 完整空手日</span>
+          <span><strong>{observations.failed_days}</strong> 執行失敗日</span>
+          <span><strong>{observations.observed_days}</strong> 有紀錄日期</span>
+        </div>}
+      </Panel>
+      <Panel className="desk-decision">
+        <PanelHeading eyebrow="STRATEGY" title="今天執行的策略" />
+        {decision ? <>
+          <h3 className="strategy-title">{decision.strategy_id ? strategyName(decision.strategy_id) : "策略身分未確認"}</h3>
+          <div className="decision-line"><StatusBadge tone={statusTone(decision.action)}>{humanize(decision.action)}</StatusBadge><span>{formatTime(decision.at)}</span></div>
+          <p className="decision-rationale">{decision.rationale || "未保存決策理由"}</p>
+          <button className="text-link" onClick={() => onGoTab("strategies")}>查看策略規則與研究狀態 →</button>
+        </> : <div className="evidence-empty"><strong>今天沒有有效決策紀錄</strong><span>{failed ? "執行失敗與策略主動選擇空手是不同結果。" : "資料尚未齊備，不能判斷策略選擇。"}</span></div>}
+        <div className="data-footnote">事件紀錄截至 {formatTime(day.evidence_as_of)}<br />資料更新時間與交易結果分開判讀。</div>
+        <div className="advice-note"><strong>AI 盤中建議</strong>
+          {today.advice ? <><span>{humanize(today.advice.action)} · {formatTime(today.advice.at)}</span><p>{today.advice.rationale || "本次沒有有效建議"}</p><small>{today.advice.position_effect === "none" ? "只記錄建議，部位依固定規則執行" : "參照當時執行政策"}</small></> : <p>尚無已記錄的盤中建議。成對收益資料未齊，暫不判斷 AI 增量價值。</p>}
         </div>
-        <TimelineSteps
-          expected={day.timeline.expected_stages}
-          events={day.timeline.events}
-        />
       </Panel>
-      <Panel className="decision-panel">
-        <PanelHeading
-          eyebrow="Secondary detail"
-          title="Agent 決定"
-          action={
-            <button
-              className="text-link"
-              type="button"
-              onClick={() => onGoTab("operations")}
-            >
-              查看流程
-            </button>
-          }
-        />
-        {today.decision ? (
-          <DetailList
-            items={[
-              ["動作", humanize(today.decision.action)],
-              [
-                "策略",
-                today.decision.strategy_id
-                  ? `${today.decision.strategy_id}${today.decision.strategy_version ? ` · ${today.decision.strategy_version}` : ""}`
-                  : "—",
-              ],
-              ["理由", today.decision.rationale ?? "—"],
-              ["時間", formatTime(today.decision.at)],
-              ["來源", humanize(today.decision.source)],
-            ]}
-          />
-        ) : (
-          <EmptyBlock message="今天尚未保存決策資料" />
-        )}
-      </Panel>
-      <div className="lower-grid">
-        <Panel>
-          <PanelHeading
-            eyebrow="Latest activity"
-            title="最近交易"
-            action={
-              <button
-                className="text-link"
-                type="button"
-                onClick={() => onGoTab("trades")}
-              >
-                查看全部
-              </button>
-            }
-          />
-          {day.trades.trades.length > 0 ? (
-            <HistoricalTradeTable
-              trades={day.trades.trades.slice(0, 5)}
-              compact
-              onSelect={(trade) => onSelectTrade(trade)}
-            />
-          ) : (
-            <EmptyBlock message="今天沒有可靠交易資料" />
-          )}
-        </Panel>
-        <Panel className="system-panel">
-          <PanelHeading
-            eyebrow="Guardrail"
-            title="系統狀態"
-            action={
-              <StatusBadge tone={statusTone(system.status)}>
-                {system.status === "normal" ? "正常" : "注意"}
-              </StatusBadge>
-            }
-          />
-          <p className="system-message">
-            {system.status === "normal"
-              ? "目前沒有需要你處理的異常。"
-              : "系統有需要注意的項目，請到 Operations 查看技術細節。"}
-          </p>
-          {system.status !== "normal" && (
-            <button
-              className="button button-small"
-              type="button"
-              onClick={() => onGoTab("operations")}
-            >
-              前往 Operations
-            </button>
-          )}
-        </Panel>
-      </div>
-    </>
-  );
+    </div>
+    <TradingDetails day={day} />
+    <Panel className="recent-ledger">
+      <PanelHeading eyebrow="TRADE JOURNAL" title="當日交易紀錄" action={<button className="text-link" onClick={() => onGoTab("trades")}>查看全部 →</button>} />
+      {day.trades.trades.length ? <HistoricalTradeTable trades={day.trades.trades.slice(0, 5)} compact onSelect={onSelectTrade} /> :
+        <div className="compact-empty">今天尚無交易紀錄。{failed ? "當日流程未成功執行。" : "請與上方策略決策一起判讀。"}</div>}
+    </Panel>
+  </>;
 }

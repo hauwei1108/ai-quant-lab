@@ -29,6 +29,8 @@ func run() int {
 	runtimeDB := flags.String("runtime-db", envOr("AIQL_DASHBOARD_RUNTIME_DB", ""), "existing canonical Runtime SQLite path")
 	operationDB := flags.String("operation-log-db", envOr("AIQL_DASHBOARD_OPERATION_LOG_DB", ""), "existing operation-log SQLite path")
 	publicURL := flags.String("public-url", envOr("AIQL_DASHBOARD_PUBLIC_URL", ""), "public HTTPS URL used for Google OAuth callback")
+	repositoryRoot := flags.String("repository-root", envOr("AIQL_DASHBOARD_REPOSITORY_ROOT", "."), "read-only versioned strategy definitions")
+	researchDB := flags.String("research-db", envOr("AIQL_DASHBOARD_RESEARCH_DB", ""), "optional read-only Development research summary database")
 	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -45,7 +47,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
 		return 2
 	}
-	reader, err := dashboard.Open(context.Background(), dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB})
+	reader, err := dashboard.Open(context.Background(), dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB, RepositoryRoot: *repositoryRoot, ResearchDBPath: *researchDB})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard data source is unavailable")
 		return 1
