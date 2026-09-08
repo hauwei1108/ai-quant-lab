@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
 func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
@@ -40,6 +42,14 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err = os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Daily sync retains immutable history. A valid input must still capture
+	// once this supported dataset contains more than 128 historical files.
+	for index := 0; index < 130; index++ {
+		path := filepath.Join(repositoryRoot, "workspace", "data", "market", "finmind", "TaiwanFuturesDaily", "TMF", fmt.Sprintf("history-%03d.jsonl", index))
+		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,14 +108,43 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		return NewShioajiBroker(config)
 	}
 
-	_, _, err = captureAgentPaperInput(context.Background(), AgentInputConfig{
+	trace := &recordingOperationLog{}
+	inputPath := filepath.Join(workspaceRoot, "automation", "premarket.input.json")
+	snapshot, inputSHA, err := captureAgentPaperInput(context.Background(), AgentInputConfig{
 		RepositoryRoot: repositoryRoot, WorkspaceRoot: workspaceRoot, TaskContextPath: contextPath,
 		RunningImageDigest: imageDigest, Phase: agentpaper.PhasePremarket,
-		MarketBundleSHA256: hex.EncodeToString(make([]byte, sha256.Size)), Output: filepath.Join(workspaceRoot, "automation", "premarket.input.json"), PreserveBrokerContext: true,
-		Now: func() time.Time { return nowValue },
+		MarketBundleSHA256: hex.EncodeToString(make([]byte, sha256.Size)), Output: inputPath, PreserveBrokerContext: true,
+		Now: func() time.Time { return nowValue }, OperationLog: trace,
 	}, newBroker)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if snapshot.SchemaVersion != 2 || len(snapshot.MarketRoots) != 2 || snapshot.MarketRoots[0].FileCount != 131 {
+		t.Fatalf("unexpected compact evidence: %+v", snapshot.MarketRoots)
+	}
+	if last := trace.events[len(trace.events)-1]; last.Details["market_file_count"] != 132 || last.Status != "succeeded" {
+		t.Fatalf("capture trace=%+v", last)
+	}
+	decisionPath := filepath.Join(repositoryRoot, ".codex-output", "paper-decision.json")
+	proposal, err := paperday.RunDecisionWorker(context.Background(), paperday.WorkerConfig{RepositoryRoot: repositoryRoot, TaskContextPath: contextPath, RunningImageDigest: imageDigest, InputPath: inputPath, OutputPath: decisionPath, Phase: agentpaper.PhasePremarket, Mode: paperday.ProposalModeFallback, Now: func() time.Time { return nowValue }})
+	if err != nil || proposal.Action != agentpaper.ActionCash {
+		t.Fatalf("capture-to-worker failed: %+v %v", proposal, err)
+	}
+	executionContext, contextSHA, err := agentpaper.LoadExecutionContext(contextPath, repositoryRoot, imageDigest, nowValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := paperday.LoadExecutionProfile(repositoryRoot, executionContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := paperday.NewHandoff(profile.Plan(), executionContext, contextSHA, repositoryRoot, imageDigest, func() time.Time { return nowValue.Add(15 * time.Minute) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := handoff.Accept(inputPath, decisionPath, contextPath, "")
+	if err != nil || receipt.InputSHA256 != inputSHA {
+		t.Fatalf("scheduled session handoff rejected captured input: %+v %v", receipt, err)
 	}
 	for _, path := range []string{
 		filepath.Join(workspaceRoot, "automation", "agent-paper-broker-context.json"),

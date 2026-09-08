@@ -2,6 +2,8 @@
 
 Ops CLI 是AI Quant Lab唯一的SQLite營運協調介面。Agent不得直接下SQL。
 
+`paper-decision submit` 使用 Input schema 2。輸入的 `market_roots` 綁定 Context 指定資料目錄的完整 JSON／JSONL 路徑、內容指紋與檔案數；不接受舊版 `market_files` 清單。Runtime 在決策接收時重新核對完整目錄，新增、刪除或修改資料都會使原輸入失效。
+
 ## 權限
 
 - 管理Release、Cycle、Schedule Claim／Lease／Heartbeat／Terminal、Dependency、

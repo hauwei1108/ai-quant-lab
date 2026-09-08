@@ -62,7 +62,7 @@ class PaperDecisionOutputTests(unittest.TestCase):
                 "signal_detail": {"opening_gap_guard": {"execution_date": "2026-08-21", "contract": "202608", "prior_close": 45000, "maximum_directional_gap_return": 0.02}, "protective_stop_distance_points": 500.0},
             }), encoding="utf-8")
             snapshot.write_text(json.dumps({
-                "agent_paper_input_schema_version": 1, "trading_date": "2026-08-21", "phase": "premarket",
+                "agent_paper_input_schema_version": 2, "trading_date": "2026-08-21", "phase": "premarket",
                 "operational_release_id": "agent-paper-release-1", "task_context_sha256": "a" * 64,
                 "simulation": True, "live_effect": "none",
             }), encoding="utf-8")
@@ -103,7 +103,7 @@ class PaperDecisionOutputTests(unittest.TestCase):
                 "signal_detail": {"opening_gap_guard": {"execution_date": "2026-08-21", "contract": "202608", "prior_close": 45000, "maximum_directional_gap_return": 0.02}, "protective_stop_distance_points": 500.0},
             }), encoding="utf-8")
             base_input = {
-                "agent_paper_input_schema_version": 1, "trading_date": "2026-08-21",
+                "agent_paper_input_schema_version": 2, "trading_date": "2026-08-21",
                 "operational_release_id": "agent-paper-release-1", "task_context_sha256": "a" * 64,
                 "simulation": True, "live_effect": "none",
             }

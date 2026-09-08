@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -17,11 +18,11 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	writeInputFile(t, root, marketPath, marketContent)
 	now := time.Date(2026, time.August, 21, 8, 12, 0, 0, taipeiLocation())
 	snapshot := InputSnapshot{
-		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhasePremarket,
+		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhasePremarket,
 		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(9 * time.Minute),
 		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
 		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
-		MarketFiles:      []EvidenceFile{{Path: marketPath, SHA256: inputDigest(marketContent)}},
+		MarketRoots:      inputEvidenceRoots(t, root),
 		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: 0, IdentifiersRedacted: true},
 		NewRiskPermitted: true, Simulation: true, LiveEffect: "none",
 	}
@@ -50,6 +51,32 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	if err := ValidateDecisionInput(snapshot, testSHA, decision); err == nil {
 		t.Fatal("decision bound to another snapshot was accepted")
 	}
+	missingRoot := snapshot
+	missingRoot.MarketRoots = missingRoot.MarketRoots[:1]
+	if ValidateInputSnapshot(root, missingRoot, now) == nil {
+		t.Fatal("missing required dataset was accepted")
+	}
+	wrongCount := snapshot
+	wrongCount.MarketRoots = append([]MarketEvidenceRoot(nil), snapshot.MarketRoots...)
+	wrongCount.MarketRoots[0].FileCount++
+	if ValidateInputSnapshot(root, wrongCount, now) == nil {
+		t.Fatal("forged dataset count was accepted")
+	}
+	writeInputFile(t, root, marketPath, []byte("{\"changed\":true}\n"))
+	if ValidateInputSnapshot(root, snapshot, now) == nil {
+		t.Fatal("changed data was accepted")
+	}
+	writeInputFile(t, root, marketPath, marketContent)
+	writeInputFile(t, root, "workspace/data/market/finmind/TaiwanFuturesDaily/TMF/new.jsonl", marketContent)
+	if ValidateInputSnapshot(root, snapshot, now) == nil {
+		t.Fatal("new unbound data was accepted")
+	}
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(marketPath))); err != nil {
+		t.Fatal(err)
+	}
+	if ValidateInputSnapshot(root, snapshot, now) == nil {
+		t.Fatal("removed bound data was accepted")
+	}
 }
 
 func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *testing.T) {
@@ -60,11 +87,11 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 	writeInputFile(t, root, marketPath, content)
 	now := time.Date(2026, time.August, 21, 11, 1, 0, 0, taipeiLocation())
 	snapshot := InputSnapshot{
-		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhaseIntraday,
+		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhaseIntraday,
 		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(4 * time.Minute),
 		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
 		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
-		MarketFiles: []EvidenceFile{{Path: marketPath, SHA256: inputDigest(content)}}, PremarketDecisionSHA256: testSHA,
+		MarketRoots: inputEvidenceRoots(t, root), PremarketDecisionSHA256: testSHA,
 		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: -1, IdentifiersRedacted: true},
 		IntradayQuote:    MarketQuote{Verified: true, Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: now.Add(-time.Minute), Open: 45000, High: 45100, Low: 44900, Last: 45050},
 		NewRiskPermitted: false, Simulation: true, LiveEffect: "none",
@@ -88,7 +115,7 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 func TestDecisionMustBeIssuedWhileItsInputSnapshotIsFresh(t *testing.T) {
 	now := time.Date(2026, time.August, 21, 8, 15, 0, 0, taipeiLocation())
 	snapshot := InputSnapshot{
-		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhasePremarket,
+		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhasePremarket,
 		IssuedAt: now.Add(-5 * time.Minute), ExpiresAt: now,
 		OperationalReleaseID: "agent-paper-release-1", TaskContextSHA256: testSHA,
 	}
@@ -110,6 +137,24 @@ func TestInputRuntimeRequiresTheExactCapturedImage(t *testing.T) {
 	}
 	if err := ValidateInputRuntime(snapshot, "other.invalid/aiql@sha256:"+testSHA); err == nil {
 		t.Fatal("snapshot captured by another image was accepted")
+	}
+}
+
+func TestMarketFingerprintRejectsLinkedAncestor(t *testing.T) {
+	root, external := t.TempDir(), t.TempDir()
+	writeInputFile(t, external, "TaiwanFuturesDaily/TMF/data.jsonl", []byte("{}\n"))
+	parent := filepath.Join(root, "workspace", "data", "market")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(parent, "finmind")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows symlink creation unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if _, err := FingerprintMarketRoot(root, "workspace/data/market/finmind/TaiwanFuturesDaily/TMF"); err == nil {
+		t.Fatal("dataset reached through a linked ancestor was accepted")
 	}
 }
 
@@ -136,4 +181,20 @@ func writeInputFile(t *testing.T, root, relative string, content []byte) {
 func inputDigest(content []byte) string {
 	value := sha256.Sum256(content)
 	return hex.EncodeToString(value[:])
+}
+
+func inputEvidenceRoots(t *testing.T, root string) []MarketEvidenceRoot {
+	t.Helper()
+	result := []MarketEvidenceRoot{}
+	for _, relative := range []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative))); os.IsNotExist(err) {
+			writeInputFile(t, root, relative+"/fixture.jsonl", []byte("{}\n"))
+		}
+		item, err := FingerprintMarketRoot(root, relative)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, item)
+	}
+	return result
 }

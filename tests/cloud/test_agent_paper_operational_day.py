@@ -953,12 +953,20 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"', template)
-        self.assertEqual(template.count("--require-runtime-image"), 1)
+        self.assertEqual(template.count("--require-runtime-image"), 2)
         self.assertGreaterEqual(template.count('accept_decision "$phase"'), 2)
         self.assertIn('--intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json"', template)
 
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
         template = paper_runtime_source()
+        rehearsal = template.split("rehearse_agent_paper_decision() {", 1)[1].split("cleanup_agent_paper_day() {", 1)[0]
+        self.assertIn("handoff_args=(paper-day accept-decision --environment development", rehearsal)
+        self.assertIn('--operation-log-db "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/capture-trace.sqlite3"', rehearsal)
+        self.assertIn('--decision "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json"', rehearsal)
+        self.assertIn('handoff_args+=(--premarket-decision "$premarket_container")', rehearsal)
+        self.assertIn('quant-cloud-runtime "${handoff_args[@]}"', rehearsal)
+        self.assertNotIn("stage_decision", rehearsal)
+        self.assertNotIn("agent-paper-inbox", rehearsal)
         self.assertIn('qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"', template)
         self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"', template)
         self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"\n                  stage_decision', template)

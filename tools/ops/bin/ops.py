@@ -8746,7 +8746,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         snapshot = load_document(snapshot_path, "Paper Input Snapshot")
         if (
             not isinstance(snapshot, dict)
-            or snapshot.get("agent_paper_input_schema_version") != 1
+            or snapshot.get("agent_paper_input_schema_version") != 2
             or snapshot.get("trading_date") != trading_date
             or snapshot.get("phase") != args.phase
             or not isinstance(snapshot.get("operational_release_id"), str)

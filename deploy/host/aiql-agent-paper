@@ -546,7 +546,7 @@ prepare_input() {
 
 rehearse_agent_paper_decision() {
   local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container=""
-  local -a capture_args
+  local -a capture_args handoff_args
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   trading_date=$(TZ=Asia/Taipei date +%F)
@@ -575,6 +575,7 @@ rehearse_agent_paper_decision() {
     --environment paper --repository-root /opt/aiql
     --task-context "$context_path" --phase "$phase"
     --market-bundle-sha256 "$bundle_sha"
+    --operation-log-db "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/capture-trace.sqlite3"
     --output "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then capture_args+=(--decision "$premarket_container"); fi
@@ -586,6 +587,15 @@ rehearse_agent_paper_decision() {
   rm -f "$bundle"
   run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"
   test -s "$output_root/paper-decision.json"
+  # Exercise the actual receiving gate on the isolated proposal. Development
+  # mode keeps this validation's logs out of the canonical Paper timeline;
+  # accept-decision validates only and does not publish to the trading inbox.
+  handoff_args=(paper-day accept-decision --environment development
+    --repository-root /opt/aiql --task-context "$context_path" --require-runtime-image
+    --input-snapshot "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json"
+    --decision "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json")
+  if test "$phase" = intraday; then handoff_args+=(--premarket-decision "$premarket_container"); fi
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime "${handoff_args[@]}"
   echo "Agent Paper zero-order decision rehearsal passed release_id=$release_id phase=$phase simulation=true live_effect=none"
   if test "$phase" = intraday; then rm -rf "$qa_root"; fi
 }
@@ -1066,7 +1076,7 @@ def sanitize_details(details):
         return {}
     safe = {}
     add_if(safe, details, "exit_code", lambda value: is_integer(value, 0, 255))
-    for key in ("input_tokens", "output_tokens", "cached_input_tokens"):
+    for key in ("input_tokens", "output_tokens", "cached_input_tokens", "market_file_count", "market_root_count"):
         add_if(safe, details, key, lambda value: is_integer(value, 0, 1_000_000_000))
     add_if(safe, details, "phase", lambda value: value in {"premarket", "intraday"})
     for key in (

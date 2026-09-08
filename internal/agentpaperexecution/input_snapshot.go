@@ -9,11 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
@@ -28,6 +27,7 @@ type AgentInputConfig struct {
 	Output                string
 	PreserveBrokerContext bool
 	Now                   func() time.Time
+	OperationLog          operationlog.Recorder
 }
 
 type inputSnapshotBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
@@ -36,14 +36,33 @@ func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agent
 	return captureAgentPaperInput(ctx, config, NewShioajiBroker)
 }
 
-func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBroker inputSnapshotBrokerFactory) (agentpaper.InputSnapshot, string, error) {
-	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.TaskContextPath == "" || config.Output == "" || len(config.MarketBundleSHA256) != 64 {
-		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
-	}
+func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBroker inputSnapshotBrokerFactory) (result agentpaper.InputSnapshot, checksum string, err error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
+	stage := "configuration"
+	defer func() {
+		if config.OperationLog == nil {
+			return
+		}
+		at := config.Now().In(agentTaipei())
+		event := operationlog.Event{Mode: "paper", TradingDate: at.Format(time.DateOnly), CycleID: "agent-paper-" + at.Format("20060102"), Component: "runtime", Stage: "input.capture." + stage, Status: "succeeded", OccurredAt: at}
+		if err != nil {
+			event.Status, event.ErrorCode = "failed", "input_"+stage+"_failed"
+		} else {
+			count := 0
+			for _, root := range result.MarketRoots {
+				count += root.FileCount
+			}
+			event.Details = map[string]any{"market_file_count": count, "market_root_count": len(result.MarketRoots)}
+		}
+		config.OperationLog.Record(event)
+	}()
+	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.TaskContextPath == "" || config.Output == "" || len(config.MarketBundleSHA256) != 64 {
+		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
+	}
 	now := config.Now().In(agentTaipei())
+	stage = "calendar"
 	calendar, err := tradingcalendar.Load(filepath.Join(config.RepositoryRoot, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("official trading calendar required")
@@ -52,11 +71,13 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if err != nil || !tradable {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("official trading date required")
 	}
+	stage = "context"
 	contextValue, contextSHA, err := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("active Agent Paper context required")
 	}
 	cycleID := "agent-paper-" + now.Format("20060102")
+	stage = "broker_context"
 	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now})
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
@@ -64,6 +85,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if !config.PreserveBrokerContext {
 		defer broker.Cleanup()
 	}
+	stage = "broker_snapshot"
 	position, err := broker.Snapshot(ctx, cycleID)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
@@ -71,30 +93,34 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if !position.Verified {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
-	marketFiles, err := agentInputMarketFiles(config.RepositoryRoot, contextValue.MarketEvidenceRoots())
+	stage = "market_evidence"
+	marketRoots, err := agentInputMarketRoots(config.RepositoryRoot, contextValue.MarketEvidenceRoots())
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
+	stage = "strategy_binding"
 	strategy, err := agentInputStrategy(config.RepositoryRoot, contextValue)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
 	snapshot := agentpaper.InputSnapshot{
-		SchemaVersion: 1, TradingDate: now.Format(time.DateOnly), Phase: config.Phase,
+		SchemaVersion: 2, TradingDate: now.Format(time.DateOnly), Phase: config.Phase,
 		IssuedAt: now, ExpiresAt: now.Add(25 * time.Minute), OperationalReleaseID: contextValue.ReleaseID(),
 		ExactImageDigest: config.RunningImageDigest, TaskContextSHA256: contextSHA, Strategy: strategy,
-		MarketFiles:        marketFiles,
+		MarketRoots:        marketRoots,
 		MarketBundleSHA256: config.MarketBundleSHA256,
 		Position:           agentpaper.PaperPosition{Verified: true, AsOf: position.AsOf, Contracts: position.Position, DailyRealizedPNLTWD: position.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: position.DailyUnrealizedPNLTWD, IdentifiersRedacted: true},
 		NewRiskPermitted:   config.Phase == agentpaper.PhasePremarket && position.Position == 0,
 		Simulation:         true, LiveEffect: "none",
 	}
 	if config.Phase == agentpaper.PhaseIntraday {
+		stage = "intraday_quote"
 		snapshot.ExpiresAt = now.Add(10 * time.Minute)
 		snapshot.IntradayQuote, err = broker.IntradayQuote(ctx)
 		if err != nil {
 			return agentpaper.InputSnapshot{}, "", err
 		}
+		stage = "premarket_binding"
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
 		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
 			return agentpaper.InputSnapshot{}, "", fmt.Errorf("valid same-day premarket decision required")
@@ -110,6 +136,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	// fresh validation clock so a legitimate snapshot from those intervening
 	// seconds is not mistaken for future-dated account evidence.
 	validationNow := config.Now().In(agentTaipei())
+	stage = "validation"
 	if err = agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, contextValue, validationNow); err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
@@ -118,6 +145,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		return agentpaper.InputSnapshot{}, "", err
 	}
 	raw = append(raw, '\n')
+	stage = "write"
 	if err = writeImmutable(config.Output, raw); err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
@@ -125,39 +153,14 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	return snapshot, hex.EncodeToString(value[:]), nil
 }
 
-func agentInputMarketFiles(root string, allowed []string) ([]agentpaper.EvidenceFile, error) {
-	result := []agentpaper.EvidenceFile{}
+func agentInputMarketRoots(root string, allowed []string) ([]agentpaper.MarketEvidenceRoot, error) {
+	result := []agentpaper.MarketEvidenceRoot{}
 	for _, relativeRoot := range allowed {
-		absoluteRoot := filepath.Join(root, filepath.FromSlash(relativeRoot))
-		err := filepath.WalkDir(absoluteRoot, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			extension := strings.ToLower(filepath.Ext(path))
-			if extension != ".json" && extension != ".jsonl" {
-				return nil
-			}
-			relative, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return relErr
-			}
-			checksum, hashErr := fileSHA(path)
-			if hashErr != nil {
-				return hashErr
-			}
-			result = append(result, agentpaper.EvidenceFile{Path: filepath.ToSlash(relative), SHA256: checksum})
-			return nil
-		})
+		evidence, err := agentpaper.FingerprintMarketRoot(root, relativeRoot)
 		if err != nil {
-			return nil, fmt.Errorf("market evidence unavailable: %w", err)
+			return nil, err
 		}
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
-	if len(result) == 0 || len(result) > 128 {
-		return nil, fmt.Errorf("market evidence count is invalid")
+		result = append(result, evidence)
 	}
 	return result, nil
 }

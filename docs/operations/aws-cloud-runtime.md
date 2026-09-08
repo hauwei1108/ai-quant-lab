@@ -54,6 +54,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 有界安全修復依 `rules/experimental-paper-fast-path.md` 完成受影響回歸與獨立檢視。現行 `agent-paper-rehearse` 在同 image／Context 的程序內，以同資料磁碟上的隔離 SQLite 執行控制生命週期與拒絕情境，結果追加至正式 SQLite 後移除暫存；這是控制演練，不是完整交易週期。`agent-paper-recovery-status` 同時查核零部位、零活動掛單與零未知委託狀態，任一不成立都保持暫停。
 
+資料或決策接線修復以現有 `agent-paper-rehearse-premarket-input` 與 `agent-paper-rehearse-intraday-input` 驗證真實資料擷取、Codex 產出及 `accept-decision` 接收。兩階段共用同一 Context，輸入、輸出與 capture log 留在隔離 QA 路徑，不發布正式 inbox 或建立交易 Cycle；這些盤外檢查不需等下一個交易日，也不能冒充準時執行的日盤結果。Input schema 2 以各個 Context 資料目錄的檔名、完整內容與檔案數指紋綁定所有 JSON／JSONL；不截斷歷史資料、不設定隨同步次數耗盡的逐檔清單上限。
+
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
 啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash；Plan 為 advice_only 時盤中只記錄建議缺失。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 在 11:20 執行資料與部位檢查；advice_only 時盤中 AI 意見不改變原定退出；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。

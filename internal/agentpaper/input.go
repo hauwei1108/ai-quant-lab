@@ -10,36 +10,30 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
 // InputSnapshot is the sanitized, immutable bridge from the Paper AWS
-// runtime to the decision-only GitHub job. It never contains credentials,
+// runtime to the decision-only container. It never contains credentials,
 // account identifiers, orders, or the Paper SQLite database.
 type InputSnapshot struct {
-	SchemaVersion           int             `json:"agent_paper_input_schema_version"`
-	TradingDate             string          `json:"trading_date"`
-	Phase                   Phase           `json:"phase"`
-	IssuedAt                time.Time       `json:"issued_at"`
-	ExpiresAt               time.Time       `json:"expires_at"`
-	OperationalReleaseID    string          `json:"operational_release_id"`
-	ExactImageDigest        string          `json:"exact_image_digest"`
-	TaskContextSHA256       string          `json:"task_context_sha256"`
-	Strategy                StrategyBinding `json:"strategy"`
-	MarketFiles             []EvidenceFile  `json:"market_files"`
-	MarketBundleSHA256      string          `json:"market_bundle_sha256"`
-	PremarketDecisionSHA256 string          `json:"premarket_decision_sha256,omitempty"`
-	Position                PaperPosition   `json:"paper_position"`
-	IntradayQuote           MarketQuote     `json:"intraday_quote,omitempty"`
-	NewRiskPermitted        bool            `json:"new_risk_permitted"`
-	Simulation              bool            `json:"simulation"`
-	LiveEffect              string          `json:"live_effect"`
-}
-
-type EvidenceFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	SchemaVersion           int                  `json:"agent_paper_input_schema_version"`
+	TradingDate             string               `json:"trading_date"`
+	Phase                   Phase                `json:"phase"`
+	IssuedAt                time.Time            `json:"issued_at"`
+	ExpiresAt               time.Time            `json:"expires_at"`
+	OperationalReleaseID    string               `json:"operational_release_id"`
+	ExactImageDigest        string               `json:"exact_image_digest"`
+	TaskContextSHA256       string               `json:"task_context_sha256"`
+	Strategy                StrategyBinding      `json:"strategy"`
+	MarketRoots             []MarketEvidenceRoot `json:"market_roots"`
+	MarketBundleSHA256      string               `json:"market_bundle_sha256"`
+	PremarketDecisionSHA256 string               `json:"premarket_decision_sha256,omitempty"`
+	Position                PaperPosition        `json:"paper_position"`
+	IntradayQuote           MarketQuote          `json:"intraday_quote,omitempty"`
+	NewRiskPermitted        bool                 `json:"new_risk_permitted"`
+	Simulation              bool                 `json:"simulation"`
+	LiveEffect              string               `json:"live_effect"`
 }
 
 type PaperPosition struct {
@@ -101,7 +95,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	issued := snapshot.IssuedAt.In(taipeiLocation())
 	expires := snapshot.ExpiresAt.In(taipeiLocation())
 	positionAsOf := snapshot.Position.AsOf.In(taipeiLocation())
-	if snapshot.SchemaVersion != 1 || snapshot.TradingDate != now.Format(time.DateOnly) || !validDate(snapshot.TradingDate) ||
+	if snapshot.SchemaVersion != 2 || snapshot.TradingDate != now.Format(time.DateOnly) || !validDate(snapshot.TradingDate) ||
 		!identifierPattern.MatchString(snapshot.OperationalReleaseID) || !imageDigestPattern.MatchString(snapshot.ExactImageDigest) ||
 		!hashPattern.MatchString(snapshot.TaskContextSHA256) || !snapshot.Simulation || snapshot.LiveEffect != "none" {
 		return fmt.Errorf("%w: input identity", ErrInvalidDecision)
@@ -118,15 +112,15 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {
 		return err
 	}
-	if len(snapshot.MarketFiles) == 0 || len(snapshot.MarketFiles) > 128 || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
+	if len(roots) == 0 || len(snapshot.MarketRoots) != len(roots) || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
 		return fmt.Errorf("%w: market evidence", ErrInvalidDecision)
 	}
 	seen := map[string]bool{}
-	for _, evidence := range snapshot.MarketFiles {
+	for _, evidence := range snapshot.MarketRoots {
 		clean := filepath.ToSlash(filepath.Clean(evidence.Path))
 		allowed := false
 		for _, root := range roots {
-			if strings.HasPrefix(clean, root+"/") {
+			if clean == root {
 				allowed = true
 				break
 			}
@@ -134,8 +128,8 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		if clean != evidence.Path || seen[clean] || !hashPattern.MatchString(evidence.SHA256) || !allowed {
 			return fmt.Errorf("%w: market evidence path", ErrInvalidDecision)
 		}
-		content, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(clean)))
-		if err != nil || digest(content) != evidence.SHA256 {
+		current, err := FingerprintMarketRoot(repositoryRoot, clean)
+		if err != nil || current != evidence {
 			return fmt.Errorf("%w: market evidence drift", ErrInvalidDecision)
 		}
 		seen[clean] = true
