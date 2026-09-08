@@ -19,6 +19,14 @@ func TestPerformanceCountsALossAfterKnownFees(t *testing.T) {
 	}
 }
 
+func TestCompleteCashCountRequiresTheSameResolvedDailyOutcome(t *testing.T) {
+	data := dashboardData{runtimeChainValid: true, tradingDate: "2026-09-08", agent: agentData{completed: true, dayResult: &dayResultEvidence{complete: true, fillCount: 0}}}
+	data.operationEvents = []operationEvent{{cycleID: "day", tradingDate: "2026-09-08", stage: "broker.final_reconcile", status: "failed", at: fixedNow()}}
+	if data.completed() || explicitCompleteCash(data) {
+		t.Fatal("cash counter/zero P&L ignored the unresolved daily failure")
+	}
+}
+
 func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t))

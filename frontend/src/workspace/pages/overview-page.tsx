@@ -47,7 +47,7 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
     <section className="desk-kpis" aria-label="交易與部位摘要">
       <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.today_realized_pnl_twd === null ? "尚未取得已實現損益" : "費用另列，不當作帳戶報酬率"} tone={pnlTone(pnl.today_realized_pnl_twd)} />
       <MetricTile label="最近核對部位" value={positionLabel} detail={position.as_of ? formatTime(position.as_of) + " 核對" : "尚無部位核對時間"} />
-      <MetricTile label="持倉未實現損益" value={formatMoney(position.unrealized_pnl_twd)} detail={position.contracts === 0 ? "最近核對時沒有持倉" : "依最近價格觀察"} tone={pnlTone(position.unrealized_pnl_twd)} />
+      <MetricTile label="持倉未實現損益" value={formatMoney(pnl.current_unrealized_pnl_twd)} detail={position.contracts === 0 ? "最近核對時沒有持倉" : "依最近價格觀察"} tone={pnlTone(pnl.current_unrealized_pnl_twd)} />
       <MetricTile label="可計算完整交易" value={formatNumber(performance?.metrics.verified_trades)} detail={formatNumber(performance?.metrics.partial_records) + " 筆紀錄仍有欄位缺漏"} />
     </section>
     <div className="desk-main-grid">

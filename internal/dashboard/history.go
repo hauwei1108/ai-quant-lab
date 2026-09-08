@@ -1035,6 +1035,9 @@ func (s evidenceSnapshot) projectDay(date string, rows []HistoricalTrade) histor
 }
 
 func explicitCompleteCash(data dashboardData) bool {
+	if !data.completed() {
+		return false
+	}
 	if data.agent.dayResult != nil && data.agent.dayResult.complete && data.agent.dayResult.fillCount == 0 {
 		return true
 	}
