@@ -5,6 +5,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -261,6 +262,48 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn('case "$command_status" in', self.workflow)
         self.assertIn("Success) break", self.workflow)
         self.assertIn("Cancelled|Cancelling|Failed|TimedOut) break", self.workflow)
+
+    def test_cloud_operations_waits_for_terminal_status_without_redispatch(self) -> None:
+        workflow = yaml.safe_load((ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8"))
+        script = next(step["run"] for step in workflow["jobs"]["run-bounded-operation"]["steps"] if step.get("name") == "Run fixed SSM operation")
+        bash = str(pathlib.Path(r"C:\Program Files\Git\bin\bash.exe")) if os.name == "nt" else shutil.which("bash")
+        if not bash or not pathlib.Path(bash).exists():
+            self.skipTest("bash is required for the operations wait contract")
+        # Drive the actual workflow shell beyond the old 100-second wait,
+        # through a terminal failure, and through its complete bounded timeout.
+        harness = r'''
+set -euo pipefail
+aws() {
+  if test "$2" = send-command; then
+    echo dispatch >>dispatches
+    echo test-command-id
+  elif test "$2" = wait; then
+    echo 'old waiter expired' >&2
+    return 1
+  elif [[ "$*" == *"--query Status"* ]]; then
+    count=$(cat polls)
+    count=$((count + 1))
+    echo "$count" >polls
+    if test "$count" -le "$FAKE_PENDING_POLLS"; then echo InProgress; else echo "$FAKE_TERMINAL"; fi
+  else
+    count=$(cat polls)
+    state="$FAKE_TERMINAL"
+    if test "$count" -le "$FAKE_PENDING_POLLS"; then state=InProgress; fi
+    printf '{"status":"%s","response_code":%s,"stdout":"result","stderr":""}\n' "$state" "$FAKE_RESPONSE_CODE"
+  fi
+}
+sleep() { return 0; }
+''' + script
+        for pending, terminal, response_code, success in ((12, "Success", 0, True), (2, "Failed", 1, False), (2, "Success", 1, False), (1000, "Success", 0, False)):
+            with self.subTest(pending=pending, terminal=terminal, response_code=response_code), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory)
+                (path / "polls").write_text("0", encoding="utf-8")
+                env = dict(os.environ, FAKE_PENDING_POLLS=str(pending), FAKE_TERMINAL=terminal, FAKE_RESPONSE_CODE=str(response_code))
+                env.update({name: "test" for name in ("ACTION", "REQUEST", "RUNTIME_ENVIRONMENT", "LINES", "RELATIVE_PATH", "OBJECT_KEY", "INSTANCE_ID", "DOCUMENT_NAME")})
+                result = subprocess.run([bash, "-s"], input=harness, text=True, capture_output=True, cwd=directory, env=env, timeout=30)
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+                self.assertEqual((path / "dispatches").read_text().splitlines(), ["dispatch"])
+                self.assertEqual(int((path / "polls").read_text()), min(pending + 1, 120))
 
     def test_release_reclaims_only_unused_docker_images_before_candidate_pull(self) -> None:
         script = self.host_control_script
