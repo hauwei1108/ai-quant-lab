@@ -25,6 +25,9 @@ func TestCompleteCashCountRequiresTheSameResolvedDailyOutcome(t *testing.T) {
 	if data.completed() || explicitCompleteCash(data) {
 		t.Fatal("cash counter/zero P&L ignored the unresolved daily failure")
 	}
+	if pnl := data.pnl(); pnl.todayRealized != nil || pnl.todayFees != nil {
+		t.Fatal("daily P&L fabricated zero for an unresolved cash outcome")
+	}
 }
 
 func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {

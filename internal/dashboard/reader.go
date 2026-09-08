@@ -602,7 +602,7 @@ func (d dashboardData) pnl() pnlData {
 	if d.position.dailyRealized != nil {
 		result.todayRealized = d.position.dailyRealized
 	}
-	if !todayKnown && d.agent.dayResult != nil && d.agent.dayResult.complete && d.agent.dayResult.fillCount == 0 {
+	if !todayKnown && explicitCompleteCash(d) {
 		todayKnown = true
 		todayRealized, todayFees = 0, 0
 	}
