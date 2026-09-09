@@ -1,22 +1,34 @@
-name: On-demand Paper Runtime Release
+name: Build Verified Component Image
 
 on:
   workflow_dispatch:
+    inputs:
+      component:
+        description: Component to build; this workflow never deploys
+        required: true
+        default: runtime
+        type: choice
+        options: [runtime, dashboard]
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: cloud-runtime-release
+  group: cloud-build-${{ inputs.component }}
   cancel-in-progress: false
 
 jobs:
-  build-verify-release:
+  build-verify-image:
     runs-on: ubuntu-latest
     environment: runtime-release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify component deployment isolation without AWS effects
+        run: |
+          python -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python -B -m unittest tests.cloud.test_component_releases
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
@@ -36,10 +48,13 @@ jobs:
           context: .
           file: deploy/container/Dockerfile
           platforms: linux/arm64
+          target: ${{ inputs.component }}
+          cache-from: type=gha,scope=${{ inputs.component }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.component }}
           push: true
           provenance: mode=max
           sbom: true
-          tags: ${{ vars.AWS_ECR_REPOSITORY_URI }}:sha-${{ github.sha }}-${{ github.run_attempt }}
+          tags: ${{ vars.AWS_ECR_REPOSITORY_URI }}:${{ inputs.component }}-sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Block vulnerable ARM64 image
         env:
@@ -79,23 +94,10 @@ jobs:
           test "$critical" -eq 0
           test "$high" -eq 0
 
-      - name: Validate, release, and automatically roll back on failure
+      - name: Report the verified immutable artifact
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
-          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
-          DOCUMENT_NAME: ${{ vars.AWS_RELEASE_DOCUMENT_NAME }}
+          COMPONENT: ${{ inputs.component }}
         run: |
-          set -euo pipefail
-          parameters=$(jq -nc --arg image "$IMAGE" '{ImageDigest:[$image]}')
-          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$DOCUMENT_NAME" --parameters "$parameters" --query Command.CommandId --output text)
-          command_status=Pending
-          for attempt in $(seq 1 180); do
-            command_status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || true)
-            case "$command_status" in
-              Success) break ;;
-              Cancelled|Cancelling|Failed|TimedOut) break ;;
-            esac
-            sleep 10
-          done
-          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'
-          test "$command_status" = Success
+          printf 'verified_component=%s image=%s deployed=false\n' "$COMPONENT" "$IMAGE"
+          printf 'Component: %s\n\nImage: `%s`\n\nDeployment has not been requested.\n' "$COMPONENT" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"

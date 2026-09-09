@@ -19,6 +19,7 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - `deploy/aws/template.yaml`
 - `deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`
+- `.github/workflows/cloud-deploy.yml`
 - `.github/workflows/cloud-operations.yml`
 
 ## 不可突破的邊界
@@ -53,14 +54,14 @@ Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 
 - 先判定 `rules/experimental-paper-fast-path.md` 的有界修復條件。符合者完成受影響安全回歸、獨立檢視與最終 exact Runtime 的零交易演練後，依原批准範圍恢復 Paper；正式日盤結果於實際發生後記錄，不在進場前製造成交。
 
-- 只改 Dashboard、Repository 文件或不進 Image 的旁路控制面：不 dispatch Runtime release，只做目標測試。
+- Dashboard 使用獨立 build target 與 deployment target；純文件不部署。純研究變更只更新 Development，不替換 Paper；共享正式 Signal 實作改變仍按交易相依驗證。
 - 改進 Image 的 Log／觀察性但不改變 Strategy、Risk、Broker、Execution、委託或平倉：執行 Image 建置、掃描、Development／Paper health 與目標測試，不要求完整交易日。
 - 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，必須完成對應完整 Paper 流程與 Operational Release。
 
 1. 在可驗證批次邊界 commit 並 push 候選分支；確認 CI 測試通過。
-2. 合併至 `main` 後，只有在任務明確需要發布時才 dispatch `.github/workflows/cloud-runtime.yml`；Workflow 建置 ARM64 image、掃描 child digest 並呼叫固定 `RuntimeReleaseDocument`。一般 push 不發布。
-3. AWS Host 依序做真實 Shioaji 唯讀驗證、Development health、Paper exact-digest health。
-4. 成功時確認 Development stopped、Paper healthy、Live stopped、Host Broker socket 只掛 Paper、兩側 digest 一致、所有 Alarm 正常。
+2. `.github/workflows/cloud-runtime.yml` 只建置指定 `runtime|dashboard` 映像、掃描 child digest，不部署。要發布時，另 dispatch `.github/workflows/cloud-deploy.yml`，明確提供已驗證 digest 與 `development|dashboard|paper` 目標；一般 push 不發布，省略目標不能預設為 Paper。
+3. Development／Dashboard 只變更自己的版本與程序，失敗恢復原目標，並核對 Paper image／Context／timers／Broker 與 Live 狀態不變。它們不要求 Paper 暫停、Broker 驗證或交易週期。
+4. Paper 先做隔離候選 Runtime health，之後才取得 Paper 發布鎖、執行真實 Shioaji 唯讀驗證及 Paper exact-digest health。此健康檢查不替代指定策略的完整安全驗證。Paper 發布不再替換 Development。
 5. 失敗時確認 Workflow 為 failed，舊 Paper exact digest 仍 healthy；若 rollback 失敗，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
 
 Image 發布結果本身不能證明 Paper 或 Live 已啟用；只有另經已授權正式控制面操作與狀態驗證，才可回報實際啟用結果。第一次 Live、提高硬風險上限或重大異常後重啟仍須本人批准。

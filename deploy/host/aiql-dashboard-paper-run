@@ -4,7 +4,7 @@ set -euo pipefail
 readonly REGION=ap-east-2
 readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
 readonly RUNTIME_DIR=/srv/aiql/paper/runtime
-readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/paper.current
+readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
 export AWS_PAGER=""
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
@@ -27,6 +27,7 @@ aws secretsmanager get-secret-value \
   --query SecretString \
   --output text |
   docker run --rm --interactive \
+    --entrypoint /opt/aiql/bin/aiql-dashboard \
     --name aiql-dashboard-paper \
     --network host \
     --user 10001:10001 \
@@ -44,4 +45,4 @@ aws secretsmanager get-secret-value \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
     "${research_args[@]}" \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
-    "$image" aiql-dashboard
+    "$image"

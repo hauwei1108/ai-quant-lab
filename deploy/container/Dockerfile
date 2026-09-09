@@ -11,26 +11,41 @@ RUN npm run contract && npm run typecheck && \
     AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run build && \
     AIQL_DASHBOARD_WEB_OUT_DIR=/out/dashboard-web npm run verify:artifact
 
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS go-build
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS go-deps
 
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+
+FROM go-deps AS runtime-go-build
+ARG TARGETOS
+ARG TARGETARCH
 COPY . .
-COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
-RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/cloudruntime ./internal/hosttool ./internal/dashboard ./cmd/quant-cloud-runtime ./cmd/quant-host-tool ./cmd/aiql-dashboard && \
+RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-runtime ./cmd/quant-runtime && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report
 
 RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-$package.test ./internal/$package; \
     done
+
+FROM go-deps AS dashboard-go-build
+ARG TARGETOS
+ARG TARGETARCH
+COPY cmd/aiql-dashboard ./cmd/aiql-dashboard
+COPY frontend/contract ./frontend/contract
+COPY internal ./internal
+COPY strategies ./strategies
+COPY workspace ./workspace
+COPY rules ./rules
+COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
+RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
 FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS python-deps
 
@@ -70,13 +85,27 @@ RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
     codex-responses-api-proxy --help >/dev/null && \
     codex --version
 
-FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83
+FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS component-base
 
 USER 0
 RUN apk upgrade --no-cache && \
-    apk add --no-cache ca-certificates libgomp libstdc++ tzdata bash jq && \
+    apk add --no-cache ca-certificates tzdata && \
     addgroup -g 10001 aiql && \
     adduser -D -u 10001 -G aiql -h /home/aiql aiql
+WORKDIR /opt/aiql
+
+FROM component-base AS dashboard
+LABEL org.aiql.component=dashboard
+COPY --from=dashboard-go-build --chown=aiql:aiql /out/aiql-dashboard /opt/aiql/bin/aiql-dashboard
+COPY --chown=aiql:aiql strategies ./strategies
+COPY --chown=root:root deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/
+ENV PATH="/opt/aiql/bin:${PATH}" HOME=/home/aiql
+USER 10001:10001
+ENTRYPOINT ["/opt/aiql/bin/aiql-dashboard"]
+
+FROM component-base AS runtime
+LABEL org.aiql.component=runtime
+RUN apk add --no-cache libgomp libstdc++ bash jq
 COPY --from=python-deps /opt/venv /opt/venv
 COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=codex-deps /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
@@ -99,15 +128,14 @@ COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
-COPY --chown=root:root deploy/host/aiql-agent-paper deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/
+COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/
 COPY --chown=root:root deploy/host/trial_qa.py /opt/aiql/host-control/trial_qa.py
 RUN mkdir -p /opt/aiql/deploy/host && ln -s /opt/aiql/host-control/aiql-agent-paper /opt/aiql/deploy/host/aiql-agent-paper
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
-COPY --from=go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
+COPY --from=runtime-go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/host-control/aiql-agent-paper /opt/aiql/host-control/aiql-dashboard-paper-run /opt/aiql/host-control/aiql-dashboard.service && \
-    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/host-control/aiql-agent-paper /opt/aiql/host-control/aiql-dashboard-paper-run && \
-    chmod 0644 /opt/aiql/host-control/aiql-dashboard.service
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/host-control/aiql-agent-paper && \
+    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/host-control/aiql-agent-paper
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     HOME=/home/aiql \

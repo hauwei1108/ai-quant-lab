@@ -3,6 +3,7 @@
 !.github/
 !.github/workflows/
 !.github/workflows/cloud-runtime.yml
+!.github/workflows/cloud-deploy.yml
 .agents
 .index-validation
 .venv

@@ -413,7 +413,10 @@ Resources:
       Parameters:
         commands:
           - !Sub |
-              cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
+              set -eu
+              host_control_tmp=$(mktemp /usr/local/bin/.aiql-host.XXXXXX)
+              trap 'code=$?; rm -f "$host_control_tmp"; exit "$code"' EXIT
+              cat >"$host_control_tmp" <<'AIQL_HOST'
               #!/bin/bash
               set -euo pipefail
               REGION="${AWS::Region}"
@@ -856,17 +859,6 @@ Resources:
                   release_alert "AI Quant Lab candidate validation failed; current Paper release was not changed."
                   return 1
                 fi
-                if ! deploy_container development "$image" || ! start_container development; then
-                  release_alert "AI Quant Lab development deployment failed; current Paper release was not changed."
-                  return 1
-                fi
-                if ! wait_healthy development; then
-                  docker rm -f aiql-development >/dev/null 2>&1 || true
-                  release_alert "AI Quant Lab development health check failed; current Paper release was not changed."
-                  return 1
-                fi
-                docker stop -t 20 aiql-development >/dev/null 2>&1 || true
-
                 require_paper_services_idle
                 if deploy_container paper "$image" && wait_healthy paper && install_agent_paper_host_control required; then
                   if test -e "$RECOVERY_GATE"; then recovery_gate_retained=true; fi
@@ -895,6 +887,219 @@ Resources:
                 return 1
               }
 
+              component_protected_state() {
+                local unit path
+                {
+                  if test -f /srv/aiql/deployments/paper.current; then cat /srv/aiql/deployments/paper.current || return 1; else echo paper-pointer-absent; fi
+                  protected_container_row "$(container_name paper)" || return 1
+                  protected_container_row aiql-live || return 1
+                  systemctl show aiql-host-broker.service --property=MainPID --property=ActiveEnterTimestampMonotonic || return 1
+                  for path in /srv/aiql/paper/runtime/agent-paper-runtime-context.json /srv/aiql/paper/runtime/qualified-single-day-paper-trial-runtime-context.json; do
+                    if test -f "$path"; then sha256sum "$path" || return 1; else printf 'absent:%s\n' "$path"; fi
+                  done
+                  for unit in aiql-agent-paper-decision-premarket aiql-agent-paper-decision-intraday aiql-agent-paper-session aiql-agent-paper-eod aiql-qualified-paper-trial-decision-premarket aiql-qualified-paper-trial-decision-intraday aiql-qualified-paper-trial-session aiql-qualified-paper-trial-eod; do
+                    systemctl show "$unit.timer" --property=UnitFileState --property=ActiveState || return 1
+                  done
+                } | sha256sum | awk '{print $1}'
+              }
+
+              protected_container_row() {
+                local name="$1" found
+                found=$(docker ps -a --filter "name=^/$name$" --format '{{.Names}}') || return 1
+                if test -z "$found"; then printf 'container-absent:%s\n' "$name"; return 0; fi
+                test "$found" = "$name" || return 1
+                docker inspect --format '{{.Id}} {{.Image}} {{.State.Status}} {{.State.StartedAt}}' "$name"
+              }
+
+              require_component_image() {
+                local image="$1" component="$2" actual path
+                require_image_digest "$image"
+                docker pull "$image" >/dev/null || return 1
+                actual=$(docker image inspect --format '{{index .Config.Labels "org.aiql.component"}}' "$image") || return 1
+                # Only the already selected/previous legacy Runtime may omit the
+                # new component label; this preserves exact-digest recovery.
+                if test "$component" = runtime && { test -z "$actual" || test "$actual" = '<no value>'; }; then
+                  for path in /srv/aiql/deployments/paper.current /srv/aiql/deployments/paper.previous; do
+                    if test -f "$path" && test "$(cat "$path")" = "$image"; then return 0; fi
+                  done
+                fi
+                test "$actual" = "$component" || { echo "image component does not match deployment target" >&2; return 1; }
+              }
+
+              verify_runtime_candidate() (
+                set -e
+                local image="$1" before directory name attempt
+                before=$(component_protected_state)
+                require_component_image "$image" runtime
+                directory=$(mktemp -d /var/lib/aiql-host/candidate.XXXXXX)
+                name="aiql-runtime-candidate-$$"
+                finish_candidate() {
+                  local code=$?
+                  trap - EXIT
+                  docker rm -f "$name" >/dev/null 2>&1 || true
+                  # This is the fresh directory created by this invocation.
+                  find "$directory" -maxdepth 1 -type f -delete
+                  rmdir "$directory"
+                  exit "$code"
+                }
+                trap finish_candidate EXIT
+                chown 10001:10001 "$directory"
+                docker create --name "$name" --network none --read-only --user 10001:10001 \
+                  --memory 512m --cpus 1 --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges:true \
+                  --tmpfs /tmp:rw,nosuid,nodev,size=256m --tmpfs /run/aiql:rw,nosuid,nodev,uid=10001,gid=10001 \
+                  --env AIQL_ENVIRONMENT=development --env AIQL_INITIALIZE_DB=true \
+                  --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none \
+                  --mount "type=bind,source=$directory,target=/var/lib/aiql" "$image" >/dev/null
+                docker start "$name" >/dev/null
+                healthy=false
+                for attempt in $(seq 1 18); do
+                  if docker exec "$name" /opt/aiql/bin/entrypoint quant-cloud-runtime check --environment development --db /var/lib/aiql/runtime.sqlite3 >/dev/null 2>&1; then healthy=true; break; fi
+                  sleep 2
+                done
+                test "$healthy" = true
+                test "$before" = "$(component_protected_state)"
+                printf '{"status":"candidate_verified","image":"%s","protected_paper_state_unchanged":true,"broker_access":false,"live_effect":"none"}\n' "$image"
+              )
+
+              release_development() (
+                set -e
+                local image="$1" before previous="" was_running=false complete=false changed=false rollback=false
+                before=$(component_protected_state)
+                require_component_image "$image" runtime
+                if test -s /srv/aiql/deployments/development.current; then previous=$(cat /srv/aiql/deployments/development.current); fi
+                if test "$(docker inspect --format '{{.State.Status}}' aiql-development 2>/dev/null || true)" = running; then was_running=true; fi
+                finish_development() {
+                  local code=$?
+                  trap - EXIT
+                  if test "$complete" != true && test "$changed" = true; then
+                    set +e
+                    if test -n "$previous"; then
+                      deploy_container development "$previous"
+                      docker start aiql-development >/dev/null
+                      if wait_healthy development && test "$(docker inspect --format '{{.Config.Image}}' aiql-development)" = "$previous" && test "$(cat /srv/aiql/deployments/development.current)" = "$previous"; then rollback=true; fi
+                      if test "$was_running" != true || test "$rollback" != true; then
+                        docker stop -t 20 aiql-development >/dev/null 2>&1 || rollback=false
+                        test "$(docker inspect --format '{{.State.Status}}' aiql-development)" = exited || rollback=false
+                      fi
+                    else
+                      docker rm -f aiql-development >/dev/null 2>&1
+                      rm -f /srv/aiql/deployments/development.current
+                    fi
+                    printf 'development_release_failed rollback=%s paper_mutation_requested=false\n' "$rollback" >&2
+                  fi
+                  exit "$code"
+                }
+                trap finish_development EXIT
+                changed=true
+                deploy_container development "$image"
+                docker start aiql-development >/dev/null
+                wait_healthy development
+                docker stop -t 20 aiql-development >/dev/null
+                test "$before" = "$(component_protected_state)" || { echo "protected Paper state changed during Development release" >&2; exit 1; }
+                complete=true
+                printf '{"status":"deployed","target":"development","image":"%s","protected_paper_state_unchanged":true,"live_effect":"none"}\n' "$image"
+              )
+
+              release_dashboard() (
+                set -e
+                local image="$1" before backup carrier complete=false changed=false had_pointer=false rollback=false
+                local had_runner=false had_unit=false was_enabled=false was_active=false previous_image=""
+                before=$(component_protected_state)
+                require_component_image "$image" dashboard
+                backup=$(mktemp -d /var/lib/aiql-host/dashboard-release.XXXXXX)
+                carrier="aiql-dashboard-release-$$"
+                finish_dashboard() {
+                  local code=$? restore_ok=true active_state=""
+                  trap - EXIT
+                  if test "$complete" != true && test "$changed" = true; then
+                    set +e
+                    systemctl stop aiql-dashboard.service >/dev/null 2>&1
+                    systemctl disable aiql-dashboard.service >/dev/null 2>&1
+                    if test "$had_pointer" = true; then
+                      cp "$backup/previous" /srv/aiql/deployments/dashboard.current && cmp -s "$backup/previous" /srv/aiql/deployments/dashboard.current || restore_ok=false
+                    else
+                      rm -f /srv/aiql/deployments/dashboard.current && test ! -e /srv/aiql/deployments/dashboard.current || restore_ok=false
+                    fi
+                    if test "$had_runner" = true; then
+                      install -m 0755 "$backup/runner" /usr/local/bin/aiql-dashboard-paper-run && cmp -s "$backup/runner" /usr/local/bin/aiql-dashboard-paper-run || restore_ok=false
+                    else
+                      rm -f /usr/local/bin/aiql-dashboard-paper-run && test ! -e /usr/local/bin/aiql-dashboard-paper-run || restore_ok=false
+                    fi
+                    if test "$had_unit" = true; then
+                      install -m 0644 "$backup/unit" /etc/systemd/system/aiql-dashboard.service && cmp -s "$backup/unit" /etc/systemd/system/aiql-dashboard.service || restore_ok=false
+                    else
+                      rm -f /etc/systemd/system/aiql-dashboard.service && test ! -e /etc/systemd/system/aiql-dashboard.service || restore_ok=false
+                    fi
+                    systemctl daemon-reload || restore_ok=false
+                    if test "$had_unit" = true; then
+                      if test "$was_enabled" = true; then
+                        systemctl enable aiql-dashboard.service >/dev/null && systemctl is-enabled --quiet aiql-dashboard.service || restore_ok=false
+                      else
+                        systemctl disable aiql-dashboard.service >/dev/null || restore_ok=false
+                        test "$(systemctl is-enabled aiql-dashboard.service 2>/dev/null)" = disabled || restore_ok=false
+                      fi
+                      if test "$restore_ok" = true && test "$was_active" = true; then
+                        systemctl restart aiql-dashboard.service && wait_dashboard_healthy && test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$previous_image" && rollback=true
+                      elif test "$was_active" != true; then
+                        active_state=$(systemctl show aiql-dashboard.service --property=ActiveState --value) || restore_ok=false
+                        test "$restore_ok" = true && test "$active_state" = inactive && rollback=true
+                      fi
+                    else
+                      test "$restore_ok" = true && rollback=true
+                    fi
+                    if test "$rollback" != true; then systemctl stop aiql-dashboard.service >/dev/null 2>&1 || true; fi
+                    printf 'dashboard_release_failed rollback=%s paper_mutation_requested=false\n' "$rollback" >&2
+                  fi
+                  docker rm -f "$carrier" >/dev/null 2>&1 || true
+                  rm -f "$backup/previous" "$backup/runner" "$backup/unit" "$backup/new-runner" "$backup/new-unit"
+                  rmdir "$backup"
+                  exit "$code"
+                }
+                trap finish_dashboard EXIT
+                if test -s /srv/aiql/deployments/dashboard.current; then
+                  cp /srv/aiql/deployments/dashboard.current "$backup/previous"
+                  had_pointer=true
+                fi
+                if test -e /usr/local/bin/aiql-dashboard-paper-run; then cp /usr/local/bin/aiql-dashboard-paper-run "$backup/runner"; had_runner=true; fi
+                if test -e /etc/systemd/system/aiql-dashboard.service; then
+                  cp /etc/systemd/system/aiql-dashboard.service "$backup/unit"; had_unit=true
+                  if systemctl is-enabled --quiet aiql-dashboard.service; then was_enabled=true; fi
+                  if systemctl is-active --quiet aiql-dashboard.service; then
+                    was_active=true
+                    previous_image=$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)
+                  fi
+                fi
+                docker create --name "$carrier" --network none --entrypoint /bin/true "$image" >/dev/null
+                docker cp "$carrier:/opt/aiql/host-control/aiql-dashboard-paper-run" "$backup/new-runner"
+                docker cp "$carrier:/opt/aiql/host-control/aiql-dashboard.service" "$backup/new-unit"
+                test -f "$backup/new-runner" && test ! -L "$backup/new-runner"
+                test -f "$backup/new-unit" && test ! -L "$backup/new-unit"
+                changed=true
+                if test "$had_unit" = true; then systemctl stop aiql-dashboard.service; fi
+                install -m 0755 "$backup/new-runner" /usr/local/bin/aiql-dashboard-paper-run
+                install -m 0644 "$backup/new-unit" /etc/systemd/system/aiql-dashboard.service
+                printf '%s\n' "$image" > /srv/aiql/deployments/dashboard.current.pending
+                mv /srv/aiql/deployments/dashboard.current.pending /srv/aiql/deployments/dashboard.current
+                systemctl daemon-reload
+                systemctl enable aiql-dashboard.service >/dev/null
+                systemctl restart aiql-dashboard.service
+                wait_dashboard_healthy
+                test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$image"
+                test "$before" = "$(component_protected_state)" || { echo "protected Paper state changed during Dashboard release" >&2; exit 1; }
+                complete=true
+                printf '{"status":"deployed","target":"dashboard","image":"%s","protected_paper_state_unchanged":true,"live_effect":"none"}\n' "$image"
+              )
+
+              wait_dashboard_healthy() {
+                local attempt response
+                for attempt in $(seq 1 18); do
+                  if response=$(curl --fail --silent --max-time 2 http://127.0.0.1:8088/healthz) &&
+                     printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null; then return 0; fi
+                  sleep 2
+                done
+                return 1
+              }
+
               stage_live_from_paper() {
                 local image paper_container paper_image paper_state state
                 test -s /srv/aiql/deployments/paper.current || { echo "no current exact Paper digest" >&2; return 1; }
@@ -915,6 +1120,31 @@ Resources:
               shift
               case "$action" in
                 status|logs|container-name) ;;
+                run-tool|release-development|sync-data|upload-artifact)
+                  exec 9>/var/lib/aiql-host/development-control.lock
+                  flock -x 9
+                  ;;
+                release-dashboard)
+                  exec 9>/var/lib/aiql-host/dashboard-control.lock
+                  flock -x 9
+                  ;;
+                verify-runtime)
+                  exec 9>/var/lib/aiql-host/candidate-control.lock
+                  flock -x 9
+                  ;;
+                deploy|start|stop)
+                  test "$#" -ge 1 || exit 2
+                  if test "$1" = development; then
+                    exec 9>/var/lib/aiql-host/development-control.lock
+                  else
+                    exec 9>"$CONTROL_LOCK"
+                  fi
+                  flock -x 9
+                  if test "$1" != development && test -e "$RECOVERY_GATE"; then
+                    echo "recovery in progress; use the approved release recovery path" >&2
+                    exit 1
+                  fi
+                  ;;
                 run-host-tool|recover-agent-paper-context|release)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
@@ -933,6 +1163,18 @@ Resources:
                   ;;
               esac
               case "$action" in
+                verify-runtime)
+                  test "$#" -eq 1 || exit 2
+                  verify_runtime_candidate "$1"
+                  ;;
+                release-development)
+                  test "$#" -eq 1 || exit 2
+                  release_development "$1"
+                  ;;
+                release-dashboard)
+                  test "$#" -eq 1 || exit 2
+                  release_dashboard "$1"
+                  ;;
                 deploy)
                   test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
                   test "$1" != live || { echo "direct Live deployment is forbidden; use stage-live" >&2; exit 2; }
@@ -1055,9 +1297,14 @@ Resources:
                   ;;
               esac
               AIQL_HOST
-              chmod 0755 /usr/local/bin/aiql-host
+              bash -n "$host_control_tmp"
+              chmod 0755 "$host_control_tmp"
+              mv -f "$host_control_tmp" /usr/local/bin/aiql-host
+              trap - EXIT
 
-              cat >/usr/local/bin/aiql-watchdog <<'AIQL_WATCHDOG'
+              watchdog_tmp=$(mktemp /usr/local/bin/.aiql-watchdog.XXXXXX)
+              trap 'code=$?; rm -f "$watchdog_tmp"; exit "$code"' EXIT
+              cat >"$watchdog_tmp" <<'AIQL_WATCHDOG'
               #!/bin/bash
               set -euo pipefail
               REGION="${AWS::Region}"
@@ -1102,7 +1349,10 @@ Resources:
                 --metric-data "MetricName=LiveSkeletonStopped,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$live_metric,Unit=Count"
               test "$metric" -eq 1 && test "$live_metric" -eq 1
               AIQL_WATCHDOG
-              chmod 0755 /usr/local/bin/aiql-watchdog
+              bash -n "$watchdog_tmp"
+              chmod 0755 "$watchdog_tmp"
+              mv -f "$watchdog_tmp" /usr/local/bin/aiql-watchdog
+              trap - EXIT
               cat >/etc/systemd/system/aiql-watchdog.service <<'WATCHDOG_SERVICE'
               [Unit]
               Description=AI Quant Lab Paper container watchdog
@@ -1544,12 +1794,17 @@ Resources:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
+      UpdateMethod: NewVersion
       Name: !Sub ${ProjectName}-release-runtime
       TargetType: /AWS::EC2::Instance
       Content:
         schemaVersion: "2.2"
-        description: Validate and release one exact immutable image with automatic fail-closed rollback.
+        description: Release one verified immutable image to its exact target; other components remain unchanged.
         parameters:
+          Target:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues: [development, dashboard, paper]
           ImageDigest:
             type: String
             interpolationType: ENV_VAR
@@ -1559,7 +1814,16 @@ Resources:
             name: releaseRuntime
             inputs:
               runCommand:
-                - sudo /usr/local/bin/aiql-host release "$SSM_ImageDigest"
+                - |
+                    case "$SSM_Target" in
+                      development) sudo /usr/local/bin/aiql-host release-development "$SSM_ImageDigest" ;;
+                      dashboard) sudo /usr/local/bin/aiql-host release-dashboard "$SSM_ImageDigest" ;;
+                      paper)
+                        sudo /usr/local/bin/aiql-host verify-runtime "$SSM_ImageDigest" &&
+                          sudo /usr/local/bin/aiql-host release "$SSM_ImageDigest"
+                        ;;
+                      *) exit 2 ;;
+                    esac
 
   LivePromotionDocument:
     Type: AWS::SSM::Document

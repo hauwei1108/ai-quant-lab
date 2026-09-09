@@ -94,7 +94,7 @@ docs/         架構與其他說明文件
 - Strategy Qualification 與 Experimental Paper Fast Path 已建立；固定策略可在守住既有商品、Session、Risk、Broker 與 Live 邊界下快速進入真實交易日驗收。
 - 通過至少一個完整 Experimental Paper 交易日的策略，可進入受限 Paper Strategy Pool；Portfolio Agent 每日最多選一個符合 Regime 的策略，也可以選 Cash，盤中不得換策略。
 - AWS Operational Runtime 已承接 Paper operating day、Decision Validation、Risk、Broker、Position、EOD Safety、Reconciliation、Recovery 與 SQLite Evidence。
-- GitHub Actions 主要負責 Runtime 發布與受控 Cloud Operations；交易 Runtime Image 採 Linux ARM64 immutable image、ECR 掃描與 SSM 部署／回復流程。
+- GitHub Actions 分開建置與指定目標部署；Dashboard／Development 可獨立更新，Paper 使用 Linux ARM64 immutable image、ECR 掃描與固定 SSM 部署／回復流程。
 - Live Trading 預設關閉；任何 Paper 成果都不自動授予 Live 權限。
 
 下一階段依序改善 Paper 可靠性、研究處置與試驗歷史、以及 AI 的增量效果比較。多策略動態配置、多日聯合避險、更多 Agent 與大型模型平台延後；上方策略池流程描述既有演進方向，並非目前日常 Paper 已具備的完整運作成果。工作範圍見 `workspace/decisions/2026-09-07-personal-quant-reliability-and-research.md`。

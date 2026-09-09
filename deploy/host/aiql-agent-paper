@@ -1605,35 +1605,6 @@ AGENT_PAPER_GLOBAL_LOG_PATH
     return 0
 }
 
-install_dashboard_paper_service() {
-    local temporary
-    temporary=$(mktemp /usr/local/bin/.aiql-dashboard-paper-run-XXXXXX 2>/dev/null) || return 1
-    if ! docker cp "$PAPER_CONTAINER:/opt/aiql/host-control/aiql-dashboard-paper-run" "$temporary" >/dev/null 2>&1; then
-      rm -f "$temporary" >/dev/null 2>&1 || true
-      return 1
-    fi
-    chmod 0755 "$temporary" >/dev/null 2>&1 || { rm -f "$temporary" >/dev/null 2>&1 || true; return 1; }
-    mv -f "$temporary" /usr/local/bin/aiql-dashboard-paper-run >/dev/null 2>&1 || {
-      rm -f "$temporary" >/dev/null 2>&1 || true
-      return 1
-    }
-
-    rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
-    if ! docker cp "$PAPER_CONTAINER:/opt/aiql/host-control/aiql-dashboard.service" /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1; then
-      rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
-      return 1
-    fi
-    chmod 0644 /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || {
-      rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
-      return 1
-    }
-    mv -f /etc/systemd/system/aiql-dashboard.service.pending /etc/systemd/system/aiql-dashboard.service >/dev/null 2>&1 || {
-      rm -f /etc/systemd/system/aiql-dashboard.service.pending >/dev/null 2>&1 || true
-      return 1
-    }
-    return 0
-}
-
 install_paper_systemd_units() {
   local timer_plan premarket_calendar session_calendar session_timeout_seconds intraday_calendar eod_calendar
   local trial_timer_plan trial_premarket_calendar trial_session_calendar trial_session_timeout_seconds trial_intraday_calendar trial_eod_calendar
@@ -1641,7 +1612,6 @@ install_paper_systemd_units() {
   agent_paper_runtime_fully_active || preserve_daily_schedule=false
   remove_retired_recovery_schedule
   install_agent_paper_logging || true
-  install_dashboard_paper_service || true
   cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
 #!/bin/bash
 set -euo pipefail
@@ -1923,10 +1893,7 @@ TRIAL_PAPER_EOD_TIMER
     disable_agent_paper_runtime
   fi
   disable_trial_paper_runtime || return 1
-  if ! timeout --signal=KILL 5s systemctl enable aiql-dashboard.service >/dev/null 2>&1 || \
-     ! timeout --signal=KILL 5s systemctl restart aiql-dashboard.service >/dev/null 2>&1; then
-    echo "Paper Dashboard service could not be started; Paper runtime was left unchanged" >&2
-  fi
+
 }
 
 install_systemd() {

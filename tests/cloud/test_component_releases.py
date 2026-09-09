@@ -1,0 +1,145 @@
+"""Contracts of independently built and deployed components."""
+from pathlib import Path
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+import yaml
+from tests.cloud.test_deployment_contract import CloudFormationLoader
+
+ROOT=Path(__file__).resolve().parents[2]
+
+class ComponentReleaseContracts(unittest.TestCase):
+    def test_build_does_not_deploy_and_selects_one_component(self):
+        raw=(ROOT/'.github/workflows/cloud-runtime.yml').read_text(encoding='utf-8')
+        workflow=yaml.load(raw,Loader=CloudFormationLoader)
+        trigger=workflow.get('on',workflow.get(True))['workflow_dispatch']
+        self.assertEqual(trigger['inputs']['component']['options'],['runtime','dashboard'])
+        self.assertNotIn('ssm send-command',raw)
+        self.assertNotIn('AWS_INSTANCE_ID',raw)
+        build=next(step for job in workflow['jobs'].values() for step in job['steps'] if str(step.get('uses','')).startswith('docker/build-push-action@'))
+        self.assertEqual(build['with']['target'],'${{ inputs.component }}')
+
+    def test_deploy_accepts_an_existing_digest_and_has_no_build(self):
+        raw=(ROOT/'.github/workflows/cloud-deploy.yml').read_text(encoding='utf-8')
+        workflow=yaml.load(raw,Loader=CloudFormationLoader)
+        inputs=workflow.get('on',workflow.get(True))['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['target']['options'],['development','dashboard','paper'])
+        self.assertTrue(inputs['image_digest']['required'])
+        self.assertNotIn('docker/build-push-action',raw)
+        self.assertIn('response_code',raw)
+
+    def test_dashboard_is_not_a_dependency_of_the_runtime_build(self):
+        raw=(ROOT/'deploy/container/Dockerfile').read_text(encoding='utf-8')
+        stages={};current=None
+        for line in raw.splitlines():
+            if line.startswith('FROM '):
+                current=line.rsplit(' AS ',1)[-1];stages[current]=[]
+            if current:stages[current].append(line)
+        self.assertIn('runtime',stages);self.assertIn('dashboard',stages)
+        runtime='\n'.join(stages['runtime'])
+        go='\n'.join(stages['runtime-go-build'])
+        self.assertNotIn('dashboard',go)
+        self.assertNotIn('--from=dashboard',runtime)
+        dashboard='\n'.join(stages['dashboard'])
+        self.assertNotIn('COPY --chown=aiql:aiql tools',dashboard)
+        self.assertNotIn('codex',dashboard)
+
+    def test_formal_release_target_is_closed_and_keeps_live_out(self):
+        template=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)
+        content=template['Resources']['RuntimeReleaseDocument']['Properties']['Content']
+        self.assertEqual(content['parameters']['Target']['allowedValues'],['development','dashboard','paper'])
+        self.assertNotIn('default',content['parameters']['Target'])
+        commands=str(content['mainSteps'])
+        self.assertIn('release-development',commands);self.assertIn('release-dashboard',commands)
+        self.assertNotIn('stage-live',commands)
+        dashboard=(ROOT/'deploy/host/aiql-dashboard-paper-run').read_text(encoding='utf-8')
+        self.assertIn('/srv/aiql/deployments/dashboard.current',dashboard)
+        self.assertNotIn('/srv/aiql/deployments/paper.current',dashboard)
+        self.assertIn('target=/var/lib/aiql,readonly',dashboard)
+
+
+class ComponentHostIntegration(unittest.TestCase):
+    def run_release(self,target,failed=False,cold=False,restore_failure=False):
+        template=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)
+        source=template['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]
+        script=source.split("<<'AIQL_HOST'\n",1)[1].split('\nAIQL_HOST',1)[0]
+        bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
+        self.assertTrue(bash,'bash is required')
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);image_base='111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:'
+            old=image_base+'a'*64;new=image_base+'b'*64
+            for relative in ('srv/aiql/deployments','srv/aiql/development/runtime','srv/aiql/paper/runtime','usr/local/bin','etc/systemd/system','bin'):(root/relative).mkdir(parents=True,exist_ok=True)
+            for name in ('paper','development','dashboard'):(root/'srv/aiql/deployments'/f'{name}.current').write_text(old+'\n')
+            (root/'srv/aiql/development/runtime/runtime.sqlite3').write_text('fixture')
+            (root/'srv/aiql/paper/runtime/agent-paper-runtime-context.json').write_text('{"task_id":"original"}')
+            (root/'usr/local/bin/aiql-dashboard-paper-run').write_text('old-runner')
+            (root/'etc/systemd/system/aiql-dashboard.service').write_text('old-unit')
+            state={'calls':[],'bad_images':[new] if failed else [],'image_kinds':{old:'runtime',new:'dashboard' if target=='dashboard' else 'runtime'},'original_dashboard':old,'containers':{name:{'image':old,'state':'running' if name!='aiql-live' else 'exited','healthy':True,'id':name+'-original'} for name in ('aiql-operational','aiql-live','aiql-development','aiql-dashboard-paper')}}
+            state['dashboard_enabled']=not cold
+            state['fail_restore']=restore_failure
+            if cold:state['containers'].pop('aiql-dashboard-paper')
+            state_path=root/'state.json';state_path.write_text(json.dumps(state))
+            for prefix in ('/srv/aiql','/var/lib/aiql-host','/run/aiql-secrets','/usr/local/bin','/etc/systemd/system'):
+                script=script.replace(prefix,(root/prefix.lstrip('/')).as_posix())
+            script=script.replace('${AWS::Region}','ap-east-2').replace('${ProjectName}','ai-quant-lab').replace('${ArtifactBucket}','test-bucket').replace('${AlertTopic}','test-topic').replace('${!secret_mounts[@]}','${secret_mounts[@]}').replace('${!host_mounts[@]}','${host_mounts[@]}')
+            binary_path=(root/'bin').as_posix()
+            if os.name=='nt':binary_path='/'+binary_path[0].lower()+binary_path[2:]
+            script=script.replace('set -euo pipefail','set -euo pipefail\nexport PATH="'+binary_path+':$PATH"',1)
+            script_path=root/'host.sh';script_path.write_text(script,encoding='utf-8',newline='\n')
+            for name in ('docker','systemctl','curl','install','aws','chown','flock','sleep'):
+                wrapper=root/'bin'/name
+                wrapper.write_text('#!/bin/sh\nexec python "'+(ROOT/'tests/cloud/component_host_fake.py').as_posix()+'" '+name+' "$@"\n',encoding='utf-8',newline='\n')
+                wrapper.chmod(0o755)
+            env={**os.environ,'PATH':str(root/'bin')+os.pathsep+os.environ['PATH'],'MSYS2_ARG_CONV_EXCL':'*','AIQL_COMPONENT_FAKE_STATE':str(state_path),'AIQL_COMPONENT_FAKE_ROOT':str(root),'AIQL_COMPONENT_FAKE_REPOSITORY':str(ROOT)}
+            result=subprocess.run([bash,str(script_path),'release-'+target,new],env=env,cwd=root,text=True,capture_output=True,timeout=60)
+            observed=json.loads(state_path.read_text());self.assertEqual(observed['containers']['aiql-operational'],state['containers']['aiql-operational'])
+            self.assertEqual(observed['containers']['aiql-live'],state['containers']['aiql-live'])
+            self.assertEqual((root/'srv/aiql/deployments/paper.current').read_text(),old+'\n')
+            self.assertEqual((root/'srv/aiql/paper/runtime/agent-paper-runtime-context.json').read_text(),'{"task_id":"original"}')
+            lock='development-control.lock' if target=='development' else 'dashboard-control.lock'
+            self.assertTrue((root/'var/lib/aiql-host'/lock).exists())
+            self.assertFalse((root/'var/lib/aiql-host/control.lock').exists())
+            self.assertEqual(result.returncode==0,not failed,result.stdout+result.stderr)
+            self.assertEqual((root/'srv/aiql/deployments'/f'{target}.current').read_text().strip(),old if failed else new)
+            if not failed:self.assertIn('"protected_paper_state_unchanged":true',result.stdout)
+            else:self.assertIn('rollback='+('false' if restore_failure else 'true'),result.stderr)
+            if failed and target=='dashboard':
+                self.assertEqual(observed['dashboard_enabled'],not cold)
+                self.assertEqual('aiql-dashboard-paper' in observed['containers'],not cold and not restore_failure)
+                self.assertEqual((root/'usr/local/bin/aiql-dashboard-paper-run').read_text(),'old-runner')
+            forbidden=[call for call in observed['calls'] if call[0]=='aws' and any('SHIOAJI' in arg for arg in call)]
+            self.assertEqual(forbidden,[])
+    def test_development_success_and_failure_leave_paper_unchanged(self):
+        for failed in (False,True):
+            with self.subTest(failed=failed):self.run_release('development',failed)
+    def test_dashboard_success_and_failure_leave_paper_unchanged(self):
+        for failed in (False,True):
+            with self.subTest(failed=failed):self.run_release('dashboard',failed)
+    def test_dashboard_failure_restores_originally_stopped_service(self):
+        self.run_release('dashboard',failed=True,cold=True)
+    def test_dashboard_restore_error_is_not_reported_as_success(self):
+        self.run_release('dashboard',failed=True,restore_failure=True)
+
+    def test_host_installer_failure_preserves_the_existing_controller(self):
+        source=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]
+        bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
+        for failure in ('write','syntax','permissions'):
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as temporary:
+                root=Path(temporary);binary=root/'bin';binary.mkdir();target=root/'usr/local/bin';target.mkdir(parents=True)
+                (target/'aiql-host').write_text('original-controller')
+                modified=source.replace('/usr/local/bin',target.as_posix())
+                path=binary.as_posix();path=('/'+path[0].lower()+path[2:]) if os.name=='nt' else path
+                modified='export PATH="'+path+':$PATH"\n'+modified
+                if failure=='write':command='cat';body='printf partial\nexit 17\n'
+                elif failure=='syntax':command='cat';body="printf 'if broken syntax\\n'\nexit 0\n"
+                else:command='chmod';body='exit 19\n'
+                adapter=binary/command;adapter.write_text('#!/bin/sh\n'+body,encoding='utf-8',newline='\n');adapter.chmod(0o755)
+                result=subprocess.run([bash,'-s'],input=modified,text=True,capture_output=True,cwd=root,timeout=20)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual((target/'aiql-host').read_text(),'original-controller')
+                self.assertEqual(list(target.glob('.aiql-host.*')),[])
+
+if __name__=='__main__':unittest.main()

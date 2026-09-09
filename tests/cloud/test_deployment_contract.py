@@ -50,6 +50,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.host_gateway = (ROOT / "deploy/host-broker/gateway.py").read_text(encoding="utf-8")
         cls.host_requirements = (ROOT / "deploy/host-broker/requirements.txt").read_text(encoding="utf-8")
         cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
+        cls.deploy_workflow = (ROOT / ".github/workflows/cloud-deploy.yml").read_text(encoding="utf-8")
         cls.live_promotion_workflow_path = ROOT / ".github/workflows/live-runtime-promotion.yml"
         cls.operations_workflow_path = ROOT / ".github/workflows/cloud-operations.yml"
         cls.agent_runtime_definition = yaml.safe_load(
@@ -252,16 +253,17 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("image-scan-complete", self.workflow)
         self.assertIn("COMPLETE|IN_PROGRESS", self.workflow)
         self.assertIn("reusing existing ECR scan", self.workflow)
-        self.assertIn("AWS_RELEASE_DOCUMENT_NAME", self.workflow)
+        self.assertNotIn("ssm send-command", self.workflow)
+        self.assertIn("AWS_RELEASE_DOCUMENT_NAME", self.deploy_workflow)
         self.assertIn("environment: runtime-release", self.workflow)
         self.assertNotIn("AWS-RunShellScript", self.workflow)
 
     def test_runtime_release_waits_for_the_full_bounded_ssm_operation(self) -> None:
-        self.assertNotIn("aws ssm wait command-executed", self.workflow)
-        self.assertIn("for attempt in $(seq 1 180)", self.workflow)
-        self.assertIn('case "$command_status" in', self.workflow)
-        self.assertIn("Success) break", self.workflow)
-        self.assertIn("Cancelled|Cancelling|Failed|TimedOut) break", self.workflow)
+        self.assertNotIn("aws ssm wait command-executed", self.deploy_workflow)
+        self.assertIn("for attempt in $(seq 1 180)", self.deploy_workflow)
+        self.assertIn('case "$state" in', self.deploy_workflow)
+        self.assertIn("Success|Cancelled|Cancelling|Failed|TimedOut) break", self.deploy_workflow)
+        self.assertIn('.response_code == 0', self.deploy_workflow)
 
     def test_cloud_operations_waits_for_terminal_status_without_redispatch(self) -> None:
         workflow = yaml.safe_load((ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8"))
@@ -463,7 +465,7 @@ sleep() { return 0; }
         self.assertIn("docker stop -t 20 aiql-live", script)
 
     def test_paper_dashboard_is_local_read_only_and_uses_runtime_secret_stdin(self) -> None:
-        script = self.agent_paper_script
+        script = self.host_control_script
         runner = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
         unit = (ROOT / "deploy/host/aiql-dashboard.service").read_text(encoding="utf-8")
         self.assertIn("aiql-dashboard.service", script)
@@ -906,7 +908,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('rollback restored image but daily Paper activation is paused', rollback)
         self.assertIn("/usr/local/bin/aiql-host install-agent-paper", self.agent_paper_installer)
         self.assertIn(
-            "deploy/host/aiql-agent-paper deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/",
+            "COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/",
             self.dockerfile,
         )
         self.assertIn("prepare_experimental_paper_release()", self.agent_paper_script)
@@ -936,18 +938,16 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('timer restoration could not prove safe-paused state', renderer)
         self.assertIn("else\n    disable_agent_paper_runtime", renderer)
 
-    def test_host_install_keeps_logging_dashboard_and_unit_rendering_local(self) -> None:
+    def test_paper_install_owns_logging_and_timers_but_not_dashboard(self) -> None:
         script = self.agent_paper_script
         logging_at = script.index("install_agent_paper_logging() {")
-        dashboard_at = script.index("install_dashboard_paper_service() {")
         renderer_at = script.index("install_paper_systemd_units() {")
         outer_at = script.index("install_systemd() {")
-        self.assertLess(logging_at, dashboard_at)
-        self.assertLess(dashboard_at, renderer_at)
+        self.assertLess(logging_at, renderer_at)
         self.assertLess(renderer_at, outer_at)
         outer = script[outer_at:script.index('CONTROL_OBJECT_KEY=""', outer_at)]
         self.assertIn("install_paper_systemd_units", outer)
-        self.assertNotIn("install_dashboard_paper_service", outer)
+        self.assertNotIn("aiql-dashboard", script)
 
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
         operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]

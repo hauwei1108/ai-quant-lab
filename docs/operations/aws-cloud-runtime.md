@@ -12,16 +12,15 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 ## 按需發布
 
-程式推送到 `main` 不會自動發布。任務明確需要新 Runtime 時，由 Agent dispatch `.github/workflows/cloud-runtime.yml`，它會：
+程式推送到 `main` 不會自動發布。建置與部署是兩個獨立的明確操作：
 
-1. 建置並推送 `linux/arm64` exact digest。
-2. 找出 ARM64 child digest；Critical 或 High 漏洞非零就停止。
-3. 在 AWS 以固定 Shioaji read-only 契約驗證候選，不啟用 CA、交易訂閱或委託。
-4. 啟動隔離的 Development Container 並驗證健康。
-5. 發布 Paper Container 與同 digest Host Gateway。
-6. 新版失敗時自動回復前一個 exact digest；回復也失敗時移除 Paper Container、停止 Host Broker、建立 Reconciliation Gate 並發 SNS 告警。
+1. `.github/workflows/cloud-runtime.yml` 接受 `component=runtime|dashboard`，只建置、掃描並回報 ARM64 immutable digest，不呼叫 SSM、不替換任何環境。
+2. `.github/workflows/cloud-deploy.yml` 接受既有 `image_digest` 與必要的 `target=development|dashboard|paper`；重新核對該映像的掃描結果，再呼叫固定 SSM Document。缺少目標不得預設成 Paper。
+3. Development 更新只處理自己的 container、workspace 與版本指標；與研究、資料同步共用 Development 鎖。Dashboard 使用自己的映像、`dashboard.current` 與原 OAuth／SQLite 唯讀設定。兩者比較操作前後的 Paper image、Context、timers、Broker 程序與 Live 狀態；失敗只恢復自己的目標。
+4. Paper 更新先以獨立、無網路／Broker／秘密的候選 container 驗證 Runtime 初始化與健康，再進入原本 Paper 發布鎖、Shioaji 唯讀驗證、exact digest 替換與回復。候選健康檢查不等於完整策略 Trial QA；指定策略的安全驗證仍須依適用分流完成。
+5. Paper 新版失敗時自動回復前一個 exact digest；回復也失敗時移除 Paper container、停止 Host Broker、建立 Reconciliation Gate 並告警。Paper 發布不再替換 Development。
 
-驗證範圍在 dispatch 前依 tracked diff 決定：不進 Image 的 Dashboard／文件不發布 Runtime；只改旁路 Log 的 Image 仍做建置、掃描與 health，但不等待完整交易日；交易策略、Risk、Broker、Execution、委託或平倉行為改變時，才追加對應完整 Paper 週期與 Operational Release。
+驗證範圍依實際相依決定：Dashboard 使用獨立 target；纯研究變更只部署 Development；若研究變更也修改正式 Signal 共用實作，仍屬交易 Runtime 相依。交易策略、Risk、Broker、Execution、委託或平倉行為改變時，依既有分流執行對應安全與營運驗證。
 
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
 
