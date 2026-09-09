@@ -44,7 +44,7 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - `agent-paper-recovery-cleanup-context`：只在四個 Paper timer 均安全暫停、活動 Runtime Context 已移除，且以既有 Simulation Broker Context 即時確認零部位後，移除該次失敗殘留的 Broker／Market Context；不送委託、不啟用排程、不清除 Recovery Gate，無法證明零部位時保留 Context 並失敗關閉。
 - `agent-paper-recovery-order`：只有在四個 Paper timer 均為安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託的外部狀態；仍掛單時只取消該單，已成交時回報失敗並改走既有安全平倉，不得送出新風險或清除 Recovery Gate。
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
-- `agent-paper-timeline`：依交易日讀取旁路 Operation Log，回傳從決策到收盤對帳的去敏時間線；它不改變 Runtime 或交易狀態。
+- `agent-paper-timeline`：`relative_path=YYYY-MM-DD` 讀取第一頁去敏時間線；依 `next_offset` 使用 `YYYY-MM-DD/OFFSET` 續讀，直到其為 null。`event_count` 是完整事件數，不能以單頁冒充整日。單筆事件超過12KB時保留事件身分、階段與結果，details明示 `omitted_due_to_size` 及完整事件的canonical JSON雜湊／大小；原文保留SQLite，不阻斷後續事件，也不能稱該筆細節已完整讀取。`YYYY-MM-DD/report` 透過目前有效的 Paper Context 讀取券商該日 Simulation 已實現損益，將去識別結果追加至 SQLite，並回傳價格、費稅、已知損益與資料缺口。這些查詢不送單、不變更交易狀態或排程。
 - `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、四個 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。
 - `agent-paper-trial-prepare-release`、`agent-paper-trial-rehearse`、`agent-paper-trial-activate`、`agent-paper-trial-deactivate`：只處理已完整驗證策略的一日 Trial Context。prepare 只建立 Draft／凍結同一份 QA Plan；啟動前要求既有每日 Paper 安全暫停、同 Runtime 零委託演練、同 Release Canary 與 08:00–08:15 的窗口；一天結束或任一安全失敗後一律停用 Trial timers 並移除 Context。這些 action 不會啟用 Live。
 

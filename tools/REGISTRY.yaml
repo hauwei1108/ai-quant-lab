@@ -1908,6 +1908,7 @@ tools:
       - execution-evidence
       - simulation-capabilities
       - simulation-snapshot
+      - simulation-profit-loss
       - simulation-instrument
       - simulation-recovery-order
       - simulation-test-futures-order

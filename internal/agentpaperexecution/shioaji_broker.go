@@ -433,7 +433,7 @@ type brokerResult struct {
 }
 
 func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...string) (brokerResult, error) {
-	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true, "execution-cancel": true, "execution-evidence": true}
+	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "simulation-profit-loss": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true, "execution-cancel": true, "execution-evidence": true}
 	if !allowed[command] {
 		return brokerResult{}, ErrInvalidRequest
 	}
@@ -590,7 +590,16 @@ func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, er
 	}
 	requestSHA, _ := stringValue(data, "request_sha256")
 	eventSHA, _ := stringValue(data, "last_event_sha256")
-	return OrderStatus{ClientOrderID: id, State: state, Filled: state == "filled", ExternalVerified: verified, RequestSHA256: requestSHA, LastEventSHA256: eventSHA}, nil
+	result := OrderStatus{ClientOrderID: id, State: state, Filled: state == "filled", ExternalVerified: verified, RequestSHA256: requestSHA, LastEventSHA256: eventSHA}
+	if external, ok := data["external_status"].(map[string]any); ok && verified && state == "filled" {
+		price, priceOK := numberValue(external, "fill_price")
+		quantity, quantityOK := numberValue(external, "filled_quantity")
+		dealt, dealtOK := numberValue(external, "deal_quantity")
+		if priceOK && quantityOK && dealtOK && price > 0 && !math.IsNaN(price) && !math.IsInf(price, 0) && quantity == 1 && dealt == quantity {
+			result.FillPriceTWD, result.FilledQuantity = price, 1
+		}
+	}
+	return result, nil
 }
 
 func writeImmutableOrEqual(path string, value any) error {

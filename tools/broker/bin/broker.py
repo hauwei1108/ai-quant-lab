@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -49,6 +50,7 @@ SAFETY_COMMANDS = ("kill-switch",)
 SIMULATION_TEST_COMMANDS = (
     "simulation-capabilities",
     "simulation-snapshot",
+    "simulation-profit-loss",
     "simulation-instrument",
     "simulation-recovery-order",
     "simulation-test-futures-order",
@@ -1001,19 +1003,82 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
     status = getattr(trade, "status", None)
     status_name = plain_value(getattr(status, "status", None))
     status_code = plain_value(getattr(status, "status_code", None))
-    return {
+    result = {
         "status": status_name,
         "status_code": status_code,
         "order_quantity": plain_value(getattr(status, "order_quantity", None)),
         "deal_quantity": plain_value(getattr(status, "deal_quantity", None)),
         "cancel_quantity": plain_value(getattr(status, "cancel_quantity", None)),
     }
+    # Only SDK deals establish a fill price. Order/stop prices are not fills.
+    deals = getattr(status, "deals", None)
+    quantity = result["deal_quantity"]
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0 or not isinstance(deals, (list, tuple)) or not deals:
+        return result
+    amount = 0.0
+    observed_quantity = 0
+    for deal in deals:
+        price = getattr(deal, "price", None)
+        count = getattr(deal, "quantity", None)
+        if (not isinstance(price, (int, float)) or isinstance(price, bool)
+                or not math.isfinite(price) or price <= 0
+                or not isinstance(count, int) or isinstance(count, bool) or count <= 0):
+            return result
+        amount += price * count
+        observed_quantity += count
+    if observed_quantity == quantity and math.isfinite(amount):
+        result["fill_price"] = amount / quantity
+        result["filled_quantity"] = quantity
+    return result
 
 
 def simulation_order_accepted(status: dict[str, Any]) -> bool:
     name = str(status.get("status") or "").lower()
     code = str(status.get("status_code") or "")
     return code == "00" and "failed" not in name
+
+
+def command_simulation_profit_loss(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    context_data, evidence = validate_context(args.context, required=True)
+    require_simulation_context(context_data)
+    try:
+        trading_date = date.fromisoformat(args.trading_date)
+    except (TypeError, ValueError) as exc:
+        raise CliError(2, "trading_date_invalid", "必須指定有效交易日") from exc
+    today = datetime.now(TAIPEI).date()
+    if trading_date > today or trading_date < today - timedelta(days=31):
+        raise CliError(2, "trading_date_invalid", "只讀取最近31天內的模擬成交")
+    with simulation_session(fetch_contract=False) as (api, _, accounts, version):
+        account = default_futures_account(api, accounts)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            rows = list(api.list_profit_loss(account=account, begin_date=args.trading_date, end_date=args.trading_date, timeout=5000) or [])
+    if len(rows) > 200:
+        raise CliError(4, "profit_loss_too_large", "模擬成交查詢超出單日觀察範圍")
+    records = []
+    for row in rows:
+        code = plain_value(getattr(row, "code", None))
+        if not isinstance(code, str) or not re.fullmatch(r"TMF[A-Za-z0-9]{1,18}", code):
+            continue
+        row_date = str(plain_value(getattr(row, "date", "")))
+        if row_date != args.trading_date:
+            raise CliError(4, "profit_loss_date_mismatch", "券商成交日期與查詢不一致")
+        record = public_fields(row, ("code", "date", "quantity", "direction", "entry_price", "cover_price", "fee", "tax", "pnl"))
+        record["gross_pnl_twd"] = None
+        record["net_pnl_twd"] = None
+        numeric = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        entry, close, quantity = record.get("entry_price"), record.get("cover_price"), record.get("quantity")
+        if numeric(entry) and entry > 0 and numeric(close) and close > 0 and isinstance(quantity, int) and not isinstance(quantity, bool) and quantity > 0 and record.get("direction") in {"Buy", "Sell"}:
+            gross = (close-entry) * quantity * 10 * (1 if record["direction"] == "Buy" else -1)
+            record["gross_pnl_twd"] = gross
+            fee, tax = record.get("fee"), record.get("tax")
+            if numeric(fee) and fee >= 0 and numeric(tax) and tax >= 0:
+                net = gross - fee - tax
+                provider_pnl = record.get("pnl")
+                if numeric(provider_pnl) and (abs(provider_pnl-gross) < 0.01 or abs(provider_pnl-net) < 0.01):
+                    record["net_pnl_twd"] = net
+        records.append(record)
+    return make_envelope("simulation-profit-loss", data={"trading_date":args.trading_date,"records":records,"source_operation":"list_profit_loss","shioaji_version":version,"simulation":True,"production_accessed":False,"read_only":True,"strategy_attribution":"not_inferred"}, evidence=evidence), 0
 
 
 def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -1837,7 +1902,7 @@ def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any]
         safe_events=[]
         for event,digest in zip(events,hashes):
             status=event.get("broker_status") or {}
-            safe_events.append({"sequence":event.get("sequence"),"state":event.get("state"),"created_at":event.get("created_at"),"sha256":digest,"broker_status":{key:status.get(key) for key in ("status","status_code","order_quantity","deal_quantity","cancel_quantity")}})
+            safe_events.append({"sequence":event.get("sequence"),"state":event.get("state"),"created_at":event.get("created_at"),"sha256":digest,"broker_status":{key:status.get(key) for key in ("status","status_code","order_quantity","deal_quantity","cancel_quantity","fill_price","filled_quantity")}})
         records.append({"client_order_id":client_id,"task_id":owner,"mode":"simulation","order":safe_order,"request_sha256":request_sha,"authorization_sha256":authorization_sha,"authorization_id":authorization.get("authorization_id"),"events":safe_events})
     if len(owners)>1:
         raise CliError(5,"execution_ownership_ambiguous","同一 Cycle 的既有委託屬於不同任務")
@@ -4426,6 +4491,11 @@ def build_parser() -> argparse.ArgumentParser:
         handler=command_simulation_snapshot,
         command_label="simulation-snapshot",
     )
+
+    simulation_profit_loss = commands.add_parser("simulation-profit-loss", help="唯讀查詢指定單日的 TMF 模擬平倉價格與費稅")
+    add_common_options(simulation_profit_loss, context_required=True)
+    simulation_profit_loss.add_argument("--trading-date", required=True)
+    simulation_profit_loss.set_defaults(handler=command_simulation_profit_loss, command_label="simulation-profit-loss")
 
     simulation_recovery_order = commands.add_parser(
         "simulation-recovery-order",

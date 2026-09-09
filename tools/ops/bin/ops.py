@@ -8731,6 +8731,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     expected_strategy_id = "tmf-foreign-options-agreement-only"
     expected_strategy_version = "0.1.0"
     maximum_planned_loss_twd = 4000.0
+    permitted_stages = {"experimental_paper", "paper"}
 
     # The operational GitHub path binds every decision to one immutable,
     # sanitized AWS input snapshot. Legacy local validation may omit this; the
@@ -8796,6 +8797,8 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", context["eligible_strategy_id"])
             or not isinstance(context.get("eligible_strategy_version"), str)
             or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", context["eligible_strategy_version"])
+            or context.get("eligible_strategy_stage", "experimental_paper") not in {"experimental_paper", "provisional_paper"}
+            or context.get("eligible_strategy_stage") == "provisional_paper" and float(context["maximum_planned_loss_twd"]) > 4000
             or input_binding is None
             or input_binding.get("task_context_sha256") != digest(context_path)
         ):
@@ -8803,6 +8806,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         expected_strategy_id = context["eligible_strategy_id"]
         expected_strategy_version = context["eligible_strategy_version"]
         maximum_planned_loss_twd = float(context["maximum_planned_loss_twd"])
+        permitted_stages = {context.get("eligible_strategy_stage", "experimental_paper")}
     permitted = {
         "premarket": {"cash", "enter"},
         "intraday": {"hold", "flatten"},
@@ -8858,7 +8862,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
                 not isinstance(state, dict)
                 or state.get("strategy_id") != args.strategy_id
                 or state.get("version") != args.strategy_version
-                or state.get("stage") not in {"experimental_paper", "paper"}
+                or state.get("stage") not in permitted_stages
             ):
                 raise CliError(5, "paper_strategy_not_eligible", "策略尚未取得 Paper 資格")
             strategy = {
@@ -8876,7 +8880,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             if (
                 strategy.get("strategy_id") != expected_strategy_id
                 or strategy.get("strategy_version") != expected_strategy_version
-                or strategy.get("stage") != "experimental_paper"
+                or strategy.get("stage") not in permitted_stages
                 or not definition.is_file()
                 or not state_path.is_file()
                 or strategy.get("definition_sha256") != digest(definition)

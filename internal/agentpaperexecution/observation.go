@@ -14,6 +14,35 @@ type PaperPositionObservation struct {
 
 type positionObservationBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
 
+// ObserveAgentPaperProfitLoss uses a private, risk-reducing context so a report
+// cannot replace the session's context. No order or reconciliation is issued.
+func ObserveAgentPaperProfitLoss(ctx context.Context, repositoryRoot, workspaceRoot, taskID, tradingDate string, now func() time.Time) (map[string]any, error) {
+	return observeAgentPaperProfitLoss(ctx, repositoryRoot, workspaceRoot, taskID, tradingDate, now, NewShioajiBroker)
+}
+
+func observeAgentPaperProfitLoss(ctx context.Context, repositoryRoot, workspaceRoot, taskID, tradingDate string, now func() time.Time, newBroker positionObservationBrokerFactory) (map[string]any, error) {
+	if now == nil {
+		now = time.Now
+	}
+	date, err := time.Parse(time.DateOnly, tradingDate)
+	if err != nil {
+		return nil, ErrInvalidRequest
+	}
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: workspaceRoot, CycleID: "agent-paper-" + date.Format("20060102"), TaskID: taskID, Now: now, RiskReducingOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer broker.Cleanup()
+	result, err := broker.run(ctx, "simulation-profit-loss", "--context", broker.contextPath, "--trading-date", tradingDate, "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	if result.Data["trading_date"] != tradingDate || result.Data["simulation"] != true || result.Data["production_accessed"] != false || result.Data["read_only"] != true {
+		return nil, ErrBrokerStateUnknown
+	}
+	return result.Data, nil
+}
+
 // ObserveAgentPaperPosition is read-only. It uses the existing simulation-only
 // Broker Gateway and never submits, cancels, or reconciles an order.
 func ObserveAgentPaperPosition(ctx context.Context, repositoryRoot, workspaceRoot, taskID string, now func() time.Time) (PaperPositionObservation, error) {

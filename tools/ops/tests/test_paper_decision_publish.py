@@ -81,6 +81,12 @@ class PaperDecisionOutputTests(unittest.TestCase):
             self.assertEqual(payload["side"], "Sell")
 
     def test_intraday_hold_inherits_exact_same_day_premarket_decision(self):
+        self._assert_enter_and_hold("experimental_paper")
+
+    def test_provisional_enter_and_hold_use_only_the_bound_trial_strategy(self):
+        self._assert_enter_and_hold("provisional_paper")
+
+    def _assert_enter_and_hold(self, stage):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             strategy_id, version = "tmf-foreign-options-agreement-only", "0.1.0"
@@ -94,10 +100,10 @@ class PaperDecisionOutputTests(unittest.TestCase):
             for path in (definition, state, signal, premarket_input, premarket_output, intraday_input, intraday_output):
                 path.parent.mkdir(parents=True, exist_ok=True)
             definition.write_text(f"strategy_id: {strategy_id}\nversion: {version}\n", encoding="utf-8")
-            state.write_text(json.dumps({"strategy_id": strategy_id, "version": version, "stage": "experimental_paper"}), encoding="utf-8")
+            state.write_text(json.dumps({"strategy_id": strategy_id, "version": version, "stage": stage}), encoding="utf-8")
             signal.write_text(json.dumps({
                 "schema_version": "1", "signal_id": "sig-paper-test", "strategy_id": strategy_id,
-                "strategy_version": version, "strategy_stage": "experimental_paper", "purpose": "paper",
+                "strategy_version": version, "strategy_stage": stage, "purpose": "paper",
                 "as_of": "2026-08-21", "data_product": "TMF", "raw_signal": "short", "effective_signal": "short",
                 "portfolio_eligible": True, "portfolio_decision": False, "risk_approved": False, "execution_authorized": False,
                 "signal_detail": {"opening_gap_guard": {"execution_date": "2026-08-21", "contract": "202608", "prior_close": 45000, "maximum_directional_gap_return": 0.02}, "protective_stop_distance_points": 500.0},
@@ -107,11 +113,22 @@ class PaperDecisionOutputTests(unittest.TestCase):
                 "operational_release_id": "agent-paper-release-1", "task_context_sha256": "a" * 64,
                 "simulation": True, "live_effect": "none",
             }
+            trial_path = None
+            if stage == "provisional_paper":
+                trial_path = root / ".paper-inputs/trial-context.json"
+                trial_path.write_text(json.dumps({
+                    "trial_context_schema_version":1,"context_id":"qualified-single-day-paper-trial",
+                    "version":"1.0.0","status":"active","mode":"paper","product":"TMF",
+                    "execution_session":"day","trial_date":"2026-08-21","maximum_total_contracts":1,
+                    "maximum_planned_loss_twd":3960,"eligible_strategy_id":strategy_id,
+                    "eligible_strategy_version":version,"eligible_strategy_stage":stage,
+                }), encoding="utf-8")
+                base_input["task_context_sha256"] = OPS.digest(trial_path)
             premarket_input.write_text(json.dumps({**base_input, "phase": "premarket"}), encoding="utf-8")
             premarket_args = argparse.Namespace(
                 phase="premarket", action="enter", rationale="Frozen signal remains eligible.",
                 strategy_id=strategy_id, strategy_version=version, side="Sell", signal_artifact=str(signal),
-                input_snapshot=str(premarket_input), premarket_decision=None,
+                input_snapshot=str(premarket_input), premarket_decision=None, task_context=str(trial_path) if trial_path else None,
                 at="2026-08-21T08:15:00+08:00", output=str(premarket_output),
             )
             with mock.patch.object(OPS, "ROOT", root):
@@ -123,7 +140,7 @@ class PaperDecisionOutputTests(unittest.TestCase):
             intraday_args = argparse.Namespace(
                 phase="intraday", action="hold", rationale="Position remains within the frozen plan.",
                 strategy_id=None, strategy_version=None, side=None, signal_artifact=None,
-                input_snapshot=str(intraday_input), premarket_decision=str(premarket_output),
+                input_snapshot=str(intraday_input), premarket_decision=str(premarket_output), task_context=str(trial_path) if trial_path else None,
                 at="2026-08-21T11:00:00+08:00", output=str(intraday_output),
             )
             with mock.patch.object(OPS, "ROOT", root):
@@ -134,6 +151,8 @@ class PaperDecisionOutputTests(unittest.TestCase):
             self.assertEqual(held["strategy"], entered["strategy"])
             self.assertEqual(held["signal"], entered["signal"])
             self.assertEqual(held["side"], entered["side"])
+            self.assertEqual(held["strategy"]["stage"], stage)
+            self.assertEqual(held["limits"]["maximum_planned_loss_twd"],3960 if trial_path else 4000)
 
     def test_intraday_hold_without_premarket_decision_fails_closed(self):
         args = argparse.Namespace(

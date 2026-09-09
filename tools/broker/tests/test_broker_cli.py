@@ -25,6 +25,57 @@ broker_cli = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(broker_cli)
 
 
+class SimulationFillEvidenceTests(unittest.TestCase):
+    def test_profit_loss_rejects_production_before_login(self):
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"production_read_only"},[])), patch.object(broker_cli,"simulation_session") as session:
+            with self.assertRaises(broker_cli.CliError):
+                broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date="2026-09-09"))
+            session.assert_not_called()
+
+    def test_realized_profit_loss_reads_simulation_and_redacts_identifiers(self):
+        today = datetime.now(broker_cli.TAIPEI).date().isoformat()
+        account = SimpleNamespace(account_type="F", signed=True)
+        row = SimpleNamespace(code="TMFI6", date=today, quantity=1, entry_price=47153,
+                              cover_price=47550, direction="Sell", pnl=-3970,
+                              fee=40, tax=18, id="PRIVATE", dseq="PRIVATE")
+        api = FakeApi(account)
+        api.list_profit_loss = lambda **kwargs: [row]
+        @contextmanager
+        def simulation(**kwargs):
+            yield api, None, [account], "1.7.3"
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"simulation"},[])), patch.object(broker_cli,"simulation_session",simulation):
+            payload, code = broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date=today))
+        self.assertEqual(code,0)
+        record=payload["data"]["records"][0]
+        self.assertEqual(record["net_pnl_twd"],-4028)
+        self.assertNotIn("PRIVATE",json.dumps(payload))
+
+    def test_status_keeps_actual_deals_without_broker_identifiers(self):
+        trade = SimpleNamespace(status=SimpleNamespace(
+            status="Filled", status_code="00", order_quantity=3,
+            deal_quantity=3, cancel_quantity=0,
+            deals=[SimpleNamespace(price=47550, quantity=1, seq="PRIVATE"),
+                   SimpleNamespace(price=47553, quantity=2, seq="PRIVATE")],
+        ))
+        actual = broker_cli.simulation_order_status(trade)
+        self.assertEqual(actual.get("fill_price"), 47552)
+        self.assertEqual(actual.get("filled_quantity"), 3)
+        self.assertNotIn("PRIVATE", json.dumps(actual))
+
+    def test_missing_or_incomplete_deals_do_not_invent_a_fill_price(self):
+        for deals in ([], [SimpleNamespace(price=47550, quantity=1)],
+                      [SimpleNamespace(price=float("nan"), quantity=2)],
+                      [SimpleNamespace(price=0, quantity=2)]):
+            with self.subTest(deals=deals):
+                trade = SimpleNamespace(order=SimpleNamespace(price=47000), status=SimpleNamespace(
+                    status="Filled", status_code="00", order_quantity=2,
+                    deal_quantity=2, cancel_quantity=0, deals=deals,
+                ))
+                actual = broker_cli.simulation_order_status(trade)
+                self.assertNotIn("fill_price", actual)
+                self.assertEqual(actual["deal_quantity"], 2)
+
+
 class FakeApi:
     def __init__(self, account: SimpleNamespace) -> None:
         self.futopt_account = account

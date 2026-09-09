@@ -114,7 +114,10 @@ func ValidateTrialDecision(repositoryRoot string, contextValue TrialRuntimeConte
 	if err := validateDecision(repositoryRoot, decision, now, contextValue.MaximumPlannedLossTWD, (contextValue.MaximumPlannedLossTWD-80)/10); err != nil {
 		return err
 	}
-	if decision.TradingDate != contextValue.TrialDate || decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion || !hashPattern.MatchString(contextSHA) || decision.Binding.OperationalReleaseID != contextValue.OperationalReleaseID || decision.Binding.TaskContextSHA256 != contextSHA {
+	if decision.TradingDate != contextValue.TrialDate || !hashPattern.MatchString(contextSHA) || decision.Binding.OperationalReleaseID != contextValue.OperationalReleaseID || decision.Binding.TaskContextSHA256 != contextSHA {
+		return ErrInvalidDecision
+	}
+	if requiresStrategy(decision.Action) && (decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion || decision.Strategy.Stage != contextValue.EligibleStrategyStage) {
 		return ErrInvalidDecision
 	}
 	return nil

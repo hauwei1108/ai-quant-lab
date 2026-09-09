@@ -197,6 +197,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	details["client_order_id"] = clientOrderID
 	details["state"] = "filled"
 	details["filled"] = true
+	addFillEvidence(details, verified)
 	e.record("entry.result", "succeeded", "", details)
 	return 1, nil
 }
@@ -295,7 +296,9 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		e.record("broker.exit_reconcile", "failed", "broker_order_state_unknown", nil)
 		return 0, err
 	}
-	e.record("broker.exit_reconcile", "succeeded", "", map[string]any{"client_order_id": clientOrderID, "state": verified.State, "filled": verified.Filled})
+	exitDetails := orderEvidence(verified)
+	exitDetails["filled"] = verified.Filled
+	e.record("broker.exit_reconcile", "succeeded", "", exitDetails)
 	if err = e.config.Journal.Record(ctx, "agent_exit_reconciled", orderEvidence(verified), e.now()); err != nil {
 		return 0, err
 	}
@@ -598,5 +601,14 @@ func (e *AgentExecutor) snapshotDetails(snapshot AccountSnapshot) map[string]any
 }
 
 func orderEvidence(status OrderStatus) map[string]any {
-	return map[string]any{"client_order_id": status.ClientOrderID, "state": status.State, "external_verified": status.ExternalVerified, "request_sha256": status.RequestSHA256, "last_event_sha256": status.LastEventSHA256}
+	details := map[string]any{"client_order_id": status.ClientOrderID, "state": status.State, "external_verified": status.ExternalVerified, "request_sha256": status.RequestSHA256, "last_event_sha256": status.LastEventSHA256}
+	addFillEvidence(details, status)
+	return details
+}
+
+func addFillEvidence(details map[string]any, status OrderStatus) {
+	if status.ExternalVerified && status.Filled && status.FillPriceTWD > 0 && status.FilledQuantity == 1 {
+		details["fill_price_twd"] = status.FillPriceTWD
+		details["filled_quantity"] = status.FilledQuantity
+	}
 }

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +36,76 @@ func TestPaperDayTimelineReturnsOneOrderedDay(t *testing.T) {
 	}
 	if err = json.Unmarshal(stdout.Bytes(), &result); err != nil || result.EventCount != 1 || result.Events[0].Stage != "agent.decision" {
 		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+func TestPaperDayTimelinePagesWithoutLosingLateExit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")
+	recorder, err := operationlog.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 80; i++ {
+		stage := "broker.position_poll"
+		if i == 79 {
+			stage = "broker.exit_reconcile"
+		}
+		recorder.Record(operationlog.Event{Mode: "paper", TradingDate: "2026-09-09", CycleID: "agent-paper-20260909", Component: "execution", Stage: stage, Status: "succeeded", OccurredAt: time.Now(), Details: map[string]any{"rationale": strings.Repeat("資料", 200)}})
+	}
+	if err := recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	offset := 0
+	last := ""
+	for {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"paper-day", "timeline", "--operation-log-db", path, "--trading-date", "2026-09-09", "--mode", "paper", "--page-offset", fmt.Sprint(offset)}, &stdout, &stderr)
+		if code != 0 || stdout.Len() > 16000 {
+			t.Fatalf("code=%d bytes=%d stderr=%s", code, stdout.Len(), &stderr)
+		}
+		var page struct {
+			EventCount int                  `json:"event_count"`
+			Events     []operationlog.Event `json:"events"`
+			NextOffset *int                 `json:"next_offset"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &page); err != nil || page.EventCount != 80 || len(page.Events) == 0 {
+			t.Fatalf("page=%+v err=%v", page, err)
+		}
+		for _, event := range page.Events {
+			if seen[event.EventID] {
+				t.Fatal("duplicate event")
+			}
+			seen[event.EventID] = true
+			last = event.Stage
+		}
+		if page.NextOffset == nil {
+			break
+		}
+		if *page.NextOffset <= offset {
+			t.Fatal("cursor did not advance")
+		}
+		offset = *page.NextOffset
+	}
+	if len(seen) != 80 || last != "broker.exit_reconcile" {
+		t.Fatalf("events=%d last=%s", len(seen), last)
+	}
+}
+
+func TestTimelineOversizedEventDoesNotHideFollowingExit(t *testing.T) {
+	events := []operationlog.Event{
+		{EventID: "long-decision", Stage: "agent.decision", Details: map[string]any{"rationale": strings.Repeat("A", 24000)}},
+		{EventID: "exit", Stage: "broker.exit_reconcile", Details: map[string]any{"filled": true}},
+	}
+	page, next, err := timelinePage(events, 0)
+	if err != nil || next != nil || len(page) != 2 || page[1].EventID != "exit" {
+		t.Fatalf("page=%v next=%v err=%v", page, next, err)
+	}
+	if page[0].Details["omitted_due_to_size"] != true || len(page[0].Details["canonical_event_sha256"].(string)) != 64 {
+		t.Fatalf("missing omission evidence: %v", page[0])
+	}
+	if events[0].Details["rationale"] == nil {
+		t.Fatal("original event was changed")
 	}
 }
 

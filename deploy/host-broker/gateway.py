@@ -30,6 +30,7 @@ ALLOWED_COMMANDS = {
         "reconcile",
         "simulation-instrument",
         "simulation-snapshot",
+        "simulation-profit-loss",
         "simulation-recovery-order",
         "execution-submit",
         "execution-cancel",
@@ -51,6 +52,7 @@ AGENT_PAPER_COMMANDS = {
     "execution-evidence",
     "simulation-instrument",
     "simulation-snapshot",
+    "simulation-profit-loss",
     "simulation-recovery-order",
     "execution-submit",
     "execution-cancel",
@@ -176,6 +178,12 @@ class Gateway:
                 output,
             ):
                 raise ProtocolError("Agent Paper snapshot path is invalid")
+            return
+        if command == "simulation-profit-loss":
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", options.get("--trading-date", "")):
+                raise ProtocolError("exact trading date is required")
+            if set(options) - {"--context", "--trading-date", "--format"}:
+                raise ProtocolError("profit-loss query accepts no execution options")
             return
         if command == "execution-evidence":
             if not re.fullmatch(r"agent-paper-(?:[0-9]{8}|replay-[0-9]{8}-[a-z0-9]{6,24})", options.get("--cycle-id", "")):

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -58,7 +59,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
-			"status": true, "timeline": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
+			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
 		if !actions[dispatchCommand] {
@@ -98,6 +99,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	operationLogPath := flags.String("operation-log-db", "", "passive Paper/Live operation log SQLite path")
 	tradingDateValue := flags.String("trading-date", "", "Paper/Live operation trading date")
 	operationMode := flags.String("mode", "paper", "paper, live, or replay operation log mode")
+	pageOffset := flags.Int("page-offset", 0, "append-only timeline event offset from the previous page")
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
@@ -439,6 +441,33 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return encode(stdout, stderr, map[string]any{"status": "observed", "observation": observation, "task_context_sha256": contextSHA, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "control": status, "task_context_sha256": contextSHA, "simulation": true, "live_effect": "none"})
+	case "trade-report":
+		if *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" {
+			fmt.Fprintln(stderr, "trade report requires the active Paper context")
+			return 2
+		}
+		contextValue, _, contextErr := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if contextErr != nil {
+			fmt.Fprintln(stderr, "trade report context is invalid")
+			return 1
+		}
+		data, reportErr := agentpaperexecution.ObserveAgentPaperProfitLoss(ctx, *repositoryRoot, filepath.Join(*repositoryRoot, "workspace"), contextValue.TaskID(), *tradingDateValue, runtimeNow)
+		if reportErr != nil {
+			fmt.Fprintln(stderr, "simulation profit-loss evidence is unavailable")
+			return 1
+		}
+		store, storeErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+		if storeErr != nil {
+			fmt.Fprintln(stderr, "trade report store is unavailable")
+			return 1
+		}
+		defer store.Close()
+		cycleID := "agent-paper-" + strings.ReplaceAll(*tradingDateValue, "-", "")
+		if storeErr = store.RecordAgentPaperState(ctx, opsruntime.AgentPaperStateInput{ReleaseID: contextValue.ReleaseID(), CycleID: cycleID, State: "broker_profit_loss_observed", Details: data, At: runtimeNow()}); storeErr != nil {
+			fmt.Fprintln(stderr, "trade report could not be preserved")
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "observed", "trade_report": data, "saved_to_sqlite": true, "live_effect": "none"})
 	case "timeline":
 		if *operationLogPath == "" || *tradingDateValue == "" {
 			fmt.Fprintln(stderr, "Paper/Live operation timeline configuration is incomplete")
@@ -449,7 +478,12 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "Paper/Live operation timeline is unavailable")
 			return 1
 		}
-		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "events": events, "live_effect": "none"})
+		page, next, pageErr := timelinePage(events, *pageOffset)
+		if pageErr != nil {
+			fmt.Fprintln(stderr, pageErr)
+			return 2
+		}
+		return encode(stdout, stderr, map[string]any{"status": "observed", "mode": *operationMode, "trading_date": *tradingDateValue, "event_count": len(events), "events": page, "page_offset": *pageOffset, "next_offset": next, "live_effect": "none"})
 	case "replay-entry":
 		if *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *decisionPath == "" || *operationLogPath == "" || *replayID == "" || !*confirmSimulation {
 			fmt.Fprintln(stderr, "Agent Paper entry replay configuration is incomplete")

@@ -16,6 +16,14 @@ SPEC.loader.exec_module(gateway_module)
 
 
 class HostBrokerGatewayTest(unittest.TestCase):
+    def test_profit_loss_query_accepts_only_read_only_date_options(self):
+        arguments=["simulation-profit-loss","--context","/opt/aiql/workspace/automation/agent-paper-safety-aaaaaaaaaaaaaaaaaaaaaaaa.json","--trading-date","2026-09-09","--format","json"]
+        response=self.gateway.execute({"schema_version":1,"tool":"broker","arguments":arguments})
+        self.assertEqual(response["exit_code"],0,response)
+        for extra in (["--confirm-simulation"],["--authorization","/opt/aiql/workspace/execution/authorizations/agent-paper-20260909-entry.json"]):
+            response=self.gateway.execute({"schema_version":1,"tool":"broker","arguments":arguments+extra})
+            self.assertEqual(response["exit_code"],2,response)
+
     def test_recovery_snapshot_order_check_remains_a_read_only_bounded_command(self):
         arguments = ["simulation-snapshot", "--context", "/opt/aiql/workspace/automation/agent-paper-broker-context.json", "--output", "/opt/aiql/workspace/risk/snapshots/agent-paper-20260908-simulation-20260908T001000.json", "--check-orders", "--format", "json"]
         response = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": arguments})

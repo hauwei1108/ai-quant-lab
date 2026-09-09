@@ -96,3 +96,45 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 		}
 	}
 }
+
+func TestProfitLossObservationUsesPrivateContextAndOnlyReadCommand(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	at := time.Date(2026, 9, 9, 14, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	active, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: workspace, CycleID: "agent-paper-20260909", TaskID: "active-task", Now: func() time.Time { return at }, HostTool: &fakeHostTool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(active.contextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.Cleanup()
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-profit-loss","status":"ok","data":{"trading_date":"2026-09-09","simulation":true,"production_accessed":false,"read_only":true,"records":[]}}`)}}}
+	private := ""
+	factory := func(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
+		if !config.RiskReducingOnly {
+			t.Fatal("report context can increase risk")
+		}
+		config.HostTool = host
+		broker, err := NewShioajiBroker(config)
+		if err == nil {
+			private = broker.contextPath
+		}
+		return broker, err
+	}
+	_, err = observeAgentPaperProfitLoss(context.Background(), root, workspace, "report-task", "2026-09-09", func() time.Time { return at }, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(host.calls) != 1 || host.calls[0].arguments[0] != "simulation-profit-loss" {
+		t.Fatalf("unexpected calls: %+v", host.calls)
+	}
+	after, err := os.ReadFile(active.contextPath)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("report changed session context")
+	}
+	if _, err := os.Stat(private); !os.IsNotExist(err) {
+		t.Fatalf("private report context retained: %v", err)
+	}
+}

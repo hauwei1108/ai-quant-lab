@@ -99,6 +99,8 @@ type OrderStatus struct {
 	ExternalVerified bool
 	RequestSHA256    string
 	LastEventSHA256  string
+	FillPriceTWD     float64
+	FilledQuantity   int
 }
 
 type Broker interface {
