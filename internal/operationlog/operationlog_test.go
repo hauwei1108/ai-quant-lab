@@ -3,6 +3,7 @@ package operationlog
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,9 +62,17 @@ func TestPaperAndLiveTimelineIsOrderedAndRedacted(t *testing.T) {
 func TestJSONRecorderEmitsOnlyNormalizedRedactedEvents(t *testing.T) {
 	var output bytes.Buffer
 	recorder := NewJSONRecorder(&output)
-	recorder.Record(Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "paper-20260826", Component: "broker", Stage: "broker.snapshot", Status: "failed", ErrorCode: "broker_timeout", OccurredAt: time.Now(), Details: map[string]any{"account_number": "123", "result": "timeout"}})
-	if !strings.HasPrefix(output.String(), "AIQL_OPERATION_LOG {") || strings.Contains(output.String(), "123") || !strings.Contains(output.String(), "[REDACTED]") {
+	recorder.Record(Event{EventID: "event-123", Mode: "paper", TradingDate: "2026-08-26", CycleID: "paper-20260826", Component: "broker", Stage: "broker.snapshot", Status: "failed", ErrorCode: "broker_timeout", OccurredAt: time.Date(2026, 9, 9, 8, 0, 0, 123000000, time.UTC), Details: map[string]any{"account_number": "123", "result": "timeout"}})
+	if !strings.HasPrefix(output.String(), "AIQL_OPERATION_LOG {") {
 		t.Fatalf("unexpected structured log: %s", output.String())
+	}
+	var event Event
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(output.String(), "AIQL_OPERATION_LOG ")), &event); err != nil {
+		t.Fatal(err)
+	}
+	// The same digits may legitimately occur in timestamps or random IDs.
+	if event.Details["account_number"] != "[REDACTED]" || event.Details["result"] != "timeout" || event.EventID != "event-123" {
+		t.Fatalf("incorrect field redaction: %+v", event)
 	}
 }
 
