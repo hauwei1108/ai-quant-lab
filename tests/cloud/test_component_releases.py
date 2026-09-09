@@ -62,7 +62,7 @@ class ComponentReleaseContracts(unittest.TestCase):
 
 
 class ComponentHostIntegration(unittest.TestCase):
-    def run_release(self,target,failed=False,cold=False,restore_failure=False):
+    def run_release(self,target,failed=False,cold=False,restore_failure=False,first_install=False,stop_failure=False):
         template=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)
         source=template['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]
         script=source.split("<<'AIQL_HOST'\n",1)[1].split('\nAIQL_HOST',1)[0]
@@ -80,7 +80,12 @@ class ComponentHostIntegration(unittest.TestCase):
             state={'calls':[],'bad_images':[new] if failed else [],'image_kinds':{old:'runtime',new:'dashboard' if target=='dashboard' else 'runtime'},'original_dashboard':old,'containers':{name:{'image':old,'state':'running' if name!='aiql-live' else 'exited','healthy':True,'id':name+'-original'} for name in ('aiql-operational','aiql-live','aiql-development','aiql-dashboard-paper')}}
             state['dashboard_enabled']=not cold
             state['fail_restore']=restore_failure
+            state['fail_stop']=stop_failure
             if cold:state['containers'].pop('aiql-dashboard-paper')
+            if first_install:
+                state['dashboard_enabled']=False
+                state['containers'].pop('aiql-dashboard-paper',None)
+                for relative in ('srv/aiql/deployments/dashboard.current','usr/local/bin/aiql-dashboard-paper-run','etc/systemd/system/aiql-dashboard.service'):(root/relative).unlink()
             state_path=root/'state.json';state_path.write_text(json.dumps(state))
             for prefix in ('/srv/aiql','/var/lib/aiql-host','/run/aiql-secrets','/usr/local/bin','/etc/systemd/system'):
                 script=script.replace(prefix,(root/prefix.lstrip('/')).as_posix())
@@ -103,13 +108,17 @@ class ComponentHostIntegration(unittest.TestCase):
             self.assertTrue((root/'var/lib/aiql-host'/lock).exists())
             self.assertFalse((root/'var/lib/aiql-host/control.lock').exists())
             self.assertEqual(result.returncode==0,not failed,result.stdout+result.stderr)
-            self.assertEqual((root/'srv/aiql/deployments'/f'{target}.current').read_text().strip(),old if failed else new)
+            if first_install and failed:self.assertFalse((root/'srv/aiql/deployments/dashboard.current').exists())
+            else:self.assertEqual((root/'srv/aiql/deployments'/f'{target}.current').read_text().strip(),old if failed else new)
             if not failed:self.assertIn('"protected_paper_state_unchanged":true',result.stdout)
-            else:self.assertIn('rollback='+('false' if restore_failure else 'true'),result.stderr)
-            if failed and target=='dashboard':
+            else:self.assertIn('rollback='+('false' if restore_failure or stop_failure else 'true'),result.stderr)
+            if failed and target=='dashboard' and not first_install:
                 self.assertEqual(observed['dashboard_enabled'],not cold)
                 self.assertEqual('aiql-dashboard-paper' in observed['containers'],not cold and not restore_failure)
                 self.assertEqual((root/'usr/local/bin/aiql-dashboard-paper-run').read_text(),'old-runner')
+            if first_install and failed:
+                self.assertFalse((root/'usr/local/bin/aiql-dashboard-paper-run').exists())
+                self.assertFalse((root/'etc/systemd/system/aiql-dashboard.service').exists())
             forbidden=[call for call in observed['calls'] if call[0]=='aws' and any('SHIOAJI' in arg for arg in call)]
             self.assertEqual(forbidden,[])
     def test_development_success_and_failure_leave_paper_unchanged(self):
@@ -122,6 +131,8 @@ class ComponentHostIntegration(unittest.TestCase):
         self.run_release('dashboard',failed=True,cold=True)
     def test_dashboard_restore_error_is_not_reported_as_success(self):
         self.run_release('dashboard',failed=True,restore_failure=True)
+    def test_initial_dashboard_stop_failure_is_not_a_successful_rollback(self):
+        self.run_release('dashboard',failed=True,first_install=True,stop_failure=True)
 
     def test_host_installer_failure_preserves_the_existing_controller(self):
         source=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]

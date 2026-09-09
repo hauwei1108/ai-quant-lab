@@ -43,6 +43,7 @@ COPY internal ./internal
 COPY strategies ./strategies
 COPY workspace ./workspace
 COPY rules ./rules
+COPY tools/ops/migrations ./tools/ops/migrations
 COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard

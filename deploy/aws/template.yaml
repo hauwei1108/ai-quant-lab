@@ -1009,7 +1009,7 @@ Resources:
                 backup=$(mktemp -d /var/lib/aiql-host/dashboard-release.XXXXXX)
                 carrier="aiql-dashboard-release-$$"
                 finish_dashboard() {
-                  local code=$? restore_ok=true active_state=""
+                  local code=$? restore_ok=true active_state="" running=""
                   trap - EXIT
                   if test "$complete" != true && test "$changed" = true; then
                     set +e
@@ -1045,6 +1045,11 @@ Resources:
                         test "$restore_ok" = true && test "$active_state" = inactive && rollback=true
                       fi
                     else
+                      active_state=$(systemctl show aiql-dashboard.service --property=ActiveState --value 2>/dev/null || true)
+                      test "$active_state" = inactive || restore_ok=false
+                      running=$(docker ps --filter 'name=^/aiql-dashboard-paper$' --filter status=running --format '{{.Names}}') || restore_ok=false
+                      test -z "$running" || restore_ok=false
+                      test ! -e /etc/systemd/system/multi-user.target.wants/aiql-dashboard.service && test ! -L /etc/systemd/system/multi-user.target.wants/aiql-dashboard.service || restore_ok=false
                       test "$restore_ok" = true && rollback=true
                     fi
                     if test "$rollback" != true; then systemctl stop aiql-dashboard.service >/dev/null 2>&1 || true; fi

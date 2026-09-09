@@ -27,6 +27,7 @@ if name=='docker':
     action=args[0]
     if action=='ps':
         selected=next(a.split('name=^/',1)[1].rstrip('$') for a in args if a.startswith('name=^/'))
+        if 'status=running' in args and state['containers'].get(selected,{}).get('state')!='running':done()
         done(value=selected if selected in state['containers'] else '')
     if action=='pull':done(1 if args[1] in state.get('pull_failures',[]) else 0)
     if action=='inspect':
@@ -68,7 +69,9 @@ elif name=='systemctl':
         done(value='UnitFileState='+('enabled' if enabled else 'disabled')+'\nActiveState='+('active' if enabled else 'inactive'))
     if action in ('stop','restart','enable','disable') and args[1]!='aiql-dashboard.service':done(99,'attempted protected service mutation')
     if action in ('enable','disable'):state['dashboard_enabled']=action=='enable'
-    if action=='stop':state['containers'].pop('aiql-dashboard-paper',None)
+    if action=='stop':
+        if state.get('fail_stop'):done(1)
+        state['containers'].pop('aiql-dashboard-paper',None)
     if action=='restart':
         pointer=root/'srv/aiql/deployments/dashboard.current'
         image=pointer.read_text().strip() if pointer.exists() else state['original_dashboard']
