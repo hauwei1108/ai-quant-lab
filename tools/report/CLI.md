@@ -35,6 +35,8 @@ report operational-preflight --manifest <operational-preflight.yaml> --target of
 report operational-preflight-supersede --superseded-result <old-result.json> --corrected-result <new-result.json>
 ```
 
+一日 AWS Trial 使用 `control_plane.kind: qualified_single_day_paper_trial` 的日盤 Frozen Plan。初次 Canary 的六個固定情境只能引用同一份 `trial_native_evidence`：核對 exact Context／image、實際測試輸出、13:43 主退出與13:44備援、SQLite 控制演練、正式 SSM 最終結果，以及暫停狀態。此 adapter 只接受 `canary_entry`，不把模擬時鐘或現金日當作真實完整交易週期。
+
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
 
 Report不可變輸出一律先在同目錄完成UTF-8 bytes寫入，再以不覆蓋既存路徑的原子排他發布；既存bytes完全相同才視為冪等，不同內容固定`report_conflict`。寫入失敗不發布部分檔案，並發建立不得以最後寫入者覆蓋先建立者；`validation`與Alert可變來源快照同樣使用此機制。

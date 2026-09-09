@@ -66,12 +66,17 @@ ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailab
 ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] [--task-context <qualified-trial-context.json>] --output <decision.json>
 ops paper-trial preview --admissions <immutable-admissions.yaml>
 ops paper-trial preview-context --admissions <immutable-admissions.yaml> --trial-date <YYYY-MM-DD> --release-id <id> --image-digest <exact@sha256:...>
+ops paper-trial qa-metadata --release-id <id> --context-sha256 <sha256>
+ops paper-trial qa-run --context <frozen-active-context.json> --output <workspace/qa/evidence/native-trial/.../tests.json> --image-digest <exact@sha256:...>
+ops paper-trial qa-finalize --release-id <id> --receipt <native-receipt.json> --qa-owner <frozen-independent-owner>
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
 
-`paper-trial`只檢視停用中的隊列或生成尚未安裝的 Context，不能啟用 timer、Strategy、Risk、Broker 或 Live。只有提供已驗證的一日 Trial Context時，`paper-decision submit` 才會把策略身分及損失上限從既有固定 4,000 元 Paper 切到該 Context 的凍結值（最高 6,000 元）；沒有 Context 時仍只允許既有固定策略。
+`paper-trial preview` 與 `preview-context` 只檢視停用隊列或生成尚未安裝的 Context。`qa-metadata` 讀取已凍結 Release、Context 與 SQLite 控制演練；`qa-run` 僅在同 image、無網路、無 Broker／秘密的隔離容器執行固定測試。`qa-finalize` 核對獨立 QA Owner、完整原始測試、SSM 最終 Success／exit 0 與 canonical SQLite，再經 Report Decision 將 Release 轉為 Canary；同一 receipt 可冪等重試，不啟用 timers。實際一日啟用仍走正式 `agent-paper-trial-activate`。初次 Canary 證據不能宣稱已完成真實交易日。
+
+只有提供已驗證的一日 Trial Context 時，`paper-decision submit` 才採用該 Context 的策略與凍結損失上限；Provisional 上限 4,000 元，Qualified 上限 6,000 元。沒有 Context 時仍只允許既有固定策略。
 
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時

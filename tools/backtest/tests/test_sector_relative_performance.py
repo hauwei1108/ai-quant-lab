@@ -18,7 +18,8 @@ class SectorRelativePerformanceTests(unittest.TestCase):
         bars[50].update(open=19590.0,low=19580.0,high=19600.0,close=19595.0)
         self.assertEqual(_relative_minute_exit(daily,bars,1,"13:43"),(19590.0,True))
         with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit(daily,bars[:-1],1,"13:43")
-        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit({**daily,"close":20100},bars,1,"13:43")
+        self.assertEqual(_relative_minute_exit({**daily,"close":20002},bars,1,"13:43"),(19590.0,True))
+        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit({**daily,"open":20001},bars,1,"13:43")
         with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit(daily,bars,1,"13:41")
         boundary_bars=[{**bar,"open":20000.0,"high":20010.0,"low":19621.0,"close":20000.0} for bar in bars]
         with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit({**daily,"high":20010.0,"low":19620.0},boundary_bars,1,"13:43")

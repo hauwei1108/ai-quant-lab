@@ -65,7 +65,9 @@ execution_model_disclosure:
   entry: retain frozen daily open; prospective 08:47 LMT fills are not modeled
   exit: close of last minute strictly before 13:43, paired with the same proxy before
     13:45; causal 380-point stop with adverse gap at open
-  contract_check: daily and R1 full-session OHLC must agree within one point; R1 alias
-    is not independent historical monthly-contract confirmation
+  contract_check: daily and R1 open/high/low must agree exactly; terminal closes are
+    recorded separately and never used by the early-exit proxy; historical monthly
+    identity remains unconfirmed
   old_run_status: raw run unavailable; reproduce published summary and record a new
     date/direction fingerprint
+data_validation_revision: 2

@@ -28,6 +28,10 @@ RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
+RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
+      CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-$package.test ./internal/$package; \
+    done
+
 FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS python-deps
 
 USER 0
@@ -69,7 +73,7 @@ FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fa
 
 USER 0
 RUN apk upgrade --no-cache && \
-    apk add --no-cache ca-certificates libgomp libstdc++ tzdata && \
+    apk add --no-cache ca-certificates libgomp libstdc++ tzdata bash jq && \
     addgroup -g 10001 aiql && \
     adduser -D -u 10001 -G aiql -h /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
@@ -82,7 +86,9 @@ RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
     install -d -m 0755 /opt/aiql/host-broker/wheelhouse /opt/aiql/host-control
 
 WORKDIR /opt/aiql
+RUN ln -s /opt/aiql /src
 COPY --chown=aiql:aiql AGENTS.md ./AGENTS.md
+COPY --chown=aiql:aiql .gitattributes ./.gitattributes
 COPY --chown=aiql:aiql tools ./tools
 COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
@@ -90,8 +96,11 @@ COPY --chown=aiql:aiql rules ./rules
 COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
+COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --chown=root:root deploy/host/aiql-agent-paper deploy/host/aiql-dashboard-paper-run deploy/host/aiql-dashboard.service /opt/aiql/host-control/
+COPY --chown=root:root deploy/host/trial_qa.py /opt/aiql/host-control/trial_qa.py
+RUN mkdir -p /opt/aiql/deploy/host && ln -s /opt/aiql/host-control/aiql-agent-paper /opt/aiql/deploy/host/aiql-agent-paper
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -59,6 +60,7 @@ from tools.common.provenance import (
 )
 from tools.ops.lib.paper_trial_queue import PaperTrialQueueError, next_trial, prepare_trial_context, prepare_trial_rehearsal_context
 from tools.ops.lib.provisional_paper import ProvisionalPaperError, assess_provisional_admission
+from tools.ops.lib.trial_qa import TrialQAError, TRIAL_CRITERIA, run_isolated_tests, validate_native_receipt
 
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
@@ -2122,6 +2124,18 @@ def validate_qa_decision_artifact(
         str(plan_reference.get("path", "")),
         expected_release_id=expected_release_id,
     )
+    if plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
+        report_path=Path(__file__).resolve().parents[2]/"report/bin/report.py"
+        spec=importlib.util.spec_from_file_location("native_trial_report_validation",report_path)
+        report_module=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report_module)
+        report_module.ROOT=ROOT
+        report_module.OPERATIONAL_QA_PLAN_ROOT=OPERATIONAL_QA_PLAN_ROOT
+        report_module.OPERATIONAL_QA_DECISION_ROOT=OPERATIONAL_QA_DECISION_ROOT
+        try:
+            return report_module.validate_operational_qa_decision_artifact(path,expected_release_id=expected_release_id,expected_target=expected_target,require_passed=True)
+        except report_module.CliError as exc:
+            raise CliError(5,"trial_native_qa_decision_rejected",str(exc)) from exc
     if (
         isinstance(plan.get("control_plane"), dict)
         and plan["control_plane"].get("kind") == "windows_service"
@@ -3106,6 +3120,8 @@ def validate_release_semantic_cross_bindings(
             "queue_cli": "tools/ops/bin/ops.py",
             "tool_registry": "tools/REGISTRY.yaml",
         }
+        if "runtime_context" in rows or control_plane.get("native_trial_qa_schema_version") == 1:
+            expected_paths["runtime_context"] = "workspace/automation/runtime-control/contexts/" + release_id + ".json"
         if set(rows) != set(expected_paths):
             raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release必要Binding集合不一致")
         documents: dict[str, Any] = {}
@@ -3125,6 +3141,13 @@ def validate_release_semantic_cross_bindings(
         plan = documents["trial_day_plan"]
         scope = documents["operating_scope"]
         risk_policy = documents["trial_risk_policy"]
+        trial_context = documents.get("runtime_context")
+        if trial_context is not None:
+            if not isinstance(trial_context,dict) or trial_context.get("trial_context_schema_version") != 1 or trial_context.get("operational_release_id") != release_id or trial_context.get("exact_image_digest") != manifest.get("runtime",{}).get("exact_image_digest") or trial_context.get("maximum_total_contracts") != 1 or trial_context.get("maximum_planned_loss_twd",0) <= 0 or trial_context.get("maximum_planned_loss_twd",0) > (4000 if trial_context.get("eligible_strategy_stage")=="provisional_paper" else 6000):
+                raise CliError(4,"release_trial_context_invalid","Trial release and exact Context disagree")
+            for key in ("qualification_reference","paper_signal_config_reference"):
+                qa_reference(trial_context.get(key),"Trial "+key)
+            checks.append({"rule":"trial_exact_context_bound","passed":True})
         valid = (
             isinstance(contract, dict)
             and contract.get("status") == "disabled_pending_full_operational_release"
@@ -4997,9 +5020,16 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
     preflight = load_document(preflight_path, "Operational Preflight")
     if not isinstance(preflight, dict):
         raise CliError(4, "preflight_invalid", "Operational Preflight格式無效")
+    _,qa_plan,_=qa_reference(qa_decision["plan"],"Canary QA plan")
+    if qa_plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
+        _,source_result,_=qa_reference(qa_decision["source_result"],"Native Trial QA source")
+        refs=[r for s in source_result.get("scenario_results",[]) for r in s.get("evidence",[])]
+        hashes={r.get("sha256") for r in refs}
+        if preflight.get("trial_native_qa_receipt_schema_version")!=1 or len(hashes)!=1 or digest(preflight_path) not in hashes or len(args.configuration_evidence)!=1 or digest(repository_path(args.configuration_evidence[0],"Trial configuration receipt"))!=digest(preflight_path):
+            raise CliError(5,"trial_qa_facets_mismatch","Trial offline and configuration evidence must be the reviewed native receipt")
     if isinstance(preflight.get("release"), dict):
         release_identity = preflight["release"].get("release_id")
-    elif isinstance(preflight.get("manifest"), dict):
+    elif isinstance(preflight.get("manifest"), dict) and "release_id" in preflight["manifest"]:
         release_identity = preflight["manifest"].get("release_id")
     else:
         release_identity = preflight.get("release_id")
@@ -5026,6 +5056,8 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(5, "preflight_not_ready", "Release尚未通過離線Preflight")
     evidences = [configuration_evidence(value) for value in args.configuration_evidence]
     with connect(db_path(args)) as connection, immediate(connection):
+        if qa_plan.get("control_plane",{}).get("kind")=="qualified_single_day_paper_trial":
+            validate_trial_smoke_in_database(connection,preflight,release_id)
         plan_row = connection.execute(
             "SELECT * FROM release_qa_plans WHERE release_id=?",
             (release_id,),
@@ -9016,6 +9048,65 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
 
 
+def validate_trial_smoke_in_database(connection,receipt,release_id):
+    event=connection.execute("SELECT * FROM runtime_events WHERE event_id=? AND release_id=? AND event_type='paper.agent_control_smoke'",(receipt["native_smoke"]["event_id"],release_id)).fetchone()
+    if event is None or event["event_hash"]!=receipt["native_smoke"]["event_hash"] or json.loads(event["payload_json"])!=receipt["native_smoke"]["payload"]:
+        raise CliError(5,"trial_native_smoke_not_recorded","Reviewed control evidence is absent from canonical SQLite")
+
+
+def command_paper_trial_qa_finalize(args: argparse.Namespace) -> dict[str, Any]:
+    receipt_path=repository_path(args.receipt,"Native Trial receipt")
+    receipt,_,receipt_hash=load_document_snapshot(receipt_path,"Native Trial receipt")
+    plan,plan_path,plan_hash=validate_qa_plan_artifact(receipt.get("plan",{}).get("path",""),expected_release_id=args.release_id)
+    if args.qa_owner!=plan.get("qa_owner") or args.qa_owner==plan.get("release_builder"):
+        raise CliError(5,"trial_qa_owner_mismatch","Finalize must match the independent frozen QA owner")
+    try:
+        validate_native_receipt(receipt,plan,ROOT,plan_hash)
+    except (TrialQAError,KeyError,TypeError,ValueError) as exc:
+        raise CliError(5,"trial_native_receipt_invalid",str(exc)) from exc
+    with connect(db_path(args)) as connection:
+        validate_trial_smoke_in_database(connection,receipt,args.release_id)
+    source={"operational_qa_result_schema_version":1,"qa_result_id":"trial-native-"+receipt_hash[:20],"created_at":receipt["created_at"],"target":"canary_entry","release_id":args.release_id,"qa_owner":args.qa_owner,"plan":{"path":relative_repo_path(plan_path),"sha256":plan_hash},"scenario_results":[{"scenario_id":s["scenario_id"],"status":"passed","evidence":[{"type":"trial_native_evidence","path":relative_repo_path(receipt_path),"sha256":receipt_hash}]} for s in plan["plan_snapshot"]["scenarios"] if s.get("required") is True and s.get("layer")!="real_market_canary"],"decision":{"result":"passed","can_enter_canary":True,"can_be_operational_ready":False,"blocking_defects":[]},"exit_criteria":{key:True for key in TRIAL_CRITERIA},"authority":{key:False for key in ("capital_changed","risk_limits_changed","broker_authority_changed","paper_scope_expanded","live_authority_changed")}}
+    source_path=ROOT/"workspace/qa/results"/(source["qa_result_id"]+".json")
+    source_path.parent.mkdir(parents=True,exist_ok=True)
+    common_publish_immutable_bytes(source_path,(canonical(source)+"\n").encode("utf-8"))
+    result=subprocess.run([sys.executable,"-B",str(ROOT/"tools/report/bin/report.py"),"operational-qa","--result",str(source_path)],cwd=ROOT,env={key:value for key,value in os.environ.items() if key.upper() in {"PATH","HOME","USERPROFILE","SYSTEMROOT","PYTHONUTF8","PYTHONIOENCODING"}},capture_output=True,text=True,encoding="utf-8",timeout=180)
+    if result.returncode!=0:
+        raise CliError(5,"trial_report_qa_rejected",result.stdout or result.stderr)
+    reported=json.loads(result.stdout)
+    artifact=reported["data"]["artifact"]
+    activated=command_release_activate_canary(argparse.Namespace(db=str(db_path(args)),release_id=args.release_id,qa_decision=artifact,preflight=str(receipt_path),configuration_evidence=[str(receipt_path)]))
+    return {"release_id":args.release_id,"state":activated["state"],"qa_decision":artifact,"receipt_sha256":receipt_hash,"timers_activated":False,"live_effect":"none"}
+
+
+def command_paper_trial_qa_run(args: argparse.Namespace) -> dict[str, Any]:
+    try:
+        return run_isolated_tests(ROOT,repository_path(args.context,"Frozen Trial Context"),repository_path(args.output,"Isolated Trial QA output",must_exist=False),args.image_digest)
+    except (TrialQAError,subprocess.SubprocessError) as exc:
+        raise CliError(4,"trial_native_qa_failed",str(exc)) from exc
+
+
+def command_paper_trial_qa_metadata(args: argparse.Namespace) -> dict[str, Any]:
+    release_id=validate_identifier(args.release_id,"Trial release")
+    verified=command_release_verify(args)
+    with connect(db_path(args)) as connection:
+        release=get_release(connection,release_id)
+        binding=connection.execute("SELECT * FROM release_bindings WHERE release_id=? AND binding_name='runtime_context'",(release_id,)).fetchone()
+        plan=connection.execute("SELECT * FROM release_qa_plans WHERE release_id=?",(release_id,)).fetchone()
+        if binding is None or plan is None or release["state"] not in {"frozen","canary"}:
+            raise CliError(4,"trial_qa_binding_missing","Native Trial QA requires an exact Context and frozen plan")
+        rows=connection.execute("SELECT * FROM runtime_events WHERE release_id=? AND event_type='paper.agent_control_smoke' ORDER BY event_sequence DESC",(release_id,)).fetchall()
+        smoke=None
+        for row in rows:
+            payload=json.loads(row["payload_json"])
+            if payload.get("task_context_sha256")==args.context_sha256:
+                if not control_rehearsal_checks_valid(payload):
+                    raise CliError(4,"trial_qa_smoke_invalid","Native control trace is invalid")
+                smoke={"event_id":row["event_id"],"event_hash":row["event_hash"],"created_at":row["created_at"],"payload":payload}
+                break
+    return {"release_id":release_id,"release_verification":verified,"manifest":{"path":release["manifest_path"],"sha256":release["manifest_sha256"]},"plan":{"qa_plan_id":plan["qa_plan_id"],"path":plan["plan_path"],"sha256":plan["plan_sha256"]},"active_context":{"path":binding["path"],"sha256":binding["sha256"]},"native_smoke":smoke,"read_only":True,"live_effect":"none"}
+
+
 def command_paper_trial_preview(args: argparse.Namespace) -> dict[str, Any]:
     """Read-only validation of a disabled future single-day Paper queue."""
 
@@ -9157,6 +9248,20 @@ def build_parser() -> Parser:
     preview_context.add_argument("--image-digest", required=True)
     preview_context.add_argument("--rehearsal", action="store_true", help="產生只能供零委託control smoke使用的未來Trial Context")
     preview_context.set_defaults(handler=command_paper_trial_preview_context)
+    qa_metadata=paper_trial_commands.add_parser("qa-metadata")
+    qa_metadata.add_argument("--release-id",required=True)
+    qa_metadata.add_argument("--context-sha256",required=True)
+    qa_metadata.set_defaults(handler=command_paper_trial_qa_metadata)
+    qa_run=paper_trial_commands.add_parser("qa-run")
+    qa_run.add_argument("--context",required=True)
+    qa_run.add_argument("--output",required=True)
+    qa_run.add_argument("--image-digest",required=True)
+    qa_run.set_defaults(handler=command_paper_trial_qa_run)
+    qa_finalize=paper_trial_commands.add_parser("qa-finalize")
+    qa_finalize.add_argument("--release-id",required=True)
+    qa_finalize.add_argument("--receipt",required=True)
+    qa_finalize.add_argument("--qa-owner",required=True)
+    qa_finalize.set_defaults(handler=command_paper_trial_qa_finalize)
 
     provisional_paper = commands.add_parser("provisional-paper")
     provisional_commands = provisional_paper.add_subparsers(dest="provisional_paper_command", required=True)

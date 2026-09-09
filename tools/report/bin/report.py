@@ -74,6 +74,7 @@ from tools.common.document import (
     parse_document_bytes,
 )
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.ops.lib.trial_qa import TrialQAError, TRIAL_CRITERIA, TRIAL_RUNTIME_SCENARIO, validate_native_receipt
 from tools.common.provenance import (
     ReferenceError as CommonReferenceError,
     parse_artifact_reference,
@@ -6356,6 +6357,9 @@ def validate_operational_qa_result_source(
             "QA Result schema 必須與 Frozen Plan 控制面一致",
         )
     windows_service_result = plan_schema_version == 2
+    native_trial_result = plan.get("control_plane",{}).get("kind") == "qualified_single_day_paper_trial"
+    if native_trial_result and result["target"] != "canary_entry":
+        raise CliError(5,"trial_real_day_evidence_required","Native Trial adapter only supports initial Canary entry")
     scenarios = (
         plan_snapshot.get("scenarios")
         if isinstance(plan_snapshot, dict)
@@ -6432,6 +6436,13 @@ def validate_operational_qa_result_source(
                 evidence_documents.append(
                     (normalized_reference["type"], document, evidence_time)
                 )
+                if native_trial_result:
+                    if normalized_reference["type"] != "trial_native_evidence":
+                        raise CliError(5,"trial_native_evidence_required","Trial QA requires the native scoped receipt")
+                    try:
+                        validate_native_receipt(document,plan,ROOT,plan_hash)
+                    except (TrialQAError,KeyError,TypeError,ValueError) as exc:
+                        raise CliError(5,"trial_native_evidence_invalid",str(exc)) from exc
                 if (
                     required_scenarios[scenario_id]["layer"]
                     == "real_market_canary"
@@ -6493,7 +6504,9 @@ def validate_operational_qa_result_source(
                 evidence_errors.append(
                     "required_native_windows_service_stopped_receipt_missing_or_invalid"
                 )
-        elif not windows_service_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
+        elif native_trial_result and scenario_id == TRIAL_RUNTIME_SCENARIO:
+            post_runtime_paused_observation_verified = len(evidence_documents)==1 and not evidence_errors
+        elif not windows_service_result and not native_trial_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
             post_runtime_paused_observation_verified = (
                 operational_qa_post_runtime_pause_verified(
                     evidence_documents=evidence_documents,
@@ -6552,6 +6565,8 @@ def validate_operational_qa_result_source(
         "regression_passed",
         "audit_passed",
     }
+    if native_trial_result:
+        pre_canary_criteria = set(TRIAL_CRITERIA)
     if windows_service_result:
         pre_canary_criteria.update(
             {

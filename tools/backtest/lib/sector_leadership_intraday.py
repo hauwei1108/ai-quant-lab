@@ -571,7 +571,7 @@ def _relative_minute_exit(execution: dict[str, Any], bars: list[dict[str, Any]],
     if any(not math.isfinite(float(bar[key])) or float(bar[key]) <= 0 for bar in bars for key in ("open", "high", "low", "close")):
         raise SectorLeadershipIntradayError("sector_exit_price_invalid", "Minute prices must be finite and positive")
     minute_ohlc = {"open":float(bars[0]["open"]),"close":float(bars[-1]["close"]),"high":max(float(bar["high"]) for bar in bars),"low":min(float(bar["low"]) for bar in bars)}
-    if any(abs(value-float(execution[key])) > 1 for key,value in minute_ohlc.items()):
+    if any(minute_ohlc[key] != float(execution[key]) for key in ("open", "high", "low")):
         raise SectorLeadershipIntradayError("sector_exit_price_basis_mismatch", "Minute R1 and the frozen daily contract do not share an observed price basis")
     cutoff = day + "T" + exit_at + ":00+08:00"
     eligible = [bar for bar in bars if str(bar.get("timestamp", "")) < cutoff]
@@ -651,7 +651,8 @@ def evaluate_sector_relative_reversal_intraday(
             original_net = position*(exit_price-entry)-2*cost
             paired_exit,_ = _relative_minute_exit(execution,minute_days.get(ed.isoformat(),[]),position,"13:45")
             exit_price,stop_triggered = _relative_minute_exit(execution,minute_days.get(ed.isoformat(),[]),position,"13:43")
-            comparison = {"prior_daily_close_net_points":original_net,"paired_1345_net_points":position*(paired_exit-entry)-2*cost,"exit_price_proxy":exit_price,"force_flat_at":"13:43","entry_assumption":"frozen_daily_open_not_prospective_limit_fill","exit_assumption":"last_bar_strictly_before_deadline_close_or_causal_stop"}
+            terminal_close=float(minute_days[ed.isoformat()][-1]["close"])
+            comparison = {"prior_daily_close_net_points":original_net,"paired_1345_net_points":position*(paired_exit-entry)-2*cost,"exit_price_proxy":exit_price,"force_flat_at":"13:43","daily_terminal_close":float(execution["close"]),"minute_terminal_close":terminal_close,"terminal_close_difference":terminal_close-float(execution["close"]),"terminal_close_difference_cause":"UNKNOWN" if terminal_close!=float(execution["close"]) else "not_applicable","entry_assumption":"frozen_daily_open_not_prospective_limit_fill","exit_assumption":"last_bar_strictly_before_deadline_close_or_causal_stop"}
         gross=position*(exit_price-entry); net=gross-2*cost
         trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"stop_triggered":stop_triggered,"end_of_day_position":0,**comparison})
     ranges=({"tmf_available":(date(2024,7,29),date(2026,8,19))} if transfer else {"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})

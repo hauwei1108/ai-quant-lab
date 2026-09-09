@@ -132,6 +132,7 @@ date() {{ case "$*" in *tomorrow*) printf 2026-09-10;; *%H:%M*) printf {shlex.qu
 run_ops() {{ printf '{{"data":{{"state":"canary"}}}}'; }}
 require_agent_paper_runtime_safe_paused() {{ return 0; }}
 require_trial_paper_runtime_safe_paused() {{ return 0; }}
+require_bound_trial_context() {{ return 0; }}
 docker() {{ printf 'docker-observed\\n' >&2; printf '{{"status":"passed"}}'; }}
 mv() {{ return 0; }}; cp() {{ return 0; }}; chown() {{ return 0; }}; chmod() {{ return 0; }}; systemctl() {{ return 0; }}
 if ! activate_trial_paper_runtime; then printf rejected; else printf accepted; fi
