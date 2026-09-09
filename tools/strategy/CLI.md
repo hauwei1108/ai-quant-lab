@@ -17,12 +17,18 @@ strategy evidence --id <strategy_id> --version <version>
 strategy evaluate --id <strategy_id> --version <version> --data <product> --config <file> --as-of <date> [--purpose research|paper|live] [--market-regime <artifact>] [--session-evidence <artifact>] [--dry-run]
 strategy transition --id <strategy_id> --version <version> --to backtested --evidence <run_id>
 strategy activate-experimental --id <strategy_id> --version <version> --qualification <qualification.yaml> [--dry-run]
+strategy admit-provisional --id <strategy_id> --version <version> --admission <workspace/validation/provisional-paper/...json> [--dry-run]
 strategy deactivate-experimental --id <strategy_id> --version <version> --to suspended|retired --reason <Agent理由> [--dry-run]
 strategy recommend-live --id <strategy_id> --version <version> --assessment <verified-live-readiness.json> [--dry-run]
 strategy record-validation --id <strategy_id> --version <version> --validation <validation_id> [--dry-run]
 ```
 
 `idea → backtested` 必須提供內容相符的 Backtest Run。
+
+`admit-provisional` 只將既有 `ops provisional-paper assess` 的 pending 准入登記到同版 Library／state；重算既有政策並核對候選、AWS 結果摘要、Signal 與安全契約的 SHA、策略身分及一口／4,000 元上限。只能從未啟用的 idea／backtested 進入 provisional_paper，同一 admission 冪等，不改寫既有實驗／Live 策略。這不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。
+
+此入口目前支援已批准的 13:43 主退出、13:44 備援與 0.70 最低信心；完整 hypothesis 參數必須相符。既有 Validation 拒絕不得重入。所有 Strategy 狀態寫入共用同一策略的作業系統鎖；另有寫入時立即拒絕，程序結束自動釋放，不留下鎖檔。
+
 Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`backtested`或`validated_candidate`可由Validation Agent與Portfolio Agent引用完整Qualification，經`activate-experimental`進入`experimental_paper`；`rejected`或`needs_revision`不可進入。
 
 若 Backtest 在產生績效前發生完整性硬失敗，Validation CLI 可直接輸出 `rejected`。Strategy CLI 只在 Validation 為 `integrity_failure` 短路拒絕、包含雜湊相符的同策略 failed Run 且沒有績效時，允許從 `idea` 記錄拒絕；stage 保持 `idea`，`integrity_rejected_before_backtested=true`，且 Portfolio eligibility 必須為 false。其他 Decision 仍不可繞過 `backtested`。

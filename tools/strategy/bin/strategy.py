@@ -13,6 +13,8 @@ import subprocess
 import sys
 import uuid
 from datetime import date, datetime
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -29,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.ops.lib.provisional_paper import assess_provisional_admission, ProvisionalPaperError
 from tools.common.cli_execution import (
     CliExecutionError,
     run_json_cli,
@@ -1725,8 +1728,54 @@ def command_evaluate(args: argparse.Namespace):
     ), 0
 
 
+@contextmanager
+def strategy_state_lock(strategy_id: str, version: str):
+    """All CLI lifecycle writers share one kernel lock, released on process exit."""
+    if not IDENTIFIER.fullmatch(strategy_id) or not VERSION.fullmatch(version):
+        raise CliError(2,"invalid_strategy_identity","策略身分無效")
+    directory=state_path(strategy_id,version).parent
+    directory.mkdir(parents=True,exist_ok=True)
+    if os.name=="nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+        kernel.CreateMutexW.argtypes=(ctypes.c_void_p,wintypes.BOOL,wintypes.LPCWSTR);kernel.CreateMutexW.restype=wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes=(wintypes.HANDLE,wintypes.DWORD);kernel.WaitForSingleObject.restype=wintypes.DWORD
+        kernel.ReleaseMutex.argtypes=(wintypes.HANDLE,);kernel.CloseHandle.argtypes=(wintypes.HANDLE,)
+        name="Local\\AIQLStrategyState_"+hashlib.sha256(str(directory.resolve()).casefold().encode()).hexdigest()
+        handle=kernel.CreateMutexW(None,False,name)
+        if not handle:raise CliError(7,"strategy_state_lock_failed","策略狀態鎖定失敗")
+        acquired=kernel.WaitForSingleObject(handle,0) in (0,0x80)
+        try:
+            if not acquired:raise CliError(7,"strategy_state_busy","同一策略已有狀態寫入，未覆寫")
+            yield
+        finally:
+            if acquired:kernel.ReleaseMutex(handle)
+            kernel.CloseHandle(handle)
+    else:
+        import fcntl
+        descriptor=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            try:fcntl.flock(descriptor,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:raise CliError(7,"strategy_state_busy","同一策略已有狀態寫入，未覆寫") from exc
+            yield
+        finally:os.close(descriptor)
+
+
+def strategy_state_writer(function):
+    @wraps(function)
+    def locked(args):
+        if function.__name__=="command_register":
+            args._registration_snapshot=load_yaml(args.file)
+            strategy_id,version=validate(args._registration_snapshot[0])
+        else:strategy_id,version=args.id,args.version
+        with strategy_state_lock(strategy_id,version):return function(args)
+    return locked
+
+
+@strategy_state_writer
 def command_register(args: argparse.Namespace):
-    candidate, source, source_hash = load_yaml(args.file)
+    candidate, source, source_hash = args._registration_snapshot
     strategy_id, version = validate(candidate)
     target = library_path(strategy_id, version)
     if target.exists():
@@ -1882,6 +1931,7 @@ def verified_research_disposition(state: dict[str, Any]) -> dict[str, Any] | Non
     return {**disposition, "evidence_verified": verified, "status": disposition.get("status") if verified else "unknown", "authority_effect": "none"}
 
 
+@strategy_state_writer
 def command_research_disposition(args: argparse.Namespace):
     if not IDENTIFIER.fullmatch(args.id) or not VERSION.fullmatch(args.version):
         raise CliError(2, "invalid_strategy_identity", "策略身分無效")
@@ -1936,6 +1986,7 @@ def command_evidence(args: argparse.Namespace):
     ), 0
 
 
+@strategy_state_writer
 def command_transition(args: argparse.Namespace):
     get_registered(args.id, args.version)
     if args.to != "backtested":
@@ -2012,6 +2063,93 @@ def load_qualification_reference(
     return value, path, actual
 
 
+@strategy_state_writer
+def command_admit_provisional(args: argparse.Namespace):
+    """Record an existing bounded admission; never activate Runtime or Live."""
+    if not IDENTIFIER.fullmatch(args.id) or not VERSION.fullmatch(args.version):
+        raise CliError(2,"invalid_strategy_identity","策略身分無效")
+    registration,_,_=get_registered(args.id,args.version)
+    candidate=registration["candidate"]
+    path=state_path(args.id,args.version);before=path.read_bytes();state=json.loads(before)
+    if state.get("validation_status") in {"rejected","needs_revision"} or state.get("integrity_rejected_before_backtested") is True:
+        raise CliError(5,"provisional_validation_rejected","已被 Validation 拒絕的版本不得轉入 Provisional")
+    admission_path=(ROOT/args.admission).resolve()
+    if not admission_path.is_relative_to((ROOT/"workspace/validation/provisional-paper").resolve()) or admission_path.is_symlink():
+        raise CliError(5,"provisional_admission_path_invalid","必須引用正式 Provisional admission")
+    raw=admission_path.read_bytes();reference={"path":admission_path.relative_to(ROOT).as_posix(),"sha256":hashlib.sha256(raw).hexdigest()}
+    artifact=json.loads(raw)
+    probe={**state,"provisional_paper_admission":reference}
+    validate_provisional_paper_state(probe,args.id,args.version)
+    if candidate.get("provisional_paper_admission")!=reference or candidate.get("market",{}).get("product")!="TMF" or candidate.get("market",{}).get("session")!="day":
+        raise CliError(5,"provisional_candidate_mismatch","Library 與 admission 或日盤範圍不一致")
+    def bound(value,label):
+        if not isinstance(value,dict) or not str(value.get("path","")).startswith("workspace/") or not SHA256.fullmatch(str(value.get("sha256",""))) or any(part.startswith(".env") for part in Path(value["path"]).parts):
+            raise CliError(5,"provisional_reference_invalid",label+" 缺少正式來源")
+        path=(ROOT/value["path"]).resolve()
+        if not path.is_relative_to((ROOT/"workspace").resolve()):raise CliError(5,"provisional_reference_invalid",label+" 離開 workspace")
+        raw=path.read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=value["sha256"]:raise CliError(5,"provisional_reference_drift",label+" SHA-256 漂移")
+        document=yaml.safe_load(raw)
+        if not isinstance(document,dict):raise CliError(5,"provisional_reference_invalid",label+" 格式無效")
+        return document
+    source=bound(artifact.get("candidate_source"),"Provisional candidate")
+    try: expected=assess_provisional_admission(source)
+    except ProvisionalPaperError as exc: raise CliError(5,"provisional_assessment_invalid",str(exc)) from exc
+    assessment=artifact.get("assessment")
+    if expected!=assessment or expected.get("status")!="pending" or expected.get("strategy_id")!=args.id or expected.get("version")!=args.version or expected.get("frozen_contract_sha256")!=expected.get("data_contract_reference",{}).get("sha256"):
+        raise CliError(5,"provisional_assessment_mismatch","Admission 不符合來源的既有規則")
+    evidence=bound(expected.get("aws_development_evidence_reference"),"AWS evidence")
+    contract=bound(expected.get("data_contract_reference"),"Frozen safety contract")
+    signal=bound(expected.get("paper_signal_config_reference"),"Frozen signal config")
+    subject=evidence.get("frozen_subject",{})
+    hypothesis=bound({"path":subject.get("hypothesis"),"sha256":subject.get("hypothesis_sha256")},"Frozen hypothesis")
+    engine=candidate.get("engine_id");parameters=candidate.get("parameters",{});costs=candidate.get("cost_assumption",{})
+    if (not engine or hypothesis.get("engine_id")!=engine or signal.get("engine_id")!=engine
+        or hypothesis.get("hypothesis_id")!=candidate.get("research_lineage",{}).get("hypothesis_id") or not hypothesis.get("hypothesis_id")
+        or any(parameters.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
+        or any(candidate.get("regime_eligibility",{}).get(key)!=value for key,value in hypothesis.get("regime_eligibility",{}).items())
+        or parameters.get("maximum_directional_gap_return")!=contract.get("signal",{}).get("maximum_directional_gap_return") or parameters.get("maximum_directional_gap_return")!=0.1
+        or candidate.get("regime_eligibility",{}).get("minimum_live_market_agent_confidence")!=0.7
+        or hypothesis.get("version")!=args.version or hypothesis.get("status")!="frozen" or signal.get("status")!="frozen"
+        or hypothesis.get("market",{}).get("product")!="TMF" or hypothesis.get("market",{}).get("session")!="day" or signal.get("product")!="TMF" or signal.get("session")!="day"
+        or hypothesis.get("parameters",{}).get("protective_stop_points")!=parameters.get("protective_stop_points")
+        or hypothesis.get("parameters",{}).get("force_flat_at")!=parameters.get("force_flat_at") or parameters.get("force_flat_at")!="13:43"
+        or signal.get("earlier_exit_at")!=parameters["force_flat_at"] or contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"}
+        or signal.get("cost_points_per_side")!=costs.get("points_per_side") or evidence.get("baseline",{}).get("cost_points_per_side")!=costs.get("points_per_side")
+        or evidence.get("stress",{}).get("cost_points_per_side")!=costs.get("stress_points_per_side") or contract.get("risk",{}).get("stress_cost_buffer_twd")!=costs.get("stress_points_per_side",0)*20):
+        raise CliError(5,"provisional_signal_contract_mismatch","實際 Hypothesis、Signal、成本或退出規則未綁定")
+    baseline=evidence.get("baseline",{}).get("metrics",{});stress=evidence.get("stress",{}).get("metrics",{})
+    risk=contract.get("risk",{})
+    if (evidence.get("environment")!="aws_development" or evidence.get("integrity",{}).get("data_integrity_passed") is not True
+        or evidence.get("frozen_subject",{}).get("hypothesis_sha256")!=candidate.get("research_lineage",{}).get("hypothesis_fingerprint")
+        or baseline.get("round_trips")!=expected["complete_round_trips"] or stress.get("round_trips")!=expected["complete_round_trips"]
+        or baseline.get("net_pnl_points",0)*10!=expected["normal_cost_net_twd"] or stress.get("net_pnl_points",0)*10!=expected["stress_cost_net_twd"]
+        or stress.get("net_without_largest_winner_points",0)*10!=expected["net_without_largest_winner_twd"]
+        or contract.get("strategy_id")!=args.id or contract.get("version")!=args.version or contract.get("status")!="frozen"
+        or contract.get("product")!="TMF" or contract.get("session")!="day" or risk.get("maximum_contracts")!=1
+        or risk.get("protective_stop_points")!=signal.get("protective_stop_points") or risk.get("protective_stop_points")!=candidate.get("parameters",{}).get("protective_stop_points")
+        or risk.get("stress_cost_buffer_twd",0)<80 or risk.get("protective_stop_points",0)*10+risk.get("stress_cost_buffer_twd",0)!=expected["frozen_planned_loss_twd"]
+        or risk.get("maximum_planned_loss_twd")!=expected["frozen_planned_loss_twd"] or risk.get("absolute_paper_cap_twd")!=4000 or risk.get("simulation") is not True or risk.get("live_effect")!="none"):
+        raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果、策略版本或凍結風險不一致")
+    replayed=state.get("stage")=="provisional_paper" and state.get("provisional_paper_admission")==reference
+    if not replayed and (state.get("stage") not in {"idea","backtested"} or state.get("portfolio_eligible") is True or state.get("live_eligible") is True):
+        raise CliError(5,"provisional_stage_transition_rejected","只能登記尚未啟用的研究版本")
+    if not replayed:
+        state.setdefault("history",[]).append({"from":state["stage"],"to":"provisional_paper","at":now(),"event":"provisional_paper_admitted","evidence":reference["sha256"]})
+        state.update(stage="provisional_paper",portfolio_evaluation_eligible=True,portfolio_eligible=True,qualification_authority=False,provisional_paper_admission=reference,paper_activated=False,live_eligible=False)
+    if not args.dry_run and not replayed:
+        pending=path.with_suffix(".admission.pending");owned=False
+        try:
+            with pending.open("x",encoding="utf-8",newline="\n") as stream:
+                owned=True;stream.write(json.dumps(state,ensure_ascii=False,indent=2)+"\n")
+            if path.read_bytes()!=before:raise CliError(7,"strategy_state_changed","策略狀態已改變，未覆寫")
+            os.replace(pending,path)
+        finally:
+            if owned:pending.unlink(missing_ok=True)
+    return wrap("admit-provisional",data={"strategy_id":args.id,"version":args.version,"stage":"provisional_paper","admission":reference,"artifact":str(path),"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"dry_run":args.dry_run,"replayed":replayed,"qualification_authority":False,"paper_activated":False,"risk_approved":False,"broker_authorized":False,"live_effect":"none"}),0
+
+
+@strategy_state_writer
 def command_activate_experimental(args: argparse.Namespace):
     get_registered(args.id, args.version)
     qualification, qualification_path, qualification_hash = load_yaml(args.qualification)
@@ -2167,6 +2305,7 @@ def command_activate_experimental(args: argparse.Namespace):
     ), 0
 
 
+@strategy_state_writer
 def command_recommend_live(args: argparse.Namespace):
     get_registered(args.id, args.version)
     assessment_path = Path(args.assessment)
@@ -2318,6 +2457,7 @@ def command_recommend_live(args: argparse.Namespace):
     ), 0
 
 
+@strategy_state_writer
 def command_deactivate_experimental(args: argparse.Namespace):
     get_registered(args.id, args.version)
     state = load_state(args.id, args.version)
@@ -2365,6 +2505,7 @@ def command_deactivate_experimental(args: argparse.Namespace):
     ), 0
 
 
+@strategy_state_writer
 def command_record_validation(args: argparse.Namespace):
     get_registered(args.id, args.version)
     validation_path = VALIDATION_ROOT / f"{args.validation}.json"
@@ -2552,6 +2693,12 @@ def parser() -> argparse.ArgumentParser:
     transition.add_argument("--to", required=True)
     transition.add_argument("--evidence", required=True)
     transition.set_defaults(handler=command_transition, label="transition")
+    admit_provisional=commands.add_parser("admit-provisional")
+    admit_provisional.add_argument("--id",required=True)
+    admit_provisional.add_argument("--version",required=True)
+    admit_provisional.add_argument("--admission",required=True)
+    admit_provisional.add_argument("--dry-run",action="store_true")
+    admit_provisional.set_defaults(handler=command_admit_provisional,label="admit-provisional")
     activate_experimental = commands.add_parser("activate-experimental")
     activate_experimental.add_argument("--id", required=True)
     activate_experimental.add_argument("--version", required=True)

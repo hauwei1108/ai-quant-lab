@@ -735,6 +735,15 @@ tools:
       qualification_hash_binding: required
       live_effect: none
       agent_autonomous_under_mandate_2: true
+    provisional_paper:
+      admission_command: admit-provisional
+      source: existing_ops_provisional_admission
+      allowed_stages: [idea, backtested]
+      maximum_contracts: 1
+      absolute_planned_loss_twd: 4000
+      qualification_authority: false
+      runtime_activation: false
+      live_effect: none
     live_eligibility:
       recommendation_command: recommend-live
       deterministic_report_gate_required: true

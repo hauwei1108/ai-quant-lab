@@ -1,4 +1,6 @@
 import importlib.util
+import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import tempfile
 import unittest
@@ -76,6 +78,88 @@ def autonomous_candidate():
         }
     )
     return value
+
+
+class ProvisionalLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        from tools.ops.tests.test_provisional_paper import candidate as admission_candidate
+        from tools.ops.lib.provisional_paper import assess_provisional_admission
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
+        patched=patch.multiple(STRATEGY,ROOT=self.root,LIBRARY=self.root/"strategies/library",STATE_ROOT=self.root/"strategies/state");patched.start();self.addCleanup(patched.stop)
+        self.contract=self.write("workspace/research/contract.yaml",{"strategy_id":"candidate-a","version":"0.1.0","status":"frozen","product":"TMF","session":"day","exit_schedule":{"primary_flatten_at":"13:43","independent_safety_at":"13:44"},"risk":{"maximum_contracts":1,"protective_stop_points":380,"stress_cost_buffer_twd":160,"maximum_planned_loss_twd":3960,"absolute_paper_cap_twd":4000,"simulation":True,"live_effect":"none"}})
+        contract=json.loads((self.root/self.contract["path"]).read_bytes());contract["signal"]={"maximum_directional_gap_return":0.1};self.contract=self.write(self.contract["path"],contract)
+        hypothesis=self.write("workspace/research/hypothesis.yaml",{"hypothesis_id":"tmf-sector-test-hypothesis","engine_id":"tmf-sector-test","version":"0.1.0","status":"frozen","market":{"product":"TMF","session":"day"},"parameters":{"reference_observations":252,"lower_percentile":0.2,"protective_stop_points":380,"force_flat_at":"13:43"}})
+        self.evidence=self.write("workspace/research/evidence.yaml",{"environment":"aws_development","integrity":{"data_integrity_passed":True},"frozen_subject":{"hypothesis":hypothesis["path"],"hypothesis_sha256":hypothesis["sha256"]},"baseline":{"cost_points_per_side":6,"metrics":{"round_trips":9,"net_pnl_points":100}},"stress":{"cost_points_per_side":8,"metrics":{"round_trips":9,"net_pnl_points":60,"net_without_largest_winner_points":10}}})
+        config=self.write("workspace/research/config.yaml",{"status":"frozen","engine_id":"tmf-sector-test","product":"TMF","session":"day","protective_stop_points":380,"cost_points_per_side":6,"earlier_exit_at":"13:43"})
+        source=admission_candidate(frozen_planned_loss_twd=3960,aws_development_evidence_reference=self.evidence,data_contract_reference=self.contract,paper_signal_config_reference=config,frozen_contract_sha256=self.contract["sha256"])
+        source_ref=self.write("workspace/research/candidate.yaml",source)
+        self.admission=self.write("workspace/validation/provisional-paper/candidate.json",{"provisional_paper_admission_schema_version":1,"candidate_source":source_ref,"assessment":assess_provisional_admission(source),"paper_activated":False,"risk_approved":False,"broker_authorized":False,"live_effect":"none"})
+        self.library_path="strategies/library/candidate-a/0.1.0.yaml"
+        self.library={"candidate":{"strategy_id":"candidate-a","version":"0.1.0","engine_id":"tmf-sector-test","market":{"product":"TMF","session":"day"},"parameters":{"protective_stop_points":380,"force_flat_at":"13:43"},"cost_assumption":{"points_per_side":6,"stress_points_per_side":8},"research_lineage":{"hypothesis_fingerprint":hypothesis["sha256"]},"provisional_paper_admission":self.admission}}
+        self.library["candidate"]["parameters"].update(reference_observations=252,lower_percentile=0.2,maximum_directional_gap_return=0.1)
+        self.library["candidate"]["research_lineage"]["hypothesis_id"]="tmf-sector-test-hypothesis"
+        self.library["candidate"]["regime_eligibility"]={"minimum_live_market_agent_confidence":0.7}
+        self.write(self.library_path,self.library)
+        self.state_path="strategies/state/candidate-a/0.1.0.json"
+        self.write(self.state_path,{"strategy_id":"candidate-a","version":"0.1.0","stage":"idea","history":[]})
+        self.args=Namespace(id="candidate-a",version="0.1.0",admission=self.admission["path"],dry_run=False)
+    def write(self,path,value):
+        target=self.root/path;target.parent.mkdir(parents=True,exist_ok=True);raw=(json.dumps(value,sort_keys=True)+"\n").encode();target.write_bytes(raw)
+        return {"path":path,"sha256":hashlib.sha256(raw).hexdigest()}
+    def test_admission_is_dry_run_safe_idempotent_and_does_not_activate(self):
+        before=(self.root/self.state_path).read_bytes();self.args.dry_run=True
+        STRATEGY.command_admit_provisional(self.args);self.assertEqual((self.root/self.state_path).read_bytes(),before)
+        self.args.dry_run=False;first,code=STRATEGY.command_admit_provisional(self.args);self.assertEqual(code,0)
+        changed=(self.root/self.state_path).read_bytes();second,_=STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual((self.root/self.state_path).read_bytes(),changed);self.assertTrue(second["data"]["replayed"])
+        value=json.loads(changed);self.assertEqual(value["stage"],"provisional_paper");self.assertEqual(len(value["history"]),1)
+        self.assertFalse(value["paper_activated"]);self.assertFalse(value["live_eligible"]);self.assertFalse(value["qualification_authority"])
+    def test_admission_cannot_replace_operational_or_live_strategy(self):
+        for stage in ("experimental_paper","paper","live","suspended"):
+            self.write(self.state_path,{"strategy_id":"candidate-a","version":"0.1.0","stage":stage,"history":[]})
+            before=(self.root/self.state_path).read_bytes()
+            with self.assertRaises(STRATEGY.CliError):STRATEGY.command_admit_provisional(self.args)
+            self.assertEqual((self.root/self.state_path).read_bytes(),before)
+    def test_admission_rejects_rehashed_self_claimed_assessment(self):
+        artifact=json.loads((self.root/self.admission["path"]).read_bytes());artifact["assessment"]["stress_cost_net_twd"]+=1
+        self.library["candidate"]["provisional_paper_admission"]=self.write(self.admission["path"],artifact);self.write(self.library_path,self.library)
+        with self.assertRaises(STRATEGY.CliError):STRATEGY.command_admit_provisional(self.args)
+    def test_admission_rejects_evidence_drift_and_cross_candidate(self):
+        (self.root/self.evidence["path"]).write_text("environment: local\n",encoding="utf-8")
+        with self.assertRaises(STRATEGY.CliError):STRATEGY.command_admit_provisional(self.args)
+        self.library["candidate"]["market"]["product"]="TX";self.write(self.library_path,self.library)
+        with self.assertRaises(STRATEGY.CliError):STRATEGY.command_admit_provisional(self.args)
+
+    def test_validation_rejections_cannot_be_readmitted(self):
+        for rejection in ({"validation_status":"rejected"},{"validation_status":"needs_revision"},{"integrity_rejected_before_backtested":True}):
+            self.write(self.state_path,{"strategy_id":"candidate-a","version":"0.1.0","stage":"idea","history":[],**rejection})
+            with self.assertRaises(STRATEGY.CliError) as caught:STRATEGY.command_admit_provisional(self.args)
+            self.assertEqual(caught.exception.error_code,"provisional_validation_rejected")
+
+    def test_other_lifecycle_writers_cannot_interleave_admission(self):
+        def attempt(function):
+            try:function(self.args)
+            except STRATEGY.CliError as exc:return exc.error_code
+            return "unexpected_success"
+        with STRATEGY.strategy_state_lock("candidate-a","0.1.0"):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                for function in (STRATEGY.command_admit_provisional,STRATEGY.command_record_validation,STRATEGY.command_deactivate_experimental):
+                    self.assertEqual(pool.submit(attempt,function).result(timeout=3),"strategy_state_busy")
+        self.assertEqual(json.loads((self.root/self.state_path).read_bytes())["stage"],"idea")
+
+    def test_admission_rejects_different_cost_exit_or_hypothesis(self):
+        for mutate in (lambda c:c["cost_assumption"].update(stress_points_per_side=9),lambda c:c["parameters"].update(force_flat_at="13:45"),lambda c:c["parameters"].update(lower_percentile=0.25),lambda c:c["parameters"].update(reference_observations=200),lambda c:c["research_lineage"].update(hypothesis_id="another-hypothesis"),lambda c:c["research_lineage"].update(hypothesis_fingerprint="b"*64)):
+            original=json.loads(json.dumps(self.library));mutate(self.library["candidate"]);self.write(self.library_path,self.library)
+            with self.assertRaises(STRATEGY.CliError):STRATEGY.command_admit_provisional(self.args)
+            self.library=original
+
+    def test_register_locks_and_writes_the_same_source_snapshot(self):
+        first=candidate();second={**first,"strategy_id":"tx-another-strategy"}
+        with patch.object(STRATEGY,"load_yaml",side_effect=[(first,self.root/"candidate.yaml","a"*64),(second,self.root/"candidate.yaml","b"*64)]) as reader:
+            STRATEGY.command_register(Namespace(file="unused"))
+        self.assertEqual(reader.call_count,1)
+        self.assertTrue((self.root/"strategies/state/tx-test-strategy/0.1.0.json").is_file())
+        self.assertFalse((self.root/"strategies/state/tx-another-strategy/0.1.0.json").exists())
 
 
 class CandidateSchemaTests(unittest.TestCase):
