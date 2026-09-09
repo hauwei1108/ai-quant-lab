@@ -1,0 +1,53 @@
+paper_signal_contract_schema_version: 1
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+version: 0.1.1
+status: frozen
+product: TMF
+session: day
+hypothesis: Extreme one-day electronic-minus-financial total-return leadership tends
+  to reverse on the next TMF day session when the Market Agent classifies the day
+  as Sideway Low or Normal.
+direction: Prior completed relative return below its prior-only p20 maps to long;
+  above prior-only p80 maps to short; otherwise cash.
+regime: Only Sideway Low or Sideway Normal with confidence at least 0.70; Bull, Bear,
+  Sideway High, uncertain or missing evidence maps to cash.
+signal:
+  source: TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+  electronic_field: electronic_total_return_index
+  financial_field: financial_insurance_total_return_index
+  reference_observations: 252
+  lower_percentile: 0.2
+  upper_percentile: 0.8
+  quantile_method: nearest_rank
+  reference_excludes_current: true
+  data_cutoff: prior_completed_day
+  maximum_directional_gap_return: 0.1
+entry: At most one TMF contract after the completed 08:46 opening observation; a directional
+  gap beyond the official 10% price-limit boundary, contract mismatch, unsafe expiry
+  or missing evidence maps to cash.
+exit: Protective stop at 380 TMF points or primary flatten at 13:43; independent safety
+  flatten and reconciliation at 13:44.
+holding: Same TMF day session only; no overnight position and no second round trip.
+cost: Baseline 6 points per side and stress 8 points per side.
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  simulation: true
+  live_effect: none
+parameter_search: forbidden
+missing_or_conflicting_evidence_effect: cash
+paper_effect: none_until_operational_release
+qualification_authority: false
+live_effect: none
+exit_schedule:
+  primary_flatten_at: '13:43'
+  independent_safety_at: '13:44'
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN
+source_hypothesis: workspace/research/cycles/research-20260909-sector-paper-exit/hypothesis-0.1.1.yaml
+scope_decision: workspace/decisions/2026-09-09-sector-paper-trial.md
