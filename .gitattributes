@@ -235,7 +235,7 @@ rules/calendars/taifex-2026.json -text
 rules/paper-broker-policy.yaml -text
 
 # Current hash-bound research conclusions and Paper declarations retain Git bytes.
-workspace/releases/tmf-foreign-positioning-agent-paper-daily-20260909-r31.yaml -text
+workspace/releases/tmf-foreign-positioning-agent-paper-daily-20260909-r32.yaml -text
 strategies/library/tmf-day-price-shock-night-reversal/0.2.0.yaml -text
 workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml -text
 workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml -text
