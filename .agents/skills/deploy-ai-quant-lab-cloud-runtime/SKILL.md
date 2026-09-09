@@ -47,6 +47,10 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 
 Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 
+- 先依 `AGENTS.md` 主線規則核對這次部署如何直接達成使用者目標。若目標是換指定策略，先確認其版本、資料、交易接線與退出規則已可實現；需要人類決定的重大差異先提出，不以報表或一般維護部署代替策略切換。
+- 把必要修復整合後，先核對 Release ID、Contract、Binding 與準備建置的 Source 一致，再 dispatch 一個候選。此為現有發布前檢查，不新增核准表或 Gate。
+- 失敗先讀原始結果並驗證實際活動版本與安全復原，再以可重現目標測試驗證修正。若必須做正式環境驗證，先限定待驗假設與復原方式；不得反覆換 Release ID 或部署猜測性修改。
+
 - 先判定 `rules/experimental-paper-fast-path.md` 的有界修復條件。符合者完成受影響安全回歸、獨立檢視與最終 exact Runtime 的零交易演練後，依原批准範圍恢復 Paper；正式日盤結果於實際發生後記錄，不在進場前製造成交。
 
 - 只改 Dashboard、Repository 文件或不進 Image 的旁路控制面：不 dispatch Runtime release，只做目標測試。
@@ -59,7 +63,7 @@ Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 4. 成功時確認 Development stopped、Paper healthy、Live stopped、Host Broker socket 只掛 Paper、兩側 digest 一致、所有 Alarm 正常。
 5. 失敗時確認 Workflow 為 failed，舊 Paper exact digest 仍 healthy；若 rollback 失敗，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
 
-任何結果都不得宣稱 Paper 或 Live 已啟用。第一次 Live、提高硬風險上限或重大異常後重啟仍須本人批准。
+Image 發布結果本身不能證明 Paper 或 Live 已啟用；只有另經已授權正式控制面操作與狀態驗證，才可回報實際啟用結果。第一次 Live、提高硬風險上限或重大異常後重啟仍須本人批准。
 
 ## 雲端操作
 
@@ -79,5 +83,7 @@ Owner 使用手機時，Agent 必須自行啟動 AWS IAM Identity Center 的 dev
 非互動終端無法即時顯示 `aws sso login --use-device-code --no-browser` 輸出時，可改用 AWS 官方 SSO OIDC device authorization 取得 `verificationUriComplete`；`deviceCode`、OIDC client secret 與交換後 token 只可留在程序記憶體、stdin 或 AWS CLI 原有 SSO cache，不得建立自訂明文暫存檔。Owner 完成授權後，以 `aws sts get-caller-identity --profile ai-quant-lab --region ap-east-2` 驗證身分，再繼續原任務。
 
 ## 完成回報
+
+第一句先說使用者主目標是否達成。原目標包含新策略或新版本時，部署成功或原 Paper 恢復只是支援步驟，必須另核對指定策略／版本與原定完成條件；不能將尚未切換、尚未啟動或未觀察的完整交易日說成已完成。若原目標僅是安全回滾或恢復服務，必要終態驗證通過即可完成，不要求再次部署。
 
 回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Paper／Live／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。

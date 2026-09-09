@@ -17,7 +17,7 @@
 3. 例行 Market、Idea 淘汰、Backtest、Validation、cash、Portfolio 與 Review 結論，記錄在各自的 domain artifact；不建立全域 Decision Impact Scan。
 4. 只有改變市場／商品範圍、資金或 Risk 上限、Paper／Live 權限、Broker、外部契約、正式部署、Automation 排程或重大架構方向時，才依 `rules/decision-change-control.md`建立重大 Decision 與有界影響檢查。
 5. 策略與 Qualification 只驗證其實際 Signal、Execution、Holding、Exit 的 Exposure Scope。平台宣稱支援的日盤、夜盤與跨午夜能力，只在平台 Operational Release 驗證，不得反向阻塞沒有該 Exposure 的策略。
-6. 平台開發依 `rules/platform-development-verification-stages.md`使用 Development、Milestone Verification 與 Operational Release。局部 Development 只做範圍確認、目標測試與 diff 檢查。
+6. 平台開發先使用 `skills/platform-plan-execution/SKILL.md`，依 `rules/platform-development-verification-stages.md`選擇 Development、Milestone Verification 與 Operational Release。局部 Development 只做範圍確認、目標測試與 diff 檢查。
 7. 首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，依 `rules/experimental-paper-entry.md` 的五條安全線、核心安全測試與一次同 Runtime 無委託演練進場；已知但不突破安全線的問題不得阻止 Paper。不得以完整 Operational Release、完整獨立 QA、非本策略 Exposure 的平台能力，或其他不影響五條安全線的問題擅自加重流程或拒絕放行。Qualification、未單獨完成 Paper 的策略、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限、改變 Risk／Broker／Execution 行為或 Live，才執行完整 Operational Release 與獨立 QA。
 8. 研究中間稿、例行報告與 Runtime observation 不因單一檔案產生而各自 commit／push；Source、Policy、Context、Strategy Version 與 Release 變更在可驗證里程碑集中同步。
 9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 只保留於 Git 歷史；目前工作樹只保留仍生效或本次任務需要的檔案，不得為了相容舊治理而複製同類 artifact。
@@ -97,7 +97,7 @@ Paper 修復的 QA 分流以 `rules/experimental-paper-fast-path.md`「既有範
 
 1. AI Quant Lab 的完整價值鏈是：Market／Data／Research → Strategy／Backtest／Qualification → Policy／Context／Decision／Definition／Registry → Build／Release／Deployment → Scheduler／Trigger → service 最終 Result 與 exit code → Agent／Decision → Portfolio／Risk → Risk／Broker／Order／Fill／Position → 取消／停損／歸零／Reconciliation／EOD → SQLite／Operation Log／Alert／Dashboard → Rollback／Recovery／後續排程 → Paper／Live 隔離。Agent 開始工作時必須先畫出本次實際受影響鏈與預期終態，不得只看正在修改的 Module。
 2. 驗證仍遵守最小治理：只驗證受影響鏈、直接依賴、失敗回復與使用者可觀察結果，不得因「端到端」無界擴張到無關策略、商品、Session、歷史 Evidence 或整個 Repository。
-3. 不得以內層成功冒充端到端完成。程式編譯、單元測試、Image 發布、Workflow 綠燈、Agent 產出決策、SQLite 寫入其中任一項，都只能證明該層；下游仍失敗、未執行或狀態矛盾時，不得宣稱任務完成。
+3. 完成判定必須回到使用者原定目標與指定對象，不得在執行後改寫驗收標準。程式編譯、單元測試、Image 發布、Workflow 綠燈、Agent 產出決策、SQLite 寫入或舊服務恢復，都只能證明該層；指定對象尚未達成原定完成條件、必要下游未執行、失敗或狀態矛盾時，不得宣稱主目標完成。唯讀任務不要求變更對象；原目標若僅是安全回滾，驗證恢復即可完成，不強迫重新部署。
 4. Paper／Live Runtime 任務至少逐項判定：正式 Scheduler／Trigger 是否實際觸發；systemd／container／job 的 service 最終 Result 與 exit code 是否符合預期；Agent／Decision 是否有效且被接受；Risk／Broker／Order／Fill／Position 是否正確；取消／停損／歸零／Reconciliation／EOD 是否完成；SQLite／Operation Log／Alert／Dashboard 是否一致；Rollback／Recovery／後續排程是否回到預期狀態；Live 隔離是否仍成立。
 5. cash、Risk 拒絕或尚未到未來交易時間可以是正確結果，但未實際走過的委託、成交、持倉、停損、歸零或對帳層必須標記 `not_observed`，不得宣稱完整交易週期已驗證。`UNKNOWN`、`failed`、service 非零退出或 Evidence 互相矛盾，必須明確回報實際影響，不得以其他層成功抵銷。
 6. Paper／Live 與營運修復的完成回報分開寫明 `code_fixed`、`control_plane_verified`、`runtime_started`、`full_cycle_completed`，並標明本次操作與觀察到的既有狀態；沒有 Evidence 時只能是 `false` 或 `UNKNOWN`。一般問答、研究與純文件工作不強制輸出不適用的營運欄位。不得把歷史成功、cash 或局部測試冒充目前正常運作。
@@ -120,9 +120,12 @@ Paper 修復的 QA 分流以 `rules/experimental-paper-fast-path.md`「既有範
 
 ## 任務主線不可被旁支劫走鐵律
 
-1. 每個 Task 必須以使用者目前指定的主要目標為主線。調查或執行途中發現不屬於主線的缺陷、改善機會、平台問題、治理問題、Paper／AWS 問題或其他旁支時，只記錄或更新既有 ISSUE，並繼續原任務；不得自行改變優先順序、擴張範圍或轉去修復旁支。
-2. 只有正在發生且需要立即處置的交易安全事件，例如未平倉、委託狀態不明、Risk／Broker 異常、無法取消／停損／歸零、Reconciliation 失敗或 Live 安全邊界失效，才可中斷主線。先完成必要安全動作，安全後回到原任務；非緊急的潛在風險仍只留 ISSUE。
-3. 使用者明確更改主要目標時才切換主線，並依「新需求與設計變動 Grill 鐵律」先用白話確認。Agent 不得因新發現看起來重要、容易修、與其他 Task 有關或能改善平台，就自行把它升為當前工作。
+1. 開始任務時，在對話中用一句話固定使用者目標、指定對象與可觀察的完成條件；沿用已明確的授權，不另建 Task Manifest、核准表或逐次 Evidence。技術步驟不是驗收目標。使用者明確更改主線時才更新，並保留尚未完成的原任務狀態；只有仍有實質選擇未定時才 Grill。
+2. 大量實作、長測試或部署前，先完成最短可行性調查，集中指出真正阻塞目標的缺口與重大選擇。換策略時先比對候選版本、必要資料、Signal／進場接線、成本／Risk／退出規則與正式切換入口；既有 Evidence 可用就不重驗。需要使用者決定的差異立即提出，只等待相依部分，不以旁支修復填滿等待時間。
+3. 每項擬新增修復先回答：「不修，是否直接無法達成此次完成條件？」只有能指出具體依賴與失敗證據的必要修復才留在主線。報表呈現、一般觀察性、整理或其他策略問題，未阻擋此次完成條件時只記錄或更新既有 ISSUE，不能因重要、容易修或有益平台而插入實作。
+4. 正在發生且需要立即處置的交易安全事件，例如委託／部位狀態不明、無法取消／停損／歸零、Reconciliation 失敗或 Live 邊界失效，可立即中斷主線。先降低風險並驗證安全終態，再回到原目標；不得藉事件擴大為一般平台整修。
+5. 必要變更在同一可驗證批次整合後才部署。失敗後先核對原始錯誤、實際版本與復原狀態，建立可重現的目標驗證再重試；不能只換 Release ID 或連續部署猜測性修正。若只能由正式環境辨別，先說明單一待驗假設、成功／失敗訊號與安全復原方式。重複同類失敗或耗時超出預估時，立即重估最短路徑並回報主目標差距；不自行擴張範圍，也不把逾時當完成。
+6. 進度、交接與最終回報第一句必須先說主目標的實際狀態，再說阻塞、剩餘必要工作與已完成的支援工作。換策略至少區分「尚未切換」「新策略配置與必要接線已驗證、尚未實際啟動」「已實際啟動」「完整交易日已完成」；必須核對指定策略與版本，不能用舊策略健康、舊交易日或單純修改設定代替新策略驗證。沒有證據就說未完成或未知。
 
 ## 告警與時間序列
 

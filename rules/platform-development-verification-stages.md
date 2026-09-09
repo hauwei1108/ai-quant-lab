@@ -26,7 +26,7 @@ Development 的最低要求是：
 
 Development 不要求每個子任務建立 Repository Handoff、Parent Report、全域掃描、完整 `go test ./...`、`go vet ./...`、`report audit`、獨立 Review、Operational Preflight 或 Operational QA。
 
-Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`blockers` 與 `next_step`；它不是營運 Evidence，也不取得放行權。
+Development 回報先說明使用者主目標的實際狀態與剩餘必要工作，再列 `changed_paths`、`targeted_tests`、`blockers` 與 `next_step`；局部修改成功不能改寫為整個任務完成。主線、部署批次與重試判定依 `AGENTS.md`，不另建回報 schema。此回報不是營運 Evidence，也不取得放行權。
 
 ## Milestone Verification
 
