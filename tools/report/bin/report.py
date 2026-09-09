@@ -6398,6 +6398,7 @@ def validate_operational_qa_result_source(
     any_failed = False
     any_unknown = False
     post_runtime_paused_observation_verified = False
+    protected_paper_state_unchanged = False
     post_runtime_stopped_observation_verified = False
     for item in scenario_results:
         scenario_id = item["scenario_id"]
@@ -6505,7 +6506,7 @@ def validate_operational_qa_result_source(
                     "required_native_windows_service_stopped_receipt_missing_or_invalid"
                 )
         elif native_trial_result and scenario_id == TRIAL_RUNTIME_SCENARIO:
-            post_runtime_paused_observation_verified = len(evidence_documents)==1 and not evidence_errors
+            protected_paper_state_unchanged = len(evidence_documents)==1 and not evidence_errors
         elif not windows_service_result and not native_trial_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
             post_runtime_paused_observation_verified = (
                 operational_qa_post_runtime_pause_verified(
@@ -6574,7 +6575,7 @@ def validate_operational_qa_result_source(
                 "legacy_automation_paused_verified",
             }
         )
-    else:
+    elif not native_trial_result:
         pre_canary_criteria.add("post_runtime_paused_observation_verified")
     required_criteria = set(pre_canary_criteria)
     if result["target"] == "operational_ready":
@@ -6591,7 +6592,7 @@ def validate_operational_qa_result_source(
             "QA Exit Criteria 不得取代原生 Windows Service Stopped Receipt 驗證",
         )
     if (
-        not windows_service_result
+        not windows_service_result and not native_trial_result
         and exit_criteria.get("post_runtime_paused_observation_verified")
         is not post_runtime_paused_observation_verified
     ):
@@ -6600,6 +6601,8 @@ def validate_operational_qa_result_source(
             "operational_qa_post_runtime_pause_mismatch",
             "QA Exit Criteria不得取代正式Runtime後PAUSED原生Evidence驗證",
         )
+    if native_trial_result and exit_criteria.get("protected_paper_state_unchanged") is not protected_paper_state_unchanged:
+        raise CliError(5, "candidate_paper_observation_mismatch", "Candidate QA must preserve the observed Paper state")
     if computed_result == "passed" and not criteria_passed:
         raise CliError(
             5,

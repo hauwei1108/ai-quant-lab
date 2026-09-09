@@ -30,6 +30,11 @@ jobs:
           python -m pip install --disable-pip-version-check PyYAML==6.0.2
           python -B -m unittest tests.cloud.test_component_releases
 
+      - name: Verify candidate controls before building the Runtime
+        if: inputs.component == 'runtime'
+        run: |
+          python -B -m unittest tests.cloud.test_candidate_isolation tools.ops.tests.test_trial_native_qa
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}

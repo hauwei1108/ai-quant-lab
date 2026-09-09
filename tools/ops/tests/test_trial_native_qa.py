@@ -10,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from tools.ops.lib.trial_qa import (
-    FIXED_TIMERS,GO_TESTS,PYTHON_TESTS,PYTHON_REQUIRED_TESTS,TRIAL_GROUPS,
-    TRIAL_SCENARIOS,TRIAL_TIMERS,TrialQAError,validate_native_receipt,
+    GO_TESTS,PYTHON_TESTS,PYTHON_REQUIRED_TESTS,TRIAL_GROUPS,
+    TRIAL_SCENARIOS,TrialQAError,validate_native_receipt,
 )
 
 class NativeTrialReceiptTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
         plan_ref=self.write("workspace/qa/test-plans/plan.json",self.plan);self.plan_hash=plan_ref["sha256"]
         rehearsal={**self.active,"status":"rehearsal","task_id":"qualified-single-day-paper-trial-rehearsal-20260910"}
         rehearsal_ref=self.write(self.base+"/rehearsal-context.json",rehearsal)
-        states={"timers":{k:{"unit_file_state":"disabled","active_state":"inactive"} for k in FIXED_TIMERS|TRIAL_TIMERS},"live_state":"exited"}
+        states={"protected_paper_state_sha256":"9"*64}
         trace_events=[{"type":k,"at":"2026-09-09T14:01:00Z","sha256":"a"*64} for k in ("cycle.opened","schedule.claimed","schedule.heartbeat","schedule.terminal")]
         checks={k:True for k in ("cycle_created","claim_acquired","duplicate_claim_rejected","invalid_token_rejected","heartbeat_recorded","terminal_recorded","terminal_replay_idempotent","terminal_conflict_rejected","terminal_readback","event_chain_valid")}
         payload={"agent_paper_control_smoke_schema_version":2,"candidate_release_id":"trial-test","task_context_sha256":rehearsal_ref["sha256"],"control_checks":checks,"control_trace":trace_events,"control_trace_sha256":self.hash(trace_events),"zero_transaction_authority":True}
@@ -49,7 +49,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
                 names=[n+" ("+suite+")" for n in sorted(PYTHON_REQUIRED_TESTS[suite])];stdout="";stderr="\n".join(n+" ... ok" for n in names)+"\nRan "+str(len(names))+" tests\nOK\n"
             output=self.write(self.base+"/"+suite+".json",{"exit_code":0,"test_names":names,"stdout":stdout,"stderr":stderr})
             tests.append({"suite":suite,"exit_code":0,"executed":len(names),"skipped":0,"test_names":names,"output":output})
-        self.observation={"trial_native_qa_observation_schema_version":1,"release_id":"trial-test","plan":plan_ref,"active_context":active_ref,"rehearsal_context":rehearsal_ref,"run_root":self.base,"started_at":"2026-09-09T14:01:00Z","completed_at":"2026-09-09T14:02:00Z","before":states,"after":states,"image":{"bound_digest":self.image,"bound_image_id":"sha256:"+"b"*64,"paper_image_id":"sha256:"+"b"*64,"qa_image_id":"sha256:"+"b"*64,"repo_digests":[self.image]},"qa_isolation":{"network_mode":"none","readonly_rootfs":True,"privileged":False,"mounts":[{"destination":"/opt/aiql/workspace/automation/runtime-control/contexts","read_only":True},{"destination":"/opt/aiql/"+self.base,"read_only":False}]},"transaction_authority":False,"broker_access":False,"live_effect":"none","groups":{k:{"status":"passed"} for k in TRIAL_GROUPS},"native_smoke":{"event_id":"event","event_hash":"c"*64,"payload":payload},"database_verification":{"passed":True,"integrity_check":"ok","event_chain":{"passed":True},"foreign_key_failures":[],"foreign_keys":True,"journal_mode":"wal"},"release_verification":{"release_id":"trial-test","passed":True,"manifest_match":True,"fingerprint_match":True,"drift":[],"semantic_cross_bindings":{"passed":True}},"tests":tests,"day_trace":day_trace,"ssm_lineage":{"command_id":"12345678-1234-1234-1234-123456789abc","instance_id":"i-test"}}
+        self.observation={"trial_native_qa_observation_schema_version":2,"execution_scope":"candidate_isolated","release_id":"trial-test","plan":plan_ref,"active_context":active_ref,"rehearsal_context":rehearsal_ref,"run_root":self.base,"started_at":"2026-09-09T14:01:00Z","completed_at":"2026-09-09T14:02:00Z","before":states,"after":copy.deepcopy(states),"image":{"bound_digest":self.image,"bound_image_id":"sha256:"+"b"*64,"qa_image_id":"sha256:"+"b"*64,"repo_digests":[self.image]},"qa_isolation":{"network_mode":"none","readonly_rootfs":True,"privileged":False,"mounts":[{"destination":dest,"source":"/srv/aiql/candidates/trial-test/"+"1"*32+"/"+source,"read_only":ro} for dest,source,ro in (("/run/aiql-candidate/request.json","request.json",True),("/opt/aiql/workspace/automation/runtime-control","runtime-control",False),("/opt/aiql/workspace/qa","qa",False),("/var/lib/aiql","runtime",False))]},"transaction_authority":False,"broker_access":False,"live_effect":"none","groups":{k:{"status":"passed"} for k in TRIAL_GROUPS},"native_smoke":{"event_id":"event","event_hash":"c"*64,"payload":payload},"database_verification":{"passed":True,"integrity_check":"ok","event_chain":{"passed":True},"foreign_key_failures":[],"foreign_keys":True,"journal_mode":"wal"},"release_verification":{"release_id":"trial-test","passed":True,"manifest_match":True,"fingerprint_match":True,"drift":[],"semantic_cross_bindings":{"passed":True}},"tests":tests,"day_trace":day_trace,"ssm_lineage":{"command_id":"12345678-1234-1234-1234-123456789abc","instance_id":"i-test"}}
         self.receipt=self.attest(self.observation)
 
     def hash(self,value):return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -59,11 +59,11 @@ class NativeTrialReceiptTests(unittest.TestCase):
     def attest(self,observed):
         source=self.write(self.base+"/observation.json",observed)
         terminal=self.write(self.base+"/provider.json",{"CommandId":observed["ssm_lineage"]["command_id"],"InstanceId":"i-test","Status":"Success","ResponseCode":0,"ExecutionEndDateTime":"2026-09-09T14:03:00Z","StandardOutputContent":source["sha256"]})
-        return {**observed,"trial_native_qa_receipt_schema_version":1,"source_observation":source,"provider_terminal":terminal,"finalize_snapshot":observed["after"]}
+        return {**observed,"trial_native_qa_receipt_schema_version":2,"source_observation":source,"provider_terminal":terminal,"finalize_snapshot":observed["after"]}
     def test_native_receipt_accepts_all_observed_facets(self):
         self.assertTrue(validate_native_receipt(self.receipt,self.plan,self.root,self.plan_hash))
     def test_native_receipt_rejects_false_or_missing_facets(self):
-        mutations=[lambda d:d["image"].update(qa_image_id="sha256:"+"d"*64),lambda d:d["qa_isolation"].update(network_mode="bridge"),lambda d:d["qa_isolation"]["mounts"].append({"destination":"/run/aiql-broker","read_only":True}),lambda d:d["tests"][0].update(executed=0),lambda d:d["tests"][0].update(skipped=1),lambda d:d["day_trace"]["cases"].pop(),lambda d:d["native_smoke"]["payload"]["control_checks"].update(invalid_token_rejected=False),lambda d:d["database_verification"].update(integrity_check="broken")]
+        mutations=[lambda d:d["image"].update(qa_image_id="sha256:"+"d"*64),lambda d:d["qa_isolation"].update(network_mode="bridge"),lambda d:d["qa_isolation"]["mounts"].append({"destination":"/run/aiql-broker","read_only":True}),lambda d:d["tests"][0].update(executed=0),lambda d:d["tests"][0].update(skipped=1),lambda d:d["day_trace"]["cases"].pop(),lambda d:d["native_smoke"]["payload"]["control_checks"].update(invalid_token_rejected=False),lambda d:d["database_verification"].update(integrity_check="broken"),lambda d:d["after"].update(protected_paper_state_sha256="8"*64),lambda d:d["qa_isolation"]["mounts"][3].update(source="/srv/aiql/paper/runtime")]
         for mutate in mutations:
             with self.subTest(mutation=mutate):
                 observed=copy.deepcopy(self.observation);mutate(observed);receipt=self.attest(observed)
@@ -79,7 +79,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
         receipt=copy.deepcopy(self.receipt);receipt["image"]["qa_image_id"]="sha256:"+"e"*64
         with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
 
-    def prepare_full_pipeline(self):
+    def prepare_full_pipeline(self, canonical_smoke=True):
         from tools.ops.tests.test_paper_trial_release_semantic import QualifiedTrialReleaseSemanticTests
         repository=Path(__file__).resolve().parents[3]
         for folder in ("tools/common","tools/ops/lib","tools/ops/bin","tools/ops/migrations","tools/report/bin"):
@@ -118,9 +118,10 @@ class NativeTrialReceiptTests(unittest.TestCase):
         ops.command_release_freeze(Namespace(db=db,release_id="trial-test",qa_plan=str(plan_path)))
         timestamp=datetime.now(timezone.utc)
         self.observation.update(plan={"path":plan_path.relative_to(self.root).as_posix(),"sha256":self.plan_hash},manifest=manifest,started_at=timestamp.isoformat(),completed_at=(timestamp+timedelta(seconds=1)).isoformat())
-        with ops.connect(Path(db)) as connection,ops.immediate(connection):
-            event=ops.record_event(connection,event_type="paper.agent_control_smoke",release_id="trial-test",payload=self.observation["native_smoke"]["payload"])
-        self.observation["native_smoke"].update(event_id=event["event_id"],event_hash=event["event_hash"])
+        if canonical_smoke:
+            with ops.connect(Path(db)) as connection,ops.immediate(connection):
+                event=ops.record_event(connection,event_type="paper.agent_control_smoke",release_id="trial-test",payload=self.observation["native_smoke"]["payload"])
+            self.observation["native_smoke"].update(event_id=event["event_id"],event_hash=event["event_hash"])
         receipt=self.attest(self.observation)
         terminal=json.loads((self.root/receipt["provider_terminal"]["path"]).read_bytes());terminal["ExecutionEndDateTime"]=(timestamp+timedelta(seconds=2)).isoformat()
         receipt["provider_terminal"]=self.write(receipt["provider_terminal"]["path"],terminal)
@@ -134,10 +135,23 @@ class NativeTrialReceiptTests(unittest.TestCase):
         first=ops.command_paper_trial_qa_finalize(args)
         second=ops.command_paper_trial_qa_finalize(args)
         self.assertEqual(first,second)
-        self.assertEqual(first["state"],"canary")
+        self.assertEqual(first["state"],"candidate_verified")
         self.assertFalse(first["timers_activated"])
+        with ops.connect(Path(db)) as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM runtime_events WHERE event_type='release.canary_activated'").fetchone()[0],0)
+        admission=Namespace(db=db,release_id="trial-test",qa_decision=first["qa_decision"],preflight=receipt["path"],configuration_evidence=[receipt["path"]])
+        self.assertEqual(ops.command_release_activate_canary(admission)["state"],"canary")
+        self.assertEqual(ops.command_release_activate_canary(admission)["state"],"canary")
         with ops.connect(Path(db)) as connection:
             self.assertEqual(connection.execute("SELECT count(*) FROM runtime_events WHERE event_type='release.canary_activated'").fetchone()[0],1)
         self.assertTrue(ops.command_db_verify(Namespace(db=db))["passed"])
+
+    def test_candidate_qa_cannot_activate_without_canonical_control_smoke(self):
+        ops,db,receipt=self.prepare_full_pipeline(canonical_smoke=False)
+        finalized=ops.command_paper_trial_qa_finalize(Namespace(db=db,release_id="trial-test",receipt=receipt["path"],qa_owner="fixture-independent-qa"))
+        with self.assertRaises(ops.CliError):
+            ops.command_release_activate_canary(Namespace(db=db,release_id="trial-test",qa_decision=finalized["qa_decision"],preflight=receipt["path"],configuration_evidence=[receipt["path"]]))
+        with ops.connect(Path(db)) as connection:
+            self.assertEqual(connection.execute("SELECT state FROM releases WHERE release_id='trial-test'").fetchone()[0],"frozen")
 
 if __name__=="__main__":unittest.main()

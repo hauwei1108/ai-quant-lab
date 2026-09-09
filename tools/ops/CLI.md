@@ -66,15 +66,18 @@ ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailab
 ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] [--task-context <qualified-trial-context.json>] --output <decision.json>
 ops paper-trial preview --admissions <immutable-admissions.yaml>
 ops paper-trial preview-context --admissions <immutable-admissions.yaml> --trial-date <YYYY-MM-DD> --release-id <id> --image-digest <exact@sha256:...>
-ops paper-trial qa-metadata --release-id <id> --context-sha256 <sha256>
-ops paper-trial qa-run --context <frozen-active-context.json> --output <workspace/qa/evidence/native-trial/.../tests.json> --image-digest <exact@sha256:...>
+ops --db /var/lib/aiql/runtime.sqlite3 paper-trial qa-candidate --output <workspace/qa/evidence/native-trial/.../tests.json> --image-digest <exact@sha256:...>
 ops paper-trial qa-finalize --release-id <id> --receipt <native-receipt.json> --qa-owner <frozen-independent-owner>
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
 
-`paper-trial preview` 與 `preview-context` 只檢視停用隊列或生成尚未安裝的 Context。`qa-metadata` 讀取已凍結 Release、Context 與 SQLite 控制演練；`qa-run` 僅在同 image、無網路、無 Broker／秘密的隔離容器執行固定測試。`qa-finalize` 核對獨立 QA Owner、完整原始測試、SSM 最終 Success／exit 0 與 canonical SQLite，再經 Report Decision 將 Release 轉為 Canary；同一 receipt 可冪等重試，不啟用 timers。實際一日啟用仍走正式 `agent-paper-trial-activate`。初次 Canary 證據不能宣稱已完成真實交易日。
+paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 使用正式 paper-candidate-verify 操作：固定 container 的 /run/aiql-candidate/request.json 接收既有 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。
+
+paper-candidate-finalize 綁定前一步 SSM 原始 Success／exit 0、觀察 SHA 與獨立 QA owner。qa-finalize 只產生候選 QA Decision，重試同一 receipt 不啟用 Canary 或 timers。正式准入另須同一候選的 canonical Paper 短演練；候選內的 SQLite event 不能冒充正式 Paper event。沒有真實成交／歸零的層仍為未觀察。
+
+可選 strategy_assets 只接受三個 exact byte／SHA 綁定資料檔：Context 指定版本的 Strategy definition、state 及 provisional admission。它們只在候選容器以唯讀方式掛載，不可覆蓋程式、Rule、Broker 或正式 Paper 檔案。
 
 只有提供已驗證的一日 Trial Context 時，`paper-decision submit` 才採用該 Context 的策略與凍結損失上限；Provisional 上限 4,000 元，Qualified 上限 6,000 元。沒有 Context 時仍只允許既有固定策略。
 

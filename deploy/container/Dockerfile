@@ -130,7 +130,6 @@ COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/
-COPY --chown=root:root deploy/host/trial_qa.py /opt/aiql/host-control/trial_qa.py
 RUN mkdir -p /opt/aiql/deploy/host && ln -s /opt/aiql/host-control/aiql-agent-paper /opt/aiql/deploy/host/aiql-agent-paper
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=runtime-go-build --chown=aiql:aiql /out/ /opt/aiql/bin/

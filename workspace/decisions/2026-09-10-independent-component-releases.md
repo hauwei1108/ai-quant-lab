@@ -20,3 +20,5 @@ Source → 指定 build target → immutable digest → 指定發布目標 → �
 使用三個實驗驗證：Dashboard 新版本可見而 Paper 的 image／Context／timers／Broker 不變；Development 使用新版研究工具而 Paper 不變；隔離候選測試失敗時不進入 Paper 替換。部署前後以同一正式控制面讀取實際狀態，不以 workflow 綠燈代替。
 
 最小影響檢查只包含 Docker targets、正式 workflows、Host 控制、SSM／IAM 的指定入口、Dashboard 唯讀資料相容性及直接測試。不修改策略、Risk／Broker 交易邏輯、帳戶權限、入金或 Live。
+
+候選 QA 使用私有檔案 namespace 與 SQLite 控制演練，不複製正式 Release 狀態機。獨立 QA 只產生候選 Decision，正式准入必須另取得同 Context 的 canonical Paper 短演練。候選可唯讀掛載該版本的 definition／state／admission 三個凍結資料檔；它們不覆蓋程式或規則，也不因測試通過而安裝到 Paper。策略實際切換仍暫停。

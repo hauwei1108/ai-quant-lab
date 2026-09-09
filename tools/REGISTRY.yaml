@@ -2473,7 +2473,7 @@ tools:
       - qa runtime-smoke
       - qa fault-probe
       - paper-decision submit
-      - paper-trial preview|preview-context|qa-metadata|qa-run|qa-finalize
+      - paper-trial preview|preview-context|qa-candidate|qa-finalize
       - provisional-paper assess
     authority:
       investment_decision: false

@@ -961,6 +961,189 @@ Resources:
                 printf '{"status":"candidate_verified","image":"%s","protected_paper_state_unchanged":true,"broker_access":false,"live_effect":"none"}\n' "$image"
               )
 
+              candidate_asset_mounts() {
+                local directory="$1" count id version admission role expected encoded checksum destination
+                local -n mounts="$2"
+                count=$(jq '.strategy_assets // [] | length' "$directory/request.json")
+                test "$count" = 0 && return 0
+                test "$count" = 3 || { echo "candidate strategy data must contain definition, state, and admission" >&2; return 1; }
+                id=$(jq -er '.runtime_context.eligible_strategy_id | select(test("^[A-Za-z0-9_-]{1,128}$"))' "$directory/request.json")
+                version=$(jq -er '.runtime_context.eligible_strategy_version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$directory/request.json")
+                admission="workspace/validation/provisional-paper/$id-$version.json"
+                test "$(jq -er '.runtime_context.qualification_reference.path' "$directory/request.json")" = "$admission"
+                install -d -o 10001 -g 10001 -m 0750 "$directory/assets"
+                for role in definition state admission; do
+                  case "$role" in
+                    definition) expected="strategies/library/$id/$version.yaml" ;;
+                    state) expected="strategies/state/$id/$version.json" ;;
+                    admission) expected="$admission" ;;
+                  esac
+                  checksum=$(jq -er --arg path "$expected" '[.strategy_assets[] | select(.path==$path)] | select(length==1) | .[0].sha256 | select(test("^[a-f0-9]{64}$"))' "$directory/request.json")
+                  if ! test -e "$directory/assets/$role"; then
+                    jq -er --arg path "$expected" '.strategy_assets[] | select(.path==$path) | .content_base64' "$directory/request.json" | base64 --decode > "$directory/assets/$role"
+                    chmod 0440 "$directory/assets/$role"
+                    chown 10001:10001 "$directory/assets/$role"
+                  fi
+                  test ! -L "$directory/assets/$role"
+                  test "$(sha256sum "$directory/assets/$role" | awk '{print $1}')" = "$checksum"
+                  mounts+=(--mount "type=bind,source=$directory/assets/$role,target=/opt/aiql/$expected,readonly")
+                done
+              }
+
+              verify_trial_candidate() (
+                set -e
+                local key="$1" before request release image nonce directory name result output bound_id observed lineages length repo_digests
+                local -a asset_mounts=()
+                [[ "$key" =~ ^paper-controls/[A-Za-z0-9._-]+[.]json$ ]] || exit 2
+                before=$(component_protected_state)
+                request=$(mktemp /var/lib/aiql-host/candidate-request.XXXXXX.json)
+                name="aiql-trial-candidate-$$"
+                finish_trial_candidate() {
+                  local code=$?
+                  trap - EXIT
+                  docker rm -f "$name" >/dev/null 2>&1 || true
+                  rm -f "$request"
+                  if test "$before" != "$(component_protected_state)"; then
+                    echo "protected Paper state changed during candidate verification" >&2
+                    code=1
+                  fi
+                  exit "$code"
+                }
+                trap finish_trial_candidate EXIT
+                length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" --query ContentLength --output text)
+                [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+                aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" "$request" >/dev/null
+                test "$(wc -c <"$request")" -le 131072
+                release=$(jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))' "$request")
+                image=$(jq -er '.runtime_context.exact_image_digest' "$request")
+                require_component_image "$image" runtime
+                bound_id=$(docker image inspect --format '{{.Id}}' "$image")
+                repo_digests=$(docker image inspect "$image" | jq -c '.[0].RepoDigests')
+                printf '%s' "$repo_digests" | jq -e --arg image "$image" 'index($image) != null' >/dev/null
+                nonce=$(tr -d '-' </proc/sys/kernel/random/uuid)
+                [[ "$nonce" =~ ^[a-f0-9]{32}$ ]]
+                directory="/srv/aiql/candidates/$release/$nonce"
+                install -d -o 10001 -g 10001 -m 0750 "$directory/runtime-control" "$directory/qa" "$directory/runtime"
+                install -o 10001 -g 10001 -m 0440 "$request" "$directory/request.json"
+                candidate_asset_mounts "$directory" asset_mounts
+                output="workspace/qa/evidence/native-trial/$release/$nonce/tests.json"
+                result="$directory/qa/evidence/native-trial/$release/$nonce"
+                lineages=$(python3 - <<'CANDIDATE_LINEAGE'
+              import json,os,pathlib,re
+              pid=os.getppid()
+              pattern=re.compile(rb"/var/lib/amazon/ssm/(i-[a-z0-9]+)/document/orchestration/([a-f0-9-]{36})/")
+              for _ in range(16):
+                  if pid<=1:break
+                  command=pathlib.Path("/proc/%s/cmdline"%pid).read_bytes()
+                  match=pattern.search(command)
+                  if match:
+                      print(json.dumps({"instance_id":match[1].decode(),"command_id":match[2].decode(),"origin":"ssm_ancestor_script_path","provider_terminal":"pending"}))
+                      break
+                  pid=int(pathlib.Path("/proc/%s/stat"%pid).read_text().rsplit(")",1)[1].split()[1])
+              else:raise SystemExit("SSM lineage unavailable")
+              CANDIDATE_LINEAGE
+                )
+                test -n "$lineages"
+                test "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" -ge 1048576 || { echo "insufficient memory headroom for isolated QA" >&2; exit 1; }
+                docker create --name "$name" --network none --read-only --user 10001:10001 \
+                  --memory 768m --memory-swap 768m --cpus 1 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges:true \
+                  --tmpfs /tmp:rw,nosuid,nodev,size=384m \
+                  --env AIQL_ENVIRONMENT=development --env AIQL_TRIAL_QA_ISOLATED=1 \
+                  --env "AIQL_IMAGE_DIGEST=$image" \
+                  --mount "type=bind,source=$directory/request.json,target=/run/aiql-candidate/request.json,readonly" \
+                  --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control" \
+                  --mount "type=bind,source=$directory/qa,target=/opt/aiql/workspace/qa" \
+                  --mount "type=bind,source=$directory/runtime,target=/var/lib/aiql" \
+                  "${!asset_mounts[@]}" \
+                  "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py \
+                  --db /var/lib/aiql/runtime.sqlite3 paper-trial qa-candidate --output "$output" --image-digest "$image" >/dev/null
+                test "$(docker inspect --format '{{.Image}}' "$name")" = "$bound_id"
+                docker start -a "$name"
+                test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+                test -z "$(find "$directory" -type l -print -quit)"
+                test -s "$result/candidate-results.json"
+                test "$before" = "$(component_protected_state)"
+                observed=$(docker inspect "$name" | jq -c '.[0] | {image_id:.Image,network_mode:.HostConfig.NetworkMode,readonly_rootfs:.HostConfig.ReadonlyRootfs,privileged:.HostConfig.Privileged,mounts:[.Mounts[] | select(.Type=="bind") | {destination:.Destination,source:.Source,read_only:(.RW|not)}]}')
+                # The installed Host adds actual identity and isolation after the
+                # candidate process has exited; candidate code never runs as root.
+                jq --arg image "$image" --arg id "$bound_id" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" --argjson repo "$repo_digests" \
+                  '. + {image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id,repo_digests:$repo},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
+                  "$result/candidate-results.json" > "$result/observation.json"
+                chmod 0440 "$result/observation.json"
+                chown root:10001 "$result/observation.json"
+                # Freeze completed inputs before another candidate process runs.
+                install -d -m 0550 "$directory/qa/results" "$directory/qa/decisions"
+                find "$directory/qa" "$directory/runtime-control" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
+                find "$directory/qa" "$directory/runtime-control" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
+                printf '{"status":"candidate_verified","candidate":"%s/%s","observation_sha256":"%s","protected_paper_state_unchanged":true,"timers_activated":false,"live_effect":"none"}\n' \
+                  "$release" "$nonce" "$(sha256sum "$result/observation.json" | awk '{print $1}')"
+              )
+
+              finalize_trial_candidate() (
+                set -e
+                local key="$1" request directory candidate release nonce result image observation_hash terminal_key terminal_hash provider receipt name length owner
+                local -a asset_mounts=()
+                [[ "$key" =~ ^paper-controls/[A-Za-z0-9._-]+[.]json$ ]] || exit 2
+                request=$(mktemp /var/lib/aiql-host/candidate-finalize.XXXXXX.json)
+                provider=$(mktemp /var/lib/aiql-host/candidate-terminal.XXXXXX.json)
+                name="aiql-trial-finalize-$$"
+                trap 'code=$?; docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$request" "$provider"; exit "$code"' EXIT
+                length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" --query ContentLength --output text)
+                [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+                aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" "$request" >/dev/null
+                candidate=$(jq -er '.candidate | select(test("^[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$"))' "$request")
+                directory="/srv/aiql/candidates/$candidate"
+                release=$(printf '%s' "$candidate" | cut -d/ -f1)
+                nonce=$(printf '%s' "$candidate" | cut -d/ -f2)
+                result="$directory/qa/evidence/native-trial/$release/$nonce"
+                test -z "$(find "$directory" -type l -print -quit)"
+                observation_hash=$(sha256sum "$result/observation.json" | awk '{print $1}')
+                test "$observation_hash" = "$(jq -er '.observation_sha256' "$request")"
+                image=$(jq -er '.image.bound_digest' "$result/observation.json")
+                require_component_image "$image" runtime
+                test "$(docker image inspect --format '{{.Id}}' "$image")" = "$(jq -er '.image.bound_image_id' "$result/observation.json")"
+                terminal_key=$(jq -er '.ssm_terminal_object_key | select(test("^paper-controls/[A-Za-z0-9._-]+[.]json$"))' "$request")
+                terminal_hash=$(jq -er '.ssm_terminal_sha256 | select(test("^[a-f0-9]{64}$"))' "$request")
+                length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$terminal_key" --query ContentLength --output text)
+                [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+                aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$terminal_key" "$provider" >/dev/null
+                test "$(sha256sum "$provider" | awk '{print $1}')" = "$terminal_hash"
+                jq -e --slurpfile observed "$result/observation.json" --arg sha "$observation_hash" \
+                  '.CommandId == $observed[0].ssm_lineage.command_id and .InstanceId == $observed[0].ssm_lineage.instance_id and .Status == "Success" and .ResponseCode == 0 and (.StandardOutputContent | contains($sha))' "$provider" >/dev/null
+                if test -e "$result/provider-terminal.json"; then cmp -s "$provider" "$result/provider-terminal.json"; else install -o root -g 10001 -m 0440 "$provider" "$result/provider-terminal.json"; fi
+                candidate_asset_mounts "$directory" asset_mounts
+                receipt="workspace/qa/evidence/native-trial/$release/$nonce/receipt.json"
+                if ! test -e "$result/receipt.json"; then
+                  jq --arg created "$(date --iso-8601=seconds)" --arg root "workspace/qa/evidence/native-trial/$release/$nonce" --arg observation "$observation_hash" --arg terminal "$terminal_hash" \
+                    '. + {trial_native_qa_receipt_schema_version:2,created_at:$created,source_observation:{path:($root+"/observation.json"),sha256:$observation},provider_terminal:{path:($root+"/provider-terminal.json"),sha256:$terminal},status:"passed",decision:"offline_release_ready",target:"offline_release",offline_verified:true}' \
+                    "$result/observation.json" > "$result/receipt.json"
+                  chmod 0440 "$result/receipt.json"
+                  chown root:10001 "$result/receipt.json"
+                fi
+                owner=$(jq -er '.qa_owner | select(type=="string" and length>0 and length<129)' "$request")
+                install -d -o root -g 10001 -m 0750 "$directory/attestation"
+                install -d -o 10001 -g 10001 -m 0750 "$directory/finalize-results" "$directory/finalize-decisions"
+                docker create --name "$name" --network none --read-only --user 10001:10001 \
+                  --memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges:true \
+                  --tmpfs /tmp:rw,nosuid,nodev,size=128m --env AIQL_ENVIRONMENT=development \
+                  --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control,readonly" \
+                  --mount "type=bind,source=$directory/qa,target=/opt/aiql/workspace/qa,readonly" \
+                  --mount "type=bind,source=$directory/finalize-results,target=/opt/aiql/workspace/qa/results" \
+                  --mount "type=bind,source=$directory/finalize-decisions,target=/opt/aiql/workspace/qa/decisions" \
+                  "${!asset_mounts[@]}" \
+                  "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py \
+                  paper-trial qa-finalize --release-id "$release" --receipt "$receipt" --qa-owner "$owner" >/dev/null
+                docker start -a "$name" > "$directory/attestation/finalize-output.pending.json"
+                test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+                test -z "$(find "$directory/finalize-results" "$directory/finalize-decisions" -type l -print -quit)"
+                jq -e '.status=="ok" and .data.state=="candidate_verified" and .data.timers_activated==false' "$directory/attestation/finalize-output.pending.json" >/dev/null
+                jq -S '.data' "$directory/attestation/finalize-output.pending.json" > "$directory/attestation/finalized.pending.json"
+                rm -f "$directory/attestation/finalize-output.pending.json"
+                if test -e "$directory/attestation/finalized.json"; then cmp -s "$directory/attestation/finalized.pending.json" "$directory/attestation/finalized.json"; rm -f "$directory/attestation/finalized.pending.json"; else mv "$directory/attestation/finalized.pending.json" "$directory/attestation/finalized.json"; chmod 0440 "$directory/attestation/finalized.json"; fi
+                printf '{"status":"candidate_accepted","candidate":"%s","receipt_sha256":"%s","timers_activated":false,"live_effect":"none"}\n' \
+                  "$candidate" "$(sha256sum "$result/receipt.json" | awk '{print $1}')"
+              )
+
               release_development() (
                 set -e
                 local image="$1" before previous="" was_running=false complete=false changed=false rollback=false
@@ -1133,7 +1316,7 @@ Resources:
                   exec 9>/var/lib/aiql-host/dashboard-control.lock
                   flock -x 9
                   ;;
-                verify-runtime)
+                verify-runtime|verify-trial-candidate|finalize-trial-candidate)
                   exec 9>/var/lib/aiql-host/candidate-control.lock
                   flock -x 9
                   ;;
@@ -1171,6 +1354,14 @@ Resources:
                 verify-runtime)
                   test "$#" -eq 1 || exit 2
                   verify_runtime_candidate "$1"
+                  ;;
+                verify-trial-candidate)
+                  test "$#" -eq 1 || exit 2
+                  verify_trial_candidate "$1"
+                  ;;
+                finalize-trial-candidate)
+                  test "$#" -eq 1 || exit 2
+                  finalize_trial_candidate "$1"
                   ;;
                 release-development)
                   test "$#" -eq 1 || exit 2
@@ -1876,6 +2067,8 @@ Resources:
               - agent-paper-recovery-order
               - agent-paper-rehearse
               - agent-paper-trial-rehearse
+              - paper-candidate-verify
+              - paper-candidate-finalize
               - agent-paper-trial-prepare-release
               - agent-paper-trial-activate
               - agent-paper-trial-deactivate
@@ -1937,6 +2130,8 @@ Resources:
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       agent-paper-trial-rehearse) sudo /usr/local/bin/aiql-agent-paper trial-rehearse "$SSM_ObjectKey" ;;
+                      paper-candidate-finalize) sudo /usr/local/bin/aiql-host finalize-trial-candidate "$SSM_ObjectKey" ;;
+                      paper-candidate-verify) sudo /usr/local/bin/aiql-host verify-trial-candidate "$SSM_ObjectKey" ;;
                       agent-paper-trial-prepare-release) sudo /usr/local/bin/aiql-agent-paper trial-prepare-release "$SSM_ObjectKey" ;;
                       agent-paper-trial-activate) sudo /usr/local/bin/aiql-agent-paper trial-activate "$SSM_ObjectKey" ;;
                       agent-paper-trial-deactivate) sudo /usr/local/bin/aiql-agent-paper trial-deactivate ;;

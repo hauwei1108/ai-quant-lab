@@ -328,28 +328,6 @@ assert candidate==active
 BOUND_TRIAL
 }
 
-run_native_trial_qa() (
-  local image helper carrier release_id metadata bound_id paper_id requested_image
-  # Trust the installed controller and the verified current Paper image before
-  # copying any executable; a control payload never chooses Host-root code.
-  release_id=$(jq -er '.release_id' "$CONTROL_ENVELOPE") || exit 1
-  metadata=$(run_ops paper-trial qa-metadata --release-id "$release_id" --context-sha256 "$(sha256sum "$TRIAL_CONTROL_CONTEXT_HOST" | awk '{print $1}')") || exit 1
-  require_bound_trial_context "$TRIAL_CONTROL_CONTEXT_HOST" || exit 1
-  image=$(cat /srv/aiql/deployments/paper.current) || exit 1
-  requested_image=$(jq -er '.runtime_context.exact_image_digest' "$CONTROL_ENVELOPE") || exit 1
-  test "$requested_image" = "$image" || exit 1
-  bound_id=$(docker image inspect --format '{{.Id}}' "$image") || exit 1
-  paper_id=$(docker inspect --format '{{.Image}}' "$PAPER_CONTAINER") || exit 1
-  test "$bound_id" = "$paper_id" || exit 1
-  docker image inspect "$image" | jq -e --arg image "$image" '.[0].RepoDigests | index($image) != null' >/dev/null || exit 1
-  carrier="aiql-trial-qa-source-$$"
-  helper=$(mktemp /var/lib/aiql-host/trial-qa.XXXXXX.py) || exit 1
-  trap 'rm -f "$helper"; docker rm -f "$carrier" >/dev/null 2>&1 || true' EXIT
-  docker create --name "$carrier" --network none --entrypoint /bin/true "$image" >/dev/null || exit 1
-  docker cp "$carrier:/opt/aiql/host-control/trial_qa.py" "$helper" || exit 1
-  python3 "$helper" "$CONTROL_ENVELOPE"
-)
-
 require_activatable_release() {
   local release_id
   release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
@@ -2036,13 +2014,10 @@ status)
     trap cleanup_control EXIT
     load_trial_rehearsal_command "$1"
     require_bound_trial_context "$TRIAL_CONTROL_CONTEXT_HOST"
-    qa_phase=$(jq -r '.qa_phase // "control"' "$CONTROL_ENVELOPE")
-    case "$qa_phase" in control|verify|finalize) ;; *) exit 2;; esac
-    if test "$qa_phase" = finalize; then run_native_trial_qa; exit $?; fi
+    test "$(jq -r '.qa_phase // "control"' "$CONTROL_ENVELOPE")" = control || { echo "Full QA uses the isolated candidate control action" >&2; exit 2; }
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$TRIAL_CONTROL_CONTEXT"
-    if test "$qa_phase" = verify; then run_native_trial_qa; fi
     ;;
   trial-prepare-release)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-prepare-release OBJECT_KEY" >&2; exit 2; }

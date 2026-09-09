@@ -45,7 +45,9 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
 - `agent-paper-timeline`：`relative_path=YYYY-MM-DD` 讀取第一頁去敏時間線；依 `next_offset` 使用 `YYYY-MM-DD/OFFSET` 續讀，直到其為 null。`event_count` 是完整事件數，不能以單頁冒充整日。單筆事件超過12KB時保留事件身分、階段與結果，details明示 `omitted_due_to_size` 及完整事件的canonical JSON雜湊／大小；原文保留SQLite，不阻斷後續事件，也不能稱該筆細節已完整讀取。`YYYY-MM-DD/report` 透過目前有效的 Paper Context 讀取券商該日 Simulation 已實現損益，將去識別結果追加至 SQLite，並回傳價格、費稅、已知損益與資料缺口。這些查詢不送單、不變更交易狀態或排程。
 - `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、四個 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。
-- `agent-paper-trial-prepare-release`、`agent-paper-trial-rehearse`、`agent-paper-trial-activate`、`agent-paper-trial-deactivate`：處理正式 admission 綁定的一日 Trial Context。prepare 只建立 Draft、保存 exact active Context 並凍結 QA Plan。rehearse 的 `qa_phase=control|verify|finalize` 分別執行零委託控制演練、同 image 隔離測試，以及獨立 QA 檢視後的 Canary 轉換。verify 完成後，以 AWS 原始 GetCommandInvocation JSON 的路徑與 SHA 綁定 Success／exit 0，不能在命令尚未結束時自稱通過。finalize 支援同 observation／provider receipt 冪等重試，不啟用 timers。
+- paper-candidate-verify：接收既有 trial_prepare 控制物件，在 /srv/aiql/candidates/<release>/<attempt> 以候選 exact image、私有 SQLite 與凍結配置執行完整六情境。Paper 保持原版本／Context／timers／Broker，候選只有無網路、無秘密與無 Broker 的資料掛載；Host 於程序結束後附加實測 image、隔離與原始 SSM invocation 身分。
+- paper-candidate-finalize：接收 candidate reference、觀察 SHA、原 SSM terminal S3 key／SHA 與凍結 QA owner，產生獨立 QA Decision。輸入唯讀，候選結果輸出與 Host 收據分開；同 receipt 可重試，不啟用 Paper 或 Canary。
+- agent-paper-trial-rehearse 僅保留正式 Paper 的短 control 演練；完整 verify／finalize 不再經由目前 Paper 容器。候選成功與正式啟用為不同事實。
 - Trial 實際啟用前要求每日 Paper 安全暫停、同 Release Canary、同 Runtime 控制演練及無未知委託／部位。可在前一日 14:00 後或當日 08:15 前預備啟用；日期窗口前的排程補跑不讀資料、不呼叫模型或 Broker。13:43 主歸零、13:44 獨立備援，一天結束或安全失敗後停用 Trial timers 並移除 Context。初次 Canary 不代表已實跑完整交易日，Live 保持關閉。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。

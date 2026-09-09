@@ -15,7 +15,7 @@ TRIAL_CRITERIA = {
     "all_required_scenarios_passed", "formal_runtime_identity_verified",
     "runtime_write_verified", "retry_idempotency_verified",
     "day_session_e2e_verified", "context_bound_verified",
-    "post_runtime_paused_observation_verified", "regression_passed", "binding_integrity_verified",
+    "protected_paper_state_unchanged", "regression_passed", "binding_integrity_verified",
 }
 TRIAL_SCENARIOS={
     "trial-exact-context-contract-and-timers":("requirements_and_contract","context_contract"),
@@ -36,8 +36,6 @@ PYTHON_REQUIRED_TESTS={
     PYTHON_TESTS[0]:{"test_health_and_binding","test_provisional_signal_uses_only_completed_sector_and_prior_tx_regime","test_early_exit_excludes_later_prices_and_keeps_causal_stops"},
     PYTHON_TESTS[1]:{"test_context_roots_drive_sync_without_arbitrary_mounts","test_trial_prestage_guard_does_not_get_swallowed_by_if_negation","test_trial_catchup_before_start_is_noop_before_data_or_broker","test_existing_canary_can_resume_and_failed_resume_does_not_retire_it","test_cleanup_requires_archived_evidence_and_both_primary_services_stopped"},
 }
-TRIAL_TIMERS = {"aiql-qualified-paper-trial-"+name+".timer" for name in ("decision-premarket","decision-intraday","session","eod")}
-FIXED_TIMERS = {"aiql-agent-paper-"+name+".timer" for name in ("decision-premarket","decision-intraday","session","eod")}
 
 class TrialQAError(ValueError):
     pass
@@ -106,12 +104,11 @@ def reference(root: Path, value: dict):
     _require(hashlib.sha256(raw).hexdigest()==value.get("sha256"),"QA reference hash changed")
     return json.loads(raw),raw
 
-def paused(snapshot: dict):
-    _require(isinstance(snapshot,dict),"Host snapshot missing")
-    timers=snapshot.get("timers",{})
-    _require(set(timers)==TRIAL_TIMERS|FIXED_TIMERS,"Host snapshot does not cover the fixed and Trial timers")
-    _require(all(row=={"unit_file_state":"disabled","active_state":"inactive"} for row in timers.values()),"Paper timers are not safely paused")
-    _require(snapshot.get("live_state") in {"created","exited"},"Live must be stopped")
+def unchanged_paper(before: dict, after: dict):
+    value = before.get("protected_paper_state_sha256") if isinstance(before, dict) else None
+    _require(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None, "Protected Paper observation is missing")
+    _require(isinstance(after, dict) and after.get("protected_paper_state_sha256") == value, "Candidate verification changed the protected Paper state")
+
 
 def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256: str):
     """Validate every native facet, including the later provider terminal response.
@@ -119,7 +116,8 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
     Hashes preserve exact observed bytes; independent QA still verifies the actual
     formal run. This is procedural provenance, not a cryptographic issuer signature.
     """
-    _require(document.get("trial_native_qa_receipt_schema_version")==1,"Wrong Trial receipt schema")
+    _require(document.get("trial_native_qa_receipt_schema_version")==2,"Wrong Trial receipt schema")
+    _require(document.get("execution_scope") == "candidate_isolated", "QA did not run in a candidate namespace")
     original,_=reference(root,document.get("source_observation"))
     allowed_changes={"trial_native_qa_receipt_schema_version","created_at","provider_terminal","source_observation","status","decision","target","offline_verified","finalize_snapshot"}
     _require(all(document.get(k)==v for k,v in original.items() if k not in allowed_changes) and set(document)-set(original)<=allowed_changes,"Attestation altered the original observation")
@@ -138,7 +136,7 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
     _require(active.get("maximum_total_contracts")==1 and active.get("maximum_planned_loss_twd")==scope.get("frozen_planned_loss_twd") and active.get("maximum_planned_loss_twd",0)<=4000,"Trial loss scope changed")
     image=document.get("image",{})
     _require(image.get("bound_digest")==active.get("exact_image_digest")==scope.get("exact_image_digest"),"Image digest differs from Context")
-    ids=[image.get(key) for key in ("bound_image_id","paper_image_id","qa_image_id")]
+    ids=[image.get(key) for key in ("bound_image_id","qa_image_id")]
     _require(all(isinstance(v,str) and re.fullmatch(r"sha256:[a-f0-9]{64}",v) for v in ids) and len(set(ids))==1,"Actual image content IDs differ")
     _require(image["bound_digest"] in image.get("repo_digests",[]),"Bound digest was not resolved locally")
     isolation=document.get("qa_isolation",{})
@@ -146,12 +144,18 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
     mounts=isolation.get("mounts",[])
     run_root=document.get("run_root","")
     _require(isinstance(run_root,str) and re.fullmatch(r"workspace/qa/evidence/native-trial/[A-Za-z0-9._-]+/[a-f0-9]{32}",run_root),"QA output root is invalid")
-    allowed={"/opt/aiql/workspace/automation/runtime-control/contexts","/opt/aiql/"+run_root}
-    _require(isinstance(mounts,list) and {m.get("destination") for m in mounts}==allowed,"Unexpected QA mounts")
-    _require(all(m.get("read_only") is True for m in mounts if m.get("destination").endswith("/contexts")),"QA Context is writable")
+    candidate_base = "/srv/aiql/candidates/" + plan["release_id"] + "/" + run_root.rsplit("/", 1)[-1] + "/"
+    expected_sources = {"/run/aiql-candidate/request.json": ("request.json", True), "/opt/aiql/workspace/automation/runtime-control": ("runtime-control", False), "/opt/aiql/workspace/qa": ("qa", False), "/var/lib/aiql": ("runtime", False)}
+    if len(mounts) == 7:
+        strategy_id, version = active["eligible_strategy_id"], active["eligible_strategy_version"]
+        _require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", strategy_id) is not None and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version) is not None, "Candidate strategy identity is invalid")
+        admission = "workspace/validation/provisional-paper/" + strategy_id + "-" + version + ".json"
+        _require(active.get("qualification_reference", {}).get("path") == admission, "Candidate admission path differs")
+        expected_sources.update({"/opt/aiql/strategies/library/" + strategy_id + "/" + version + ".yaml": ("assets/definition", True), "/opt/aiql/strategies/state/" + strategy_id + "/" + version + ".json": ("assets/state", True), "/opt/aiql/" + admission: ("assets/admission", True)})
+    _require(isinstance(mounts,list) and {m.get("destination") for m in mounts} == set(expected_sources), "Unexpected QA mounts")
+    _require(len(mounts) == len(expected_sources) and all(m.get("source") == candidate_base + expected_sources[m["destination"]][0] and m.get("read_only") is expected_sources[m["destination"]][1] for m in mounts), "QA mounts are not confined to the candidate namespace")
     _require(document.get("transaction_authority") is False and document.get("broker_access") is False and document.get("live_effect")=="none","QA claims transaction authority")
-    paused(document.get("before"));paused(document.get("after"))
-    paused(document.get("finalize_snapshot"))
+    unchanged_paper(document.get("before"), document.get("after"))
     _require(_time(document["started_at"])>=_time(plan["frozen_at"]) and _time(document["completed_at"])>=_time(document["started_at"]),"QA execution predates its Frozen Plan")
     groups=document.get("groups",{})
     _require(set(groups)==TRIAL_GROUPS and all(g.get("status")=="passed" for g in groups.values()),"A required native QA facet is missing or failed")
