@@ -121,6 +121,7 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - `execution-evidence` 不登入券商，驗證精確 Cycle 的 entry／exit／recovery-exit 原始授權與事件鏈，回傳去識別的委託、事件摘要及原始雜湊。一般 Context 仍要求相同 task；唯一且限定 Cycle 的 `risk_reducing_only` Context 可讀取已驗證原 owner，供取消、歸零與對帳使用，不能建立開倉委託。封存成功不等於券商現況已驗證。
 - Simulation 成交價格只取自 SDK `status.deals`，數量必須與已成交量吻合；缺失或矛盾時保留未知，不以委託價、停損價或進倉均價補成平倉價。事件鏈與 SQLite 封存保留有效價格與數量。
 - `simulation-profit-loss` 只登入 Simulation，經官方 `list_profit_loss` 讀最近31天內的一個交易日，僅回傳 TMF 去識別價格、數量、費稅與損益，不推定策略歸屬、不送單或寫入交易狀態。淨損益僅在價格、方向、數量、費稅與券商損益相符時呈現；缺資料不補零。Runtime 的 `paper-day trade-report` 以獨立暫存 Context 查詢後追加到 SQLite。
+- 補查也會讀取 `list_trades().status.deals`，只接受當日Cycle的唯一標記、TMF、一口、正確開平倉種類及同日成交時間。完整唯一的進出場可計算毛損益；費稅與淨損益須再與同日同契約同價格的唯一帳務紀錄相符。帳務日期接受ISO與YYYYMMDD；其他日期只計入診斷，不套到今天。重複、缺失、不同日期或不一致資料保留未知，不以委託價補成交價。
 - Go Runtime 將此摘要寫入 append-only SQLite；獨立安全程序只清理自己建立的 Context。Host 只有在安全對帳、永久封存成功且主程序已停止後，才移除當日 execution 暫存與共用 Context。
 - 每個 Request 與 Event 都使用 SHA-256 串接，事件只能新增、不得覆寫。
 - 相同 `client_order_id` 重送只回放狀態；若綁定不同 Authorization 則拒絕。

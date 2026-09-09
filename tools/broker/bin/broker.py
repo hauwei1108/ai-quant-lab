@@ -1038,6 +1038,66 @@ def simulation_order_accepted(status: dict[str, Any]) -> bool:
     return code == "00" and "failed" not in name
 
 
+def simulation_cycle_fills(trades: list[Any], trading_date: date) -> tuple[list[dict[str, Any]], bool]:
+    """Read only exact daily tags plus contract, effect, quantity and deal date."""
+    cycle = "agent-paper-" + trading_date.strftime("%Y%m%d")
+    fills = []
+    ambiguous = False
+    for suffix in ("entry", "exit", "recovery-exit"):
+        client_id = cycle + "-" + suffix
+        tag = hashlib.sha256(client_id.encode()).hexdigest()[:6].upper()
+        matches = simulation_trades_by_custom_field(futures_trades(trades), tag)
+        if len(matches) != 1:
+            ambiguous = ambiguous or len(matches) > 1
+            continue
+        trade = matches[0]
+        view, status = order_status_view(trade), simulation_order_status(trade)
+        expected_effects = {"New", "NewPosition"} if suffix == "entry" else {"Cover"}
+        if (not re.fullmatch(r"TMF[A-Za-z0-9]{1,18}", str(view.get("contract") or ""))
+                or view.get("quantity") != 1 or view.get("action") not in {"Buy", "Sell"}
+                or view.get("octype") not in expected_effects
+                or safe_execution_state(status) != "filled" or status.get("filled_quantity") != 1):
+            continue
+        timestamps = []
+        try:
+            for deal in getattr(trade.status, "deals", []):
+                raw_ts = getattr(deal, "ts", None)
+                if isinstance(raw_ts, bool) or not isinstance(raw_ts, (int, float)) or not math.isfinite(raw_ts):
+                    raise ValueError("missing deal timestamp")
+                observed = datetime.fromtimestamp(raw_ts, TAIPEI)
+                if observed.date() != trading_date:
+                    raise ValueError("different deal date")
+                timestamps.append(observed)
+        except (ValueError, OverflowError, OSError):
+            continue
+        if timestamps:
+            fills.append({"client_order_id":client_id,"effect":"entry" if suffix == "entry" else "exit",
+                          "contract":view["contract"],"side":view["action"],"quantity":1,
+                          "fill_price_twd":status["fill_price"],"filled_at":max(timestamps).isoformat(),
+                          "source":"list_trades.status.deals"})
+    return fills, ambiguous
+
+
+def simulation_round_trip(fills: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    entries = [item for item in fills if item["effect"] == "entry"]
+    exits = [item for item in fills if item["effect"] == "exit"]
+    if len(entries) != 1 or len(exits) != 1:
+        return None
+    entry, close = entries[0], exits[0]
+    if entry["contract"] != close["contract"] or entry["side"] == close["side"] or close["filled_at"] < entry["filled_at"]:
+        return None
+    gross = (close["fill_price_twd"]-entry["fill_price_twd"]) * 10 * (1 if entry["side"] == "Buy" else -1)
+    result = {"contract":entry["contract"],"side":entry["side"],"quantity":1,
+              "entry_price_twd":entry["fill_price_twd"],"exit_price_twd":close["fill_price_twd"],
+              "gross_pnl_twd":gross,"fees_twd":None,"tax_twd":None,"net_pnl_twd":None}
+    matched = [r for r in records if r.get("code") == entry["contract"] and r.get("direction") == entry["side"]
+               and r.get("quantity") == 1 and r.get("entry_price") == entry["fill_price_twd"]
+               and r.get("cover_price") == close["fill_price_twd"] and r.get("gross_pnl_twd") == gross]
+    if len(matched) == 1 and matched[0].get("net_pnl_twd") is not None:
+        result.update(fees_twd=matched[0]["fee"],tax_twd=matched[0]["tax"],net_pnl_twd=matched[0]["net_pnl_twd"])
+    return result
+
+
 def command_simulation_profit_loss(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
@@ -1052,18 +1112,34 @@ def command_simulation_profit_loss(args: argparse.Namespace) -> tuple[dict[str, 
         account = default_futures_account(api, accounts)
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            rows = list(api.list_profit_loss(account=account, begin_date=args.trading_date, end_date=args.trading_date, timeout=5000) or [])
-    if len(rows) > 200:
+            api.update_status(account=account, timeout=5000)
+            trades = list(api.list_trades() or [])
+            ledger_available = True
+            try:
+                rows = list(api.list_profit_loss(account=account, begin_date=args.trading_date, end_date=args.trading_date, timeout=5000) or [])
+            except Exception:
+                rows, ledger_available = [], False
+    if len(rows) > 5000 or len(trades) > 5000:
         raise CliError(4, "profit_loss_too_large", "模擬成交查詢超出單日觀察範圍")
     records = []
+    observed_dates = set()
+    outside_date_rows = invalid_date_rows = 0
     for row in rows:
         code = plain_value(getattr(row, "code", None))
         if not isinstance(code, str) or not re.fullmatch(r"TMF[A-Za-z0-9]{1,18}", code):
             continue
-        row_date = str(plain_value(getattr(row, "date", "")))
-        if row_date != args.trading_date:
-            raise CliError(4, "profit_loss_date_mismatch", "券商成交日期與查詢不一致")
+        raw_date = str(plain_value(getattr(row, "date", "")))
+        try:
+            row_date = datetime.strptime(raw_date, "%Y%m%d").date() if re.fullmatch(r"[0-9]{8}", raw_date) else date.fromisoformat(raw_date)
+        except ValueError:
+            invalid_date_rows += 1
+            continue
+        observed_dates.add(row_date.isoformat())
+        if row_date != trading_date:
+            outside_date_rows += 1
+            continue
         record = public_fields(row, ("code", "date", "quantity", "direction", "entry_price", "cover_price", "fee", "tax", "pnl"))
+        record["date"] = row_date.isoformat()
         record["gross_pnl_twd"] = None
         record["net_pnl_twd"] = None
         numeric = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -1078,7 +1154,13 @@ def command_simulation_profit_loss(args: argparse.Namespace) -> tuple[dict[str, 
                 if numeric(provider_pnl) and (abs(provider_pnl-gross) < 0.01 or abs(provider_pnl-net) < 0.01):
                     record["net_pnl_twd"] = net
         records.append(record)
-    return make_envelope("simulation-profit-loss", data={"trading_date":args.trading_date,"records":records,"source_operation":"list_profit_loss","shioaji_version":version,"simulation":True,"production_accessed":False,"read_only":True,"strategy_attribution":"not_inferred"}, evidence=evidence), 0
+    fills, ambiguous = simulation_cycle_fills(trades, trading_date)
+    return make_envelope("simulation-profit-loss", data={"trading_date":args.trading_date,"records":records,
+        "fills":fills,"round_trip":None if ambiguous else simulation_round_trip(fills,records),
+        "ambiguous_cycle_tags":ambiguous,"ledger_available":ledger_available,
+        "ledger_dates_observed":sorted(observed_dates),"outside_date_row_count":outside_date_rows,"invalid_date_row_count":invalid_date_rows,
+        "source_operation":"list_profit_loss_and_list_trades","shioaji_version":version,"simulation":True,"production_accessed":False,
+        "read_only":True,"strategy_attribution":"not_inferred"}, evidence=evidence), 0
 
 
 def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:

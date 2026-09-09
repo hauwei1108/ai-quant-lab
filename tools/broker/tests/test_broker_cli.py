@@ -26,6 +26,47 @@ SPEC.loader.exec_module(broker_cli)
 
 
 class SimulationFillEvidenceTests(unittest.TestCase):
+    def test_profit_loss_recovers_exact_cycle_fills_and_filters_ledger_dates(self):
+        at=datetime.now(broker_cli.TAIPEI).replace(hour=10,minute=10,second=0,microsecond=0)
+        day=at.date().isoformat()
+        account=SimpleNamespace(account_type="F",signed=True)
+        api=FakeApi(account)
+        cycle="agent-paper-"+at.strftime("%Y%m%d")
+        def trade(suffix,action,effect,price):
+            return SimpleNamespace(contract=SimpleNamespace(code="TMFI6",security_type="FUT"),
+                order=SimpleNamespace(account=account,custom_field=hashlib.sha256((cycle+"-"+suffix).encode()).hexdigest()[:6].upper(),action=action,octype=effect,quantity=1),
+                status=SimpleNamespace(status="Filled",status_code="00",order_quantity=1,deal_quantity=1,cancel_quantity=0,order_datetime=at,deals=[SimpleNamespace(price=price,quantity=1,ts=at.timestamp())]))
+        api.trades=[trade("entry","Sell","New",47153),trade("exit","Buy","Cover",47555)]
+        old=SimpleNamespace(code="TMFI6",date=(at.date()-timedelta(days=1)).isoformat())
+        current=SimpleNamespace(code="TMFI6",date=at.strftime("%Y%m%d"),quantity=1,entry_price=47153,cover_price=47555,direction="Sell",pnl=-4020,fee=40,tax=18)
+        api.list_profit_loss=lambda **kwargs:[old,current]
+        @contextmanager
+        def simulation(**kwargs): yield api,None,[account],"1.7.3"
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"simulation"},[])),patch.object(broker_cli,"simulation_session",simulation):
+            payload,code=broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date=day))
+        self.assertEqual(code,0)
+        report=payload["data"]
+        self.assertEqual(len(report["fills"]),2)
+        self.assertEqual(report["round_trip"]["exit_price_twd"],47555)
+        self.assertEqual(report["round_trip"]["gross_pnl_twd"],-4020)
+        self.assertEqual(report["round_trip"]["net_pnl_twd"],-4078)
+        self.assertEqual(report["outside_date_row_count"],1)
+        api.list_profit_loss=lambda **kwargs:[]
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"simulation"},[])),patch.object(broker_cli,"simulation_session",simulation):
+            payload,_=broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date=day))
+        self.assertEqual(payload["data"]["round_trip"]["gross_pnl_twd"],-4020)
+        self.assertIsNone(payload["data"]["round_trip"]["net_pnl_twd"])
+        api.trades.append(api.trades[-1])
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"simulation"},[])),patch.object(broker_cli,"simulation_session",simulation):
+            payload,_=broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date=day))
+        self.assertIsNone(payload["data"]["round_trip"])
+        api.trades.append(trade("recovery-exit","Buy","Cover",47556))
+        with patch.object(broker_cli,"validate_context",return_value=({"mode":"simulation"},[])),patch.object(broker_cli,"simulation_session",simulation):
+            payload,_=broker_cli.command_simulation_profit_loss(SimpleNamespace(context="unused",trading_date=day))
+        self.assertEqual(len(payload["data"]["fills"]),2)
+        self.assertTrue(payload["data"]["ambiguous_cycle_tags"])
+        self.assertIsNone(payload["data"]["round_trip"])
+
     def test_profit_loss_rejects_production_before_login(self):
         with patch.object(broker_cli,"validate_context",return_value=({"mode":"production_read_only"},[])), patch.object(broker_cli,"simulation_session") as session:
             with self.assertRaises(broker_cli.CliError):
