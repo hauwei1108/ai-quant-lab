@@ -1,0 +1,12 @@
+task_id: sector-paper-exit-preparation-20260909
+mode: research
+status: active
+decision: workspace/decisions/2026-09-09-sector-paper-trial.md
+purpose: freeze and validate the approved 13:43 exit before preparing the new Paper
+  version
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+strategy_version: 0.1.1
+paper: false
+risk: false
+broker: false
+live_effect: none

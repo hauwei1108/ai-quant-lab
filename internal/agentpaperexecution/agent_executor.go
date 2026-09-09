@@ -28,6 +28,8 @@ type AgentExecutorConfig struct {
 	OperationLog          operationlog.Recorder
 	Now                   func() time.Time
 	MaximumPlannedLossTWD float64
+	RoundTripCostsTWD     float64
+	EligibleStrategyStage string
 }
 
 // AgentExecutor adapts the strategy-neutral Session controller to the existing
@@ -62,11 +64,21 @@ func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
 	if config.MaximumPlannedLossTWD <= 0 || config.MaximumPlannedLossTWD > 6000 {
 		return nil, ErrInvalidRequest
 	}
+	if config.RoundTripCostsTWD == 0 {
+		config.RoundTripCostsTWD = 80
+	}
+	if math.IsNaN(config.RoundTripCostsTWD) || math.IsInf(config.RoundTripCostsTWD, 0) || config.RoundTripCostsTWD < 80 || config.RoundTripCostsTWD >= config.MaximumPlannedLossTWD || config.EligibleStrategyStage == "provisional_paper" && config.MaximumPlannedLossTWD > 4000 {
+		return nil, ErrInvalidRequest
+	}
 	return &AgentExecutor{config: config}, nil
 }
 
+func (e *AgentExecutor) acceptsStage(stage string) bool {
+	return stage == "experimental_paper" || stage == "paper" || stage == "provisional_paper" && e.config.EligibleStrategyStage == "provisional_paper"
+}
+
 func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) (int, error) {
-	if e == nil || decision.Action != agentpaper.ActionEnter || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
+	if e == nil || decision.Action != agentpaper.ActionEnter || decision.Strategy.ID == "" || decision.Strategy.Version == "" || !e.acceptsStage(decision.Strategy.Stage) || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
 		return 0, ErrInvalidRequest
 	}
 	e.record("market.opening_observation", "started", "", nil)
@@ -506,8 +518,8 @@ func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64
 		return false, ErrBrokerStateUnknown
 	}
 	threshold := e.protectiveMarketLossTWD
-	if threshold <= 0 || threshold > maximumLossTWD-80 {
-		threshold = maximumLossTWD - 80
+	if threshold <= 0 || threshold > maximumLossTWD-e.config.RoundTripCostsTWD {
+		threshold = maximumLossTWD - e.config.RoundTripCostsTWD
 	}
 	exceeded := snapshot.Position != 0 && snapshot.DailyUnrealizedPNLTWD <= -threshold
 	details := e.snapshotDetails(snapshot)
@@ -521,7 +533,7 @@ func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64
 // already-existing simulation position after the primary session process has
 // stopped. It cannot submit an opening order.
 func (e *AgentExecutor) AdoptForRiskReducingClose(ctx context.Context, decision agentpaper.Decision) error {
-	if e == nil || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
+	if e == nil || decision.Strategy.ID == "" || decision.Strategy.Version == "" || !e.acceptsStage(decision.Strategy.Stage) || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
 		return ErrInvalidRequest
 	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
@@ -568,8 +580,8 @@ func (e *AgentExecutor) riskRequest(decision agentpaper.Decision) (Request, erro
 		return Request{}, err
 	}
 	digest := sha256.Sum256(raw)
-	plannedLoss := decision.Signal.ProtectiveStopDistancePoints*10 + 80
-	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: plannedLoss, MaximumPlannedLossTWD: decision.Limits.MaximumPlannedLossTWD, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
+	plannedLoss := decision.Signal.ProtectiveStopDistancePoints*10 + e.config.RoundTripCostsTWD
+	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: plannedLoss, MaximumPlannedLossTWD: decision.Limits.MaximumPlannedLossTWD, RoundTripCostsTWD: e.config.RoundTripCostsTWD, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 func (e *AgentExecutor) now() time.Time { return e.config.Now().In(agentTaipei()) }

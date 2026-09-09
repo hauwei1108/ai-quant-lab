@@ -113,7 +113,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "SQLite／Operation Log／Alert／Dashboard",
             "Rollback／Recovery／後續排程",
             "Live 隔離",
-            "不得以內層成功",
+            "不得宣稱主目標完成",
             "not_observed",
         ):
             self.assertIn(boundary, policy)

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import shlex
 import time
+import tempfile
 import unittest
 
 import yaml
@@ -93,6 +94,75 @@ printf 'decision-command-status=0\n'
 
 
 class AgentPaperCleanupTest(unittest.TestCase):
+    def test_context_roots_drive_sync_without_arbitrary_mounts(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq is required for the native Host parser")
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper=source[source.index("read_agent_market_roots() {"):source.index("prepare_input() {")]
+        bash=str(pathlib.Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Git/bin/bash.exe") if os.name=="nt" else (shutil.which("bash") or "bash")
+        roots=["workspace/data/market/finmind/TaiwanFuturesDaily/TMF","workspace/data/market/finmind/TaiwanFuturesDaily/TX","workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"]
+        cases=[({"context_schema_version":3},2),({"trial_context_schema_version":1,"market_evidence_roots":roots},3),({"trial_context_schema_version":1,"market_evidence_roots":[*roots,"/run/aiql-broker"]},0),({"trial_context_schema_version":1,"market_evidence_roots":[roots[0],roots[0]]},0)]
+        with tempfile.TemporaryDirectory() as folder:
+            path=pathlib.Path(folder)/"context.json"
+            for value,count in cases:
+                path.write_text(json.dumps(value),encoding="utf-8")
+                jq_lines="jq() { command jq \"$@\" | tr -d '\\r'; }\n" if os.name=="nt" else ""
+                script="set -euo pipefail\n"+jq_lines+helper+"\nPAPER_CONTAINER=qa\ndocker() { printf 'sync:%s\\n' \"$*\" >&2; }\n"+"read_agent_market_roots "+shlex.quote(path.as_posix())+"\nsync_agent_market_roots 2026-09-09\n"
+                result=subprocess.run([bash,"-s"],input=script,text=True,capture_output=True,cwd=ROOT,check=False)
+                self.assertEqual(result.returncode==0,count>0,result.stderr)
+                self.assertEqual(result.stderr.count("sync:"),count)
+                if count==3:
+                    self.assertIn("--dataset sector-total-return",result.stderr)
+                    self.assertIn("--product TX --start 2021-01-04",result.stderr)
+
+    def test_trial_prestage_guard_does_not_get_swallowed_by_if_negation(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        functions=source[source.index("require_trial_activation_window() {"):source.index("agent_paper_runtime_fully_active() {")]
+        bash=str(pathlib.Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Git/bin/bash.exe") if os.name=="nt" else (shutil.which("bash") or "bash")
+        for state, day, clock, accepted in (("canary","2026-09-10","21:00",True),("draft","2026-09-10","21:00",False),("canary","2026-09-08","21:00",False),("canary","2026-09-11","21:00",False),("canary","2026-09-10","13:59",False)):
+            script="set -euo pipefail\n"+functions+f'''
+TRIAL_CONTROL_CONTEXT_HOST=/qa/input
+TRIAL_CONTROL_CONTEXT=/qa/input
+TRIAL_RUNTIME_CONTEXT_HOST=/qa/host
+TRIAL_RUNTIME_CONTEXT=/qa/runtime
+PAPER_CONTAINER=qa
+TRIAL_PAPER_TIMER_UNITS=(one two three four)
+jq() {{ case "$*" in *operational_release_id*) printf trial;; *trial_date*) printf {shlex.quote(day)};; *.data.state*) cat >/dev/null; printf {shlex.quote(state)};; *.status*) cat >/dev/null; printf passed;; *) return 1;; esac; }}
+date() {{ case "$*" in *tomorrow*) printf 2026-09-10;; *%H:%M*) printf {shlex.quote(clock)};; *%F*) printf 2026-09-09;; *) return 1;; esac; }}
+run_ops() {{ printf '{{"data":{{"state":"canary"}}}}'; }}
+require_agent_paper_runtime_safe_paused() {{ return 0; }}
+require_trial_paper_runtime_safe_paused() {{ return 0; }}
+docker() {{ printf 'docker-observed\\n' >&2; printf '{{"status":"passed"}}'; }}
+mv() {{ return 0; }}; cp() {{ return 0; }}; chown() {{ return 0; }}; chmod() {{ return 0; }}; systemctl() {{ return 0; }}
+if ! activate_trial_paper_runtime; then printf rejected; else printf accepted; fi
+'''
+            result=subprocess.run([bash,"-s"],input=script,text=True,capture_output=True,cwd=ROOT,check=False)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(result.stdout,"accepted" if accepted else "rejected")
+            self.assertEqual("docker-observed" in result.stderr,accepted)
+
+    def test_trial_catchup_before_start_is_noop_before_data_or_broker(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        decision=source[source.index("create_trial_paper_decision() {"):source.index("notify_agent_paper() {")]
+        session=source[source.index("run_trial_paper_session() {"):source.index("run_trial_paper_safety() {")]
+        bash=str(pathlib.Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Git/bin/bash.exe") if os.name=="nt" else (shutil.which("bash") or "bash")
+        script="set -euo pipefail\n"+decision+session+'''
+trial_waiting_for_start() { printf 'scheduled_not_started\\n'; return 0; }
+trading_day_state() { printf 'unexpected-data-call' >&2; return 1; }
+create_trial_paper_decision premarket
+run_trial_paper_session
+'''
+        result=subprocess.run([bash,"-s"],input=script,text=True,capture_output=True,cwd=ROOT,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout.count("scheduled_not_started"),2)
+        self.assertNotIn("unexpected-data-call",result.stderr)
+        action=source.split("  trial-eod-safety)\n",1)[1].split("\n    ;;",1)[0]
+        script="set -euo pipefail\ntrial_waiting_for_start() { printf 'scheduled_not_started\\n'; return 0; }\nrun_trial_paper_safety() { printf unexpected-safety >&2; return 0; }\ndisable_trial_paper_runtime() { printf unexpected-disable >&2; return 0; }\n"+action
+        result=subprocess.run([bash,"-s"],input=script,text=True,capture_output=True,cwd=ROOT,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout,"scheduled_not_started\n")
+        self.assertEqual(result.stderr,"")
+
     def test_existing_canary_can_resume_and_failed_resume_does_not_retire_it(self):
         source=(ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         gate="require_activatable_release"

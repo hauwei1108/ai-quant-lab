@@ -22,8 +22,8 @@ runtime:
   maximum_contracts: 1
   maximum_planned_loss_twd: 6000
   signal_runtime: context_bound_strategy_version_and_frozen_config_only
-  force_flat_at: "13:45"
-  independent_safety_at: "13:46"
+  force_flat_at: '13:43'
+  independent_safety_at: '13:44'
 terminal:
   normal: pause_trial_and_record_observation
   safety_failure: pause_queue_and_require_recovery_gate

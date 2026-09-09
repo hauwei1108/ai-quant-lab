@@ -262,3 +262,9 @@ rules/experimental-paper-entry.md -text
 workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml -text
 workspace/context/tmf-agent-paper-daily-1.0.0.yaml -text
 rules/paper-broker-policy-tmf-1.2.0.yaml -text
+
+# Frozen sector Paper exit inputs retain exact cross-platform bytes.
+workspace/research/cycles/research-20260909-sector-paper-exit/hypothesis-0.1.1.yaml -text
+workspace/research/cycles/research-20260909-sector-paper-exit/baseline-0.1.1.yaml -text
+workspace/research/cycles/research-20260909-sector-paper-exit/stress-0.1.1.yaml -text
+workspace/context/sector-paper-exit-preparation-20260909.yaml -text

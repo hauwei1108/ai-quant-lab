@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 import statistics
 from collections import defaultdict
 from datetime import date
@@ -176,6 +178,7 @@ def evaluate_sector_relative_reversal_signal(
         "maximum_directional_gap_return": 0.10,
     }
     parameters = strategy.get("parameters")
+    earlier_exit = strategy.get("version") == "0.1.1"
     if (
         strategy.get("strategy_id")
         != "tmf-sector-relative-sideway-reversal-provisional"
@@ -190,6 +193,8 @@ def evaluate_sector_relative_reversal_signal(
         or config.get("session") != "day"
         or int(config.get("protective_stop_points", 0)) != 380
         or float(config.get("cost_points_per_side", -1)) != 6.0
+        or earlier_exit and (parameters.get("force_flat_at") != "13:43" or config.get("earlier_exit_at") != "13:43")
+        or not earlier_exit and config.get("earlier_exit_at") is not None
     ):
         raise SectorLeadershipIntradayError(
             "sector_relative_signal_contract_invalid",
@@ -558,13 +563,52 @@ def evaluate_sector_five_day_leadership_intraday(
     }
 
 
+def _relative_minute_exit(execution: dict[str, Any], bars: list[dict[str, Any]], position: int, exit_at: str) -> tuple[float, bool]:
+    """Use only bars strictly before the deadline as a historical fill proxy."""
+    day = str(execution["date"])
+    if exit_at not in {"13:43", "13:45"} or position not in {-1, 1} or len(bars) != 300:
+        raise SectorLeadershipIntradayError("sector_exit_minutes_missing", "The frozen day requires all 300 TMF minute bars")
+    if any(not math.isfinite(float(bar[key])) or float(bar[key]) <= 0 for bar in bars for key in ("open", "high", "low", "close")):
+        raise SectorLeadershipIntradayError("sector_exit_price_invalid", "Minute prices must be finite and positive")
+    minute_ohlc = {"open":float(bars[0]["open"]),"close":float(bars[-1]["close"]),"high":max(float(bar["high"]) for bar in bars),"low":min(float(bar["low"]) for bar in bars)}
+    if any(abs(value-float(execution[key])) > 1 for key,value in minute_ohlc.items()):
+        raise SectorLeadershipIntradayError("sector_exit_price_basis_mismatch", "Minute R1 and the frozen daily contract do not share an observed price basis")
+    cutoff = day + "T" + exit_at + ":00+08:00"
+    eligible = [bar for bar in bars if str(bar.get("timestamp", "")) < cutoff]
+    expected_last = day + "T" + ("13:42" if exit_at == "13:43" else "13:44") + ":00+08:00"
+    if not eligible or eligible[-1].get("timestamp") != expected_last:
+        raise SectorLeadershipIntradayError("sector_exit_minutes_missing", "The last completed minute before exit is missing")
+    stop = float(execution["open"]) - position * 380
+    daily_stop = float(execution["low"]) <= stop if position > 0 else float(execution["high"]) >= stop
+    minute_stop = minute_ohlc["low"] <= stop if position > 0 else minute_ohlc["high"] >= stop
+    if daily_stop != minute_stop:
+        raise SectorLeadershipIntradayError("sector_exit_stop_basis_mismatch", "Daily and minute data disagree about the frozen stop boundary")
+    for bar in eligible:
+        opening = float(bar["open"])
+        if position * (opening-stop) <= 0:
+            return opening, True
+        if position > 0 and float(bar["low"]) <= stop or position < 0 and float(bar["high"]) >= stop:
+            return stop, True
+    return float(eligible[-1]["close"]), False
+
+
 def evaluate_sector_relative_reversal_intraday(
-    series: list[dict[str, Any]], sector_rows: list[dict[str, Any]], regime_tags: list[dict[str, Any]], config: dict[str, Any], hypothesis: dict[str, Any]
+    series: list[dict[str, Any]], sector_rows: list[dict[str, Any]], regime_tags: list[dict[str, Any]], config: dict[str, Any], hypothesis: dict[str, Any], minute_sessions: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     """Reverse prior-only p20/p80 electronic-minus-financial extremes in Sideway."""
     provisional = hypothesis.get("hypothesis_id") == "tmf-twse-sector-relative-strength-sideway-reversal-provisional"
     expected = {"source_product": "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN", "source_dataset": "TwseSectorTotalReturn", "electronic_field": "electronic_total_return_index", "financial_field": "financial_insurance_total_return_index", "signal_field": "electronic_return_minus_financial_return", "reference_observations": 252, "lower_percentile": 0.20, "upper_percentile": 0.80, "threshold_comparison": "strict", "quantile_method": "nearest_rank", "reference_excludes_current": True, "minimum_trading_days_to_expiry": 3, "maximum_calendar_gap_days": 4, "maximum_round_trips_per_day": 1, "end_of_day_flat": True}
     if provisional: expected["protective_stop_points"] = 380
+    earlier_exit = config.get("earlier_exit_at") == "13:43"
+    if earlier_exit:
+        if not provisional or hypothesis.get("version") != "0.1.1":
+            raise SectorLeadershipIntradayError("sector_exit_contract_invalid", "Earlier exit requires the frozen 0.1.1 hypothesis")
+        expected["force_flat_at"] = "13:43"
+    elif config.get("earlier_exit_at") is not None:
+        raise SectorLeadershipIntradayError("sector_exit_contract_invalid", "Only the declared 13:43 comparison is supported")
+    minute_days = {str(item["date"]): item["bars"] for item in (minute_sessions or [])}
+    if len(minute_days) != len(minute_sessions or []):
+        raise SectorLeadershipIntradayError("sector_exit_minutes_duplicate", "Duplicate minute days cannot be selected")
     windows = [{"name": str(x.get("name")), "start": str(x.get("start")), "end": str(x.get("end"))} for x in config.get("recent_oos_windows", [])]
     final = config.get("final_unseen_history", {})
     holdout = config.get("purpose") == "final_holdout_confirmation"
@@ -602,12 +646,25 @@ def evaluate_sector_relative_reversal_intraday(
             stop=entry-380 if position>0 else entry+380
             stop_triggered=float(execution["low"])<=stop if position>0 else float(execution["high"])>=stop
             if stop_triggered: exit_price=stop
+        comparison = {}
+        if earlier_exit:
+            original_net = position*(exit_price-entry)-2*cost
+            paired_exit,_ = _relative_minute_exit(execution,minute_days.get(ed.isoformat(),[]),position,"13:45")
+            exit_price,stop_triggered = _relative_minute_exit(execution,minute_days.get(ed.isoformat(),[]),position,"13:43")
+            comparison = {"prior_daily_close_net_points":original_net,"paired_1345_net_points":position*(paired_exit-entry)-2*cost,"exit_price_proxy":exit_price,"force_flat_at":"13:43","entry_assumption":"frozen_daily_open_not_prospective_limit_fill","exit_assumption":"last_bar_strictly_before_deadline_close_or_causal_stop"}
         gross=position*(exit_price-entry); net=gross-2*cost
-        trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"stop_triggered":stop_triggered,"end_of_day_position":0})
+        trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"stop_triggered":stop_triggered,"end_of_day_position":0,**comparison})
     ranges=({"tmf_available":(date(2024,7,29),date(2026,8,19))} if transfer else {"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})
     counts={name:sum(start<=_day(t["signal_date"]) and _day(t["entry_date"])<=end for t in trades) for name,(start,end) in ranges.items()}
     if not holdout and not transfer and (len(trades)!=61 or sum(t["direction"]=="long" for t in trades)!=30 or sum(t["direction"]=="short" for t in trades)!=31 or counts!={"ai_era_oos_1":27,"ai_era_oos_2":34}): raise SectorLeadershipIntradayError("sector_relative_coverage_reproduction_mismatch","Sector-relative run must reproduce 61 events")
     values=[t["net_pnl_points"] for t in trades]; total=sum(values); best=max(values) if values else None; positive=sum(v for v in values if v>0)
     winmetrics={name:{"round_trips":sum(a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b for t in trades),"net_pnl_points":sum(t["net_pnl_points"] for t in trades if a<=_day(t["signal_date"]) and _day(t["entry_date"])<=b)} for name,(a,b) in ranges.items()}
     n=len(trades); long_n=sum(t["direction"]=="long" for t in trades); short_n=n-long_n
+    if earlier_exit:
+        original_values=[trade["prior_daily_close_net_points"] for trade in trades]
+        expected_net,expected_without_best=(1559,1228) if cost==6 else (1427,1100)
+        if n!=33 or long_n!=17 or short_n!=16 or sum(original_values)!=expected_net or sum(original_values)-max(original_values)!=expected_without_best:
+            raise SectorLeadershipIntradayError("sector_exit_baseline_reproduction_failed","The published 33-trade TMF baseline summary was not reproduced")
+        fingerprint=hashlib.sha256(json.dumps([(t["signal_date"],t["entry_date"],t["direction"]) for t in trades],separators=(",",":")).encode()).hexdigest()
+        for trade in trades: trade["recomputed_sample_sha256"]=fingerprint
     return {"metrics":{"round_trips":n,"long_round_trips":long_n,"short_round_trips":short_n,"gross_pnl_points":sum(t["gross_pnl_points"] for t in trades),"total_cost_points":2*n*cost,"net_pnl_points":total,"win_rate":sum(v>0 for v in values)/n if n else None,"largest_winner_pnl_points":best if values else None,"largest_winner_share_of_positive_pnl":best/positive if values and positive else None,"net_without_largest_winner_points":total-best if values else None,"end_of_day_open_positions":0},"round_trip_log":trades,"recent_oos_window_metrics":winmetrics,"direction_evidence":{"long":{"round_trips":long_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="long")},"short":{"round_trips":short_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="short")}},"coverage_reproduction":{"eligible_regime_observations":n,"eligible_long_events":long_n,"eligible_short_events":short_n,"recent_window_event_counts":counts},"integrity":{"future_sector_observations_used":0,"post_sealed_history_observations_used":0,"forbidden_regime_exposures":0,"overnight_exposure_observations":0,"end_of_day_open_positions":0},"warnings":["Final holdout opened once; no Strategy, Paper, Risk, Broker, or Live authority" if holdout else "Exploratory sector-relative performance only; no Strategy, Paper, Risk, Broker, or Live authority"]}

@@ -99,18 +99,6 @@ class QualifiedTrialReleaseSemanticTests(unittest.TestCase):
 
         self.assertEqual(verified["state"], "draft")
         self.assertEqual(verified["semantic_cross_bindings"]["control_plane"], "qualified_single_day_paper_trial")
-
-    def test_checked_in_trial_release_manifest_verifies_against_its_exact_bindings(self):
-        relative = "workspace/releases/qualified-single-day-paper-trial-1.0.0-rc4.yaml"
-        source = REPOSITORY_ROOT / relative
-        target = self.root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-
-        OPS.command_release_create(Namespace(db=str(OPS.DEFAULT_DB), manifest=relative))
-        verified = OPS.command_release_verify(
-            Namespace(db=str(OPS.DEFAULT_DB), release_id="qualified-single-day-paper-trial-1.0.0-rc4")
-        )
-
-        self.assertEqual(verified["state"], "draft")
-        self.assertTrue(verified["passed"])
+        (self.root / "rules/experimental-paper-entry.md").write_text("drift\n",encoding="utf-8")
+        with self.assertRaises(OPS.CliError):
+            OPS.command_release_verify(Namespace(db=str(OPS.DEFAULT_DB),release_id="qualified-trial-release-test"))

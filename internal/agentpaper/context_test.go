@@ -129,6 +129,32 @@ func TestLoadTrialRuntimeContextBindsQueueContractAndSixThousandCap(t *testing.T
 	if err = control.ValidateDecision(root, testSHA, Decision{}, now); err == nil {
 		t.Fatal("rehearsal Context must never validate a decision")
 	}
+	value.Status = "active"
+	value.NotBefore = taipeiTime(t, "2026-09-01T08:00:00+08:00")
+	value.ExpiresAt = taipeiTime(t, "2026-09-01T15:00:00+08:00")
+	raw, _ = json.Marshal(value)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prestageAt := taipeiTime(t, "2026-08-31T21:00:00+08:00")
+	control, _, err = LoadControlRehearsalContext(path, root, image, prestageAt)
+	if err != nil || !control.IsRehearsal() {
+		t.Fatalf("prestage rejected: %v", err)
+	}
+	if err := control.ValidateDecision(root, testSHA, Decision{}, prestageAt); err == nil {
+		t.Fatal("setup context authorized a decision")
+	}
+	if _, _, err := LoadExecutionContext(path, root, image, prestageAt); err == nil {
+		t.Fatal("tomorrow context must not trade tonight")
+	}
+	if _, _, err := LoadExecutionContext(path, root, image, value.NotBefore); err != nil {
+		t.Fatalf("bound day did not become valid: %v", err)
+	}
+	for _, text := range []string{"2026-08-31T13:59:00+08:00", "2026-09-01T08:15:00+08:00", "2026-09-02T08:00:00+08:00"} {
+		if _, _, err := LoadControlRehearsalContext(path, root, image, taipeiTime(t, text)); err == nil {
+			t.Fatalf("invalid setup window accepted: %s", text)
+		}
+	}
 }
 
 func TestLoadTrialRuntimeContextAcceptsBoundedProvisionalAdmission(t *testing.T) {
@@ -158,7 +184,58 @@ func TestLoadTrialRuntimeContextAcceptsBoundedProvisionalAdmission(t *testing.T)
 		t.Fatal(err)
 	}
 	if _, _, err := LoadTrialRuntimeContext(contextPath, root, image, now); err != nil {
-		t.Fatalf("provisional context rejected: %v", err)
+		// Admission identity alone is insufficient: bind its exact safety and data contract.
+		config := filepath.Join(root, filepath.FromSlash(paths[2]))
+		if err := os.WriteFile(config, []byte("protective_stop_points: 380\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		value.MaximumPlannedLossTWD = 3960
+		value.PaperSignalConfigReference.SHA256 = fileDigest(t, config)
+		contractPath := "workspace/research/configs/provisional-contract.yaml"
+		contract := `strategy_id: provisional-strategy
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+market_evidence_roots: [workspace/data/market/finmind/TaiwanFuturesDaily/TMF]
+risk: {maximum_contracts: 1, protective_stop_points: 380, stress_cost_buffer_twd: 160, maximum_planned_loss_twd: 3960, absolute_paper_cap_twd: 4000, simulation: true, live_effect: none}
+`
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(contractPath)), []byte(contract), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		admission := map[string]any{"assessment": map[string]any{"qualification_decision": "eligible_for_provisional_paper_observation", "qualification_authority": false, "strategy_id": "provisional-strategy", "version": "0.1.0", "status": "pending", "frozen_planned_loss_twd": 3960, "data_contract_reference": EvidenceReference{Path: contractPath, SHA256: fileDigest(t, filepath.Join(root, filepath.FromSlash(contractPath)))}, "paper_signal_config_reference": value.PaperSignalConfigReference}, "risk_approved": false, "broker_authorized": false, "live_effect": "none"}
+		admissionRaw, _ := json.Marshal(admission)
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(paths[3])), admissionRaw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		value.QualificationReference.SHA256 = fileDigest(t, filepath.Join(root, filepath.FromSlash(paths[3])))
+		raw, _ = json.Marshal(value)
+		if err := os.WriteFile(contextPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		loaded, _, err := LoadExecutionContext(contextPath, root, image, now)
+		if err != nil || loaded.RoundTripCostsTWD() != 160 {
+			t.Fatalf("bound provisional context=%+v err=%v", loaded, err)
+		}
+		for _, mutate := range []func(*TrialRuntimeContext){
+			func(v *TrialRuntimeContext) { v.MaximumPlannedLossTWD = 4000 },
+			func(v *TrialRuntimeContext) { v.MaximumPlannedLossTWD = 5000 },
+			func(v *TrialRuntimeContext) {
+				v.MarketEvidenceRoots = append(v.MarketEvidenceRoots, "workspace/data/market/finmind/TaiwanFuturesDaily/TX")
+			},
+		} {
+			invalid := value
+			mutate(&invalid)
+			changed, _ := json.Marshal(invalid)
+			if err := os.WriteFile(contextPath, changed, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := LoadExecutionContext(contextPath, root, image, now); err == nil {
+				t.Fatal("context must match admission and data contract")
+			}
+		}
+	} else {
+		t.Fatal("provisional admission without a frozen safety contract must be rejected")
 	}
 	bad := []byte(`{"assessment":{"qualification_decision":"eligible_for_provisional_paper_observation","qualification_authority":true,"strategy_id":"provisional-strategy","version":"0.1.0","status":"pending"},"risk_approved":false,"broker_authorized":false,"live_effect":"none"}`)
 	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(paths[3])), bad, 0o644); err != nil {

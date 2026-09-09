@@ -111,7 +111,8 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 // ValidateTrialDecision accepts only the exact qualified strategy and capped
 // risk bound in an already-validated one-day Trial Runtime Context.
 func ValidateTrialDecision(repositoryRoot string, contextValue TrialRuntimeContext, contextSHA string, decision Decision, now time.Time) error {
-	if err := validateDecision(repositoryRoot, decision, now, contextValue.MaximumPlannedLossTWD, (contextValue.MaximumPlannedLossTWD-80)/10); err != nil {
+	costs := ExecutionContext{trial: &contextValue}.RoundTripCostsTWD()
+	if err := validateDecision(repositoryRoot, decision, now, contextValue.MaximumPlannedLossTWD, (contextValue.MaximumPlannedLossTWD-costs)/10); err != nil {
 		return err
 	}
 	if decision.TradingDate != contextValue.TrialDate || !hashPattern.MatchString(contextSHA) || decision.Binding.OperationalReleaseID != contextValue.OperationalReleaseID || decision.Binding.TaskContextSHA256 != contextSHA {

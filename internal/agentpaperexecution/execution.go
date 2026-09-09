@@ -50,6 +50,7 @@ type Request struct {
 	Quantity              int
 	ProtectiveStopLossTWD float64
 	MaximumPlannedLossTWD float64
+	RoundTripCostsTWD     float64
 	AssessmentSHA256      string
 }
 
@@ -124,7 +125,7 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 	if err != nil {
 		return paperrisk.Decision{}, ErrInvalidRequest
 	}
-	order := paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSide(side), PositionEffect: paperrisk.PositionEffect(effect), PointValueTWD: paperrisk.TMFPointValueTWD, CostsTWD: paperrisk.TMFRoundTripCostsTWD, EstimatedMarginTWD: 31_800}
+	order := paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSide(side), PositionEffect: paperrisk.PositionEffect(effect), PointValueTWD: paperrisk.TMFPointValueTWD, CostsTWD: request.roundTripCostsTWD(), EstimatedMarginTWD: 31_800}
 	if effect == Open {
 		order.EntryPriceTWD = referencePrice
 		order.ProtectiveStopTWD = protectiveStopPrice(request, side, referencePrice)
@@ -141,8 +142,15 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 	return decision, nil
 }
 
+func (request Request) roundTripCostsTWD() float64 {
+	if request.RoundTripCostsTWD == 0 {
+		return paperrisk.TMFRoundTripCostsTWD
+	}
+	return request.RoundTripCostsTWD
+}
+
 func protectiveStopPrice(request Request, side Side, referencePrice float64) float64 {
-	distance := (request.ProtectiveStopLossTWD - paperrisk.TMFRoundTripCostsTWD) / paperrisk.TMFPointValueTWD
+	distance := (request.ProtectiveStopLossTWD - request.roundTripCostsTWD()) / paperrisk.TMFPointValueTWD
 	if side == Sell {
 		return referencePrice + distance
 	}

@@ -24157,6 +24157,7 @@ def command_run(args: argparse.Namespace):
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     sector_leadership_rows: list[dict[str, Any]] | None = None
     sector_transfer_regime_tags: list[dict[str, Any]] | None = None
+    sector_exit_minutes: list[dict[str, Any]] | None = None
     oi_strike_magnet_option_rows: list[dict[str, Any]] | None = None
     oi_strike_magnet_futures_curve: list[dict[str, Any]] | None = None
     securities_lending_run_rows: list[dict[str, Any]] | None = None
@@ -24405,6 +24406,9 @@ def command_run(args: argparse.Namespace):
             tx_tags = {str(item["date"]): tag for item, tag in zip(tx_series, tag_regimes(tx_series, regime_spec))}
             sector_transfer_regime_tags = [tx_tags.get(str(item["date"]), {"direction":"uncertain","volatility":"uncertain"}) for item in series]
             data_evidence = [*data_evidence, *tx_evidence]
+            if config.get("earlier_exit_at") is not None:
+                sector_exit_minutes, minute_evidence = load_shioaji_minute_market("TMF", start, end, sealed_end=end)
+                data_evidence = [*data_evidence, *minute_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -24873,7 +24877,7 @@ def command_run(args: argparse.Namespace):
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id in {"tx-twse-sector-relative-strength-sideway-reversal-intraday","tmf-twse-sector-relative-strength-sideway-reversal-intraday"}:
             if regime_spec is None: raise CliError(4,"regime_spec_required","Sector relative requires Regime")
-            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy)
+            try: result=evaluate_sector_relative_reversal_intraday(series,sector_leadership_rows or [],sector_transfer_regime_tags or tag_regimes(series,regime_spec),config,strategy,sector_exit_minutes)
             except SectorLeadershipIntradayError as exc: raise CliError(2,exc.code,exc.message) from exc
         elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
             if regime_spec is None:

@@ -51,6 +51,47 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 	}
 }
 
+func TestProvisionalExecutorPreservesFrozenStopAndStressCosts(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	for _, bound := range []bool{false, true} {
+		loss := snapshotFixture(at, 1, 0)
+		loss.DailyUnrealizedPNLTWD = -3800
+		broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0), snapshotFixture(at, 1, 0), loss, snapshotFixture(at, 1, 0), snapshotFixture(at, 0, -3800)}}
+		config := AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-single-day-paper-trial-20260814", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }, MaximumPlannedLossTWD: 3960, RoundTripCostsTWD: 160}
+		if bound {
+			config.EligibleStrategyStage = "provisional_paper"
+		}
+		executor, err := NewAgentExecutor(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision := agentpaper.Decision{TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "provisional", Version: "0.1.1", Stage: "provisional_paper"}, Signal: agentpaper.SignalBinding{RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44900, MaximumDirectionalGapReturn: 0.1}, StrategyStopDistancePoints: 380, ProtectiveStopDistancePoints: 380}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 3960}, Simulation: true, LiveEffect: "none"}
+		fills, err := executor.Open(context.Background(), decision)
+		if !bound {
+			if err == nil || fills != 0 || len(broker.orders) != 0 {
+				t.Fatal("unbound provisional stage must not open")
+			}
+			continue
+		}
+		if err != nil || fills != 1 {
+			t.Fatalf("bound provisional open: fills=%d err=%v", fills, err)
+		}
+		request, err := executor.riskRequest(decision)
+		if err != nil || request.ProtectiveStopLossTWD != 3960 || protectiveStopPrice(request, Buy, 45000) != 44620 {
+			t.Fatalf("frozen cost or stop changed: %+v %v", request, err)
+		}
+		if exceeded, err := executor.LossExceeded(context.Background(), 3960); err != nil || !exceeded {
+			t.Fatalf("380-point stop was not enforced: %v %v", exceeded, err)
+		}
+		if _, err := executor.Close(context.Background(), "protective_stop"); err != nil {
+			t.Fatal(err)
+		}
+		if len(broker.orders) != 2 || broker.orders[1].PositionEffect != Close {
+			t.Fatal("provisional close did not preserve the Broker path")
+		}
+	}
+}
+
 func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T) {
 	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
 	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 46_000, Close: 46_010, Completed: true}}

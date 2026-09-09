@@ -1,11 +1,28 @@
 from argparse import Namespace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import importlib.util
 from pathlib import Path
 import unittest
-from tools.backtest.lib.sector_leadership_intraday import evaluate_sector_relative_reversal_signal
+from tools.backtest.lib.sector_leadership_intraday import evaluate_sector_relative_reversal_signal, _relative_minute_exit, SectorLeadershipIntradayError
 P=Path(__file__).resolve().parents[1]/"bin/backtest.py"; S=importlib.util.spec_from_file_location("sector_run",P); B=importlib.util.module_from_spec(S); S.loader.exec_module(B)
 class SectorRelativePerformanceTests(unittest.TestCase):
+    def test_early_exit_excludes_later_prices_and_keeps_causal_stops(self):
+        start=datetime(2026,8,14,8,46,tzinfo=timezone(timedelta(hours=8)))
+        bars=[{"timestamp":(start+timedelta(minutes=i)).isoformat(),"open":20000.0,"high":20010.0,"low":19990.0,"close":20000.0} for i in range(300)]
+        daily={"date":"2026-08-14","open":20000.0,"close":20000.0,"high":20500.0,"low":19500.0}
+        for i,bar in enumerate(bars):
+            if "T13:43:" in bar["timestamp"]: bar["high"]=20500;bar["low"]=19500
+        self.assertEqual(_relative_minute_exit(daily,bars,1,"13:43"),(20000.0,False))
+        self.assertEqual(_relative_minute_exit(daily,bars,1,"13:45"),(19620.0,True))
+        self.assertEqual(_relative_minute_exit(daily,bars,-1,"13:45"),(20380.0,True))
+        bars[50].update(open=19590.0,low=19580.0,high=19600.0,close=19595.0)
+        self.assertEqual(_relative_minute_exit(daily,bars,1,"13:43"),(19590.0,True))
+        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit(daily,bars[:-1],1,"13:43")
+        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit({**daily,"close":20100},bars,1,"13:43")
+        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit(daily,bars,1,"13:41")
+        boundary_bars=[{**bar,"open":20000.0,"high":20010.0,"low":19621.0,"close":20000.0} for bar in bars]
+        with self.assertRaises(SectorLeadershipIntradayError): _relative_minute_exit({**daily,"high":20010.0,"low":19620.0},boundary_bars,1,"13:43")
+
     def test_health_and_binding(self):
         h,c=B.command_health(Namespace()); e="tx-twse-sector-relative-strength-sideway-reversal-intraday"; self.assertEqual(c,0); self.assertIn(e,h["data"]["supported_strategies"]); self.assertNotIn(e,h["data"]["coverage_only_engines"])
         self.assertIn("tmf-twse-sector-relative-strength-sideway-reversal-intraday",h["data"]["supported_strategies"])

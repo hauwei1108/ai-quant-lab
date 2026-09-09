@@ -22,6 +22,11 @@ Backtest CLI 執行已明確凍結的正式策略或研究假說；Tool 本身�
 
 Candidate Schema v4／v5 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。
 
+TMF sector-relative 的凍結 `0.1.1` Hypothesis 可在既有 `backtest run` 設定 `earlier_exit_at: "13:43"`。
+它保留日線入場假設與原條件，以完整分鐘資料重算停損及期限前最後一棒 close 的退出代理，並配對 13:45 的同一代理方法；不宣稱已模擬前瞻 LMT 成交或新 OOS。
+完整分鐘 OHLC 必須與日線一致至一點內，且不得改變全日是否觸及 380 點停損的判斷；缺日、價格基礎或停損邊界不一致即拒絕，不刪除失敗樣本。
+本分支要求重現已公布的 33 筆／方向數／成本後摘要，保存新日期方向指紋；舊 raw 不可用時只稱摘要重現，不冒充精確原樣本身分。
+
 ```text
 backtest health
 backtest fingerprint --engine <engine_id>

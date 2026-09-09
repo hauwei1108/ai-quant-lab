@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,6 +78,7 @@ type TrialRuntimeContext struct {
 	Simulation                 bool              `json:"simulation"`
 	LiveEffect                 string            `json:"live_effect"`
 	AutomationInitialState     string            `json:"automation_initial_state"`
+	roundTripCostsTWD          float64
 }
 
 // EvidenceReference binds a non-executable repository artifact by its exact
@@ -125,7 +127,7 @@ func LoadExecutionContext(path, repositoryRoot, runningImageDigest string, now t
 }
 
 // LoadControlRehearsalContext is the only loader that accepts a future Trial
-// Context with status=rehearsal.  The returned value cannot validate a
+// Context for rehearsal or pre-open installation. The returned value cannot validate a
 // decision and is used exclusively by the zero-transaction control smoke.
 func LoadControlRehearsalContext(path, repositoryRoot, runningImageDigest string, now time.Time) (ExecutionContext, string, error) {
 	raw, err := os.ReadFile(path)
@@ -141,6 +143,10 @@ func LoadControlRehearsalContext(path, repositoryRoot, runningImageDigest string
 	}
 	if kind.TrialSchemaVersion == 1 && kind.Status == "rehearsal" {
 		value, sha, loadErr := LoadTrialRehearsalContext(path, repositoryRoot, runningImageDigest, now)
+		return ExecutionContext{trial: &value, rehearsal: true}, sha, loadErr
+	}
+	if kind.TrialSchemaVersion == 1 {
+		value, sha, loadErr := loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now, false, true)
 		return ExecutionContext{trial: &value, rehearsal: true}, sha, loadErr
 	}
 	return LoadExecutionContext(path, repositoryRoot, runningImageDigest, now)
@@ -172,6 +178,12 @@ func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
 		return c.fixed.MaximumPlannedLossTWD
 	}
 	return 0
+}
+func (c ExecutionContext) RoundTripCostsTWD() float64 {
+	if c.trial != nil && c.trial.roundTripCostsTWD > 0 {
+		return c.trial.roundTripCostsTWD
+	}
+	return 80
 }
 func (c ExecutionContext) StrategyID() string {
 	if c.trial != nil {
@@ -237,14 +249,14 @@ func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, 
 }
 
 func LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (TrialRuntimeContext, string, error) {
-	return loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now, false)
+	return loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now, false, false)
 }
 
 func LoadTrialRehearsalContext(path, repositoryRoot, runningImageDigest string, now time.Time) (TrialRuntimeContext, string, error) {
-	return loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now, true)
+	return loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now, true, false)
 }
 
-func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time, rehearsal bool) (TrialRuntimeContext, string, error) {
+func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time, rehearsal, setupOnly bool) (TrialRuntimeContext, string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
@@ -265,6 +277,16 @@ func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 	if rehearsal {
 		statusValid = value.Status == "rehearsal"
 		timeValid = now.Before(value.ExpiresAt)
+	}
+	if setupOnly {
+		day, err := time.ParseInLocation(time.DateOnly, value.TrialDate, taipeiLocation())
+		if err != nil {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+		start, end := day.Add(8*time.Hour), day.Add(15*time.Hour)
+		timeValid = value.NotBefore.Equal(start) && value.ExpiresAt.Equal(end) &&
+			(value.TrialDate == now.Format(time.DateOnly) && now.Before(start.Add(15*time.Minute)) ||
+				value.TrialDate == now.AddDate(0, 0, 1).Format(time.DateOnly) && now.Hour() >= 14)
 	}
 	if value.SchemaVersion != 1 || value.ContextID != "qualified-single-day-paper-trial" || value.Version != "1.0.0" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || !statusValid || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD <= 0 || value.MaximumPlannedLossTWD > 6000 || !identifierPattern.MatchString(value.EligibleStrategyID) || !versionPattern.MatchString(value.EligibleStrategyVersion) || value.EligibleStrategyStage != "experimental_paper" && value.EligibleStrategyStage != "provisional_paper" || !validMarketEvidenceRoots(value.MarketEvidenceRoots) || !validEvidenceReference(value.PaperSignalConfigReference) || !validEvidenceReference(value.QualificationReference) || !value.Simulation || value.LiveEffect != "none" || value.AutomationInitialState != "PAUSED" || !validDate(value.TrialDate) || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || !timeValid || !value.NotBefore.Before(value.ExpiresAt) || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
@@ -290,11 +312,14 @@ func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 		BrokerAuthorized bool   `yaml:"broker_authorized"`
 		LiveEffect       string `yaml:"live_effect"`
 		Assessment       struct {
-			QualificationDecision  string `yaml:"qualification_decision"`
-			QualificationAuthority bool   `yaml:"qualification_authority"`
-			StrategyID             string `yaml:"strategy_id"`
-			Version                string `yaml:"version"`
-			Status                 string `yaml:"status"`
+			QualificationDecision      string            `yaml:"qualification_decision"`
+			QualificationAuthority     bool              `yaml:"qualification_authority"`
+			StrategyID                 string            `yaml:"strategy_id"`
+			Version                    string            `yaml:"version"`
+			Status                     string            `yaml:"status"`
+			FrozenPlannedLossTWD       float64           `yaml:"frozen_planned_loss_twd"`
+			DataContractReference      EvidenceReference `yaml:"data_contract_reference"`
+			PaperSignalConfigReference EvidenceReference `yaml:"paper_signal_config_reference"`
 		} `yaml:"assessment"`
 	}
 	if yaml.Unmarshal(qualification, &qualificationValue) != nil {
@@ -304,6 +329,40 @@ func loadTrialRuntimeContext(path, repositoryRoot, runningImageDigest string, no
 	provisional := qualificationValue.Assessment.QualificationDecision == "eligible_for_provisional_paper_observation" && !qualificationValue.Assessment.QualificationAuthority && qualificationValue.Assessment.StrategyID == value.EligibleStrategyID && qualificationValue.Assessment.Version == value.EligibleStrategyVersion && (qualificationValue.Assessment.Status == "pending" || qualificationValue.Assessment.Status == "reserved_for_observation" || qualificationValue.Assessment.Status == "active_roster") && !qualificationValue.RiskApproved && !qualificationValue.BrokerAuthorized && qualificationValue.LiveEffect == "none"
 	if !qualified && !provisional || qualified && (!qualifiedBindings || value.EligibleStrategyStage != "experimental_paper") || provisional && (!provisionalBindings || value.EligibleStrategyStage != "provisional_paper") {
 		return TrialRuntimeContext{}, "", ErrSessionInvalid
+	}
+	if provisional {
+		assessment := qualificationValue.Assessment
+		if value.MaximumPlannedLossTWD > 4000 || value.MaximumPlannedLossTWD != assessment.FrozenPlannedLossTWD || value.PaperSignalConfigReference != assessment.PaperSignalConfigReference || !validEvidenceReference(assessment.DataContractReference) {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+		contract, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(assessment.DataContractReference.Path)))
+		if readErr != nil || digest(contract) != assessment.DataContractReference.SHA256 {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+		var safety struct {
+			StrategyID          string   `yaml:"strategy_id"`
+			Version             string   `yaml:"version"`
+			Product             string   `yaml:"product"`
+			Session             string   `yaml:"session"`
+			Status              string   `yaml:"status"`
+			MarketEvidenceRoots []string `yaml:"market_evidence_roots"`
+			Risk                struct {
+				MaximumContracts      int     `yaml:"maximum_contracts"`
+				ProtectiveStopPoints  float64 `yaml:"protective_stop_points"`
+				StressCostBufferTWD   float64 `yaml:"stress_cost_buffer_twd"`
+				MaximumPlannedLossTWD float64 `yaml:"maximum_planned_loss_twd"`
+				AbsolutePaperCapTWD   float64 `yaml:"absolute_paper_cap_twd"`
+				Simulation            bool    `yaml:"simulation"`
+				LiveEffect            string  `yaml:"live_effect"`
+			} `yaml:"risk"`
+		}
+		var signalConfig struct {
+			ProtectiveStopPoints float64 `yaml:"protective_stop_points"`
+		}
+		if yaml.Unmarshal(contract, &safety) != nil || yaml.Unmarshal(config, &signalConfig) != nil || safety.StrategyID != value.EligibleStrategyID || safety.Version != value.EligibleStrategyVersion || safety.Product != "TMF" || safety.Session != "day" || safety.Status != "frozen" || !slices.Equal(safety.MarketEvidenceRoots, value.MarketEvidenceRoots) || safety.Risk.MaximumContracts != 1 || !finitePositive(safety.Risk.ProtectiveStopPoints) || safety.Risk.ProtectiveStopPoints != signalConfig.ProtectiveStopPoints || !finite(safety.Risk.StressCostBufferTWD) || safety.Risk.StressCostBufferTWD < 80 || safety.Risk.MaximumPlannedLossTWD != value.MaximumPlannedLossTWD || safety.Risk.AbsolutePaperCapTWD != 4000 || safety.Risk.ProtectiveStopPoints*10+safety.Risk.StressCostBufferTWD != value.MaximumPlannedLossTWD || !safety.Risk.Simulation || safety.Risk.LiveEffect != "none" {
+			return TrialRuntimeContext{}, "", ErrSessionInvalid
+		}
+		value.roundTripCostsTWD = safety.Risk.StressCostBufferTWD
 	}
 	digestValue := sha256.Sum256(raw)
 	return value, hex.EncodeToString(digestValue[:]), nil

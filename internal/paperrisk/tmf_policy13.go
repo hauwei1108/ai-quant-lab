@@ -211,8 +211,8 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if !validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss) {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
-	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + TMFRoundTripCostsTWD
-	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD != TMFPointValueTWD || request.Order.CostsTWD != TMFRoundTripCostsTWD || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > maximumPlannedLoss {
+	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + request.Order.CostsTWD
+	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD != TMFPointValueTWD || request.Order.CostsTWD < TMFRoundTripCostsTWD || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > maximumPlannedLoss {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	usedMargin := request.Snapshot.EquityTWD - request.Snapshot.AvailableMarginTWD
@@ -237,6 +237,9 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 }
 
 func validMaximumPlannedLoss(proposal TMFProposalIdentity, value float64) bool {
+	if proposal.StrategyStatus == "provisional_paper" && value > 4000 {
+		return false
+	}
 	if value == TMFMaxPlannedLossPerTradeTWD {
 		return true
 	}
