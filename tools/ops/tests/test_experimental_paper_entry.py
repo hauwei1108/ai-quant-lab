@@ -107,6 +107,12 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             self.assertEqual(validated["entry_id"], "markdown-reference-entry")
 
     def test_lightweight_entry_activates_after_same_context_zero_order_smoke(self):
+        self._assert_lightweight_entry(0)
+
+    def test_next_day_entry_can_be_resumed_without_changing_its_authority(self):
+        self._assert_lightweight_entry(1)
+
+    def _assert_lightweight_entry(self, start_offset):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             db = root / "runtime.sqlite3"
@@ -153,7 +159,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                     created_at=timestamp,
                 )
 
-            trading_day = datetime.now(OPS.TAIPEI).date()
+            trading_day = datetime.now(OPS.TAIPEI).date() + timedelta(days=start_offset)
             while not OPS.is_taifex_trading_date(trading_day):
                 trading_day += timedelta(days=1)
             entry = {
@@ -193,6 +199,30 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                 mock.patch.object(OPS, "is_taifex_trading_date", return_value=True),
             ):
                 result = OPS.command_release_activate_experimental_paper(args)
+
+                resumed = OPS.command_release_activate_experimental_paper(args)
+                self.assertTrue(resumed["idempotent_replay"])
+                original_context = context_path.read_bytes()
+                context_path.write_bytes(original_context + b" ")
+                with self.assertRaises(OPS.CliError):
+                    OPS.command_release_activate_experimental_paper(args)
+                context_path.write_bytes(original_context)
+
+                next_day = datetime.now(OPS.TAIPEI) + timedelta(days=1)
+                class ResumeDate(datetime):
+                    @classmethod
+                    def now(cls, tz=None):
+                        return next_day
+                with mock.patch.object(OPS,"datetime",ResumeDate):
+                    resumed = OPS.command_release_activate_experimental_paper(args)
+                    self.assertTrue(resumed["idempotent_replay"])
+                with mock.patch.object(OPS,"validate_experimental_paper_entry",return_value=(entry_path,entry,"f"*64)):
+                    with self.assertRaises(OPS.CliError):
+                        OPS.command_release_activate_experimental_paper(args)
+                next_day += timedelta(days=91)
+                with mock.patch.object(OPS,"datetime",ResumeDate):
+                    with self.assertRaises(OPS.CliError):
+                        OPS.command_release_activate_experimental_paper(args)
 
             self.assertEqual(result["state"], "canary")
             self.assertEqual(result["live_effect"], "none")

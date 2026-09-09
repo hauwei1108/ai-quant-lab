@@ -4881,8 +4881,7 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
     authorized_at = parse_time(entry["authorized_at"], "Experimental Paper Entry授權時間")
     expires_at = parse_time(entry["expires_at"], "Experimental Paper Entry到期時間")
     if (
-        starts_on not in {at.date(), next_trading_day}
-        or authorized_at > at
+        authorized_at > at
         or expires_at <= at
     ):
         raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper日常授權尚未生效或已過期")
@@ -4904,6 +4903,10 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
         ).fetchone()
         if release["state"] == "canary" and existing_event:
             existing = json.loads(existing_event["payload_json"])
+            if (starts_on > at.date() and starts_on != next_trading_day) or existing.get("task_context_sha256") != context_hash:
+                raise CliError(5, "experimental_paper_context_conflict", "恢復必須使用同一個已生效且未到期的Context")
+            if release_drift(connection, release_id) or validate_release_semantic_cross_bindings(connection, release_id).get("passed") is not True:
+                raise CliError(4, "release_binding_drift", "恢復前Release Binding必須仍一致")
             reference = existing.get("experimental_paper_entry", {})
             if reference == {
                 "path": relative_repo_path(entry_path),
@@ -4920,6 +4923,8 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
             raise CliError(5, "experimental_paper_entry_conflict", "Release已有不同Experimental Paper Entry")
         if release["state"] != "draft":
             raise CliError(5, "release_state_transition_rejected", "只有Draft Release可進入日常Experimental Paper")
+        if starts_on not in {at.date(), next_trading_day}:
+            raise CliError(5, "experimental_paper_entry_expired", "首次啟用的交易日起點已過期")
         if release_drift(connection, release_id):
             raise CliError(4, "release_binding_drift", "Release Binding漂移")
         semantic = validate_release_semantic_cross_bindings(connection, release_id)

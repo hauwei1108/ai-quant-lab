@@ -93,6 +93,31 @@ printf 'decision-command-status=0\n'
 
 
 class AgentPaperCleanupTest(unittest.TestCase):
+    def test_existing_canary_can_resume_and_failed_resume_does_not_retire_it(self):
+        source=(ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        gate="require_activatable_release"
+        gate_source=source[source.index(gate+"() {"):source.index("activate_release() {")]
+        rollback=source[source.index("rollback_agent_paper_activation() {"):source.index("accept_decision() {")]
+        bash=str(pathlib.Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"Git/bin/bash.exe") if os.name=="nt" else (shutil.which("bash") or "bash")
+        harness="set -euo pipefail\n"+gate_source+rollback+'''
+CONTROL_ENVELOPE=/unused
+activation_initial_state=""
+TEST_STATE=canary
+jq() { if [[ "$*" == *release_id* ]]; then printf test-release; else cat >/dev/null; printf '%s' "$TEST_STATE"; fi; }
+run_ops() { printf '%s\\n' "$*" >&2; printf '{"data":{"state":"%s"}}' "$TEST_STATE"; }
+disable_agent_paper_runtime() { printf 'paused\\n'; }
+'''+gate+'''
+printf 'resume-accepted\\n'
+rollback_agent_paper_activation
+'''
+        result=subprocess.run([bash,"-s"],cwd=ROOT,input=harness,text=True,capture_output=True,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("resume-accepted",result.stdout)
+        self.assertNotIn("release retire",result.stderr)
+        result=subprocess.run([bash,"-s"],cwd=ROOT,input=harness+"\nactivation_initial_state=draft\nrollback_agent_paper_activation\n",text=True,capture_output=True,check=False)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stderr.count("release retire"),1)
+
     def test_cleanup_requires_archived_evidence_and_both_primary_services_stopped(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         function = source[source.index("cleanup_agent_paper_day() {"):source.index("trading_day_state() {")]
@@ -994,7 +1019,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("Experimental Paper context installation failed:", template)
         self.assertIn("Experimental Paper activation failed at:", template)
         self.assertIn("release retire", template)
-        self.assertIn("require_draft_release", template)
+        self.assertIn("require_activatable_release", template)
         self.assertIn("require_agent_paper_runtime_safe_paused", template)
         self.assertIn("disable_agent_paper_runtime", template)
         self.assertIn('systemctl is-enabled "$unit"', template)
@@ -1005,7 +1030,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("release pause-canary", template)
         activate_start = template.index("  activate)\n")
         activate_case = template[activate_start:template.index("  deactivate)\n", activate_start)]
-        self.assertIn("require_draft_release", activate_case)
+        self.assertIn("require_activatable_release", activate_case)
         self.assertNotIn("prepare_experimental_paper_release", activate_case)
 
     def test_runtime_control_artifacts_use_the_existing_automation_mount(self):
@@ -1055,7 +1080,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         # failure-safety path. The Go stale-position regression executes that path.
         self.assertIn("BindExecutionOwner", risk_first_source)
         self.assertIn("if !config.FailureTriggered", risk_first_source)
-        self.assertIn("paperday.ActionFailureSafety", risk_first_source)
+        self.assertNotIn("Resolve(paperday.ActionFailureSafety", risk_first_source)
         self.assertLess(safety_source.index("executor.Close"), safety_source.index("opsruntime.Open"))
         self.assertIn("deferredAgentJournal", safety_source)
         self.assertIn("plan.Schedules.EndOfDaySafetyID", safety_source)

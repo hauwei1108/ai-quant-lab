@@ -17,6 +17,7 @@
 - 候選最多一口、凍結計畫損失 TWD 3,960、硬上限 TWD 4,000、TMF 日盤、Simulation only、每日歸零、Live 關閉。未完成候選的獨立驗證與同 Runtime 演練前不啟用候選。
 - 計畫維護先記錄原固定 Paper 狀態，同任務恢復原批准排程；未來尚未發生的交易週期不得宣稱完成。
 - 部署前已重現 `safe-close` 在14:00後被日盤時窗拒絕。失敗安全／人工安全收尾不再受日盤排程截止限制；只保留既有取消、Close、零部位與對帳能力及所有 Broker／Risk 身分檢查。一般排程的時間限制不變，缺少活動 Context 仍不能宣稱正式執行完成。
+- 暫停後恢復同一已批准Canary時，重新驗證Release、同一Entry與Context雜湊及未到期租約；恢復失敗保持暫停，不退役原有批准。只有當次從Draft新啟用的Canary才適用啟用失敗退役。退役版本仍不可恢復；跨日恢復不延長Entry或Context期限。
 
 受影響鏈：Broker 成交資料 → 事件鏈／SQLite → 查詢／Dashboard；候選資料 →
 固定 Signal → Context／決策 → Risk／Broker → 停損／歸零／對帳 → 原排程延續。

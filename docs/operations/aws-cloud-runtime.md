@@ -52,6 +52,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 ## 日常 Experimental Paper
 
+同一已批准 Canary 計畫暫停後，以完全相同、仍有效的 Entry 與 Context 呼叫既有 `agent-paper-activate` 恢復。恢復前重驗原雜湊及 Release Binding；不延長期限。恢復失敗維持暫停並保留原批准，只有當次從 Draft 新啟用的 Canary 才在啟用回滾時退役。已退役版本不可恢復。
+
 有界安全修復依 `rules/experimental-paper-fast-path.md` 完成受影響回歸與獨立檢視。現行 `agent-paper-rehearse` 在同 image／Context 的程序內，以同資料磁碟上的隔離 SQLite 執行控制生命週期與拒絕情境，結果追加至正式 SQLite 後移除暫存；這是控制演練，不是完整交易週期。`agent-paper-recovery-status` 同時查核零部位、零活動掛單與零未知委託狀態，任一不成立都保持暫停。
 
 資料或決策接線修復以現有 `agent-paper-rehearse-premarket-input` 與 `agent-paper-rehearse-intraday-input` 驗證真實資料擷取、Codex 產出及 `accept-decision` 接收。兩階段共用同一 Context，輸入、輸出與 capture log 留在隔離 QA 路徑，不發布正式 inbox 或建立交易 Cycle；這些盤外檢查不需等下一個交易日，也不能冒充準時執行的日盤結果。Input schema 2 以各個 Context 資料目錄的檔名、完整內容與檔案數指紋綁定所有 JSON／JSONL；不截斷歷史資料、不設定隨同步次數耗盡的逐檔清單上限。

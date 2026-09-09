@@ -294,10 +294,11 @@ prepare_trial_release() {
   freeze_trial_qa_plan "$qa_plan_path"
 }
 
-require_draft_release() {
+require_activatable_release() {
   local release_id
   release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
-  test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
+  activation_initial_state=$(run_ops release verify --release-id "$release_id" | jq -er '.data.state') || return 1
+  case "$activation_initial_state" in draft|canary) return 0 ;; *) return 1 ;; esac
 }
 
 activate_release() {
@@ -440,6 +441,9 @@ rollback_agent_paper_activation() {
   local release_id release_state verify_output
   release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
   disable_agent_paper_runtime || return 1
+  # A failed resume must preserve the already-approved immutable entry.
+  # Only this invocation's newly promoted Draft may be retired on rollback.
+  test "${activation_initial_state:-}" = draft || return 0
   verify_output=$(run_ops release verify --release-id "$release_id") || return 1
   release_state=$(printf '%s' "$verify_output" | jq -er '.data.state') || return 1
   if test "$release_state" = canary; then
@@ -1994,8 +1998,9 @@ status)
     trap cleanup_control EXIT
     load_activate_command "$1"
     activation_stage=""
-    if ! require_draft_release; then
-      activation_stage="draft release verification"
+    activation_initial_state=""
+    if ! require_activatable_release; then
+      activation_stage="release verification"
     elif ! require_agent_paper_runtime_safe_paused; then
       activation_stage="safe-paused verification"
     elif ! activate_release; then
