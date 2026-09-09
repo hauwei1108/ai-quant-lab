@@ -211,9 +211,8 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 		if planErr != nil {
 			return errors.Join(contextErr, planErr)
 		}
-		if _, planErr = plan.Resolve(paperday.ActionFailureSafety, now); planErr != nil {
-			return planErr
-		}
+		// The daily schedule window cannot prevent emergency risk reduction.
+		// Broker identity, verified positions, and Close-only execution still apply.
 		return performAgentEODSafetyWithBroker(ctx, config, broker, plan, plan.Limits.MaximumPlannedLossTWD, cycleID, taskID, plan.Strategy.ID, plan.Strategy.Version, plan.Strategy.RequiredStage, now, result, journal)
 	}
 	profile, err := paperday.LoadExecutionProfile(config.RepositoryRoot, contextValue)
@@ -221,12 +220,10 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 		return err
 	}
 	plan := profile.Plan()
-	safetyAction := paperday.ActionEODSafety
-	if config.FailureTriggered {
-		safetyAction = paperday.ActionFailureSafety
-	}
-	if _, err = plan.Resolve(safetyAction, now); err != nil {
-		return err
+	if !config.FailureTriggered {
+		if _, err = plan.Resolve(paperday.ActionEODSafety, now); err != nil {
+			return err
+		}
 	}
 	return performAgentEODSafetyWithBroker(ctx, config, broker, plan, contextValue.MaximumPlannedLossTWD(), cycleID, taskID, contextValue.StrategyID(), contextValue.StrategyVersion(), "experimental_paper", now, result, journal)
 }

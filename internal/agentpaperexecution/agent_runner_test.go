@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -274,6 +275,29 @@ func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing
 	}
 	if event := operationEvent(t, trace.events, "broker.snapshot.final"); event.Status != "succeeded" || event.Details["position"] != 0 {
 		t.Fatalf("missing final-flat Operation Log Evidence: %+v", event)
+	}
+}
+
+func TestFailureSafetyStillReducesRiskAfterDailyDeadline(t *testing.T) {
+	for _, missingContext := range []bool{false, true} {
+		t.Run(fmt.Sprint(missingContext), func(t *testing.T) {
+			now := time.Date(2026, 9, 9, 15, 32, 0, 0, agentTaipei())
+			config, _ := newFailedSafetyConfig(t, now)
+			config.WorkspaceRoot = t.TempDir()
+			config.Now = func() time.Time { return now }
+			if missingContext {
+				config.TaskContextPath = filepath.Join(t.TempDir(), "missing.json")
+			}
+			broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(now, -1, 0), snapshotFixture(now, -1, 0), snapshotFixture(now, -1, 0), snapshotFixture(now, 0, 0), snapshotFixture(now, 0, 0)}}
+			config.newSafetyBroker = func(ShioajiBrokerConfig) (agentSafetyBroker, error) { return broker, nil }
+			result, err := RunAgentEODSafety(context.Background(), config)
+			if !result.Flattened || !result.Reconciled || len(broker.orders) != 1 || broker.orders[0].PositionEffect != Close {
+				t.Fatalf("result=%+v orders=%+v err=%v", result, broker.orders, err)
+			}
+			if missingContext && err == nil {
+				t.Fatal("missing context must not grant formal completion")
+			}
+		})
 	}
 }
 
