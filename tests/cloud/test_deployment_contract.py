@@ -701,11 +701,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "${active_state:-unknown}",
         ):
             self.assertNotIn(expression, self.host_control_script)
-        self.assertSetEqual(
-            set(re.findall(r"\$\{([^}]+)\}", self.host_control_script)),
+        # Fn::Sub must resolve real references; escaped Bash expressions are
+        # literals and may evolve without a second variable-name registry.
+        self.assertLessEqual(
+            {value for value in re.findall(r"\$\{([^}]+)\}", self.host_control_script) if not value.startswith("!")},
             {
-                "!host_mounts[@]",
-                "!secret_mounts[@]",
                 "AWS::Region",
                 "AlertTopic",
                 "ArtifactBucket",

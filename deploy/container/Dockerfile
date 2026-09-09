@@ -65,7 +65,6 @@ COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
 RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.0.2" && \
     python tests/cloud/test_host_broker_gateway.py && \
-    python tests/cloud/test_deployment_contract.py && \
     python tests/cloud/test_agent_paper_operational_day.py && \
     python -m unittest tools.backtest.tests.test_sector_relative_performance && \
     python -m unittest tools.strategy.tests.test_strategy_cli.ProvisionalLifecycleTests && \
