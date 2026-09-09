@@ -35,7 +35,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.template_text = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         cls.template = yaml.load(cls.template_text, Loader=CloudFormationLoader)
         cls.resources = cls.template["Resources"]
-        cls.host_control_script = cls.resources["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
+        cls.host_bootstrap_script = cls.resources["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
+        cls.host_control_script = "\n".join((ROOT / "deploy/host" / name).read_text(encoding="utf-8") for name in ("aiql-host","aiql-watchdog","install-control"))
         cls.validation_script = cls.resources["ShioajiValidationAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
         cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
@@ -700,16 +701,17 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "${unit_file_state:-unknown}",
             "${active_state:-unknown}",
         ):
-            self.assertNotIn(expression, self.host_control_script)
+            self.assertNotIn(expression, self.host_bootstrap_script)
         # Fn::Sub must resolve real references; escaped Bash expressions are
         # literals and may evolve without a second variable-name registry.
         self.assertLessEqual(
-            {value for value in re.findall(r"\$\{([^}]+)\}", self.host_control_script) if not value.startswith("!")},
+            {value for value in re.findall(r"\$\{([^}]+)\}", self.host_bootstrap_script) if not value.startswith("!")},
             {
                 "AWS::Region",
                 "AlertTopic",
                 "ArtifactBucket",
                 "ProjectName",
+                "HostControlBundleSHA256",
             },
         )
 

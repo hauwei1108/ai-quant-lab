@@ -8,24 +8,21 @@ import subprocess
 import tempfile
 import unittest
 
-import yaml
-from tests.cloud.test_deployment_contract import CloudFormationLoader
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class CandidateHostIsolationTests(unittest.TestCase):
     def run_candidate(self, failed=False, malicious_finalize=False):
-        template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        source = template["Resources"]["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
-        script = source.split("<<'AIQL_HOST'\n", 1)[1].split("\nAIQL_HOST", 1)[0]
+        script = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
         bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             prefix = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:"
             old, new = prefix + "a" * 64, prefix + "b" * 64
-            for path in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "var/lib/aiql-host", "usr/local/bin", "bin"):
+            for path in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "var/lib/aiql-host", "usr/local/bin", "etc/aiql", "bin"):
                 (root / path).mkdir(parents=True)
+            (root / "etc/aiql/host-control.conf").write_text("REGION=ap-east-2\nPROJECT_NAME=ai-quant-lab\nARTIFACT_BUCKET=test-bucket\nALERT_TOPIC=test-topic\nCONTROL_BUNDLE_SHA256=fixture\n")
             controller=root / "usr/local/bin/aiql-host"
             controller.write_text("protected-controller")
             (root / "srv/aiql/deployments/paper.current").write_text(old + "\n")
@@ -39,7 +36,7 @@ class CandidateHostIsolationTests(unittest.TestCase):
             state = {"calls": [], "bad_images": [], "image_kinds": {old: "runtime", new: "runtime"}, "candidate_failed": failed, "candidate_request": request, "containers": protected}
             state_path = root / "state.json"
             state_path.write_text(json.dumps(state))
-            for path in ("/srv/aiql", "/var/lib/aiql-host", "/run/aiql-secrets", "/usr/local/bin", "/etc/systemd/system"):
+            for path in ("/srv/aiql", "/var/lib/aiql-host", "/run/aiql-secrets", "/usr/local/bin", "/etc/systemd/system", "/etc/aiql"):
                 script = script.replace(path, (root / path.lstrip("/")).as_posix())
             script = script.replace("/proc/sys/kernel/random/uuid", uuid_path.as_posix())
             script = script.replace("/proc/meminfo", memory_path.as_posix())

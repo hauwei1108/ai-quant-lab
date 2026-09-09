@@ -1,0 +1,97 @@
+#!/bin/bash
+set -euo pipefail
+test "$#" -eq 1 && test -f "$1"
+config_source="$1"
+bundle_root=$(cd -- "$(dirname -- "$0")" && pwd -P)
+install -d -m 0755 /var/lib/aiql-host /etc/aiql
+exec 9>/var/lib/aiql-host/install-control.lock
+flock -x 9
+work=$(mktemp -d /var/lib/aiql-host/control-install.XXXXXX)
+names=(host-control.conf aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer)
+targets=(/etc/aiql/host-control.conf /usr/local/bin/aiql-host /usr/local/bin/aiql-watchdog /etc/systemd/system/aiql-watchdog.service /etc/systemd/system/aiql-watchdog.timer)
+staged=()
+present=()
+changed=false
+complete=false
+was_enabled=false
+was_active=false
+before_state=""
+finish() {
+  local code=$? i target restore rollback=true
+  trap - EXIT
+  set +e
+  if test "$complete" != true && test "$changed" = true; then
+    for i in "${!names[@]}"; do
+      target="${targets[$i]}"
+      if test "${present[$i]}" = true; then
+        if ! cmp -s "$work/${names[$i]}" "$target"; then
+          restore=$(mktemp "$(dirname "$target")/.aiql-restore.XXXXXX") || { rollback=false; continue; }
+          cp -p "$work/${names[$i]}" "$restore" && mv -f "$restore" "$target" || rollback=false
+          rm -f "$restore"
+        fi
+        cmp -s "$work/${names[$i]}" "$target" || rollback=false
+      else
+        rm -f "$target" || rollback=false
+        test ! -e "$target" && test ! -L "$target" || rollback=false
+      fi
+    done
+    systemctl daemon-reload || rollback=false
+    if test "$was_enabled" = true; then
+      systemctl enable aiql-watchdog.timer >/dev/null && systemctl is-enabled --quiet aiql-watchdog.timer || rollback=false
+    else
+      systemctl disable aiql-watchdog.timer >/dev/null 2>&1
+      if systemctl is-enabled --quiet aiql-watchdog.timer; then rollback=false; fi
+    fi
+    if test "$was_active" = true; then
+      systemctl start aiql-watchdog.timer && systemctl is-active --quiet aiql-watchdog.timer || rollback=false
+    else
+      systemctl stop aiql-watchdog.timer >/dev/null 2>&1
+      if systemctl is-active --quiet aiql-watchdog.timer; then rollback=false; fi
+    fi
+    restored_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState) || rollback=false
+    test "$restored_state" = "$before_state" || rollback=false
+    printf 'host_control_install_failed rollback=%s\n' "$rollback" >&2
+  fi
+  for target in "${staged[@]}"; do rm -f "$target"; done
+  if test "$rollback" = true; then
+    for target in "${names[@]}"; do rm -f "$work/$target"; done
+    rmdir "$work"
+  else
+    printf 'host_control_recovery_source=%s\n' "$work" >&2
+  fi
+  exit "$code"
+}
+trap finish EXIT
+before_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState)
+case "$before_state" in *UnitFileState=enabled*) was_enabled=true ;; esac
+case "$before_state" in *ActiveState=active*) was_active=true ;; esac
+# Validate and stage every file before changing either program or its config.
+for i in "${!names[@]}"; do
+  name="${names[$i]}"
+  target="${targets[$i]}"
+  source="$bundle_root/$name"
+  mode=0644
+  case "$name" in
+    host-control.conf) source="$config_source"; bash -n "$source" ;;
+    aiql-host|aiql-watchdog) mode=0755; bash -n "$source" ;;
+  esac
+  test ! -L "$target"
+  present[$i]=false
+  if test -e "$target"; then
+    test -f "$target"
+    cp -p "$target" "$work/$name"
+    present[$i]=true
+  fi
+  temporary=$(mktemp "$(dirname "$target")/.aiql-install.XXXXXX")
+  staged+=("$temporary")
+  install -m "$mode" "$source" "$temporary"
+done
+changed=true
+for i in "${!names[@]}"; do
+  mv -f "${staged[$i]}" "${targets[$i]}"
+done
+systemctl daemon-reload
+systemctl enable --now aiql-watchdog.timer
+systemctl is-enabled --quiet aiql-watchdog.timer
+systemctl is-active --quiet aiql-watchdog.timer
+complete=true

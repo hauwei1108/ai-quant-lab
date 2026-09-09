@@ -1,4 +1,4 @@
-name: Build Verified Component Image
+name: Build Verified Component
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         default: runtime
         type: choice
-        options: [runtime, dashboard]
+        options: [runtime, dashboard, host-control]
 
 permissions:
   contents: read
@@ -28,26 +28,35 @@ jobs:
       - name: Verify component deployment isolation without AWS effects
         run: |
           python -m pip install --disable-pip-version-check PyYAML==6.0.2
-          python -B -m unittest tests.cloud.test_component_releases tests.cloud.test_deployment_contract
+          python -B -m unittest tests.cloud.test_component_releases tests.cloud.test_deployment_contract tests.cloud.test_host_control_bundle
 
       - name: Verify candidate controls before building the Runtime
-        if: inputs.component == 'runtime'
+        if: inputs.component != 'dashboard'
         run: |
           sudo "$(command -v python)" -B -m unittest tests.cloud.test_candidate_isolation
           python -B -m unittest tools.ops.tests.test_trial_native_qa
 
+      - name: Build the verified Host control archive
+        if: inputs.component == 'host-control'
+        run: python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        if: inputs.component != 'host-control'
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2
+        if: inputs.component != 'host-control'
 
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        if: inputs.component != 'host-control'
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: inputs.component != 'host-control'
 
       - name: Build and push immutable ARM64 image
+        if: inputs.component != 'host-control'
         id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -63,6 +72,7 @@ jobs:
           tags: ${{ vars.AWS_ECR_REPOSITORY_URI }}:${{ inputs.component }}-sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Block vulnerable ARM64 image
+        if: inputs.component != 'host-control'
         env:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
           REPOSITORY_URI: ${{ vars.AWS_ECR_REPOSITORY_URI }}
@@ -101,6 +111,7 @@ jobs:
           test "$high" -eq 0
 
       - name: Report the verified immutable artifact
+        if: inputs.component != 'host-control'
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
           COMPONENT: ${{ inputs.component }}

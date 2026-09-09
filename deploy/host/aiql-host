@@ -1,0 +1,1074 @@
+#!/bin/bash
+set -euo pipefail
+source /etc/aiql/host-control.conf
+LOG_GROUP="/$PROJECT_NAME/runtime"
+SECRET_PREFIX="/$PROJECT_NAME"
+RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
+CONTROL_LOCK="/var/lib/aiql-host/control.lock"
+HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
+recovery_release=false
+install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
+install -d -m 0700 /var/lib/aiql-host
+
+require_environment() {
+  case "$1" in development|paper|live) ;; *) echo "environment must be development, paper, or live" >&2; exit 2;; esac
+}
+
+require_image_digest() {
+  if ! [[ "$1" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+    echo "image must be an exact ECR sha256 digest" >&2
+    exit 2
+  fi
+}
+
+container_name() {
+  case "$1" in
+    paper) printf 'aiql-operational' ;;
+    *) printf 'aiql-%s' "$1" ;;
+  esac
+}
+
+report_agent_paper_timer() {
+  local unit="$1" load_state=unknown unit_file_state=unknown active_state=unknown safe_paused query_failed
+  if ! load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null); then
+    load_state=unknown
+    printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=unknown active_state=unknown safe_paused=unknown\n' \
+      "$unit" "$load_state"
+    return 0
+  fi
+  if test -z "$load_state"; then load_state=unknown; fi
+  if test "$load_state" != loaded; then
+    printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=unknown active_state=unknown safe_paused=unknown\n' \
+      "$unit" "$load_state"
+    return 0
+  fi
+  query_failed=false
+  if ! unit_file_state=$(systemctl show "$unit" --property=UnitFileState --value 2>/dev/null); then
+    unit_file_state=unknown
+    query_failed=true
+  fi
+  if ! active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null); then
+    active_state=unknown
+    query_failed=true
+  fi
+  if test -z "$unit_file_state"; then unit_file_state=unknown; query_failed=true; fi
+  if test -z "$active_state"; then active_state=unknown; query_failed=true; fi
+  safe_paused=false
+  if test "$query_failed" = true; then
+    safe_paused=unknown
+  elif test "$unit_file_state" = disabled && test "$active_state" = inactive; then
+    safe_paused=true
+  fi
+  printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=%s active_state=%s safe_paused=%s\n' \
+    "$unit" "$load_state" "$unit_file_state" "$active_state" "$safe_paused"
+}
+
+report_agent_paper_service() {
+  local unit="$1" load_state=unknown active_state=unknown service_result=unknown
+  local exec_main_status=unknown active_enter=unknown inactive_enter=unknown
+  if ! load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null); then
+    load_state=unknown
+  fi
+  if test "$load_state" = loaded; then
+    active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null || true)
+    service_result=$(systemctl show "$unit" --property=Result --value 2>/dev/null || true)
+    exec_main_status=$(systemctl show "$unit" --property=ExecMainStatus --value 2>/dev/null || true)
+    active_enter=$(systemctl show "$unit" --property=ActiveEnterTimestamp --value 2>/dev/null || true)
+    inactive_enter=$(systemctl show "$unit" --property=InactiveEnterTimestamp --value 2>/dev/null || true)
+    test -n "$active_state" || active_state=unknown
+    test -n "$service_result" || service_result=unknown
+    test -n "$exec_main_status" || exec_main_status=unknown
+    test -n "$active_enter" || active_enter=unknown
+    test -n "$inactive_enter" || inactive_enter=unknown
+  fi
+  printf 'agent-paper-service unit=%s load_state=%s active_state=%s service_result=%s exec_main_status=%s active_enter=%q inactive_enter=%q\n' \
+    "$unit" "$load_state" "$active_state" "$service_result" "$exec_main_status" "$active_enter" "$inactive_enter"
+}
+
+report_dashboard_health() {
+  local response
+  if response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8088/healthz 2>/dev/null) && \
+     printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null 2>&1; then
+    echo 'aiql-dashboard-health endpoint=127.0.0.1:8088 status=ok mode=paper read_only=true'
+  else
+    echo 'aiql-dashboard-health endpoint=127.0.0.1:8088 status=unreachable mode=paper'
+  fi
+}
+
+report_dashboard_files() {
+  local runner=absent unit=absent root_avail_kib=unknown data_avail_kib=unknown
+  test -x /usr/local/bin/aiql-dashboard-paper-run && runner=present
+  test -s /etc/systemd/system/aiql-dashboard.service && unit=present
+  root_avail_kib=$(df -Pk /usr/local/bin 2>/dev/null | awk 'NR == 2 {print $4}')
+  data_avail_kib=$(df -Pk /srv/aiql 2>/dev/null | awk 'NR == 2 {print $4}')
+  test "$root_avail_kib" != "" || root_avail_kib=unknown
+  test "$data_avail_kib" != "" || data_avail_kib=unknown
+  printf 'aiql-dashboard-files runner=%s unit=%s root_avail_kib=%s data_avail_kib=%s\n' \
+    "$runner" "$unit" "$root_avail_kib" "$data_avail_kib"
+}
+
+report_dashboard_journal() {
+  local line reason response
+  if systemctl is-active --quiet aiql-dashboard.service && \
+     response=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8088/healthz 2>/dev/null) && \
+     printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null 2>&1; then
+    echo 'aiql-dashboard-journal reason=none'
+    return 0
+  fi
+  reason=none
+  while IFS= read -r line; do
+    case "$line" in
+      *"dashboard authentication configuration is invalid"*) reason=oauth_config_invalid ;;
+      *"dashboard data source is unavailable"*) reason=database_unavailable ;;
+      *"dashboard server stopped"*) reason=server_stopped ;;
+      *"AccessDenied"*|*"AccessDeniedException"*) reason=secret_access_denied ;;
+      *"ResourceNotFoundException"*) reason=secret_not_found ;;
+      *"Cannot connect to the Docker daemon"*|*"docker: error"*) reason=docker_unavailable ;;
+      *"permission denied"*|*"Permission denied"*) reason=permission_denied ;;
+      *"No such file or directory"*|*"no such file or directory"*) reason=path_missing ;;
+    esac
+  done < <(journalctl -u aiql-dashboard.service -n 20 --no-pager -o cat 2>/dev/null)
+  echo "aiql-dashboard-journal reason=$reason"
+}
+
+report_dashboard_database() {
+  local paper_container tables probe
+  paper_container=$(container_name paper)
+  probe='import os,sqlite3,sys; path=sys.argv[1]; c=sqlite3.connect("file:"+path+"?mode=ro",uri=True); names={row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type=\"table\"")}; required=("runtime_events","cycles","schedule_runs","alerts"); journal=c.execute("PRAGMA journal_mode").fetchone()[0]; print(" ".join(name+"="+str(int(name in names)) for name in required)+" journal_mode="+str(journal)+" wal="+str(int(os.path.exists(path+"-wal")))+" shm="+str(int(os.path.exists(path+"-shm"))))'
+  tables=$(docker exec "$paper_container" /opt/venv/bin/python -c "$probe" /var/lib/aiql/runtime.sqlite3 2>/dev/null || true)
+  if test -n "$tables"; then
+    echo "aiql-dashboard-database schema=$tables"
+  else
+    echo 'aiql-dashboard-database schema=unavailable'
+  fi
+}
+
+require_paper_services_idle() {
+  local unit
+  for unit in \
+    aiql-agent-paper-decision-premarket.service \
+    aiql-agent-paper-decision-intraday.service \
+    aiql-agent-paper-session.service \
+    aiql-agent-paper-failure-safety.service \
+    aiql-agent-paper-eod.service; do
+    if systemctl is-active --quiet "$unit"; then
+      echo "Paper release refused while $unit is active" >&2
+      return 1
+    fi
+  done
+}
+
+paper_daily_schedule_active() {
+  local unit
+  test -s /srv/aiql/paper/runtime/agent-paper-runtime-context.json || return 1
+  for unit in \
+    aiql-agent-paper-decision-premarket.timer \
+    aiql-agent-paper-decision-intraday.timer \
+    aiql-agent-paper-session.timer \
+    aiql-agent-paper-eod.timer; do
+    systemctl is-enabled --quiet "$unit" || return 1
+    systemctl is-active --quiet "$unit" || return 1
+  done
+}
+
+paper_daily_schedule_safe_paused() {
+  local unit enabled active
+  for unit in \
+    aiql-agent-paper-decision-premarket.timer \
+    aiql-agent-paper-decision-intraday.timer \
+    aiql-agent-paper-session.timer \
+    aiql-agent-paper-eod.timer; do
+    enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    active=$(systemctl is-active "$unit" 2>/dev/null || true)
+    test "$enabled" = disabled || return 1
+    test "$active" = inactive || return 1
+  done
+}
+
+seed_workspace_state() {
+  local environment="$1" image="$2" base seed_name state_dir
+  base="/srv/aiql/$environment"
+  seed_name="aiql-seed-$environment"
+  docker rm -f "$seed_name" >/dev/null 2>&1 || true
+  docker create --name "$seed_name" "$image" true >/dev/null
+  if ! test -e "$base/workspace/.seeded-from-image"; then
+    for state_dir in risk execution broker automation; do
+      install -d -m 0755 "$base/workspace/$state_dir"
+      docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
+    done
+    touch "$base/workspace/.seeded-from-image"
+  fi
+  # Repository automation definitions are immutable release inputs.
+  # Refresh them on every deployment while preserving runtime-only
+  # children such as agent-paper-inbox on the persistent mount.
+  install -d -m 0755 "$base/workspace/automation"
+  docker cp "$seed_name:/opt/aiql/workspace/automation/." "$base/workspace/automation/" >/dev/null
+  install -d -m 0755 "$base/workspace/qa"
+  docker cp "$seed_name:/opt/aiql/workspace/qa/." "$base/workspace/qa/" >/dev/null 2>&1 || true
+  docker rm -f "$seed_name" >/dev/null
+  chown -R 10001:10001 "$base/workspace"
+}
+
+fetch_secret() {
+  local secret_name="$1" destination="$2" owner="10001:10001" temporary
+  test "$#" -lt 3 || owner="$3"
+  temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
+  if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
+    chmod 0400 "$temporary"
+    chown "$owner" "$temporary"
+    mv -f "$temporary" "$destination"
+    return 0
+  fi
+  rm -f "$temporary"
+  return 1
+}
+
+reclaim_unused_docker_images() {
+  # Containers retain every image they still need. Remove only
+  # unreferenced historical images and incomplete pull layers.
+  docker image prune --all --force >/dev/null
+}
+
+deploy_container() {
+  local environment="$1" image="$2" name base restart memory current previous initialize container_environment
+  local -a secret_mounts=() host_mounts=()
+  require_environment "$environment"
+  require_image_digest "$image"
+  container_environment="$environment"
+  name=$(container_name "$environment")
+  base="/srv/aiql/$environment"
+  current="/srv/aiql/deployments/$environment.current"
+  previous="/srv/aiql/deployments/$environment.previous"
+  if test "$environment" = paper && test -e "$RECOVERY_GATE" && test "$recovery_release" != true; then
+    echo "Paper recovery requires approved Broker reconciliation" >&2
+    exit 1
+  fi
+  docker pull "$image" >/dev/null
+  seed_workspace_state "$environment" "$image"
+  initialize=false
+  if ! test -e "$base/runtime/runtime.sqlite3"; then
+    test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
+    initialize=true
+  fi
+  if test "$environment" != live && fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+    secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
+  fi
+  if test "$environment" = paper; then
+    container_environment=operational
+    test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
+    fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+    fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+    /usr/local/bin/aiql-install-host-broker "$image"
+    host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
+    restart=unless-stopped
+    memory=512m
+  elif test "$environment" = live; then
+    restart=no
+    memory=512m
+  else
+    restart=no
+    memory=1200m
+  fi
+  if test -s "$current" && test "$(cat "$current")" != "$image"; then cp -f "$current" "$previous"; fi
+  printf '%s\n' "$image" >"$current.tmp"
+  mv -f "$current.tmp" "$current"
+  if test "$environment" = paper; then
+    cp -f "$current" /srv/aiql/deployments/operational.current
+    docker stop -t 20 "$(container_name paper)" >/dev/null 2>&1 || true
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
+    --security-opt no-new-privileges:true --cap-drop ALL \
+    --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
+    --env "AIQL_ENVIRONMENT=$container_environment" \
+    --env "AIQL_INITIALIZE_DB=$initialize" \
+    --env "AIQL_IMAGE_DIGEST=$image" \
+    --env "AIQL_TRANSACTION_AUTHORITY=false" \
+    --env "AIQL_LIVE_EFFECT=none" \
+    --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
+    --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
+    --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
+    --mount "type=bind,source=$base/workspace/execution,target=/opt/aiql/workspace/execution" \
+    --mount "type=bind,source=$base/workspace/broker,target=/opt/aiql/workspace/broker" \
+    --mount "type=bind,source=$base/workspace/automation,target=/opt/aiql/workspace/automation" \
+    --mount "type=bind,source=$base/workspace/qa,target=/opt/aiql/workspace/qa" \
+    --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
+    "${secret_mounts[@]}" "${host_mounts[@]}" "$image" >/dev/null
+if test "$environment" = paper; then
+  docker start "$name" >/dev/null
+  touch "$HOST_BROKER_REQUIRED"
+fi
+}
+
+start_container() {
+  local environment="$1" name current
+  require_environment "$environment"
+  test "$environment" != live || { echo "live activation is not implemented; explicit Owner approval and a separate Live release are required" >&2; exit 1; }
+  name=$(container_name "$environment")
+  if docker start "$name" >/dev/null 2>&1; then return 0; fi
+  current="/srv/aiql/deployments/$environment.current"
+  test -s "$current" || { echo "no current exact digest for $environment" >&2; exit 1; }
+  deploy_container "$environment" "$(cat "$current")"
+  if test "$environment" = development; then docker start "$name" >/dev/null; fi
+}
+
+wait_healthy() {
+  local environment="$1" name state
+  name=$(container_name "$environment")
+  for attempt in $(seq 1 24); do
+    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null || true)
+    if test "$state" = "running healthy"; then
+      if test "$environment" != paper || { systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; }; then
+        return 0
+      fi
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+install_agent_paper_host_control() {
+  local requirement="$1" temporary
+  temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-XXXXXX)
+  if docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper" "$temporary" >/dev/null 2>&1; then
+    chmod 0755 "$temporary"
+    if "$temporary" install; then
+      if mv -f "$temporary" /usr/local/bin/aiql-agent-paper; then
+        return 0
+      fi
+    fi
+  fi
+  rm -f "$temporary"
+  if test "$requirement" = optional; then
+    echo "Agent Paper Host control installation deferred; current Paper image does not provide it."
+    return 0
+  fi
+  echo "Agent Paper Host control is missing from the exact Paper image" >&2
+  return 1
+}
+
+recover_stale_agent_paper_context() {
+  local context market_context snapshot snapshot_container trading_date stamp request encoded output
+  local unit enabled_state active_state
+  for unit in \
+    aiql-agent-paper-decision-premarket.timer \
+    aiql-agent-paper-decision-intraday.timer \
+    aiql-agent-paper-session.timer \
+    aiql-agent-paper-eod.timer; do
+    enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+    active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    test "$enabled_state" = disabled && test "$active_state" = inactive || {
+      echo "stale Agent Paper context cleanup requires safely paused timers" >&2
+      return 1
+    }
+  done
+  test ! -e /srv/aiql/paper/runtime/agent-paper-runtime-context.json || {
+    echo "stale Agent Paper context cleanup requires the active Runtime Context to be absent" >&2
+    return 1
+  }
+  context=/srv/aiql/paper/workspace/automation/agent-paper-broker-context.json
+  market_context=/srv/aiql/paper/workspace/automation/agent-paper-market-context.json
+  test -s "$context" || { echo "no stale Agent Paper Broker Context is present" >&2; return 1; }
+  jq -e '
+    (.task_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
+    .mode == "simulation" and .status == "active" and .test_only == true and
+    .products == ["TMF"] and .trading == true and
+    .execution_authorization_ttl_minutes == 15
+  ' "$context" >/dev/null || {
+    echo "stale Agent Paper Broker Context is not an approved Simulation Context" >&2
+    return 1
+  }
+  systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || {
+    echo "stale Agent Paper context cleanup requires the Host Broker" >&2
+    return 1
+  }
+  trading_date=$(TZ=Asia/Taipei date +%Y%m%d)
+  stamp=$(TZ=Asia/Taipei date +%Y%m%dT%H%M%S.%N)
+  snapshot="/srv/aiql/paper/workspace/risk/snapshots/agent-paper-$trading_date-simulation-$stamp.json"
+  snapshot_container="/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")"
+  install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$snapshot")"
+  request=$(jq -nc --arg output "$snapshot_container" \
+    '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
+  encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
+  output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
+  output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
+  printf '%s' "$output" | jq -e '
+    .schema_version == "1" and .status == "ok" and
+    .data.simulation == true and .data.production_accessed == false and
+    .data.identifiers_redacted == true and
+    .data.current_total_contracts == 0 and .data.position_count == 0
+  ' >/dev/null || {
+    echo "stale Agent Paper Context was retained because zero position was not verified" >&2
+    return 1
+  }
+  rm -f "$context" "$market_context" "$snapshot"
+  echo '{"status":"stale_context_removed","position_contracts":0,"simulation":true,"live_effect":"none"}'
+}
+
+release_alert() {
+  local message="$1"
+  aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1 || true
+}
+
+validate_shioaji_candidate() {
+  local image="$1"
+  require_image_digest "$image"
+  test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; return 1; }
+  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; return 1; }
+  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; return 1; }
+  /usr/local/bin/aiql-validate-shioaji "$image"
+}
+
+release_paper_candidate() {
+  local image="$1" previous="" daily_schedule_was_active=false recovery_release=false recovery_gate_retained=false live_state
+  require_image_digest "$image"
+  require_paper_services_idle
+  if paper_daily_schedule_active; then daily_schedule_was_active=true; fi
+  if test -e "$RECOVERY_GATE"; then
+    paper_daily_schedule_safe_paused || { echo "Paper recovery release requires all daily timers safely paused" >&2; return 1; }
+    live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+    test "$live_state" != running || { echo "Live must remain stopped during Paper recovery release" >&2; return 1; }
+    recovery_release=true
+  fi
+  test ! -s /srv/aiql/deployments/paper.current || previous=$(cat /srv/aiql/deployments/paper.current)
+
+  reclaim_unused_docker_images
+
+  if ! validate_shioaji_candidate "$image"; then
+    release_alert "AI Quant Lab candidate validation failed; current Paper release was not changed."
+    return 1
+  fi
+  require_paper_services_idle
+  if deploy_container paper "$image" && wait_healthy paper && install_agent_paper_host_control required; then
+    if test -e "$RECOVERY_GATE"; then recovery_gate_retained=true; fi
+    echo "Paper release succeeded image=$image recovery_gate_retained=$recovery_gate_retained transaction_authority=false live_effect=none"
+    return 0
+  fi
+
+  if test -n "$previous" && deploy_container paper "$previous" && wait_healthy paper; then
+    if test "$daily_schedule_was_active" = true && ! paper_daily_schedule_active; then
+      release_alert "AI Quant Lab image rollback succeeded but daily Paper activation was safely paused."
+      echo "rollback restored image but daily Paper activation is paused image=$previous transaction_authority=false live_effect=none" >&2
+      return 1
+    fi
+    release_alert "AI Quant Lab release failed; automatic rollback succeeded."
+    echo "rollback succeeded image=$previous transaction_authority=false live_effect=none" >&2
+    return 1
+  fi
+
+  docker rm -f "$(container_name paper)" >/dev/null 2>&1 || true
+  systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+  touch "$RECOVERY_GATE"
+  aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+    --metric-data "MetricName=PaperContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT_NAME}],Value=0,Unit=Count" >/dev/null 2>&1 || true
+  release_alert "AI Quant Lab automatic rollback failed; Paper stopped and reconciliation is required."
+  echo "automatic rollback failed; paper stopped transaction_authority=false live_effect=none" >&2
+  return 1
+}
+
+component_protected_state() {
+  local unit path
+  {
+    if test -f /srv/aiql/deployments/paper.current; then cat /srv/aiql/deployments/paper.current || return 1; else echo paper-pointer-absent; fi
+    protected_container_row "$(container_name paper)" || return 1
+    protected_container_row aiql-live || return 1
+    systemctl show aiql-host-broker.service --property=MainPID --property=ActiveEnterTimestampMonotonic || return 1
+    for path in /srv/aiql/paper/runtime/agent-paper-runtime-context.json /srv/aiql/paper/runtime/qualified-single-day-paper-trial-runtime-context.json; do
+      if test -f "$path"; then sha256sum "$path" || return 1; else printf 'absent:%s\n' "$path"; fi
+    done
+    for unit in aiql-agent-paper-decision-premarket aiql-agent-paper-decision-intraday aiql-agent-paper-session aiql-agent-paper-eod aiql-qualified-paper-trial-decision-premarket aiql-qualified-paper-trial-decision-intraday aiql-qualified-paper-trial-session aiql-qualified-paper-trial-eod; do
+      systemctl show "$unit.timer" --property=UnitFileState --property=ActiveState || return 1
+    done
+  } | sha256sum | awk '{print $1}'
+}
+
+protected_container_row() {
+  local name="$1" found
+  found=$(docker ps -a --filter "name=^/$name$" --format '{{.Names}}') || return 1
+  if test -z "$found"; then printf 'container-absent:%s\n' "$name"; return 0; fi
+  test "$found" = "$name" || return 1
+  docker inspect --format '{{.Id}} {{.Image}} {{.State.Status}} {{.State.StartedAt}}' "$name"
+}
+
+require_component_image() {
+  local image="$1" component="$2" actual path
+  require_image_digest "$image"
+  docker pull "$image" >/dev/null || return 1
+  actual=$(docker image inspect --format '{{index .Config.Labels "org.aiql.component"}}' "$image") || return 1
+  # Only the already selected/previous legacy Runtime may omit the
+  # new component label; this preserves exact-digest recovery.
+  if test "$component" = runtime && { test -z "$actual" || test "$actual" = '<no value>'; }; then
+    for path in /srv/aiql/deployments/paper.current /srv/aiql/deployments/paper.previous; do
+      if test -f "$path" && test "$(cat "$path")" = "$image"; then return 0; fi
+    done
+  fi
+  test "$actual" = "$component" || { echo "image component does not match deployment target" >&2; return 1; }
+}
+
+verify_runtime_candidate() (
+  set -e
+  local image="$1" before directory name attempt
+  before=$(component_protected_state)
+  require_component_image "$image" runtime
+  directory=$(mktemp -d /var/lib/aiql-host/candidate.XXXXXX)
+  name="aiql-runtime-candidate-$$"
+  finish_candidate() {
+    local code=$?
+    trap - EXIT
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    # This is the fresh directory created by this invocation.
+    find "$directory" -maxdepth 1 -type f -delete
+    rmdir "$directory"
+    exit "$code"
+  }
+  trap finish_candidate EXIT
+  chown 10001:10001 "$directory"
+  docker create --name "$name" --network none --read-only --user 10001:10001 \
+    --memory 512m --cpus 1 --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges:true \
+    --tmpfs /tmp:rw,nosuid,nodev,size=256m --tmpfs /run/aiql:rw,nosuid,nodev,uid=10001,gid=10001 \
+    --env AIQL_ENVIRONMENT=development --env AIQL_INITIALIZE_DB=true \
+    --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none \
+    --mount "type=bind,source=$directory,target=/var/lib/aiql" "$image" >/dev/null
+  docker start "$name" >/dev/null
+  healthy=false
+  for attempt in $(seq 1 18); do
+    if docker exec "$name" /opt/aiql/bin/entrypoint quant-cloud-runtime check --environment development --db /var/lib/aiql/runtime.sqlite3 >/dev/null 2>&1; then healthy=true; break; fi
+    sleep 2
+  done
+  test "$healthy" = true
+  test "$before" = "$(component_protected_state)"
+  printf '{"status":"candidate_verified","image":"%s","protected_paper_state_unchanged":true,"broker_access":false,"live_effect":"none"}\n' "$image"
+)
+
+candidate_asset_mounts() {
+  local directory="$1" count id version admission role expected encoded checksum destination
+  local -n mounts="$2"
+  count=$(jq '.strategy_assets // [] | length' "$directory/request.json")
+  test "$count" = 0 && return 0
+  test "$count" = 3 || { echo "candidate strategy data must contain definition, state, and admission" >&2; return 1; }
+  id=$(jq -er '.runtime_context.eligible_strategy_id | select(test("^[A-Za-z0-9_-]{1,128}$"))' "$directory/request.json")
+  version=$(jq -er '.runtime_context.eligible_strategy_version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$directory/request.json")
+  admission="workspace/validation/provisional-paper/$id-$version.json"
+  test "$(jq -er '.runtime_context.qualification_reference.path' "$directory/request.json")" = "$admission"
+  install -d -o 10001 -g 10001 -m 0750 "$directory/assets"
+  for role in definition state admission; do
+    case "$role" in
+      definition) expected="strategies/library/$id/$version.yaml" ;;
+      state) expected="strategies/state/$id/$version.json" ;;
+      admission) expected="$admission" ;;
+    esac
+    checksum=$(jq -er --arg path "$expected" '[.strategy_assets[] | select(.path==$path)] | select(length==1) | .[0].sha256 | select(test("^[a-f0-9]{64}$"))' "$directory/request.json")
+    if ! test -e "$directory/assets/$role"; then
+      jq -er --arg path "$expected" '.strategy_assets[] | select(.path==$path) | .content_base64' "$directory/request.json" | base64 --decode > "$directory/assets/$role"
+      chmod 0440 "$directory/assets/$role"
+      chown 10001:10001 "$directory/assets/$role"
+    fi
+    test ! -L "$directory/assets/$role"
+    test "$(sha256sum "$directory/assets/$role" | awk '{print $1}')" = "$checksum"
+    mounts+=(--mount "type=bind,source=$directory/assets/$role,target=/opt/aiql/$expected,readonly")
+  done
+}
+
+verify_trial_candidate() (
+  set -e
+  local key="$1" before request release image nonce directory name result output bound_id observed lineages length repo_digests
+  local -a asset_mounts=()
+  [[ "$key" =~ ^paper-controls/[A-Za-z0-9._-]+[.]json$ ]] || exit 2
+  before=$(component_protected_state)
+  request=$(mktemp /var/lib/aiql-host/candidate-request.XXXXXX.json)
+  name="aiql-trial-candidate-$$"
+  finish_trial_candidate() {
+    local code=$?
+    trap - EXIT
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    rm -f "$request"
+    if test "$before" != "$(component_protected_state)"; then
+      echo "protected Paper state changed during candidate verification" >&2
+      code=1
+    fi
+    exit "$code"
+  }
+  trap finish_trial_candidate EXIT
+  length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" --query ContentLength --output text)
+  [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+  aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" "$request" >/dev/null
+  test "$(wc -c <"$request")" -le 131072
+  release=$(jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))' "$request")
+  image=$(jq -er '.runtime_context.exact_image_digest' "$request")
+  require_component_image "$image" runtime
+  bound_id=$(docker image inspect --format '{{.Id}}' "$image")
+  repo_digests=$(docker image inspect "$image" | jq -c '.[0].RepoDigests')
+  printf '%s' "$repo_digests" | jq -e --arg image "$image" 'index($image) != null' >/dev/null
+  nonce=$(tr -d '-' </proc/sys/kernel/random/uuid)
+  [[ "$nonce" =~ ^[a-f0-9]{32}$ ]]
+  directory="/srv/aiql/candidates/$release/$nonce"
+  install -d -o 10001 -g 10001 -m 0750 "$directory/runtime-control" "$directory/qa" "$directory/runtime"
+  install -o 10001 -g 10001 -m 0440 "$request" "$directory/request.json"
+  candidate_asset_mounts "$directory" asset_mounts
+  output="workspace/qa/evidence/native-trial/$release/$nonce/tests.json"
+  result="$directory/qa/evidence/native-trial/$release/$nonce"
+  lineages=$(python3 - <<'CANDIDATE_LINEAGE'
+import json,os,pathlib,re
+pid=os.getppid()
+pattern=re.compile(rb"/var/lib/amazon/ssm/(i-[a-z0-9]+)/document/orchestration/([a-f0-9-]{36})/")
+for _ in range(16):
+    if pid<=1:break
+    command=pathlib.Path("/proc/%s/cmdline"%pid).read_bytes()
+    match=pattern.search(command)
+    if match:
+        print(json.dumps({"instance_id":match[1].decode(),"command_id":match[2].decode(),"origin":"ssm_ancestor_script_path","provider_terminal":"pending"}))
+        break
+    pid=int(pathlib.Path("/proc/%s/stat"%pid).read_text().rsplit(")",1)[1].split()[1])
+else:raise SystemExit("SSM lineage unavailable")
+CANDIDATE_LINEAGE
+  )
+  test -n "$lineages"
+  test "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" -ge 1048576 || { echo "insufficient memory headroom for isolated QA" >&2; exit 1; }
+  docker create --name "$name" --network none --read-only --user 10001:10001 \
+    --memory 768m --memory-swap 768m --cpus 1 --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges:true \
+    --tmpfs /tmp:rw,nosuid,nodev,size=384m \
+    --env AIQL_ENVIRONMENT=development --env AIQL_TRIAL_QA_ISOLATED=1 \
+    --env "AIQL_IMAGE_DIGEST=$image" \
+    --mount "type=bind,source=$directory/request.json,target=/run/aiql-candidate/request.json,readonly" \
+    --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control" \
+    --mount "type=bind,source=$directory/qa,target=/opt/aiql/workspace/qa" \
+    --mount "type=bind,source=$directory/runtime,target=/var/lib/aiql" \
+    "${asset_mounts[@]}" \
+    "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py \
+    --db /var/lib/aiql/runtime.sqlite3 paper-trial qa-candidate --output "$output" --image-digest "$image" >/dev/null
+  test "$(docker inspect --format '{{.Image}}' "$name")" = "$bound_id"
+  docker start -a "$name"
+  test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+  test -z "$(find "$directory" -type l -print -quit)"
+  test -s "$result/candidate-results.json"
+  test "$before" = "$(component_protected_state)"
+  observed=$(docker inspect "$name" | jq -c '.[0] | {image_id:.Image,network_mode:.HostConfig.NetworkMode,readonly_rootfs:.HostConfig.ReadonlyRootfs,privileged:.HostConfig.Privileged,mounts:[.Mounts[] | select(.Type=="bind") | {destination:.Destination,source:.Source,read_only:(.RW|not)}]}')
+  # The installed Host adds actual identity and isolation after the
+  # candidate process has exited; candidate code never runs as root.
+  jq --arg image "$image" --arg id "$bound_id" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" --argjson repo "$repo_digests" \
+    '. + {image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id,repo_digests:$repo},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
+    "$result/candidate-results.json" > "$result/observation.json"
+  chmod 0440 "$result/observation.json"
+  chown root:10001 "$result/observation.json"
+  # Freeze completed inputs before another candidate process runs.
+  install -d -m 0550 "$directory/qa/results" "$directory/qa/decisions"
+  find "$directory/qa" "$directory/runtime-control" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
+  find "$directory/qa" "$directory/runtime-control" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
+  printf '{"status":"candidate_verified","candidate":"%s/%s","observation_sha256":"%s","protected_paper_state_unchanged":true,"timers_activated":false,"live_effect":"none"}\n' \
+    "$release" "$nonce" "$(sha256sum "$result/observation.json" | awk '{print $1}')"
+)
+
+finalize_trial_candidate() (
+  set -e
+  local key="$1" request directory candidate release nonce result image observation_hash terminal_key terminal_hash provider receipt name length owner
+  local -a asset_mounts=()
+  [[ "$key" =~ ^paper-controls/[A-Za-z0-9._-]+[.]json$ ]] || exit 2
+  request=$(mktemp /var/lib/aiql-host/candidate-finalize.XXXXXX.json)
+  provider=$(mktemp /var/lib/aiql-host/candidate-terminal.XXXXXX.json)
+  name="aiql-trial-finalize-$$"
+  trap 'code=$?; docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$request" "$provider"; exit "$code"' EXIT
+  length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" --query ContentLength --output text)
+  [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+  aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$key" "$request" >/dev/null
+  candidate=$(jq -er '.candidate | select(test("^[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$"))' "$request")
+  directory="/srv/aiql/candidates/$candidate"
+  release=$(printf '%s' "$candidate" | cut -d/ -f1)
+  nonce=$(printf '%s' "$candidate" | cut -d/ -f2)
+  result="$directory/qa/evidence/native-trial/$release/$nonce"
+  test -z "$(find "$directory" -type l -print -quit)"
+  observation_hash=$(sha256sum "$result/observation.json" | awk '{print $1}')
+  test "$observation_hash" = "$(jq -er '.observation_sha256' "$request")"
+  image=$(jq -er '.image.bound_digest' "$result/observation.json")
+  require_component_image "$image" runtime
+  test "$(docker image inspect --format '{{.Id}}' "$image")" = "$(jq -er '.image.bound_image_id' "$result/observation.json")"
+  terminal_key=$(jq -er '.ssm_terminal_object_key | select(test("^paper-controls/[A-Za-z0-9._-]+[.]json$"))' "$request")
+  terminal_hash=$(jq -er '.ssm_terminal_sha256 | select(test("^[a-f0-9]{64}$"))' "$request")
+  length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$terminal_key" --query ContentLength --output text)
+  [[ "$length" =~ ^[0-9]+$ ]] && test "$length" -ge 1 && test "$length" -le 131072
+  aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$terminal_key" "$provider" >/dev/null
+  test "$(sha256sum "$provider" | awk '{print $1}')" = "$terminal_hash"
+  jq -e --slurpfile observed "$result/observation.json" --arg sha "$observation_hash" \
+    '.CommandId == $observed[0].ssm_lineage.command_id and .InstanceId == $observed[0].ssm_lineage.instance_id and .Status == "Success" and .ResponseCode == 0 and (.StandardOutputContent | contains($sha))' "$provider" >/dev/null
+  if test -e "$result/provider-terminal.json"; then cmp -s "$provider" "$result/provider-terminal.json"; else install -o root -g 10001 -m 0440 "$provider" "$result/provider-terminal.json"; fi
+  candidate_asset_mounts "$directory" asset_mounts
+  receipt="workspace/qa/evidence/native-trial/$release/$nonce/receipt.json"
+  if ! test -e "$result/receipt.json"; then
+    jq --arg created "$(date --iso-8601=seconds)" --arg root "workspace/qa/evidence/native-trial/$release/$nonce" --arg observation "$observation_hash" --arg terminal "$terminal_hash" \
+      '. + {trial_native_qa_receipt_schema_version:2,created_at:$created,source_observation:{path:($root+"/observation.json"),sha256:$observation},provider_terminal:{path:($root+"/provider-terminal.json"),sha256:$terminal},status:"passed",decision:"offline_release_ready",target:"offline_release",offline_verified:true}' \
+      "$result/observation.json" > "$result/receipt.json"
+    chmod 0440 "$result/receipt.json"
+    chown root:10001 "$result/receipt.json"
+  fi
+  owner=$(jq -er '.qa_owner | select(type=="string" and length>0 and length<129)' "$request")
+  install -d -o root -g 10001 -m 0750 "$directory/attestation"
+  install -d -o 10001 -g 10001 -m 0750 "$directory/finalize-results" "$directory/finalize-decisions"
+  docker create --name "$name" --network none --read-only --user 10001:10001 \
+    --memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges:true \
+    --tmpfs /tmp:rw,nosuid,nodev,size=128m --env AIQL_ENVIRONMENT=development \
+    --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control,readonly" \
+    --mount "type=bind,source=$directory/qa,target=/opt/aiql/workspace/qa,readonly" \
+    --mount "type=bind,source=$directory/finalize-results,target=/opt/aiql/workspace/qa/results" \
+    --mount "type=bind,source=$directory/finalize-decisions,target=/opt/aiql/workspace/qa/decisions" \
+    "${asset_mounts[@]}" \
+    "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py \
+    paper-trial qa-finalize --release-id "$release" --receipt "$receipt" --qa-owner "$owner" >/dev/null
+  docker start -a "$name" > "$directory/attestation/finalize-output.pending.json"
+  test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+  test -z "$(find "$directory/finalize-results" "$directory/finalize-decisions" -type l -print -quit)"
+  jq -e '.status=="ok" and .data.state=="candidate_verified" and .data.timers_activated==false' "$directory/attestation/finalize-output.pending.json" >/dev/null
+  jq -S '.data' "$directory/attestation/finalize-output.pending.json" > "$directory/attestation/finalized.pending.json"
+  rm -f "$directory/attestation/finalize-output.pending.json"
+  if test -e "$directory/attestation/finalized.json"; then cmp -s "$directory/attestation/finalized.pending.json" "$directory/attestation/finalized.json"; rm -f "$directory/attestation/finalized.pending.json"; else mv "$directory/attestation/finalized.pending.json" "$directory/attestation/finalized.json"; chmod 0440 "$directory/attestation/finalized.json"; fi
+  printf '{"status":"candidate_accepted","candidate":"%s","receipt_sha256":"%s","timers_activated":false,"live_effect":"none"}\n' \
+    "$candidate" "$(sha256sum "$result/receipt.json" | awk '{print $1}')"
+)
+
+release_development() (
+  set -e
+  local image="$1" before previous="" was_running=false complete=false changed=false rollback=false
+  before=$(component_protected_state)
+  require_component_image "$image" runtime
+  if test -s /srv/aiql/deployments/development.current; then previous=$(cat /srv/aiql/deployments/development.current); fi
+  if test "$(docker inspect --format '{{.State.Status}}' aiql-development 2>/dev/null || true)" = running; then was_running=true; fi
+  finish_development() {
+    local code=$?
+    trap - EXIT
+    if test "$complete" != true && test "$changed" = true; then
+      set +e
+      if test -n "$previous"; then
+        deploy_container development "$previous"
+        docker start aiql-development >/dev/null
+        if wait_healthy development && test "$(docker inspect --format '{{.Config.Image}}' aiql-development)" = "$previous" && test "$(cat /srv/aiql/deployments/development.current)" = "$previous"; then rollback=true; fi
+        if test "$was_running" != true || test "$rollback" != true; then
+          docker stop -t 20 aiql-development >/dev/null 2>&1 || rollback=false
+          test "$(docker inspect --format '{{.State.Status}}' aiql-development)" = exited || rollback=false
+        fi
+      else
+        docker rm -f aiql-development >/dev/null 2>&1
+        rm -f /srv/aiql/deployments/development.current
+      fi
+      printf 'development_release_failed rollback=%s paper_mutation_requested=false\n' "$rollback" >&2
+    fi
+    exit "$code"
+  }
+  trap finish_development EXIT
+  changed=true
+  deploy_container development "$image"
+  docker start aiql-development >/dev/null
+  wait_healthy development
+  docker stop -t 20 aiql-development >/dev/null
+  test "$before" = "$(component_protected_state)" || { echo "protected Paper state changed during Development release" >&2; exit 1; }
+  complete=true
+  printf '{"status":"deployed","target":"development","image":"%s","protected_paper_state_unchanged":true,"live_effect":"none"}\n' "$image"
+)
+
+release_dashboard() (
+  set -e
+  local image="$1" before backup carrier complete=false changed=false had_pointer=false rollback=false
+  local had_runner=false had_unit=false was_enabled=false was_active=false previous_image=""
+  before=$(component_protected_state)
+  require_component_image "$image" dashboard
+  backup=$(mktemp -d /var/lib/aiql-host/dashboard-release.XXXXXX)
+  carrier="aiql-dashboard-release-$$"
+  finish_dashboard() {
+    local code=$? restore_ok=true active_state="" running=""
+    trap - EXIT
+    if test "$complete" != true && test "$changed" = true; then
+      set +e
+      systemctl stop aiql-dashboard.service >/dev/null 2>&1
+      systemctl disable aiql-dashboard.service >/dev/null 2>&1
+      if test "$had_pointer" = true; then
+        cp "$backup/previous" /srv/aiql/deployments/dashboard.current && cmp -s "$backup/previous" /srv/aiql/deployments/dashboard.current || restore_ok=false
+      else
+        rm -f /srv/aiql/deployments/dashboard.current && test ! -e /srv/aiql/deployments/dashboard.current || restore_ok=false
+      fi
+      if test "$had_runner" = true; then
+        install -m 0755 "$backup/runner" /usr/local/bin/aiql-dashboard-paper-run && cmp -s "$backup/runner" /usr/local/bin/aiql-dashboard-paper-run || restore_ok=false
+      else
+        rm -f /usr/local/bin/aiql-dashboard-paper-run && test ! -e /usr/local/bin/aiql-dashboard-paper-run || restore_ok=false
+      fi
+      if test "$had_unit" = true; then
+        install -m 0644 "$backup/unit" /etc/systemd/system/aiql-dashboard.service && cmp -s "$backup/unit" /etc/systemd/system/aiql-dashboard.service || restore_ok=false
+      else
+        rm -f /etc/systemd/system/aiql-dashboard.service && test ! -e /etc/systemd/system/aiql-dashboard.service || restore_ok=false
+      fi
+      systemctl daemon-reload || restore_ok=false
+      if test "$had_unit" = true; then
+        if test "$was_enabled" = true; then
+          systemctl enable aiql-dashboard.service >/dev/null && systemctl is-enabled --quiet aiql-dashboard.service || restore_ok=false
+        else
+          systemctl disable aiql-dashboard.service >/dev/null || restore_ok=false
+          test "$(systemctl is-enabled aiql-dashboard.service 2>/dev/null)" = disabled || restore_ok=false
+        fi
+        if test "$restore_ok" = true && test "$was_active" = true; then
+          systemctl restart aiql-dashboard.service && wait_dashboard_healthy && test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$previous_image" && rollback=true
+        elif test "$was_active" != true; then
+          active_state=$(systemctl show aiql-dashboard.service --property=ActiveState --value) || restore_ok=false
+          test "$restore_ok" = true && test "$active_state" = inactive && rollback=true
+        fi
+      else
+        active_state=$(systemctl show aiql-dashboard.service --property=ActiveState --value 2>/dev/null || true)
+        test "$active_state" = inactive || restore_ok=false
+        running=$(docker ps --filter 'name=^/aiql-dashboard-paper$' --filter status=running --format '{{.Names}}') || restore_ok=false
+        test -z "$running" || restore_ok=false
+        test ! -e /etc/systemd/system/multi-user.target.wants/aiql-dashboard.service && test ! -L /etc/systemd/system/multi-user.target.wants/aiql-dashboard.service || restore_ok=false
+        test "$restore_ok" = true && rollback=true
+      fi
+      if test "$rollback" != true; then systemctl stop aiql-dashboard.service >/dev/null 2>&1 || true; fi
+      printf 'dashboard_release_failed rollback=%s paper_mutation_requested=false\n' "$rollback" >&2
+    fi
+    docker rm -f "$carrier" >/dev/null 2>&1 || true
+    rm -f "$backup/previous" "$backup/runner" "$backup/unit" "$backup/new-runner" "$backup/new-unit"
+    rmdir "$backup"
+    exit "$code"
+  }
+  trap finish_dashboard EXIT
+  if test -s /srv/aiql/deployments/dashboard.current; then
+    cp /srv/aiql/deployments/dashboard.current "$backup/previous"
+    had_pointer=true
+  fi
+  if test -e /usr/local/bin/aiql-dashboard-paper-run; then cp /usr/local/bin/aiql-dashboard-paper-run "$backup/runner"; had_runner=true; fi
+  if test -e /etc/systemd/system/aiql-dashboard.service; then
+    cp /etc/systemd/system/aiql-dashboard.service "$backup/unit"; had_unit=true
+    if systemctl is-enabled --quiet aiql-dashboard.service; then was_enabled=true; fi
+    if systemctl is-active --quiet aiql-dashboard.service; then
+      was_active=true
+      previous_image=$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)
+    fi
+  fi
+  docker create --name "$carrier" --network none --entrypoint /bin/true "$image" >/dev/null
+  docker cp "$carrier:/opt/aiql/host-control/aiql-dashboard-paper-run" "$backup/new-runner"
+  docker cp "$carrier:/opt/aiql/host-control/aiql-dashboard.service" "$backup/new-unit"
+  test -f "$backup/new-runner" && test ! -L "$backup/new-runner"
+  test -f "$backup/new-unit" && test ! -L "$backup/new-unit"
+  changed=true
+  if test "$had_unit" = true; then systemctl stop aiql-dashboard.service; fi
+  install -m 0755 "$backup/new-runner" /usr/local/bin/aiql-dashboard-paper-run
+  install -m 0644 "$backup/new-unit" /etc/systemd/system/aiql-dashboard.service
+  printf '%s\n' "$image" > /srv/aiql/deployments/dashboard.current.pending
+  mv /srv/aiql/deployments/dashboard.current.pending /srv/aiql/deployments/dashboard.current
+  systemctl daemon-reload
+  systemctl enable aiql-dashboard.service >/dev/null
+  systemctl restart aiql-dashboard.service
+  wait_dashboard_healthy
+  test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$image"
+  test "$before" = "$(component_protected_state)" || { echo "protected Paper state changed during Dashboard release" >&2; exit 1; }
+  complete=true
+  printf '{"status":"deployed","target":"dashboard","image":"%s","protected_paper_state_unchanged":true,"live_effect":"none"}\n' "$image"
+)
+
+wait_dashboard_healthy() {
+  local attempt response
+  for attempt in $(seq 1 18); do
+    if response=$(curl --fail --silent --max-time 2 http://127.0.0.1:8088/healthz) &&
+       printf '%s' "$response" | jq -e '.status == "ok" and .mode == "paper" and .read_only == true' >/dev/null; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+stage_live_from_paper() {
+  local image paper_container paper_image paper_state state
+  test -s /srv/aiql/deployments/paper.current || { echo "no current exact Paper digest" >&2; return 1; }
+  image=$(cat /srv/aiql/deployments/paper.current)
+  require_image_digest "$image"
+  paper_container=$(container_name paper)
+  paper_state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+  paper_image=$(docker inspect --format '{{.Config.Image}}' "$paper_container" 2>/dev/null || true)
+  test "$paper_state" = "running healthy" || { echo "current Paper runtime is not healthy" >&2; return 1; }
+  test "$paper_image" = "$image" || { echo "Paper runtime digest does not match paper.current" >&2; return 1; }
+  deploy_container live "$image"
+  state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+  test "$state" = created || test "$state" = exited || { echo "Live skeleton must remain stopped" >&2; return 1; }
+  echo "Live skeleton staged from Paper image=$image state=$state transaction_authority=false live_effect=none"
+}
+
+action="$1"
+shift
+case "$action" in
+  status|logs|container-name) ;;
+  run-tool|release-development|sync-data|upload-artifact)
+    exec 9>/var/lib/aiql-host/development-control.lock
+    flock -x 9
+    ;;
+  release-dashboard)
+    exec 9>/var/lib/aiql-host/dashboard-control.lock
+    flock -x 9
+    ;;
+  verify-runtime|verify-trial-candidate|finalize-trial-candidate)
+    exec 9>/var/lib/aiql-host/candidate-control.lock
+    flock -x 9
+    ;;
+  deploy|start|stop)
+    test "$#" -ge 1 || exit 2
+    if test "$1" = development; then
+      exec 9>/var/lib/aiql-host/development-control.lock
+    else
+      exec 9>"$CONTROL_LOCK"
+    fi
+    flock -x 9
+    if test "$1" != development && test -e "$RECOVERY_GATE"; then
+      echo "recovery in progress; use the approved release recovery path" >&2
+      exit 1
+    fi
+    ;;
+  run-host-tool|recover-agent-paper-context|release)
+    exec 9>"$CONTROL_LOCK"
+    flock -x 9
+    ;;
+  complete-recovery)
+    exec 9>"$CONTROL_LOCK"
+    flock -x 9
+    ;;
+  *)
+    exec 9>"$CONTROL_LOCK"
+    flock -x 9
+    if test -e "$RECOVERY_GATE"; then
+      echo "recovery in progress; only status, logs, release repair, and complete-recovery are allowed" >&2
+      exit 1
+    fi
+    ;;
+esac
+case "$action" in
+  verify-runtime)
+    test "$#" -eq 1 || exit 2
+    verify_runtime_candidate "$1"
+    ;;
+  verify-trial-candidate)
+    test "$#" -eq 1 || exit 2
+    verify_trial_candidate "$1"
+    ;;
+  finalize-trial-candidate)
+    test "$#" -eq 1 || exit 2
+    finalize_trial_candidate "$1"
+    ;;
+  release-development)
+    test "$#" -eq 1 || exit 2
+    release_development "$1"
+    ;;
+  release-dashboard)
+    test "$#" -eq 1 || exit 2
+    release_dashboard "$1"
+    ;;
+  deploy)
+    test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
+    test "$1" != live || { echo "direct Live deployment is forbidden; use stage-live" >&2; exit 2; }
+    deploy_container "$1" "$2"
+    if test "$1" = paper; then
+      wait_healthy paper
+      install_agent_paper_host_control required
+    fi
+    ;;
+  release)
+    test "$#" -eq 1 || { echo "usage: aiql-host release IMAGE_DIGEST" >&2; exit 2; }
+    release_paper_candidate "$1"
+    ;;
+  stage-live)
+    test "$#" -eq 0 || { echo "usage: aiql-host stage-live" >&2; exit 2; }
+    stage_live_from_paper
+    ;;
+  validate-shioaji)
+    test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
+    validate_shioaji_candidate "$1"
+    ;;
+  install-agent-paper)
+    test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
+    install_agent_paper_host_control optional
+    ;;
+  recover-agent-paper-context)
+    test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }
+    recover_stale_agent_paper_context
+    ;;
+  container-name)
+    test "$#" -eq 1 || { echo "usage: aiql-host container-name ENV" >&2; exit 2; }
+    require_environment "$1"
+    container_name "$1"
+    ;;
+  status)
+    printf 'host-control bundle_sha256=%s script_sha256=%s\n' "$CONTROL_BUNDLE_SHA256" "$(sha256sum "$0" | awk '{print $1}')"
+    if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
+      host_digest=$(basename "$(readlink -f /opt/aiql/host-broker/current)")
+      echo "host-broker active socket=local digest=sha256:$host_digest"
+    else
+      echo "host-broker inactive socket=local"
+    fi
+    for environment in paper live development; do
+      name=$(container_name "$environment")
+      docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
+    done
+    live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+    report_agent_paper_timer "aiql-agent-paper-session.timer"
+    report_agent_paper_timer "aiql-agent-paper-decision-premarket.timer"
+    report_agent_paper_timer "aiql-agent-paper-decision-intraday.timer"
+    report_agent_paper_timer "aiql-agent-paper-eod.timer"
+    report_agent_paper_service "aiql-agent-paper-decision-premarket.service"
+    report_agent_paper_service "aiql-agent-paper-decision-intraday.service"
+    report_agent_paper_service "aiql-agent-paper-session.service"
+    report_agent_paper_service "aiql-agent-paper-failure-safety.service"
+    report_agent_paper_service "aiql-agent-paper-eod.service"
+    report_agent_paper_service "aiql-dashboard.service"
+    report_dashboard_files
+    report_dashboard_journal
+    report_dashboard_database
+    report_dashboard_health
+    test "$live_state" != running || { echo "Live skeleton is unexpectedly running" >&2; exit 1; }
+    ;;
+  start|stop)
+    test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
+    require_environment "$1"
+    if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then
+      echo "Paper recovery requires approved Broker reconciliation" >&2
+      exit 1
+    fi
+    if test "$action" = start; then
+      start_container "$1"
+    else
+      docker stop "$(container_name "$1")"
+    fi
+    ;;
+  complete-recovery)
+    test "$#" -eq 0 || exit 2
+    test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
+    systemctl start aiql-watchdog.timer
+    rm -f "$RECOVERY_GATE"
+    echo "recovery gate cleared; Paper remains stopped"
+    ;;
+  logs)
+    test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
+    require_environment "$1"
+    [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "lines must be 1..9999" >&2; exit 2; }
+    docker logs --tail "$2" "$(container_name "$1")"
+    ;;
+  run-tool)
+    test "$#" -eq 1 || { echo "usage: aiql-host run-tool REQUEST_BASE64URL" >&2; exit 2; }
+    start_container development
+    trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
+    docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
+    ;;
+  run-host-tool)
+    test "$#" -eq 1 || { echo "usage: aiql-host run-host-tool REQUEST_BASE64URL" >&2; exit 2; }
+    test -s /srv/aiql/deployments/paper.current || { echo "no current Paper exact digest" >&2; exit 1; }
+    image=$(cat /srv/aiql/deployments/paper.current)
+    fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+    fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+    /usr/local/bin/aiql-install-host-broker "$image"
+    test -x /usr/local/bin/aiql-run-host-tool || { echo "host Tool runner is unavailable" >&2; exit 1; }
+    /usr/local/bin/aiql-run-host-tool "$1"
+    ;;
+  sync-data)
+    test "$#" -eq 0 || exit 2
+    aws s3 sync "s3://$ARTIFACT_BUCKET/development/data/" /srv/aiql/development/workspace/data/ --delete --only-show-errors
+    chown -R 10001:10001 /srv/aiql/development/workspace/data
+    ;;
+  upload-artifact)
+    test "$#" -eq 2 || { echo "usage: aiql-host upload-artifact RELATIVE_PATH OBJECT_KEY" >&2; exit 2; }
+    source_path=$(realpath -e "/srv/aiql/development/exports/$1")
+    case "$source_path" in /srv/aiql/development/exports/*) ;; *) echo "artifact leaves development exports" >&2; exit 2;; esac
+    [[ "$2" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid object key" >&2; exit 2; }
+    aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
+    ;;
+  *)
+    echo "action must be deploy, release, stage-live, validate-shioaji, install-agent-paper, recover-agent-paper-context, container-name, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+    exit 2
+    ;;
+esac

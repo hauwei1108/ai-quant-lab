@@ -113,3 +113,7 @@ Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約�
 新版本的盤中 advice_only、獨立安全 Context、如實完成回報與持久研究試驗紀錄，只在對應 exact-image 發布後生效。部署前仍須核對原 Paper 狀態及 Recovery；Repository 的開發完成不代表已恢復正式排程。
 
 官方 Codex JSONL 的 turn.completed 用量會以 agent.usage 寫入既有 Operation Log，只保留實測 input/output/cached tokens 與模型，沒有帳單就不估造金額。固定決策使用完整而有界的版本化 Prompt，project_doc_max_bytes=0 避免自動載入互動式 AGENTS；Risk、Broker、Context 與輸入驗證仍由程式強制執行。來源：https://learn.chatgpt.com/zh-Hant/docs/non-interactive-mode 、https://learn.chatgpt.com/docs/config-file/config-reference 。
+
+Host 控制程式以 deploy/host/aiql-host、aiql-watchdog 與 install-control 為唯一 Source。建置的 host-control target 只驗證並產生可重現壓縮包，不建立交易映像；prepare-host-control.py 計算包的 SHA。正式更新仍走 CloudFormation change set，提供 HostControlBundleSHA256，並先上傳同 SHA 的 infrastructure/host-control/<sha>.tar.gz。SSM 參數只傳下載與 checksum 校驗的短 bootstrap，驗證及暫存所有檔案後才原子替換；它不重建 EC2、不暫停 Paper 或重裝 Broker。
+
+Host-control workflow 用於 Linux 驗證與包指紋核對；正式發布包由同一 Source 的 prepare-host-control.py 建立、上傳並傳入 Owner change set，不從 workflow 暫存目錄取得。Installer 將設定與四個程式／unit 檔視為同一批，失敗恢復原 bytes 及 Watchdog timer 狀態；無法完成回復時回報 false 並保留可復原備份。

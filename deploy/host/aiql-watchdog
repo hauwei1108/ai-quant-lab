@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+source /etc/aiql/host-control.conf
+PROJECT="$PROJECT_NAME"
+metric=0
+live_metric=1
+paper_container=$(/usr/local/bin/aiql-host container-name paper)
+recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
+host_broker_required=/srv/aiql/deployments/paper.host-broker-required
+if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
+  metric=1
+  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+  if ! test -e "$recovery_gate"; then
+    if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
+      image=$(cat /srv/aiql/deployments/paper.current)
+      /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+    fi
+    if test "$state" != "running healthy"; then
+      image=$(cat /srv/aiql/deployments/paper.current)
+      /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+      for attempt in $(seq 1 18); do
+        sleep 5
+        state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+        test "$state" = "running healthy" && break
+      done
+    fi
+  fi
+  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
+  test "$state" = "running healthy" || metric=0
+  if test -e "$host_broker_required"; then
+    systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || metric=0
+  fi
+fi
+live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)
+if test "$live_state" = running; then
+  live_metric=0
+  docker stop -t 20 aiql-live >/dev/null 2>&1 || true
+fi
+aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+  --metric-data "MetricName=PaperContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
+aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+  --metric-data "MetricName=LiveSkeletonStopped,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$live_metric,Unit=Count"
+test "$metric" -eq 1 && test "$live_metric" -eq 1

@@ -16,7 +16,7 @@ class ComponentReleaseContracts(unittest.TestCase):
         raw=(ROOT/'.github/workflows/cloud-runtime.yml').read_text(encoding='utf-8')
         workflow=yaml.load(raw,Loader=CloudFormationLoader)
         trigger=workflow.get('on',workflow.get(True))['workflow_dispatch']
-        self.assertEqual(trigger['inputs']['component']['options'],['runtime','dashboard'])
+        self.assertEqual(trigger['inputs']['component']['options'],['runtime','dashboard','host-control'])
         self.assertNotIn('ssm send-command',raw)
         self.assertNotIn('AWS_INSTANCE_ID',raw)
         build=next(step for job in workflow['jobs'].values() for step in job['steps'] if str(step.get('uses','')).startswith('docker/build-push-action@'))
@@ -63,15 +63,14 @@ class ComponentReleaseContracts(unittest.TestCase):
 
 class ComponentHostIntegration(unittest.TestCase):
     def run_release(self,target,failed=False,cold=False,restore_failure=False,first_install=False,stop_failure=False):
-        template=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)
-        source=template['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]
-        script=source.split("<<'AIQL_HOST'\n",1)[1].split('\nAIQL_HOST',1)[0]
+        script=(ROOT/'deploy/host/aiql-host').read_text(encoding='utf-8')
         bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
         self.assertTrue(bash,'bash is required')
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);image_base='111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:'
             old=image_base+'a'*64;new=image_base+'b'*64
-            for relative in ('srv/aiql/deployments','srv/aiql/development/runtime','srv/aiql/paper/runtime','usr/local/bin','etc/systemd/system','bin'):(root/relative).mkdir(parents=True,exist_ok=True)
+            for relative in ('srv/aiql/deployments','srv/aiql/development/runtime','srv/aiql/paper/runtime','usr/local/bin','etc/systemd/system','etc/aiql','bin'):(root/relative).mkdir(parents=True,exist_ok=True)
+            (root/'etc/aiql/host-control.conf').write_text('REGION=ap-east-2\nPROJECT_NAME=ai-quant-lab\nARTIFACT_BUCKET=test-bucket\nALERT_TOPIC=test-topic\nCONTROL_BUNDLE_SHA256=fixture\n')
             for name in ('paper','development','dashboard'):(root/'srv/aiql/deployments'/f'{name}.current').write_text(old+'\n')
             (root/'srv/aiql/development/runtime/runtime.sqlite3').write_text('fixture')
             (root/'srv/aiql/paper/runtime/agent-paper-runtime-context.json').write_text('{"task_id":"original"}')
@@ -87,7 +86,7 @@ class ComponentHostIntegration(unittest.TestCase):
                 state['containers'].pop('aiql-dashboard-paper',None)
                 for relative in ('srv/aiql/deployments/dashboard.current','usr/local/bin/aiql-dashboard-paper-run','etc/systemd/system/aiql-dashboard.service'):(root/relative).unlink()
             state_path=root/'state.json';state_path.write_text(json.dumps(state))
-            for prefix in ('/srv/aiql','/var/lib/aiql-host','/run/aiql-secrets','/usr/local/bin','/etc/systemd/system'):
+            for prefix in ('/srv/aiql','/var/lib/aiql-host','/run/aiql-secrets','/usr/local/bin','/etc/systemd/system','/etc/aiql'):
                 script=script.replace(prefix,(root/prefix.lstrip('/')).as_posix())
             script=script.replace('${AWS::Region}','ap-east-2').replace('${ProjectName}','ai-quant-lab').replace('${ArtifactBucket}','test-bucket').replace('${AlertTopic}','test-topic').replace('${!secret_mounts[@]}','${secret_mounts[@]}').replace('${!host_mounts[@]}','${host_mounts[@]}')
             binary_path=(root/'bin').as_posix()
@@ -135,22 +134,48 @@ class ComponentHostIntegration(unittest.TestCase):
         self.run_release('dashboard',failed=True,first_install=True,stop_failure=True)
 
     def test_host_installer_failure_preserves_the_existing_controller(self):
-        source=yaml.load((ROOT/'deploy/aws/template.yaml').read_text(encoding='utf-8'),Loader=CloudFormationLoader)['Resources']['HostControlAssociation']['Properties']['Parameters']['commands'][0]
+        source=(ROOT/'deploy/host/install-control').read_text(encoding='utf-8')
         bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
-        for failure in ('write','syntax','permissions'):
+        for failure in ('write','syntax','second_controller','reload'):
             with self.subTest(failure=failure),tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary);binary=root/'bin';binary.mkdir();target=root/'usr/local/bin';target.mkdir(parents=True)
-                (target/'aiql-host').write_text('original-controller')
-                modified=source.replace('/usr/local/bin',target.as_posix())
+                units=root/'etc/systemd/system';units.mkdir(parents=True)
+                config_dir=root/'etc/aiql';config_dir.mkdir(parents=True)
+                state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
+                bundle=root/'bundle';bundle.mkdir()
+                originals={}
+                for name in ('aiql-host','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer'):
+                    shutil.copyfile(ROOT/'deploy/host'/name,bundle/name)
+                    installed=(units if name.endswith(('.service','.timer')) else target)/name
+                    installed.write_text('original-'+name);originals[installed]='original-'+name
+                old_config=config_dir/'host-control.conf';old_config.write_text('REGION=original\n');originals[old_config]='REGION=original\n'
+                new_config=bundle/'host-control.conf';new_config.write_text('REGION=new\n')
+                modified=source
+                for original,replaced in (('/usr/local/bin',target),('/etc/systemd/system',units),('/etc/aiql',config_dir),('/var/lib/aiql-host',state_dir)):
+                    modified=modified.replace(original,replaced.as_posix())
                 path=binary.as_posix();path=('/'+path[0].lower()+path[2:]) if os.name=='nt' else path
-                modified='export PATH="'+path+':$PATH"\n'+modified
-                if failure=='write':command='cat';body='printf partial\nexit 17\n'
-                elif failure=='syntax':command='cat';body="printf 'if broken syntax\\n'\nexit 0\n"
-                else:command='chmod';body='exit 19\n'
-                adapter=binary/command;adapter.write_text('#!/bin/sh\n'+body,encoding='utf-8',newline='\n');adapter.chmod(0o755)
-                result=subprocess.run([bash,'-s'],input=modified,text=True,capture_output=True,cwd=root,timeout=20)
+                modified=modified.replace('set -euo pipefail','set -euo pipefail\nexport PATH="'+path+':$PATH"',1)
+                counter=(root/'counter').as_posix()
+                (binary/'flock').write_text('#!/bin/sh\nexit 0\n',encoding='utf-8',newline='\n');(binary/'flock').chmod(0o755)
+                systemctl='#!/bin/sh\nif [ "$1" = show ]; then printf "UnitFileState=enabled\\nActiveState=active\\n"; fi\n'
+                if failure=='reload':
+                    systemctl+='if [ "$1" = daemon-reload ] && [ ! -e "'+counter+'" ]; then touch "'+counter+'"; exit 19; fi\n'
+                systemctl+='exit 0\n'
+                (binary/'systemctl').write_text(systemctl,encoding='utf-8',newline='\n');(binary/'systemctl').chmod(0o755)
+                if failure=='syntax':(bundle/'aiql-host').write_text('if broken syntax\n')
+                elif failure=='write':
+                    adapter=binary/'install';adapter.write_text('#!/bin/sh\nif [ "$1" != -d ]; then echo injected_write_failure >&2; exit 19; fi\nexec /usr/bin/install "$@"\n',encoding='utf-8',newline='\n');adapter.chmod(0o755)
+                elif failure=='second_controller':
+                    adapter=binary/'mv'
+                    adapter.write_text('#!/bin/sh\ncount=$(cat "'+counter+'" 2>/dev/null || echo 0)\ncount=$((count+1))\nprintf "%s" "$count" > "'+counter+'"\nif [ "$count" -eq 3 ]; then exit 19; fi\nexec /usr/bin/mv "$@"\n',encoding='utf-8',newline='\n');adapter.chmod(0o755)
+                installer=bundle/'install-control';installer.write_text(modified,encoding='utf-8',newline='\n')
+                result=subprocess.run([bash,str(installer),str(new_config)],text=True,capture_output=True,cwd=root,timeout=20)
                 self.assertNotEqual(result.returncode,0)
-                self.assertEqual((target/'aiql-host').read_text(),'original-controller')
-                self.assertEqual(list(target.glob('.aiql-host.*')),[])
+                for path,original in originals.items():self.assertEqual(path.read_text(),original,result.stdout+result.stderr)
+                if failure in ('second_controller','reload'):self.assertIn('rollback=true',result.stderr)
+                if failure=='write':self.assertIn('injected_write_failure',result.stderr)
+                if failure=='syntax':self.assertIn('syntax',result.stderr)
+                self.assertEqual(list(state_dir.glob('control-install.*')),[])
+                self.assertEqual(list(root.rglob('.aiql-install.*')),[])
 
 if __name__=='__main__':unittest.main()

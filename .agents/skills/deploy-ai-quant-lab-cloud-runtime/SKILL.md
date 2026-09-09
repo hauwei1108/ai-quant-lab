@@ -17,6 +17,7 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - `workspace/decisions/2026-08-11-aws-host-native-shioaji-broker.md`
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`
+- deploy/aws/prepare-host-control.py 與 deploy/host/install-control；修改 Host 行為時才讀 deploy/host/aiql-host／aiql-watchdog。
 - `deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`
 - `.github/workflows/cloud-deploy.yml`
@@ -59,7 +60,7 @@ Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 - 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，必須完成對應完整 Paper 流程與 Operational Release。
 
 1. 在可驗證批次邊界 commit 並 push 候選分支；確認 CI 測試通過。
-2. `.github/workflows/cloud-runtime.yml` 只建置指定 `runtime|dashboard` 映像、掃描 child digest，不部署。要發布時，另 dispatch `.github/workflows/cloud-deploy.yml`，明確提供已驗證 digest 與 `development|dashboard|paper` 目標；一般 push 不發布，省略目標不能預設為 Paper。
+2. `.github/workflows/cloud-runtime.yml` 只建置指定 runtime|dashboard 映像（host-control 只建置 Host 程式包）、掃描 child digest，不部署。要發布時，另 dispatch `.github/workflows/cloud-deploy.yml`，明確提供已驗證 digest 與 `development|dashboard|paper` 目標；一般 push 不發布，省略目標不能預設為 Paper。
 3. Development／Dashboard 只變更自己的版本與程序，失敗恢復原目標，並核對 Paper image／Context／timers／Broker 與 Live 狀態不變。它們不要求 Paper 暫停、Broker 驗證或交易週期。
 4. Paper 先做隔離候選 Runtime health，之後才取得 Paper 發布鎖、執行真實 Shioaji 唯讀驗證及 Paper exact-digest health。此健康檢查不替代指定策略的完整安全驗證。Paper 發布不再替換 Development。
 5. 失敗時確認 Workflow 為 failed，舊 Paper exact digest 仍 healthy；若 rollback 失敗，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
@@ -88,3 +89,5 @@ Owner 使用手機時，Agent 必須自行啟動 AWS IAM Identity Center 的 dev
 第一句先說使用者主目標是否達成。原目標包含新策略或新版本時，部署成功或原 Paper 恢復只是支援步驟，必須另核對指定策略／版本與原定完成條件；不能將尚未切換、尚未啟動或未觀察的完整交易日說成已完成。若原目標僅是安全回滾或恢復服務，必要終態驗證通過即可完成，不要求再次部署。
 
 回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Paper／Live／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。
+
+Host control 更新：以 prepare-host-control.py 從版本化 Source 產生可重現包，先上傳 artifact bucket 的 infrastructure/host-control/<sha>.tar.gz，再將該 SHA 傳入同次 CloudFormation change set 的 HostControlBundleSHA256。檢查短 bootstrap 先驗包的 SHA，再執行原子 installer；不要把控制程式重新塞回 SSM 參數，也不要為了 Host 程式包重建 Paper 映像。保留仍被活動 Stack 引用的包。

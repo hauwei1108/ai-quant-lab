@@ -1,0 +1,8 @@
+[Unit]
+Description=Check AI Quant Lab Paper container every five minutes
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -22,3 +22,5 @@ Source → 指定 build target → immutable digest → 指定發布目標 → �
 最小影響檢查只包含 Docker targets、正式 workflows、Host 控制、SSM／IAM 的指定入口、Dashboard 唯讀資料相容性及直接測試。不修改策略、Risk／Broker 交易邏輯、帳戶權限、入金或 Live。
 
 候選 QA 使用私有檔案 namespace 與 SQLite 控制演練，不複製正式 Release 狀態機。獨立 QA 只產生候選 Decision，正式准入必須另取得同 Context 的 canonical Paper 短演練。候選可唯讀掛載該版本的 definition／state／admission 三個凍結資料檔；它們不覆蓋程式或規則，也不因測試通過而安裝到 Paper。策略實際切換仍暫停。
+
+SSM Association 的參數有 65,536-byte 實際上限。Host Source 改為版本化程式包與短 bootstrap，沿用既有 artifact bucket／IAM／change set；以 deterministic package SHA 綁定 Root installer，所有輸入先校驗與暫存後再替換，不以壓縮 inline 字串延續原耦合。

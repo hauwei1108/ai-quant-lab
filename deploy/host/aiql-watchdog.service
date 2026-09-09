@@ -1,0 +1,6 @@
+[Unit]
+Description=AI Quant Lab Paper container watchdog
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-watchdog
