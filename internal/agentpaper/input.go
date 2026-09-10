@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 )
 
@@ -26,6 +27,10 @@ type InputSnapshot struct {
 	ExactImageDigest        string               `json:"exact_image_digest"`
 	TaskContextSHA256       string               `json:"task_context_sha256"`
 	Strategy                StrategyBinding      `json:"strategy"`
+	Candidates              []DailyCandidate     `json:"candidates,omitempty"`
+	Selection               DailySelectionSource `json:"selection,omitempty"`
+	CashOnlyReason          string               `json:"cash_only_reason,omitempty"`
+	SelectorSHA256          string               `json:"selector_sha256,omitempty"`
 	MarketRoots             []MarketEvidenceRoot `json:"market_roots"`
 	MarketBundleSHA256      string               `json:"market_bundle_sha256"`
 	PremarketDecisionSHA256 string               `json:"premarket_decision_sha256,omitempty"`
@@ -83,19 +88,23 @@ func LoadInputSnapshot(path string) (InputSnapshot, string, error) {
 }
 
 func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now time.Time) error {
-	return validateInputSnapshot(repositoryRoot, snapshot, now, "tmf-foreign-options-agreement-only", "0.1.0", []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"})
+	return validateInputSnapshot(repositoryRoot, snapshot, now, "tmf-foreign-options-agreement-only", "0.1.0", []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}, nil)
 }
 
 func ValidateInputSnapshotForContext(repositoryRoot string, snapshot InputSnapshot, contextValue ExecutionContext, now time.Time) error {
-	return validateInputSnapshot(repositoryRoot, snapshot, now, contextValue.StrategyID(), contextValue.StrategyVersion(), contextValue.MarketEvidenceRoots())
+	return validateInputSnapshot(repositoryRoot, snapshot, now, contextValue.StrategyID(), contextValue.StrategyVersion(), contextValue.MarketEvidenceRoots(), contextValue.DailyStrategies())
 }
 
-func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now time.Time, strategyID, strategyVersion string, roots []string) error {
+func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now time.Time, strategyID, strategyVersion string, roots []string, profiles []DailyStrategy) error {
 	now = now.In(taipeiLocation())
 	issued := snapshot.IssuedAt.In(taipeiLocation())
 	expires := snapshot.ExpiresAt.In(taipeiLocation())
 	positionAsOf := snapshot.Position.AsOf.In(taipeiLocation())
-	if snapshot.SchemaVersion != 2 || snapshot.TradingDate != now.Format(time.DateOnly) || !validDate(snapshot.TradingDate) ||
+	schema := 2
+	if len(profiles) > 0 {
+		schema = 3
+	}
+	if snapshot.SchemaVersion != schema || snapshot.TradingDate != now.Format(time.DateOnly) || !validDate(snapshot.TradingDate) ||
 		!identifierPattern.MatchString(snapshot.OperationalReleaseID) || !imageDigestPattern.MatchString(snapshot.ExactImageDigest) ||
 		!hashPattern.MatchString(snapshot.TaskContextSHA256) || !snapshot.Simulation || snapshot.LiveEffect != "none" {
 		return fmt.Errorf("%w: input identity", ErrInvalidDecision)
@@ -106,13 +115,40 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	if !snapshot.Position.Verified || !snapshot.Position.IdentifiersRedacted || snapshot.Position.Contracts < -1 || snapshot.Position.Contracts > 1 || positionAsOf.After(now) || positionAsOf.Before(issued.Add(-5*time.Minute)) || positionAsOf.After(issued.Add(5*time.Minute)) {
 		return fmt.Errorf("%w: Paper position", ErrInvalidDecision)
 	}
-	if snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
-		return fmt.Errorf("%w: exact strategy", ErrInvalidDecision)
+	if schema == 3 {
+		if len(snapshot.Candidates) != len(profiles) || snapshot.Selection.Validate(profiles) != nil {
+			return fmt.Errorf("%w: daily candidates or selection source", ErrInvalidDecision)
+		}
+		for index, candidate := range snapshot.Candidates {
+			if !reflect.DeepEqual(candidate.DailyStrategy, profiles[index]) || candidate.Eligible && candidate.Reason != "" || !candidate.Eligible && candidate.Reason != "paper_observation_missing" {
+				return fmt.Errorf("%w: candidate availability", ErrInvalidDecision)
+			}
+		}
+		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "selector_unavailable" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy" && snapshot.CashOnlyReason != "manual_strategy_unavailable") {
+			return fmt.Errorf("%w: cash-only input", ErrInvalidDecision)
+		}
+		if snapshot.Phase == PhasePremarket && snapshot.Strategy != (StrategyBinding{}) {
+			return fmt.Errorf("%w: premarket input already selected a strategy", ErrInvalidDecision)
+		}
+		if snapshot.Phase == PhaseIntraday && snapshot.Strategy != (StrategyBinding{}) {
+			found := false
+			for _, profile := range profiles {
+				found = found || profile.Strategy == snapshot.Strategy
+			}
+			if !found {
+				return fmt.Errorf("%w: intraday selected strategy", ErrInvalidDecision)
+			}
+		}
+	} else {
+		if len(snapshot.Candidates) != 0 || snapshot.Selection != (DailySelectionSource{}) || snapshot.CashOnlyReason != "" || snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
+			return fmt.Errorf("%w: exact strategy", ErrInvalidDecision)
+		}
+		if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {
+			return err
+		}
 	}
-	if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {
-		return err
-	}
-	if len(roots) == 0 || len(snapshot.MarketRoots) != len(roots) || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
+	marketUnavailable := schema == 3 && snapshot.CashOnlyReason == "market_data_unavailable"
+	if len(roots) == 0 || !marketUnavailable && len(snapshot.MarketRoots) != len(roots) || marketUnavailable && len(snapshot.MarketRoots) != 0 || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
 		return fmt.Errorf("%w: market evidence", ErrInvalidDecision)
 	}
 	seen := map[string]bool{}
@@ -136,7 +172,7 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	}
 	switch snapshot.Phase {
 	case PhasePremarket:
-		if snapshot.PremarketDecisionSHA256 != "" || snapshot.Position.Contracts != 0 || !snapshot.NewRiskPermitted || snapshot.IntradayQuote != (MarketQuote{}) {
+		if snapshot.PremarketDecisionSHA256 != "" || snapshot.Position.Contracts != 0 || !snapshot.NewRiskPermitted && snapshot.CashOnlyReason == "" || snapshot.IntradayQuote != (MarketQuote{}) {
 			return fmt.Errorf("%w: premarket input", ErrInvalidDecision)
 		}
 	case PhaseIntraday:
@@ -161,6 +197,21 @@ func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision 
 	}
 	if decision.Phase == PhaseIntraday && decision.Action != ActionHold && decision.Action != ActionFlatten {
 		return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
+	}
+	if snapshot.SchemaVersion == 3 && requiresStrategy(decision.Action) {
+		if snapshot.Phase == PhaseIntraday && decision.Strategy != snapshot.Strategy {
+			return fmt.Errorf("%w: intraday strategy switch", ErrInvalidDecision)
+		}
+		if snapshot.Selection.Mode == "manual" && (decision.Strategy.ID != snapshot.Selection.StrategyID || decision.Strategy.Version != snapshot.Selection.StrategyVersion) {
+			return fmt.Errorf("%w: manual strategy choice differs", ErrInvalidDecision)
+		}
+		found := false
+		for _, profile := range snapshot.Candidates {
+			found = found || profile.Eligible && profile.Strategy == decision.Strategy
+		}
+		if !found {
+			return fmt.Errorf("%w: strategy outside daily candidates", ErrInvalidDecision)
+		}
 	}
 	if decision.Action == ActionHold {
 		expectedPosition := 1

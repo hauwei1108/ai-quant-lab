@@ -2,6 +2,8 @@ package agentpaperexecution
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -74,18 +76,29 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if _, err = plan.Resolve(paperday.ActionSession, now); err != nil {
 		return AgentSessionResult{}, err
 	}
-	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
+	premarket, premarketSHA, err := agentpaper.LoadDecisionWithSHA(config.PremarketDecision)
 	if err != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
 	}
 	if err = validateRuntimeDecisionInput(config.RepositoryRoot, config.PremarketInputSnapshot, config.RunningImageDigest, "", contextValue, contextSHA, premarket); err != nil {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent input binding required")
 	}
+	contextValue, err = contextValue.ForDecision(premarket)
+	if err != nil {
+		return AgentSessionResult{}, err
+	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
 	defer store.Close()
+	if contextValue.IsDailySelection() {
+		accepted, found, readErr := store.AcceptedDailyDecision(ctx, premarket.TradingDate, premarket.Phase)
+		decisionDigest, inputDigest := sha256.Sum256(accepted.DecisionBytes), sha256.Sum256(accepted.InputBytes)
+		if readErr != nil || !found || hex.EncodeToString(decisionDigest[:]) != premarketSHA || hex.EncodeToString(inputDigest[:]) != premarket.Binding.InputSnapshotSHA256 {
+			return AgentSessionResult{}, fmt.Errorf("canonical daily decision is required before opening the execution path")
+		}
+	}
 	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.ReleaseID(), TradingDate: premarket.TradingDate, At: now})
 	if err != nil {
 		return AgentSessionResult{}, err
@@ -202,6 +215,12 @@ func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionC
 	}
 	if owner, ok := broker.(interface{ ExecutionTaskID() string }); ok {
 		taskID = owner.ExecutionTaskID()
+	}
+	if contextErr == nil && contextValue.IsDailySelection() {
+		contextValue, err = contextValue.ForExecutionOwner(taskID)
+		if err != nil {
+			return err
+		}
 	}
 	if contextErr != nil {
 		if !config.FailureTriggered {

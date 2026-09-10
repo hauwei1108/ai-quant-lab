@@ -880,7 +880,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
 
     def test_agent_paper_uses_local_validated_inbox_and_starts_disabled(self) -> None:
         script = self.agent_paper_script
-        self.assertIn('target="$INBOX_ROOT/$trading_date/$phase.json"', script)
+        self.assertIn('target="$inbox_root/$trading_date/$phase.json"', script)
         self.assertIn("run_decision_container", script)
         self.assertNotIn("paper-decisions/$trading_date/$phase.json", script)
         self.assertIn("quant-cloud-runtime paper-day eod-safety", script)

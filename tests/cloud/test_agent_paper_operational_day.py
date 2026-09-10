@@ -519,7 +519,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         preparation_gate = source[source.index('case "$action" in'):source.index('case "$action" in', source.index('case "$action" in') + 1)]
         self.assertIn("rehearse|rehearse-input|prepare-release)", preparation_gate)
         activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release)", 1)[1]
-        self.assertIn("activate|replay-entry", activation_gate)
+        self.assertIn("activate|activate-daily|replay-entry", activation_gate)
         self.assertIn('test ! -e "$RECOVERY_GATE"', activation_gate)
         self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', source)
 
@@ -658,11 +658,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         daily_end = source.index("create_trial_paper_decision() {", daily_start)
         daily = source[daily_start:daily_end]
         self.assertIn(
-            'run_decision_container "$phase" codex "" "" "" "$RUNTIME_CONTEXT_HOST"',
+            'run_decision_container "$phase" codex "$input_target" "$(dirname "$output")" "$premarket_host" "$context_host"',
             daily,
         )
         self.assertIn(
-            'run_decision_container "$phase" fallback "" "" "" "$RUNTIME_CONTEXT_HOST"',
+            'run_decision_container "$phase" fallback "$input_target" "$(dirname "$output")" "$premarket_host" "$context_host"',
             daily,
         )
         self.assertNotIn(
@@ -1045,7 +1045,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
     def test_aws_stages_and_revalidates_the_exact_input_with_each_decision(self):
         template = paper_runtime_source()
-        self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)
+        self.assertIn('input_target="$inbox_root/$trading_date/$phase.input.json"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"', template)
         self.assertEqual(template.count("--require-runtime-image"), 2)

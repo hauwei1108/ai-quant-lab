@@ -2473,6 +2473,7 @@ tools:
       - qa runtime-smoke
       - qa fault-probe
       - paper-decision submit
+      - paper-daily-prepare
       - paper-trial prepare|preview|preview-context|qa-candidate|qa-finalize|switch-capability|admit|switch-event
       - provisional-paper assess
     authority:

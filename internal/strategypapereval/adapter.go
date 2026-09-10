@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 
@@ -128,7 +129,13 @@ func decode(request runtimeintegration.PaperEvaluationRequest, envelope contract
 		}
 		guard = &runtime.OpeningGapGuard{ExecutionDate: *g.ExecutionDate, Contract: *g.Contract, PriorClose: *g.PriorClose, MaximumDirectionalGapReturn: *g.MaximumDirectionalGapReturn}
 	}
-	return runtimeintegration.EvaluationResult{Identity: request.Identity, Product: request.Product, Session: request.Session, AsOf: request.AsOf, Window: runtimeintegration.EvaluationWindow{ConfigStartDate: optional(window.ConfigStartDate), ConfigEndDate: optional(window.ConfigEndDate), MarketDataCutoff: *window.MarketDataCutoff, HistoricalConfigUnchanged: true}, Signal: runtimeintegration.EvaluatedSignal{Raw: *data.RawSignal, Effective: *data.EffectiveSignal, OpeningGapGuard: guard}, Authority: runtimeintegration.PaperReadOnlyAuthority(), Evidence: refs}, nil
+	var stop float64
+	if len(data.ProtectiveStopDistancePoints) > 0 && string(data.ProtectiveStopDistancePoints) != "null" {
+		if json.Unmarshal(data.ProtectiveStopDistancePoints, &stop) != nil || math.IsNaN(stop) || math.IsInf(stop, 0) || stop < 0 || *data.EffectiveSignal != "flat" && stop == 0 {
+			return runtimeintegration.EvaluationResult{}, ErrInvalidResponse
+		}
+	}
+	return runtimeintegration.EvaluationResult{PortfolioEligible: data.PortfolioEligible != nil && *data.PortfolioEligible, Identity: request.Identity, Product: request.Product, Session: request.Session, AsOf: request.AsOf, Window: runtimeintegration.EvaluationWindow{ConfigStartDate: optional(window.ConfigStartDate), ConfigEndDate: optional(window.ConfigEndDate), MarketDataCutoff: *window.MarketDataCutoff, HistoricalConfigUnchanged: true}, Signal: runtimeintegration.EvaluatedSignal{ID: *data.SignalID, ArtifactPath: *data.Artifact, ArtifactSHA256: *data.SHA256, ProtectiveStopDistancePoints: stop, Raw: *data.RawSignal, Effective: *data.EffectiveSignal, OpeningGapGuard: guard}, Authority: runtimeintegration.PaperReadOnlyAuthority(), Evidence: refs}, nil
 }
 
 func evidence(items []map[string]any) ([]runtimeintegration.EvidenceReference, error) {

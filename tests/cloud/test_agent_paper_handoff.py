@@ -61,7 +61,9 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("ARG CODEX_VERSION=0.149.1", dockerfile)
         self.assertIn("HOME=/home/aiql", dockerfile)
         self.assertIn('exec.CommandContext(ctx, "codex"', runner)
-        self.assertIn('"--model", "gpt-5.6-sol"', runner)
+        self.assertIn('"--model", model', runner)
+        selector = __import__("json").loads((ROOT / "workspace/automation/selector/paper-selector-1.0.0.json").read_bytes())
+        self.assertEqual(selector["model"], "gpt-5.6-sol")
         self.assertIn("model_reasoning_effort", runner)
         self.assertIn("[shell_environment_policy]", runner)
         self.assertIn(

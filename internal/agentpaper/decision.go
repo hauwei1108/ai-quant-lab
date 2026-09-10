@@ -187,21 +187,26 @@ func finitePositive(value float64) bool {
 }
 
 func LoadDecision(path string) (Decision, error) {
+	value, _, err := LoadDecisionWithSHA(path)
+	return value, err
+}
+
+func LoadDecisionWithSHA(path string) (Decision, string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
-		return Decision{}, ErrInvalidDecision
+		return Decision{}, "", ErrInvalidDecision
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var decision Decision
 	if err = decoder.Decode(&decision); err != nil {
-		return Decision{}, ErrInvalidDecision
+		return Decision{}, "", ErrInvalidDecision
 	}
 	var trailing any
 	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return Decision{}, ErrInvalidDecision
+		return Decision{}, "", ErrInvalidDecision
 	}
-	return decision, nil
+	return decision, digest(raw), nil
 }
 
 func validatePhase(decision Decision) error {

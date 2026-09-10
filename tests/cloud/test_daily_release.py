@@ -1,0 +1,123 @@
+"""The production migration with isolated Docker/systemd and real recovery files."""
+import importlib.util
+import json
+import subprocess
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+from tests.cloud import test_paper_switch_host as host_fixture
+from tests.cloud.test_paper_switch import ROOT, IMAGE, switcher
+
+sys.modules["paper_switch"] = switcher
+spec = importlib.util.spec_from_file_location("daily_platform_release", ROOT / "deploy/host/daily_release.py")
+daily = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(daily)
+NEW_IMAGE = IMAGE[:-64] + "b" * 64
+
+
+class DailyMigrationTests(unittest.TestCase):
+    def setUp(self):
+        host_fixture.HostAdapterTests.setUp(self)
+        self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}}
+        self.migration_failure = None
+        self.crash = False
+
+    def call(self, *command, input=None):
+        if command[:2] == ("/usr/local/bin/aiql-host", "release"):
+            self.calls.append(command)
+            (self.host.deployments / "paper.current").write_text(command[2])
+            self.container["Config"]["Image"] = command[2]
+            self.fail("release")
+            return ""
+        if command[:2] == ("/usr/local/bin/aiql-agent-paper", "activate-daily"):
+            self.calls.append(command)
+            raw = json.dumps({"daily_context_schema_version": 1, "operational_release_id": command[2]}).encode()
+            (self.host.runtime / switcher.CONTEXTS[0]).write_bytes(raw)
+            for unit in switcher.FIXED:
+                self.timers[unit] = {"UnitFileState": "enabled", "ActiveState": "active"}
+                self.fail("activate")
+            self.fail("all_timers")
+            return ""
+        if command[:2] == ("/usr/local/bin/aiql-agent-paper", "recovery-status"):
+            self.assertTrue(all(value == {"UnitFileState": "disabled", "ActiveState": "inactive"} for value in self.timers.values()), "real recovery-status requires every timer paused")
+        return host_fixture.HostAdapterTests.call(self, *command, input=input)
+
+    def fail(self, phase):
+        if self.migration_failure == phase:
+            self.migration_failure = None
+            if self.crash:
+                raise KeyboardInterrupt("process interrupted after mutation")
+            raise RuntimeError("injected " + phase)
+
+    def test_migrate_and_retry_install_once_and_restore_four_timers(self):
+        self.assertFalse(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertTrue(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
+        self.assertIsNone(self.host.pending())
+        self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+
+    def test_failure_after_image_or_partial_activation_restores_original(self):
+        for phase in ("release", "activate"):
+            with self.subTest(phase=phase):
+                before = self.host.snapshot()
+                self.migration_failure = phase
+                with self.assertRaises(RuntimeError):
+                    daily.migrate(self.metadata, self.host)
+                self.assertEqual(self.host.snapshot(), before)
+                self.assertIsNone(self.host.pending())
+
+    def test_interruption_after_image_or_partial_activation_recovers_on_same_entry(self):
+        self.migration_failure, self.crash = "release", True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata, self.host)
+        self.assertIsNotNone(self.host.pending())
+        self.assertFalse(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+        self.assertIsNone(self.host.pending())
+
+    def test_interruption_with_partial_timers_restores_then_completes(self):
+        self.migration_failure, self.crash = "activate", True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata, self.host)
+        self.assertFalse(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+
+    def test_interruption_after_all_timers_completes_without_redeploying(self):
+        self.migration_failure, self.crash = "all_timers", True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata, self.host)
+        self.assertTrue(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
+        self.assertIsNone(self.host.pending())
+
+    def test_unknown_broker_never_restores_even_if_next_probe_would_be_flat(self):
+        original = self.old_context
+        self.flat = False
+        with self.assertRaises(switcher.UnsafeState):
+            daily.migrate(self.metadata, self.host)
+        self.flat = True
+        with self.assertRaises(switcher.UnsafeState):
+            daily.migrate(self.metadata, self.host)
+        self.assertTrue(self.host.gate.exists())
+        self.assertEqual((self.host.runtime / switcher.CONTEXTS[0]).read_bytes(), original)
+        self.assertFalse(any(value["ActiveState"] == "active" for value in self.timers.values()))
+        self.assertFalse(any("release" in command for command in self.calls))
+
+    def test_release_timeout_terminates_group_and_cannot_enter_rollback(self):
+        child = Mock(pid=12345, returncode=-15)
+        child.communicate.side_effect = [subprocess.TimeoutExpired("release", 900), ("", "")]
+        with patch.object(daily.subprocess, "Popen", return_value=child), patch.object(daily.os, "killpg", create=True) as kill, patch.object(daily.signal, "SIGKILL", 9, create=True):
+            with self.assertRaises(switcher.UnsafeState):
+                daily.DailyHost().call("/usr/local/bin/aiql-host", "release", NEW_IMAGE)
+            kill.assert_called_once_with(12345, daily.signal.SIGTERM)
+        original_call = self.host.call
+        def timeout(*args, **kwargs):
+            if args[:2] == ("/usr/local/bin/aiql-host", "release"):
+                raise switcher.UnsafeState("unknown release terminal state")
+            return original_call(*args, **kwargs)
+        self.host.call = timeout
+        with self.assertRaises(switcher.UnsafeState):
+            daily.migrate(self.metadata, self.host)
+        self.assertTrue(self.host.gate.exists())
+        self.assertIsNotNone(self.host.pending())

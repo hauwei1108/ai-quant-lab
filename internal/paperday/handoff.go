@@ -15,6 +15,7 @@ type DecisionReceipt struct {
 	Phase                agentpaper.Phase  `json:"phase"`
 	Action               agentpaper.Action `json:"action"`
 	InputSHA256          string            `json:"input_sha256"`
+	DecisionSHA256       string            `json:"decision_sha256"`
 	OperationalReleaseID string            `json:"operational_release_id"`
 	Simulation           bool              `json:"simulation"`
 	LiveEffect           string            `json:"live_effect"`
@@ -50,22 +51,34 @@ func (h *Handoff) Accept(inputPath, decisionPath, contextPath, premarketPath str
 	if contextErr != nil || providedSHA != h.contextSHA || providedContext.TaskID() != h.runtimeContext.TaskID() || providedContext.ReleaseID() != h.runtimeContext.ReleaseID() {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	decision, err := agentpaper.LoadDecision(decisionPath)
-	if err != nil || h.runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, decision, h.now()) != nil {
+	decision, decisionSHA, err := agentpaper.LoadDecisionWithSHA(decisionPath)
+	runtimeContext := h.runtimeContext
+	if err == nil && runtimeContext.IsDailySelection() && decision.Phase == agentpaper.PhaseIntraday {
+		premarket, loadErr := agentpaper.LoadDecision(premarketPath)
+		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != decision.TradingDate || runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, premarket, premarket.IssuedAt) != nil {
+			return DecisionReceipt{}, agentpaper.ErrInvalidDecision
+		}
+		runtimeContext, err = runtimeContext.ForDecision(premarket)
+	}
+	if err != nil || runtimeContext.ValidateDecision(h.repositoryRoot, h.contextSHA, decision, h.now()) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
 	snapshot, inputSHA, err := agentpaper.LoadInputSnapshot(inputPath)
-	if err != nil || agentpaper.ValidateInputSnapshotForContext(h.repositoryRoot, snapshot, h.runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, h.runningImageDigest) != nil {
+	if err != nil || agentpaper.ValidateInputSnapshotForContext(h.repositoryRoot, snapshot, runtimeContext, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, inputSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, h.runningImageDigest) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, h.runtimeContext, h.contextSHA) != nil {
+	if decision.Phase == agentpaper.PhaseIntraday && validatePremarketBinding(h.repositoryRoot, premarketPath, snapshot, runtimeContext, h.contextSHA) != nil {
 		return DecisionReceipt{}, agentpaper.ErrInvalidDecision
 	}
-	expectedLoss := h.expectedMaximumPlannedLossTWD()
+	selectedContext, err := runtimeContext.ForDecision(decision)
+	if err != nil {
+		return DecisionReceipt{}, err
+	}
+	expectedLoss := selectedContext.MaximumPlannedLossTWD()
 	if decision.Limits.MaximumContracts != h.plan.Limits.MaximumTotalContracts || decision.Limits.MaximumPlannedLossTWD != expectedLoss {
 		return DecisionReceipt{}, fmt.Errorf("%w: decision authority", ErrAuthorityExceeded)
 	}
-	return DecisionReceipt{TradingDate: decision.TradingDate, Phase: decision.Phase, Action: decision.Action, InputSHA256: inputSHA, OperationalReleaseID: h.runtimeContext.ReleaseID(), Simulation: true, LiveEffect: "none"}, nil
+	return DecisionReceipt{TradingDate: decision.TradingDate, Phase: decision.Phase, Action: decision.Action, InputSHA256: inputSHA, DecisionSHA256: decisionSHA, OperationalReleaseID: h.runtimeContext.ReleaseID(), Simulation: true, LiveEffect: "none"}, nil
 }
 
 func (h *Handoff) expectedMaximumPlannedLossTWD() float64 {

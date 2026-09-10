@@ -13,6 +13,8 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
@@ -28,6 +30,8 @@ type AgentInputConfig struct {
 	PreserveBrokerContext bool
 	Now                   func() time.Time
 	OperationLog          operationlog.Recorder
+	DBPath                string
+	CashOnlyReason        string
 }
 
 type inputSnapshotBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
@@ -76,6 +80,16 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("active Agent Paper context required")
 	}
+	if contextValue.IsDailySelection() && config.Phase == agentpaper.PhaseIntraday {
+		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
+		if loadErr != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
+			return agentpaper.InputSnapshot{}, "", agentpaper.ErrInvalidDecision
+		}
+		contextValue, err = contextValue.ForDecision(premarket)
+		if err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
+	}
 	cycleID := "agent-paper-" + now.Format("20060102")
 	stage = "broker_context"
 	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now})
@@ -95,13 +109,21 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	stage = "market_evidence"
 	marketRoots, err := agentInputMarketRoots(config.RepositoryRoot, contextValue.MarketEvidenceRoots())
-	if err != nil {
+	if err != nil && !contextValue.IsDailySelection() {
 		return agentpaper.InputSnapshot{}, "", err
 	}
+	cashReason := ""
+	if contextValue.IsDailySelection() && (err != nil || config.CashOnlyReason == "market_data_unavailable") && config.Phase == agentpaper.PhasePremarket {
+		cashReason = "market_data_unavailable"
+		marketRoots = nil
+	}
 	stage = "strategy_binding"
-	strategy, err := agentInputStrategy(config.RepositoryRoot, contextValue)
-	if err != nil {
-		return agentpaper.InputSnapshot{}, "", err
+	var strategy agentpaper.StrategyBinding
+	if !contextValue.IsDailySelection() {
+		strategy, err = agentInputStrategy(config.RepositoryRoot, contextValue)
+		if err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
 	}
 	snapshot := agentpaper.InputSnapshot{
 		SchemaVersion: 2, TradingDate: now.Format(time.DateOnly), Phase: config.Phase,
@@ -112,6 +134,53 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		Position:           agentpaper.PaperPosition{Verified: true, AsOf: position.AsOf, Contracts: position.Position, DailyRealizedPNLTWD: position.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: position.DailyUnrealizedPNLTWD, IdentifiersRedacted: true},
 		NewRiskPermitted:   config.Phase == agentpaper.PhasePremarket && position.Position == 0,
 		Simulation:         true, LiveEffect: "none",
+	}
+	if contextValue.IsDailySelection() {
+		if config.DBPath == "" {
+			return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
+		}
+		store, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
+		if openErr != nil {
+			return agentpaper.InputSnapshot{}, "", openErr
+		}
+		defer store.Close()
+		snapshot.SchemaVersion = 3
+		_, snapshot.SelectorSHA256, err = paperday.LoadSelectorConfig(config.RepositoryRoot)
+		if err != nil {
+			if config.Phase == agentpaper.PhasePremarket && cashReason == "" {
+				cashReason = "selector_unavailable"
+			}
+		}
+		snapshot.Selection, err = store.DailySelectionSource(ctx, snapshot.TradingDate)
+		if err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
+		eligible := 0
+		for _, profile := range contextValue.DailyStrategies() {
+			candidate := agentpaper.DailyCandidate{DailyStrategy: profile, Eligible: true}
+			if proofErr := store.VerifyDailyStrategyObservation(ctx, profile, snapshot.TradingDate); proofErr != nil {
+				if !errors.Is(proofErr, opsruntime.ErrPaperObservationRequired) {
+					return agentpaper.InputSnapshot{}, "", proofErr
+				}
+				candidate.Eligible, candidate.Reason = false, "paper_observation_missing"
+			} else if snapshot.Selection.Mode == "ai" || snapshot.Selection.StrategyID == profile.Strategy.ID && snapshot.Selection.StrategyVersion == profile.Strategy.Version {
+				eligible++
+			}
+			snapshot.Candidates = append(snapshot.Candidates, candidate)
+		}
+		if eligible == 0 && cashReason == "" {
+			cashReason = "no_proven_strategy"
+			if snapshot.Selection.Mode == "manual" {
+				cashReason = "manual_strategy_unavailable"
+			}
+		}
+		if config.Phase == agentpaper.PhasePremarket {
+			if snapshot.Selection.IsCash() && cashReason != "market_data_unavailable" {
+				cashReason = "manual_cash"
+			}
+			snapshot.CashOnlyReason = cashReason
+			snapshot.NewRiskPermitted = cashReason == "" && position.Position == 0
+		}
 	}
 	if config.Phase == agentpaper.PhaseIntraday {
 		stage = "intraday_quote"
@@ -124,6 +193,9 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
 		if loadErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
 			return agentpaper.InputSnapshot{}, "", fmt.Errorf("valid same-day premarket decision required")
+		}
+		if contextValue.IsDailySelection() {
+			snapshot.Strategy = premarket.Strategy
 		}
 		snapshot.PremarketDecisionSHA256, err = fileSHA(config.PremarketDecision)
 		if err != nil {

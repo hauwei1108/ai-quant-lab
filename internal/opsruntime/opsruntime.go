@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -121,6 +122,31 @@ func Open(ctx context.Context, config OpenConfig) (*Store, error) {
 		return nil, err
 	}
 	return open(ctx, config, migrationsDir)
+}
+
+// OpenReadOnly is used by candidate preparation against canonical evidence.
+// It cannot create a database, migrate a schema or append a runtime event.
+func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "mode=ro", OmitHost: true}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if _, err = db.ExecContext(ctx, "PRAGMA query_only = ON"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, path: absolute}, nil
 }
 
 func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store, error) {

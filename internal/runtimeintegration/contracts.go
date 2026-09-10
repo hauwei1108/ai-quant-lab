@@ -43,14 +43,15 @@ type StrategyIdentity struct {
 
 // EvaluationResult 保留評估的資料窗口、原始及有效訊號、權限與可驗證證據。
 type EvaluationResult struct {
-	Identity  StrategyIdentity
-	Product   string
-	Session   string
-	AsOf      string
-	Window    EvaluationWindow
-	Signal    EvaluatedSignal
-	Authority EvaluationAuthority
-	Evidence  []EvidenceReference
+	PortfolioEligible bool
+	Identity          StrategyIdentity
+	Product           string
+	Session           string
+	AsOf              string
+	Window            EvaluationWindow
+	Signal            EvaluatedSignal
+	Authority         EvaluationAuthority
+	Evidence          []EvidenceReference
 }
 
 type EvaluationWindow struct {
@@ -61,9 +62,13 @@ type EvaluationWindow struct {
 }
 
 type EvaluatedSignal struct {
-	Raw             string
-	Effective       string
-	OpeningGapGuard *runtime.OpeningGapGuard
+	ID                           string
+	ArtifactPath                 string
+	ArtifactSHA256               string
+	ProtectiveStopDistancePoints float64
+	Raw                          string
+	Effective                    string
+	OpeningGapGuard              *runtime.OpeningGapGuard
 }
 
 // EvaluationAuthority 必須保持 evaluate 結果沒有 Portfolio、Risk 或 Execution 授權。

@@ -1,0 +1,150 @@
+package agentpaper
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func dailyFixture(t *testing.T) (string, string, string, DailyRuntimeContext, []DailyStrategy) {
+	t.Helper()
+	root := t.TempDir()
+	write := func(path string, raw []byte) EvidenceReference {
+		target := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, raw, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		return EvidenceReference{Path: path, SHA256: digest(raw)}
+	}
+	decisionRef := write("workspace/decisions/2026-09-10-independent-component-releases.md", []byte("approved daily roster fixture"))
+	planRef := write("workspace/automation/definitions/paper-day-plan-3.0.0.yaml", []byte("frozen plan fixture"))
+	profiles := []DailyStrategy{}
+	for index, id := range []string{"strategy-a", "strategy-b"} {
+		writeStrategy(t, root, id, "1.0.0", "experimental_paper")
+		binding := validStrategyDecision(t, root, taipeiTime(t, "2026-08-14T08:15:00+08:00"), PhasePremarket, ActionEnter, id, "1.0.0").Strategy
+		profile := DailyStrategy{Strategy: binding, SignalConfig: write("workspace/research/cycles/fixture/"+id+".yaml", []byte("stop: 100\n")), MarketRoots: []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, MaximumPlannedLossTWD: 4000 - float64(index)*40, RoundTripCostsTWD: 80 + float64(index)*80, PaperObservation: PaperObservation{ReleaseID: "observed-" + id, CycleID: "agent-paper-20260813", TradingDate: "2026-08-13"}}
+		contractRaw, _ := json.Marshal(map[string]any{"paper_execution_contract_schema_version": 1, "strategy_id": id, "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "signal_config_reference": profile.SignalConfig, "market_evidence_roots": profile.MarketRoots, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": profile.MaximumPlannedLossTWD, "round_trip_costs_twd": profile.RoundTripCostsTWD, "simulation": true, "live_effect": "none"}})
+		contractRef := write("workspace/research/cycles/fixture/"+id+"-execution.json", contractRaw)
+		stateRaw, _ := json.Marshal(map[string]any{"strategy_id": id, "version": "1.0.0", "stage": "experimental_paper", "paper_execution_reference": contractRef})
+		stateRef := write("strategies/state/"+id+"/1.0.0.json", stateRaw)
+		profile.Strategy.StateSHA256 = stateRef.SHA256
+		profiles = append(profiles, profile)
+
+	}
+	rosterBytes, _ := json.Marshal(DailyRoster{SchemaVersion: 1, Strategies: profiles})
+	rosterRef := write("workspace/automation/runtime-control/rosters/fixture.json", rosterBytes)
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	image := "example/runtime@sha256:" + testSHA
+	value := DailyRuntimeContext{SchemaVersion: 1, ContextID: "paper-daily-selection", TaskID: "daily-selection", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000, NotBefore: now.Add(-time.Hour), ExpiresAt: now.AddDate(0, 1, 0), OperationalReleaseID: "one-platform-release", ExactImageDigest: image, DecisionSHA256: decisionRef.SHA256, RosterReference: rosterRef, PlanReference: planRef, Simulation: true, LiveEffect: "none"}
+	raw, _ := json.Marshal(value)
+	path := filepath.Join(root, "context.json")
+	if err := os.WriteFile(path, raw, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	return root, path, image, value, profiles
+}
+
+func TestDailyContextAllowsDifferentDaysWithoutChangingReleaseOrContext(t *testing.T) {
+	root, path, image, value, profiles := dailyFixture(t)
+	original, _ := os.ReadFile(path)
+	for index, profile := range profiles {
+		now := taipeiTime(t, "2026-08-14T08:15:00+08:00").AddDate(0, 0, index)
+		loaded, sha, err := LoadExecutionContext(path, root, image, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, profile.Strategy.ID, profile.Strategy.Version)
+		decision.TradingDate, decision.CycleID = now.Format(time.DateOnly), "agent-paper-"+now.Format("20060102")
+		decision.Signal.OpeningGapGuard.ExecutionDate = decision.TradingDate
+		decision.Limits.MaximumPlannedLossTWD = profile.MaximumPlannedLossTWD
+		decision.Binding = InputBinding{OperationalReleaseID: value.OperationalReleaseID, TaskContextSHA256: sha, InputSnapshotSHA256: testSHA}
+		if err = loaded.ValidateDecision(root, sha, decision, now); err != nil {
+			t.Fatal(err)
+		}
+		selected, err := loaded.ForDecision(decision)
+		if err != nil || selected.RoundTripCostsTWD() != profile.RoundTripCostsTWD || selected.MaximumPlannedLossTWD() != profile.MaximumPlannedLossTWD || loaded.ReleaseID() != value.OperationalReleaseID {
+			t.Fatalf("selected profile lost its frozen risk/cost: %v", err)
+		}
+		decision.Limits.MaximumPlannedLossTWD++
+		if selected.ValidateDecision(root, sha, decision, now) == nil {
+			t.Fatal("chooser changed frozen loss")
+		}
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(original) {
+		t.Fatal("daily choice rewrote the deployment Context")
+	}
+}
+
+func TestDailyManualAndAIChoicesShareMembershipChecks(t *testing.T) {
+	_, _, _, _, profiles := dailyFixture(t)
+	for _, source := range []DailySelectionSource{{Mode: "ai"}, {Mode: "manual", StrategyID: profiles[0].Strategy.ID, StrategyVersion: profiles[0].Strategy.Version}} {
+		if source.Validate(profiles) != nil {
+			t.Fatal("valid selection source rejected")
+		}
+	}
+	if (DailySelectionSource{Mode: "manual", StrategyID: "outside", StrategyVersion: "1.0.0"}).Validate(profiles) == nil {
+		t.Fatal("manual mode bypassed roster")
+	}
+	input := InputSnapshot{SchemaVersion: 3, TradingDate: "2026-08-14", Phase: PhasePremarket, IssuedAt: taipeiTime(t, "2026-08-14T08:15:00+08:00"), ExpiresAt: taipeiTime(t, "2026-08-14T08:35:00+08:00"), OperationalReleaseID: "release", TaskContextSHA256: testSHA, NewRiskPermitted: true, Selection: DailySelectionSource{Mode: "manual", StrategyID: profiles[0].Strategy.ID, StrategyVersion: "1.0.0"}}
+	for _, profile := range profiles {
+		input.Candidates = append(input.Candidates, DailyCandidate{DailyStrategy: profile, Eligible: true})
+	}
+	decision := Decision{TradingDate: input.TradingDate, Phase: PhasePremarket, IssuedAt: input.IssuedAt, Action: ActionEnter, Strategy: profiles[0].Strategy, Binding: InputBinding{OperationalReleaseID: "release", TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}}
+	if ValidateDecisionInput(input, testSHA, decision) != nil {
+		t.Fatal("manual A was rejected")
+	}
+	decision.Strategy = profiles[1].Strategy
+	if ValidateDecisionInput(input, testSHA, decision) == nil {
+		t.Fatal("manual A changed to B")
+	}
+	input.Selection = DailySelectionSource{Mode: "ai"}
+	if ValidateDecisionInput(input, testSHA, decision) != nil {
+		t.Fatal("AI B was rejected")
+	}
+	input.Candidates[1].Eligible = false
+	if ValidateDecisionInput(input, testSHA, decision) == nil {
+		t.Fatal("unproven B was accepted")
+	}
+}
+
+func TestDailyContextRejectsConfigurationDriftAndUnknownFields(t *testing.T) {
+	root, path, image, value, _ := dailyFixture(t)
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(value.RosterReference.Path)), []byte("changed"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadExecutionContext(path, root, image, now); err == nil {
+		t.Fatal("roster drift was accepted")
+	}
+	raw, _ := os.ReadFile(path)
+	var document map[string]any
+	_ = json.Unmarshal(raw, &document)
+	document["trial_date"] = "2026-08-14"
+	raw, _ = json.Marshal(document)
+	_ = os.WriteFile(path, raw, 0o640)
+	if _, _, err := LoadExecutionContext(path, root, image, now); err == nil {
+		t.Fatal("daily authority mixed with a trial date")
+	}
+}
+
+func TestDailyRosterCannotRepriceTheFrozenExecutionContract(t *testing.T) {
+	root, path, image, value, profiles := dailyFixture(t)
+	for _, change := range []func(*DailyStrategy){func(p *DailyStrategy) { p.RoundTripCostsTWD = 80 }, func(p *DailyStrategy) { p.MaximumPlannedLossTWD = 4000 }} {
+		candidate := append([]DailyStrategy(nil), profiles...)
+		change(&candidate[1])
+		raw, _ := json.Marshal(DailyRoster{SchemaVersion: 1, Strategies: candidate})
+		_ = os.WriteFile(filepath.Join(root, filepath.FromSlash(value.RosterReference.Path)), raw, 0o640)
+		value.RosterReference.SHA256 = digest(raw)
+		contextRaw, _ := json.Marshal(value)
+		_ = os.WriteFile(path, contextRaw, 0o640)
+		if _, _, err := LoadExecutionContext(path, root, image, taipeiTime(t, "2026-08-14T08:20:00+08:00")); err == nil {
+			t.Fatal("roster repriced the frozen strategy even after rebinding the roster hash")
+		}
+	}
+}

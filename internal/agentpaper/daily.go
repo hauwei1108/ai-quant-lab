@@ -1,0 +1,305 @@
+package agentpaper
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
+)
+
+// DailyRuntimeContext authorizes a bounded roster for an execution release.
+// Individual trading dates and selections belong to Decision, not this file.
+type DailyRuntimeContext struct {
+	SchemaVersion         int               `json:"daily_context_schema_version"`
+	ContextID             string            `json:"context_id"`
+	TaskID                string            `json:"task_id"`
+	Mode                  string            `json:"mode"`
+	Status                string            `json:"status"`
+	Product               string            `json:"product"`
+	ExecutionSession      string            `json:"execution_session"`
+	MaximumTotalContracts int               `json:"maximum_total_contracts"`
+	MaximumPlannedLossTWD float64           `json:"maximum_planned_loss_twd"`
+	NotBefore             time.Time         `json:"not_before"`
+	ExpiresAt             time.Time         `json:"expires_at"`
+	OperationalReleaseID  string            `json:"operational_release_id"`
+	ExactImageDigest      string            `json:"exact_image_digest"`
+	DecisionSHA256        string            `json:"decision_sha256"`
+	RosterReference       EvidenceReference `json:"roster_reference"`
+	PlanReference         EvidenceReference `json:"plan_reference"`
+	Simulation            bool              `json:"simulation"`
+	LiveEffect            string            `json:"live_effect"`
+}
+
+// PaperObservation identifies canonical SQLite evidence. The decision container
+// can read this reference but cannot create or verify the underlying evidence.
+type PaperObservation struct {
+	ReleaseID   string `json:"release_id"`
+	CycleID     string `json:"cycle_id"`
+	TradingDate string `json:"trading_date"`
+}
+
+// DailyStrategy contains frozen data only. A selector cannot supply costs,
+// authority, arbitrary commands or replacement strategy definitions.
+type DailyStrategy struct {
+	Strategy              StrategyBinding   `json:"strategy"`
+	SignalConfig          EvidenceReference `json:"signal_config"`
+	MarketRoots           []string          `json:"market_roots"`
+	MaximumPlannedLossTWD float64           `json:"maximum_planned_loss_twd"`
+	RoundTripCostsTWD     float64           `json:"round_trip_costs_twd"`
+	PaperObservation      PaperObservation  `json:"paper_observation"`
+}
+
+type DailyRoster struct {
+	SchemaVersion int             `json:"paper_roster_schema_version"`
+	Strategies    []DailyStrategy `json:"strategies"`
+}
+
+type DailyCandidate struct {
+	DailyStrategy
+	Eligible bool   `json:"eligible"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// DailyProposal is the entire manual/AI interface. It carries a selection and
+// market judgement, never executable signals, costs, stops or order authority.
+type DailyProposal struct {
+	SchemaVersion   int                         `json:"daily_proposal_schema_version"`
+	TradingDate     string                      `json:"trading_date"`
+	Phase           Phase                       `json:"phase"`
+	Action          string                      `json:"action"`
+	StrategyID      string                      `json:"strategy_id,omitempty"`
+	StrategyVersion string                      `json:"strategy_version,omitempty"`
+	Regime          *papercontract.MarketRegime `json:"regime,omitempty"`
+	Rationale       string                      `json:"rationale"`
+	InputSHA256     string                      `json:"input_sha256"`
+}
+
+func LoadDailyProposal(path string) (DailyProposal, []byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return DailyProposal{}, nil, err
+	}
+	var value DailyProposal
+	if decodeDailyJSON(raw, &value) != nil {
+		return DailyProposal{}, nil, ErrInvalidDecision
+	}
+	return value, raw, nil
+}
+
+func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
+	if p.SchemaVersion != 1 || input.SchemaVersion != 3 || p.TradingDate != input.TradingDate || p.Phase != input.Phase || p.InputSHA256 != inputSHA || !hashPattern.MatchString(inputSHA) || len(p.Rationale) == 0 || len(p.Rationale) > 4000 {
+		return ErrInvalidDecision
+	}
+	if p.Phase == PhasePremarket && p.Action != "select" && p.Action != "cash" || p.Phase == PhaseIntraday && p.Action != "hold" && p.Action != "flatten" {
+		return ErrInvalidDecision
+	}
+	if p.Action == "cash" || p.Action == "flatten" {
+		if p.StrategyID != "" || p.StrategyVersion != "" || p.Regime != nil {
+			return ErrInvalidDecision
+		}
+		return nil
+	}
+	if p.Action == "hold" {
+		if p.Regime != nil || input.Strategy.ID == "" || p.StrategyID != input.Strategy.ID || p.StrategyVersion != input.Strategy.Version {
+			return ErrInvalidDecision
+		}
+		return nil
+	}
+	if !input.NewRiskPermitted || input.CashOnlyReason != "" || input.Selection.Mode == "manual" && (p.StrategyID != input.Selection.StrategyID || p.StrategyVersion != input.Selection.StrategyVersion) {
+		return ErrInvalidDecision
+	}
+	found := false
+	for _, candidate := range input.Candidates {
+		found = found || candidate.Eligible && candidate.Strategy.ID == p.StrategyID && candidate.Strategy.Version == p.StrategyVersion
+	}
+	if !found {
+		return ErrInvalidDecision
+	}
+	if p.Regime == nil || !finite(p.Regime.Confidence) || papercontract.ValidateRegime(*p.Regime, "TMF", "day", p.TradingDate) != nil {
+		return ErrInvalidDecision
+	}
+	for _, ref := range p.Regime.Evidence {
+		bound := false
+		for _, root := range input.MarketRoots {
+			bound = bound || ref.Path == root.Path && ref.SHA256 == root.SHA256
+		}
+		if !bound {
+			return ErrInvalidDecision
+		}
+	}
+	return nil
+}
+
+// DailySelectionSource changes only who chooses. Both modes use the same
+// snapshot, Decision validator and execution path. Cash remains available.
+type DailySelectionSource struct {
+	Mode            string `json:"mode"`
+	StrategyID      string `json:"strategy_id,omitempty"`
+	StrategyVersion string `json:"strategy_version,omitempty"`
+}
+
+func (s DailySelectionSource) Validate(profiles []DailyStrategy) error {
+	if s.IsCash() {
+		return nil
+	}
+	if s.Mode == "ai" && s.StrategyID == "" && s.StrategyVersion == "" {
+		return nil
+	}
+	if s.Mode == "manual" {
+		for _, profile := range profiles {
+			if profile.Strategy.ID == s.StrategyID && profile.Strategy.Version == s.StrategyVersion {
+				return nil
+			}
+		}
+	}
+	return ErrInvalidDecision
+}
+
+func (s DailySelectionSource) IsCash() bool {
+	return s.Mode == "manual" && s.StrategyID == "cash" && s.StrategyVersion == ""
+}
+
+func decodeDailyJSON(raw []byte, target any) error {
+	if len(raw) == 0 || len(raw) > 128*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
+		return ErrSessionInvalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return ErrSessionInvalid
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return ErrSessionInvalid
+	}
+	return nil
+}
+
+func loadDailyContext(path, root, image string, now time.Time, controlOnly bool) (ExecutionContext, string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	var value DailyRuntimeContext
+	if decodeDailyJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "paper-daily-selection" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD != 4000 || !value.Simulation || value.LiveEffect != "none" || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != image || value.NotBefore.IsZero() || !value.NotBefore.Before(value.ExpiresAt) || !now.Before(value.ExpiresAt) || !controlOnly && now.Before(value.NotBefore) {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	if !matchesRepositoryBinding(root, value.DecisionSHA256, []string{"workspace/decisions/2026-09-10-independent-component-releases.md"}) {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	read := func(ref EvidenceReference) ([]byte, error) {
+		if !validEvidenceReference(ref) {
+			return nil, ErrSessionInvalid
+		}
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ref.Path)))
+		if err != nil || digest(content) != ref.SHA256 {
+			return nil, ErrSessionInvalid
+		}
+		return content, nil
+	}
+	if value.PlanReference.Path != "workspace/automation/definitions/paper-day-plan-3.0.0.yaml" {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	if _, err = read(value.PlanReference); err != nil {
+		return ExecutionContext{}, "", err
+	}
+	rosterRaw, err := read(value.RosterReference)
+	if err != nil {
+		return ExecutionContext{}, "", err
+	}
+	var roster DailyRoster
+	if decodeDailyJSON(rosterRaw, &roster) != nil || roster.SchemaVersion != 1 || len(roster.Strategies) == 0 || len(roster.Strategies) > 16 {
+		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	seen := map[string]bool{}
+	for _, profile := range roster.Strategies {
+		key := profile.Strategy.ID + "@" + profile.Strategy.Version
+		observation := profile.PaperObservation
+		if seen[key] || validateStrategyBinding(root, profile.Strategy) != nil || !validMarketEvidenceRoots(profile.MarketRoots) || !finitePositive(profile.MaximumPlannedLossTWD) || profile.MaximumPlannedLossTWD > value.MaximumPlannedLossTWD || !finite(profile.RoundTripCostsTWD) || profile.RoundTripCostsTWD < 80 || profile.RoundTripCostsTWD >= profile.MaximumPlannedLossTWD || !identifierPattern.MatchString(observation.ReleaseID) || !validDate(observation.TradingDate) || observation.CycleID != "agent-paper-"+observation.TradingDate[0:4]+observation.TradingDate[5:7]+observation.TradingDate[8:10] {
+			return ExecutionContext{}, "", fmt.Errorf("%w: frozen daily strategy", ErrSessionInvalid)
+		}
+		if _, err = read(profile.SignalConfig); err != nil {
+			return ExecutionContext{}, "", err
+		}
+		if err = validateDailyFrozenProfile(root, profile); err != nil {
+			return ExecutionContext{}, "", err
+		}
+		seen[key] = true
+	}
+	return ExecutionContext{daily: &value, strategies: roster.Strategies, rehearsal: controlOnly}, digest(raw), nil
+}
+
+func (c ExecutionContext) IsDailySelection() bool { return c.daily != nil }
+
+func (c ExecutionContext) DailyStrategies() []DailyStrategy {
+	result := append([]DailyStrategy(nil), c.strategies...)
+	for index := range result {
+		result[index].MarketRoots = append([]string(nil), result[index].MarketRoots...)
+	}
+	return result
+}
+
+func (c ExecutionContext) ForDecision(decision Decision) (ExecutionContext, error) {
+	if c.daily == nil || !requiresStrategy(decision.Action) {
+		return c, nil
+	}
+	for _, profile := range c.strategies {
+		if profile.Strategy == decision.Strategy && (c.selected == nil || c.selected.Strategy == profile.Strategy) {
+			c.selected = &profile
+			return c, nil
+		}
+	}
+	return ExecutionContext{}, ErrInvalidDecision
+}
+
+func (c ExecutionContext) dailyExecutionTaskID(profile DailyStrategy) string {
+	return "daily-execution-" + digest([]byte(c.daily.TaskID + "/" + c.daily.OperationalReleaseID + "/" + profile.Strategy.ID + "@" + profile.Strategy.Version))[:32]
+}
+
+// ForExecutionOwner resolves the strategy from the Broker-verified execution
+// owner. Independent flattening does not wait for an AI output or SQLite read.
+func (c ExecutionContext) ForExecutionOwner(owner string) (ExecutionContext, error) {
+	if c.daily == nil {
+		return c, nil
+	}
+	for _, profile := range c.strategies {
+		if c.dailyExecutionTaskID(profile) == owner {
+			c.selected = &profile
+			return c, nil
+		}
+	}
+	if owner == c.daily.TaskID {
+		return c, nil
+	} // cash/no submitted execution
+	return ExecutionContext{}, ErrInvalidDecision
+}
+
+func (c ExecutionContext) dailyRoots() []string {
+	seen := map[string]bool{}
+	for _, profile := range c.strategies {
+		for _, root := range profile.MarketRoots {
+			seen[root] = true
+		}
+	}
+	result := make([]string, 0, len(seen))
+	for root := range seen {
+		result = append(result, root)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decision, now time.Time) error {
+	selected, err := c.ForDecision(decision)
+	if err != nil || !hashPattern.MatchString(sha) || decision.Binding.TaskContextSHA256 != sha || decision.Binding.OperationalReleaseID != c.ReleaseID() || !hashPattern.MatchString(decision.Binding.InputSnapshotSHA256) {
+		return ErrInvalidDecision
+	}
+	loss, costs := selected.MaximumPlannedLossTWD(), selected.RoundTripCostsTWD()
+	return validateDecision(root, decision, now, loss, (loss-costs)/10)
+}

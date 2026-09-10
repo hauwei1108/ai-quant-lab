@@ -31,7 +31,7 @@ func TestEvaluateTMFPolicy13RequiresExactContextProposalAndAllowedPaperStrategy(
 	}
 }
 
-func TestEvaluateTMFPolicy13AllowsOnlyBoundedPerStrategyTrialLoss(t *testing.T) {
+func TestEvaluateTMFPolicy13AllowsStricterLossWithoutTaskNameCoupling(t *testing.T) {
 	request := validTMFPolicyRequest()
 	request.Context.TaskID = "qualified-single-day-paper-trial-20260831"
 	request.Proposal.TaskID = request.Context.TaskID
@@ -45,9 +45,11 @@ func TestEvaluateTMFPolicy13AllowsOnlyBoundedPerStrategyTrialLoss(t *testing.T) 
 	request.Context.TaskID = "ordinary-paper-task"
 	request.Proposal.TaskID = request.Context.TaskID
 	decision, err = EvaluateTMFPolicy13(context.Background(), request)
-	if err != nil || decision.Allowed() {
-		t.Fatalf("non-Trial lower cap should be rejected decision=%+v err=%v", decision, err)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("a stricter ordinary Paper cap should be allowed decision=%+v err=%v", decision, err)
 	}
+	request.MaximumPlannedLossTWD = 4001
+	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
 }
 
 func TestEvaluateTMFPolicy13RejectsStaleFixtureFutureOrActiveStopSnapshot(t *testing.T) {

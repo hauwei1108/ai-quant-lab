@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -59,6 +60,8 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
+			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
+			"roster-preview": true, "roster-check": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -79,6 +82,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	initializeIfMissing := flags.Bool("initialize-if-missing", false, "create canonical SQLite on explicit first boot")
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
+	proposalPath := flags.String("proposal", "", "daily manual/AI selection proposal JSON")
 	premarketDecisionPath := flags.String("premarket-decision", "", "same-day premarket Agent Paper decision JSON")
 	inputSnapshotPath := flags.String("input-snapshot", "", "sanitized Agent Paper input snapshot JSON")
 	requireRuntimeImage := flags.Bool("require-runtime-image", false, "require the running Runtime image to match the input snapshot")
@@ -91,7 +95,12 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	outputPath := flags.String("output", "", "immutable output path")
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
 	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
+	cashOnlyReason := flags.String("cash-only-reason", "", "market_data_unavailable for a bounded no-entry daily input")
 	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
+	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
+	selectionStrategy := flags.String("strategy-id", "", "manual daily strategy ID")
+	selectionVersion := flags.String("strategy-version", "", "manual daily strategy version")
+	selectorFile := flags.String("selector-file", "", "staged selector data JSON")
 	hostSnapshotPath := flags.String("host-snapshot", "", "fresh systemd Host snapshot JSON")
 	notificationOperation := flags.String("notification-operation", "", "check or mark one Paper day notification")
 	notificationComponent := flags.String("notification-component", "", "Paper day notification component")
@@ -146,6 +155,102 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 
 	switch dispatchCommand {
+	case "roster-preview":
+		if *repositoryRoot == "" || *dbPath == "" {
+			return 2
+		}
+		roster, rejected, err := previewDailyRoster(ctx, *repositoryRoot, *dbPath, *tradingDateValue)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "observed", "roster": roster, "rejected": rejected, "read_only": true, "live_effect": "none"})
+	case "roster-check":
+		execution, _, err := agentpaper.LoadControlRehearsalContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if err != nil || !execution.IsDailySelection() {
+			fmt.Fprintln(stderr, "daily Context is invalid")
+			return 1
+		}
+		store, err := opsruntime.OpenReadOnly(ctx, *dbPath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		defer store.Close()
+		for _, profile := range execution.DailyStrategies() {
+			if err = store.VerifyDailyStrategyObservation(ctx, profile, *tradingDateValue); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		}
+		return encode(stdout, stderr, map[string]any{"status": "verified", "strategy_count": len(execution.DailyStrategies()), "live_effect": "none"})
+	case "selector-config":
+		if *selectorFile == "" || *dbPath == "" || filepath.Clean(filepath.Dir(*selectorFile)) != filepath.Clean(filepath.Dir(*dbPath)) {
+			fmt.Fprintln(stderr, "selector data must use the canonical staging directory")
+			return 2
+		}
+		raw, err := os.ReadFile(*selectorFile)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		config, sha, err := paperday.DecodeSelectorConfig(raw)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "validated", "version": config.Version, "model": config.Model, "sha256": sha, "live_effect": "none"})
+	case "ensure-decision":
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" {
+			fmt.Fprintln(stderr, "canonical Paper environment is required")
+			return 2
+		}
+		if err := ensureDailyDecision(ctx, *repositoryRoot, *dbPath, *taskContextPath, runtimeNow); err != nil {
+			fmt.Fprintln(stderr, "daily decision unavailable:", err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "daily_decision_available", "live_effect": "none"})
+	case "selection-source", "restore-decision", "market-roots":
+		if *repositoryRoot == "" || *taskContextPath == "" {
+			fmt.Fprintln(stderr, "daily selection Context is required")
+			return 2
+		}
+		execution, contextSHA, err := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if err != nil {
+			fmt.Fprintln(stderr, "daily selection Context is invalid")
+			return 1
+		}
+		if dispatchCommand == "market-roots" {
+			return encode(stdout, stderr, map[string]any{"market_roots": execution.MarketEvidenceRoots(), "daily_selection": execution.IsDailySelection()})
+		}
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" {
+			fmt.Fprintln(stderr, "canonical Paper environment and database are required")
+			return 2
+		}
+		if dispatchCommand == "restore-decision" {
+			restored, restoreErr := restoreDailyDecision(ctx, *repositoryRoot, *dbPath, *tradingDateValue, agentpaper.Phase(*phaseValue), execution, contextSHA)
+			if restoreErr != nil {
+				fmt.Fprintln(stderr, "daily decision restoration failed:", restoreErr)
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "observed", "restored": restored, "live_effect": "none"})
+		}
+		if !execution.IsDailySelection() {
+			fmt.Fprintln(stderr, "this Context has no daily selection interface")
+			return 1
+		}
+		store, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+		if openErr != nil {
+			fmt.Fprintln(stderr, openErr)
+			return 1
+		}
+		defer store.Close()
+		replayed, sourceErr := store.RequestDailySelection(ctx, execution.ReleaseID(), *tradingDateValue, agentpaper.DailySelectionSource{Mode: *selectionMode, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion}, execution.DailyStrategies(), runtimeNow())
+		if sourceErr != nil {
+			fmt.Fprintln(stderr, "daily selection source rejected:", sourceErr)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "selection_requested", "trading_date": *tradingDateValue, "idempotent_replay": replayed, "live_effect": "none"})
 	case "plan":
 		if *phaseValue == "trial-timer-specs" {
 			plan, planSHA, err := paperday.LoadTrial(*repositoryRoot)
@@ -236,6 +341,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(ctx, agentpaperexecution.AgentInputConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), TaskContextPath: *taskContextPath,
 			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, PreserveBrokerContext: *preserveBrokerContext, Now: runtimeNow, OperationLog: operationRecorder,
+			DBPath: *dbPath, CashOnlyReason: *cashOnlyReason,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper input capture failed closed:", err)
@@ -287,6 +393,40 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			}
 		}
 		return encode(stdout, stderr, map[string]any{"status": "proposal_valid", "cycle_id": decision.CycleID, "phase": decision.Phase, "simulation": true, "live_effect": "none"})
+	case "accept-selection":
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" {
+			fmt.Fprintln(stderr, "canonical Paper environment is required")
+			return 2
+		}
+		receipt, replayed, err := acceptDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, *premarketDecisionPath, runtimeNow)
+		if err != nil {
+			fmt.Fprintln(stderr, "daily selection rejected:", err)
+			return 1
+		}
+		execution, contextSHA, err := agentpaper.LoadExecutionContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if _, err = restoreDailyDecision(ctx, *repositoryRoot, *dbPath, receipt.TradingDate, receipt.Phase, execution, contextSHA); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if !replayed {
+			path := filepath.Join(*repositoryRoot, "workspace", "automation", "agent-paper-inbox", receipt.TradingDate, string(receipt.Phase)+".json")
+			decision, loadErr := agentpaper.LoadDecision(path)
+			selector, selectorSHA, selectorErr := paperday.LoadSelectorConfig(*repositoryRoot)
+			if loadErr == nil {
+				details := map[string]any{"phase": receipt.Phase, "action": decision.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "origin": decision.Origin, "decision_sha256": receipt.DecisionSHA256, "input_sha256": receipt.InputSHA256}
+				if selectorErr == nil {
+					details["model"] = selector.Model
+					details["prompt_version"] = selector.Version
+					details["prompt_sha256"] = selectorSHA
+				}
+				operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: details})
+			}
+		}
+		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "idempotent_replay": replayed, "live_effect": "none"})
 	case "accept-decision":
 		if *repositoryRoot == "" || *inputSnapshotPath == "" || *decisionPath == "" || *taskContextPath == "" || !*requireRuntimeImage {
 			fmt.Fprintln(stderr, "Paper day decision handoff configuration is incomplete")
@@ -296,6 +436,27 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		if contextErr != nil {
 			fmt.Fprintln(stderr, "Paper day active Context is invalid")
 			return 1
+		}
+		if contextValue.IsDailySelection() && *environment == cloudruntime.EnvironmentPaper {
+			decision, _, err := agentpaper.LoadDecisionWithSHA(*decisionPath)
+			if err != nil || *dbPath == "" {
+				fmt.Fprintln(stderr, "daily selection requires the canonical acceptance entry")
+				return 1
+			}
+			store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			defer store.Close()
+			prior, found, err := store.AcceptedDailyDecision(ctx, decision.TradingDate, decision.Phase)
+			decisionRaw, decisionErr := os.ReadFile(*decisionPath)
+			inputRaw, inputErr := os.ReadFile(*inputSnapshotPath)
+			if err != nil || !found || decisionErr != nil || inputErr != nil || !bytes.Equal(prior.DecisionBytes, decisionRaw) || !bytes.Equal(prior.InputBytes, inputRaw) || decision.Binding.TaskContextSHA256 != contextSHA {
+				fmt.Fprintln(stderr, "daily decisions must use accept-selection")
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "accepted", "idempotent_replay": true, "live_effect": "none"})
 		}
 		plan, planSHA, err := loadPaperDayPlan(*repositoryRoot, *taskContextPath, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
 		if err != nil {
@@ -312,6 +473,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "Paper day decision failed closed:", err)
 			return 1
 		}
+
 		decision, decisionErr := agentpaper.LoadDecision(*decisionPath)
 		profile, profileErr := paperday.LoadExecutionProfile(*repositoryRoot, contextValue)
 		prompt, promptErr := profile.Prompt(receipt.Phase)

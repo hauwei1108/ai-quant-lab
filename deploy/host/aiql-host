@@ -290,6 +290,14 @@ deploy_container() {
       /usr/local/bin/aiql-install-host-broker "$image"
     fi
     host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
+    if test -f "$base/workspace/automation/selector/paper-selector-1.0.0.json" && ! test -e /srv/aiql/paper-selector/current.json; then
+      install -d -o root -g 10001 -m 0750 /srv/aiql/paper-selector
+      install -o root -g 10001 -m 0440 "$base/workspace/automation/selector/paper-selector-1.0.0.json" /srv/aiql/paper-selector/current.json
+    fi
+    if test -d /srv/aiql/paper-selector; then
+      test -s /srv/aiql/paper-selector/current.json || return 1
+      host_mounts+=(--mount type=bind,source=/srv/aiql/paper-selector,target=/opt/aiql/.paper-selector,readonly)
+    fi
     local configuration_lines source target
     configuration_lines=$(paper_configuration_mounts) || return 1
     while IFS='|' read -r source target; do
@@ -584,6 +592,44 @@ paper_configuration_mounts() {
   test "$(sha256sum "$directory/request.json" | awk '{print $1}')" = "$expected" || return 1
   python3 -B /usr/local/bin/paper_configuration.py "$directory" --complete
 }
+
+prepare_daily_candidate() (
+  set -e
+  local encoded="$1" request release image directory before name
+  [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,4096}$ ]] || exit 2
+  request=$(printf '%s' "$encoded" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))')
+  release=$(printf '%s' "$request" | jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))')
+  image=$(printf '%s' "$request" | jq -er '.image_digest')
+  require_component_image "$image" runtime
+  directory="/srv/aiql/daily-candidates/$release"
+  before=$(component_protected_state)
+  if test -f "$directory/prepared.json"; then
+    jq -e --arg image "$image" '.image_digest==$image' "$directory/prepared.json" >/dev/null
+    jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),paper_changed:false}' "$directory/prepared.json"
+    exit 0
+  fi
+  test ! -e "$directory" || { echo "incomplete daily candidate requires inspection" >&2; exit 1; }
+  install -d -o 10001 -g 10001 -m 0750 "$directory" "$directory/runtime-control"
+  name="aiql-daily-prepare-$$"
+  trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+  docker create --name "$name" --network none --read-only --user 10001:10001 \
+    --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 \
+    --tmpfs /tmp:rw,nosuid,nodev,size=128m --env "AIQL_IMAGE_DIGEST=$image" \
+    --mount type=bind,source=/srv/aiql/paper/runtime,target=/run/aiql-canonical,readonly \
+    --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control" \
+    --mount "type=bind,source=$directory,target=/run/aiql-daily-candidate" \
+    "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare \
+    --release-id "$release" --image-digest "$image" \
+    --original-context /run/aiql-canonical/agent-paper-runtime-context.json \
+    --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json >/dev/null
+  docker start -a "$name" >"$directory/prepare-output.json"
+  test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+  test "$before" = "$(component_protected_state)"
+  test -z "$(find "$directory" -type l -print -quit)"
+  find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
+  find "$directory" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
+  jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),paper_changed:false}' "$directory/prepared.json"
+)
 
 verify_trial_candidate() (
   set -e
@@ -911,7 +957,7 @@ case "$action" in
     exec 9>/var/lib/aiql-host/dashboard-control.lock
     flock -x 9
     ;;
-  verify-runtime|verify-trial-candidate|finalize-trial-candidate)
+  verify-runtime|verify-trial-candidate|finalize-trial-candidate|prepare-daily)
     exec 9>/var/lib/aiql-host/candidate-control.lock
     flock -x 9
     ;;
@@ -946,6 +992,16 @@ case "$action" in
     ;;
 esac
 case "$action" in
+  prepare-daily)
+    test "$#" -eq 1 || exit 2
+    prepare_daily_candidate "$1"
+    ;;
+  migrate-daily)
+    test "$#" -eq 1 || exit 2
+    clock=$(TZ=Asia/Taipei date +%H:%M)
+    [[ "$clock" < "08:15" || "$clock" > "13:59" ]] || { echo "daily migration requires the maintenance window" >&2; exit 1; }
+    python3 -B /usr/local/bin/daily_release.py "$1"
+    ;;
   configuration-mounts)
     test "$#" -eq 0 || exit 2
     paper_configuration_mounts

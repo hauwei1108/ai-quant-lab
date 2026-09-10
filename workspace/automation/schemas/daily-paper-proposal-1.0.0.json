@@ -1,0 +1,153 @@
+{
+  "type": "object",
+  "properties": {
+    "daily_proposal_schema_version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "trading_date": {
+      "type": "string"
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "premarket",
+        "intraday"
+      ]
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "select",
+        "cash",
+        "hold",
+        "flatten"
+      ]
+    },
+    "strategy_id": {
+      "type": "string"
+    },
+    "strategy_version": {
+      "type": "string"
+    },
+    "regime": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schema_version": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "regime_id": {
+              "type": "string"
+            },
+            "as_of": {
+              "type": "string"
+            },
+            "product": {
+              "type": "string",
+              "enum": [
+                "TMF"
+              ]
+            },
+            "session": {
+              "type": "string",
+              "enum": [
+                "day"
+              ]
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "Bull",
+                "Bear",
+                "Sideway",
+                "uncertain"
+              ]
+            },
+            "volatility": {
+              "type": "string",
+              "enum": [
+                "Low",
+                "Normal",
+                "High",
+                "uncertain"
+              ]
+            },
+            "confidence": {
+              "type": "number"
+            },
+            "final_decider": {
+              "type": "string",
+              "enum": [
+                "Market Agent"
+              ]
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "path",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "schema_version",
+            "regime_id",
+            "as_of",
+            "product",
+            "session",
+            "direction",
+            "volatility",
+            "confidence",
+            "final_decider",
+            "evidence"
+          ]
+        }
+      ]
+    },
+    "rationale": {
+      "type": "string"
+    },
+    "input_sha256": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "daily_proposal_schema_version",
+    "trading_date",
+    "phase",
+    "action",
+    "strategy_id",
+    "strategy_version",
+    "regime",
+    "rationale",
+    "input_sha256"
+  ]
+}

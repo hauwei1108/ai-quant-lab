@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -47,6 +48,10 @@ type CodexRequest struct {
 	CodexHome      string
 	Log            io.Writer
 	ObserveUsage   func(ProviderUsage)
+	PromptContent  []byte
+	Model          string
+	Reasoning      string
+	ImageDigest    string
 }
 
 type ProposalResult struct {
@@ -56,6 +61,25 @@ type ProposalResult struct {
 	SHA256     string            `json:"sha256"`
 	Simulation bool              `json:"simulation"`
 	LiveEffect string            `json:"live_effect"`
+}
+
+func removeWorkerOutput(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("worker output is not a regular file")
+		}
+		if err = os.Chmod(path, 0o600); err != nil {
+			return err
+		}
+	}
+	return os.Remove(path)
 }
 
 func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult, error) {
@@ -82,6 +106,10 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 	if err != nil || snapshot.Phase != config.Phase || agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, snapshot, runtimeContext, now) != nil {
 		return ProposalResult{}, agentpaper.ErrInvalidDecision
 	}
+	if snapshot.CashOnlyReason != "" {
+		config.Mode = ProposalModeFallback
+	}
+
 	if config.Phase == agentpaper.PhaseIntraday {
 		if config.PremarketPath == "" {
 			return ProposalResult{}, agentpaper.ErrInvalidDecision
@@ -91,6 +119,9 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 		if loadErr != nil || digestErr != nil || premarket.Phase != agentpaper.PhasePremarket || premarket.TradingDate != snapshot.TradingDate || runtimeContext.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil || premarketSHA != snapshot.PremarketDecisionSHA256 {
 			return ProposalResult{}, agentpaper.ErrInvalidDecision
 		}
+	}
+	if runtimeContext.IsDailySelection() {
+		return runDailySelectionWorker(ctx, config, snapshot, inputSHA)
 	}
 	if err = os.MkdirAll(filepath.Dir(config.OutputPath), 0o700); err != nil {
 		return ProposalResult{}, err
@@ -122,6 +153,7 @@ func RunDecisionWorker(ctx context.Context, config WorkerConfig) (ProposalResult
 			CodexHome:      filepath.Join(codexHome, ".codex"),
 			Log:            config.Log,
 			ObserveUsage:   config.ObserveUsage,
+			ImageDigest:    config.RunningImageDigest,
 		}
 		if err = config.RunCodex(ctx, request); err != nil {
 			return ProposalResult{}, err
@@ -153,6 +185,9 @@ func writeFallbackProposal(config WorkerConfig, plan Plan, maximumPlannedLossTWD
 	action := agentpaper.ActionCash
 	automationID := agentpaper.PremarketAutomationID
 	rationale := "Official Codex did not return one valid decision before the deadline; remain cash."
+	if snapshot.CashOnlyReason != "" {
+		rationale = "Daily input does not permit new risk: " + snapshot.CashOnlyReason + "."
+	}
 	if config.Phase == agentpaper.PhaseIntraday {
 		action = agentpaper.ActionFlatten
 		automationID = agentpaper.IntradayAutomationID
@@ -201,9 +236,13 @@ func runOfficialCodex(ctx context.Context, request CodexRequest) error {
 	if os.Getenv("CODEX_PROXY_PORT") != "8080" {
 		return fmt.Errorf("Codex Responses proxy is unavailable")
 	}
-	prompt, err := os.ReadFile(request.PromptPath)
-	if err != nil {
-		return err
+	prompt := request.PromptContent
+	var err error
+	if len(prompt) == 0 {
+		prompt, err = os.ReadFile(request.PromptPath)
+		if err != nil {
+			return err
+		}
 	}
 	if err = os.MkdirAll(request.CodexHome, 0o700); err != nil {
 		return err
@@ -221,10 +260,20 @@ inherit = "core"
 exclude = ["OPENAI_API_KEY", "CODEX_HOME", "AWS_*", "SHIOAJI_*", "FINMIND_TOKEN"]
 set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin" }
 `
+	if request.ImageDigest != "" {
+		config = strings.Replace(config, `set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin" }`, fmt.Sprintf(`set = { PATH = "/opt/venv/bin:/opt/aiql/bin:/usr/local/bin:/usr/bin:/bin", AIQL_IMAGE_DIGEST = %q }`, request.ImageDigest), 1)
+	}
 	if err = os.WriteFile(filepath.Join(request.CodexHome, "config.toml"), []byte(config), 0o600); err != nil {
 		return err
 	}
-	command := exec.CommandContext(ctx, "codex", "--ask-for-approval", "never", "exec", "--json", "--ephemeral", "--strict-config", "--skip-git-repo-check", "--model", "gpt-5.6-sol", "--sandbox", "danger-full-access", "--cd", request.RepositoryRoot, "--output-schema", request.SchemaPath, "--output-last-message", request.LastMessage, "--config", `model_reasoning_effort="high"`, "-")
+	model, reasoning := request.Model, request.Reasoning
+	if model == "" {
+		model = "gpt-5.6-sol"
+	}
+	if reasoning == "" {
+		reasoning = "high"
+	}
+	command := exec.CommandContext(ctx, "codex", "--ask-for-approval", "never", "exec", "--json", "--ephemeral", "--strict-config", "--skip-git-repo-check", "--model", model, "--sandbox", "danger-full-access", "--cd", request.RepositoryRoot, "--output-schema", request.SchemaPath, "--output-last-message", request.LastMessage, "--config", fmt.Sprintf("model_reasoning_effort=%q", reasoning), "-")
 	command.Stdin = bytes.NewReader(prompt)
 	usage := &usageWriter{observe: request.ObserveUsage}
 	command.Stdout, command.Stderr = io.MultiWriter(request.Log, usage), request.Log

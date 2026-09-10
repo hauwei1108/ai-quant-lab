@@ -93,9 +93,12 @@ type EvidenceReference struct {
 // It hides whether the Context is the existing fixed daily Paper or a disabled
 // one-day Trial; callers only receive exact identity and validation behavior.
 type ExecutionContext struct {
-	fixed     *RuntimeContext
-	trial     *TrialRuntimeContext
-	rehearsal bool
+	daily      *DailyRuntimeContext
+	strategies []DailyStrategy
+	selected   *DailyStrategy
+	fixed      *RuntimeContext
+	trial      *TrialRuntimeContext
+	rehearsal  bool
 }
 
 // ExecutionProfileKind is the caller-visible meaning of an already-validated
@@ -103,6 +106,7 @@ type ExecutionContext struct {
 type ExecutionProfileKind string
 
 const (
+	ExecutionProfileDaily ExecutionProfileKind = "daily_selection"
 	ExecutionProfileFixed ExecutionProfileKind = "fixed_daily_paper"
 	ExecutionProfileTrial ExecutionProfileKind = "single_day_trial"
 )
@@ -114,9 +118,13 @@ func LoadExecutionContext(path, repositoryRoot, runningImageDigest string, now t
 	}
 	var kind struct {
 		TrialSchemaVersion int `json:"trial_context_schema_version"`
+		DailySchemaVersion int `json:"daily_context_schema_version"`
 	}
 	if json.Unmarshal(raw, &kind) != nil {
 		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	if kind.DailySchemaVersion == 1 {
+		return loadDailyContext(path, repositoryRoot, runningImageDigest, now, false)
 	}
 	if kind.TrialSchemaVersion == 1 {
 		value, sha, loadErr := LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now)
@@ -136,10 +144,14 @@ func LoadControlRehearsalContext(path, repositoryRoot, runningImageDigest string
 	}
 	var kind struct {
 		TrialSchemaVersion int    `json:"trial_context_schema_version"`
+		DailySchemaVersion int    `json:"daily_context_schema_version"`
 		Status             string `json:"status"`
 	}
 	if json.Unmarshal(raw, &kind) != nil {
 		return ExecutionContext{}, "", ErrSessionInvalid
+	}
+	if kind.DailySchemaVersion == 1 {
+		return loadDailyContext(path, repositoryRoot, runningImageDigest, now, true)
 	}
 	if kind.TrialSchemaVersion == 1 && kind.Status == "rehearsal" {
 		value, sha, loadErr := LoadTrialRehearsalContext(path, repositoryRoot, runningImageDigest, now)
@@ -153,6 +165,12 @@ func LoadControlRehearsalContext(path, repositoryRoot, runningImageDigest string
 }
 
 func (c ExecutionContext) TaskID() string {
+	if c.daily != nil && c.selected != nil {
+		return c.dailyExecutionTaskID(*c.selected)
+	}
+	if c.daily != nil {
+		return c.daily.TaskID
+	}
 	if c.trial != nil {
 		return c.trial.TaskID
 	}
@@ -162,6 +180,9 @@ func (c ExecutionContext) TaskID() string {
 	return ""
 }
 func (c ExecutionContext) ReleaseID() string {
+	if c.daily != nil {
+		return c.daily.OperationalReleaseID
+	}
 	if c.trial != nil {
 		return c.trial.OperationalReleaseID
 	}
@@ -171,6 +192,12 @@ func (c ExecutionContext) ReleaseID() string {
 	return ""
 }
 func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
+	if c.selected != nil {
+		return c.selected.MaximumPlannedLossTWD
+	}
+	if c.daily != nil {
+		return c.daily.MaximumPlannedLossTWD
+	}
 	if c.trial != nil {
 		return c.trial.MaximumPlannedLossTWD
 	}
@@ -180,12 +207,18 @@ func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
 	return 0
 }
 func (c ExecutionContext) RoundTripCostsTWD() float64 {
+	if c.selected != nil {
+		return c.selected.RoundTripCostsTWD
+	}
 	if c.trial != nil && c.trial.roundTripCostsTWD > 0 {
 		return c.trial.roundTripCostsTWD
 	}
 	return 80
 }
 func (c ExecutionContext) StrategyID() string {
+	if c.selected != nil {
+		return c.selected.Strategy.ID
+	}
 	if c.trial != nil {
 		return c.trial.EligibleStrategyID
 	}
@@ -195,6 +228,9 @@ func (c ExecutionContext) StrategyID() string {
 	return ""
 }
 func (c ExecutionContext) StrategyVersion() string {
+	if c.selected != nil {
+		return c.selected.Strategy.Version
+	}
 	if c.trial != nil {
 		return c.trial.EligibleStrategyVersion
 	}
@@ -204,6 +240,9 @@ func (c ExecutionContext) StrategyVersion() string {
 	return ""
 }
 func (c ExecutionContext) StrategyStage() string {
+	if c.selected != nil {
+		return c.selected.Strategy.Stage
+	}
 	if c.trial != nil {
 		return c.trial.EligibleStrategyStage
 	}
@@ -213,12 +252,18 @@ func (c ExecutionContext) StrategyStage() string {
 	return ""
 }
 func (c ExecutionContext) MarketEvidenceRoots() []string {
+	if c.daily != nil {
+		return c.dailyRoots()
+	}
 	if c.trial != nil {
 		return append([]string(nil), c.trial.MarketEvidenceRoots...)
 	}
 	return []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"}
 }
 func (c ExecutionContext) PaperSignalConfigReference() EvidenceReference {
+	if c.selected != nil {
+		return c.selected.SignalConfig
+	}
 	if c.trial != nil {
 		return c.trial.PaperSignalConfigReference
 	}
@@ -227,6 +272,9 @@ func (c ExecutionContext) PaperSignalConfigReference() EvidenceReference {
 func (c ExecutionContext) IsTrial() bool     { return c.trial != nil }
 func (c ExecutionContext) IsRehearsal() bool { return c.rehearsal }
 func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
+	if c.daily != nil {
+		return ExecutionProfileDaily
+	}
 	if c.trial != nil {
 		return ExecutionProfileTrial
 	}
@@ -235,6 +283,9 @@ func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.rehearsal {
 		return ErrSessionInvalid
+	}
+	if c.daily != nil {
+		return c.validateDailyDecision(root, sha, decision, now)
 	}
 	if c.trial != nil {
 		return ValidateTrialDecision(root, *c.trial, sha, decision, now)

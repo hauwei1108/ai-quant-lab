@@ -18,6 +18,7 @@ import (
 
 const PlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
 const TrialPlanPath = "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
+const DailyPlanPath = "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"
 
 var (
 	ErrPlanInvalid       = errors.New("Paper day plan invalid")
@@ -118,6 +119,10 @@ func LoadTrial(repositoryRoot string) (Plan, string, error) {
 	return load(repositoryRoot, TrialPlanPath, true)
 }
 
+func LoadDaily(repositoryRoot string) (Plan, string, error) {
+	return load(repositoryRoot, DailyPlanPath, false)
+}
+
 func load(repositoryRoot, relative string, trial bool) (Plan, string, error) {
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(relative)))
 	if err != nil {
@@ -142,7 +147,11 @@ func (p Plan) Validate() error {
 func (p Plan) ValidateTrial() error { return p.validate(true) }
 
 func (p Plan) validate(trial bool) error {
-	if trial {
+	if p.SchemaVersion == 2 {
+		if trial || p.ID != "paper-day-plan" || p.Version != "3.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" || p.Strategy.SelectionMode != "daily_decision" || p.Strategy.ID != "" || p.Strategy.Version != "" || p.Strategy.RequiredStage != "paper_roster" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
+			return fmt.Errorf("%w: daily selection plan", ErrAuthorityExceeded)
+		}
+	} else if trial {
 		if p.SchemaVersion != 1 || p.ID != "qualified-single-day-paper-trial" || p.Version != "1.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
 			return fmt.Errorf("%w: trial identity", ErrPlanInvalid)
 		}

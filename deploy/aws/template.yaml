@@ -420,10 +420,10 @@ Resources:
               set -eu
               work=$(mktemp -d /tmp/aiql-host-control.XXXXXX)
               config=""
-              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/paper_configuration.py" "$work/paper_switch.py"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
+              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/paper_configuration.py" "$work/paper_switch.py" "$work/daily_release.py"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
               aws s3 cp "s3://${ArtifactBucket}/infrastructure/host-control/${HostControlBundleSHA256}.tar.gz" "$work/bundle.tar.gz" --region "${AWS::Region}" --only-show-errors
               printf '%s  %s\n' "${HostControlBundleSHA256}" "$work/bundle.tar.gz" | sha256sum --check --status
-              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer install-control aiql-agent-paper paper_configuration.py paper_switch.py
+              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer install-control aiql-agent-paper paper_configuration.py paper_switch.py daily_release.py
               bash -n "$work/aiql-host"
               bash -n "$work/aiql-watchdog"
               bash -n "$work/install-control"
@@ -934,7 +934,11 @@ Resources:
               - agent-paper-recovery-status
               - agent-paper-recovery-order
               - agent-paper-rehearse
+              - paper-daily-prepare
+              - paper-daily-migrate
               - paper-strategy-switch
+              - paper-selector-update
+              - paper-trial-install
               - paper-candidate-verify
               - paper-candidate-finalize
               - agent-paper-trial-deactivate
@@ -996,7 +1000,11 @@ Resources:
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
                       paper-candidate-finalize) sudo /usr/local/bin/aiql-host finalize-trial-candidate "$SSM_ObjectKey" ;;
-                      paper-strategy-switch) sudo /usr/local/bin/aiql-host switch-paper "$SSM_Request" ;;
+                      paper-selector-update) sudo /usr/local/bin/aiql-agent-paper update-selector "$SSM_Request" ;;
+                      paper-daily-prepare) sudo /usr/local/bin/aiql-host prepare-daily "$SSM_Request" ;;
+                      paper-daily-migrate) sudo /usr/local/bin/aiql-host migrate-daily "$SSM_ObjectKey" ;;
+                      paper-strategy-switch) sudo /usr/local/bin/aiql-agent-paper select-strategy "$SSM_Request" ;;
+                      paper-trial-install) sudo /usr/local/bin/aiql-host switch-paper "$SSM_Request" ;;
                       paper-candidate-verify) sudo /usr/local/bin/aiql-host verify-trial-candidate "$SSM_ObjectKey" ;;
                       agent-paper-trial-deactivate) sudo /usr/local/bin/aiql-agent-paper trial-deactivate ;;
                       agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;

@@ -3119,6 +3119,20 @@ def validate_release_semantic_cross_bindings(
             "Release Semantic Cross-binding Gate設定無效",
         )
 
+    if manifest.get("control_plane") == {"kind": "daily_paper_roster"}:
+        from tools.ops.lib.daily_release import BINDINGS
+        rows = {row["binding_name"]: dict(row) for row in connection.execute("SELECT * FROM release_bindings WHERE release_id=?", (release_id,))}
+        if set(rows) != set(BINDINGS):
+            raise CliError(4,"daily_release_bindings_invalid","Daily platform release must bind only its fixed execution policies")
+        for name,path in BINDINGS.items():
+            if rows[name]["path"]!=path or digest(ROOT/path)!=rows[name]["sha256"]:
+                raise CliError(4,"daily_release_bindings_invalid","Daily platform binding drift")
+        runtime=manifest.get("runtime",{})
+        plan=load_document(ROOT/BINDINGS["day_plan"],"Daily plan")
+        if runtime.get("simulation") is not True or runtime.get("live_effect")!="none" or plan.get("paper_day_plan_schema_version")!=2 or plan.get("limits",{}).get("maximum_total_contracts")!=1 or plan.get("limits",{}).get("maximum_planned_loss_twd")!=4000:
+            raise CliError(4,"daily_release_scope_invalid","Daily platform exceeds its frozen scope")
+        return {"passed":True,"required":True,"schema_version":1,"control_plane":"daily_paper_roster","checks":[{"rule":"fixed_platform_bindings","passed":True}]}
+
     if manifest.get("control_plane") == {"kind": "windows_service"}:
         rows = {
             row["binding_name"]: dict(row)
@@ -4741,6 +4755,7 @@ def validate_experimental_paper_entry(
     if not isinstance(entry, dict):
         raise CliError(4, "experimental_paper_entry_invalid", "Experimental Paper Entry格式無效")
 
+    daily_roster = entry.get("experimental_paper_entry_schema_version") == 3
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
         "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
@@ -4748,6 +4763,9 @@ def validate_experimental_paper_entry(
         "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
         "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
     }
+    if daily_roster:
+        from tools.ops.lib.daily_release import BINDINGS
+        expected_references = BINDINGS
     references = entry.get("references") if isinstance(entry.get("references"), dict) else {}
     references_valid = set(references) == set(expected_references)
     if references_valid:
@@ -4790,6 +4808,9 @@ def validate_experimental_paper_entry(
         "sqlite_and_runtime_logs_traceable",
         "core_safety_tests_passed",
     }
+    if daily_roster:
+        required_safety.remove("active_context_and_exact_strategy_verified")
+        required_safety.add("active_context_and_roster_verified")
     expected_operation = {
         "agent_decision_times": ["08:15", "11:00"],
         "continuous_agent_market_redecision": False,
@@ -4797,20 +4818,21 @@ def validate_experimental_paper_entry(
         "normal_flat_time": "13:43",
         "independent_safety_time": "13:44",
     }
-    performance_eligibility_valid = entry.get("performance_eligible", True) is True
+    performance_eligibility_valid = entry.get("performance_eligible", True) is (False if daily_roster else True)
+    strategy_valid = strategy == {"id":"tmf-foreign-options-agreement-only","version":"0.1.0","stage":"experimental_paper"}
+    if daily_roster:
+        strategy_valid = set(strategy)=={"selection_mode","roster_reference"} and strategy.get("selection_mode")=="daily_roster"
+        if strategy_valid:
+            qa_reference(strategy["roster_reference"],"Daily roster")
     valid = (
-        entry.get("experimental_paper_entry_schema_version") == 2
+        entry.get("experimental_paper_entry_schema_version") in (2, 3)
         and isinstance(entry.get("entry_id"), str)
         and bool(entry["entry_id"].strip())
         and release.get("release_id") == expected_release_id
         and isinstance(release.get("manifest_path"), str)
         and isinstance(release.get("manifest_sha256"), str)
         and bool(SHA256_RE.fullmatch(release["manifest_sha256"]))
-        and strategy == {
-            "id": "tmf-foreign-options-agreement-only",
-            "version": "0.1.0",
-            "stage": "experimental_paper",
-        }
+        and strategy_valid
         and authority == {
             "simulation": True,
             "live_effect": "none",
@@ -4905,6 +4927,13 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
     ):
         raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper日常授權尚未生效或已過期")
 
+    if entry.get("experimental_paper_entry_schema_version")==3:
+        context_value=load_document(context_path,"Daily runtime Context")
+        if context_value.get("daily_context_schema_version")!=1 or context_value.get("operational_release_id")!=release_id or context_value.get("roster_reference")!=entry["strategy"]["roster_reference"] or context_value.get("exact_image_digest")!=os.environ.get("AIQL_IMAGE_DIGEST"):
+            raise CliError(5,"daily_context_mismatch","Daily entry differs from installed Context/image")
+        checked=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","roster-check","--repository-root",str(ROOT),"--db",str(db_path(args)),"--task-context",str(context_path),"--trading-date",entry["starts_on"]],capture_output=True,text=True,encoding="utf-8",timeout=30)
+        if checked.returncode!=0:
+            raise CliError(5,"daily_roster_not_proven","Daily roster does not have canonical completed Paper observations")
     with connect(db_path(args)) as connection, immediate(connection):
         release = get_release(connection, release_id)
         if (
@@ -9044,6 +9073,40 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
 
 
+def command_paper_daily_prepare(args):
+    from tools.ops.lib.daily_release import prepare
+    release_id=validate_identifier(args.release_id,"Daily platform release")
+    if args.image_digest != os.environ.get("AIQL_IMAGE_DIGEST"):
+        raise CliError(5,"daily_image_mismatch","Candidate must use its actual immutable image")
+    if Path("/run/aiql-broker/broker.sock").exists() or any(os.environ.get(key) for key in ("FINMIND_TOKEN","SHIOAJI_API_KEY","SHIOAJI_SECRET_KEY","OPENAI_API_KEY","AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY","AWS_SESSION_TOKEN")):
+        raise CliError(5,"daily_candidate_not_isolated","Candidate preparation requires no Broker or credentials")
+    # Exercise the changed execution and safety path in the candidate's exact
+    # ARM64 Runtime. All Broker responses and trading days are isolated fixtures.
+    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^TestDaily"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
+    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite"}
+    if native.returncode or set(re.findall(r"(?m)^--- PASS: ([A-Za-z0-9_]+) ",native.stdout)) != required:
+        raise CliError(5,"daily_native_rehearsal_failed","Candidate daily execution/safety rehearsal failed")
+    original=json.loads(Path(args.original_context).read_bytes())
+    at=datetime.now(TAIPEI)
+    starts=at.date() + (timedelta(days=1) if at.hour>=14 else timedelta())
+    while not is_taifex_trading_date(starts): starts += timedelta(days=1)
+    if parse_time(original["expires_at"]) <= datetime.combine(starts,datetime.min.time(),tzinfo=TAIPEI):
+        raise CliError(5,"daily_context_expired","Original approved Context expires before the next Paper day")
+    preview=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","roster-preview","--repository-root",str(ROOT),"--db",args.source_db,"--trading-date",starts.isoformat()],capture_output=True,text=True,encoding="utf-8",timeout=60)
+    if preview.returncode!=0: raise CliError(5,"daily_roster_unavailable","Canonical roster preview failed")
+    observed=json.loads(preview.stdout)
+    artifacts,envelope=prepare(ROOT,original,observed["roster"],release_id,args.image_digest,starts.isoformat(),at)
+    references=[]
+    for relative,raw in artifacts.items():
+        path=ROOT/relative;path.parent.mkdir(parents=True,exist_ok=True)
+        published=common_publish_immutable_bytes(path,raw)
+        references.append({"path":relative,"sha256":published.sha256})
+    output=Path(args.output)
+    result={"daily_candidate_schema_version":1,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
+    return result
+
+
 def command_paper_trial_prepare(args):
     from tools.ops.lib.paper_trial_candidate import prepare, encoded
     try:
@@ -9357,6 +9420,14 @@ def build_parser() -> Parser:
         help="只將已驗證的決策封裝為不可變本機 JSON；不觸發 GitHub 或 AWS",
     )
     submit_paper_decision.set_defaults(handler=command_paper_decision_submit)
+
+    daily_prepare=commands.add_parser("paper-daily-prepare")
+    daily_prepare.add_argument("--release-id",required=True)
+    daily_prepare.add_argument("--image-digest",required=True)
+    daily_prepare.add_argument("--original-context",required=True)
+    daily_prepare.add_argument("--source-db",required=True)
+    daily_prepare.add_argument("--output",required=True)
+    daily_prepare.set_defaults(handler=command_paper_daily_prepare)
 
     paper_trial = commands.add_parser("paper-trial")
     paper_trial_commands = paper_trial.add_subparsers(dest="paper_trial_command", required=True)
