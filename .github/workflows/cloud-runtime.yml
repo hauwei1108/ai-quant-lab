@@ -1,6 +1,14 @@
 name: Build Verified Component
 
 on:
+  workflow_call:
+    inputs:
+      component:
+        required: true
+        type: string
+    outputs:
+      image:
+        value: ${{ jobs.build-verify-image.outputs.image }}
   workflow_dispatch:
     inputs:
       component:
@@ -22,10 +30,19 @@ jobs:
   build-verify-image:
     runs-on: ubuntu-latest
     environment: runtime-release
+    outputs:
+      image: ${{ steps.verified.outputs.image }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Validate the component selection
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          case "$COMPONENT" in runtime|dashboard|host-control) ;; *) exit 2 ;; esac
+
       - name: Verify component deployment isolation without AWS effects
+        if: inputs.component != 'dashboard'
         run: |
           python -m pip install --disable-pip-version-check PyYAML==6.0.2
           python -B -m unittest tests.cloud.test_component_releases tests.cloud.test_deployment_contract tests.cloud.test_host_control_bundle
@@ -111,10 +128,12 @@ jobs:
           test "$high" -eq 0
 
       - name: Report the verified immutable artifact
+        id: verified
         if: inputs.component != 'host-control'
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
           COMPONENT: ${{ inputs.component }}
         run: |
+          printf 'image=%s\n' "$IMAGE" >> "$GITHUB_OUTPUT"
           printf 'verified_component=%s image=%s deployed=false\n' "$COMPONENT" "$IMAGE"
           printf 'Component: %s\n\nImage: `%s`\n\nDeployment has not been requested.\n' "$COMPONENT" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"

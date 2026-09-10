@@ -1,6 +1,14 @@
 name: Deploy Verified Component
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      image_digest:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       target:
@@ -60,3 +68,7 @@ jobs:
           result=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,response_code:ResponseCode,stdout:StandardOutputContent,stderr:StandardErrorContent}')
           printf '%s\n' "$result"
           jq -e '.status == "Success" and .response_code == 0' <<<"$result" >/dev/null
+          if test "$TARGET" = dashboard; then
+            receipt=$(jq -cer --arg image "$IMAGE" '.stdout | fromjson | select(.status == "deployed" and .target == "dashboard" and .image == $image and .protected_paper_state_unchanged == true)' <<<"$result")
+            printf 'DASHBOARD_DEPLOY_RESULT=%s\n' "$receipt"
+          fi

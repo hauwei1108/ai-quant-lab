@@ -1,0 +1,43 @@
+name: Dashboard Release
+run-name: Dashboard ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact committed source selected by the delivery command
+        required: true
+        type: string
+      request_id:
+        description: Delivery command correlation id
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: dashboard-release
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the selected source before any build or deployment
+        env:
+          EXPECTED: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED"
+  check:
+    needs: source
+    uses: ./.github/workflows/dashboard-check.yml
+  build:
+    needs: check
+    uses: ./.github/workflows/cloud-runtime.yml
+    with:
+      component: dashboard
+  deploy:
+    needs: build
+    uses: ./.github/workflows/cloud-deploy.yml
+    with:
+      target: dashboard
+      image_digest: ${{ needs.build.outputs.image }}

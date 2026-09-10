@@ -33,4 +33,10 @@ for (const text of [
     throw new Error("Dashboard index artifact is missing " + text);
 }
 
+for (const name of required) {
+  const body = readFileSync(resolve(outputDirectory, name), "utf8");
+  for (const marker of ["fixture-preview", "fixture-cycle", "data-preview-date", "本機預覽 · 合成資料"]) {
+    if (body.includes(marker)) throw new Error("Development fixture leaked into production artifact: " + marker);
+  }
+}
 console.log("dashboard web artifact verified: " + outputDirectory);

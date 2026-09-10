@@ -4,17 +4,21 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode fixture --host 127.0.0.1 --port 4173 --strictPort",
     "build": "vite build",
     "contract": "tsx contract/verify-dashboard-contract.ts",
     "verify:artifact": "node scripts/verify-dashboard-artifact.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "node ../scripts/dashboard.mjs check",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "react": "19.1.1",
     "react-dom": "19.1.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.0.0",
     "@types/react": "19.1.10",
     "@types/react-dom": "19.1.7",
     "@vitejs/plugin-react": "5.0.4",

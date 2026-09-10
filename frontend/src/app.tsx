@@ -27,6 +27,7 @@ const tabLabels: Record<Tab, [string, string]> = {
 };
 
 function todayInTaipei(): string {
+  if (import.meta.env.DEV && document.body.dataset.previewDate) return document.body.dataset.previewDate;
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Taipei",
     year: "numeric",

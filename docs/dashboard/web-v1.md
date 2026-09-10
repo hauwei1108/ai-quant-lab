@@ -63,13 +63,12 @@ current state file, not the original candidate's initial phase.
 
 ## Verification
 
-Targeted Go tests cover safety-only completion, actual failed-capture projection,
-net results after fees, observation enrichment, advice separation, read-only
-research validation/mode separation, and strategy metadata. Type checking,
-shared contract verification, build artifact checks and real browser previews
-cover the UI. Synthetic local preview is never an AWS Paper result.
+Use the three repository-root commands documented in frontend/README.md:
+node scripts/dashboard.mjs preview, check, and release. Push/PR CI runs the same
+check against four synthetic browser scenarios and the scoped Go Dashboard API.
+Checks stop on failure and do not use AWS or trading state. Production artifact
+checks exclude preview data and code.
 
-Runtime publication follows the existing release workflow. If publication
-requires a planned Paper pause, record its original state and restore the
-approved fixed scope in the same task. UI success does not establish a completed
-trading day.
+Dashboard release builds the selected source, transfers its exact digest to the
+existing Dashboard-only deployer, and checks its terminal result and unchanged
+Paper fingerprint. It does not pause Paper or establish a completed trading day.

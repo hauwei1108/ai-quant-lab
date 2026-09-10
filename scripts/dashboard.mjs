@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { readFileSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const frontend = join(root, "frontend");
+const require = createRequire(join(frontend, "package.json"));
+
+export const dashboardInputs = ["frontend", "internal/dashboard", "cmd/aiql-dashboard", "internal/operationlog", "internal/opsruntime", "tools/ops/migrations", "strategies", "scripts/dashboard.mjs", "scripts/dashboard.test.mjs", ".github/workflows", "deploy/container/Dockerfile", "deploy/host/aiql-dashboard-paper-run", "deploy/host/aiql-dashboard.service", "go.mod", "go.sum"];
+export function requireCommittedDashboard(captureCommand) {
+  const pending = captureCommand("git", ["status", "--porcelain", "--untracked-files=all", "--", ...dashboardInputs]);
+  if (pending) throw new Error("Commit and push Dashboard inputs before releasing; use --ref only to select an explicit committed version");
+}
+
+function bin(pkg, name) {
+  const metadata = require.resolve(pkg + "/package.json");
+  const declared = JSON.parse(readFileSync(metadata, "utf8")).bin;
+  return resolve(dirname(metadata), typeof declared === "string" ? declared : declared[name]);
+}
+
+export function runSteps(steps, execute, report = console.log) {
+  for (const step of steps) {
+    const start = performance.now();
+    const result = execute(step);
+    const elapsed = ((performance.now() - start) / 1000).toFixed(2);
+    report(step.name + ": " + elapsed + "s" + (result.error || result.status !== 0 ? " (failed)" : ""));
+    if (result.error || result.status !== 0) throw new Error(step.name + " failed (exit " + result.status + "): " + (result.error?.message ?? ""));
+  }
+}
+
+function execute(step) {
+  return spawnSync(step.command, step.args, { cwd: step.cwd ?? root, env: { ...process.env, ...step.env }, stdio: "inherit", windowsHide: true });
+}
+function capture(command, args) {
+  const result = spawnSync(command, args, { cwd: root, encoding: "utf8", windowsHide: true });
+  if (result.error || result.status !== 0) throw new Error(command + " failed: " + (result.error?.message ?? result.stderr));
+  return result.stdout.trim();
+}
+
+export function releaseArguments(ref, sha, id) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(ref) || !/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid source reference");
+  return ["workflow", "run", "dashboard-release.yml", "--ref", ref, "-f", "expected_sha=" + sha, "-f", "request_id=" + id];
+}
+
+async function release(ref) {
+  const explicitRef = Boolean(ref);
+  ref ??= capture("git", ["branch", "--show-current"]);
+  if (!explicitRef) requireCommittedDashboard(capture);
+  const sha = capture("git", ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"]);
+  const id = randomUUID();
+  console.log("Releasing Dashboard from " + ref + " / " + sha);
+  capture("gh", releaseArguments(ref, sha, id));
+  let run;
+  const deadline = Date.now() + 25 * 60_000;
+  while (!run && Date.now() < deadline) {
+    const runs = JSON.parse(capture("gh", ["run", "list", "--workflow", "dashboard-release.yml", "--limit", "30", "--json", "databaseId,displayTitle,headSha,url"]));
+    run = runs.find(item => item.displayTitle === "Dashboard " + id);
+    if (!run) await delay(3000);
+  }
+  if (!run) throw new Error("Release was dispatched but not located; do not redispatch automatically. Request: " + id);
+  console.log(run.url);
+  let last = "";
+  while (Date.now() < deadline) {
+    const state = JSON.parse(capture("gh", ["run", "view", String(run.databaseId), "--json", "status,conclusion,headSha,jobs"]));
+    if (state.headSha !== sha) throw new Error("Workflow source differs from the requested commit: " + run.url);
+    if (state.status !== last) { console.log("Dashboard release: " + state.status); last = state.status; }
+    if (state.status === "completed") {
+      if (state.conclusion !== "success") throw new Error("Dashboard release " + state.conclusion + ": " + run.url);
+      const job = state.jobs.find(item => item.name.endsWith("deploy-component"));
+      if (!job) throw new Error("Deployment result is missing: " + run.url);
+      const logs = capture("gh", ["api", "repos/{owner}/{repo}/actions/jobs/" + job.databaseId + "/logs"]);
+      const marker = logs.split("\n").find(line => line.includes("DASHBOARD_DEPLOY_RESULT={"));
+      if (!marker) throw new Error("Verified deployment receipt is missing: " + run.url);
+      const result = JSON.parse(marker.slice(marker.indexOf("DASHBOARD_DEPLOY_RESULT=") + "DASHBOARD_DEPLOY_RESULT=".length));
+      if (result.target !== "dashboard" || result.protected_paper_state_unchanged !== true) throw new Error("Dashboard terminal result is inconsistent: " + run.url);
+      console.log(JSON.stringify({ ...result, source_sha: sha, workflow: run.url }));
+      return;
+    }
+    await delay(5000);
+  }
+  throw new Error("Release is still running; continue observing " + run.url + " without a new dispatch");
+}
+
+export async function main(args) {
+  const command = args[0];
+  if (command === "release") {
+    if (args.length !== 1 && !(args.length === 3 && args[1] === "--ref")) throw new Error("Usage: dashboard.mjs release [--ref branch]");
+    await release(args[2]); return;
+  }
+  if (command === "preview" && args.length === 1) {
+    const result = execute({ command: process.execPath, args: [bin("vite", "vite"), "--mode", "fixture", "--host", "127.0.0.1", "--port", "4173", "--strictPort"], cwd: frontend });
+    if (result.status !== 0) throw new Error("Preview stopped with exit " + result.status);
+    return;
+  }
+  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|release [--ref branch]");
+  const start = performance.now();
+  const temporary = mkdtempSync(join(tmpdir(), "aiql-dashboard-check-"));
+  const env = { AIQL_DASHBOARD_WEB_OUT_DIR: join(temporary, "web"), AIQL_UI_TEST_OUTPUT: join(temporary, "browser") };
+  const node = (name, pkg, binary, params) => ({ name, command: process.execPath, args: [bin(pkg, binary), ...params], cwd: frontend, env });
+  try {
+    runSteps([
+      { name: "delivery runner", command: process.execPath, args: ["--test", "scripts/dashboard.test.mjs"] },
+      node("types", "typescript", "tsc", ["--noEmit"]),
+      node("contract", "tsx", "tsx", ["contract/verify-dashboard-contract.ts"]),
+      node("browser", "@playwright/test", "playwright", ["test"]),
+      { name: "Dashboard API", command: "go", args: ["test", "./internal/dashboard", "./cmd/aiql-dashboard"] },
+      node("production build", "vite", "vite", ["build"]),
+      { name: "production artifact", command: process.execPath, args: ["frontend/scripts/verify-dashboard-artifact.mjs"], env },
+      { name: "diff", command: "git", args: ["diff", "--check"] },
+    ], execute);
+    console.log("Dashboard check passed: " + ((performance.now() - start) / 1000).toFixed(2) + "s; no AWS or trading operation");
+  } finally {
+    // Delete only the temporary directory this invocation created.
+    const actual = realpathSync(temporary);
+    if (!actual.startsWith(realpathSync(tmpdir()) + sep) || !actual.includes("aiql-dashboard-check-")) throw new Error("Unexpected temporary output path");
+    rmSync(actual, { recursive: true, force: true });
+  }
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+}

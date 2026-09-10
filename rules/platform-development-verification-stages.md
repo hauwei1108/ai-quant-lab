@@ -12,7 +12,7 @@
 2. `milestone_verification`：一組可整合能力完成，準備宣稱離線里程碑、切換共享 Caller、修改共同 Seam／Contract，或結束一個開發批次。
 3. `operational_release`：變更將進入 Qualification、未單獨完成 Paper 的策略、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限、Live、Risk／Broker／Execution 行為或一般正式排程。首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，改走輕量入口。
 
-無法判定時不得自行降級；涉及交易權限或營運狀態一律使用 `operational_release`。
+無法判定時不得自行降級；涉及交易權限或交易營運狀態一律使用 `operational_release`。
 
 ## Development
 
@@ -27,6 +27,8 @@ Development 的最低要求是：
 Development 不要求每個子任務建立 Repository Handoff、Parent Report、全域掃描、完整 `go test ./...`、`go vet ./...`、`report audit`、獨立 Review、Operational Preflight 或 Operational QA。
 
 Development 回報先說明使用者主目標的實際狀態與剩餘必要工作，再列 `changed_paths`、`targeted_tests`、`blockers` 與 `next_step`；局部修改成功不能改寫為整個任務完成。主線、部署批次與重試判定依 `AGENTS.md`，不另建回報 schema。此回報不是營運 Evidence，也不取得放行權。
+
+Dashboard UI／唯讀 API 依同一個 Dashboard check 入口驗證；發布只檢查該版本、服務終態及 Paper 隔離。它不因需要上傳映像而變成交易 Runtime 的完整 Operational Release。Host control 只跑程式包及受影響控制測試。固定交易規則、Risk／Broker 或交易狀態變更仍走原分流。
 
 ## Milestone Verification
 
@@ -44,7 +46,7 @@ Development 回報先說明使用者主目標的實際狀態與剩餘必要工�
 
 既有範圍內的有界修復，先依 `rules/experimental-paper-fast-path.md` 專節分流；安全路徑仍須目標回歸與獨立檢視，不套用不相干的完整平台驗收。
 
-凡是可能進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、正式部署或一般排程，除 Milestone Verification 外，仍必須完整執行：
+凡是可能進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、部署交易 Runtime 或一般排程，除 Milestone Verification 外，仍必須完整執行：
 
 - 版本化 Operational Preflight Manifest 與情境矩陣。
 - 正式控制面同身分 Runtime Smoke、故障告警，以及該Release實際Exposure Scope的E2E。

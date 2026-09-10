@@ -16,6 +16,6 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["src", "contract"],
+  "include": ["src", "contract", "preview", "tests", "playwright.config.ts", "vite.config.ts"],
   "references": []
 }

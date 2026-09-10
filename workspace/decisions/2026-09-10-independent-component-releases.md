@@ -24,3 +24,5 @@ Source → 指定 build target → immutable digest → 指定發布目標 → �
 候選 QA 使用私有檔案 namespace 與 SQLite 控制演練，不複製正式 Release 狀態機。獨立 QA 只產生候選 Decision，正式准入必須另取得同 Context 的 canonical Paper 短演練。候選可唯讀掛載該版本的 definition／state／admission 三個凍結資料檔；它們不覆蓋程式或規則，也不因測試通過而安裝到 Paper。策略實際切換仍暫停。
 
 SSM Association 的參數有 65,536-byte 實際上限。Host Source 改為版本化程式包與短 bootstrap，沿用既有 artifact bucket／IAM／change set；以 deterministic package SHA 綁定 Root installer，所有輸入先校驗與暫存後再替換，不以壓縮 inline 字串延續原耦合。
+
+Owner 接續優先批准 Dashboard 快速 CI、固定資料預覽與單一發布入口，策略切換及後續交易架構先暫停。沿用既有合成 fixture 與 Dashboard 發布控制面；push／PR 只檢查，不取得 AWS 或交易能力。正式發布仍明確觸發，build／deploy 內部以同一 digest 接續，Paper 不變。相同 check 命令需遇錯即停並回報實測時間。
