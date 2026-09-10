@@ -25,7 +25,7 @@ class HostControlBundleTests(unittest.TestCase):
                 self.assertTrue(member.isfile())
                 self.assertEqual(member.uid, 0)
                 self.assertEqual(member.mtime, 0)
-                self.assertEqual(archive.extractfile(member).read(), (ROOT / "deploy/host" / member.name).read_bytes().replace(b"\r\n", b"\n"))
+                self.assertEqual(archive.extractfile(member).read(), bundle.source_path(ROOT, member.name).read_bytes().replace(b"\r\n", b"\n"))
 
     def test_ssm_parameter_size_stays_within_the_actual_service_limit(self):
         template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"), Loader=CloudFormationLoader)

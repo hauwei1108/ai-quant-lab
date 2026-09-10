@@ -47,7 +47,7 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、四個 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。
 - paper-candidate-verify：接收既有 trial_prepare 控制物件，在 /srv/aiql/candidates/<release>/<attempt> 以候選 exact image、私有 SQLite 與凍結配置執行完整六情境。Paper 保持原版本／Context／timers／Broker，候選只有無網路、無秘密與無 Broker 的資料掛載；Host 於程序結束後附加實測 image、隔離與原始 SSM invocation 身分。
 - paper-candidate-finalize：接收 candidate reference、觀察 SHA、原 SSM terminal S3 key／SHA 與凍結 QA owner，產生獨立 QA Decision。輸入唯讀，候選結果輸出與 Host 收據分開；同 receipt 可重試，不啟用 Paper 或 Canary。
-- agent-paper-trial-rehearse 僅保留正式 Paper 的短 control 演練；完整 verify／finalize 不再經由目前 Paper 容器。候選成功與正式啟用為不同事實。
+- paper-strategy-switch：輸入 strategy=id@version 與 trial_date，由已接受候選執行同映像設定切換與失敗回復。內部 paper-trial admit 執行 canonical 短演練及原准入；原三個 Trial 手工 prepare／rehearse／activate 入口已移除。候選成功、配置完成與實際交易仍是不同事實。
 - Trial 實際啟用前要求每日 Paper 安全暫停、同 Release Canary、同 Runtime 控制演練及無未知委託／部位。可在前一日 14:00 後或當日 08:15 前預備啟用；日期窗口前的排程補跑不讀資料、不呼叫模型或 Broker。13:43 主歸零、13:44 獨立備援，一天結束或安全失敗後停用 Trial timers 並移除 Context。初次 Canary 不代表已實跑完整交易日，Live 保持關閉。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。

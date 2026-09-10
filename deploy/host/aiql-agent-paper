@@ -118,13 +118,6 @@ load_prepare_command() {
   stage_control_context
 }
 
-load_trial_prepare_command() {
-  load_control_object "$1"
-  validate_control_header trial_prepare
-  jq -e '(.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and (.manifest | type == "object") and (.qa_plan_path | type == "string" and test("^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$")) and (.qa_plan | type == "object") and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
-  stage_control_context
-}
-
 load_activate_command() {
   load_control_object "$1"
   validate_control_header activate
@@ -139,21 +132,6 @@ load_replay_command() {
   jq -c '.replay_decision' "$CONTROL_ENVELOPE" >"$REPLAY_DECISION_HOST"
   chown 10001:aiql-runtime "$REPLAY_DECISION_HOST"
   chmod 0440 "$REPLAY_DECISION_HOST"
-}
-
-load_trial_rehearsal_command() {
-  load_rehearsal_command "$1"
-  mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
-  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "rehearsal" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
-}
-
-load_trial_activation_command() {
-  load_control_object "$1"
-  validate_control_header trial_activate
-  jq -e '.manifest_path == null and .manifest == null and .entry_path == null and .entry == null' "$CONTROL_ENVELOPE" >/dev/null
-  stage_control_context
-  mv "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST"
-  jq -e '.trial_context_schema_version == 1 and .context_id == "qualified-single-day-paper-trial" and .status == "active" and .maximum_total_contracts == 1 and .maximum_planned_loss_twd > 0 and .maximum_planned_loss_twd <= 6000 and .automation_initial_state == "PAUSED"' "$TRIAL_CONTROL_CONTEXT_HOST" >/dev/null
 }
 
 prepare_experimental_paper_release() {
@@ -234,74 +212,6 @@ prepare_experimental_paper_release() {
     return 1
   fi
   test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
-}
-
-materialize_trial_qa_plan() {
-  local qa_plan_path qa_plan_host qa_plan_pending qa_plan_bound qa_plan_manifest_path qa_plan_manifest_host qa_plan_manifest_hash
-  qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
-  [[ "$qa_plan_path" =~ ^workspace/qa/scenarios/[A-Za-z0-9._-]+[.]yaml$ ]] || { echo "Qualified Trial QA Plan path is invalid" >&2; return 1; }
-  qa_plan_host="/srv/aiql/paper/$qa_plan_path"
-  qa_plan_pending="$qa_plan_host.pending"
-  qa_plan_bound="$qa_plan_host.bound"
-  qa_plan_manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
-  qa_plan_manifest_host="/srv/aiql/paper/$qa_plan_manifest_path"
-  qa_plan_manifest_hash=$(sha256sum "$qa_plan_manifest_host" | awk '{print $1}')
-  [[ "$qa_plan_manifest_hash" =~ ^[0-9a-f]{64}$ ]] || { echo "Qualified Trial QA Plan manifest hash is invalid" >&2; return 1; }
-  install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$qa_plan_host")"
-  # JSON is valid YAML. Keeping the exact control-object bytes avoids adding a
-  # second Host Python dependency to this zero-transaction preparation path.
-  jq -c '.qa_plan' "$CONTROL_ENVELOPE" >"$qa_plan_pending"
-  if ! jq -c --arg manifest_path "$qa_plan_manifest_path" --arg manifest_hash "$qa_plan_manifest_hash" \
-    '.release.manifest = {path: $manifest_path, sha256: $manifest_hash}' \
-    "$qa_plan_pending" >"$qa_plan_bound"; then
-    rm -f "$qa_plan_pending" "$qa_plan_bound"
-    echo "Qualified Trial QA Plan binding failed" >&2
-    return 1
-  fi
-  rm -f "$qa_plan_pending"
-  chown 10001:aiql-runtime "$qa_plan_bound"
-  chmod 0440 "$qa_plan_bound"
-  if test -e "$qa_plan_host"; then
-    cmp -s "$qa_plan_bound" "$qa_plan_host" || { rm -f "$qa_plan_bound"; echo "Qualified Trial QA Plan conflict" >&2; return 1; }
-    rm -f "$qa_plan_bound"
-  else
-    mv "$qa_plan_bound" "$qa_plan_host"
-  fi
-  printf '%s\n' "$qa_plan_path"
-}
-
-freeze_trial_qa_plan() {
-  local qa_plan_path="$1" qa_output qa_artifact
-  if ! qa_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan --plan "/opt/aiql/$qa_plan_path" 2>&1); then
-    echo "Qualified Trial QA Plan freeze failed: $qa_output" >&2
-    return 1
-  fi
-  qa_artifact=$(printf '%s' "$qa_output" | jq -er '.data.artifact' | sed 's|^/opt/aiql/||')
-  [[ "$qa_artifact" =~ ^workspace/qa/test-plans/operational-qa-plan-[a-f0-9]{20}[.]json$ ]] || { echo "Qualified Trial QA Plan artifact is invalid" >&2; return 1; }
-  if ! qa_output=$(run_ops release freeze --release-id "$(jq -r '.release_id' "$CONTROL_ENVELOPE")" --qa-plan "$qa_artifact" 2>&1); then
-    echo "Qualified Trial Release freeze failed: $qa_output" >&2
-    return 1
-  fi
-  echo "Qualified Trial Release frozen qa_plan=$qa_artifact simulation=true live_effect=none"
-}
-
-prepare_trial_release() {
-  local qa_plan_path context_path context_host context_hash
-  context_path="workspace/automation/runtime-control/contexts/$(jq -er '.release_id' "$CONTROL_ENVELOPE").json"
-  context_host="/srv/aiql/paper/$context_path"
-  context_hash=$(sha256sum "$CONTROL_CONTEXT_HOST" | awk '{print $1}')
-  jq -e --arg path "$context_path" --arg sha "$context_hash" '[.manifest.bindings[] | select(.name=="runtime_context" and .path==$path and .sha256==$sha)] | length==1' "$CONTROL_ENVELOPE" >/dev/null || return 1
-  install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$context_host")" || return 1
-  if test -e "$context_host"; then
-    cmp -s "$CONTROL_CONTEXT_HOST" "$context_host" || return 1
-  else
-    install -o 10001 -g aiql-runtime -m 0440 "$CONTROL_CONTEXT_HOST" "$context_host" || return 1
-  fi
-  prepare_experimental_paper_release
-  if ! qa_plan_path=$(materialize_trial_qa_plan); then
-    return 1
-  fi
-  freeze_trial_qa_plan "$qa_plan_path"
 }
 
 require_bound_trial_context() {
@@ -439,7 +349,7 @@ require_trial_activation_window() {
 }
 
 activate_trial_paper_runtime() {
-  local release_id release_state rehearsal_output
+  local release_id release_state
   release_id=$(jq -er '.operational_release_id' "$TRIAL_CONTROL_CONTEXT_HOST") || return 1
   release_state=$(run_ops release verify --release-id "$release_id" | jq -er '.data.state') || return 1
   test "$release_state" = canary || return 1
@@ -447,10 +357,6 @@ activate_trial_paper_runtime() {
   require_trial_paper_runtime_safe_paused || return 1
   require_trial_activation_window || return 1
   require_bound_trial_context "$TRIAL_CONTROL_CONTEXT_HOST" || return 1
-  rehearsal_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
-    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
-    --task-context "$TRIAL_CONTROL_CONTEXT") || return 1
-  test "$(printf '%s' "$rehearsal_output" | jq -er '.status')" = passed || return 1
   mv "$TRIAL_CONTROL_CONTEXT_HOST" "$TRIAL_RUNTIME_CONTEXT_HOST" || return 1
   chown 10001:aiql-runtime "$TRIAL_RUNTIME_CONTEXT_HOST" || return 1
   chmod 0440 "$TRIAL_RUNTIME_CONTEXT_HOST" || return 1
@@ -733,6 +639,12 @@ run_decision_container() {
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m
     --tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
     --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-decision-$phase")
+  local configuration_lines configuration_source configuration_target
+  configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts) || return 1
+  while IFS='|' read -r configuration_source configuration_target; do
+    test -n "$configuration_source" || continue
+    docker_args+=(--mount "type=bind,src=$configuration_source,dst=$configuration_target,readonly")
+  done <<<"$configuration_lines"
   for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
     docker_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
   done
@@ -1878,6 +1790,15 @@ install_systemd() {
   install_paper_systemd_units
 }
 
+acquire_control_lock() {
+  if test -e /proc/$$/fd/9 && test /proc/$$/fd/9 -ef "$CONTROL_LOCK"; then
+    flock -x -n 9
+  else
+    exec 9>"$CONTROL_LOCK"
+    flock -x 9
+  fi
+}
+
 CONTROL_OBJECT_KEY=""
 action="$1"
 shift
@@ -1887,8 +1808,7 @@ case "$action" in
     require_healthy_paper
     ;;
   run-session|trial-run-session)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
     ;;
@@ -1904,24 +1824,21 @@ case "$action" in
     require_healthy_paper
     ;;
   rehearse|rehearse-input|prepare-release)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     require_agent_paper_runtime_safe_paused
     require_healthy_paper
     ;;
-  trial-rehearse|trial-activate|trial-prepare-release|activate|replay-entry)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+  install-trial-context|activate|replay-entry)
+    acquire_control_lock
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
     ;;
   deactivate)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, trial-activate, trial-deactivate, trial-prepare-release, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, trial-rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2008,33 +1925,13 @@ status)
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$CONTROL_CONTEXT"
     ;;
-  trial-rehearse)
-    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-rehearse OBJECT_KEY" >&2; exit 2; }
-    require_agent_paper_runtime_safe_paused || { echo "Trial rehearsal requires fixed Paper timers safely paused" >&2; exit 1; }
-    trap cleanup_control EXIT
-    load_trial_rehearsal_command "$1"
-    require_bound_trial_context "$TRIAL_CONTROL_CONTEXT_HOST"
-    test "$(jq -r '.qa_phase // "control"' "$CONTROL_ENVELOPE")" = control || { echo "Full QA uses the isolated candidate control action" >&2; exit 2; }
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
-      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
-      --task-context "$TRIAL_CONTROL_CONTEXT"
-    ;;
-  trial-prepare-release)
-    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-prepare-release OBJECT_KEY" >&2; exit 2; }
-    trap cleanup_control EXIT
-    load_trial_prepare_command "$1"
-    prepare_trial_release
-    ;;
-  trial-activate)
-    test "$#" -eq 1 || { echo "usage: aiql-agent-paper trial-activate OBJECT_KEY" >&2; exit 2; }
-    trap cleanup_control EXIT
-    load_trial_activation_command "$1"
-    if ! activate_trial_paper_runtime; then
-      disable_trial_paper_runtime || touch "$RECOVERY_GATE"
-      echo "Qualified Paper Trial activation failed; timers remain paused" >&2
-      exit 1
-    fi
-    jq -c --arg observed_at "$(date --iso-8601=seconds)" '{status:"configured_for_one_trial_day",trial_date,eligible_strategy_id,eligible_strategy_version,maximum_total_contracts,maximum_planned_loss_twd,exact_image_digest,observed_at:$observed_at,all_trial_timers_enabled_active:true,execution_started:false,simulation:true,live_effect:"none"}' "$TRIAL_RUNTIME_CONTEXT_HOST"
+  install-trial-context)
+    test "$#" -eq 1 || exit 2
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || exit 2
+    source_context="/srv/aiql/paper/workspace/automation/runtime-control/contexts/$1.json"
+    test -f "$source_context" && test ! -L "$source_context" || exit 1
+    install -o 10001 -g aiql-runtime -m 0440 "$source_context" "$TRIAL_CONTROL_CONTEXT_HOST"
+    activate_trial_paper_runtime
     ;;
   rehearse-input)
     test "$#" -eq 2 || { echo "usage: aiql-agent-paper rehearse-input OBJECT_KEY premarket|intraday" >&2; exit 2; }

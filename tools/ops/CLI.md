@@ -64,6 +64,7 @@ ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --co
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 
 ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|flatten --rationale <text> --input-snapshot <.paper-inputs/input.json> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--premarket-decision <.paper-inputs/premarket.json>] [--task-context <qualified-trial-context.json>] --output <decision.json>
+ops paper-trial prepare --strategy <id@version> --trial-date <YYYY-MM-DD> --image-digest <exact@sha256:...> --builder <builder> --qa-owner <independent-owner> --output <temporary-request.json>
 ops paper-trial preview --admissions <immutable-admissions.yaml>
 ops paper-trial preview-context --admissions <immutable-admissions.yaml> --trial-date <YYYY-MM-DD> --release-id <id> --image-digest <exact@sha256:...>
 ops --db /var/lib/aiql/runtime.sqlite3 paper-trial qa-candidate --output <workspace/qa/evidence/native-trial/.../tests.json> --image-digest <exact@sha256:...>
@@ -77,7 +78,11 @@ paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 使�
 
 paper-candidate-finalize 綁定前一步 SSM 原始 Success／exit 0、觀察 SHA 與獨立 QA owner。qa-finalize 只產生候選 QA Decision，重試同一 receipt 不啟用 Canary 或 timers。正式准入另須同一候選的 canonical Paper 短演練；候選內的 SQLite event 不能冒充正式 Paper event。沒有真實成交／歸零的層仍為未觀察。
 
-可選 strategy_assets 只接受三個 exact byte／SHA 綁定資料檔：Context 指定版本的 Strategy definition、state 及 provisional admission。它們只在候選容器以唯讀方式掛載，不可覆蓋程式、Rule、Broker 或正式 Paper 檔案。
+prepare 在目標 executable 的 AWS Development 環境，從指定的 provisional 版本及 admission 機械產生既有候選 envelope，封裝 definition、state、admission、signal config、data contract 五個 exact-byte 資料檔；缺漏或 SHA 不符立即失敗。它不補做研究、不改變退出或成本，也不產生 QA 批准。三檔舊候選只可讀取既有 QA，不能用於新切換。
+
+已完成獨立候選驗證後，正式單一入口為 Cloud Runtime Operations 的 paper-strategy-switch，僅填 strategy=id@version 與 trial_date。Host 自動尋找同目前 image 的已接受候選，先檢查完整設定、能力及切換時窗，再處理暫停、零委託／零部位確認、設定安裝、canonical admission、Context 與四個 Trial timers。paper-trial admit 封裝 create／freeze／canonical control smoke／activate-canary，僅由 Host transaction 接續，不啟用 timer。switch-event 從 stdin 將實際結果 append 至 canonical SQLite。switch-capability 只回報 executable 能力。
+
+設定使用相同五檔唯讀掛載提供給 Paper 與 decision container；不重建映像、不重裝 Broker、不刷新 automation 目錄。原 trial-prepare-release／trial-rehearse／trial-activate 控制入口已移除。重試核對實際配置、掛載及 timers；失敗恢復原配置與排程，安全未知保留原退出 Context 並保持暫停。回報 configured 與 runtime_started／full_cycle_completed 分開；設定成功不能當作已交易。
 
 只有提供已驗證的一日 Trial Context 時，`paper-decision submit` 才採用該 Context 的策略與凍結損失上限；Provisional 上限 4,000 元，Qualified 上限 6,000 元。沒有 Context 時仍只允許既有固定策略。
 

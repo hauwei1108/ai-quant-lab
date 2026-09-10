@@ -22,11 +22,9 @@ on:
           - agent-paper-recovery-status
           - agent-paper-recovery-order
           - agent-paper-rehearse
-          - agent-paper-trial-rehearse
+          - paper-strategy-switch
           - paper-candidate-verify
           - paper-candidate-finalize
-          - agent-paper-trial-prepare-release
-          - agent-paper-trial-activate
           - agent-paper-trial-deactivate
           - agent-paper-prepare-release
           - agent-paper-rehearse-premarket-input
@@ -36,6 +34,14 @@ on:
           - agent-paper-safe-close
           - agent-paper-prepare-premarket-input
           - agent-paper-prepare-intraday-input
+      strategy:
+        description: For paper-strategy-switch only, strategy-id@version
+        required: false
+        type: string
+      trial_date:
+        description: For paper-strategy-switch only, YYYY-MM-DD
+        required: false
+        type: string
       request:
         description: Base64url Tool request; use _ when unused
         required: false
@@ -71,7 +77,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: cloud-runtime-operations
+  group: cloud-runtime-operations-${{ inputs.action == 'paper-strategy-switch' && 'paper-switch' || 'shared' }}
   cancel-in-progress: false
 
 jobs:
@@ -87,6 +93,8 @@ jobs:
       - name: Run fixed SSM operation
         env:
           ACTION: ${{ inputs.action }}
+          STRATEGY: ${{ inputs.strategy }}
+          TRIAL_DATE: ${{ inputs.trial_date }}
           REQUEST: ${{ inputs.request }}
           RUNTIME_ENVIRONMENT: ${{ inputs.environment }}
           LINES: ${{ inputs.lines }}
@@ -96,6 +104,11 @@ jobs:
           DOCUMENT_NAME: ${{ vars.AWS_OPERATIONS_DOCUMENT_NAME }}
         run: |
           set -euo pipefail
+          if test "$ACTION" = paper-strategy-switch; then
+            [[ "$STRATEGY" =~ ^[A-Za-z0-9_-]{1,128}@[0-9]+[.][0-9]+[.][0-9]+$ ]]
+            [[ "$TRIAL_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+            REQUEST=$(jq -nc --arg strategy "$STRATEGY" --arg day "$TRIAL_DATE" '{strategy_id:($strategy|split("@")[0]),strategy_version:($strategy|split("@")[1]),trial_date:$day}' | base64 -w0 | tr '+/' '-_' | tr -d '=')
+          fi
           parameters=$(jq -nc \
             --arg action "$ACTION" \
             --arg request "$REQUEST" \

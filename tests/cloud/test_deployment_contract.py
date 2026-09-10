@@ -426,8 +426,7 @@ sleep() { return 0; }
         self.assertIn('CONTROL_LOCK=/var/lib/aiql-host/control.lock', self.agent_paper_script)
         session_guard = self.agent_paper_script.split('case "$action" in', 1)[1].split('esac', 1)[0]
         self.assertIn("run-session|trial-run-session)", session_guard)
-        self.assertIn('exec 9>"$CONTROL_LOCK"', session_guard)
-        self.assertIn('flock -x 9', session_guard)
+        self.assertIn('acquire_control_lock', session_guard)
         wrapper = self.agent_paper_script.split("cat >/usr/local/bin/aiql-agent-paper-service", 1)[1].split("AGENT_PAPER_SERVICE", 2)[1]
         self.assertNotIn("control.lock", wrapper)
 
@@ -893,29 +892,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("SHIOAJI_API_KEY", script)
         self.assertNotIn("SHIOAJI_SECRET_KEY", script)
 
-    def test_agent_paper_host_control_is_versioned_outside_cloudformation(self) -> None:
-        self.assertIn(
-            'docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper"',
-            self.host_control_script,
-        )
-        self.assertIn("install_agent_paper_host_control required", self.host_control_script)
-        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("release_alert()", 1)[0]
-        self.assertLess(installer.index('"$temporary" install'), installer.index('mv -f "$temporary" /usr/local/bin/aiql-agent-paper'))
-        self.assertIn('if mv -f "$temporary" /usr/local/bin/aiql-agent-paper; then', installer)
-        rollback = self.host_control_script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
-        rollback = rollback.split('if test -n "$previous"', 1)[1]
-        self.assertNotIn("install_agent_paper_host_control", rollback)
-        self.assertIn('daily_schedule_was_active', rollback)
-        self.assertIn('paper_daily_schedule_active', rollback)
-        self.assertIn('rollback restored image but daily Paper activation is paused', rollback)
-        self.assertIn("/usr/local/bin/aiql-host install-agent-paper", self.agent_paper_installer)
-        self.assertIn(
-            "COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/host-control/",
-            self.dockerfile,
-        )
-        self.assertIn("prepare_experimental_paper_release()", self.agent_paper_script)
-        self.assertNotIn("prepare_experimental_paper_release()", self.agent_paper_installer)
-        self.assertNotIn("aiql-agent-paper-session.service <<", self.agent_paper_installer)
+    def test_agent_control_is_owned_by_the_host_bundle(self) -> None:
+        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("recover_stale_agent_paper_context()", 1)[0]
+        self.assertIn("/usr/local/bin/aiql-agent-paper install", installer)
+        self.assertNotIn("docker cp", installer)
+        self.assertIn("aiql-agent-paper", (ROOT / "deploy/aws/prepare-host-control.py").read_text())
 
     def test_agent_paper_install_preserves_only_a_complete_daily_activation(self) -> None:
         renderer = self.agent_paper_script.split("install_paper_systemd_units() {", 1)[1].split("install_systemd() {", 1)[0]
@@ -963,9 +944,6 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "agent-paper-status",
             "agent-paper-recovery-status",
             "agent-paper-rehearse",
-            "agent-paper-trial-rehearse",
-            "agent-paper-trial-prepare-release",
-            "agent-paper-trial-activate",
             "agent-paper-trial-deactivate",
             "agent-paper-rehearse-premarket-input",
             "agent-paper-rehearse-intraday-input",
@@ -1005,28 +983,14 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
         self.assertIn('systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', self.agent_paper_script)
 
-    def test_trial_prepare_freezes_plan_through_registered_python_report_tool(self) -> None:
-        self.assertIn("materialize_trial_qa_plan()", self.agent_paper_script)
-        self.assertIn("freeze_trial_qa_plan()", self.agent_paper_script)
-        self.assertIn('qa_plan_path=$(materialize_trial_qa_plan)', self.agent_paper_script)
-        self.assertIn(
-            "/opt/venv/bin/python -B /opt/aiql/tools/report/bin/report.py operational-qa-plan",
-            self.agent_paper_script,
-        )
-        self.assertIn('qa_plan_manifest_hash=$(sha256sum "$qa_plan_manifest_host"', self.agent_paper_script)
-        self.assertIn('.release.manifest = {path: $manifest_path, sha256: $manifest_hash}', self.agent_paper_script)
-
     def test_host_control_commands_keep_strict_purpose_specific_shapes(self) -> None:
         script = self.agent_paper_script
         self.assertNotIn("load_control() {", script)
         for function_name in (
             "load_rehearsal_command()",
             "load_prepare_command()",
-            "load_trial_prepare_command()",
             "load_activate_command()",
             "load_replay_command()",
-            "load_trial_rehearsal_command()",
-            "load_trial_activation_command()",
         ):
             self.assertIn(function_name, script)
 

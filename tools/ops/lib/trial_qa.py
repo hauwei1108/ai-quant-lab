@@ -94,7 +94,7 @@ def _time(value):
     _require(parsed.tzinfo is not None,"QA time has no timezone")
     return parsed
 
-def reference(root: Path, value: dict):
+def reference_bytes(root: Path, value: dict):
     _require(isinstance(value,dict),"QA reference is missing")
     rel=value.get("path","")
     _require(isinstance(rel,str) and rel.startswith("workspace/") and ".." not in Path(rel).parts and not any(part.startswith(".env") for part in Path(rel).parts),"QA reference path is outside workspace")
@@ -102,7 +102,12 @@ def reference(root: Path, value: dict):
     _require(path.resolve().is_relative_to(root.resolve()) and not path.is_symlink(),"QA reference escapes repository")
     raw=path.read_bytes()
     _require(hashlib.sha256(raw).hexdigest()==value.get("sha256"),"QA reference hash changed")
-    return json.loads(raw),raw
+    return raw
+
+
+def reference(root: Path, value: dict):
+    raw = reference_bytes(root, value)
+    return json.loads(raw), raw
 
 def unchanged_paper(before: dict, after: dict):
     value = before.get("protected_paper_state_sha256") if isinstance(before, dict) else None
@@ -152,6 +157,20 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
         admission = "workspace/validation/provisional-paper/" + strategy_id + "-" + version + ".json"
         _require(active.get("qualification_reference", {}).get("path") == admission, "Candidate admission path differs")
         expected_sources.update({"/opt/aiql/strategies/library/" + strategy_id + "/" + version + ".yaml": ("assets/definition", True), "/opt/aiql/strategies/state/" + strategy_id + "/" + version + ".json": ("assets/state", True), "/opt/aiql/" + admission: ("assets/admission", True)})
+    elif len(mounts) == 9:
+        from tools.ops.lib.paper_configuration import checksum, data_path, regular_file
+        strategy_id, version = active["eligible_strategy_id"], active["eligible_strategy_version"]
+        _require(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", strategy_id) is not None and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version) is not None, "Candidate strategy identity is invalid")
+        admission, _ = reference(root, active["qualification_reference"])
+        references = (active["qualification_reference"], active["paper_signal_config_reference"], admission["assessment"]["data_contract_reference"])
+        for ref in references:
+            reference_bytes(root, ref)
+        for ref in references[1:]:
+            data_path(ref["path"])
+        paths = [f"strategies/library/{strategy_id}/{version}.yaml", f"strategies/state/{strategy_id}/{version}.json", *(ref["path"] for ref in references)]
+        _require(paths[2] == f"workspace/validation/provisional-paper/{strategy_id}-{version}.json", "Candidate admission path differs")
+        for path in paths:
+            expected_sources["/opt/aiql/" + path] = ("assets/" + checksum(regular_file(root / path)) + ".data", True)
     _require(isinstance(mounts,list) and {m.get("destination") for m in mounts} == set(expected_sources), "Unexpected QA mounts")
     _require(len(mounts) == len(expected_sources) and all(m.get("source") == candidate_base + expected_sources[m["destination"]][0] and m.get("read_only") is expected_sources[m["destination"]][1] for m in mounts), "QA mounts are not confined to the candidate namespace")
     _require(document.get("transaction_authority") is False and document.get("broker_access") is False and document.get("live_effect")=="none","QA claims transaction authority")

@@ -144,8 +144,8 @@ class ComponentHostIntegration(unittest.TestCase):
                 state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
                 bundle=root/'bundle';bundle.mkdir()
                 originals={}
-                for name in ('aiql-host','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer'):
-                    shutil.copyfile(ROOT/'deploy/host'/name,bundle/name)
+                for name in ('aiql-host','aiql-agent-paper','paper_configuration.py','paper_switch.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer'):
+                    shutil.copyfile(ROOT / ('tools/ops/lib/paper_configuration.py' if name == 'paper_configuration.py' else 'deploy/host/' + name), bundle/name)
                     installed=(units if name.endswith(('.service','.timer')) else target)/name
                     installed.write_text('original-'+name);originals[installed]='original-'+name
                 old_config=config_dir/'host-control.conf';old_config.write_text('REGION=original\n');originals[old_config]='REGION=original\n'
@@ -156,6 +156,7 @@ class ComponentHostIntegration(unittest.TestCase):
                 path=binary.as_posix();path=('/'+path[0].lower()+path[2:]) if os.name=='nt' else path
                 modified=modified.replace('set -euo pipefail','set -euo pipefail\nexport PATH="'+path+':$PATH"',1)
                 counter=(root/'counter').as_posix()
+                (binary/'python3').write_text('#!/bin/sh\nexec python "$@"\n', encoding='utf-8', newline='\n');(binary/'python3').chmod(0o755)
                 (binary/'flock').write_text('#!/bin/sh\nexit 0\n',encoding='utf-8',newline='\n');(binary/'flock').chmod(0o755)
                 systemctl='#!/bin/sh\nif [ "$1" = show ]; then printf "UnitFileState=enabled\\nActiveState=active\\n"; fi\n'
                 if failure=='reload':

@@ -10,14 +10,18 @@ from pathlib import Path
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ("aiql-host", "aiql-watchdog", "aiql-watchdog.service", "aiql-watchdog.timer", "install-control")
+FILES = ("aiql-host", "aiql-agent-paper", "paper_configuration.py", "paper_switch.py", "aiql-watchdog", "aiql-watchdog.service", "aiql-watchdog.timer", "install-control")
+
+
+def source_path(root: Path, name: str) -> Path:
+    return root / ("tools/ops/lib/paper_configuration.py" if name == "paper_configuration.py" else "deploy/host/" + name)
 
 
 def build_bundle(root: Path = ROOT) -> bytes:
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w", format=tarfile.USTAR_FORMAT) as target:
         for name in FILES:
-            path = root / "deploy/host" / name
+            path = source_path(root, name)
             if path.is_symlink() or not path.is_file():
                 raise ValueError("Host artifact source must be a regular file: " + name)
             content = path.read_bytes().replace(b"\r\n", b"\n")

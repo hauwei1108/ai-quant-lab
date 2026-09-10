@@ -7,6 +7,15 @@ RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
 CONTROL_LOCK="/var/lib/aiql-host/control.lock"
 HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
 recovery_release=false
+acquire_control_lock() {
+  # Reuse only an actual inherited descriptor for this exact lock inode.
+  if test -e /proc/$$/fd/9 && test /proc/$$/fd/9 -ef "$CONTROL_LOCK"; then
+    flock -x -n 9
+  else
+    exec 9>"$CONTROL_LOCK"
+    if test "${1:-wait}" = try; then flock -x -n 9; else flock -x 9; fi
+  fi
+}
 install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
 install -d -m 0700 /var/lib/aiql-host
 
@@ -150,7 +159,12 @@ require_paper_services_idle() {
     aiql-agent-paper-decision-intraday.service \
     aiql-agent-paper-session.service \
     aiql-agent-paper-failure-safety.service \
-    aiql-agent-paper-eod.service; do
+    aiql-agent-paper-eod.service \
+    aiql-qualified-paper-trial-decision-premarket.service \
+    aiql-qualified-paper-trial-decision-intraday.service \
+    aiql-qualified-paper-trial-session.service \
+    aiql-qualified-paper-trial-failure-safety.service \
+    aiql-qualified-paper-trial-eod.service; do
     if systemctl is-active --quiet "$unit"; then
       echo "Paper release refused while $unit is active" >&2
       return 1
@@ -231,6 +245,7 @@ reclaim_unused_docker_images() {
 
 deploy_container() {
   local environment="$1" image="$2" name base restart memory current previous initialize container_environment
+  local configuration_only="${3:-false}"
   local -a secret_mounts=() host_mounts=()
   require_environment "$environment"
   require_image_digest "$image"
@@ -243,23 +258,44 @@ deploy_container() {
     echo "Paper recovery requires approved Broker reconciliation" >&2
     exit 1
   fi
-  docker pull "$image" >/dev/null
-  seed_workspace_state "$environment" "$image"
+  if test "$configuration_only" = true; then
+    test "$environment" = paper && test "$(cat "$current")" = "$image" || return 1
+    systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || return 1
+  else
+    docker pull "$image" >/dev/null
+    seed_workspace_state "$environment" "$image"
+  fi
   initialize=false
   if ! test -e "$base/runtime/runtime.sqlite3"; then
     test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
     initialize=true
   fi
-  if test "$environment" != live && fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+  if test "$configuration_only" = true; then
+    local restore_snapshot=/var/lib/aiql-host/paper-switch.pending.json finmind_mounted
+    test -f "$restore_snapshot" && test ! -L "$restore_snapshot" || return 1
+    finmind_mounted=$(jq -er '.finmind_mounted | if type=="boolean" then tostring else error("missing original FinMind mount state") end' "$restore_snapshot") || return 1
+    if test "$finmind_mounted" = true; then
+      test -f /run/aiql-secrets/FINMIND_TOKEN || return 1
+      secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
+    fi
+  elif test "$environment" != live && fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
     secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
   fi
   if test "$environment" = paper; then
     container_environment=operational
-    test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
-    fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
-    fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
-    /usr/local/bin/aiql-install-host-broker "$image"
+    if test "$configuration_only" != true; then
+      test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
+      fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+      fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+      /usr/local/bin/aiql-install-host-broker "$image"
+    fi
     host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
+    local configuration_lines source target
+    configuration_lines=$(paper_configuration_mounts) || return 1
+    while IFS='|' read -r source target; do
+      test -n "$source" || continue
+      host_mounts+=(--mount "type=bind,source=$source,target=$target,readonly")
+    done <<<"$configuration_lines"
     restart=unless-stopped
     memory=512m
   elif test "$environment" = live; then
@@ -328,23 +364,9 @@ wait_healthy() {
 }
 
 install_agent_paper_host_control() {
-  local requirement="$1" temporary
-  temporary=$(mktemp /usr/local/bin/.aiql-agent-paper-XXXXXX)
-  if docker cp "$(container_name paper):/opt/aiql/host-control/aiql-agent-paper" "$temporary" >/dev/null 2>&1; then
-    chmod 0755 "$temporary"
-    if "$temporary" install; then
-      if mv -f "$temporary" /usr/local/bin/aiql-agent-paper; then
-        return 0
-      fi
-    fi
-  fi
-  rm -f "$temporary"
-  if test "$requirement" = optional; then
-    echo "Agent Paper Host control installation deferred; current Paper image does not provide it."
-    return 0
-  fi
-  echo "Agent Paper Host control is missing from the exact Paper image" >&2
-  return 1
+  # The trusted Host bundle owns this program independently of the Paper image.
+  test -x /usr/local/bin/aiql-agent-paper || return 1
+  /usr/local/bin/aiql-agent-paper install
 }
 
 recover_stale_agent_paper_context() {
@@ -473,7 +495,7 @@ component_protected_state() {
     protected_container_row "$(container_name paper)" || return 1
     protected_container_row aiql-live || return 1
     systemctl show aiql-host-broker.service --property=MainPID --property=ActiveEnterTimestampMonotonic || return 1
-    for path in /srv/aiql/paper/runtime/agent-paper-runtime-context.json /srv/aiql/paper/runtime/qualified-single-day-paper-trial-runtime-context.json; do
+    for path in /srv/aiql/paper/runtime/agent-paper-runtime-context.json /srv/aiql/paper/runtime/qualified-single-day-paper-trial-runtime-context.json /srv/aiql/deployments/paper.configuration; do
       if test -f "$path"; then sha256sum "$path" || return 1; else printf 'absent:%s\n' "$path"; fi
     done
     for unit in aiql-agent-paper-decision-premarket aiql-agent-paper-decision-intraday aiql-agent-paper-session aiql-agent-paper-eod aiql-qualified-paper-trial-decision-premarket aiql-qualified-paper-trial-decision-intraday aiql-qualified-paper-trial-session aiql-qualified-paper-trial-eod; do
@@ -541,32 +563,26 @@ verify_runtime_candidate() (
 )
 
 candidate_asset_mounts() {
-  local directory="$1" count id version admission role expected encoded checksum destination
+  local directory="$1" lines source target
   local -n mounts="$2"
-  count=$(jq '.strategy_assets // [] | length' "$directory/request.json")
-  test "$count" = 0 && return 0
-  test "$count" = 3 || { echo "candidate strategy data must contain definition, state, and admission" >&2; return 1; }
-  id=$(jq -er '.runtime_context.eligible_strategy_id | select(test("^[A-Za-z0-9_-]{1,128}$"))' "$directory/request.json")
-  version=$(jq -er '.runtime_context.eligible_strategy_version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$directory/request.json")
-  admission="workspace/validation/provisional-paper/$id-$version.json"
-  test "$(jq -er '.runtime_context.qualification_reference.path' "$directory/request.json")" = "$admission"
-  install -d -o 10001 -g 10001 -m 0750 "$directory/assets"
-  for role in definition state admission; do
-    case "$role" in
-      definition) expected="strategies/library/$id/$version.yaml" ;;
-      state) expected="strategies/state/$id/$version.json" ;;
-      admission) expected="$admission" ;;
-    esac
-    checksum=$(jq -er --arg path "$expected" '[.strategy_assets[] | select(.path==$path)] | select(length==1) | .[0].sha256 | select(test("^[a-f0-9]{64}$"))' "$directory/request.json")
-    if ! test -e "$directory/assets/$role"; then
-      jq -er --arg path "$expected" '.strategy_assets[] | select(.path==$path) | .content_base64' "$directory/request.json" | base64 --decode > "$directory/assets/$role"
-      chmod 0440 "$directory/assets/$role"
-      chown 10001:10001 "$directory/assets/$role"
-    fi
-    test ! -L "$directory/assets/$role"
-    test "$(sha256sum "$directory/assets/$role" | awk '{print $1}')" = "$checksum"
-    mounts+=(--mount "type=bind,source=$directory/assets/$role,target=/opt/aiql/$expected,readonly")
-  done
+  lines=$(python3 -B /usr/local/bin/paper_configuration.py "$directory" --materialize) || return 1
+  while IFS='|' read -r source target; do
+    test -n "$source" || continue
+    chown root:10001 "$source"
+    chmod 0440 "$source"
+    mounts+=(--mount "type=bind,source=$source,target=$target,readonly")
+  done <<<"$lines"
+}
+
+paper_configuration_mounts() {
+  local pointer=/srv/aiql/deployments/paper.configuration candidate expected directory
+  test -e "$pointer" || return 0
+  test ! -L "$pointer" || return 1
+  candidate=$(jq -er '.candidate | select(test("^[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$"))' "$pointer") || return 1
+  expected=$(jq -er '.request_sha256 | select(test("^[a-f0-9]{64}$"))' "$pointer") || return 1
+  directory="/srv/aiql/candidates/$candidate"
+  test "$(sha256sum "$directory/request.json" | awk '{print $1}')" = "$expected" || return 1
+  python3 -B /usr/local/bin/paper_configuration.py "$directory" --complete
 }
 
 verify_trial_candidate() (
@@ -645,8 +661,8 @@ CANDIDATE_LINEAGE
   observed=$(docker inspect "$name" | jq -c '.[0] | {image_id:.Image,network_mode:.HostConfig.NetworkMode,readonly_rootfs:.HostConfig.ReadonlyRootfs,privileged:.HostConfig.Privileged,mounts:[.Mounts[] | select(.Type=="bind") | {destination:.Destination,source:.Source,read_only:(.RW|not)}]}')
   # The installed Host adds actual identity and isolation after the
   # candidate process has exited; candidate code never runs as root.
-  jq --arg image "$image" --arg id "$bound_id" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" --argjson repo "$repo_digests" \
-    '. + {image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id,repo_digests:$repo},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
+  jq --arg image "$image" --arg id "$bound_id" --arg configuration "$(sha256sum "$directory/request.json" | awk '{print $1}')" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" --argjson repo "$repo_digests" \
+    '. + {configuration_sha256:$configuration,image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id,repo_digests:$repo},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
     "$result/candidate-results.json" > "$result/observation.json"
   chmod 0440 "$result/observation.json"
   chown root:10001 "$result/observation.json"
@@ -886,7 +902,7 @@ stage_live_from_paper() {
 action="$1"
 shift
 case "$action" in
-  status|logs|container-name) ;;
+  status|logs|container-name|configuration-mounts) ;;
   run-tool|release-development|sync-data|upload-artifact)
     exec 9>/var/lib/aiql-host/development-control.lock
     flock -x 9
@@ -898,6 +914,9 @@ case "$action" in
   verify-runtime|verify-trial-candidate|finalize-trial-candidate)
     exec 9>/var/lib/aiql-host/candidate-control.lock
     flock -x 9
+    ;;
+  switch-paper)
+    acquire_control_lock try || { echo '{"status":"not_switched","configured":false,"reason":"paper_control_busy","live_effect":"none"}'; exit 75; }
     ;;
   deploy|start|stop)
     test "$#" -ge 1 || exit 2
@@ -913,16 +932,13 @@ case "$action" in
     fi
     ;;
   run-host-tool|recover-agent-paper-context|release)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     ;;
   complete-recovery)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     ;;
   *)
-    exec 9>"$CONTROL_LOCK"
-    flock -x 9
+    acquire_control_lock
     if test -e "$RECOVERY_GATE"; then
       echo "recovery in progress; only status, logs, release repair, and complete-recovery are allowed" >&2
       exit 1
@@ -930,6 +946,25 @@ case "$action" in
     ;;
 esac
 case "$action" in
+  configuration-mounts)
+    test "$#" -eq 0 || exit 2
+    paper_configuration_mounts
+    ;;
+  apply-paper-configuration)
+    test "$#" -eq 0 || exit 2
+    require_paper_services_idle
+    deploy_container paper "$(cat /srv/aiql/deployments/paper.current)" true
+    wait_healthy paper
+    ;;
+  switch-paper)
+    test "$#" -eq 1 || exit 2
+    [[ "$1" =~ ^[A-Za-z0-9_-]{1,2800}$ ]] || exit 2
+    request=$(mktemp /var/lib/aiql-host/paper-switch-request.XXXXXX.json)
+    trap 'rm -f "$request"' EXIT
+    printf '%s' "$1" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))' >"$request"
+    test "$(wc -c <"$request")" -le 2048
+    python3 -B /usr/local/bin/paper_switch.py "$request"
+    ;;
   verify-runtime)
     test "$#" -eq 1 || exit 2
     verify_runtime_candidate "$1"

@@ -123,6 +123,7 @@ elif name=='aws':
     if 'candidate_request' in state and args[:2]==['s3api','get-object']:
         Path(args[-1]).write_text(content);done()
     done(1)  # Optional FinMind injection unavailable; never a real secret.
+elif name=='python3' and any('paper_configuration.py' in arg for arg in args):done()
 elif name=='python3':done(value=json.dumps({'instance_id':'i-test','command_id':'12345678-1234-1234-1234-123456789abc'}))
 elif name in ('chown','flock','sleep'):done()
 done(98,'unsupported adapter')

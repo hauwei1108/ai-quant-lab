@@ -2995,20 +2995,8 @@ def validate_trial_release_files(manifest: dict[str, Any], bindings: list[dict[s
     release_id = manifest["release_id"]
     control_plane = manifest.get("control_plane", {})
     rows = {row["binding_name"]: row for row in bindings}
-    expected_paths = {
-        "decision": "workspace/decisions/2026-08-29-qualified-single-day-paper-queue.md",
-        "entry_rule": "rules/experimental-paper-entry.md",
-        "operating_scope": "workspace/governance/operating-scope/qualified-single-day-paper-trial-1.0.0.yaml",
-        "queue_contract": "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml",
-        "trial_definition": "workspace/automation/definitions/qualified-single-day-paper-trial-1.0.0.yaml",
-        "trial_day_plan": "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml",
-        "trial_risk_policy": "rules/paper-trial-risk-policy-tmf-1.0.0.yaml",
-        "premarket_prompt": "workspace/automation/prompts/agent-paper-trial-premarket-1.0.0.md",
-        "intraday_prompt": "workspace/automation/prompts/agent-paper-trial-intraday-1.0.0.md",
-        "queue_runtime": "tools/ops/lib/paper_trial_queue.py",
-        "queue_cli": "tools/ops/bin/ops.py",
-        "tool_registry": "tools/REGISTRY.yaml",
-    }
+    from tools.ops.lib.paper_trial_candidate import TRIAL_BINDING_PATHS
+    expected_paths = dict(TRIAL_BINDING_PATHS)
     if "runtime_context" in rows or control_plane.get("native_trial_qa_schema_version") == 1:
         expected_paths["runtime_context"] = "workspace/automation/runtime-control/contexts/" + release_id + ".json"
     if set(rows) != set(expected_paths):
@@ -9056,6 +9044,78 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
 
 
+def command_paper_trial_prepare(args):
+    from tools.ops.lib.paper_trial_candidate import prepare, encoded
+    try:
+        request = prepare(ROOT, args.strategy, parse_date(args.trial_date), args.image_digest, args.builder, args.qa_owner, datetime.now(TAIPEI))
+    except (ValueError, KeyError, OSError) as error:
+        raise CliError(4, "paper_candidate_incomplete", str(error)) from error
+    published = common_publish_immutable_bytes(Path(args.output).resolve(), encoded(request))
+    return {"artifact": str(published.path), "sha256": published.sha256, "release_id": request["release_id"], "replayed": published.replayed, "timers_activated": False, "live_effect": "none"}
+
+
+def command_paper_trial_switch_capability(args):
+    return {"configuration_switch_version": 1, "configuration_files": 5, "image_digest": os.environ.get("AIQL_IMAGE_DIGEST"), "live_effect": "none"}
+
+
+def command_paper_trial_admit(args):
+    """Import reviewed candidate authority and record a fresh canonical control smoke.
+
+    This replaces manual create/freeze/rehearse/activate calls. It never installs
+    an active Context or enables a timer; the Host transaction owns that step.
+    """
+    receipt_path = repository_path(args.receipt, "Candidate receipt")
+    receipt = load_document(receipt_path, "Candidate receipt")
+    release_id = validate_identifier(receipt.get("release_id"), "Candidate release")
+    plan, plan_path, plan_hash = validate_qa_plan_artifact(receipt.get("plan", {}).get("path", ""), expected_release_id=release_id)
+    try:
+        validate_native_receipt(receipt, plan, ROOT, plan_hash)
+    except (TrialQAError, KeyError, TypeError, ValueError) as error:
+        raise CliError(5, "trial_native_receipt_invalid", str(error)) from error
+    if os.environ.get("AIQL_IMAGE_DIGEST") != receipt.get("image", {}).get("bound_digest"):
+        raise CliError(5, "trial_installed_image_mismatch", "Installed executable differs from the reviewed candidate")
+    validate_qa_decision_artifact(args.qa_decision, expected_release_id=release_id, expected_target="canary_entry")
+    created = command_release_create(argparse.Namespace(db=args.db, manifest=receipt["manifest"]["path"]))
+    if created["state"] in {"draft", "frozen"}:
+        command_release_freeze(argparse.Namespace(db=args.db, release_id=release_id, qa_plan=str(plan_path)))
+    elif created["state"] != "canary":
+        raise CliError(5, "trial_release_not_activatable", "Candidate release is no longer activatable")
+    rehearsal = repository_path(receipt["rehearsal_context"]["path"], "Canonical control Context")
+    canonical_rehearsal = db_path(args).parent / ("paper-switch-control-" + release_id + ".json")
+    common_publish_immutable_bytes(canonical_rehearsal, rehearsal.read_bytes())
+    try:
+        smoke = subprocess.run([str(ROOT / "bin/quant-cloud-runtime"), "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", str(ROOT), "--db", str(db_path(args)), "--task-context", str(canonical_rehearsal)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    finally:
+        canonical_rehearsal.unlink(missing_ok=True)
+    if smoke.returncode != 0:
+        raise CliError(5, "trial_canonical_smoke_failed", "Canonical control rehearsal failed")
+    admitted = command_release_activate_canary(argparse.Namespace(db=args.db, release_id=release_id, qa_decision=args.qa_decision, preflight=str(receipt_path), configuration_evidence=[str(receipt_path)]))
+    return {"release_id": release_id, "state": admitted["state"], "timers_activated": False, "live_effect": "none"}
+
+
+def command_paper_trial_switch_event(args):
+    raw = sys.stdin.read(8193)
+    if len(raw) > 8192:
+        raise CliError(4, "paper_switch_result_invalid", "Switch result exceeds its bound")
+    result = json.loads(raw)
+    if result.get("status") not in {"configured_for_one_trial_day", "switch_failed_original_restored", "recovery_required"} or result.get("live_effect") != "none" or result.get("runtime_started") != "not_observed" or result.get("full_cycle_completed") != "not_observed":
+        raise CliError(4, "paper_switch_result_invalid", "Invalid configuration-only result")
+    if result["status"] == "configured_for_one_trial_day":
+        validate_identifier(result.get("strategy_id"), "Switch strategy")
+        parse_date(result.get("trial_date"))
+        if result.get("configured") is not True or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", str(result.get("strategy_version", ""))) or not re.fullmatch(r"[a-f0-9]{64}", str(result.get("configuration_sha256", ""))) or not re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", str(result.get("image_digest", ""))):
+            raise CliError(4, "paper_switch_result_invalid", "Configuration identity is incomplete")
+    with connect(db_path(args)) as connection, immediate(connection):
+        if result["status"] == "configured_for_one_trial_day":
+            identity = ("strategy_id", "strategy_version", "trial_date", "image_digest", "configuration_sha256")
+            for row in connection.execute("SELECT event_id,payload_json FROM runtime_events WHERE event_type='paper.configuration_switch' ORDER BY event_sequence DESC"):
+                previous = json.loads(row["payload_json"])
+                if previous.get("status") == result["status"] and all(previous.get(key) == result.get(key) for key in identity):
+                    return {"event_id": row["event_id"], "idempotent_replay": True, "live_effect": "none"}
+        recorded = record_event(connection, event_type="paper.configuration_switch", payload=result)
+    return {"event_id": recorded["event_id"], "live_effect": "none"}
+
+
 def validate_trial_smoke_in_database(connection, receipt, release_id):
     """Admission needs a real canonical smoke, distinct from the candidate event."""
     expected = receipt["rehearsal_context"]["sha256"]
@@ -9300,6 +9360,22 @@ def build_parser() -> Parser:
 
     paper_trial = commands.add_parser("paper-trial")
     paper_trial_commands = paper_trial.add_subparsers(dest="paper_trial_command", required=True)
+    prepare_trial = paper_trial_commands.add_parser("prepare")
+    prepare_trial.add_argument("--strategy", required=True)
+    prepare_trial.add_argument("--trial-date", required=True)
+    prepare_trial.add_argument("--image-digest", required=True)
+    prepare_trial.add_argument("--builder", required=True)
+    prepare_trial.add_argument("--qa-owner", required=True)
+    prepare_trial.add_argument("--output", required=True)
+    prepare_trial.set_defaults(handler=command_paper_trial_prepare)
+    switch_capability = paper_trial_commands.add_parser("switch-capability")
+    switch_capability.set_defaults(handler=command_paper_trial_switch_capability)
+    admit_trial = paper_trial_commands.add_parser("admit")
+    admit_trial.add_argument("--receipt", required=True)
+    admit_trial.add_argument("--qa-decision", required=True)
+    admit_trial.set_defaults(handler=command_paper_trial_admit)
+    switch_event = paper_trial_commands.add_parser("switch-event")
+    switch_event.set_defaults(handler=command_paper_trial_switch_event)
     preview_trial = paper_trial_commands.add_parser("preview")
     preview_trial.add_argument("--admissions", required=True)
     preview_trial.set_defaults(handler=command_paper_trial_preview)

@@ -133,13 +133,14 @@ require_agent_paper_runtime_safe_paused() {{ return 0; }}
 require_trial_paper_runtime_safe_paused() {{ return 0; }}
 require_bound_trial_context() {{ return 0; }}
 docker() {{ printf 'docker-observed\\n' >&2; printf '{{"status":"passed"}}'; }}
-mv() {{ return 0; }}; cp() {{ return 0; }}; chown() {{ return 0; }}; chmod() {{ return 0; }}; systemctl() {{ return 0; }}
+mv() {{ return 0; }}; cp() {{ return 0; }}; chown() {{ return 0; }}; chmod() {{ return 0; }}; systemctl() {{ if test "$1" = enable; then printf 'timers-enabled\n' >&2; fi; return 0; }}
 if ! activate_trial_paper_runtime; then printf rejected; else printf accepted; fi
 '''
             result=subprocess.run([bash,"-s"],input=script,text=True,capture_output=True,cwd=ROOT,check=False)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(result.stdout,"accepted" if accepted else "rejected")
-            self.assertEqual("docker-observed" in result.stderr,accepted)
+            self.assertEqual("timers-enabled" in result.stderr,accepted)
+            self.assertNotIn("docker-observed", result.stderr)
 
     def test_trial_catchup_before_start_is_noop_before_data_or_broker(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

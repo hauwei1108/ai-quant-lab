@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import os
 import importlib.util
 import shutil
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.ops.lib.trial_qa import (
     GO_TESTS,PYTHON_TESTS,PYTHON_REQUIRED_TESTS,TRIAL_GROUPS,
@@ -79,7 +81,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
         receipt=copy.deepcopy(self.receipt);receipt["image"]["qa_image_id"]="sha256:"+"e"*64
         with self.assertRaises(TrialQAError):validate_native_receipt(receipt,self.plan,self.root,self.plan_hash)
 
-    def prepare_full_pipeline(self, canonical_smoke=True):
+    def prepare_full_pipeline(self, canonical_smoke=True, frozen_yaml=False):
         from tools.ops.tests.test_paper_trial_release_semantic import QualifiedTrialReleaseSemanticTests
         repository=Path(__file__).resolve().parents[3]
         for folder in ("tools/common","tools/ops/lib","tools/ops/bin","tools/ops/migrations","tools/report/bin"):
@@ -92,6 +94,18 @@ class NativeTrialReceiptTests(unittest.TestCase):
         report=module("native_pipeline_report","tools/report/bin/report.py")
         db=str(self.root/"test.sqlite3");ops.command_db_init(Namespace(db=db))
         self.active.update(operational_release_id="trial-test",eligible_strategy_stage="provisional_paper",qualification_reference=self.write("workspace/fixture-admission.json",{}),paper_signal_config_reference=self.write("workspace/fixture-signal.json",{}))
+        if frozen_yaml:
+            refs = []
+            for relative, raw in (("workspace/research/cycles/fixture/signal.yaml", b"protective_stop_points: 380\n"), ("workspace/research/cycles/fixture/contract.yaml", b"status: frozen\n")):
+                path = self.root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+                refs.append({"path": relative, "sha256": hashlib.sha256(raw).hexdigest()})
+            admission = self.write("workspace/validation/provisional-paper/sector-0.1.1.json", {"assessment": {"paper_signal_config_reference": refs[0], "data_contract_reference": refs[1]}})
+            self.active.update(qualification_reference=admission, paper_signal_config_reference=refs[0])
+            paths = ["strategies/library/sector/0.1.1.yaml", "strategies/state/sector/0.1.1.json", admission["path"], *(ref["path"] for ref in refs)]
+            candidate_base = "/srv/aiql/candidates/trial-test/" + "1" * 32 + "/assets/"
+            self.observation["qa_isolation"]["mounts"].extend({"destination": "/opt/aiql/" + path, "source": candidate_base + hashlib.sha256((self.root / path).read_bytes()).hexdigest() + ".data", "read_only": True} for path in paths)
         active=self.write("workspace/automation/runtime-control/contexts/trial-test.json",self.active)
         rehearsal=self.write(self.base+"/rehearsal-context.json",{**self.active,"status":"rehearsal","task_id":"qualified-single-day-paper-trial-rehearsal-20260910"})
         self.observation.update(active_context=active,rehearsal_context=rehearsal)
@@ -153,5 +167,27 @@ class NativeTrialReceiptTests(unittest.TestCase):
             ops.command_release_activate_canary(Namespace(db=db,release_id="trial-test",qa_decision=finalized["qa_decision"],preflight=receipt["path"],configuration_evidence=[receipt["path"]]))
         with ops.connect(Path(db)) as connection:
             self.assertEqual(connection.execute("SELECT state FROM releases WHERE release_id='trial-test'").fetchone()[0],"frozen")
+
+    def test_five_file_yaml_candidate_finalizes_and_admits_through_canonical_context(self):
+        ops, db, receipt = self.prepare_full_pipeline(canonical_smoke=False, frozen_yaml=True)
+        finalized = ops.command_paper_trial_qa_finalize(Namespace(db=db, release_id="trial-test", receipt=receipt["path"], qa_owner="fixture-independent-qa"))
+        seen = []
+
+        def native_control(command, **kwargs):
+            context = Path(command[command.index("--task-context") + 1])
+            self.assertEqual(context.parent, Path(db).parent)
+            self.assertEqual(context.read_bytes(), (self.root / self.observation["rehearsal_context"]["path"]).read_bytes())
+            seen.append(context)
+            with ops.connect(Path(db)) as connection, ops.immediate(connection):
+                ops.record_event(connection, event_type="paper.agent_control_smoke", release_id="trial-test", payload=self.observation["native_smoke"]["payload"])
+            return Namespace(returncode=0)
+
+        with patch.dict(os.environ, {"AIQL_IMAGE_DIGEST": self.image}), patch.object(ops.subprocess, "run", side_effect=native_control):
+            result = ops.command_paper_trial_admit(Namespace(db=db, receipt=receipt["path"], qa_decision=finalized["qa_decision"]))
+        self.assertEqual(result["state"], "canary")
+        self.assertFalse(result["timers_activated"])
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())
+        self.assertTrue(ops.command_db_verify(Namespace(db=db))["passed"])
 
 if __name__=="__main__":unittest.main()
