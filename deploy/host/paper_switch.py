@@ -328,6 +328,12 @@ class Host:
                     raise UnsafeState("interrupted Broker probe requires recovery")
                 path.replace(temporary)
                 hidden.append((temporary, path))
+            broker_context = self.paper / "workspace/automation/agent-paper-broker-context.json"
+            if broker_context.exists() and regular_file(broker_context).lstrip().startswith(b"{"):
+                # The ordinary session leaves a bounded JSON Context. The
+                # registered cleanup verifies zero positions AND orders before
+                # removing it; the independent recovery probe can then run.
+                self.call("/usr/local/bin/aiql-host", "recover-agent-paper-context")
             result = json.loads(self.call("/usr/local/bin/aiql-agent-paper", "recovery-status"))
             if result.get("status") != "verified" or result.get("simulation") is not True or result.get("production_accessed") is not False or result.get("orders_verified") is not True or any(result.get(key) != 0 for key in ("current_total_contracts", "position_count", "active_order_count", "unknown_order_count")):
                 raise ValueError("Broker snapshot is not flat")

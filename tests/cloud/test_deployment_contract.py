@@ -1038,6 +1038,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             '.data.production_accessed == false',
             '.data.current_total_contracts == 0',
             '.data.position_count == 0',
+            '"--check-orders"',
+            '.data.orders_verified == true',
+            '.data.active_order_count == 0',
+            '.data.unknown_order_count == 0',
         ):
             self.assertIn(guard, cleanup)
         removal = 'rm -f "$context" "$market_context" "$snapshot"'

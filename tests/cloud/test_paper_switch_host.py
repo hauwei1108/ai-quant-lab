@@ -66,6 +66,7 @@ class HostAdapterTests(unittest.TestCase):
         self.calls = []
         self.failure = None
         self.flat = True
+        self.unknown_orders = 0
         self.host.call = self.call
         self.clock = patch.object(switcher, "datetime", Clock)
         self.clock.start()
@@ -97,7 +98,16 @@ class HostAdapterTests(unittest.TestCase):
             if self.container is None:
                 raise RuntimeError("recovery-status requires healthy Paper")
             self.assertFalse((self.host.runtime / switcher.CONTEXTS[0]).exists())
+            if (self.host.paper / "workspace/automation/agent-paper-broker-context.json").exists():
+                raise RuntimeError("Agent Paper recovery context unexpectedly exists")
             return json.dumps({"status": "verified", "simulation": True, "production_accessed": False, "orders_verified": True, "current_total_contracts": 0 if self.flat else 1, "position_count": 0 if self.flat else 1, "active_order_count": 0, "unknown_order_count": 0})
+        if command[:2] == ("/usr/local/bin/aiql-host", "recover-agent-paper-context"):
+            self.assertFalse((self.host.runtime / switcher.CONTEXTS[0]).exists())
+            self.assertTrue(all(value["ActiveState"] == "inactive" for value in self.timers.values()))
+            if not self.flat or self.unknown_orders:
+                raise RuntimeError("position/order state is not safely flat")
+            (self.host.paper / "workspace/automation/agent-paper-broker-context.json").unlink()
+            return '{"status":"stale_context_removed"}'
         if command[:2] == ("/usr/local/bin/aiql-host", "apply-paper-configuration"):
             if self.failure == "create":
                 self.failure = None
@@ -220,6 +230,22 @@ class HostAdapterTests(unittest.TestCase):
             with self.assertRaises(switcher.UnsafeState):
                 self.host.snapshot()
         self.assertFalse(self.calls)
+
+    def test_zero_probe_handles_completed_day_context_but_keeps_unknown_state(self):
+        stale = self.host.paper / "workspace/automation/agent-paper-broker-context.json"
+        stale.parent.mkdir(parents=True)
+        raw = b'{"task_id":"old-paper","mode":"simulation","status":"active","test_only":true,"products":["TMF"],"trading":true,"execution_authorization_ttl_minutes":15}'
+        stale.write_bytes(raw)
+        self.host.pause()
+        self.host.verify_flat()
+        self.assertFalse(stale.exists())
+        self.assertEqual((self.host.runtime / switcher.CONTEXTS[0]).read_bytes(), self.old_context)
+        stale.write_bytes(raw)
+        self.unknown_orders = 1
+        with self.assertRaises(switcher.UnsafeState):
+            self.host.verify_flat()
+        self.assertEqual(stale.read_bytes(), raw)
+        self.assertEqual((self.host.runtime / switcher.CONTEXTS[0]).read_bytes(), self.old_context)
 
 
 @unittest.skipIf(os.name == "nt", "uses Linux inherited flock descriptors")

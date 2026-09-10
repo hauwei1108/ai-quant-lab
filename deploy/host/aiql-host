@@ -418,7 +418,7 @@ recover_stale_agent_paper_context() {
   snapshot_container="/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$snapshot")"
   request=$(jq -nc --arg output "$snapshot_container" \
-    '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--format","json"]}')
+    '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context","/opt/aiql/workspace/automation/agent-paper-broker-context.json","--output",$output,"--check-orders","--format","json"]}')
   encoded=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
   output=$(/usr/local/bin/aiql-run-host-tool "$encoded")
   output=$(printf '%s\n' "$output" | sed -n '/^{/,$p')
@@ -426,7 +426,8 @@ recover_stale_agent_paper_context() {
     .schema_version == "1" and .status == "ok" and
     .data.simulation == true and .data.production_accessed == false and
     .data.identifiers_redacted == true and
-    .data.current_total_contracts == 0 and .data.position_count == 0
+    .data.current_total_contracts == 0 and .data.position_count == 0 and
+    .data.orders_verified == true and .data.active_order_count == 0 and .data.unknown_order_count == 0
   ' >/dev/null || {
     echo "stale Agent Paper Context was retained because zero position was not verified" >&2
     return 1
