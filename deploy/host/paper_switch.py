@@ -108,6 +108,17 @@ class Host:
         self.gate = Path("/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION")
         self.pointer = self.deployments / "paper.configuration"
 
+    def canonicalize_paper_layout(self):
+        # RuntimeLayoutAssociation explicitly installs this one legacy alias.
+        # Resolve that directory once; every Context/candidate file beneath it
+        # still goes through the strict regular-file and parent checks.
+        if self.paper.is_symlink():
+            canonical = self.paper.with_name("operational")
+            if self.paper.readlink() != canonical or canonical.is_symlink() or not canonical.is_dir() or self.runtime != self.paper / "runtime":
+                raise UnsafeState("unexpected Paper storage alias")
+            self.paper = canonical
+            self.runtime = canonical / "runtime"
+
     def call(self, *command, input=None):
         # FD 9 is the inherited, still-held Host control lock. Children verify
         # the descriptor's inode instead of trusting an environment flag.
@@ -208,6 +219,7 @@ class Host:
         return result
 
     def snapshot(self):
+        self.canonicalize_paper_layout()
         containers = json.loads(self.call("docker", "inspect", "aiql-operational", "aiql-live"))
         paper, live = containers
         if paper["State"]["Status"] != "running" or paper["State"].get("Health", {}).get("Status") != "healthy" or live["State"]["Status"] not in ("created", "exited"):

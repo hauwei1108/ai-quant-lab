@@ -170,6 +170,57 @@ class HostAdapterTests(unittest.TestCase):
         self.assertEqual(self.host.snapshot(), before)
         self.assertEqual(list(self.host.runtime.glob("*.switch-probe")), [])
 
+    def test_versioned_paper_alias_can_snapshot_and_restore_without_accepting_other_links(self):
+        original = self.host.snapshot()
+        alias = self.host.paper
+        canonical = alias.with_name("operational")
+        # Both locations are inside this test's temporary root.
+        self.assertTrue(alias.resolve().is_relative_to(self.root.resolve()))
+        self.assertTrue(canonical.resolve().is_relative_to(self.root.resolve()))
+        alias.rename(canonical)
+        try:
+            alias.symlink_to(canonical, target_is_directory=True)
+        except OSError as error:
+            self.skipTest("directory symlinks unavailable: " + str(error))
+        before = self.host.snapshot()
+        self.assertEqual(self.host.paper, canonical)
+        self.assertEqual(self.host.runtime, canonical / "runtime")
+        self.host.save_pending(before)
+        self.host.pause()
+        self.host.restore(before)
+        self.assertEqual(self.host.snapshot(), before)
+        self.assertEqual(before["image"], original["image"])
+        nested = canonical / "runtime" / switcher.CONTEXTS[0]
+        raw = nested.read_bytes()
+        nested.unlink()
+        alternate = canonical / "other.json"
+        alternate.write_bytes(raw)
+        nested.symlink_to(alternate)
+        with self.assertRaises(ValueError):
+            self.host.snapshot()
+
+    def test_paper_alias_metadata_reaches_the_real_snapshot_reader(self):
+        alias = self.host.paper
+        canonical = alias.with_name("operational")
+        shutil.copytree(alias, canonical)
+        is_link, readlink = Path.is_symlink, Path.readlink
+        with patch.object(Path, "is_symlink", lambda p: p == alias or is_link(p)), patch.object(Path, "readlink", lambda p: canonical if p == alias else readlink(p)):
+            before = self.host.snapshot()
+            self.assertEqual(self.host.paper, canonical)
+            self.host.save_pending(before)
+            self.host.restore(before)
+            self.assertEqual(self.host.snapshot(), before)
+
+    def test_paper_alias_cannot_redirect_to_another_directory(self):
+        alias = self.host.paper
+        alternate = alias.with_name("unexpected")
+        alternate.mkdir()
+        is_link, readlink = Path.is_symlink, Path.readlink
+        with patch.object(Path, "is_symlink", lambda p: p == alias or is_link(p)), patch.object(Path, "readlink", lambda p: alternate if p == alias else readlink(p)):
+            with self.assertRaises(switcher.UnsafeState):
+                self.host.snapshot()
+        self.assertFalse(self.calls)
+
 
 @unittest.skipIf(os.name == "nt", "uses Linux inherited flock descriptors")
 class ControlLockTests(unittest.TestCase):
