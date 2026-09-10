@@ -6,6 +6,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { stripVTControlCharacters } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,7 +49,22 @@ export function releaseArguments(ref, sha, id) {
   return ["workflow", "run", "dashboard-release.yml", "--ref", ref, "-f", "expected_sha=" + sha, "-f", "request_id=" + id];
 }
 
-async function release(ref) {
+export function parseDeploymentLog(logs) {
+  const marker = stripVTControlCharacters(logs).split("\n").find(line => line.includes("DASHBOARD_DEPLOY_RESULT={"));
+  if (!marker) throw new Error("Verified deployment receipt is missing");
+  const result = JSON.parse(marker.slice(marker.indexOf("DASHBOARD_DEPLOY_RESULT=") + "DASHBOARD_DEPLOY_RESULT=".length));
+  if (result.status !== "deployed" || result.target !== "dashboard" || result.protected_paper_state_unchanged !== true || !/@sha256:[a-f0-9]{64}$/.test(result.image)) throw new Error("Dashboard terminal result is inconsistent");
+  return result;
+}
+
+async function release(ref, resume) {
+  if (resume) {
+    if (!/^[0-9]+$/.test(resume)) throw new Error("Invalid workflow run id");
+    const run = JSON.parse(capture("gh", ["run", "view", resume, "--json", "databaseId,headSha,url,workflowName"]));
+    if (run.workflowName !== "Dashboard Release") throw new Error("Only a Dashboard Release run can be resumed");
+    await observeRelease(run, run.headSha);
+    return;
+  }
   const explicitRef = Boolean(ref);
   ref ??= capture("git", ["branch", "--show-current"]);
   if (!explicitRef) requireCommittedDashboard(capture);
@@ -64,7 +80,12 @@ async function release(ref) {
     if (!run) await delay(3000);
   }
   if (!run) throw new Error("Release was dispatched but not located; do not redispatch automatically. Request: " + id);
+  await observeRelease(run, sha);
+}
+
+async function observeRelease(run, sha) {
   console.log(run.url);
+  const deadline = Date.now() + 25 * 60_000;
   let last = "";
   while (Date.now() < deadline) {
     const state = JSON.parse(capture("gh", ["run", "view", String(run.databaseId), "--json", "status,conclusion,headSha,jobs"]));
@@ -74,24 +95,22 @@ async function release(ref) {
       if (state.conclusion !== "success") throw new Error("Dashboard release " + state.conclusion + ": " + run.url);
       const job = state.jobs.find(item => item.name.endsWith("deploy-component"));
       if (!job) throw new Error("Deployment result is missing: " + run.url);
-      const logs = capture("gh", ["api", "repos/{owner}/{repo}/actions/jobs/" + job.databaseId + "/logs"]);
-      const marker = logs.split("\n").find(line => line.includes("DASHBOARD_DEPLOY_RESULT={"));
-      if (!marker) throw new Error("Verified deployment receipt is missing: " + run.url);
-      const result = JSON.parse(marker.slice(marker.indexOf("DASHBOARD_DEPLOY_RESULT=") + "DASHBOARD_DEPLOY_RESULT=".length));
-      if (result.target !== "dashboard" || result.protected_paper_state_unchanged !== true) throw new Error("Dashboard terminal result is inconsistent: " + run.url);
+      // Capture raw logs in memory, strip terminal controls, print only the typed receipt.
+      const logs = capture("gh", ["api", "repos/{owner}/{repo}/actions/jobs/" + job.databaseId + "/logs", "--allow-escape-sequences"]);
+      const result = parseDeploymentLog(logs);
       console.log(JSON.stringify({ ...result, source_sha: sha, workflow: run.url }));
       return;
     }
     await delay(5000);
   }
-  throw new Error("Release is still running; continue observing " + run.url + " without a new dispatch");
+  throw new Error("Release is still running; use release --resume " + run.databaseId + " without a new dispatch: " + run.url);
 }
 
 export async function main(args) {
   const command = args[0];
   if (command === "release") {
-    if (args.length !== 1 && !(args.length === 3 && args[1] === "--ref")) throw new Error("Usage: dashboard.mjs release [--ref branch]");
-    await release(args[2]); return;
+    if (args.length !== 1 && !(args.length === 3 && ["--ref", "--resume"].includes(args[1]))) throw new Error("Usage: dashboard.mjs release [--ref branch | --resume run-id]");
+    await release(args[1] === "--ref" ? args[2] : undefined, args[1] === "--resume" ? args[2] : undefined); return;
   }
   if (command === "preview" && args.length === 1) {
     const result = execute({ command: process.execPath, args: [bin("vite", "vite"), "--mode", "fixture", "--host", "127.0.0.1", "--port", "4173", "--strictPort"], cwd: frontend });
