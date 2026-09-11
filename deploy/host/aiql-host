@@ -646,8 +646,12 @@ prepare_daily_candidate() (
     --release-id "$release" --image-digest "$image" \
     --original-context /run/aiql-canonical/agent-paper-runtime-context.json \
     --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json "${replay_args[@]}" >/dev/null
-  docker start -a "$name" >"$directory/prepare-output.json"
-  test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
+  if ! docker start -a "$name" >"$directory/prepare-output.json" || test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" != 0; then
+    # This candidate has no secrets or Broker capability. Return its bounded
+    # Tool error instead of hiding a failed real-Tool replay behind exit code 1.
+    jq -c '{status:"candidate_failed",error:.error}' "$directory/prepare-output.json" || true
+    exit 1
+  fi
   test "$before" = "$(component_protected_state)"
   test -z "$(find "$directory" -type l -print -quit)"
   find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
