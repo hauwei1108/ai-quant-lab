@@ -13,6 +13,13 @@ BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\b
 
 
 class PaperDayRecoveryTests(unittest.TestCase):
+    def test_bounded_operation_has_an_explicit_execution_timeout(self):
+        from tests.cloud.test_deployment_contract import CloudFormationLoader
+        import yaml
+        template=yaml.load((ROOT/"deploy/aws/template.yaml").read_text(encoding="utf-8"),Loader=CloudFormationLoader)
+        steps=template["Resources"]["CloudOperationsDocument"]["Properties"]["Content"]["mainSteps"]
+        self.assertEqual(steps[0]["inputs"]["timeoutSeconds"],"1200")
+
     @unittest.skipUnless(shutil.which("jq"), "native Host jq required")
     def test_prepared_cache_must_prove_this_exact_requested_rehearsal(self):
         source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")

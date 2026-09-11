@@ -982,6 +982,7 @@ Resources:
           - action: aws:runShellScript
             name: runBoundedOperation
             inputs:
+              timeoutSeconds: "1200"
               runCommand:
                 - |
                     case "$SSM_Action" in
