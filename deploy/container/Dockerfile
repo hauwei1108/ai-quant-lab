@@ -22,6 +22,8 @@ RUN go mod download
 FROM go-deps AS runtime-go-build
 ARG TARGETOS
 ARG TARGETARCH
+# The daily regression crosses the real Python Tool adapter before building.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python-is-python3 && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./internal/agentpaperexecution ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \

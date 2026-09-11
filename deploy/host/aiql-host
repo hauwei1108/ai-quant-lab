@@ -104,36 +104,6 @@ report_dashboard_health() {
   fi
 }
 
-report_agent_paper_errors() {
-  local unit="$1" line reason=none code=none candidate journal
-  case "$unit" in aiql-agent-paper-*.service) ;; *) return 1 ;; esac
-  # Only fixed categories and already-sanitized Tool error codes leave the Host.
-  # Raw journal messages may contain provider/account data and are never echoed.
-  if ! journal=$(TZ=Asia/Taipei journalctl -u "$unit" --since today -n 120 --no-pager -o cat 2>/dev/null); then
-    printf 'agent-paper-errors unit=%s reason=journal_unavailable detail_code=none\n' "$unit"
-    return 0
-  fi
-  while IFS= read -r line; do
-    case "$line" in
-      *repository-relative\ path*) reason=tool_path_contract ;;
-      *simulation\ snapshot\ artifact\ path\ mismatch*) reason=snapshot_path_mismatch ;;
-      *simulation\ snapshot\ artifact\ invalid*) reason=snapshot_schema_invalid ;;
-      *simulation\ snapshot\ timestamp\ invalid*) reason=snapshot_timestamp_invalid ;;
-      *simulation\ snapshot\ position\ invalid*) reason=snapshot_position_invalid ;;
-      *simulation\ snapshot\ position\ total\ mismatch*) reason=snapshot_position_total_mismatch ;;
-      *simulation\ snapshot\ margin\ invalid*) reason=snapshot_margin_invalid ;;
-      *broker\ contract\ invalid*) reason=broker_contract_invalid ;;
-      *broker\ simulation-snapshot\ failed:*)
-        candidate="${line##*broker simulation-snapshot failed: }"
-        if [[ "$candidate" =~ ^[a-z][a-z0-9_]{0,63}$ ]]; then reason=broker_snapshot_tool_failed; code="$candidate"; fi ;;
-      *active\ Agent\ Paper\ context\ required*) reason=runtime_context_invalid ;;
-      *valid\ premarket\ Agent\ decision\ required*) reason=premarket_decision_invalid ;;
-      *Broker\ state\ is\ unknown*|*broker\ state\ unknown*) if test "$reason" = none; then reason=broker_state_unknown; fi ;;
-    esac
-  done <<<"$journal"
-  printf 'agent-paper-errors unit=%s reason=%s detail_code=%s\n' "$unit" "$reason" "$code"
-}
-
 report_dashboard_files() {
   local runner=absent unit=absent root_avail_kib=unknown data_avail_kib=unknown
   test -x /usr/local/bin/aiql-dashboard-paper-run && runner=present
@@ -1151,9 +1121,6 @@ case "$action" in
     report_agent_paper_service "aiql-agent-paper-session.service"
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
-    for unit in aiql-agent-paper-decision-premarket.service aiql-agent-paper-session.service aiql-agent-paper-decision-intraday.service; do
-      report_agent_paper_errors "$unit"
-    done
     report_agent_paper_service "aiql-dashboard.service"
     report_dashboard_files
     report_dashboard_journal

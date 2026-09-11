@@ -400,7 +400,10 @@ func canonicalPython() (string, error) {
 	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%w: Python executable 不可驗證", ErrConfiguration)
 	}
-	return resolved, nil
+	// Validate the underlying executable but invoke its original absolute path.
+	// Python locates pyvenv.cfg relative to that path; resolving the symlink
+	// before exec silently bypasses the Runtime's /opt/venv dependencies.
+	return abs, nil
 }
 
 func canonicalScript(root string, parts ...string) (string, error) {

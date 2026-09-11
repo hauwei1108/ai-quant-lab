@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -374,16 +377,60 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 	}
 	e.record("broker.position_poll", "started", "", nil)
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
+	if err != nil && ctx.Err() == nil && snapshotTransportFailure(err) {
+		e.record("broker.position_poll", "failed", "broker_snapshot_transport", nil)
+		// This is a read, never a resubmission. Bound the additional wait and
+		// keep malformed evidence/permission failures on the fail-closed path.
+		retryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		snapshot, err = e.config.Broker.Snapshot(retryCtx, e.config.CycleID)
+		cancel()
+	}
 	if err != nil {
-		e.record("broker.position_poll", "failed", "broker_snapshot_invalid", nil)
+		e.record("broker.position_poll", "failed", snapshotFailureCode(snapshot, e.now(), err), nil)
 		return false, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	if !validSnapshot(snapshot, e.now()) {
-		e.record("broker.position_poll", "failed", "broker_snapshot_invalid", nil)
+		e.record("broker.position_poll", "failed", snapshotFailureCode(snapshot, e.now(), nil), nil)
 		return false, ErrBrokerStateUnknown
 	}
 	e.record("broker.position_poll", "succeeded", "", e.snapshotDetails(snapshot))
 	return snapshot.Position != 0, nil
+}
+
+func snapshotTransportFailure(err error) bool {
+	var networkError net.Error
+	return errors.As(err, &networkError) && networkError.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE)
+}
+
+func snapshotFailureCode(snapshot AccountSnapshot, at time.Time, err error) string {
+	var toolError *brokerToolFailure
+	if errors.As(err, &toolError) {
+		return "broker_" + toolError.Code
+	}
+	if err != nil {
+		if snapshotTransportFailure(err) {
+			return "broker_snapshot_transport"
+		}
+		for fragment, code := range map[string]string{"artifact path mismatch": "broker_snapshot_path", "artifact invalid": "broker_snapshot_schema", "timestamp invalid": "broker_snapshot_timestamp", "position invalid": "broker_snapshot_position", "position total mismatch": "broker_snapshot_position_total", "margin invalid": "broker_snapshot_margin", "contract invalid": "broker_response_contract"} {
+			if strings.Contains(err.Error(), fragment) {
+				return code
+			}
+		}
+		return "broker_snapshot_invalid"
+	}
+	if !snapshot.Verified {
+		return "broker_snapshot_unverified"
+	}
+	if snapshot.AsOf.IsZero() {
+		return "broker_snapshot_time_missing"
+	}
+	if snapshot.AsOf.After(at) {
+		return "broker_snapshot_future"
+	}
+	if at.Sub(snapshot.AsOf) > 15*time.Minute {
+		return "broker_snapshot_stale"
+	}
+	return "broker_snapshot_numbers_invalid"
 }
 
 func (e *AgentExecutor) CancelPending(ctx context.Context, reason string) error {

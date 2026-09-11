@@ -9082,8 +9082,8 @@ def command_paper_daily_prepare(args):
         raise CliError(5,"daily_candidate_not_isolated","Candidate preparation requires no Broker or credentials")
     # Exercise the changed execution and safety path in the candidate's exact
     # ARM64 Runtime. All Broker responses and trading days are isolated fixtures.
-    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^TestDaily"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
-    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite"}
+    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^(TestDaily|TestSnapshotErrorEnvelope|TestPositionPoll)"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
+    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite","TestSnapshotErrorEnvelopePreservesSafeFailureCode","TestPositionPollRetriesOnlyOneTransportRead","TestPositionPollNeverRetriesCancellationOrFutureEvidence"}
     if native.returncode or set(re.findall(r"(?m)^--- PASS: ([A-Za-z0-9_]+) ",native.stdout)) != required:
         raise CliError(5,"daily_native_rehearsal_failed","Candidate daily execution/safety rehearsal failed")
     original=json.loads(Path(args.original_context).read_bytes())

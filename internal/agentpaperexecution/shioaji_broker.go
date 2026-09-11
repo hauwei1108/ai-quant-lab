@@ -455,7 +455,7 @@ func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, argum
 	decodeErr := decoder.Decode(&envelope)
 	var trailing any
 	trailingErr := decoder.Decode(&trailing)
-	if decodeErr != nil || !errors.Is(trailingErr, io.EOF) || envelope.SchemaVersion != "1" || envelope.Tool != tool || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
+	if decodeErr != nil || !errors.Is(trailingErr, io.EOF) || envelope.SchemaVersion != "1" || envelope.Tool != tool || envelope.Command != command || envelope.Status == "" {
 		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
 	}
 	if result.ExitCode != 0 || envelope.Status != "ok" {
@@ -463,7 +463,10 @@ func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, argum
 		if code == "unknown" {
 			code = safeToolErrorCode("status_" + envelope.Status)
 		}
-		return brokerResult{}, fmt.Errorf("%s %s failed: %s", tool, command, code)
+		return brokerResult{}, &brokerToolFailure{Tool: tool, Command: command, Code: code}
+	}
+	if envelope.Data == nil {
+		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
 	}
 	if tool == "market" {
 		return brokerResult{Data: envelope.Data}, nil
@@ -491,6 +494,14 @@ type brokerEnvelope struct {
 
 type brokerError struct {
 	Code string `json:"code"`
+}
+
+// Error envelopes legitimately contain data:null. Preserve their bounded code,
+// never provider messages or account/credential content.
+type brokerToolFailure struct{ Tool, Command, Code string }
+
+func (e *brokerToolFailure) Error() string {
+	return fmt.Sprintf("%s %s failed: %s", e.Tool, e.Command, e.Code)
 }
 
 func safeToolErrorCode(value string) string {
