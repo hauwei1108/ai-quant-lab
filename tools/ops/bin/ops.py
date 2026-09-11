@@ -9102,7 +9102,16 @@ def command_paper_daily_prepare(args):
         published=common_publish_immutable_bytes(path,raw)
         references.append({"path":relative,"sha256":published.sha256})
     output=Path(args.output)
+    replay = None
+    if getattr(args,"replay_proposal",None):
+        replayed=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","rehearse-selection","--environment","development","--repository-root",str(ROOT),"--db",args.source_db,"--task-context",str(ROOT/envelope["context_reference"]["path"]),"--proposal",args.replay_proposal,"--operation-log-db","/tmp/daily-rehearsal-operation-log.sqlite3"],capture_output=True,text=True,encoding="utf-8",timeout=180)
+        if replayed.returncode != 0:
+            raise CliError(5,"daily_real_tool_rehearsal_failed",replayed.stderr[-3000:])
+        replay=json.loads(replayed.stdout)
+        if replay.get("status")!="passed" or replay.get("orders_submitted")!=0 or replay.get("canonical_decision_changed") is not False:
+            raise CliError(5,"daily_real_tool_rehearsal_invalid","Isolated replay did not prove its required result")
     result={"daily_candidate_schema_version":1,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    result["selection_rehearsal"] = replay
     common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
     return result
 
@@ -9427,6 +9436,7 @@ def build_parser() -> Parser:
     daily_prepare.add_argument("--original-context",required=True)
     daily_prepare.add_argument("--source-db",required=True)
     daily_prepare.add_argument("--output",required=True)
+    daily_prepare.add_argument("--replay-proposal")
     daily_prepare.set_defaults(handler=command_paper_daily_prepare)
 
     paper_trial = commands.add_parser("paper-trial")

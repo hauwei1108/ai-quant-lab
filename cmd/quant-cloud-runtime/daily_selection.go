@@ -223,7 +223,7 @@ func ensureDailyDecision(ctx context.Context, root, db, contextPath string, now 
 			return err
 		}
 	}
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "No accepted daily selection at the deadline; remain cash for this day.", InputSHA256: inputSHA}
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "No accepted daily selection at the deadline; remain cash for this day.", InputSHA256: inputSHA, FallbackReason: "deadline"}
 	raw, err := json.Marshal(proposal)
 	if err != nil {
 		return err

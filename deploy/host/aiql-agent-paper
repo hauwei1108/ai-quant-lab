@@ -629,7 +629,11 @@ cleanup_agent_paper_day() {
     rm -rf "/srv/aiql/paper/workspace/broker/executions/$cycle_id-$suffix"
   done
   rm -f /srv/aiql/paper/workspace/data/market/realtime/"$cycle_id-"* /srv/aiql/paper/workspace/risk/snapshots/"$cycle_id-simulation-"*.json
-  rm -rf "$inbox_root/$trading_date" "$decision_root/$trading_date"
+  # A failure before the intraday consumer is finished must retain its inputs.
+  # The EOD call removes this repairable cache after the scheduled day ends.
+  if test "${5:-false}" != true; then
+    rm -rf "$inbox_root/$trading_date" "$decision_root/$trading_date"
+  fi
 }
 
 trading_day_state() {
@@ -740,6 +744,9 @@ run_decision_container() {
   if test -n "$runtime_context_host"; then
     decision_args+=(--task-context /opt/aiql/.paper-inputs/trial-context.json)
   fi
+  if test "$mode" = fallback && test -n "${7:-}"; then
+    decision_args+=(--fallback-reason "$7")
+  fi
   timeout 8m docker "${docker_args[@]}" "$image" "${decision_args[@]}"
   container_status=$?
   set -e
@@ -840,6 +847,9 @@ create_agent_paper_decision() {
   if test "$state" = closed; then notify_agent_paper market-closed closed || true; return 0; fi
   test "$state" = open || return 1
   if test "$daily" = true; then
+    if test "$phase" = intraday; then
+      restore_daily_selection premarket "$context_path" "$trading_date" || return 1
+    fi
     if restore_daily_selection "$phase" "$context_path" "$trading_date"; then return 0; else
       test "$?" -eq 3 || return 1
     fi
@@ -879,7 +889,7 @@ create_agent_paper_decision() {
     if restore_daily_selection "$phase" "$context_path" "$trading_date"; then return 0; else
       test "$?" -eq 3 || return 1
     fi
-    if run_decision_container "$phase" fallback "$input_target" "$(dirname "$output")" "$premarket_host" "$context_host" && accept_daily_selection "$phase" "$output" "$context_path" "$inbox_root" "$trading_date"; then return 0; fi
+    if run_decision_container "$phase" fallback "$input_target" "$(dirname "$output")" "$premarket_host" "$context_host" selection_rejected && accept_daily_selection "$phase" "$output" "$context_path" "$inbox_root" "$trading_date"; then return 0; fi
     # A chooser failure carries no new exposure. The session's deterministic
     # ensure-decision entry will establish verified cash at its own deadline.
     echo '{"status":"selection_unavailable","new_risk":false,"session_fallback":"cash"}'
@@ -2163,7 +2173,7 @@ status)
       echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
       exit 1
     fi
-    cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}"
+    cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}" "$INBOX_ROOT" "$DECISION_ROOT" true
     ;;
   trial-eod-safety)
     test "$#" -eq 0 || exit 2
@@ -2187,7 +2197,7 @@ status)
       echo "Qualified Paper Trial failure safety could not prove safe-paused state" >&2
       exit 1
     fi
-    cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}" "$TRIAL_INBOX_ROOT" "$TRIAL_DECISION_ROOT"
+    cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}" "$TRIAL_INBOX_ROOT" "$TRIAL_DECISION_ROOT" true
     echo '{"status":"paused_after_trial_failure_safety","simulation":true,"live_effect":"none"}'
     ;;
   trial-deactivate)

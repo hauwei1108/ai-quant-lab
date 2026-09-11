@@ -345,3 +345,6 @@ Evidence漂移、跨Release或回填都以Exit Code 4或5失敗關閉。
 所有Mutation都必須在同一Transaction寫入Append-only Runtime Event與Artifact Outbox。
 
 Daily Paper 的人工 cash 使用相同 `paper-day selection-source --selection-mode manual --strategy-id cash --strategy-version "" --trading-date YYYY-MM-DD` 入口；只限盤前且不得覆寫已接受的當日決策。
+
+Daily Paper 有界修復候選可提供 `paper-daily-prepare --replay-proposal <原 AI proposal JSON>`。隔離候選以唯讀 canonical SQLite 取得同日原始輸入，核對 proposal 的 input SHA，再以候選 image／Context 重算實際 Strategy Tool 並執行 Handoff 接收驗證。此重放不呼叫 Broker、不接受正式每日決策、不建立交易 Cycle，不寫回正式輸入；結果包含原輸入及 proposal 指紋。既有候選快取只有已完成相同 proposal 的演練才可沿用。
+Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可用、接收／計算拒絕、輸入不可用與截止時間；AI 輸出 Schema 不提供此 Runtime 欄位。

@@ -18,7 +18,21 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 	if err = removeWorkerOutput(config.OutputPath); err != nil {
 		return ProposalResult{}, err
 	}
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: config.Phase, Action: "cash", Rationale: "AI result unavailable before the daily deadline; remain cash.", InputSHA256: inputSHA}
+	reason := config.FallbackReason
+	if reason == "" {
+		reason = "chooser_unavailable"
+	}
+	if !agentpaper.ValidFallbackReason(reason) {
+		return ProposalResult{}, agentpaper.ErrInvalidDecision
+	}
+	rationale := "Chooser did not produce a usable proposal; remain cash."
+	if reason == "selection_rejected" {
+		rationale = "Runtime failed to accept or evaluate the strategy selection; remain cash."
+	}
+	if reason == "deadline" {
+		rationale = "No accepted selection at the daily deadline; remain cash."
+	}
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: snapshot.TradingDate, Phase: config.Phase, Action: "cash", Rationale: rationale, InputSHA256: inputSHA, FallbackReason: reason}
 	if config.Phase == agentpaper.PhaseIntraday {
 		proposal.Action = "flatten"
 		proposal.Rationale = "Intraday advice unavailable; execution still follows the frozen strategy."
@@ -26,10 +40,12 @@ func runDailySelectionWorker(ctx context.Context, config WorkerConfig, snapshot 
 	if snapshot.CashOnlyReason != "" {
 		config.Mode = ProposalModeFallback
 		proposal.Rationale = "No new risk: " + snapshot.CashOnlyReason + "."
+		proposal.FallbackReason = "input_unavailable"
 	}
 	if snapshot.Selection.IsCash() && config.Phase == agentpaper.PhasePremarket {
 		config.Mode = ProposalModeFallback
 		proposal.Rationale = "Owner selected cash for this trading day."
+		proposal.FallbackReason = ""
 	}
 	if config.Mode == ProposalModeCodex {
 		selector, selectorSHA, loadErr := LoadSelectorConfig(config.RepositoryRoot)

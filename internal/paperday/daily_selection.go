@@ -54,6 +54,9 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 	}
 	now := s.Now().In(Taipei())
 	decision := agentpaper.Decision{SchemaVersion: 2, CycleID: "agent-paper-" + now.Format("20060102"), TradingDate: snapshot.TradingDate, Phase: proposal.Phase, IssuedAt: now, ExpiresAt: snapshot.ExpiresAt, AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: proposal.Rationale, Origin: snapshot.Selection.Mode, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: execution.MaximumPlannedLossTWD()}, Simulation: true, LiveEffect: "none", Binding: agentpaper.InputBinding{OperationalReleaseID: execution.ReleaseID(), TaskContextSHA256: contextSHA, InputSnapshotSHA256: inputSHA, PremarketDecisionSHA256: snapshot.PremarketDecisionSHA256}}
+	if proposal.FallbackReason != "" {
+		decision.Origin = "fallback"
+	}
 	if proposal.Phase == agentpaper.PhaseIntraday {
 		decision.AutomationID = agentpaper.IntradayAutomationID
 		decision.Action = agentpaper.ActionFlatten
@@ -97,7 +100,11 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 				return agentpaper.Decision{}, err
 			}
 		}
-		result, err := s.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: runtimeintegration.StrategyIdentity{ID: selected.Strategy.ID, Version: selected.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", selected.Strategy.ID, selected.Strategy.Version+".yaml"))}, Product: "TMF", Session: "day", AsOf: snapshot.TradingDate, ConfigPath: filepath.Join(s.Root, filepath.FromSlash(selected.SignalConfig.Path))}, MarketRegimePath: regimePath})
+		regimeRelative, err := filepath.Rel(s.Root, regimePath)
+		if err != nil {
+			return agentpaper.Decision{}, err
+		}
+		result, err := s.Evaluate.EvaluatePaper(ctx, runtimeintegration.PaperEvaluationRequest{EvaluationRequest: runtimeintegration.EvaluationRequest{Identity: runtimeintegration.StrategyIdentity{ID: selected.Strategy.ID, Version: selected.Strategy.Version, DefinitionPath: filepath.ToSlash(filepath.Join("strategies", "library", selected.Strategy.ID, selected.Strategy.Version+".yaml"))}, Product: "TMF", Session: "day", AsOf: snapshot.TradingDate, ConfigPath: selected.SignalConfig.Path}, MarketRegimePath: filepath.ToSlash(regimeRelative)})
 		if err != nil {
 			return agentpaper.Decision{}, err
 		}

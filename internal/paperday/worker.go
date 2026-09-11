@@ -34,6 +34,7 @@ type WorkerConfig struct {
 	OutputPath         string
 	Phase              agentpaper.Phase
 	Mode               ProposalMode
+	FallbackReason     string
 	Now                func() time.Time
 	Log                io.Writer
 	RunCodex           func(context.Context, CodexRequest) error

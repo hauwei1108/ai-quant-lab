@@ -78,6 +78,7 @@ type DailyProposal struct {
 	Regime          *papercontract.MarketRegime `json:"regime,omitempty"`
 	Rationale       string                      `json:"rationale"`
 	InputSHA256     string                      `json:"input_sha256"`
+	FallbackReason  string                      `json:"fallback_reason,omitempty"`
 }
 
 func LoadDailyProposal(path string) (DailyProposal, []byte, error) {
@@ -93,6 +94,11 @@ func LoadDailyProposal(path string) (DailyProposal, []byte, error) {
 }
 
 func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
+	if p.FallbackReason != "" {
+		if p.Action != "cash" && p.Action != "flatten" || !ValidFallbackReason(p.FallbackReason) {
+			return ErrInvalidDecision
+		}
+	}
 	if p.SchemaVersion != 1 || input.SchemaVersion != 3 || p.TradingDate != input.TradingDate || p.Phase != input.Phase || p.InputSHA256 != inputSHA || !hashPattern.MatchString(inputSHA) || len(p.Rationale) == 0 || len(p.Rationale) > 4000 {
 		return ErrInvalidDecision
 	}
@@ -134,6 +140,10 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 		}
 	}
 	return nil
+}
+
+func ValidFallbackReason(value string) bool {
+	return value == "chooser_unavailable" || value == "selection_rejected" || value == "input_unavailable" || value == "deadline"
 }
 
 // DailySelectionSource changes only who chooses. Both modes use the same

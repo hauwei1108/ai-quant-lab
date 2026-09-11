@@ -105,10 +105,14 @@ report_dashboard_health() {
 }
 
 report_agent_paper_errors() {
-  local unit="$1" line reason=none code=none candidate
+  local unit="$1" line reason=none code=none candidate journal
   case "$unit" in aiql-agent-paper-*.service) ;; *) return 1 ;; esac
   # Only fixed categories and already-sanitized Tool error codes leave the Host.
   # Raw journal messages may contain provider/account data and are never echoed.
+  if ! journal=$(TZ=Asia/Taipei journalctl -u "$unit" --since today -n 120 --no-pager -o cat 2>/dev/null); then
+    printf 'agent-paper-errors unit=%s reason=journal_unavailable detail_code=none\n' "$unit"
+    return 0
+  fi
   while IFS= read -r line; do
     case "$line" in
       *repository-relative\ path*) reason=tool_path_contract ;;
@@ -126,7 +130,7 @@ report_agent_paper_errors() {
       *valid\ premarket\ Agent\ decision\ required*) reason=premarket_decision_invalid ;;
       *Broker\ state\ is\ unknown*|*broker\ state\ unknown*) if test "$reason" = none; then reason=broker_state_unknown; fi ;;
     esac
-  done < <(TZ=Asia/Taipei journalctl -u "$unit" --since today -n 120 --no-pager -o cat 2>/dev/null)
+  done <<<"$journal"
   printf 'agent-paper-errors unit=%s reason=%s detail_code=%s\n' "$unit" "$reason" "$code"
 }
 
@@ -620,10 +624,22 @@ paper_configuration_mounts() {
   python3 -B /usr/local/bin/paper_configuration.py "$directory" --complete
 }
 
+verify_daily_rehearsal_cache() {
+  local metadata="$1" request="$2" expected
+  if printf '%s' "$request" | jq -e '.replay_proposal != null' >/dev/null; then
+    expected=$(printf '%s' "$request" | jq -cS '.replay_proposal' | sha256sum | awk '{print $1}') || return 1
+    jq -e --arg expected "$expected" '.selection_rehearsal.status=="passed" and .selection_rehearsal.proposal_sha256==$expected' "$metadata" >/dev/null || {
+      echo "prepared candidate does not contain this requested selection rehearsal" >&2
+      return 1
+    }
+  fi
+}
+
 prepare_daily_candidate() (
   set -e
   local encoded="$1" request release image directory before name
-  [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,4096}$ ]] || exit 2
+  local -a replay_args=()
+  [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,16384}$ ]] || exit 2
   request=$(printf '%s' "$encoded" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))')
   release=$(printf '%s' "$request" | jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))')
   image=$(printf '%s' "$request" | jq -er '.image_digest')
@@ -632,30 +648,41 @@ prepare_daily_candidate() (
   before=$(component_protected_state)
   if test -f "$directory/prepared.json"; then
     jq -e --arg image "$image" '.image_digest==$image' "$directory/prepared.json" >/dev/null
-    jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),paper_changed:false}' "$directory/prepared.json"
+    verify_daily_rehearsal_cache "$directory/prepared.json" "$request"
+    jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
     exit 0
   fi
   test ! -e "$directory" || { echo "incomplete daily candidate requires inspection" >&2; exit 1; }
   install -d -o 10001 -g 10001 -m 0750 "$directory" "$directory/runtime-control"
+  if printf '%s' "$request" | jq -e '.replay_proposal != null' >/dev/null; then
+    printf '%s' "$request" | jq -cS '.replay_proposal' >"$directory/replay-proposal.json"
+    chown root:10001 "$directory/replay-proposal.json"
+    chmod 0440 "$directory/replay-proposal.json"
+    replay_args=(--replay-proposal /run/aiql-daily-candidate/replay-proposal.json)
+  fi
   name="aiql-daily-prepare-$$"
   trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
   docker create --name "$name" --network none --read-only --user 10001:10001 \
     --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 128 \
     --tmpfs /tmp:rw,nosuid,nodev,size=128m --env "AIQL_IMAGE_DIGEST=$image" \
+    --env AIQL_DAILY_REHEARSAL_ISOLATED=1 \
+    --tmpfs /opt/aiql/workspace/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m \
+    --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m \
+    --mount type=bind,source=/srv/aiql/paper/workspace/data/market,target=/opt/aiql/workspace/data/market,readonly \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/run/aiql-canonical,readonly \
     --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control" \
     --mount "type=bind,source=$directory,target=/run/aiql-daily-candidate" \
     "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare \
     --release-id "$release" --image-digest "$image" \
     --original-context /run/aiql-canonical/agent-paper-runtime-context.json \
-    --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json >/dev/null
+    --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json "${replay_args[@]}" >/dev/null
   docker start -a "$name" >"$directory/prepare-output.json"
   test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
   test "$before" = "$(component_protected_state)"
   test -z "$(find "$directory" -type l -print -quit)"
   find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
   find "$directory" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
-  jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),paper_changed:false}' "$directory/prepared.json"
+  jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
 )
 
 verify_trial_candidate() (

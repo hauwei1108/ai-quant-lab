@@ -19,9 +19,13 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	traderuntime "github.com/hauwei1108/ai-quant-lab/internal/runtime"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
+	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
 )
 
-type dailySignalFixture struct{ calls int }
+type dailySignalFixture struct {
+	calls int
+	root  string
+}
 
 type dailyOwnedSafetyBroker struct {
 	*nativeTrialBroker
@@ -31,8 +35,17 @@ type dailyOwnedSafetyBroker struct {
 func (b *dailyOwnedSafetyBroker) BindExecutionOwner(context.Context) error { return nil }
 func (b *dailyOwnedSafetyBroker) ExecutionTaskID() string                  { return b.owner }
 
-func (e *dailySignalFixture) EvaluatePaper(_ context.Context, request runtimeintegration.PaperEvaluationRequest) (runtimeintegration.EvaluationResult, error) {
+func (e *dailySignalFixture) EvaluatePaper(ctx context.Context, request runtimeintegration.PaperEvaluationRequest) (runtimeintegration.EvaluationResult, error) {
 	e.calls++
+	// Cross the production caller/Tool seam before providing synthetic prices.
+	// The old fixture skipped this and hid invalid absolute-path requests.
+	runner, err := toolclient.NewProductionAdapter(e.root)
+	if err != nil {
+		return runtimeintegration.EvaluationResult{}, err
+	}
+	if _, err = runner.EvaluatePaper(ctx, toolclient.StrategyPaperEvaluateRequest{StrategyID: request.Identity.ID, StrategyVersion: request.Identity.Version, Product: request.Product, ConfigPath: request.ConfigPath, AsOf: request.AsOf, MarketRegimePath: request.MarketRegimePath}); err != nil {
+		return runtimeintegration.EvaluationResult{}, err
+	}
 	stop, side := 500.0, "long"
 	if request.Identity.ID == "daily-b" {
 		stop, side = 380, "short"
@@ -55,6 +68,9 @@ func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.Dai
 		return agentpaper.EvidenceReference{Path: relative, SHA256: hex.EncodeToString(digest[:])}
 	}
 	decision := write("workspace/decisions/2026-09-10-independent-component-releases.md", []byte("isolated daily selection authority"))
+	toolProbe := []byte("import json\nprint(json.dumps({'schema_version':'1','tool':'strategy','command':'evaluate','run_id':'isolated-path-probe','timestamp':'2026-09-11T00:20:00Z','status':'ok','data':{},'evidence':[],'warnings':[],'error':None}))\n")
+	write("tools/strategy/bin/strategy.py", toolProbe)
+	write("tools/market/bin/market.py", toolProbe)
 	planRaw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(paperday.DailyPlanPath)))
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +115,7 @@ func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.Dai
 func TestDailyManualSelectionRunsACashBThroughOneExecutionPath(t *testing.T) {
 	root, path, image, profiles := dailyRuntimeFixture(t)
 	before, _ := os.ReadFile(path)
-	evaluator := &dailySignalFixture{}
+	evaluator := &dailySignalFixture{root: root}
 	for index, day := range []string{"2026-09-10", "2026-09-11", "2026-09-14"} {
 		date, _ := time.ParseInLocation(time.DateOnly, day, paperday.Taipei())
 		clock := &nativeTrialClock{at: date.Add(8*time.Hour + 20*time.Minute)}
@@ -263,6 +279,21 @@ func TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData(t *testing.T
 	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
 		t.Fatalf("cash depended on selector config: %v", err)
 	}
+	worker.FallbackReason = "selection_rejected"
+	if _, err = paperday.RunDecisionWorker(context.Background(), worker); err != nil {
+		t.Fatal(err)
+	}
+	selected, _, err = agentpaper.LoadDailyProposal(output)
+	if err != nil || selected.FallbackReason != "selection_rejected" {
+		t.Fatal("receiver failure was mislabeled as an AI timeout")
+	}
+	inputSHA, _ = fileSHA(inputPath)
+	builder := paperday.DailySelection{Root: root, Now: worker.Now}
+	fallbackDecision, err := builder.Build(context.Background(), execution, contextSHA, input, inputSHA, selected, nil)
+	if err != nil || fallbackDecision.Origin != "fallback" {
+		t.Fatalf("fallback provenance lost: %v", err)
+	}
+	worker.FallbackReason = ""
 	// Owner cash enters through the persisted source shape. Even with Codex
 	// requested and no selector available, the worker must not invoke the AI.
 	input.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "cash"}

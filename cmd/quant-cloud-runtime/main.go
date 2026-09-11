@@ -61,7 +61,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
-			"roster-preview": true, "roster-check": true,
+			"roster-preview": true, "roster-check": true, "rehearse-selection": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -97,6 +97,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
 	cashOnlyReason := flags.String("cash-only-reason", "", "market_data_unavailable for a bounded no-entry daily input")
 	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
+	fallbackReason := flags.String("fallback-reason", "", "bounded reason for a deterministic fallback")
 	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
 	selectionStrategy := flags.String("strategy-id", "", "manual daily strategy ID")
 	selectionVersion := flags.String("strategy-version", "", "manual daily strategy version")
@@ -155,6 +156,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 
 	switch dispatchCommand {
+	case "rehearse-selection":
+		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *proposalPath == "" {
+			fmt.Fprintln(stderr, "isolated daily selection rehearsal configuration is incomplete")
+			return 2
+		}
+		result, err := rehearseDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *proposalPath)
+		if err != nil {
+			fmt.Fprintln(stderr, "daily selection rehearsal failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
 	case "roster-preview":
 		if *repositoryRoot == "" || *dbPath == "" {
 			return 2
@@ -317,6 +329,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			OutputPath:         *outputPath,
 			Phase:              agentpaper.Phase(*phaseValue),
 			Mode:               paperday.ProposalMode(*proposalMode),
+			FallbackReason:     *fallbackReason,
 			Now:                runtimeNow,
 			Log:                stderr,
 			ObserveUsage: func(usage paperday.ProviderUsage) {
