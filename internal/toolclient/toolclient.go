@@ -164,9 +164,11 @@ func (adapter *productionAdapter) Run(ctx context.Context, tool Tool, args ...st
 	stderrResult := make(chan boundedOutput, 1)
 	go readBounded(stdout, MaxStdoutBytes, cancel, stdoutResult)
 	go readBounded(stderr, MaxStderrBytes, cancel, stderrResult)
-	waitErr := process.Wait()
 	output := <-stdoutResult
 	diagnostics := <-stderrResult
+	// Wait closes StdoutPipe/StderrPipe. Both readers must reach EOF first,
+	// otherwise a fast CLI can lose valid output to a closed-pipe race.
+	waitErr := process.Wait()
 	if output.tooLarge || diagnostics.tooLarge {
 		return Result{}, fmt.Errorf("%w: stdout 或 stderr 超過上限", ErrContract)
 	}
