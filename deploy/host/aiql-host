@@ -609,7 +609,10 @@ prepare_daily_candidate() (
   set -e
   local encoded="$1" request release image directory before name
   local -a replay_args=()
-  [[ "$encoded" =~ ^[A-Za-z0-9_-]{1,16384}$ ]] || exit 2
+  # A large bounded repetition makes Bash's regex engine allocate gigabytes.
+  # Check length separately before validating the alphabet.
+  (( ${#encoded} >= 1 && ${#encoded} <= 16384 )) || exit 2
+  [[ "$encoded" =~ ^[A-Za-z0-9_-]+$ ]] || exit 2
   request=$(printf '%s' "$encoded" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))')
   release=$(printf '%s' "$request" | jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))')
   image=$(printf '%s' "$request" | jq -er '.image_digest')

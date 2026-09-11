@@ -13,6 +13,19 @@ BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\b
 
 
 class PaperDayRecoveryTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Linux Host memory limit required")
+    def test_prepare_request_validation_fits_bounded_host_memory(self):
+        import resource
+        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
+        function = source[source.index("prepare_daily_candidate() ("):]
+        validation = function[:function.index("  request=$(")] + "\nprintf 'accepted'\n)\nprepare_daily_candidate \"$1\"\n"
+        def limit_memory():
+            resource.setrlimit(resource.RLIMIT_AS, (128 * 1024 * 1024, 128 * 1024 * 1024))
+        for value, accepted in (("a" * 4000, True), ("a" * 16384, True), ("a" * 16385, False), ("", False), ("bad/input", False)):
+            with self.subTest(length=len(value), accepted=accepted):
+                result = subprocess.run([BASH, "-c", validation, "test", value], capture_output=True, text=True, timeout=5, preexec_fn=limit_memory)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+
     def test_bounded_operation_has_an_explicit_execution_timeout(self):
         from tests.cloud.test_deployment_contract import CloudFormationLoader
         import yaml
