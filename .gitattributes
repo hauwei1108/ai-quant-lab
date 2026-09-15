@@ -271,3 +271,9 @@ workspace/context/sector-paper-exit-preparation-20260909.yaml -text
 
 # Active 0.1.1 strategy inputs retain exact source bytes across hosts.
 workspace/research/cycles/research-20260909-sector-paper-exit/paper-contract-0.1.1.yaml -text
+workspace/research/cycles/research-20260909-sector-paper-exit/aws-development-evidence.yaml -text
+workspace/research/cycles/research-20260909-sector-paper-exit/provisional-candidate-0.1.1.yaml -text
+workspace/research/cycles/research-20260909-sector-paper-exit/strategy-candidate-0.1.1.yaml -text
+workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.1.json -text
+strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.1.yaml -text
+strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.1.json -text

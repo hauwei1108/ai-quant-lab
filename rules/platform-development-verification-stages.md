@@ -10,7 +10,7 @@
 
 1. `development`：在已批准的 Architecture Scope、Decision、語言、Runtime 與外部契約內實作可回復的局部變更。
 2. `milestone_verification`：一組可整合能力完成，準備宣稱離線里程碑、切換共享 Caller、修改共同 Seam／Contract，或結束一個開發批次。
-3. `operational_release`：變更將進入 Qualification、未單獨完成 Paper 的策略、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限、Live、Risk／Broker／Execution 行為或一般正式排程。首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，改走輕量入口。
+3. `operational_release`：變更將進入 Qualification、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限、Live、Risk／Broker／Execution 行為或一般正式排程。首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，改走輕量入口。
 
 無法判定時不得自行降級；涉及交易權限或交易營運狀態一律使用 `operational_release`。
 

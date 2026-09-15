@@ -12,6 +12,7 @@ import (
 
 const (
 	AbsoluteAggregateLossCapTWD int64 = 12_000
+	IntradayLossCapTWD          int64 = 4_000
 	MaximumHoldingTradingDays         = 20
 	RiskPollInterval                  = 60 * time.Second
 )
@@ -190,6 +191,9 @@ func (book Book) Validate() error {
 		if position.PlannedLossTWD <= 0 || position.OpenedAt.IsZero() {
 			return errors.New("position risk or open time is invalid")
 		}
+		if position.Lane == DayLane && position.PlannedLossTWD > IntradayLossCapTWD {
+			return errors.New("intraday position exceeds its planned loss ceiling")
+		}
 		if position.HoldingTradingDays < 0 || position.HoldingTradingDays > MaximumHoldingTradingDays {
 			return errors.New("position holding days are invalid")
 		}
@@ -276,6 +280,9 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	}
 	if request.PlannedLossTWD <= 0 || request.OpenedAt.IsZero() {
 		addReason("request_risk_or_open_time_invalid")
+	}
+	if request.Lane == DayLane && request.PlannedLossTWD > IntradayLossCapTWD {
+		addReason("intraday_planned_loss_over_limit")
 	}
 	if request.Lane == DayLane && request.MaximumHoldingDays != 1 {
 		addReason("day_lane_must_flatten_same_trading_day")

@@ -12,6 +12,7 @@ on:
       - 'internal/paperday/**'
       - 'internal/opsruntime/**'
       - 'internal/paperrisk/**'
+      - 'internal/multidaypaper/**'
       - 'internal/runtimeintegration/**'
       - 'internal/strategypapereval/**'
       - 'internal/toolclient/**'
@@ -33,6 +34,7 @@ on:
       - 'internal/paperday/**'
       - 'internal/opsruntime/**'
       - 'internal/paperrisk/**'
+      - 'internal/multidaypaper/**'
       - 'internal/runtimeintegration/**'
       - 'internal/strategypapereval/**'
       - 'internal/toolclient/**'
@@ -57,8 +59,8 @@ jobs:
           cache: true
       - name: Verify daily decision, execution, risk and SQLite seams
         run: |
-          go test ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/toolclient ./cmd/quant-cloud-runtime
-          go vet ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./cmd/quant-cloud-runtime
+          go test ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/toolclient ./cmd/quant-cloud-runtime
+          go vet ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./cmd/quant-cloud-runtime
       - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
       - name: Validate Host source syntax
         run: |

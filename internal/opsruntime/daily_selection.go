@@ -96,6 +96,25 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	return false, tx.Commit()
 }
 
+// VerifyDailyStrategyEligibility keeps admission separate from observed fills.
+// A frozen provisional admission can enter its first experiment. An explicit
+// claim of a completed cycle must still be verified against canonical events.
+func (s *Store) VerifyDailyStrategyEligibility(ctx context.Context, root string, profile agentpaper.DailyStrategy, tradingDate string) error {
+	if s == nil || s.db == nil || ctx == nil {
+		return ErrConflict
+	}
+	if day, err := time.Parse(time.DateOnly, tradingDate); err != nil || day.Format(time.DateOnly) != tradingDate {
+		return ErrConflict
+	}
+	if profile.PaperObservation == (agentpaper.PaperObservation{}) {
+		if agentpaper.ValidateProvisionalDailyAdmission(root, profile) != nil {
+			return ErrPaperObservationRequired
+		}
+		return nil
+	}
+	return s.VerifyDailyStrategyObservation(ctx, profile, tradingDate)
+}
+
 // VerifyDailyStrategyObservation proves a completed, attributable Paper round
 // trip from canonical events. Merely naming a prior date or presenting a cash
 // day cannot admit a strategy to the automatic roster.

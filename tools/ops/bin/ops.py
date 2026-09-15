@@ -4933,7 +4933,7 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
             raise CliError(5,"daily_context_mismatch","Daily entry differs from installed Context/image")
         checked=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","roster-check","--repository-root",str(ROOT),"--db",str(db_path(args)),"--task-context",str(context_path),"--trading-date",entry["starts_on"]],capture_output=True,text=True,encoding="utf-8",timeout=30)
         if checked.returncode!=0:
-            raise CliError(5,"daily_roster_not_proven","Daily roster does not have canonical completed Paper observations")
+            raise CliError(5,"daily_roster_admission_invalid","Daily roster does not have valid frozen Paper admission or completed observation")
     with connect(db_path(args)) as connection, immediate(connection):
         release = get_release(connection, release_id)
         if (

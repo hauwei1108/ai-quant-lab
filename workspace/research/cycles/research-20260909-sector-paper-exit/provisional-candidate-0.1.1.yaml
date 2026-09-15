@@ -1,0 +1,54 @@
+provisional_paper_candidate_schema_version: 1
+strategy_id: tmf-sector-relative-sideway-reversal-provisional
+version: 0.1.1
+admitted_at: '2026-09-10T00:58:36.867055+08:00'
+product: TMF
+session: day
+simulation: true
+live_effect: none
+maximum_contracts: 1
+end_of_day_flat_required: true
+frozen_planned_loss_twd: 3960
+complete_round_trips: 33
+normal_cost_net_twd: 15380
+stress_cost_net_twd: 14060
+net_without_largest_winner_twd: 10970
+data_integrity_passed: true
+evidence_environment: aws_development
+aws_development_evidence_reference:
+  path: workspace/research/cycles/research-20260909-sector-paper-exit/aws-development-evidence.yaml
+  sha256: e421c10727b9c3aeb0f55c99536308558453fac109877dcdef06a77a62fca6ad
+data_contract_reference:
+  path: workspace/research/cycles/research-20260909-sector-paper-exit/paper-contract-0.1.1.yaml
+  sha256: 76eab2357bd5c0decf98325b8100aeb5d0f0eef339759993cf9de52b56731c73
+paper_signal_config_reference:
+  path: workspace/research/cycles/research-20260909-sector-paper-exit/baseline-0.1.1.yaml
+  sha256: f587882e2b50d3f44910e38c27a8d03933a943c08b804a48b055b862f047640f
+evidence_gaps:
+- recent_window_duration_insufficient
+failure_classes: []
+frozen_contract:
+  hypothesis: Extreme prior-day electronic-versus-financial leadership reverses during
+    Sideway Low or Normal TMF day sessions.
+  direction: Below prior-only p20 is long; above prior-only p80 is short; otherwise
+    cash.
+  regime: Sideway Low or Normal only with Market Agent confidence at least 0.70.
+  signal: Prior completed TWSE sector total-return data with 252 observations excluding
+    the current signal day.
+  entry: One TMF contract only after the completed 08:46 opening observation, the
+    directional gap is within 10%, and all contract checks pass.
+  exit: Protective stop at 380 TMF points or primary flatten at 13:43; independent
+    safety flatten and reconciliation at 13:44.
+  holding: Same day session only, one round trip maximum, no overnight exposure.
+  cost: 6 points per side baseline and 8 points per side stress.
+  risk: Maximum planned loss TWD 3,960 under stress cost, absolute cap TWD 4,000,
+    Simulation only.
+frozen_contract_sha256: 76eab2357bd5c0decf98325b8100aeb5d0f0eef339759993cf9de52b56731c73
+qualification_authority: false
+paper_activated: false
+risk_approved: false
+broker_authorized: false
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN

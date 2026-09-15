@@ -350,3 +350,5 @@ Daily Paper 有界修復候選可提供 `paper-daily-prepare --replay-proposal <
 Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可用、接收／計算拒絕、輸入不可用與截止時間；AI 輸出 Schema 不提供此 Runtime 欄位。
 
 Paper 的部位輪詢只對 timeout、EOF／unexpected EOF、連線中斷／拒絕或 broken pipe 類型額外唯讀重查一次，額外請求最多 3 秒；取消、權限錯誤與無效快照不得因此放行，仍失敗則沿用安全停止。合法錯誤 envelope 的 `data:null` 保留安全錯誤代碼；快照格式、時間與數值驗證失敗分開記錄到既有 Operation Log。
+
+Paper 候選名單的首次准入接受身分相符的凍結 AWS 研究與執行契約，不要求先有 Paper 成交。名單檢查、輸入擷取與實際選擇接收共用相同准入判定；已有 Paper 觀察的聲明仍須核對 canonical SQLite。准入不新增 Risk、Broker 或 Live 權限，也不把隔離測試或首次接收冒充成交易觀察。

@@ -158,7 +158,7 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		eligible := 0
 		for _, profile := range contextValue.DailyStrategies() {
 			candidate := agentpaper.DailyCandidate{DailyStrategy: profile, Eligible: true}
-			if proofErr := store.VerifyDailyStrategyObservation(ctx, profile, snapshot.TradingDate); proofErr != nil {
+			if proofErr := store.VerifyDailyStrategyEligibility(ctx, config.RepositoryRoot, profile, snapshot.TradingDate); proofErr != nil {
 				if !errors.Is(proofErr, opsruntime.ErrPaperObservationRequired) {
 					return agentpaper.InputSnapshot{}, "", proofErr
 				}
