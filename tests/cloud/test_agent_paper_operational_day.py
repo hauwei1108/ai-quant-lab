@@ -252,6 +252,9 @@ def run_agent_paper_service_wrapper(
     dispatch_end = wrapper.index(" || true", dispatch_start) + len(" || true")
     wrapper = wrapper[:dispatch_start] + 'aiql_test_dispatch capture "$batch_id" "$component" "$service_status" || true' + wrapper[dispatch_end:]
     uploader = agent_paper_log_uploader_source()
+    # Some Linux Python builds provide fcntl as a built-in, which cannot be
+    # shadowed by PYTHONPATH. Bind this test's substitute explicitly.
+    uploader = uploader.replace("import fcntl", "import aiql_test_fcntl as fcntl", 1)
     inner_event = TEST_INNER_EVENTS.get(inner_status)
     sqlite_event = json.loads(inner_event) if inner_event else None
     harness = r"""
@@ -373,7 +376,7 @@ if encoded:
 connection.commit()
 connection.close()
 EOF
-cat >"$test_tmp/fcntl.py" <<'EOF'
+cat >"$test_tmp/aiql_test_fcntl.py" <<'EOF'
 LOCK_EX = 1
 LOCK_NB = 2
 LOCK_UN = 8
