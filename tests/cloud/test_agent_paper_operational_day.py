@@ -543,7 +543,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         for boundary in (
-            "名單內每個策略都已單獨完成至少一個完整 Experimental Paper 交易日",
+            "身分相符的 AWS Development 研究准入",
             "每個交易日開盤前最多選一個",
             "盤中不得換策略",
             "當日一律 cash",
