@@ -11,6 +11,32 @@ import sys
 from paper_switch import Host, UnsafeState, CONTEXTS, FIXED
 
 
+def safe_activation_failure(stdout, stderr):
+    """Return step/code only; provider messages, account values and credentials stay private."""
+    result = {"stage": "unknown", "error_code": "unavailable"}
+    stages = {"verify_paused", "install_candidate_artifacts", "create_release", "control_rehearsal", "rehearsal_roots", "rehearsal_capture", "rehearsal_worker", "admit_release", "install_active_context", "enable_timers"}
+    for line in stderr.splitlines():
+        if re.fullmatch(r"AIQL_PAPER_STAGE=[a-z][a-z0-9_]{0,63}", line):
+            stage = line.split("=", 1)[1]
+            if stage in stages:
+                result["stage"] = stage
+    for line in stdout.splitlines():
+        try:
+            envelope = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(envelope, dict) or envelope.get("tool") not in {"ops", "market", "strategy", "broker"}:
+            continue
+        error = envelope.get("error")
+        if isinstance(error, dict) and re.fullmatch(r"(?:daily|experimental_paper|operational|release|paper|input|broker|context|sqlite|market|signal|strategy|schema|tool)_[a-z0-9_]{1,72}", str(error.get("code", ""))):
+            result["error_code"] = error["code"]
+    known = {"Agent Paper control context is invalid": "control_context_invalid", "active Agent Paper context required": "capture_context_invalid", "Agent Paper SQLite is unavailable": "sqlite_unavailable", "market evidence unavailable": "market_evidence_unavailable"}
+    for text, code in known.items():
+        if text in stderr:
+            result["error_code"] = code
+    return result
+
+
 class DailyHost(Host):
     def call(self, *command, input=None):
         if command[:2] not in (("/usr/local/bin/aiql-host", "release"),
@@ -23,7 +49,7 @@ class DailyHost(Host):
                                  stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                  pass_fds=(9,), start_new_session=True)
         try:
-            stdout, _ = child.communicate(input, timeout=900)
+            stdout, stderr = child.communicate(input, timeout=900)
         except subprocess.TimeoutExpired as error:
             # Stop the whole local process group. Docker daemon work may still
             # have an unknown terminal state, so never start rollback here.
@@ -39,6 +65,7 @@ class DailyHost(Host):
                     continue
             raise UnsafeState("release timed out; reconcile its terminal state before recovery") from error
         if child.returncode:
+            print(json.dumps({"status": "daily_child_failed", "exit_code": child.returncode, **safe_activation_failure(stdout, stderr)}), flush=True)
             raise RuntimeError("platform release exited " + str(child.returncode))
         return stdout
 
