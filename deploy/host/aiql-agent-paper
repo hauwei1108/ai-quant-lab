@@ -551,6 +551,7 @@ rehearse_agent_paper_decision() {
   local -a capture_args handoff_args
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
+  printf 'AIQL_PAPER_STAGE=rehearsal_roots\n' >&2
   read_agent_market_roots "$context_host_path" || return 1
   trading_date=$(TZ=Asia/Taipei date +%F)
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
@@ -583,11 +584,13 @@ rehearse_agent_paper_decision() {
   )
   if test "$phase" = intraday; then capture_args+=(--decision "$premarket_container"); fi
   rm -f "$input_host.pending"
+  printf 'AIQL_PAPER_STAGE=rehearsal_capture\n' >&2
   docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
   chown 10001:aiql-runtime "$input_host.pending"
   chmod 0440 "$input_host.pending"
   mv "$input_host.pending" "$input_host"
   rm -f "$bundle"
+  printf 'AIQL_PAPER_STAGE=rehearsal_worker\n' >&2
   if ! run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"; then
     jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null || return 1
     run_decision_container "$phase" fallback "$input_host" "$output_root" "$premarket_host" "$context_host_path" || return 1
@@ -758,9 +761,11 @@ activate_daily_release() {
   [[ "$release" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 2
   directory="/srv/aiql/daily-candidates/$release"
   metadata="$directory/prepared.json"
+  printf 'AIQL_PAPER_STAGE=verify_paused\n' >&2
   require_agent_paper_runtime_safe_paused
   require_trial_paper_runtime_safe_paused
   test "$(jq -er '.image_digest' "$metadata")" = "$(cat /srv/aiql/deployments/paper.current)"
+  printf 'AIQL_PAPER_STAGE=install_candidate_artifacts\n' >&2
   while IFS=$'\t' read -r path expected; do
     [[ "$path" =~ ^workspace/automation/runtime-control/(contexts|rosters|releases|experimental-paper-entries)/[A-Za-z0-9._-]+[.](json|yaml)$ ]] || return 1
     relative="${path#workspace/automation/runtime-control/}"
@@ -772,13 +777,18 @@ activate_daily_release() {
     if test -e "$target"; then cmp -s "$source" "$target"; else install -o 10001 -g aiql-runtime -m 0440 "$source" "$target"; fi
   done < <(jq -r '.artifacts[] | [.path,.sha256] | @tsv' "$metadata")
   install -o 10001 -g aiql-runtime -m 0440 "/srv/aiql/paper/$(jq -er '.context_reference.path' "$metadata")" "$CONTROL_CONTEXT_HOST"
+  printf 'AIQL_PAPER_STAGE=create_release\n' >&2
   run_ops release create --manifest "$(jq -er '.manifest_path' "$metadata")"
+  printf 'AIQL_PAPER_STAGE=control_rehearsal\n' >&2
   docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --task-context "$CONTROL_CONTEXT"
   rehearse_agent_paper_decision premarket "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release"
+  printf 'AIQL_PAPER_STAGE=admit_release\n' >&2
   run_ops release activate-experimental-paper --release-id "$release" --entry "$(jq -er '.entry_path' "$metadata")" --task-context "$CONTROL_CONTEXT"
+  printf 'AIQL_PAPER_STAGE=install_active_context\n' >&2
   docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day activate \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT"
+  printf 'AIQL_PAPER_STAGE=enable_timers\n' >&2
   systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"
   for target in "${AGENT_PAPER_TIMER_UNITS[@]}"; do systemctl is-enabled --quiet "$target" && systemctl is-active --quiet "$target" || return 1; done
   rm -f "$CONTROL_CONTEXT_HOST"

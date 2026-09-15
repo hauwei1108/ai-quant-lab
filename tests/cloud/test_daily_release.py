@@ -1,5 +1,7 @@
 """The production migration with isolated Docker/systemd and real recovery files."""
 import importlib.util
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -17,6 +19,25 @@ NEW_IMAGE = IMAGE[:-64] + "b" * 64
 
 
 class DailyMigrationTests(unittest.TestCase):
+    def test_activation_failure_returns_only_known_step_and_safe_code(self):
+        stdout = json.dumps({"tool":"ops","error":{"code":"daily_roster_admission_invalid","message":"PRIVATE_ACCOUNT_AND_CREDENTIAL"},"data":{"account":"PRIVATE_ACCOUNT_AND_CREDENTIAL"}})
+        stderr = "PRIVATE_ACCOUNT_AND_CREDENTIAL\nAIQL_PAPER_STAGE=control_rehearsal\nAIQL_PAPER_STAGE=admit_release\nAIQL_PAPER_STAGE=private_credential\n"
+        self.assertEqual(daily.safe_activation_failure(stdout,stderr),{"stage":"admit_release","error_code":"daily_roster_admission_invalid"})
+        self.assertNotIn("PRIVATE",json.dumps(daily.safe_activation_failure(stdout,stderr)))
+        self.assertEqual(daily.safe_activation_failure(json.dumps({"tool":"ops","error":{"code":"a"*64}}),""),{"stage":"unknown","error_code":"unavailable"})
+
+    def test_child_failure_reaches_operator_without_provider_output(self):
+        child = Mock(returncode=1)
+        child.communicate.return_value = (json.dumps({"tool":"ops","error":{"code":"daily_context_mismatch","message":"PRIVATE_VALUE"}}),"AIQL_PAPER_STAGE=admit_release\nPRIVATE_VALUE")
+        output = io.StringIO()
+        with patch.object(daily.subprocess,"Popen",return_value=child), contextlib.redirect_stdout(output):
+            with self.assertRaisesRegex(RuntimeError,"exited 1"):
+                daily.DailyHost.call(object(),"/usr/local/bin/aiql-agent-paper","activate-daily","candidate")
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["stage"],"admit_release")
+        self.assertEqual(result["error_code"],"daily_context_mismatch")
+        self.assertNotIn("PRIVATE_VALUE",output.getvalue())
+
     def setUp(self):
         host_fixture.HostAdapterTests.setUp(self)
         self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}}
