@@ -10,7 +10,7 @@ from pathlib import Path
 BINDINGS = {
     "entry_rule": "rules/experimental-paper-entry.md",
     "fast_path": "rules/experimental-paper-fast-path.md",
-    "human_decision": "workspace/decisions/2026-09-10-independent-component-releases.md",
+    "human_decision": "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md",
     "day_plan": "workspace/automation/definitions/paper-day-plan-3.0.0.yaml",
 }
 

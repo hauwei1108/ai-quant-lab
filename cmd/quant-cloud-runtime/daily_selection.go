@@ -148,7 +148,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if decision.Action == agentpaper.ActionEnter {
 		for _, profile := range execution.DailyStrategies() {
 			if profile.Strategy == decision.Strategy {
-				if err = store.VerifyDailyStrategyObservation(ctx, profile, decision.TradingDate); err != nil {
+				if err = store.VerifyDailyStrategyEligibility(ctx, root, profile, decision.TradingDate); err != nil {
 					return paperday.DecisionReceipt{}, false, err
 				}
 			}
@@ -301,8 +301,13 @@ func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agent
 			}
 			proof, err := store.FindDailyStrategyObservation(ctx, binding, beforeDate)
 			if err != nil {
-				rejected = append(rejected, map[string]string{"strategy": id + "@" + v, "reason": "completed_paper_observation_unavailable"})
-				continue
+				if !errors.Is(err, opsruntime.ErrPaperObservationRequired) {
+					return roster, rejected, err
+				}
+				if agentpaper.ValidateProvisionalDailyAdmission(root, profile) != nil {
+					rejected = append(rejected, map[string]string{"strategy": id + "@" + v, "reason": "paper_admission_unavailable"})
+					continue
+				}
 			}
 			profile.PaperObservation = proof
 			roster.Strategies = append(roster.Strategies, profile)

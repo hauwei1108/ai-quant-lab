@@ -41,6 +41,22 @@ func TestAggregateLimitUsesVerifiedEquityFivePercentCappedAtTwelveThousand(t *te
 	}
 }
 
+func TestIntradayCeilingDoesNotReplaceTheApprovedMultiDayAggregateRule(t *testing.T) {
+	if GateNewRisk(Book{}, snapshot(1_000_000, nil), request(DayLane, Long, 4_001)).Allowed {
+		t.Fatal("intraday planned loss exceeded its 4,000 ceiling")
+	}
+	if gate := GateNewRisk(Book{}, snapshot(200_000, nil), request(MultiDayLane, Long, 10_000)); !gate.Allowed {
+		t.Fatalf("a bounded multi-day plan was incorrectly limited to 4,000: %+v", gate)
+	}
+	if GateNewRisk(Book{}, snapshot(199_999, nil), request(MultiDayLane, Long, 10_000)).Allowed {
+		t.Fatal("multi-day plan exceeded five percent of verified equity")
+	}
+	book := Book{Day: &Position{PositionID: "day", Lane: DayLane, StrategyID: "day-strategy", StrategyVersion: "1", ContractID: "TMF202609", Side: Long, Contracts: 1, PlannedLossTWD: 4_001, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
+	if book.Validate() == nil {
+		t.Fatal("restored intraday position exceeded its frozen lane ceiling")
+	}
+}
+
 func TestOppositeLanesRemainSeparateWhileBrokerNetIsFlat(t *testing.T) {
 	book := Book{
 		Day:      &Position{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 3_000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70},

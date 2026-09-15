@@ -190,7 +190,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		defer store.Close()
 		for _, profile := range execution.DailyStrategies() {
-			if err = store.VerifyDailyStrategyObservation(ctx, profile, *tradingDateValue); err != nil {
+			if err = store.VerifyDailyStrategyEligibility(ctx, *repositoryRoot, profile, *tradingDateValue); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
 			}

@@ -35,7 +35,7 @@
 
 只有全部符合下列條件，才是本快速通道所稱的「Paper 策略名單」，不是無限制讓 Agent 任選策略：
 
-1. 名單內每個策略都已單獨完成至少一個完整 Experimental Paper 交易日，並留下進場、停損控制、退出、收盤零部位與可追查紀錄；通過後自動加入名單，不再逐一等待人類批准。
+1. 名單內每個策略必須具有版本凍結、身分相符的 AWS Development 研究准入與可執行的 Signal／Entry／Exit／成本／風險契約，或可驗證的既有 Paper 觀察。依 2026-09-15 Owner 決定，尚未完成 Paper 成交不阻止首次納入；不得虛構過往成交，也不把首次准入當成 Qualification 或 Live 資格。
 2. 所有策略都只交易 TMF 日盤，沿用目前最多一口、最大計畫損失 TWD 4,000、每日收盤前歸零、Simulation only 與 Live 關閉的相同邊界。
 3. Market Agent 約在 08:15 只使用上一個已完成交易日及當時已知資料判斷 Regime；不得使用當日尚未發生的資料。
 4. Portfolio Agent 每個交易日開盤前最多選一個名單內且符合當日 Regime 的策略，也可以選 cash。盤中不得換策略，只能維持原決定或降低風險至歸零。
@@ -46,6 +46,8 @@
 
 ## 升級邊界
 
-下列變更仍必須走完整 Operational Release 與獨立 QA：加入尚未單獨完成 Paper 的策略、增加商品或 Session、提高硬風險上限、允許盤中換策略、實質新增或改變 Broker／Risk／Execution 交易及風險能力、Qualification 或 Live。有界修復只適用本文件上一節列明的全部條件。
+下列變更仍必須走受影響範圍的 Operational Release 與獨立 QA：增加商品或 Session、提高硬風險上限、允許盤中換策略、實質新增或改變 Broker／Risk／Execution 交易及風險能力、Qualification 或 Live。有界修復只適用本文件上一節列明的全部條件。
 
 `rules/experimental-paper-entry.md` 仍是五條安全線與既有固定策略 Release 的基礎契約。該規則所稱需要完整 QA 的「讓 Agent 選策略」，不包含本規則明確限定的 Paper 策略名單。
+
+2026-09-15 的夜盤與跨日擴充依 `workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md` 與既有多日風險政策實作；它們不因日盤候選通過而自動啟用，也不反向阻止同能力日盤候選。

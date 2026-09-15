@@ -200,7 +200,7 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 	if decodeDailyJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "paper-daily-selection" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD != 4000 || !value.Simulation || value.LiveEffect != "none" || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != image || value.NotBefore.IsZero() || !value.NotBefore.Before(value.ExpiresAt) || !now.Before(value.ExpiresAt) || !controlOnly && now.Before(value.NotBefore) {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
-	if !matchesRepositoryBinding(root, value.DecisionSHA256, []string{"workspace/decisions/2026-09-10-independent-component-releases.md"}) {
+	if !matchesRepositoryBinding(root, value.DecisionSHA256, []string{"workspace/decisions/2026-09-10-independent-component-releases.md", "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md"}) {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
 	read := func(ref EvidenceReference) ([]byte, error) {
@@ -231,7 +231,9 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 	for _, profile := range roster.Strategies {
 		key := profile.Strategy.ID + "@" + profile.Strategy.Version
 		observation := profile.PaperObservation
-		if seen[key] || validateStrategyBinding(root, profile.Strategy) != nil || !validMarketEvidenceRoots(profile.MarketRoots) || !finitePositive(profile.MaximumPlannedLossTWD) || profile.MaximumPlannedLossTWD > value.MaximumPlannedLossTWD || !finite(profile.RoundTripCostsTWD) || profile.RoundTripCostsTWD < 80 || profile.RoundTripCostsTWD >= profile.MaximumPlannedLossTWD || !identifierPattern.MatchString(observation.ReleaseID) || !validDate(observation.TradingDate) || observation.CycleID != "agent-paper-"+observation.TradingDate[0:4]+observation.TradingDate[5:7]+observation.TradingDate[8:10] {
+		observationValid := identifierPattern.MatchString(observation.ReleaseID) && validDate(observation.TradingDate) && observation.CycleID == "agent-paper-"+observation.TradingDate[0:4]+observation.TradingDate[5:7]+observation.TradingDate[8:10]
+		admittedForFirstObservation := observation == (PaperObservation{}) && ValidateProvisionalDailyAdmission(root, profile) == nil
+		if seen[key] || validateStrategyBinding(root, profile.Strategy) != nil || !validMarketEvidenceRoots(profile.MarketRoots) || !finitePositive(profile.MaximumPlannedLossTWD) || profile.MaximumPlannedLossTWD > value.MaximumPlannedLossTWD || !finite(profile.RoundTripCostsTWD) || profile.RoundTripCostsTWD < 80 || profile.RoundTripCostsTWD >= profile.MaximumPlannedLossTWD || !observationValid && !admittedForFirstObservation {
 			return ExecutionContext{}, "", fmt.Errorf("%w: frozen daily strategy", ErrSessionInvalid)
 		}
 		if _, err = read(profile.SignalConfig); err != nil {
