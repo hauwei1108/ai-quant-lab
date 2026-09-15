@@ -1,0 +1,134 @@
+aws_development_evidence_schema_version: 1
+evidence_id: tmf-sector-relative-sideway-reversal-provisional-early-exit-aws-20260910
+created_at: '2026-09-10T00:58:36.867055+08:00'
+record_type: manually_curated_research_summary_of_verified_AWS_artifacts
+environment: aws_development
+repository_commit: 0cc6b0afc61678552fb517a92ed31166b017aef1
+runtime_release:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/34375892618
+  result: succeeded
+  image: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:a92a58e7bf1c8a671e0b64574ae08fbdfa1ba2c7149d585c7bac3fd578ea365a
+  vulnerability_scan:
+    critical: 0
+    high: 0
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20260909-sector-paper-exit/hypothesis-0.1.1.yaml
+  hypothesis_sha256: bd7b10d22036d44e8e64b4a37002095ab7e469ba55c7c0cf3fdda2d9846351f2
+  hypothesis_id: tmf-twse-sector-relative-strength-sideway-reversal-provisional
+  version: 0.1.1
+  product: TMF
+  evaluation_period:
+    start: '2024-07-29'
+    end: '2026-08-19'
+baseline:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/34378501594
+  ssm_status: Success
+  ssm_response_code: 0
+  run_id: bt-985cae86956284eb487a
+  artifact_path: workspace/backtests/runs/bt-985cae86956284eb487a.json
+  artifact_sha256: a712eb1844198770d826c3f966c82e5b4ddf9f804c37a0c2de7d87f8fdaf5be3
+  created_at: '2026-09-10T00:43:50.911729+08:00'
+  cost_points_per_side: 6
+  metrics:
+    end_of_day_open_positions: 0
+    gross_pnl_points: 1934
+    largest_winner_pnl_points: 313
+    largest_winner_share_of_positive_pnl: 0.10642638558313498
+    long_round_trips: 17
+    net_pnl_points: 1538
+    net_without_largest_winner_points: 1225
+    round_trips: 33
+    short_round_trips: 16
+    total_cost_points: 396
+    win_rate: 0.6666666666666666
+  trial_ledger_summary_sha256: 458582adbf843a89d512cefdf535ed6bfecf133fb33ed9fd8cfa8f3f4d0d5400
+  paired_1345_net_points: 1645
+  paired_1345_without_best: 1301
+stress:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/34378974454
+  ssm_status: Success
+  ssm_response_code: 0
+  run_id: bt-e78fd61c0016d659d9bd
+  artifact_path: workspace/backtests/runs/bt-e78fd61c0016d659d9bd.json
+  artifact_sha256: 442f0c03cfe7a07098467035521defd3eed8bc9edaa89f3ba84334ff1d8c31de
+  created_at: '2026-09-10T00:48:19.085658+08:00'
+  cost_points_per_side: 8
+  metrics:
+    end_of_day_open_positions: 0
+    gross_pnl_points: 1934
+    largest_winner_pnl_points: 309
+    largest_winner_share_of_positive_pnl: 0.10830704521556257
+    long_round_trips: 17
+    net_pnl_points: 1406
+    net_without_largest_winner_points: 1097
+    round_trips: 33
+    short_round_trips: 16
+    total_cost_points: 528
+    win_rate: 0.6666666666666666
+  trial_ledger_summary_sha256: 20287b24f06e19ccce7048b090296820f06994bfa9e0d329f01f3c2867bcbc4d
+  paired_1345_net_points: 1513
+  paired_1345_without_best: 1173
+paired_exit_revalidation:
+  earlier_exit_at: '13:43'
+  paired_control_at: '13:45'
+  same_dates_and_directions: true
+  recomputed_sample_sha256: 5d42c82cc3c75d52459f20b0ad2b344b40183018aab1ca9b4f9a7877453b0bca
+  early_minus_paired_net_points: -107
+  published_original_summary_reproduced:
+    baseline_net_points: 1559
+    stress_net_points: 1427
+  old_raw_run_available: false
+  exact_identity_to_unavailable_old_trade_list_verified: false
+  terminal_close_differences:
+  - date: '2024-12-23'
+    daily: 23238
+    minute: 23237
+    difference: -1
+    cause: UNKNOWN
+  - date: '2025-03-21'
+    daily: 22179
+    minute: 22181
+    difference: 2
+    cause: UNKNOWN
+integrity:
+  data_integrity_passed: true
+  data_validation_revision: 2
+  parameter_search: forbidden
+  parameters_changed_after_results: false
+  validation_rule_changed_after_initial_price_alignment_failure: true
+  used_prices: exact daily/minute OHL; full-day stop-touch consistency; terminal close
+    excluded from both exit proxies
+  baseline_counters:
+    end_of_day_open_positions: 0
+    forbidden_regime_exposures: 0
+    future_sector_observations_used: 0
+    overnight_exposure_observations: 0
+    post_sealed_history_observations_used: 0
+  stress_counters:
+    end_of_day_open_positions: 0
+    forbidden_regime_exposures: 0
+    future_sector_observations_used: 0
+    overnight_exposure_observations: 0
+    post_sealed_history_observations_used: 0
+  formal_qualification_granted: false
+  paper_activated: false
+  risk_approved: false
+  broker_authorized: false
+  live_effect: none
+limitations:
+- Historical sample reuse is not independent OOS or Qualification.
+- TMFR1 alias does not independently establish historical monthly-contract identity.
+- Frozen daily-open entry does not model prospective 08:47 limit-order fills.
+- The old raw runs are unavailable; only published aggregates can be reproduced.
+- The two terminal-close differences have UNKNOWN cause; those terminal closes are
+  not used by either exit proxy.
+- Earlier exit reduced historical paired net by 107 points; it was chosen for the
+  approved execution buffer, not to improve these results.
+independent_review:
+  actor: /root/candidate_validation
+  decision: eligible_for_provisional_paper_observation
+  qualification_authority: false
+  reviewed_formal_job_ids:
+  - 102557243033
+  - 102558811992
+live_effect: none
