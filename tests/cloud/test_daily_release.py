@@ -38,6 +38,17 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertEqual(result["error_code"],"daily_context_mismatch")
         self.assertNotIn("PRIVATE_VALUE",output.getvalue())
 
+    def test_docker_startup_failures_keep_only_a_fixed_error_code(self):
+        for message, code in (
+            ('bind source path does not exist: /private/account', 'decision_mount_source_missing'),
+            ('Duplicate mount point: /private/account', 'decision_mount_destination_duplicate'),
+            ('Cannot connect to the Docker daemon at private-endpoint', 'docker_daemon_unavailable'),
+        ):
+            with self.subTest(code=code):
+                result = daily.safe_activation_failure('', message)
+                self.assertEqual(result['error_code'], code)
+                self.assertNotIn('private', json.dumps(result))
+
     def setUp(self):
         host_fixture.HostAdapterTests.setUp(self)
         self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}}

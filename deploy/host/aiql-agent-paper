@@ -703,7 +703,17 @@ run_decision_container() {
     docker_args+=(--mount type=bind,source=/srv/aiql/paper-selector,target=/opt/aiql/.paper-selector,readonly)
   fi
   for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
-    docker_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
+    if test -d "/srv/aiql/paper/$market_root"; then
+      docker_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
+    elif test ! -e "/srv/aiql/paper/$market_root" && jq -e '.daily_context_schema_version==1' "$runtime_context_host" >/dev/null; then
+      # Daily capture explicitly permits incomplete data and cash. Mount an
+      # empty read-only directory so Docker can start that decision; never
+      # expose image-bundled data or fabricate a persisted market snapshot.
+      docker_args+=(--tmpfs "/opt/aiql/$market_root:ro,noexec,nosuid,nodev,size=1m")
+    else
+      echo '{"tool":"ops","error":{"code":"paper_decision_market_mount_invalid"}}'
+      return 1
+    fi
   done
   if test "$phase" = intraday; then
     docker_args+=(--mount "type=bind,src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly")

@@ -3,11 +3,86 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\bash.exe"
+
+
+@unittest.skipUnless(shutil.which("jq"), "Host jq required")
+class DecisionWorkerMountTests(unittest.TestCase):
+    def test_daily_worker_can_start_with_a_missing_market_directory(self):
+        self.check_worker(market_present=False, daily=True)
+
+    def test_existing_market_directory_remains_readonly(self):
+        self.check_worker(market_present=True, daily=True)
+
+    def test_legacy_context_cannot_use_daily_missing_data_behavior(self):
+        self.check_worker(market_present=False, daily=False)
+
+    def check_worker(self, *, market_present, daily):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper = source[source.index("add_daily_roster_mount() {"):source.index("activate_daily_release() {")]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paper = root / "paper"
+            market = paper / "workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN"
+            if market_present:
+                market.mkdir(parents=True)
+            (root / "deployments").mkdir()
+            (root / "deployments/paper.current").write_bytes(b"test-image\n")
+            ref = "workspace/automation/runtime-control/rosters/generated.json"
+            roster = paper / ref
+            roster.parent.mkdir(parents=True)
+            roster.write_bytes(b'{"paper_roster_schema_version":1,"strategies":[]}')
+            context = root / "context.json"
+            context.write_text(json.dumps({"daily_context_schema_version": 1, "roster_reference": {"path": ref, "sha256": hashlib.sha256(roster.read_bytes()).hexdigest()}} if daily else {"context_schema_version": 3}))
+            (root / "input.json").write_bytes(b'{"data_status":"missing"}')
+            script = r'''set -euo pipefail
+ROOT="$1"
+DECISION_ROOT="$ROOT/decisions"; INBOX_ROOT="$ROOT/inbox"
+REGION=test; LOG_GROUP=test
+read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); }
+host_configuration() { :; }
+install() { mkdir -p "$ROOT/output"; }
+timeout() { shift; "$@"; }
+docker() {
+  if test "$1" != run; then return 0; fi
+  printf '%s\n' "$@" >"$ROOT/docker-args.txt"
+  local argument mount_source
+  for argument in "$@"; do
+    case "$argument" in
+      type=bind,*)
+        mount_source="${argument#*,}"; mount_source="${mount_source#*=}"; mount_source="${mount_source%%,*}"
+        if ! test -e "$mount_source"; then
+          echo 'invalid mount config for type "bind": bind source path does not exist' >&2
+          return 125
+        fi ;;
+    esac
+  done
+  printf '{"action":"cash"}' >"$ROOT/output/paper-decision.json"
+}
+'''
+            if os.name == "nt":
+                script += 'jq() { command jq "$@" | tr -d "\\r"; }\n'
+            script += helper.replace("/srv/aiql/", root.as_posix() + "/").replace("/usr/local/bin/aiql-host configuration-mounts", "host_configuration")
+            script += '\nrun_decision_container premarket fallback "$ROOT/input.json" "$ROOT/output" "$ROOT/unused.json" "$ROOT/context.json"\n'
+            result = subprocess.run([BASH, "-c", script, "test", root.as_posix()], capture_output=True, text=True, timeout=10)
+            if not daily and not market_present:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((root / "output/paper-decision.json").exists())
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads((root / "output/paper-decision.json").read_bytes())["action"], "cash")
+            arguments = (root / "docker-args.txt").read_text()
+            if market_present:
+                self.assertIn(f"type=bind,src={market.as_posix()},dst=/opt/aiql/{market.relative_to(paper).as_posix()},readonly", arguments)
+            else:
+                self.assertIn(f"--tmpfs\n/opt/aiql/{market.relative_to(paper).as_posix()}:ro,noexec,nosuid,nodev,size=1m", arguments)
+                self.assertFalse(market.exists(), "A missing source must not be fabricated or populated during a decision")
 
 
 @unittest.skipIf(os.name == "nt", "the production Host uses Linux Bash and jq")
