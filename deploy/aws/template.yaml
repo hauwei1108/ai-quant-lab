@@ -420,10 +420,10 @@ Resources:
               set -eu
               work=$(mktemp -d /tmp/aiql-host-control.XXXXXX)
               config=""
-              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/paper_configuration.py" "$work/paper_switch.py" "$work/daily_release.py"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
+              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/paper_configuration.py" "$work/paper_switch.py" "$work/daily_release.py" "$work/historical_market.py"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
               aws s3 cp "s3://${ArtifactBucket}/infrastructure/host-control/${HostControlBundleSHA256}.tar.gz" "$work/bundle.tar.gz" --region "${AWS::Region}" --only-show-errors
               printf '%s  %s\n' "${HostControlBundleSHA256}" "$work/bundle.tar.gz" | sha256sum --check --status
-              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer install-control aiql-agent-paper paper_configuration.py paper_switch.py daily_release.py
+              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer install-control aiql-agent-paper paper_configuration.py paper_switch.py daily_release.py historical_market.py
               bash -n "$work/aiql-host"
               bash -n "$work/aiql-watchdog"
               bash -n "$work/install-control"
