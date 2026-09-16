@@ -54,8 +54,14 @@ FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fa
 
 USER 0
 ARG PYYAML_VERSION=6.0.2
-RUN python -m venv /opt/venv && \
-    /opt/venv/bin/pip install --no-cache-dir "PyYAML==${PYYAML_VERSION}"
+COPY tools/research-requirements.txt /research-requirements.txt
+# DuckDB has no CPython 3.14 musl/ARM64 wheel. Build the pinned dependency
+# natively in this cached stage; no compiler is copied into the Runtime.
+RUN apk add --no-cache g++ cmake make linux-headers && \
+    python -m venv /opt/venv && \
+    CMAKE_BUILD_PARALLEL_LEVEL=2 /opt/venv/bin/pip install --no-cache-dir \
+      "PyYAML==${PYYAML_VERSION}" --no-binary=duckdb -r /research-requirements.txt && \
+    /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
 
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
 

@@ -28,7 +28,8 @@ concurrency:
 
 jobs:
   build-verify-image:
-    runs-on: ubuntu-latest
+    # Compile the musl/ARM64 research dependency natively, not under QEMU.
+    runs-on: ${{ inputs.component == 'runtime' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     environment: runtime-release
     outputs:
       image: ${{ steps.verified.outputs.image }}
