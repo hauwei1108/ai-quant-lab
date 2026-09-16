@@ -50,14 +50,20 @@ COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
-FROM python:3.14.7-slim-bookworm@sha256:9ab8d9c8514b44f90cf0029dd42fdd7e9e211e639c8b995304cc04568dee900f AS python-deps
+FROM amazonlinux:2023@sha256:065856aabb1ddab0441f4024dfbba116cc760286858a53ec74e6a1218af979ee AS runtime-python-base
+RUN dnf upgrade --releasever=latest -y && \
+    dnf install --releasever=latest -y python3.14 python3.14-pip ca-certificates tzdata \
+      libgomp libstdc++ libatomic bash jq shadow-utils && \
+    dnf clean all
+
+FROM runtime-python-base AS python-deps
 
 USER 0
 ARG PYYAML_VERSION=6.0.2
 COPY tools/research-requirements.txt /research-requirements.txt
 # Use the official ARM64/glibc wheel; source compilation is not an implicit
 # fallback for a missing or incompatible research dependency.
-RUN python -m venv /opt/venv && \
+RUN python3.14 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir \
       "PyYAML==${PYYAML_VERSION}" --only-binary=duckdb -r /research-requirements.txt && \
     /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
@@ -110,13 +116,10 @@ ENV PATH="/opt/aiql/bin:${PATH}" HOME=/home/aiql
 USER 10001:10001
 ENTRYPOINT ["/opt/aiql/bin/aiql-dashboard"]
 
-FROM python:3.14.7-slim-bookworm@sha256:9ab8d9c8514b44f90cf0029dd42fdd7e9e211e639c8b995304cc04568dee900f AS runtime
+FROM runtime-python-base AS runtime
 LABEL org.aiql.component=runtime
 USER 0
-RUN apt-get update && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends ca-certificates tzdata libgomp1 libstdc++6 bash jq && \
-    rm -rf /var/lib/apt/lists/* && \
-    groupadd --gid 10001 aiql && \
+RUN groupadd --gid 10001 aiql && \
     useradd --uid 10001 --gid aiql --create-home --home-dir /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
 COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
@@ -157,6 +160,8 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     AIQL_HEALTH_PATH=/run/aiql/health.json
 
 USER 10001:10001
+RUN python -c "import duckdb; assert duckdb.sql('select 1').fetchone() == (1,)" && \
+    node --version && codex --version && codex-responses-api-proxy --help >/dev/null
 ENTRYPOINT ["/opt/aiql/bin/entrypoint"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["/bin/sh", "-c", "quant-cloud-runtime check --environment \"$AIQL_ENVIRONMENT\" --db \"$AIQL_DB_PATH\" >/dev/null"]

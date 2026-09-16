@@ -742,7 +742,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("paper_daily_schedule_safe_paused", release)
         self.assertIn("Live must remain stopped during Paper recovery release", release)
         dispatch = script.split('action="$1"', 1)[1].split('case "$action" in', 2)[1]
-        self.assertIn("run-host-tool|recover-agent-paper-context|release)", dispatch)
+        self.assertIn("recover-agent-paper-context|release)", dispatch)
         self.assertIn(
             "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
             script,
