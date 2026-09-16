@@ -37,7 +37,7 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - `logs`
 - `sync-data`
 - `run-tool`
-- `run-host-tool`
+- `run-host-tool`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取使用獨立短期 worker，寫入 AWS Development 的 Shioaji 資料目錄，不占日盤控制鎖、不連 Broker socket、不安裝或重啟 Broker。完整請求只分類一次；不合法歷史請求直接拒絕。其餘 Host Tool 沿用 Paper 控制鎖，忙碌時立即回報。歷史 worker 綁定目前已安裝的 exact Paper payload，單批日盤最多30個日曆日、夜盤最多29個起始日；該版本尚未支援的能力不得冒稱可用。
 - `upload-artifact`
 - `agent-paper-recovery-status`：只有在四個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
 - `agent-paper-recovery-cleanup-context`：只在四個 Paper timer 均安全暫停、活動 Runtime Context 已移除，且以既有 Simulation Broker Context 即時確認零部位後，移除該次失敗殘留的 Broker／Market Context；不送委託、不啟用排程、不清除 Recovery Gate，無法證明零部位時保留 Context 並失敗關閉。
@@ -49,7 +49,7 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - paper-candidate-finalize：接收 candidate reference、觀察 SHA、原 SSM terminal S3 key／SHA 與凍結 QA owner，產生獨立 QA Decision。輸入唯讀，候選結果輸出與 Host 收據分開；同 receipt 可重試，不啟用 Paper 或 Canary。
 - paper-strategy-switch：以 manual／ai 和日期記錄每日選擇來源；manual 指定 strategy=id@version。只寫 SQLite，不走部署或停用排程。
 - paper-daily-prepare／paper-daily-migrate：一次平台升級先以候選映像唯讀檢查 canonical Paper 觀察，再整合發布、同 Runtime 演練及原 Paper 恢復。沒有合格名單時在暫停前拒絕。
-- paper-trial-install：首次單日候選的安裝與原准入，與日常選擇分開。未獨立完成 Paper 的策略不進入 AI 名單。
+- paper-trial-install：既有首次單日候選的安裝入口。新候選能否納入日常名單依 `rules/experimental-paper-fast-path.md`，不以先有 Paper 成交作為前提。
 - paper-selector-update：在盤後／盤前資料捕捉前更新獨立 Selector 資料。交易 Runtime 與決策容器共用唯讀目錄，保持 Broker／Risk／SQLite 與秘密隔離。
 - Trial 實際啟用前要求每日 Paper 安全暫停、同 Release Canary、同 Runtime 控制演練及無未知委託／部位。可在前一日 14:00 後或當日 08:15 前預備啟用；日期窗口前的排程補跑不讀資料、不呼叫模型或 Broker。13:43 主歸零、13:44 獨立備援，一天結束或安全失敗後停用 Trial timers 並移除 Context。初次 Canary 不代表已實跑完整交易日，Live 保持關閉。
 
