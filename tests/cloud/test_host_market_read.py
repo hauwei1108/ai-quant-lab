@@ -39,14 +39,17 @@ class HistoricalMarketReadTests(unittest.TestCase):
                 target = release / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("fixture", encoding="utf-8")
-            pointer = root / "paper.current"
-            pointer.write_text(image)
+            current = SimpleNamespace(path=release)
             secrets = root / "secrets"
             secrets.mkdir()
             for name in ("SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY"):
                 (secrets / name).write_text("fixture-only")
             output = json.dumps({"tool": "market", "command": "data sync", "data": {"order_effect": "none"}})
-            with patch.multiple(WORKER, RELEASES=root/"releases", CURRENT=SimpleNamespace(resolve=lambda:release), PAPER_IMAGE=pointer, SECRET_ROOT=secrets, WORK_ROOT=root/"private"), patch.object(WORKER.subprocess, "run", return_value=SimpleNamespace(returncode=0,stdout=output)) as execute, redirect_stdout(io.StringIO()):
+            read_text = Path.read_text
+            def unprivileged_read(path,*args,**kwargs):
+                if path.as_posix() == "/srv/aiql/deployments/paper.current": raise PermissionError("root-only deployment metadata")
+                return read_text(path,*args,**kwargs)
+            with patch.multiple(WORKER, RELEASES=root/"releases", CURRENT=SimpleNamespace(resolve=lambda:current.path), SECRET_ROOT=secrets, WORK_ROOT=root/"private"), patch.object(Path,"read_text",unprivileged_read), patch.object(WORKER.subprocess, "run", return_value=SimpleNamespace(returncode=0,stdout=output)) as execute, redirect_stdout(io.StringIO()):
                 self.assertEqual(WORKER.run(request(),image),0)
                 argv = execute.call_args.args[0]
                 self.assertEqual(argv[:3],[str(release/"venv/bin/python"),"-B",str(release/"tools/market/bin/market.py")])
@@ -56,7 +59,7 @@ class HistoricalMarketReadTests(unittest.TestCase):
                 self.assertEqual(env["HOME"],str(root/"private"))
                 self.assertEqual(env["AIQL_MARKET_RUNTIME_ROOT"],"/srv/aiql/development")
                 self.assertEqual(execute.call_args.kwargs["timeout"],150)
-                pointer.write_text(image.replace(digest,"b"*64))
+                current.path = root / "different-release"
                 with self.assertRaises(ValueError): WORKER.run(request(),image)
                 self.assertEqual(execute.call_count,1)
 
