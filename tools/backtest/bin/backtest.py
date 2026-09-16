@@ -12121,13 +12121,22 @@ def load_shioaji_minute_market(
     end: date,
     *,
     sealed_end: date | None = None,
+    session: str = "day",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load complete product R1 day sessions from immutable, read-only Market snapshots."""
-    if sealed_end is not None and end > sealed_end:
+    """Load complete R1 sessions; night dates identify the physical opening day.
+
+    sealed_end is the last physical calendar date that may be read, including
+    the following morning of a night session.
+    """
+    if session not in {"day", "night"}:
+        raise CliError(2, "minute_market_session_invalid", "Unsupported minute session")
+    physical_end = end + timedelta(days=1) if session == "night" else end
+    if sealed_end is not None and physical_end > sealed_end:
         raise CliError(4, "minute_market_sealed_end_exceeded", "Minute Market request crosses the sealed research end")
     normalized_product = product.upper()
     signal_contract = "TXFR1" if normalized_product == "TX" else f"{normalized_product}R1"
-    root = SHIOAJI_MINUTE_ROOT / product.upper()
+    root = SHIOAJI_MINUTE_ROOT / product.upper() if session == "day" else SHIOAJI_MINUTE_ROOT / "night" / product.upper()
+    expected_count = 300 if session == "day" else 840
     index_path = root / "latest-index.json"
     if not index_path.is_file():
         raise CliError(4, "minute_market_data_missing", "Shioaji minute Market data is unavailable")
@@ -12141,6 +12150,8 @@ def load_shioaji_minute_market(
         or index.get("dataset") != "FuturesKbars1m"
         or str(index.get("product", "")).upper() != product.upper()
         or not isinstance(snapshots, list)
+        or index.get("session", "day") != session
+        or session == "night" and index.get("date_kind") != "session_open_calendar_date"
     ):
         raise CliError(4, "minute_market_index_invalid", "Shioaji minute snapshot index identity is invalid")
 
@@ -12162,7 +12173,8 @@ def load_shioaji_minute_market(
         requested_end = parse_day(snapshot.get("requested_end"), "minute requested end")
         if requested_end < start or requested_start > end:
             continue
-        if sealed_end is not None and requested_end > sealed_end:
+        requested_physical_end = requested_end + timedelta(days=1) if session == "night" else requested_end
+        if sealed_end is not None and requested_physical_end > sealed_end:
             continue
         manifest_path = resolve_relocated_artifact_path(
             root,
@@ -12191,6 +12203,8 @@ def load_shioaji_minute_market(
             or str(manifest.get("product", "")).upper() != product.upper()
             or manifest.get("sha256") != data_hash
             or any(manifest.get(field) != value for field, value in expected_fields.items())
+            or manifest.get("session", "day") != session
+            or session == "night" and (manifest.get("date_kind") != "session_open_calendar_date" or manifest.get("requested_physical_end") != requested_physical_end.isoformat())
         ):
             raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest safety contract is invalid")
         coverage = manifest.get("contract_coverage", {}).get(signal_contract)
@@ -12199,7 +12213,7 @@ def load_shioaji_minute_market(
             not isinstance(coverage_dates, dict)
             or coverage.get("role") != "signal_source"
             or coverage.get("signal_eligible") is not True
-            or coverage.get("requires_complete_day") is not True
+            or coverage.get("requires_complete_day" if session == "day" else "requires_complete_session") is not True
         ):
             raise CliError(
                 4,
@@ -12227,7 +12241,7 @@ def load_shioaji_minute_market(
                 row.get("source") != "shioaji"
                 or row.get("dataset") != "FuturesKbars1m"
                 or str(row.get("product", "")).upper() != product.upper()
-                or row.get("session") != "day"
+                or row.get("session") != session
                 or row.get("research_role") != "signal_source"
                 or row.get("signal_eligible") is not True
             ):
@@ -12245,10 +12259,10 @@ def load_shioaji_minute_market(
                 continue
             bars = sorted(rows_by_date.get(day_text, []), key=lambda item: str(item.get("timestamp", "")))
             if (
-                status.get("expected_bar_count") != 300
-                or status.get("observed_bar_count") != 300
+                status.get("expected_bar_count") != expected_count
+                or status.get("observed_bar_count") != expected_count
                 or status.get("missing_bar_count") != 0
-                or len(bars) != 300
+                or len(bars) != expected_count
             ):
                 raise CliError(
                     4,
@@ -12260,7 +12274,7 @@ def load_shioaji_minute_market(
                 trading_day,
                 datetime.min.time(),
                 tzinfo=TAIPEI,
-            ).replace(hour=8, minute=46)
+            ).replace(hour=8 if session == "day" else 15, minute=46 if session == "day" else 1)
             for index_value, bar in enumerate(bars):
                 if bar.get("timestamp") != (expected_start + timedelta(minutes=index_value)).isoformat():
                     raise CliError(
