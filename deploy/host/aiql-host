@@ -16,6 +16,43 @@ acquire_control_lock() {
     if test "${1:-wait}" = try; then flock -x -n 9; else flock -x 9; fi
   fi
 }
+
+
+acquire_host_tool_lock() {
+  case "$1" in
+    historical)
+      exec 9>"$(dirname "$CONTROL_LOCK")/market-read-control.lock"
+      flock -x -n 9 || { echo "historical market reader is busy" >&2; return 75; }
+      ;;
+    legacy)
+      acquire_control_lock try || { echo "Paper control is busy" >&2; return 75; }
+      ;;
+    *) return 2 ;;
+  esac
+}
+
+run_read_only_historical_market_tool() {
+  local image
+  image=$(cat /srv/aiql/deployments/paper.current)
+  require_image_digest "$image"
+  local data_root=/srv/aiql/development/workspace/data/market/shioaji
+  test "$(readlink -m "$data_root")" = "$data_root" || return 2
+  install -d -o 10001 -g aiql-runtime -m 2770 "$data_root"
+  find "$data_root" -type d -exec chgrp aiql-runtime {} +
+  find "$data_root" -type d -exec chmod g+ws {} +
+  systemd-run --quiet --wait --pipe --collect --unit=aiql-historical-market \
+    --property=User=aiql-broker --property=Group=aiql-runtime --property=SupplementaryGroups=aiql-broker \
+    --property=MemoryMax=512M --property=CPUQuota=100% --property=RuntimeMaxSec=180 \
+    --property=TimeoutStopSec=10 --property=KillMode=control-group --property=NoNewPrivileges=true \
+    --property=PrivateTmp=true --property=ProtectSystem=strict --property=ProtectHome=true \
+    --property=RuntimeDirectory=aiql-historical-market --property=RuntimeDirectoryMode=0750 \
+    --property=ReadWritePaths=/srv/aiql/development/workspace/data/market/shioaji --property=UMask=0007 \
+    --property=ReadOnlyPaths=/run/aiql-secrets \
+    --property="InaccessiblePaths=-/run/aiql-broker -/srv/aiql/operational" \
+    --property="RestrictAddressFamilies=AF_INET AF_INET6" \
+    /usr/bin/python3 -B /usr/local/bin/historical_market.py --image "$image" "$1"
+}
+
 install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
 install -d -m 0700 /var/lib/aiql-host
 
@@ -1008,7 +1045,13 @@ case "$action" in
       exit 1
     fi
     ;;
-  run-host-tool|recover-agent-paper-context|release)
+  run-host-tool)
+    test "$#" -eq 1 || exit 2
+    HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1") || exit 2
+    readonly HOST_TOOL_ROUTE
+    acquire_host_tool_lock "$HOST_TOOL_ROUTE"
+    ;;
+  recover-agent-paper-context|release)
     acquire_control_lock
     ;;
   complete-recovery)
@@ -1169,6 +1212,10 @@ case "$action" in
     ;;
   run-host-tool)
     test "$#" -eq 1 || { echo "usage: aiql-host run-host-tool REQUEST_BASE64URL" >&2; exit 2; }
+    if test "$HOST_TOOL_ROUTE" = historical; then
+      run_read_only_historical_market_tool "$1"
+      exit "$?"
+    fi
     test -s /srv/aiql/deployments/paper.current || { echo "no current Paper exact digest" >&2; exit 1; }
     image=$(cat /srv/aiql/deployments/paper.current)
     fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }

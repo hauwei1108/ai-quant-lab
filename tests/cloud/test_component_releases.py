@@ -144,7 +144,7 @@ class ComponentHostIntegration(unittest.TestCase):
                 state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
                 bundle=root/'bundle';bundle.mkdir()
                 originals={}
-                for name in ('aiql-host','aiql-agent-paper','paper_configuration.py','paper_switch.py','daily_release.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer'):
+                for name in ('aiql-host','aiql-agent-paper','paper_configuration.py','paper_switch.py','daily_release.py','historical_market.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer'):
                     shutil.copyfile(ROOT / ('tools/ops/lib/paper_configuration.py' if name == 'paper_configuration.py' else 'deploy/host/' + name), bundle/name)
                     installed=(units if name.endswith(('.service','.timer')) else target)/name
                     installed.write_text('original-'+name);originals[installed]='original-'+name
