@@ -49,7 +49,7 @@ class HistoricalMarketReadTests(unittest.TestCase):
             def unprivileged_read(path,*args,**kwargs):
                 if path.as_posix() == "/srv/aiql/deployments/paper.current": raise PermissionError("root-only deployment metadata")
                 return read_text(path,*args,**kwargs)
-            with patch.multiple(WORKER, RELEASES=root/"releases", CURRENT=SimpleNamespace(resolve=lambda:current.path), SECRET_ROOT=secrets, WORK_ROOT=root/"private"), patch.object(Path,"read_text",unprivileged_read), patch.object(WORKER.subprocess, "run", return_value=SimpleNamespace(returncode=0,stdout=output)) as execute, redirect_stdout(io.StringIO()):
+            with patch.multiple(WORKER, RELEASES=root/"releases", CURRENT=SimpleNamespace(resolve=lambda:current.path), SECRET_ROOT=secrets, WORK_ROOT=root/"private"), patch.object(Path,"read_text",unprivileged_read), patch.object(WORKER.subprocess, "run", return_value=SimpleNamespace(returncode=0,stdout=output,stderr="")) as execute, redirect_stdout(io.StringIO()):
                 self.assertEqual(WORKER.run(request(),image),0)
                 argv = execute.call_args.args[0]
                 self.assertEqual(argv[:3],[str(release/"venv/bin/python"),"-B",str(release/"tools/market/bin/market.py")])
@@ -67,6 +67,17 @@ class HistoricalMarketReadTests(unittest.TestCase):
         with patch.object(WORKER,"bound_release",side_effect=AssertionError("payload access")):
             for value in (request("broker",["execution-submit"]),"x"*65537):
                 with self.assertRaises(ValueError): WORKER.run(value,"unused")
+
+    def test_native_sdk_noise_is_not_forwarded_and_python_errors_are_bounded(self):
+        envelope={"tool":"market","command":"data sync","status":"ok","data":{"record_count":30}}
+        value=WORKER.market_envelope("private SDK diagnostic\n"+json.dumps(envelope,indent=2)+"\nprivate trailing diagnostic", "",0)
+        self.assertEqual(value,envelope)
+        self.assertNotIn("private",json.dumps(value))
+        with self.assertRaises(WORKER.HistoricalMarketError) as caught:
+            WORKER.market_envelope("", "PermissionError: private path or content",1)
+        self.assertEqual(caught.exception.code,"filesystem_denied")
+        with self.assertRaises(WORKER.HistoricalMarketError):
+            WORKER.market_envelope(json.dumps(envelope)+"\n"+json.dumps(envelope),"",0)
 
     def test_history_dispatch_precedes_secret_refresh_and_broker_install(self):
         branch = SOURCE[SOURCE.index('  run-host-tool)\n    test "$#" -eq 1 || { echo "usage:'):]

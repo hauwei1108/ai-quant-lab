@@ -81,6 +81,25 @@ def bound_release(image: str) -> Path:
     return release
 
 
+def market_envelope(stdout: str, stderr: str, exit_code: int) -> dict:
+    require(len(stdout.encode("utf-8")) <= MAX_OUTPUT,"output_too_large")
+    # Native SDK messages can bypass Python's redirected stdout. Forward only
+    # one verified Tool envelope, never the surrounding SDK text.
+    decoder = json.JSONDecoder()
+    envelopes = []
+    for match in re.finditer(r"(?m)^[ \t]*\{",stdout):
+        try: value,_ = decoder.raw_decode(stdout[match.start():].lstrip())
+        except ValueError: continue
+        if isinstance(value,dict) and value.get("tool")=="market" and (value.get("command")=="data sync" or exit_code != 0 and value.get("command")=="parse" and value.get("status")=="error"):
+            envelopes.append(value)
+    if not envelopes:
+        for kind,code in (("ModuleNotFoundError:","dependency_unavailable"),("ImportError:","dependency_unavailable"),("PermissionError:","filesystem_denied"),("FileNotFoundError:","payload_file_missing")):
+            if kind in stderr: raise HistoricalMarketError(code)
+        raise HistoricalMarketError("market_process_no_envelope")
+    require(len(envelopes)==1,"market_response_ambiguous")
+    return envelopes[0]
+
+
 def run(value: str, image: str) -> int:
     arguments = parse_request(value)
     release = bound_release(image)
@@ -105,13 +124,8 @@ def run(value: str, image: str) -> int:
     except subprocess.TimeoutExpired:
         print("historical Market worker timed out", file=sys.stderr)
         return 124
-    require(len(result.stdout.encode("utf-8")) <= MAX_OUTPUT,"output_too_large")
-    try:
-        envelope = json.loads(result.stdout)
-    except ValueError as exc:
-        raise HistoricalMarketError("market_response_not_json") from exc
-    require(isinstance(envelope, dict) and envelope.get("tool") == "market" and envelope.get("command") == "data sync","market_response_identity_invalid")
-    sys.stdout.write(result.stdout)
+    envelope = market_envelope(result.stdout,result.stderr,result.returncode)
+    sys.stdout.write(json.dumps(envelope,ensure_ascii=False)+"\n")
     if result.returncode:
         print("registered historical Market command failed", file=sys.stderr)
     return result.returncode
