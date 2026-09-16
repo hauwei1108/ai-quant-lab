@@ -50,17 +50,16 @@ COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
-FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS python-deps
+FROM python:3.14.7-slim-bookworm@sha256:9ab8d9c8514b44f90cf0029dd42fdd7e9e211e639c8b995304cc04568dee900f AS python-deps
 
 USER 0
 ARG PYYAML_VERSION=6.0.2
 COPY tools/research-requirements.txt /research-requirements.txt
-# DuckDB has no CPython 3.14 musl/ARM64 wheel. Build the pinned dependency
-# natively in this cached stage; no compiler is copied into the Runtime.
-RUN apk add --no-cache g++ cmake make linux-headers && \
-    python -m venv /opt/venv && \
-    CMAKE_BUILD_PARALLEL_LEVEL=2 /opt/venv/bin/pip install --no-cache-dir \
-      "PyYAML==${PYYAML_VERSION}" --no-binary=duckdb -r /research-requirements.txt && \
+# Use the official ARM64/glibc wheel; source compilation is not an implicit
+# fallback for a missing or incompatible research dependency.
+RUN python -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir \
+      "PyYAML==${PYYAML_VERSION}" --only-binary=duckdb -r /research-requirements.txt && \
     /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
 
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
@@ -85,7 +84,7 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python -m pip download --disable-pip-version-check --only-binary=:all: \
     --dest /wheelhouse --requirement /requirements.txt
 
-FROM --platform=$TARGETPLATFORM node:24.14.0-alpine3.23@sha256:7fddd9ddeae8196abf4a3ef2de34e11f7b1a722119f91f28ddf1e99dcafdf114 AS codex-deps
+FROM --platform=$TARGETPLATFORM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS codex-deps
 
 ARG CODEX_VERSION=0.149.1
 RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
@@ -111,9 +110,14 @@ ENV PATH="/opt/aiql/bin:${PATH}" HOME=/home/aiql
 USER 10001:10001
 ENTRYPOINT ["/opt/aiql/bin/aiql-dashboard"]
 
-FROM component-base AS runtime
+FROM python:3.14.7-slim-bookworm@sha256:9ab8d9c8514b44f90cf0029dd42fdd7e9e211e639c8b995304cc04568dee900f AS runtime
 LABEL org.aiql.component=runtime
-RUN apk add --no-cache libgomp libstdc++ bash jq
+USER 0
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends ca-certificates tzdata libgomp1 libstdc++6 bash jq && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd --gid 10001 aiql && \
+    useradd --uid 10001 --gid aiql --create-home --home-dir /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
 COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=codex-deps /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai

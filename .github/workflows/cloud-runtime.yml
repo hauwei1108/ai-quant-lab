@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-verify-image:
-    # Compile the musl/ARM64 research dependency natively, not under QEMU.
+    # Verify native ARM64 dependencies without QEMU.
     runs-on: ${{ inputs.component == 'runtime' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     environment: runtime-release
     outputs:
@@ -77,6 +77,26 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: inputs.component != 'host-control'
+
+      - name: Build the native research dependency test image
+        if: inputs.component == 'runtime'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/container/Dockerfile
+          platforms: linux/arm64
+          target: python-deps
+          load: true
+          tags: aiql-research-dependency-check:local
+          cache-from: type=gha,scope=research-python
+          cache-to: type=gha,mode=max,scope=research-python
+
+      - name: Verify the actual research store before building the Runtime
+        if: inputs.component == 'runtime'
+        run: |
+          docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_historical_store
 
       - name: Build and push immutable ARM64 image
         if: inputs.component != 'host-control'

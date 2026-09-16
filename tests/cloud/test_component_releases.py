@@ -19,7 +19,9 @@ class ComponentReleaseContracts(unittest.TestCase):
         self.assertEqual(trigger['inputs']['component']['options'],['runtime','dashboard','host-control'])
         self.assertNotIn('ssm send-command',raw)
         self.assertNotIn('AWS_INSTANCE_ID',raw)
-        build=next(step for job in workflow['jobs'].values() for step in job['steps'] if str(step.get('uses','')).startswith('docker/build-push-action@'))
+        published=[step for job in workflow['jobs'].values() for step in job['steps'] if str(step.get('uses','')).startswith('docker/build-push-action@') and step.get('with',{}).get('push') is True]
+        self.assertEqual(len(published),1)
+        build=published[0]
         self.assertEqual(build['with']['target'],'${{ inputs.component }}')
 
     def test_deploy_accepts_an_existing_digest_and_has_no_build(self):
