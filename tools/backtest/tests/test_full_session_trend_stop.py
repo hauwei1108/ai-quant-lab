@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from tools.backtest.lib.full_session_trend_stop import (
     evaluate_full_session_trend_stop_coverage,
+    evaluate_tmf_bull_trend_paper,
 )
 
 
@@ -80,6 +81,57 @@ def synthetic_inputs():
 
 
 class FullSessionTrendStopTests(unittest.TestCase):
+    def test_public_paper_study_rejects_contract_changes_before_reading_data(self):
+        root = Path(__file__).resolve().parents[3]
+        study = root / "workspace/research/cycles/research-20260915-bull-trend-paper-stop"
+        hypothesis, path, sha, name, version = BACKTEST.load_research_hypothesis(str(study / "hypothesis-0.3.0.yaml"))
+        config, config_path, config_sha = BACKTEST.load_yaml(str(study / "baseline-0.3.0.yaml"), "config")
+        for field, invalid in (("planned_loss_twd_per_contract", 12000), ("fixed_stop_points", 1200), ("end_date", "2026-08-19"), ("product", "TX"), ("engine_id", "different-engine")):
+            with self.subTest(field=field):
+                changed = dict(config, **{field:invalid})
+                with patch.object(BACKTEST, "load_run_subject", return_value=(hypothesis,path,sha,name,version,"research_hypothesis")), patch.object(BACKTEST,"load_yaml",return_value=(changed,config_path,config_sha)), patch.object(BACKTEST,"load_bounded_market_snapshot") as market:
+                    with self.assertRaises(BACKTEST.CliError) as error:
+                        BACKTEST.command_run(Namespace(hypothesis_file=str(path),strategy=None,version=None,data="TMF",config=str(config_path)))
+                    self.assertEqual(error.exception.error_code,"paper_trend_contract_invalid")
+                    market.assert_not_called()
+
+    def paper_inputs(self):
+        days, series, tags, day_rows, night_rows = synthetic_inputs()
+        parameters = frozen_parameters()
+        parameters["fixed_stop_points"] = 584
+        return days, {"day_series": series, "regime_tags": tags, "day_contract_rows": day_rows, "night_contract_rows": night_rows, "parameters": parameters, "evaluation_start": days[120], "evaluation_end": days[-1], "coverage_windows": [{"name": "sample", "start": days[120].isoformat(), "end": days[-1].isoformat()}]}
+
+    def test_paper_stop_includes_stress_cost_and_preserves_rearm(self):
+        days, inputs = self.paper_inputs()
+        baseline = evaluate_tmf_bull_trend_paper(**inputs, cost_points_per_side=6)
+        stress = evaluate_tmf_bull_trend_paper(**inputs, cost_points_per_side=8)
+        self.assertEqual(stress["metrics"]["round_trips"], 2)
+        self.assertEqual(stress["round_trip_log"][0]["net_pnl_points"] * 10, -6000)
+        self.assertEqual(stress["round_trip_log"][0]["exit_session"], "night")
+        self.assertEqual(stress["round_trip_log"][0]["signal_date"], days[120].isoformat())
+        self.assertEqual(stress["round_trip_log"][0]["entry_date"], days[121].isoformat())
+        self.assertEqual(baseline["metrics"]["net_pnl_points"] - stress["metrics"]["net_pnl_points"], 8)
+        self.assertEqual(stress["rearmed_entries"], 1)
+        self.assertFalse(stress["signal_generated"])
+
+    def test_gap_loss_is_not_clipped_to_the_planned_stop(self):
+        _, inputs = self.paper_inputs()
+        inputs["night_contract_rows"][125]["open"] = 19000
+        result = evaluate_tmf_bull_trend_paper(**inputs, cost_points_per_side=8)
+        trade = result["round_trip_log"][0]
+        self.assertEqual(trade["exit_price"], 19000)
+        self.assertEqual(trade["net_pnl_points"] * 10, -12160)
+        self.assertEqual(trade["gap_loss_overrun_points"], 616)
+        self.assertEqual(result["planned_loss_overrun_observations"], 1)
+
+    def test_performance_does_not_close_positions_using_after_cutoff_prices(self):
+        days, inputs = self.paper_inputs()
+        inputs["evaluation_end"] = days[124]
+        result = evaluate_tmf_bull_trend_paper(**inputs, cost_points_per_side=8)
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["incomplete_open_positions"], 1)
+        self.assertEqual(result["round_trip_log"], [])
+
     def test_stop_latches_until_reset_then_rearms(self):
         days, series, tags, day_rows, night_rows = synthetic_inputs()
         result = evaluate_full_session_trend_stop_coverage(

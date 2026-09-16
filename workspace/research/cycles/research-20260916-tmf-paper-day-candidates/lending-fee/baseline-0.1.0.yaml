@@ -1,0 +1,15 @@
+backtest_config_schema_version: 1
+status: frozen
+mode: research
+engine_id: tmf-securities-lending-fee-paper
+product: TMF
+session: day
+start_date: '2024-07-29'
+signal_data_start_date: '2021-01-04'
+auxiliary_start_date: '2021-01-04'
+evaluation_start_date: '2024-07-30'
+evaluation_end_date: '2025-07-23'
+end_date: '2025-07-23'
+point_value_twd: 10
+cost_points_per_side: 6
+parameter_search: forbidden

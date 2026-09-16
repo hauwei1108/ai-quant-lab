@@ -9027,7 +9027,7 @@ class TermStructureCarryTests(unittest.TestCase):
         self.assertEqual(negative["decision_reason"], "negative_shock_intraday_long_next_session")
         self.assertFalse(positive["future_execution_prices_read"])
 
-    def test_price_shock_night_uses_same_trading_date_and_flattens_at_0500(self):
+    def test_price_shock_night_uses_next_exchange_date_and_flattens_at_0500(self):
         day_curve = self.make_price_shock_curve()
         night_curve = json.loads(json.dumps(day_curve))
         for index, item in enumerate(night_curve):
@@ -9063,9 +9063,12 @@ class TermStructureCarryTests(unittest.TestCase):
             )
         finally:
             BACKTEST.tag_regimes = original
+        first_shock = next(item for item in result["round_trip_log"] if item["signal_date"] == day_curve[5]["date"])
+        self.assertEqual(first_shock["entry_date"], day_curve[6]["date"])
+        self.assertEqual(first_shock["exit_price"], 1010.0)
         self.assertEqual(
             signal["effective_session"],
-            "same_trading_date_night_session_1500_to_0500",
+            "next_exchange_trading_date_night_session_1500_to_0500",
         )
         self.assertTrue(signal["calendar_midnight_within_session"])
         self.assertGreater(result["metrics"]["round_trips"], 0)
@@ -9076,7 +9079,7 @@ class TermStructureCarryTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                item["signal_date"] == item["entry_date"] == item["exit_date"]
+                item["signal_date"] < item["entry_date"] == item["exit_date"]
                 for item in result["round_trip_log"]
             )
         )

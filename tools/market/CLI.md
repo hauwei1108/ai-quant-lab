@@ -29,7 +29,7 @@ market data sync --source finmind --dataset sbl-short-pressure-four-digit --prod
 market data sync --source finmind --dataset margin-short-covering-breadth-four-digit --product TAIWAN-MARGIN-SHORT-COVERING-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset leveraged-inverse-etf-attention --product TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset large-holder-share-four-digit --product TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE --start <date> --end <same-date> [--dry-run]
-market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
+market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--session day|night] [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL|TX-DEALER-HEDGING --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
@@ -273,6 +273,15 @@ Artifact 固定 `research_only=true`、`qualification_eligible=false`，只能�
 Shioaji 歷史分鐘資料保存於：
 
 `workspace/data/market/shioaji/FuturesKbars1m/<TX|TMF>/`
+
+夜盤使用同一入口的 `--session night`，保存在
+`workspace/data/market/shioaji/FuturesKbars1m/night/<TX|TMF>/`。
+此入口的夜盤日期是 15:00 開始的曆日，Manifest 明示
+`date_kind=session_open_calendar_date`；它不是 FinMind 的交易所歸屬日期。
+每次最多 29 個起始日期，行情請求包含最後日期的次日早上。
+R1 必須具有 840 根 15:01 至次日 05:00 的完整連續分鐘標記；不補造缺根，
+R2 只記錄換月觀察，失敗不冒充可用資料，也不阻塞完整 R1。
+歷史成交模型須另行聲明分鐘標記與送單時間的對應假設，不能把標記直接當成交保證。
 
 官方美國日收盤資料保存於：
 

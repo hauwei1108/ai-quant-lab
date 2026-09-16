@@ -59,6 +59,7 @@ COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-securities-lending-activity-sideway-continuation-intraday",
 }
 SUPPORTED_STRATEGIES = [
+    "tmf-bull-slow-trend-paper-multiday",
     "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
@@ -108,6 +109,7 @@ SUPPORTED_STRATEGIES = [
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
+    "tmf-bull-slow-trend-paper-multiday",
     "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
@@ -144,6 +146,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-twse-sector-five-day-leadership-sideway-continuation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
+    "tmf-bull-slow-trend-paper-multiday",
     "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-twse-sector-relative-strength-sideway-reversal-intraday",
     "tx-taiwan-government-bank-support-sideway-rebound-intraday",
@@ -325,7 +328,14 @@ from tools.backtest.lib.implied_realized_regime import (
 from tools.backtest.lib.full_session_trend_stop import (
     FullSessionTrendStopError,
     evaluate_full_session_trend_stop_coverage,
+    evaluate_tmf_bull_trend_paper,
+    validate_tmf_bull_paper_subject,
 )
+from tools.backtest.lib import tmf_paper_candidates
+
+SUPPORTED_STRATEGIES.extend(sorted(tmf_paper_candidates.ENGINES))
+RESEARCH_HYPOTHESIS_ENGINES.update(tmf_paper_candidates.ENGINES)
+RESEARCH_ONLY_ENGINES.update(tmf_paper_candidates.ENGINES)
 from tools.backtest.lib.securities_lending_fee_crowding import (
     SecuritiesLendingFeeCrowdingError,
     evaluate_securities_lending_fee_crowding_intraday,
@@ -708,11 +718,11 @@ ENGINE_FINGERPRINT_SPECS = {
         ],
     },
     "tx-day-price-shock-night-reversal": {
-        "behavior_version": "1.1.0",
+        "behavior_version": "1.2.0",
         "contract": {
             "signal": "complete_day_session_price_shock_trailing_only",
             "operational_market_evidence": "validated_read_only_shioaji_complete_day_session",
-            "position": "same_explicit_near_contract_same_trading_date_night",
+            "position": "same_explicit_near_contract_next_exchange_trading_date_night",
             "pnl": "night_session_open_to_close",
             "cost": "two_outright_sides_per_active_night",
             "expiry": "versioned_product_spec_and_official_calendar",
@@ -749,7 +759,7 @@ ENGINE_FINGERPRINT_SPECS = {
             "evaluate_price_shock_intraday_signal",
         ],
         "golden_tests": [
-            "TermStructureCarryTests.test_price_shock_night_uses_same_trading_date_and_flattens_at_0500",
+            "TermStructureCarryTests.test_price_shock_night_uses_next_exchange_date_and_flattens_at_0500",
             "TermStructureCarryTests.test_price_shock_references_exclude_current_and_future_observations",
             "TermStructureCarryTests.test_price_shock_forbidden_and_uncertain_regime_has_zero_exposure",
             "TermStructureCarryTests.test_price_shock_contract_change_and_expiry_unsafe_stay_cash",
@@ -7860,7 +7870,9 @@ def load_bounded_market_snapshot(product: str, start: date, end: date):
             "bounded_market_snapshot_missing",
             "No futures snapshot stays within the requested research window",
         )
-    snapshot = bounded[-1]
+    # Downloading an older, bounded study must not silently truncate a later
+    # study. Latest download wins only when the eligible end dates are equal.
+    snapshot = max(enumerate(bounded), key=lambda item: (parse_day(item[1]["requested_end"], "market requested end"), item[0]))[1]
     manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
     data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
     if not manifest_path.is_file() or not data_path.is_file():
@@ -18096,8 +18108,8 @@ def run_price_shock_intraday_reversal(
             "versioned_spec_required",
             "Price-Shock Intraday Reversal 必須使用版本化 Regime 與 Product Spec",
         )
-    same_date_night = execution_session == "night"
-    if same_date_night:
+    night_execution = execution_session == "night"
+    if night_execution:
         validate_price_shock_night_declaration(strategy)
     else:
         validate_price_shock_intraday_declaration(strategy)
@@ -18186,15 +18198,10 @@ def run_price_shock_intraday_reversal(
         and parse_day(curve_series[index + 1]["date"], "資料日期")
         <= evaluation_end
     ]
-    if same_date_night:
-        eligible_indices = [
-            index
-            for index in range(comparison_warmup - 1, len(curve_series))
-            if evaluation_start
-            <= parse_day(curve_series[index]["date"], "資料日期")
-            <= evaluation_end
-            and str(curve_series[index]["date"]) in execution_by_date
-        ]
+    if night_execution:
+        missing = [str(curve_series[index + 1]["date"]) for index in eligible_indices if str(curve_series[index + 1]["date"]) not in execution_by_date]
+        if missing:
+            raise CliError(4, "night_execution_session_missing", "下一交易日所屬的夜盤價格不完整", {"exchange_dates": missing})
     if not eligible_indices:
         raise CliError(4, "evaluation_period_empty", "指定期間沒有價格衝擊Session資料")
 
@@ -18228,8 +18235,8 @@ def run_price_shock_intraday_reversal(
     for index in eligible_indices:
         signal_observation = curve_series[index]
         execution_observation = (
-            execution_by_date[str(signal_observation["date"])]
-            if same_date_night
+            execution_by_date[str(curve_series[index + 1]["date"])]
+            if night_execution
             else curve_series[index + 1]
         )
         shock = shock_records[index]
@@ -18358,7 +18365,7 @@ def run_price_shock_intraday_reversal(
         signal_contract_eligible_observations += int(
             shock["signal_contract_eligible"]
         )
-        if position and same_date_night:
+        if position and night_execution:
             round_trip_log[-1]["exit_reason"] = "night_session_close_0500"
         reference_ready_observations += int(shock["reference_ready"])
         shock_threshold_observations += int(shock_triggered)
@@ -18433,12 +18440,8 @@ def run_price_shock_intraday_reversal(
     )
     long_trades = [item for item in round_trip_log if item["direction"] == "long"]
     short_trades = [item for item in round_trip_log if item["direction"] == "short"]
-    first_execution_date = curve_series[
-        eligible_indices[0] if same_date_night else eligible_indices[0] + 1
-    ]["date"]
-    last_execution_date = curve_series[
-        eligible_indices[-1] if same_date_night else eligible_indices[-1] + 1
-    ]["date"]
+    first_execution_date = curve_series[eligible_indices[0] + 1]["date"]
+    last_execution_date = curve_series[eligible_indices[-1] + 1]["date"]
     regime_evidence = {
         "regime_spec_id": regime_spec.get("regime_spec_id"),
         "regime_spec_version": str(regime_spec.get("version")),
@@ -18510,7 +18513,7 @@ def run_price_shock_intraday_reversal(
             "end_of_day_open_position_observations": 0,
             "post_session_exposure_observations": 0,
             "calendar_midnight_exposure_observations": (
-                len(round_trip_log) if same_date_night else 0
+                len(round_trip_log) if night_execution else 0
             ),
             "missing_held_contract_price_observations": 0,
             "round_trips": len(round_trip_log),
@@ -18534,16 +18537,16 @@ def run_price_shock_intraday_reversal(
             "atr_reference_includes_current": False,
             "reference_uses_future_observations": False,
             "execution_price_method": (
-                "same_explicit_near_contract_same_trading_date_night_open_to_close"
-                if same_date_night
+                "same_explicit_near_contract_next_exchange_date_night_open_to_close"
+                if night_execution
                 else "same_explicit_near_contract_next_day_open_to_close"
             ),
             "execution_session": execution_session,
             "position_after_session_close": 0,
-            "position_after_day_close": 0 if not same_date_night else "not_applicable",
+            "position_after_day_close": 0 if not night_execution else "not_applicable",
             "overnight_exposure_observations": 0,
             "calendar_midnight_exposure_observations": (
-                len(round_trip_log) if same_date_night else 0
+                len(round_trip_log) if night_execution else 0
             ),
             "held_contract_substitution_allowed": False,
             "missing_held_contract_price_observations": 0,
@@ -18561,12 +18564,12 @@ def run_price_shock_intraday_reversal(
         "warnings": [
             (
                 "夜盤部位可能跨越曆日午夜，但只存在於單一連續夜盤並於次日05:00歸零"
-                if same_date_night
+                if night_execution
                 else "策略在日盤收盤後歸零"
             ),
             (
-                "本策略只持有同交易日夜盤15:00至次日05:00，05:00後固定為現金"
-                if same_date_night
+                "本策略只持有訊號日15:00至次日05:00的夜盤，資料歸屬下一交易日，05:00後固定為現金"
+                if night_execution
                 else "本策略只持有下一個完整日盤open-to-close，日盤收盤後固定為現金"
             ),
             "日線open與close不是保證可成交價格，Paper前仍須校正滑價與費用",
@@ -19584,11 +19587,11 @@ def evaluate_price_shock_intraday_signal(
     """只使用截至 as_of 的價格衝擊與前期參考分布，預覽次日日內方向。"""
     if regime_spec is None:
         raise CliError(4, "regime_spec_required", "Price-Shock Signal必須使用版本化Regime")
-    same_date_night = execution_session == "night"
+    night_execution = execution_session == "night"
     cross_session = execution_session == "cross_session"
     if cross_session:
         validate_price_shock_cross_session_declaration(strategy)
-    elif same_date_night:
+    elif night_execution:
         validate_price_shock_night_declaration(strategy)
     else:
         validate_price_shock_intraday_declaration(strategy)
@@ -19708,8 +19711,8 @@ def evaluate_price_shock_intraday_signal(
             "same_trading_date_night_1500_through_next_complete_day_1345"
             if cross_session
             else (
-                "same_trading_date_night_session_1500_to_0500"
-                if same_date_night
+                "next_exchange_trading_date_night_session_1500_to_0500"
+                if night_execution
                 else "next_complete_day_session_open_to_close"
             )
         ),
@@ -19720,7 +19723,7 @@ def evaluate_price_shock_intraday_signal(
                 if cross_session
                 else (
                     "open_at_same_trading_date_night_session_then_force_close_0500"
-                    if same_date_night
+                    if night_execution
                     else "open_at_next_day_session_then_force_close"
                 )
             )
@@ -19752,7 +19755,7 @@ def evaluate_price_shock_intraday_signal(
         "regime_volatility_evidence": tag["volatility"],
         "regime_applicable_evidence": regime_applicable,
         "overnight_position_allowed": cross_session,
-        "calendar_midnight_within_session": same_date_night or cross_session,
+        "calendar_midnight_within_session": night_execution or cross_session,
         "post_session_position_allowed": cross_session,
         "weekend_or_holiday_position_allowed": False,
         "future_execution_prices_read": False,
@@ -24021,6 +24024,16 @@ def command_run(args: argparse.Namespace):
     if engine_id not in SUPPORTED_STRATEGIES:
         raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
+    if engine_id in tmf_paper_candidates.ENGINES:
+        try:
+            tmf_paper_candidates.validate_subject(strategy, config)
+        except tmf_paper_candidates.PaperCandidateError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
+    if engine_id == "tmf-bull-slow-trend-paper-multiday":
+        try:
+            validate_tmf_bull_paper_subject(strategy, config)
+        except FullSessionTrendStopError as exc:
+            raise CliError(4, exc.code, exc.message) from exc
     coverage_binding: dict[str, Any] | None = None
     coverage_binding_evidence: list[dict[str, Any]] = []
     if engine_id == "tx-regime-opening-vwap-acceptance-intraday":
@@ -24072,6 +24085,8 @@ def command_run(args: argparse.Namespace):
         if bounded_research_snapshot
         else load_bounded_market_snapshot(args.data, start, end)
         if engine_id in {
+            *tmf_paper_candidates.ENGINES,
+            "tmf-bull-slow-trend-paper-multiday",
             "tx-large-trader-open-interest-intraday",
             "tx-market-open-interest-intraday",
             "tx-market-wide-options-sentiment-intraday",
@@ -24094,11 +24109,15 @@ def command_run(args: argparse.Namespace):
         else load_market(args.data, start, end)
     )
     series = (
-        trend_front_series(rows, config.get("session", "day"))
+        front_series(rows, "day")
+        if engine_id == "tmf-bull-slow-trend-paper-multiday"
+        else trend_front_series(rows, config.get("session", "day"))
         if engine_id in {"tx-trend-following", "tx-bull-pullback-recovery"}
         else front_series(rows, config.get("session", "day"))
     )
     if engine_id in {
+        *tmf_paper_candidates.ENGINES,
+        "tmf-bull-slow-trend-paper-multiday",
         "tx-trend-following",
         "tx-bull-pullback-recovery",
         "tx-twse-market-breadth-intraday",
@@ -24135,6 +24154,13 @@ def command_run(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
+    paper_trend_tags = None
+    if engine_id == "tmf-bull-slow-trend-paper-multiday":
+        tx_rows, tx_evidence = load_bounded_market_snapshot("TX", date(2021, 1, 4), end)
+        tx_series = front_series(tx_rows, "day")
+        tx_tags = {str(row["date"]): tag for row, tag in zip(tx_series, tag_regimes(tx_series, regime_spec))}
+        paper_trend_tags = [tx_tags.get(str(row["date"]), {"direction":"uncertain", "volatility":"uncertain"}) for row in series]
+        data_evidence = [*data_evidence, *tx_evidence]
     minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None
@@ -24409,10 +24435,27 @@ def command_run(args: argparse.Namespace):
             if config.get("earlier_exit_at") is not None:
                 sector_exit_minutes, minute_evidence = load_shioaji_minute_market("TMF", start, end, sealed_end=end)
                 data_evidence = [*data_evidence, *minute_evidence]
+    tmf_paper_inputs = None
+    if engine_id in tmf_paper_candidates.ENGINES:
+        signal_start = parse_day(config["signal_data_start_date"], "TX signal data start")
+        tx_rows, tx_evidence = load_bounded_market_snapshot("TX", signal_start, end)
+        tx_series = front_series(tx_rows, "day")
+        tmf_minutes, minute_evidence = load_shioaji_minute_market("TMF", start, end, sealed_end=end)
+        auxiliary_rows, auxiliary_evidence, tx_minutes = [], [], []
+        if engine_id == tmf_paper_candidates.BEAR:
+            tx_minutes, auxiliary_evidence = load_shioaji_minute_market("TX", start, end, sealed_end=end)
+        elif engine_id == tmf_paper_candidates.BANK:
+            auxiliary_rows, auxiliary_evidence = load_finmind_government_bank_buy_sell_support(parse_day(config["auxiliary_start_date"], "support data start"), end)
+        elif engine_id == tmf_paper_candidates.FEE:
+            auxiliary_rows, auxiliary_evidence = load_taiwan_securities_lending_fee_crowding(parse_day(config["auxiliary_start_date"], "fee data start"), end)
+        tmf_paper_inputs = {"tx_series": tx_series, "tmf_series": series, "regime_tags": tag_regimes(tx_series, regime_spec), "auxiliary_rows": auxiliary_rows, "tmf_minutes": tmf_minutes, "tx_minutes": tx_minutes}
+        data_evidence = [*data_evidence, *tx_evidence, *minute_evidence, *auxiliary_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
     engine_source_paths = [Path(__file__).resolve()]
+    if engine_id in tmf_paper_candidates.ENGINES:
+        engine_source_paths.extend(ROOT / "tools/backtest/lib" / name for name in ("tmf_paper_candidates.py", "government_bank_support_intraday.py", "opening_vwap_acceptance_intraday.py", "securities_lending_fee_crowding.py"))
     if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
@@ -24524,6 +24567,8 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "securities_lending_fee_crowding.py").resolve()
         )
+    if engine_id == "tmf-bull-slow-trend-paper-multiday":
+        engine_source_paths.append((ROOT / "tools/backtest/lib/full_session_trend_stop.py").resolve())
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
         for path in engine_source_paths
@@ -24591,7 +24636,17 @@ def command_run(args: argparse.Namespace):
         *coverage_binding_evidence,
     ]
     try:
-        if engine_id == "tx-trend-following":
+        if engine_id in tmf_paper_candidates.ENGINES:
+            try:
+                result = tmf_paper_candidates.evaluate(hypothesis=strategy, config=config, **tmf_paper_inputs)
+            except tmf_paper_candidates.PaperCandidateError as exc:
+                raise CliError(4, exc.code, exc.message) from exc
+        elif engine_id == "tmf-bull-slow-trend-paper-multiday":
+            try:
+                result = evaluate_tmf_bull_trend_paper(day_series=series, regime_tags=paper_trend_tags, day_contract_rows=contract_series(rows, "day"), night_contract_rows=contract_series(rows, "night"), parameters=strategy.get("parameters", {}), evaluation_start=parse_day(config["evaluation_start_date"], "evaluation start"), evaluation_end=parse_day(config["evaluation_end_date"], "evaluation end"), coverage_windows=config.get("recent_oos_windows", []), cost_points_per_side=config.get("cost_points_per_side"))
+            except FullSessionTrendStopError as exc:
+                raise CliError(4, exc.code, exc.message) from exc
+        elif engine_id == "tx-trend-following":
             result = run_trend(series, config, strategy, regime_spec)
         elif engine_id == "tx-bull-pullback-recovery":
             if regime_spec is None:
@@ -25138,7 +25193,9 @@ def command_run(args: argparse.Namespace):
             "strategy_stage": strategy.get("stage"),
             "data_product": args.data.upper(),
             "data_method": (
-                "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
+                "frozen_TX_signal_lag_TMF_minute_entry_stop380_pre1343_exit_proxy"
+                if engine_id in tmf_paper_candidates.ENGINES
+                else "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-carry-intraday"
                 else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-session-feature-intraday"
@@ -25303,7 +25360,11 @@ def command_run(args: argparse.Namespace):
         "strategy_stage": strategy.get("stage"),
         "data_product": args.data.upper(),
         "data_method": (
-            "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
+            "frozen_TX_signal_lag_TMF_minute_entry_stop380_pre1343_exit_proxy"
+            if engine_id in tmf_paper_candidates.ENGINES
+            else "completed_TX_regime_and_TMF_day_signal_explicit_contract_day_night_fixed_stop_with_unclipped_gaps"
+            if engine_id == "tmf-bull-slow-trend-paper-multiday"
+            else "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-carry-intraday"
             else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-session-feature-intraday"

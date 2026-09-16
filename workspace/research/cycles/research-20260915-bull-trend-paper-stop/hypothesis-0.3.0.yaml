@@ -1,0 +1,68 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-bull-slow-trend-paper-stop
+version: 0.3.0
+created_at: '2026-09-15T23:24:36.355166+08:00'
+owner: Research Agent
+status: frozen
+mode: research
+engine_id: tmf-bull-slow-trend-paper-multiday
+market:
+  product: TMF
+  session: full_session_multi_day
+  frequency: daily
+claim: Test the prior Bull 20/120 trend with a fixed 584-point stop and TWD 6,000
+  cost-inclusive planned loss; disclose loss of historical performance rather than
+  retuning.
+parameters:
+  fast_window: 20
+  slow_window: 120
+  maximum_holding_trading_days: 20
+  minimum_trading_days_to_expiry: 3
+  fixed_stop_points: 584
+  entry_timing: next_tradable_session_open_after_completed_day_signal
+  stop_active_sessions:
+  - day
+  - night
+  closed_gap_fill: next_tradable_session_open
+  trailing_stop: forbidden
+  take_profit: forbidden
+  stop_rearm: reset_required_before_new_entry
+  reset_condition: completed_Regime_not_Bull_or_fast_not_above_slow
+regime_attribution_lag: signal_completed_day
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+risk:
+  maximum_contracts: 1
+  planned_loss_twd: 6000
+  stress_round_trip_cost_twd: 160
+  aggregate_policy: rules/tmf-multi-day-paper-1.0.0.yaml
+  closed_gap_may_exceed_planned_loss: true
+sample_plan:
+  data_start: '2024-07-29'
+  evaluation_start: '2025-01-20'
+  evaluation_end: '2025-08-19'
+  final_unseen_history:
+    start: '2025-08-20'
+    end: '2026-08-19'
+    access: sealed_not_opened_by_this_experiment
+data_reuse_policy:
+  parent_results_seen: true
+  historical_validation_allowed: false
+  evaluation_use: exploratory_only
+scope_decision: workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md
+parameter_search: forbidden
+qualification_authority: false
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+signal_effect: none
+task_context_reference:
+  path: workspace/context/tmf-paper-candidate-preparation-20260916.yaml
+  sha256: 2a80392f7e9d16f41935cb091aba59d2b8b3a77f004bbe2fc45fe8150421d4d3

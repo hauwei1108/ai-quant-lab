@@ -17,8 +17,8 @@ _Avoid_: AI 訊號、無期限策略建議
 _Avoid_: 每日任選策略、看完訊號再挑答案
 
 **Paper 策略名單（Paper Strategy Roster）**：
-同一商品、Session、硬風險與執行邊界內，由已各自完成 Experimental Paper 觀察的策略及 cash 組成的有界名單；投資 Agent 可在開盤前依 Regime 選一個，盤中不得換策略。
-_Avoid_: 全策略庫、未測策略清單、盤中任意換策略
+由已取得實驗准入的凍結策略版本及 cash 組成的有界名單；每條策略都有明確商品、時段、持倉與風險規則。投資 Agent 在適用時段開盤前選擇，程式執行後續進場與退出條件。首次候選不必先有 Paper 成交；完成交易觀察、研究准入與 Live 資格分開記錄，盤中不得任意換策略。
+_Avoid_: 全策略庫、未凍結規則清單、盤中任意換策略
 
 **暫定 Paper 候選（Provisional Paper Candidate）**：
 成本、資料、規則與風險皆可驗證，但歷史交易次數或近期樣本仍有且只有一項不足的凍結策略版本；它可先接受 Simulation Paper 執行觀察，但不因此取得正式 Qualification 或 Live 權限。

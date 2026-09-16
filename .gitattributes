@@ -277,3 +277,8 @@ workspace/research/cycles/research-20260909-sector-paper-exit/strategy-candidate
 workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.1.json -text
 strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.1.yaml -text
 strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.1.json -text
+
+# Frozen candidate studies use the same bytes on Windows and AWS.
+workspace/research/cycles/research-20260916-tmf-paper-day-candidates/**/*.yaml -text
+workspace/research/cycles/research-20260915-bull-trend-paper-stop/*.yaml -text
+workspace/context/tmf-paper-candidate-preparation-20260916.yaml -text

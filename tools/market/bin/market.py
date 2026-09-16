@@ -223,7 +223,28 @@ def session_completed_at(trading_date: str, session: str) -> datetime:
     if session == "day":
         return datetime.combine(day, time(13, 45), tzinfo=TAIPEI)
     if session == "night":
-        return datetime.combine(day + timedelta(days=1), time(5, 0), tzinfo=TAIPEI)
+        # FinMind dates after_market rows by the following exchange trading
+        # date. A Monday row normally ends on Saturday, not Tuesday morning.
+        calendars: dict[int, set[str]] = {}
+
+        def closed_dates(year: int) -> set[str]:
+            if year not in calendars:
+                try:
+                    calendar = json.loads((REPOSITORY_ROOT / "rules" / "calendars" / f"taifex-{year}.json").read_text(encoding="utf-8"))
+                    if calendar["calendar_id"] != "taifex-futures-market-calendar" or calendar["year"] != year or calendar["market"] != "TAIFEX" or calendar["runtime_policy"]["weekends_are_non_trading"] is not True:
+                        raise ValueError("invalid calendar identity")
+                    calendars[year] = set(calendar["scheduled_non_trading_dates"]) | {item["date"] for item in calendar["extraordinary_non_trading_dates"]}
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    raise CliError(4, "market_calendar_unavailable", "夜盤實際收盤時間需要完整的版本化交易日曆") from exc
+            return calendars[year]
+
+        if day.weekday() >= 5 or day.isoformat() in closed_dates(day.year):
+            raise CliError(4, "market_date_invalid", "夜盤資料必須標示有效的交易所交易日")
+        cursor = day - timedelta(days=1)
+        while True:
+            if cursor.weekday() < 5 and cursor.isoformat() not in closed_dates(cursor.year):
+                return datetime.combine(cursor + timedelta(days=1), time(5, 0), tzinfo=TAIPEI)
+            cursor -= timedelta(days=1)
     raise CliError(2, "session_invalid", "無法判定交易時段完整性")
 
 
@@ -2497,6 +2518,8 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_reconcile": True,
                 "data_status": True,
                 "historical_futures_kbars": ["TX", "TMF"],
+                "historical_futures_kbars_sessions": ["day", "night"],
+                "historical_night_date_kind": "session_open_calendar_date",
                 "historical_global_daily": ["US-RISK"],
                 "historical_institutional_derivatives": [
                     "TX-INSTITUTIONAL",
@@ -2621,6 +2644,8 @@ def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any
 
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if getattr(args, "session", "day") != "day" and (args.source != "shioaji" or args.dataset != "futures-kbars"):
+        raise CliError(2, "session_unsupported", "Night history is supported only by Shioaji futures-kbars")
     evidence = validate_context(args.context)
     if args.source == "finmind" and args.dataset == "market-cap-narrow-leadership":
         product = args.product.upper()
@@ -5202,6 +5227,8 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             evidence=evidence,
         ), 0
     if args.source == "shioaji" and args.dataset == "futures-kbars":
+        requested_session = getattr(args, "session", "day")
+        expected_bar_count = 300 if requested_session == "day" else 840
         product = args.product.upper()
         if product not in {"TX", "TMF"}:
             raise CliError(
@@ -5217,14 +5244,17 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         end_date = parse_date(args.end, "結束日期")
         if end_date < start_date:
             raise CliError(2, "invalid_date_range", "結束日期不可早於開始日期")
-        if (end_date - start_date).days > 29:
+        if (end_date - start_date).days > (29 if requested_session == "day" else 28):
             raise CliError(
                 2,
                 "shioaji_kbars_range_too_large",
-                "Shioaji歷史分鐘K棒單次同步最多包含30個日曆日",
+                "日盤最多30日；夜盤最多29個起始日期（包含次日05:00）",
             )
         run_id = uuid.uuid4().hex
-        target_root = DATA_ROOT / "shioaji" / "FuturesKbars1m" / product
+        target_root = DATA_ROOT / "shioaji" / "FuturesKbars1m"
+        if requested_session == "night":
+            target_root /= "night"
+        target_root /= product
         snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
         data_path = target_root / f"{snapshot_name}.jsonl"
         index_path = target_root / "latest-index.json"
@@ -5271,6 +5301,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 or existing_index.get("source") != "shioaji"
                 or existing_index.get("dataset") != "FuturesKbars1m"
                 or existing_index.get("product") != product
+                or (requested_session == "night" and (existing_index.get("session") != "night" or existing_index.get("date_kind") != "session_open_calendar_date"))
                 or not isinstance(existing_index.get("snapshots"), list)
             ):
                 raise CliError(
@@ -5294,7 +5325,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         raw_kbars = api.kbars(
                             contract,
                             start=start_date.isoformat(),
-                            end=end_date.isoformat(),
+                            end=(end_date + timedelta(days=1) if requested_session == "night" else end_date).isoformat(),
                             timeout=30000,
                         )
                 except Exception as exc:
@@ -5309,8 +5340,9 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     aggregates = []
                 else:
                     try:
-                        aggregates, excluded_dates = aggregate_historical_day_kbars(
+                        aggregates, excluded_dates = aggregate_historical_session_kbars(
                             raw_kbars,
+                            session=requested_session,
                             start_date=start_date,
                             end_date=end_date,
                             require_complete=contract_code == signal_contract,
@@ -5324,12 +5356,18 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             ),
                         )
                     except CliError as exc:
-                        raise CliError(
-                            exc.exit_code,
-                            exc.error_code,
-                            exc.message,
-                            {"contract": contract_code, **exc.details},
-                        ) from exc
+                        if requested_session == "night" and contract_code == roll_contract:
+                            # R2 is diagnostic only; unusable R2 bars must not
+                            # discard the independently complete R1 session.
+                            request_error_type = exc.error_code
+                            aggregates, excluded_dates = [], {}
+                        else:
+                            raise CliError(
+                                exc.exit_code,
+                                exc.error_code,
+                                exc.message,
+                                {"contract": contract_code, **exc.details},
+                            ) from exc
                 if contract_code == signal_contract:
                     excluded_signal_dates.update(excluded_dates)
                     normalizations = {
@@ -5360,7 +5398,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 contract_coverage[contract_code] = {
                     "role": role,
                     "signal_eligible": contract_code == signal_contract,
-                    "requires_complete_day": contract_code == signal_contract,
+                    ("requires_complete_day" if requested_session == "day" else "requires_complete_session"): contract_code == signal_contract,
                     "request_status": "failed" if request_error_type else "ok",
                     "request_error_type": request_error_type,
                     "dates": {
@@ -5384,7 +5422,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             "research_role": role,
                             "signal_eligible": contract_code == signal_contract,
                             "trading_date": aggregate["trading_date"],
-                            "session": "day",
+                            "session": requested_session,
                             **bar,
                         }
                         for bar in aggregate["bars"]
@@ -5416,9 +5454,9 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         if contract_coverage[roll_contract]["request_status"] == "failed"
                         else "no_trades"
                     ),
-                    "expected_bar_count": 300,
+                    "expected_bar_count": expected_bar_count,
                     "observed_bar_count": 0,
-                    "missing_bar_count": 300,
+                    "missing_bar_count": expected_bar_count,
                 },
             )
 
@@ -5444,7 +5482,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "data_end": trading_dates[-1],
             "fetched_at": fetched_at,
             "record_count": len(rows),
-            "sessions": ["day"],
+            "sessions": [requested_session],
             "contracts": list(contract_codes),
             "contract_coverage": contract_coverage,
             "excluded_signal_dates": excluded_signal_dates,
@@ -5458,6 +5496,8 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "paper_effect": "none",
             "live_effect": "none",
         }
+        if requested_session == "night":
+            manifest.update(session="night", date_kind="session_open_calendar_date", requested_physical_end=(end_date + timedelta(days=1)).isoformat())
         manifest_bytes = (
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8")
@@ -5473,6 +5513,8 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "updated_at": fetched_at,
             "snapshots": existing_snapshots,
         }
+        if requested_session == "night":
+            index.update(session="night", date_kind="session_open_calendar_date")
         index["snapshots"].append(
             {
                 "snapshot_id": run_id,
@@ -5520,7 +5562,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "record_count": len(rows),
                 "data_start": trading_dates[0],
                 "data_end": trading_dates[-1],
-                "sessions": ["day"],
+                "sessions": [requested_session],
                 "contracts": list(contract_codes),
                 "contract_coverage": contract_coverage,
                 "excluded_signal_dates": excluded_signal_dates,
@@ -7736,7 +7778,7 @@ def command_opening_observation(args: argparse.Namespace) -> tuple[dict[str, Any
     )
 
 
-def aggregate_historical_day_kbars(
+def aggregate_historical_session_kbars(
     value: Any,
     *,
     start_date: date,
@@ -7744,7 +7786,12 @@ def aggregate_historical_day_kbars(
     require_complete: bool = True,
     allow_partial_complete_days: bool = False,
     required_normalization: str | None = None,
+    session: str = "day",
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    if session not in {"day", "night"}:
+        raise CliError(2, "session_invalid", "Historical bars require a declared day or night session")
+    opening = time(8, 46) if session == "day" else time(15, 1)
+    expected_count = 300 if session == "day" else 840
     raw = kbars_dict(value)
     candidates: dict[str, dict[date, dict[datetime, dict[str, Any]]]] = defaultdict(
         lambda: defaultdict(dict)
@@ -7758,12 +7805,13 @@ def aggregate_historical_day_kbars(
         for normalization, observed_at in historical_bar_time_candidates(
             source_timestamp
         ).items():
-            if not (
-                start_date <= observed_at.date() <= end_date
-                and time(8, 46) <= observed_at.time() <= time(13, 45)
-            ):
+            anchor_date = observed_at.date()
+            if session == "night" and observed_at.time() <= time(5, 0):
+                anchor_date -= timedelta(days=1)
+            first_at = datetime.combine(anchor_date, opening, tzinfo=TAIPEI)
+            if not (start_date <= anchor_date <= end_date and first_at <= observed_at < first_at + timedelta(minutes=expected_count)):
                 continue
-            day_rows = candidates[normalization][observed_at.date()]
+            day_rows = candidates[normalization][anchor_date]
             candidate_row = {
                 "timestamp": observed_at.isoformat(),
                 "open": numeric_values["open"],
@@ -7777,13 +7825,13 @@ def aggregate_historical_day_kbars(
             }
             if observed_at in day_rows:
                 if day_rows[observed_at] != candidate_row:
-                    duplicate_dates[normalization].add(observed_at.date())
+                    duplicate_dates[normalization].add(anchor_date)
                 continue
             day_rows[observed_at] = candidate_row
 
     expected_times = [
-        (datetime.combine(date.min, time(8, 46)) + timedelta(minutes=index)).time()
-        for index in range(300)
+        (datetime.combine(date.min, opening) + timedelta(minutes=index)).time()
+        for index in range(expected_count)
     ]
     if required_normalization is not None:
         candidates = {
@@ -7808,13 +7856,13 @@ def aggregate_historical_day_kbars(
             1
             for trading_date, rows in sessions.items()
             if trading_date not in mode_duplicate_dates
-            if len(rows) == 300
+            if len(rows) == expected_count
             and {observed_at.time() for observed_at in rows} == set(expected_times)
         )
         if require_complete and allow_partial_complete_days:
             continue
         if require_complete and all(
-            len(rows) == 300
+            len(rows) == expected_count
             and {observed_at.time() for observed_at in rows} == set(expected_times)
             for rows in sessions.values()
         ):
@@ -7854,7 +7902,7 @@ def aggregate_historical_day_kbars(
                     {
                         "session_coverage": {
                             day.isoformat(): {
-                                "expected_bar_count": 300,
+                                "expected_bar_count": expected_count,
                                 "actual_bar_count": len(rows),
                                 "first_at": min(rows).isoformat() if rows else None,
                                 "last_at": max(rows).isoformat() if rows else None,
@@ -7885,19 +7933,19 @@ def aggregate_historical_day_kbars(
         if trading_date in duplicate_dates.get(normalization, set()):
             excluded_dates[trading_date.isoformat()] = {
                 "reason": "duplicate_txfr1_timestamp",
-                "expected_bar_count": 300,
+                "expected_bar_count": expected_count,
                 "observed_bar_count": len(selected),
             }
             continue
         expected = [
-            datetime.combine(trading_date, expected_time, tzinfo=TAIPEI)
-            for expected_time in expected_times
+            datetime.combine(trading_date, opening, tzinfo=TAIPEI) + timedelta(minutes=index)
+            for index in range(expected_count)
         ]
         bars = [selected[observed_at] for observed_at in expected if observed_at in selected]
-        if require_complete and len(bars) != 300:
+        if require_complete and len(bars) != expected_count:
             excluded_dates[trading_date.isoformat()] = {
                 "reason": "incomplete_txfr1_day",
-                "expected_bar_count": 300,
+                "expected_bar_count": expected_count,
                 "observed_bar_count": len(bars),
             }
             continue
@@ -7925,9 +7973,9 @@ def aggregate_historical_day_kbars(
             {
                 "trading_date": trading_date.isoformat(),
                 "bar_count": len(bars),
-                "expected_bar_count": 300,
-                "missing_bar_count": 300 - len(bars),
-                "coverage_status": "complete" if len(bars) == 300 else "sparse",
+                "expected_bar_count": expected_count,
+                "missing_bar_count": expected_count - len(bars),
+                "coverage_status": "complete" if len(bars) == expected_count else "sparse",
                 "timestamp_normalization": normalization,
                 "bars": bars,
             }
@@ -8695,6 +8743,7 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument("--product", required=True)
     sync.add_argument("--start", required=True)
     sync.add_argument("--end", required=True)
+    sync.add_argument("--session", choices=("day", "night"), default="day", help="Shioaji futures-kbars only; night dates refer to the 15:00 session start date")
     sync.add_argument(
         "--archive",
         help="TAIFEX closing-bid-ask only: owner-provided official YYYY_fut.zip; requires the full calendar year",

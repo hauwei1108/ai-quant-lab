@@ -57,6 +57,11 @@ jobs:
         if: inputs.component == 'host-control'
         run: python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
 
+      - name: Verify candidate signals and session chronology before ARM64 build
+        if: inputs.component == 'runtime'
+        run: |
+          python -B -m unittest tools.backtest.tests.test_tmf_paper_candidates tools.backtest.tests.test_full_session_trend_stop tools.backtest.tests.test_backtest_cli.TermStructureCarryTests tools.market.tests.test_night_kbars tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_skips_current_incomplete_session tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_accepts_monday_exchange_date_on_saturday_morning
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         if: inputs.component != 'host-control'
         with:

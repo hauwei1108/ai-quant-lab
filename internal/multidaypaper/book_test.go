@@ -109,6 +109,17 @@ func TestNewRiskAllowsOnePositionPerLaneWithinAggregateLimit(t *testing.T) {
 	}
 }
 
+func TestNewMultiDayPositionCannotSilentlyNetAnExistingIntradayPosition(t *testing.T) {
+	book := Book{Day: &Position{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
+	account := snapshot(200_000, map[string]int{"TMF202609": -1})
+	if GateNewRisk(book, account, request(MultiDayLane, Long, 6000)).Allowed {
+		t.Fatal("opening the multi-day lane second bypassed the joint-strategy requirement")
+	}
+	if gate := GateNewRisk(book, account, request(MultiDayLane, Short, 6000)); !gate.Allowed {
+		t.Fatalf("same-direction lanes within the approved budget were rejected: %+v", gate)
+	}
+}
+
 func TestUnimplementedWeekendAndRollCannotSlipIntoPhaseThree(t *testing.T) {
 	weekend := request(MultiDayLane, Long, 4_000)
 	weekend.WeekendHoldingDeclared = true

@@ -1,0 +1,114 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260915-bull-trend-paper-stop
+status: local_chronology_corrected_formal_evidence_pending
+strategy_version: 0.3.0
+decision: do_not_claim_edge_from_one_correctly_ordered_trade
+environment: local_exploration
+hypothesis_reference: hypothesis-0.3.0.yaml
+risk:
+  planned_loss_twd: 6000
+  stress_round_trip_cost_twd: 160
+  stop_points: 584
+  aggregate_policy: min(verified_equity_twd*0.05,12000)
+window:
+  start: '2025-01-20'
+  end: '2025-08-19'
+baseline:
+  run_id: bt-c4f97971a7d667fe6dea
+  metrics:
+    gross_pnl_points: 359.0
+    incomplete_open_positions: 0
+    largest_winner_pnl_points: 347.0
+    long_round_trips: 1
+    net_pnl_points: 347.0
+    net_without_largest_winner_points: 0.0
+    planned_loss_overrun_observations: 0
+    round_trips: 1
+    short_round_trips: 0
+    total_cost_points: 12
+stress:
+  run_id: bt-f768e23c753d48e95739
+  metrics:
+    gross_pnl_points: 359.0
+    incomplete_open_positions: 0
+    largest_winner_pnl_points: 343.0
+    long_round_trips: 1
+    net_pnl_points: 343.0
+    net_without_largest_winner_points: 0.0
+    planned_loss_overrun_observations: 0
+    round_trips: 1
+    short_round_trips: 0
+    total_cost_points: 16
+interpretation: After correcting exchange-date chronology (night precedes day), only
+  one complete trade remains in the original pre-holdout window. Baseline net TWD3470
+  and stress net TWD3430 do not establish Edge; removing the single winner leaves
+  zero. Original-version results and the incorrectly ordered intermediate results
+  cannot be used as evidence for this version.
+data_scope:
+  bounded_TMF_and_TX_snapshots: true
+  original_final_holdout_performance_opened: false
+  parameters_retuned_after_results: false
+local_run_accounting:
+  frozen_hypotheses: 1
+  fixed_cost_scenarios: 2
+  completed_run_invocations: 6
+  superseded_manifest_scope_runs:
+  - bt-4026cbd38a3c4de02613
+  - bt-fd648eaba79e36c25537
+  reason: Repeated only to replace broad manifest inventory with exact bounded snapshots;
+    metrics unchanged.
+  durable_AWS_trial_ledger_recorded: false
+  superseded_temporal_runs:
+  - bt-a04390e2dc999e0c8516
+  - bt-972c8b7b15742871b541
+limitations:
+- Local results confer no formal admission or qualification.
+- Session OHLC fill model is not actual future order/fill quality.
+- Only one complete trade; no claim of performance reliability.
+- The new runtime handling of overnight positions is not yet implemented or validated.
+effects:
+  paper_activated: false
+  qualification_authority: false
+  broker_authorized: false
+  live_effect: none
+correction:
+  reason: FinMind after_market rows dated D describe the night session preceding day
+    D. The existing engine processes day D then after_market D, violating chronological
+    order. The preliminary one-trade results above are retained as rejected intermediate
+    results, not accepted evidence.
+  references:
+  - https://finmind.github.io/en/tutor/TaiwanMarket/Derivative/
+  - https://www.taifex.com.tw/cht/4/aHIntroduction
+  affected: night chronology in the inherited full-session research engine; no active
+    day Paper changed
+  requires: Use explicit exchange trading date and chronological night-before-day
+    mapping, then rerun the exact frozen rules. Do not change stops or dates to rescue
+    results.
+  status: corrected_in_shared_engine_and_rerun_locally_not_yet_AWS_verified
+superseded_temporal_results:
+  baseline:
+    run_id: bt-a04390e2dc999e0c8516
+    metrics:
+      gross_pnl_points: 261.0
+      incomplete_open_positions: 0
+      largest_winner_pnl_points: 249.0
+      long_round_trips: 1
+      net_pnl_points: 249.0
+      net_without_largest_winner_points: 0.0
+      planned_loss_overrun_observations: 0
+      round_trips: 1
+      short_round_trips: 0
+      total_cost_points: 12
+  stress:
+    run_id: bt-972c8b7b15742871b541
+    metrics:
+      gross_pnl_points: 261.0
+      incomplete_open_positions: 0
+      largest_winner_pnl_points: 245.0
+      long_round_trips: 1
+      net_pnl_points: 245.0
+      net_without_largest_winner_points: 0.0
+      planned_loss_overrun_observations: 0
+      round_trips: 1
+      short_round_trips: 0
+      total_cost_points: 16

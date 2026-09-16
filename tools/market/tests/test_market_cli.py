@@ -5303,7 +5303,7 @@ class MarketCliTest(unittest.TestCase):
                 return_value=datetime(
                     2026,
                     7,
-                    27,
+                    24,
                     22,
                     0,
                     tzinfo=market_cli.TAIPEI,
@@ -5320,10 +5320,10 @@ class MarketCliTest(unittest.TestCase):
         self.assertTrue(envelope["data"]["session_complete"])
         self.assertEqual(
             envelope["data"]["session_completed_at"],
-            "2026-07-25T05:00:00+08:00",
+            "2026-07-24T05:00:00+08:00",
         )
 
-    def test_night_summary_accepts_session_after_next_day_close(self) -> None:
+    def test_night_summary_accepts_monday_exchange_date_on_saturday_morning(self) -> None:
         rows = [
             {
                 "date": "2026-07-27",
@@ -5347,7 +5347,7 @@ class MarketCliTest(unittest.TestCase):
                 return_value=datetime(
                     2026,
                     7,
-                    28,
+                    25,
                     5,
                     1,
                     tzinfo=market_cli.TAIPEI,
@@ -5360,6 +5360,7 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(envelope["data"]["date"], "2026-07-27")
         self.assertFalse(envelope["data"]["latest_incomplete_session_skipped"])
+        self.assertEqual(envelope["data"]["session_completed_at"], "2026-07-25T05:00:00+08:00")
 
     def test_realtime_quote_is_fresh_read_only_and_contract_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -269,6 +269,11 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	if (request.Lane == DayLane && book.Day != nil) || (request.Lane == MultiDayLane && book.MultiDay != nil) {
 		addReason("lane_already_occupied")
 	}
+	// The existing joint plan only covers an intraday hedge of an already-held
+	// multi-day position. Reversing that order is not the same validated plan.
+	if request.Lane == MultiDayLane && book.Day != nil && request.ContractID == book.Day.ContractID && request.Side != book.Day.Side {
+		addReason("multi_day_entry_would_net_existing_intraday_position")
+	}
 	if request.PositionID == "" || request.StrategyID == "" || request.StrategyVersion == "" || request.ContractID == "" {
 		addReason("request_identity_incomplete")
 	}
