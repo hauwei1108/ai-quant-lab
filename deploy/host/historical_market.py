@@ -13,15 +13,20 @@ import sys
 
 RELEASES = Path("/opt/aiql/host-broker/releases")
 CURRENT = Path("/opt/aiql/host-broker/current")
-PAPER_IMAGE = Path("/srv/aiql/deployments/paper.current")
 SECRET_ROOT = Path("/run/aiql-secrets")
 WORK_ROOT = Path("/run/aiql-historical-market")
 MAX_OUTPUT = 1024 * 1024
 
 
-def require(condition):
+class HistoricalMarketError(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def require(condition, code="request_invalid"):
     if not condition:
-        raise ValueError("invalid bounded historical Market request")
+        raise HistoricalMarketError(code)
 
 
 def decode_request(value: str) -> dict:
@@ -67,11 +72,12 @@ def parse_request(value: str) -> list[str]:
 
 
 def bound_release(image: str) -> Path:
-    require(re.fullmatch(r"[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}", image) is not None)
-    require(PAPER_IMAGE.read_text().strip() == image)
+    require(re.fullmatch(r"[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}", image) is not None,"image_invalid")
+    # The root dispatcher obtains this digest from paper.current before dropping
+    # privileges. Its 0700 deployment directory remains inaccessible here.
     release = RELEASES / image.rsplit(":", 1)[1]
-    require(release.resolve() == release and CURRENT.resolve() == release)
-    require((release / "venv/bin/python").is_file() and (release / "tools/market/bin/market.py").is_file())
+    require(release.resolve() == release and CURRENT.resolve() == release,"broker_release_mismatch")
+    require((release / "venv/bin/python").is_file() and (release / "tools/market/bin/market.py").is_file(),"market_payload_missing")
     return release
 
 
@@ -88,17 +94,23 @@ def run(value: str, image: str) -> int:
         "SJ_LOG_PATH": str(WORK_ROOT / "shioaji.log"),
     }
     for name in ("SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY"):
-        secret = (SECRET_ROOT / name).read_text(encoding="utf-8").strip()
-        require(bool(secret))
+        try:
+            secret = (SECRET_ROOT / name).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise HistoricalMarketError("secret_unavailable") from exc
+        require(bool(secret),"secret_unavailable")
         environment[name] = secret
     try:
         result = subprocess.run([str(release / "venv/bin/python"), "-B", str(release / "tools/market/bin/market.py"), *arguments], cwd=release, env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150, check=False)
     except subprocess.TimeoutExpired:
         print("historical Market worker timed out", file=sys.stderr)
         return 124
-    require(len(result.stdout.encode("utf-8")) <= MAX_OUTPUT)
-    envelope = json.loads(result.stdout)
-    require(isinstance(envelope, dict) and envelope.get("tool") == "market" and envelope.get("command") == "data sync")
+    require(len(result.stdout.encode("utf-8")) <= MAX_OUTPUT,"output_too_large")
+    try:
+        envelope = json.loads(result.stdout)
+    except ValueError as exc:
+        raise HistoricalMarketError("market_response_not_json") from exc
+    require(isinstance(envelope, dict) and envelope.get("tool") == "market" and envelope.get("command") == "data sync","market_response_identity_invalid")
     sys.stdout.write(result.stdout)
     if result.returncode:
         print("registered historical Market command failed", file=sys.stderr)
@@ -116,8 +128,11 @@ def main() -> int:
             print(route_request(args.request))
             return 0
         return run(args.request, args.image or "")
+    except HistoricalMarketError as exc:
+        print("historical_market_"+exc.code,file=sys.stderr)
+        return 2
     except (KeyError, ValueError, TypeError, OSError):
-        print("historical Market request or bound payload is unavailable", file=sys.stderr)
+        print("historical_market_request_or_payload_unavailable", file=sys.stderr)
         return 2
 
 
