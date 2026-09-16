@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 import tarfile
 import unittest
@@ -16,6 +17,17 @@ spec.loader.exec_module(bundle)
 
 
 class HostControlBundleTests(unittest.TestCase):
+    def test_bootstrap_extracts_and_cleans_every_file_in_the_actual_bundle(self):
+        template = yaml.load((ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8"),Loader=CloudFormationLoader)
+        command = template["Resources"]["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
+        extraction = next(line for line in command.splitlines() if line.strip().startswith("tar -xzf"))
+        extracted = set(extraction.split("--no-same-owner",1)[1].split())
+        cleanup = next(line for line in command.splitlines() if line.strip().startswith("trap "))
+        cleaned = set(re.findall(r'\$work/([a-zA-Z0-9_.-]+)',cleanup))
+        with tarfile.open(fileobj=io.BytesIO(bundle.build_bundle()),mode="r:gz") as archive:
+            self.assertEqual(set(archive.getnames()),extracted)
+            self.assertTrue(set(archive.getnames()) <= cleaned)
+
     def test_bundle_is_deterministic_and_contains_only_the_installed_sources(self):
         raw = bundle.build_bundle()
         self.assertEqual(raw, bundle.build_bundle())
