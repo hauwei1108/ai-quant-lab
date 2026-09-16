@@ -25,6 +25,26 @@ def minute_rows(start="08:46", count=300):
 
 
 class PaperCandidateTests(unittest.TestCase):
+    def test_government_loader_reads_all_batches_in_the_requested_window(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            identity = {"source": "finmind", "dataset": "TaiwanStockGovernmentBankBuySellSupport", "product": "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT"}
+            contract = {**identity, "provider_dataset": "TaiwanStockGovernmentBankBuySell", "scope": "government_bank_all_provider_rows", "aggregation": "sum_all_provider_rows", "current_membership_join": "forbidden", "decision_usable_from": "next_trading_day_only", "provider_request_granularity": "one_calendar_day", "known_provider_missing_dates": backtest.FINMIND_GOVERNMENT_BANK_KNOWN_MISSING_DATES, "historical_revision_risk": "provider_history_may_include_later_corrections", "research_only": True, "qualification_eligible": False, "immutable": True, "read_only": True, "order_effect": "none", "paper_effect": "none", "live_effect": "none", "empty_requested_weekdays": []}
+            snapshots = []
+            for day in ("2025-01-01", "2025-01-02", "2025-01-03"):
+                row = {"date": day, "market": "TAIWAN_MIXED", "scope": "government_bank_all_provider_rows", "observation_status": "complete", "decision_usable_from": "next_trading_day_only", "total_buy_amount_twd": 20, "total_sell_amount_twd": 10, "net_buy_amount_twd": 10, "total_buy_shares": 2, "total_sell_shares": 1, "net_buy_shares": 1, "provider_row_count": 1, "distinct_security_count": 1, "distinct_bank_count": 1}
+                data_path = root / (day + ".jsonl")
+                data_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+                sha = hashlib.sha256(data_path.read_bytes()).hexdigest()
+                manifest_path = root / (day + ".manifest.json")
+                manifest_path.write_text(json.dumps({**contract, "sha256": sha, "data_path": str(data_path)}), encoding="utf-8")
+                snapshots.append({"requested_start": day, "requested_end": day, "data_path": str(data_path), "data_sha256": sha, "manifest_path": str(manifest_path), "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()})
+            (root / "latest-index.json").write_text(json.dumps({**identity, "snapshots": snapshots}), encoding="utf-8")
+            with patch.object(backtest, "FINMIND_GOVERNMENT_BANK_SUPPORT_ROOT", root):
+                rows, evidence = backtest.load_finmind_government_bank_buy_sell_support(date(2025, 1, 1), date(2025, 1, 3))
+                self.assertEqual([row["date"] for row in rows], ["2025-01-01", "2025-01-02", "2025-01-03"])
+                self.assertEqual(len(evidence), 3)
+
     def test_missing_auxiliary_and_regime_are_counted_as_data_gaps(self):
         for engine in (paper.BANK, paper.FEE):
             with self.subTest(engine=engine):

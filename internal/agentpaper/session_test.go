@@ -5,7 +5,123 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
+
+func TestNightSessionMonitorsAcrossFridayMidnightAndClosesBeforeMarketEnd(t *testing.T) {
+	calendar, err := tradingcalendar.Load("../../rules/calendars/taifex-2026.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stop := range []bool{false, true} {
+		at := taipeiTime(t, "2026-09-18T14:40:00+08:00")
+		openAt := taipeiTime(t, "2026-09-18T15:02:00+08:00")
+		reviewAt := taipeiTime(t, "2026-09-19T00:05:00+08:00")
+		closeAt := taipeiTime(t, "2026-09-19T04:58:00+08:00")
+		premarket := sessionDecision(at, PhasePremarket, ActionEnter, "night")
+		premarket.TradingDate = "2026-09-21"
+		review := sessionDecision(reviewAt, PhaseIntraday, ActionHold, "night")
+		review.TradingDate, review.CycleID = premarket.TradingDate, premarket.CycleID
+		executor := &recordingExecutor{lossExceeded: stop}
+		clock := &sessionClock{now: at}
+		session, _ := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{decision: review}, Clock: clock, Observer: &recordingSessionObserver{}})
+		request := SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: time.Minute, IntradayAdviceOnly: true, ExecutionSession: "night", Calendar: &calendar}
+		result, err := session.Run(context.Background(), request)
+		if err != nil || !result.EndOfDayFlat || !result.Reconciled || !clock.now.Equal(closeAt) || result.TradingDate != "2026-09-21" {
+			t.Fatalf("night session did not complete: %+v %v", result, err)
+		}
+		closeReason := "end_of_day"
+		if stop {
+			closeReason = "protective_stop"
+		}
+		if !equalStrings(executor.operations, []string{"open:night", "close:" + closeReason, "reconcile"}) {
+			t.Fatal(executor.operations)
+		}
+		for _, bad := range []SessionRequest{
+			{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, ExecutionSession: "night"},
+			{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt.Add(3 * time.Minute), ExecutionSession: "night", Calendar: &calendar},
+			{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, ExecutionSession: "day", Calendar: &calendar},
+		} {
+			if validSessionTimes(bad) {
+				t.Fatal("unverified/out-of-session window was accepted")
+			}
+		}
+	}
+}
+
+func TestNightSessionCannotOpenLateButStillClosesAnExistingPosition(t *testing.T) {
+	calendar, err := tradingcalendar.Load("../../rules/calendars/taifex-2026.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openAt := taipeiTime(t, "2026-09-18T15:02:00+08:00")
+	premarket := sessionDecision(openAt.Add(-20*time.Minute), PhasePremarket, ActionEnter, "night")
+	premarket.TradingDate = "2026-09-21"
+	for _, late := range []time.Time{openAt.Add(time.Minute), taipeiTime(t, "2026-09-21T08:45:00+08:00")} {
+		for _, held := range []bool{false, true} {
+			executor := &recordingExecutor{}
+			if held {
+				executor.position = &premarket.Strategy
+			}
+			session, _ := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{}, Clock: &sessionClock{now: late}, Observer: &recordingSessionObserver{}})
+			result, err := session.Run(context.Background(), SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: taipeiTime(t, "2026-09-19T00:05:00+08:00"), CloseAt: taipeiTime(t, "2026-09-19T04:58:00+08:00"), PollInterval: time.Minute, ExecutionSession: "night", Calendar: &calendar})
+			if err == nil || !result.Reconciled || !result.EndOfDayFlat || result.ExitReason != "entry_window_expired" {
+				t.Fatalf("late entry result: %+v %v", result, err)
+			}
+			want := []string{"reconcile"}
+			if held {
+				want = []string{"close:entry_window_expired", "reconcile"}
+			}
+			if !equalStrings(executor.operations, want) {
+				t.Fatalf("late entry increased risk or omitted cleanup: %v", executor.operations)
+			}
+		}
+	}
+}
+
+type delayedOpeningObserver struct {
+	recordingSessionObserver
+	clock *sessionClock
+	delay time.Duration
+	fail  bool
+}
+
+func (o *delayedOpeningObserver) Record(ctx context.Context, state string, details map[string]any, at time.Time) error {
+	if state == "opening_window_reached" {
+		o.clock.now = o.clock.now.Add(o.delay)
+		if o.fail {
+			return errors.New("opening journal failed")
+		}
+	}
+	return o.recordingSessionObserver.Record(ctx, state, details, at)
+}
+
+func TestNightEntryChecksTheActualClockAfterRecordingAndBeforeClose(t *testing.T) {
+	calendar, err := tradingcalendar.Load("../../rules/calendars/taifex-2026.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openAt := taipeiTime(t, "2026-09-18T15:02:00+08:00")
+	premarket := sessionDecision(openAt, PhasePremarket, ActionEnter, "night")
+	premarket.TradingDate = "2026-09-21"
+	for _, delay := range []time.Duration{30 * time.Second, time.Minute} {
+		clock := &sessionClock{now: openAt}
+		executor := &recordingExecutor{}
+		session, _ := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{}, Clock: clock, Observer: &delayedOpeningObserver{clock: clock, delay: delay}})
+		_, err := session.Run(context.Background(), SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: openAt.Add(10 * time.Second), CloseAt: openAt.Add(20 * time.Second), PollInterval: time.Second, ExecutionSession: "night", Calendar: &calendar})
+		if err == nil || !equalStrings(executor.operations, []string{"reconcile"}) {
+			t.Fatal("logging delay admitted an expired entry", err, executor.operations)
+		}
+	}
+	clock := &sessionClock{now: openAt}
+	executor := &recordingExecutor{position: &premarket.Strategy}
+	session, _ := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{}, Clock: clock, Observer: &delayedOpeningObserver{clock: clock, delay: time.Minute, fail: true}})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: openAt.Add(10 * time.Second), CloseAt: openAt.Add(20 * time.Second), PollInterval: time.Second, ExecutionSession: "night", Calendar: &calendar})
+	if err == nil || !result.EndOfDayFlat || !equalStrings(executor.operations, []string{"close:opening_observation_unavailable", "reconcile"}) {
+		t.Fatal("failed journal prevented safety cleanup", result, err, executor.operations)
+	}
+}
 
 func TestAdvisoryIntradayDoesNotChangeFixedExit(t *testing.T) {
 	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")

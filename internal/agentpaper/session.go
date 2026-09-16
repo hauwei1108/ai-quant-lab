@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
 var ErrSessionInvalid = errors.New("agent Paper session invalid")
@@ -49,6 +51,8 @@ type SessionRequest struct {
 	CloseAt            time.Time
 	PollInterval       time.Duration
 	IntradayAdviceOnly bool `json:"intraday_advice_only"`
+	ExecutionSession   string
+	Calendar           *tradingcalendar.Calendar
 }
 
 type SessionResult struct {
@@ -72,7 +76,7 @@ func NewSession(dependencies SessionDependencies) (*Session, error) {
 }
 
 func (s *Session) Run(ctx context.Context, request SessionRequest) (result SessionResult, runErr error) {
-	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || s.dependencies.Observer == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.OpenAt.IsZero() || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || request.PollInterval <= 0 || request.PollInterval > time.Minute || !request.OpenAt.Before(request.ReviewAt) || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.OpenAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
+	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || s.dependencies.Observer == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.OpenAt.IsZero() || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || request.PollInterval <= 0 || request.PollInterval > time.Minute || !request.OpenAt.Before(request.ReviewAt) || !request.ReviewAt.Before(request.CloseAt) || !validSessionTimes(request) {
 		return result, ErrSessionInvalid
 	}
 	result.TradingDate = request.Premarket.TradingDate
@@ -80,8 +84,17 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 	if err := s.waitUntil(ctx, request.OpenAt, request.PollInterval); err != nil {
 		return s.reconcile(ctx, result, "opening_observation_unavailable", err)
 	}
+	if nightEntryExpired(request, s.dependencies.Clock.Now()) {
+		return s.flattenAndReconcile(ctx, result, "entry_window_expired", ErrSessionInvalid)
+	}
 	if err := s.dependencies.Observer.Record(ctx, "opening_window_reached", map[string]any{"premarket_action": request.Premarket.Action}, s.dependencies.Clock.Now()); err != nil {
+		if request.ExecutionSession == "night" {
+			return s.flattenAndReconcile(ctx, result, "opening_observation_unavailable", err)
+		}
 		return s.reconcile(ctx, result, "opening_observation_unavailable", err)
+	}
+	if nightEntryExpired(request, s.dependencies.Clock.Now()) {
+		return s.flattenAndReconcile(ctx, result, "entry_window_expired", ErrSessionInvalid)
 	}
 	if request.Premarket.Action == ActionEnter {
 		fills, err := s.dependencies.Executor.Open(ctx, request.Premarket)
@@ -195,6 +208,31 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 		result.FillCount = observed
 	}
 	return s.reconcile(ctx, result, exitReason, nil)
+}
+
+func nightEntryExpired(request SessionRequest, now time.Time) bool {
+	return request.ExecutionSession == "night" && (now.Before(request.OpenAt) || !now.Before(request.OpenAt.Add(time.Minute)) || !now.Before(request.CloseAt))
+}
+
+// Night sessions use the versioned exchange calendar, not the wall-clock date
+// of the decision. The legacy day path keeps its existing contract.
+func validSessionTimes(request SessionRequest) bool {
+	switch request.ExecutionSession {
+	case "", "day":
+		return request.Premarket.TradingDate == request.OpenAt.In(taipeiLocation()).Format(time.DateOnly) && request.Premarket.TradingDate == request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) && request.Premarket.TradingDate == request.CloseAt.In(taipeiLocation()).Format(time.DateOnly)
+	case "night":
+		if request.Calendar == nil {
+			return false
+		}
+		day, err := time.ParseInLocation(time.DateOnly, request.Premarket.TradingDate, taipeiLocation())
+		if err != nil {
+			return false
+		}
+		window, err := request.Calendar.Window(day, "night")
+		return err == nil && window.Contains(request.OpenAt) && window.Contains(request.ReviewAt) && window.Contains(request.CloseAt)
+	default:
+		return false
+	}
 }
 
 func (s *Session) waitUntil(ctx context.Context, until time.Time, interval time.Duration) error {

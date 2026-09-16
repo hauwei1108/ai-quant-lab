@@ -11825,7 +11825,7 @@ def load_finmind_government_bank_buy_sell_support(
         normalized,
         start,
         end,
-        required_dates={start, *(required_dates or set())},
+        required_dates=({start, *required_dates} if required_dates is not None else None),
     )
     if not selected_snapshots:
         raise CliError(
