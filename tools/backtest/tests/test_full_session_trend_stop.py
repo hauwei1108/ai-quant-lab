@@ -124,6 +124,21 @@ class FullSessionTrendStopTests(unittest.TestCase):
         self.assertEqual(trade["gap_loss_overrun_points"], 616)
         self.assertEqual(result["planned_loss_overrun_observations"], 1)
 
+    def test_unknown_regime_does_not_rearm_a_stopped_strategy(self):
+        days, inputs = self.paper_inputs()
+        # After the stop, the only apparent reset is unavailable/unknown
+        # classification. Once Bull returns, the original stop must stay latched.
+        inputs["evaluation_end"] = days[140]
+        for uncertain in ({}, {"direction": "uncertain", "volatility": "Normal"},
+                          {"direction": "Bull", "volatility": "uncertain"}):
+            with self.subTest(uncertain=uncertain):
+                inputs["regime_tags"][130] = uncertain
+                result = evaluate_tmf_bull_trend_paper(**inputs, cost_points_per_side=8)
+                self.assertEqual(result["metrics"]["round_trips"], 1)
+                self.assertEqual(result["reset_observations"], 0)
+                self.assertEqual(result["rearmed_entries"], 0)
+                self.assertEqual(result["incomplete_open_positions"], 0)
+
     def test_performance_does_not_close_positions_using_after_cutoff_prices(self):
         days, inputs = self.paper_inputs()
         inputs["evaluation_end"] = days[124]

@@ -267,7 +267,13 @@ def _evaluate_full_session_trend_stop(
             and tag.get("volatility") in {"Low", "Normal", "High"}
             and fast_ma > slow_ma
         )
-        if stop_latched and not signal_valid:
+        # Unavailable classification is not evidence that the completed
+        # trend reset. Otherwise a missing observation re-enables new risk.
+        completed_regime_reset = (
+            tag.get("direction") in {"Bear", "Sideway"}
+            and tag.get("volatility") in {"Low", "Normal", "High"}
+        )
+        if stop_latched and (completed_regime_reset or fast_ma <= slow_ma):
             stop_latched = False
             reset_seen_after_stop = True
             reset_observations += 1

@@ -126,6 +126,7 @@ type TMFOvernightStress struct {
 
 // TMFOrder contains only the order facts the fixed Policy 1.3 evaluator requires.
 type TMFOrder struct {
+	ContractID         string
 	Session            TMFTradingSession
 	Quantity           int
 	Side               OrderSide
@@ -155,6 +156,10 @@ type TMFPolicy13Request struct {
 // connects to a broker nor changes account state. A Close may pass while new risk is
 // blocked, but never bypasses identity, snapshot, active-stop, or exposure checks.
 func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decision, error) {
+	return evaluateTMFPolicy(ctx, request, TMFMaxContracts, 0)
+}
+
+func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountContractLimit int, portfolioLossLimit float64) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{reasonCode: ReasonRejected}, err
 	}
@@ -195,7 +200,7 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if (request.Order.Side == OrderSideBuy && request.Order.ProtectiveStopTWD >= request.Order.EntryPriceTWD) || (request.Order.Side == OrderSideSell && request.Order.ProtectiveStopTWD <= request.Order.EntryPriceTWD) {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
-	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > TMFMaxContracts {
+	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > accountContractLimit {
 		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
 	}
 	if request.Order.Session == TMFTradingSessionNight && !request.Order.OvernightPosition {
@@ -208,7 +213,11 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if maximumPlannedLoss == 0 {
 		maximumPlannedLoss = TMFMaxPlannedLossPerTradeTWD
 	}
-	if !validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss) {
+	validLoss := validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss)
+	if portfolioLossLimit > 0 {
+		validLoss = finitePositive(maximumPlannedLoss) && maximumPlannedLoss <= portfolioLossLimit
+	}
+	if !validLoss {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + request.Order.CostsTWD
