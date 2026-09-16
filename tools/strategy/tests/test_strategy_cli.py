@@ -114,6 +114,30 @@ class ProvisionalLifecycleTests(unittest.TestCase):
         self.assertEqual((self.root/self.state_path).read_bytes(),changed);self.assertTrue(second["data"]["replayed"])
         value=json.loads(changed);self.assertEqual(value["stage"],"provisional_paper");self.assertEqual(len(value["history"]),1)
         self.assertFalse(value["paper_activated"]);self.assertFalse(value["live_eligible"]);self.assertFalse(value["qualification_authority"])
+    def test_zero_event_aws_evidence_is_distinct_from_a_missing_metric(self):
+        from tools.ops.lib.provisional_paper import assess_provisional_admission
+        self.args.dry_run=True
+        evidence=json.loads((self.root/self.evidence["path"]).read_bytes())
+        evidence["baseline"]["metrics"]={"round_trips":0,"net_pnl_points":0}
+        evidence["stress"]["metrics"]={"round_trips":0,"net_pnl_points":0,"net_without_largest_winner_points":None}
+        source=json.loads((self.root/"workspace/research/candidate.yaml").read_bytes())
+        source.update(complete_round_trips=0,normal_cost_net_twd=0,stress_cost_net_twd=0,net_without_largest_winner_twd=None,evidence_gaps=[])
+        for invalid in (None,"missing_net","bool_trades"):
+            evidence["stress"]["metrics"]={"round_trips":0,"net_pnl_points":0,"net_without_largest_winner_points":None}
+            if invalid=="missing_net": del evidence["stress"]["metrics"]["net_pnl_points"]
+            if invalid=="bool_trades": evidence["stress"]["metrics"]["round_trips"]=False
+            source["aws_development_evidence_reference"]=self.write(self.evidence["path"],evidence)
+            source_ref=self.write("workspace/research/candidate.yaml",source)
+            artifact=json.loads((self.root/self.admission["path"]).read_bytes())
+            artifact.update(candidate_source=source_ref,assessment=assess_provisional_admission(source))
+            self.library["candidate"]["provisional_paper_admission"]=self.write(self.admission["path"],artifact)
+            self.write(self.library_path,self.library)
+            if invalid is not None:
+                with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+                self.assertEqual(caught.exception.error_code,"provisional_frozen_evidence_mismatch")
+            else:
+                _,code=STRATEGY.command_admit_provisional(self.args)
+                self.assertEqual(code,0)
     def test_admission_cannot_replace_operational_or_live_strategy(self):
         for stage in ("experimental_paper","paper","live","suspended"):
             self.write(self.state_path,{"strategy_id":"candidate-a","version":"0.1.0","stage":stage,"history":[]})

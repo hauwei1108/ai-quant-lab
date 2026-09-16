@@ -1,4 +1,7 @@
 import unittest
+import json
+from pathlib import Path
+import yaml
 from datetime import datetime, timezone
 
 from tools.ops.lib.provisional_paper import (
@@ -71,6 +74,12 @@ def observation(outcome: str = "complete_round_trip", **overrides):
 
 
 class ProvisionalPaperTests(unittest.TestCase):
+    def test_active_b_admission_keeps_its_existing_exact_assessment(self):
+        root = Path(__file__).resolve().parents[3]
+        artifact = json.loads((root / "workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.1.json").read_bytes())
+        source = yaml.safe_load((root / artifact["candidate_source"]["path"]).read_bytes())
+        self.assertEqual(assess_provisional_admission(source),artifact["assessment"])
+
     def test_eight_to_eleven_trades_with_one_declared_gap_is_provisional(self):
         result = admitted()
         self.assertEqual(result["status"], "pending")
@@ -85,16 +94,34 @@ class ProvisionalPaperTests(unittest.TestCase):
         self.assertEqual(result["qualification_decision"], "eligible_for_provisional_paper_observation")
         self.assertFalse(result["qualification_authority"])
 
-    def test_rejects_below_eight_cost_failure_or_more_than_one_gap(self):
+    def test_small_or_losing_sample_is_disclosed_without_becoming_a_paper_gate(self):
         result = admitted(
             complete_round_trips=7,
             stress_cost_net_twd=-1,
-            evidence_gaps=["complete_round_trips_8_to_11", "recent_window_duration_insufficient"],
+            evidence_gaps=["fewer_than_8_complete_round_trips", "recent_window_duration_insufficient"],
         )
-        self.assertEqual(result["status"], "ineligible")
-        self.assertIn("fewer_than_8_complete_round_trips", result["reasons"])
-        self.assertIn("stress_cost_net_twd_not_positive", result["reasons"])
-        self.assertIn("more_than_one_evidence_gap", result["reasons"])
+        self.assertEqual(result["status"], "pending")
+        self.assertIn("historical_trade_sample_insufficient", result["research_limitations"])
+        self.assertIn("stress_cost_net_twd_not_positive", result["research_limitations"])
+        self.assertFalse(result["qualification_authority"])
+        self.assertFalse(result["new_risk"])
+
+    def test_zero_events_are_not_invented_and_bad_data_still_rejects(self):
+        fields = dict(complete_round_trips=0,normal_cost_net_twd=0,stress_cost_net_twd=0,net_without_largest_winner_twd=None,evidence_gaps=[])
+        result = admitted(**fields)
+        self.assertEqual(result["status"],"pending")
+        self.assertIn("historical_trade_execution_not_observed",result["research_limitations"])
+        missing = candidate(**fields)
+        del missing["net_without_largest_winner_twd"]
+        self.assertIn("net_without_largest_winner_twd_invalid",assess_provisional_admission(missing)["reasons"])
+        fields["data_integrity_passed"] = False
+        self.assertIn("data_integrity_failed",admitted(**fields)["reasons"])
+        fields["data_integrity_passed"],fields["normal_cost_net_twd"] = True,100
+        self.assertIn("zero_trade_result_has_pnl",admitted(**fields)["reasons"])
+
+    def test_nonfinite_performance_is_invalid_not_a_disclosed_loss(self):
+        for value in (float("nan"),float("inf"),float("-inf"),True):
+            self.assertIn("stress_cost_net_twd_invalid",admitted(stress_cost_net_twd=value)["reasons"])
 
     def test_default_cap_matches_current_four_thousand_mandate(self):
         result = assess_provisional_admission(candidate(frozen_planned_loss_twd=5000))

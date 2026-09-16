@@ -19,6 +19,7 @@ Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略�
 ## 最小進場檢查
 
 - 策略的 Signal、Entry、Exit、參數、成本及樣本切分已凍結，AWS Development 基本回測沒有明顯資料錯誤；不要求先證明獲利。
+- 歷史交易不足八筆、零合格事件或成本後未獲利，須如實揭露研究限制，不另作 Paper 觀察准入門檻。零事件不等於交易接線已驗證；資料缺漏造成的零事件仍是資料問題，不能以此條放行。此規則不授予正式 Qualification 或 Live 資格。
 - 精確 Image、活動 Paper Context、唯一策略版本、Simulation Broker、口數與損失硬上限一致。
 - 受影響的核心安全測試通過。
 - 同一雲端 Runtime 完成一次不送委託的控制演練，證明它能啟動、讀取 Context 並寫入 SQLite；演練不取得 Market、Portfolio、Risk、Broker、Simulation 或 Live 權限。

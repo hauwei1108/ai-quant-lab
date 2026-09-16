@@ -73,6 +73,8 @@ ops paper-trial qa-finalize --release-id <id> --receipt <native-receipt.json> --
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
+`provisional-paper assess` 依 Experimental Paper 規則檢查凍結契約、AWS 資料完整性及既有風險邊界；歷史交易筆數與報酬只作研究限制揭露，不要求八筆或正報酬。缺失或非有限的指標不得當成零，資料錯誤仍拒絕。准入結果不啟動交易，也不授予正式 Qualification 或 Live 資格。
+
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
 
 paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 使用正式 paper-candidate-verify 操作：固定 container 的 /run/aiql-candidate/request.json 接收既有 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。

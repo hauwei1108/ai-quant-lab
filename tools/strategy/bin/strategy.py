@@ -2119,12 +2119,27 @@ def command_admit_provisional(args: argparse.Namespace):
         or evidence.get("stress",{}).get("cost_points_per_side")!=costs.get("stress_points_per_side") or contract.get("risk",{}).get("stress_cost_buffer_twd")!=costs.get("stress_points_per_side",0)*20):
         raise CliError(5,"provisional_signal_contract_mismatch","實際 Hypothesis、Signal、成本或退出規則未綁定")
     baseline=evidence.get("baseline",{}).get("metrics",{});stress=evidence.get("stress",{}).get("metrics",{})
+    for metrics in (baseline,stress):
+        count=metrics.get("round_trips")
+        if not isinstance(count,int) or isinstance(count,bool) or count<0:
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 交易次數須為非負整數")
+    def result_twd(metrics,key,allow_empty=False):
+        if key not in metrics:
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果缺少指標，不得視為零")
+        value=metrics[key]
+        if value is None and allow_empty: return None
+        if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value):
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果指標無效")
+        return value*10
+    baseline_net=result_twd(baseline,"net_pnl_points")
+    stress_net=result_twd(stress,"net_pnl_points")
+    without_winner=result_twd(stress,"net_without_largest_winner_points",expected["complete_round_trips"]==0)
     risk=contract.get("risk",{})
     if (evidence.get("environment")!="aws_development" or evidence.get("integrity",{}).get("data_integrity_passed") is not True
         or evidence.get("frozen_subject",{}).get("hypothesis_sha256")!=candidate.get("research_lineage",{}).get("hypothesis_fingerprint")
         or baseline.get("round_trips")!=expected["complete_round_trips"] or stress.get("round_trips")!=expected["complete_round_trips"]
-        or baseline.get("net_pnl_points",0)*10!=expected["normal_cost_net_twd"] or stress.get("net_pnl_points",0)*10!=expected["stress_cost_net_twd"]
-        or stress.get("net_without_largest_winner_points",0)*10!=expected["net_without_largest_winner_twd"]
+        or baseline_net!=expected["normal_cost_net_twd"] or stress_net!=expected["stress_cost_net_twd"]
+        or without_winner!=expected["net_without_largest_winner_twd"]
         or contract.get("strategy_id")!=args.id or contract.get("version")!=args.version or contract.get("status")!="frozen"
         or contract.get("product")!="TMF" or contract.get("session")!="day" or risk.get("maximum_contracts")!=1
         or risk.get("protective_stop_points")!=signal.get("protective_stop_points") or risk.get("protective_stop_points")!=candidate.get("parameters",{}).get("protective_stop_points")
