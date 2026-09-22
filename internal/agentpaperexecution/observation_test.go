@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 	workspace := filepath.Join(root, "workspace")
 	nowValue := time.Date(2026, 8, 25, 8, 50, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 	var observedCycleID string
+	var observationHost *fakeHostTool
 	sessionBroker, err := NewShioajiBroker(ShioajiBrokerConfig{
 		RepositoryRoot: root,
 		WorkspaceRoot:  workspace,
@@ -73,7 +75,8 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 		if err != nil {
 			return nil, err
 		}
-		config.HostTool = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		observationHost = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		config.HostTool = observationHost
 		return NewShioajiBroker(config)
 	}
 
@@ -86,6 +89,9 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 	}
 	if !observation.Verified || observation.Contracts != 0 || !observation.AsOf.Equal(nowValue) {
 		t.Fatalf("observation = %#v", observation)
+	}
+	if len(observationHost.calls) != 1 || slices.Contains(observationHost.calls[0].arguments, "--check-orders") {
+		t.Fatalf("position-only observation unexpectedly required order evidence: %#v", observationHost.calls)
 	}
 	for _, path := range []string{
 		filepath.Join(workspace, "automation", "agent-paper-broker-context.json"),
@@ -110,6 +116,7 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 		SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano),
 		SchemaVersion: 1, SnapshotID: "broker-account-across-days", Environment: "simulation",
 		Equity: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
+		OrdersVerified: true, OrderCount: 1, ActiveOrderCount: 0, UnknownOrderCount: 0,
 		DailyRealizedPNL: 1_250, DailyUnrealizedPNL: 50, IdentifiersRedacted: true,
 		ActiveStopConditions: []string{}, Positions: []simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50}},
 	}
@@ -170,10 +177,11 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
 	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, BrokerEquityTWD: 240000.75, BrokerAvailableTWD: 176400, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
-	if _, err := portfolioAccountSnapshot(source, at, false); err == nil {
+	if _, err := portfolioAccountSnapshot(source, at); err == nil {
 		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
 	}
-	converted, err := portfolioAccountSnapshot(source, at, true)
+	source.OrdersVerified = true
+	converted, err := portfolioAccountSnapshot(source, at)
 	if err != nil || converted.VerifiedEquityTWD != 240000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
 		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
 	}

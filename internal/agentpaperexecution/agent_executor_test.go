@@ -254,7 +254,7 @@ func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
 		snapshotFixture(at, 0, 0),
 		snapshotFixture(at, 1, 0),
-		{Verified: true, AsOf: at, EquityTWD: 197_715, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 165_915, Position: 1, DailyUnrealizedPNLTWD: -2_285},
+		{Verified: true, AsOf: at, EquityTWD: 197_715, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 165_915, Position: 1, OrdersVerified: true, DailyUnrealizedPNLTWD: -2_285},
 	}}
 	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
 	if err != nil {
@@ -575,7 +575,7 @@ type recordingOperationLog struct{ events []operationlog.Event }
 func (r *recordingOperationLog) Record(event operationlog.Event) { r.events = append(r.events, event) }
 
 func snapshotFixture(at time.Time, position int, pnl float64) AccountSnapshot {
-	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 200_000 + pnl, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000 + pnl, Position: position, DailyRealizedPNLTWD: pnl}
+	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 200_000 + pnl, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000 + pnl, Position: position, OrdersVerified: true, DailyRealizedPNLTWD: pnl}
 }
 func taipei() *time.Location { return time.FixedZone("Asia/Taipei", 8*60*60) }
 

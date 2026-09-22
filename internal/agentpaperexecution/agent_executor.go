@@ -148,8 +148,8 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	e.reference = observation.Close
 	e.protectiveMarketLossTWD = decision.Signal.ProtectiveStopDistancePoints * 10
 	e.record("broker.snapshot.initial", "started", "", nil)
-	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) || snapshot.Position != 0 {
+	snapshot, err := snapshotForNewRisk(ctx, e.config.Broker, e.config.CycleID)
+	if err != nil || !validSnapshot(snapshot, e.now()) || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 || snapshot.Position != 0 {
 		e.record("broker.snapshot.initial", "failed", "broker_snapshot_invalid", map[string]any{"position": snapshot.Position, "verified": snapshot.Verified})
 		return 0, fmt.Errorf("%w: initial snapshot", ErrBrokerStateUnknown)
 	}

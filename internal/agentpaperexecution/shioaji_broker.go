@@ -127,11 +127,23 @@ func (b *ShioajiBroker) ReferencePrice(ctx context.Context, contract string) (fl
 }
 
 func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSnapshot, error) {
+	return b.snapshot(ctx, cycleID, false)
+}
+
+func (b *ShioajiBroker) SnapshotForNewRisk(ctx context.Context, cycleID string) (AccountSnapshot, error) {
+	return b.snapshot(ctx, cycleID, true)
+}
+
+func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrders bool) (AccountSnapshot, error) {
 	if cycleID != b.cycleID {
 		return AccountSnapshot{}, ErrInvalidRequest
 	}
 	output := filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
-	result, err := b.run(ctx, "simulation-snapshot", "--context", b.contextPath, "--output", output, "--format", "json")
+	arguments := []string{"--context", b.contextPath, "--output", output, "--format", "json"}
+	if checkOrders {
+		arguments = append(arguments, "--check-orders")
+	}
+	result, err := b.run(ctx, "simulation-snapshot", arguments...)
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
@@ -147,7 +159,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	var snapshot simulationSnapshot
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&snapshot); err != nil || snapshot.SchemaVersion != 1 || snapshot.SnapshotID == "" || snapshot.SourceTool != "broker" || !snapshot.Verified || snapshot.Environment != "simulation" || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture || !snapshot.IdentifiersRedacted || snapshot.ActiveStopConditions == nil {
+	if err = decoder.Decode(&snapshot); err != nil || snapshot.SchemaVersion != 1 || snapshot.SnapshotID == "" || snapshot.SourceTool != "broker" || !snapshot.Verified || snapshot.Environment != "simulation" || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture || !snapshot.IdentifiersRedacted || snapshot.ActiveStopConditions == nil || snapshot.OrderCount < 0 || snapshot.ActiveOrderCount < 0 || snapshot.UnknownOrderCount < 0 || snapshot.ActiveOrderCount > snapshot.OrderCount || snapshot.UnknownOrderCount > snapshot.OrderCount || checkOrders && !snapshot.OrdersVerified {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact invalid", ErrBrokerStateUnknown)
 	}
 	asOf, err := time.Parse(time.RFC3339Nano, snapshot.AsOf)
@@ -173,7 +185,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if available < 0 {
 		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
+	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), OrdersVerified: snapshot.OrdersVerified, ActiveOrderCount: snapshot.ActiveOrderCount, UnknownOrderCount: snapshot.UnknownOrderCount, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
@@ -541,6 +553,10 @@ type simulationSnapshot struct {
 	PositionCount         int                  `json:"position_count"`
 	DailyUnrealizedPNL    float64              `json:"daily_unrealized_pnl"`
 	ActiveStopConditions  []string             `json:"active_stop_conditions"`
+	OrdersVerified        bool                 `json:"orders_verified"`
+	OrderCount            int                  `json:"order_count"`
+	ActiveOrderCount      int                  `json:"active_order_count"`
+	UnknownOrderCount     int                  `json:"unknown_order_count"`
 	ShioajiVersion        string               `json:"shioaji_version"`
 	IdentifiersRedacted   bool                 `json:"identifiers_redacted"`
 }

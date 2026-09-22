@@ -100,12 +100,12 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		defer broker.Cleanup()
 	}
 	stage = "broker_snapshot"
-	position, err := broker.Snapshot(ctx, cycleID)
+	position, err := broker.SnapshotForNewRisk(ctx, cycleID)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
 	}
 	now = config.Now().In(agentTaipei())
-	if !validSnapshot(position, now) {
+	if !validSnapshot(position, now) || !position.OrdersVerified || position.ActiveOrderCount != 0 || position.UnknownOrderCount != 0 {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	stage = "market_evidence"

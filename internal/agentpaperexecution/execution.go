@@ -69,6 +69,9 @@ type AccountSnapshot struct {
 	Position              int
 	CurrentTotalContracts int
 	NetByContract         map[string]int
+	OrdersVerified        bool
+	ActiveOrderCount      int
+	UnknownOrderCount     int
 	DailyRealizedPNLTWD   float64
 	DailyUnrealizedPNLTWD float64
 	ActiveStopConditions  []string
@@ -121,6 +124,21 @@ type Broker interface {
 	Reconcile(context.Context, string) (OrderStatus, error)
 	Cancel(context.Context, string) (OrderStatus, error)
 	KnownOrder(string) bool
+}
+
+type newRiskSnapshotBroker interface {
+	SnapshotForNewRisk(context.Context, string) (AccountSnapshot, error)
+}
+
+func snapshotForNewRisk(ctx context.Context, broker Broker, cycleID string) (AccountSnapshot, error) {
+	if source, ok := broker.(newRiskSnapshotBroker); ok {
+		return source.SnapshotForNewRisk(ctx, cycleID)
+	}
+	snapshot, err := broker.Snapshot(ctx, cycleID)
+	if err != nil || !snapshot.OrdersVerified {
+		return AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	return snapshot, nil
 }
 
 type Journal interface {
@@ -256,8 +274,8 @@ func snapshotContractCount(snapshot AccountSnapshot) int {
 	return int(math.Abs(float64(snapshot.Position)))
 }
 
-func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time, reconciled bool) (multidaypaper.AccountSnapshot, error) {
-	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD <= 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.BrokerAvailableTWD > snapshot.BrokerEquityTWD || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !reconciled {
+func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidaypaper.AccountSnapshot, error) {
+	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD <= 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.BrokerAvailableTWD > snapshot.BrokerEquityTWD || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	total := 0
