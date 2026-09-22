@@ -147,7 +147,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	var snapshot simulationSnapshot
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&snapshot); err != nil || snapshot.SourceTool != "broker" || !snapshot.Verified || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture {
+	if err = decoder.Decode(&snapshot); err != nil || snapshot.SchemaVersion != 1 || snapshot.SnapshotID == "" || snapshot.SourceTool != "broker" || !snapshot.Verified || snapshot.Environment != "simulation" || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture || !snapshot.IdentifiersRedacted || snapshot.ActiveStopConditions == nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact invalid", ErrBrokerStateUnknown)
 	}
 	asOf, err := time.Parse(time.RFC3339Nano, snapshot.AsOf)
@@ -161,12 +161,19 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if snapshot.CurrentTotalContracts != int(math.Abs(float64(position))) {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position total mismatch", ErrBrokerStateUnknown)
 	}
+	brokerEquity, brokerAvailable := snapshot.Equity, snapshot.AvailableMargin
+	if math.IsNaN(brokerEquity) || math.IsInf(brokerEquity, 0) || brokerEquity <= 0 || math.IsNaN(brokerAvailable) || math.IsInf(brokerAvailable, 0) || brokerAvailable < 0 || brokerAvailable > brokerEquity {
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
+	}
+	// Existing day Paper remains bound to its approved TWD 200,000 mandate.
+	// The actual simulation account values are separate inputs for the future
+	// account-wide portfolio gate; callers cannot silently swap the two bases.
 	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + pnl
 	available := equity - math.Abs(float64(position))*31_800
 	if available < 0 {
-		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
+		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl, PositionProduct: positionProduct, PositionContract: positionContract, AverageEntryPriceTWD: entryPrice, MarkPriceTWD: markPrice}, nil
+	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: positionProduct, PositionContract: positionContract, AverageEntryPriceTWD: entryPrice, MarkPriceTWD: markPrice}, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {

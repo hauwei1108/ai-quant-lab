@@ -97,6 +97,57 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 	}
 }
 
+func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	cycleID := "agent-paper-20260921"
+	output := filepath.Join(workspace, "risk", "snapshots", cycleID+"-simulation-"+at.Format("20060102T150405.000000000")+".json")
+	if err := os.MkdirAll(filepath.Dir(output), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	source := simulationSnapshot{
+		SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano),
+		SchemaVersion: 1, SnapshotID: "broker-account-across-days", Environment: "simulation",
+		Equity: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
+		DailyRealizedPNL: 1_250, DailyUnrealizedPNL: 50, IdentifiersRedacted: true,
+		ActiveStopConditions: []string{}, Positions: []simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50}},
+	}
+	raw, err := json.Marshal(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(output, append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(workspace, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := json.Marshal(map[string]any{
+		"schema_version": "1", "tool": "broker", "command": "simulation-snapshot", "status": "ok",
+		"data": map[string]any{"production_accessed": false, "artifact": filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{
+		RepositoryRoot: root, WorkspaceRoot: workspace, CycleID: cycleID, TaskID: "multi-day-paper",
+		Now: func() time.Time { return at }, HostTool: &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = broker.Cleanup() })
+	snapshot, err := broker.Snapshot(context.Background(), cycleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SnapshotID != source.SnapshotID || snapshot.EquityTWD != 201_300 || snapshot.AvailableMarginTWD != 169_500 || snapshot.AccountHighWaterTWD != 201_300 || snapshot.BrokerEquityTWD != 213_500 || snapshot.BrokerAvailableTWD != 181_700 || snapshot.Position != 1 || snapshot.DailyRealizedPNLTWD != 1_250 || snapshot.DailyUnrealizedPNLTWD != 50 || snapshot.ActiveStopConditions == nil {
+		t.Fatalf("mandate and Broker account facts were mixed or lost: %+v", snapshot)
+	}
+}
+
 func TestProfitLossObservationUsesPrivateContextAndOnlyReadCommand(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")

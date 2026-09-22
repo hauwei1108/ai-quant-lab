@@ -55,11 +55,14 @@ type Request struct {
 }
 
 type AccountSnapshot struct {
+	SnapshotID            string
 	Verified              bool
 	AsOf                  time.Time
 	EquityTWD             float64
 	AccountHighWaterTWD   float64
 	AvailableMarginTWD    float64
+	BrokerEquityTWD       float64
+	BrokerAvailableTWD    float64
 	Position              int
 	DailyRealizedPNLTWD   float64
 	DailyUnrealizedPNLTWD float64
