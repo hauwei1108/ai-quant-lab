@@ -1,0 +1,29 @@
+{
+  "strategy_id": "tmf-securities-lending-fee-sideway-rebound-provisional",
+  "version": "0.1.0",
+  "stage": "provisional_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-09-22T23:33:27.028430+08:00",
+      "evidence": "106449ebf4f3cab4969b2a9f36b4185573e1a51bf9122d4e488e4c0015872694"
+    },
+    {
+      "from": "idea",
+      "to": "provisional_paper",
+      "at": "2026-09-22T23:39:47.661249+08:00",
+      "event": "provisional_paper_admitted",
+      "evidence": "f07b76f6422e4cdcaf6aa9b20068e19b2d46b02a4281f4b648902bf77ed06e01"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "qualification_authority": false,
+  "provisional_paper_admission": {
+    "path": "workspace/validation/provisional-paper/tmf-securities-lending-fee-sideway-rebound-provisional-0.1.0.json",
+    "sha256": "f07b76f6422e4cdcaf6aa9b20068e19b2d46b02a4281f4b648902bf77ed06e01"
+  },
+  "paper_activated": false,
+  "live_eligible": false
+}

@@ -282,3 +282,10 @@ strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.1.json -te
 workspace/research/cycles/research-20260916-tmf-paper-day-candidates/**/*.yaml -text
 workspace/research/cycles/research-20260915-bull-trend-paper-stop/*.yaml -text
 workspace/context/tmf-paper-candidate-preparation-20260916.yaml -text
+
+workspace/validation/provisional-paper/tmf-government-bank-support-sideway-rebound-provisional-0.1.0.json -text
+strategies/library/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.yaml -text
+strategies/state/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.json -text
+workspace/validation/provisional-paper/tmf-securities-lending-fee-sideway-rebound-provisional-0.1.0.json -text
+strategies/library/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.yaml -text
+strategies/state/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.json -text

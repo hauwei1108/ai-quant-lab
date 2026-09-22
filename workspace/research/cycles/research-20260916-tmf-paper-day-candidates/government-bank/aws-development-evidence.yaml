@@ -1,0 +1,51 @@
+aws_development_evidence_schema_version: 1
+record_type: manually_curated_research_summary_of_verified_AWS_artifacts
+created_at: '2026-09-22T23:33:25.566687+08:00'
+environment: aws_development
+runtime_image: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:c71ecc793f61bd70b9e9644a69bda84fbabbbca3d9f00d06027693fb6655fe4d
+frozen_subject:
+  hypothesis: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/government-bank/hypothesis-0.1.0.yaml
+  hypothesis_sha256: 7455064bc843864da061dc5dbe0ff263e08b8056142a7768210cb9ca940b6cdc
+  hypothesis_id: tmf-government-bank-support-sideway-rebound-provisional
+  version: 0.1.0
+  product: TMF
+  evaluation_period:
+    start: '2024-07-30'
+    end: '2025-07-23'
+integrity:
+  data_integrity_passed: true
+  future_signal_observations_used: 0
+  missing_execution_sessions: 0
+  missing_signal_sessions: 0
+  end_of_day_open_positions: 0
+  export_hashes_verified: true
+limitations:
+- Both baseline and stress are negative; this does not establish a profitable edge.
+- Historical sample reuse is exploratory and not independent OOS or formal Qualification.
+- Historical executions use explicit minute-price proxies, not observed Broker fills.
+- Two calendar-gap sessions were skipped under the frozen rule, not filled by inference.
+- This summary is not Paper activation or Risk/Broker authority.
+baseline:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/35056424620
+  ssm_status: Success
+  ssm_response_code: 0
+  run_id: bt-d4cf8fbdf35b4ab84fa3
+  artifact_sha256: a75bbfe9a20c575b218f2650c2e287b9887c4bc2679a04199804b0aa5581cc75
+  cost_points_per_side: 6
+  metrics:
+    round_trips: 23
+    net_pnl_points: -158
+    net_without_largest_winner_points: -567
+    end_of_day_open_positions: 0
+stress:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/35056679209
+  ssm_status: Success
+  ssm_response_code: 0
+  run_id: bt-bfc5cfa3ce01cec1dae0
+  artifact_sha256: 5cedca974a26d2325fce3011b529920f8ccab49fbdb2b5389f9ebfd49c32a118
+  cost_points_per_side: 8
+  metrics:
+    round_trips: 23
+    net_pnl_points: -250
+    net_without_largest_winner_points: -655
+    end_of_day_open_positions: 0

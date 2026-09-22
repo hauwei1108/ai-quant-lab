@@ -1,0 +1,30 @@
+paper_signal_contract_schema_version: 2
+strategy_id: tmf-securities-lending-fee-sideway-rebound-provisional
+version: 0.1.0
+status: frozen
+product: TMF
+session: day
+execution_hypothesis_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/lending-fee/hypothesis-0.1.0.yaml
+  sha256: e915198104ebfbef2a08d23f4ef00798344bd02ece0ca79f8c05f674e698c223
+signal:
+  opening_gap_filter: none
+  information_order: frozen_previous_completed_TX_signal_and_auxiliary_facts
+exit_schedule:
+  primary_flatten_at: '13:43'
+  independent_safety_at: '13:44'
+risk:
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_cost_buffer_twd: 160
+  maximum_planned_loss_twd: 3960
+  absolute_paper_cap_twd: 4000
+  simulation: true
+  live_effect: none
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING
+qualification_authority: false
+paper_effect: none_until_bound_runtime_rehearsal
+live_effect: none

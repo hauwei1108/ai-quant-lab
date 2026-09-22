@@ -1807,6 +1807,7 @@ def command_register(args: argparse.Namespace):
         target.write_text(
             yaml.safe_dump(registration, allow_unicode=True, sort_keys=False),
             encoding="utf-8",
+            newline="\n",
         )
     lifecycle_path = state_path(strategy_id, version)
     if not lifecycle_path.exists():
@@ -1831,6 +1832,7 @@ def command_register(args: argparse.Namespace):
             )
             + "\n",
             encoding="utf-8",
+            newline="\n",
         )
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     return wrap(
