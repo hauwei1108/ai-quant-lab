@@ -19,14 +19,28 @@ class FuturePaperContractsTest(unittest.TestCase):
         contract = load("workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml")
 
         self.assertEqual(policy["status"], "active_for_candidate_admission_runtime_release_pending")
-        self.assertEqual(policy["historical_entry"]["minimum_complete_round_trips"], 8)
+        self.assertEqual(
+            policy["historical_entry"]["complete_round_trips"],
+            "nonnegative_observation_count_required",
+        )
         self.assertEqual(policy["absolute_maximum_planned_loss_twd"], 4000)
-        self.assertEqual(policy["historical_entry"]["maximum_evidence_gaps"], 1)
         self.assertEqual(policy["historical_entry"]["formal_evidence_environment"], "aws_development")
-        self.assertTrue(policy["historical_entry"]["stress_cost_net_positive"])
-        self.assertTrue(policy["historical_entry"]["net_without_largest_winner_positive"])
+        self.assertEqual(
+            policy["historical_entry"]["stress_cost_net_effect"],
+            "disclose_nonpositive_research_limitation_only",
+        )
+        self.assertEqual(
+            set(policy["historical_entry"]["allowed_evidence_gaps"]),
+            {
+                "complete_round_trips_8_to_11",
+                "recent_window_duration_insufficient",
+                "fewer_than_8_complete_round_trips",
+                "no_qualifying_historical_trades",
+            },
+        )
         self.assertEqual(policy["paper_observation"]["cash_effect"], "record_and_automatic_fifo_requeue")
-        self.assertEqual(policy["roster"]["maximum_strategies"], 5)
+        self.assertEqual(policy["roster"]["maximum_strategies"], 7)
+        self.assertEqual(contract["roster"]["maximum_strategies"], 7)
         self.assertEqual(policy["roster"]["revalidation_complete_trades"], 10)
         self.assertEqual(policy["roster"]["revalidation_calendar_days"], 90)
         self.assertFalse(policy["live_transition"]["automatic_live_activation"])

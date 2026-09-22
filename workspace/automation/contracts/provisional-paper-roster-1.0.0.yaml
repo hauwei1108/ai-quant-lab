@@ -15,7 +15,7 @@ selection:
   multiple_provisional_signals_effect: first_fifo_only
   no_valid_selection_effect: cash
 roster:
-  maximum_strategies: 5
+  maximum_strategies: 7
   completed_observation_admission: automatic_equal_status
   full_effect: fifo_wait
   short_term_ranking_or_eviction: forbidden

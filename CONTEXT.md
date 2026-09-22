@@ -21,7 +21,7 @@ _Avoid_: 每日任選策略、看完訊號再挑答案
 _Avoid_: 全策略庫、未凍結規則清單、盤中任意換策略
 
 **暫定 Paper 候選（Provisional Paper Candidate）**：
-成本、資料、規則與風險皆可驗證，但歷史交易次數或近期樣本仍有且只有一項不足的凍結策略版本；它可先接受 Simulation Paper 執行觀察，但不因此取得正式 Qualification 或 Live 權限。
+成本、資料、規則與風險皆可驗證，但歷史交易次數、近期樣本或成本後表現仍有限制的凍結策略版本；限制必須如實揭露，但不取代 Simulation Paper 對真實資料、委託與退出的觀察，也不因此取得正式 Qualification 或 Live 權限。
 _Avoid_: 回測為正就上 Paper、低標合格策略
 
 **多日策略路線（Multi-day Strategy Lane）**：
