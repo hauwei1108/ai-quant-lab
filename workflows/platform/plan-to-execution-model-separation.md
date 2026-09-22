@@ -2,17 +2,17 @@
 
 ## 目的
 
-讓重大方向先由人類確認，已批准範圍內的實作則由 Agent 直接完成。Agent 交接是協作訊息，不是獨立治理平台。
+依 `AGENTS.md`「新需求與設計變動 Grill 鐵律」先完成 BA 需求分析與 SA 系統分析／設計，讓 Owner 確認方案後，再由 Agent 完成實作與驗證。這是所有新需求的常態方式；深度依影響調整，不額外建立角色、文件或核准平台。已確認方案內的實作細節直接處理，既有授權與緊急安全例外沿用該鐵律。
 
 ## Development
 
 適用於已批准 Scope 與外部 Contract 內的局部、可回復變更：
 
-1. 依 `AGENTS.md` 主線規則，先用一句話寫明使用者目標、指定對象與完成條件，再調查最短實現路徑。把必要缺口與尚未決定的重大差異集中呈現；不得等部署數輪後才揭露最初即可查明的阻塞。
+1. 依已確認的 BA／SA 方案，固定使用者目標、指定對象與完成條件，沿用已查明的最短實現路徑及既有有效證據；不得以逐步開發取代事前分析，也不得重跑未受影響的研究或驗證。
 2. 若使用多個 Agent，write set 不得重疊；共享 Contract 由單一 Agent 修改。
 3. 修改前逐項確認 write set 直接服務此次完成條件；無直接依賴的改善只留 ISSUE。完成變更後先回報主目標狀態與剩餘工作，再列 changed paths、測試與 blocker。
 4. 父 Agent 重新讀取實際 diff並重跑目標測試。
-5. Contract、權限、部署或 Scope 漂移時停止並升級。
+5. 發現原方案外的整段工作、主要設計改變、Contract／權限／部署／Scope 漂移或工時明顯超出估計時，依 `AGENTS.md` 先說明並修訂方案，只停止相依部分；Owner 確認前不自行追加。原方案內的局部修正與既有驗證分流不因此擴大。
 
 Development 不需要 Repository Handoff、Parent Report、Handoff SHA、fanout batch、commit／remote binding、全域 Audit或 Operational QA。
 
