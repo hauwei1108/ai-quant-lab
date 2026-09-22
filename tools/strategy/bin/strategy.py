@@ -1804,16 +1804,14 @@ def command_register(args: argparse.Namespace):
             },
             "candidate": candidate,
         }
-        target.write_text(
-            yaml.safe_dump(registration, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-            newline="\n",
+        target.write_bytes(
+            yaml.safe_dump(registration, allow_unicode=True, sort_keys=False).encode("utf-8")
         )
     lifecycle_path = state_path(strategy_id, version)
     if not lifecycle_path.exists():
         lifecycle_path.parent.mkdir(parents=True, exist_ok=True)
-        lifecycle_path.write_text(
-            json.dumps(
+        lifecycle_path.write_bytes(
+            (json.dumps(
                 {
                     "strategy_id": strategy_id,
                     "version": version,
@@ -1830,9 +1828,7 @@ def command_register(args: argparse.Namespace):
                 ensure_ascii=False,
                 indent=2,
             )
-            + "\n",
-            encoding="utf-8",
-            newline="\n",
+            + "\n").encode("utf-8")
         )
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     return wrap(
