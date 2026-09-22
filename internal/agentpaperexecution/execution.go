@@ -9,17 +9,20 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 )
 
 var (
-	ErrInvalidRequest       = errors.New("Agent Paper execution request invalid")
-	ErrBrokerStateUnknown   = errors.New("Agent Paper Broker state unknown")
-	ErrRiskRejected         = errors.New("Agent Paper Risk rejected")
-	ErrFinalPositionNotFlat = errors.New("Agent Paper final position is not flat")
-	sha256Pattern           = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	ErrInvalidRequest        = errors.New("Agent Paper execution request invalid")
+	ErrBrokerStateUnknown    = errors.New("Agent Paper Broker state unknown")
+	ErrRiskRejected          = errors.New("Agent Paper Risk rejected")
+	ErrFinalPositionNotFlat  = errors.New("Agent Paper final position is not flat")
+	sha256Pattern            = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	portfolioContractPattern = regexp.MustCompile(`^TMF[0-9]{6}$`)
 )
 
 var brokerStateRetryDelay = 20 * time.Second
@@ -64,6 +67,8 @@ type AccountSnapshot struct {
 	BrokerEquityTWD       float64
 	BrokerAvailableTWD    float64
 	Position              int
+	CurrentTotalContracts int
+	NetByContract         map[string]int
 	DailyRealizedPNLTWD   float64
 	DailyUnrealizedPNLTWD float64
 	ActiveStopConditions  []string
@@ -134,7 +139,7 @@ func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot
 		order.ProtectiveStopTWD = protectiveStopPrice(request, side, referencePrice)
 		order.PlannedLossTWD = request.ProtectiveStopLossTWD
 	}
-	riskSnapshot := paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: snapshot.Verified, AsOf: snapshot.AsOf, EquityTWD: snapshot.EquityTWD, AccountHighWaterTWD: snapshot.AccountHighWaterTWD, AvailableMarginTWD: snapshot.AvailableMarginTWD, CurrentTotalContracts: int(math.Abs(float64(snapshot.Position))), DailyRealizedPNLTWD: snapshot.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: snapshot.DailyUnrealizedPNLTWD, ActiveStopConditions: append([]string(nil), snapshot.ActiveStopConditions...)}
+	riskSnapshot := paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: snapshot.Verified, AsOf: snapshot.AsOf, EquityTWD: snapshot.EquityTWD, AccountHighWaterTWD: snapshot.AccountHighWaterTWD, AvailableMarginTWD: snapshot.AvailableMarginTWD, CurrentTotalContracts: snapshotContractCount(snapshot), DailyRealizedPNLTWD: snapshot.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: snapshot.DailyUnrealizedPNLTWD, ActiveStopConditions: append([]string(nil), snapshot.ActiveStopConditions...)}
 	decision, err := paperrisk.EvaluateTMFPolicy13(ctx, paperrisk.TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: riskSnapshot, Order: order, EvaluatedAt: at, Evidence: evidence, MaximumPlannedLossTWD: request.MaximumPlannedLossTWD})
 	if err != nil {
 		return decision, err
@@ -240,7 +245,41 @@ func retryBrokerSnapshot(ctx context.Context, operation func() (AccountSnapshot,
 }
 
 func validSnapshot(snapshot AccountSnapshot, at time.Time) bool {
-	return snapshot.Verified && !snapshot.AsOf.IsZero() && !snapshot.AsOf.After(at) && at.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.EquityTWD > 0 && snapshot.AccountHighWaterTWD >= paperrisk.TMFCapitalTWD && snapshot.AvailableMarginTWD >= 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && snapshot.Position >= -1 && snapshot.Position <= 1
+	total := snapshotContractCount(snapshot)
+	return snapshot.Verified && !snapshot.AsOf.IsZero() && !snapshot.AsOf.After(at) && at.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.EquityTWD > 0 && snapshot.AccountHighWaterTWD >= paperrisk.TMFCapitalTWD && snapshot.AvailableMarginTWD >= 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && snapshot.Position >= -1 && snapshot.Position <= 1 && total == int(math.Abs(float64(snapshot.Position))) && total <= 1
+}
+
+func snapshotContractCount(snapshot AccountSnapshot) int {
+	if snapshot.CurrentTotalContracts != 0 || snapshot.Position == 0 {
+		return snapshot.CurrentTotalContracts
+	}
+	return int(math.Abs(float64(snapshot.Position)))
+}
+
+func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time, reconciled bool) (multidaypaper.AccountSnapshot, error) {
+	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD <= 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.BrokerAvailableTWD > snapshot.BrokerEquityTWD || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !reconciled {
+		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	total := 0
+	for contract, count := range snapshot.NetByContract {
+		month, err := time.Parse("200601", strings.TrimPrefix(contract, "TMF"))
+		if !portfolioContractPattern.MatchString(contract) || err != nil || month.Format("200601") != strings.TrimPrefix(contract, "TMF") || count == 0 || count < -2 || count > 2 {
+			return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
+		}
+		total += int(math.Abs(float64(count)))
+	}
+	if total != snapshot.CurrentTotalContracts {
+		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	return multidaypaper.AccountSnapshot{SnapshotID: snapshot.SnapshotID, CapturedAt: snapshot.AsOf, VerifiedEquityTWD: int64(math.Floor(snapshot.BrokerEquityTWD)), EquityVerified: true, Reconciled: true, NetByContract: copyContractNet(snapshot.NetByContract), ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...)}, nil
+}
+
+func copyContractNet(source map[string]int) map[string]int {
+	result := make(map[string]int, len(source))
+	for contract, count := range source {
+		result[contract] = count
+	}
+	return result
 }
 func validOrderIdentity(status OrderStatus, id string) bool { return status.ClientOrderID == id }
 func validFilled(status OrderStatus, id string) bool {

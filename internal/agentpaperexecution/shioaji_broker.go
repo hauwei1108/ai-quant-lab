@@ -154,11 +154,11 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot timestamp invalid", ErrBrokerStateUnknown)
 	}
-	position, pnl, positionProduct, positionContract, entryPrice, markPrice, err := simulationTMFPosition(snapshot.Positions)
+	summary, err := simulationTMFAccount(snapshot.Positions)
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position invalid", ErrBrokerStateUnknown)
 	}
-	if snapshot.CurrentTotalContracts != int(math.Abs(float64(position))) {
+	if snapshot.CurrentTotalContracts != summary.TotalContracts {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position total mismatch", ErrBrokerStateUnknown)
 	}
 	brokerEquity, brokerAvailable := snapshot.Equity, snapshot.AvailableMargin
@@ -168,12 +168,12 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	// Existing day Paper remains bound to its approved TWD 200,000 mandate.
 	// The actual simulation account values are separate inputs for the future
 	// account-wide portfolio gate; callers cannot silently swap the two bases.
-	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + pnl
-	available := equity - math.Abs(float64(position))*31_800
+	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + summary.PNL
+	available := equity - float64(summary.TotalContracts)*31_800
 	if available < 0 {
 		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: positionProduct, PositionContract: positionContract, AverageEntryPriceTWD: entryPrice, MarkPriceTWD: markPrice}, nil
+	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
@@ -554,28 +554,60 @@ type simulationPosition struct {
 	PNL       float64 `json:"pnl"`
 }
 
-func simulationTMFPosition(positions []simulationPosition) (int, float64, string, string, float64, float64, error) {
-	position, pnl := 0, 0.0
-	var observed simulationPosition
+type simulationTMFAccountSummary struct {
+	Position       int
+	TotalContracts int
+	NetByContract  map[string]int
+	PNL            float64
+	Product        string
+	Contract       string
+	EntryPrice     float64
+	MarkPrice      float64
+}
+
+func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountSummary, error) {
+	result := simulationTMFAccountSummary{NetByContract: map[string]int{}}
+	byContract := map[string]simulationPosition{}
 	for _, item := range positions {
-		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || item.Quantity != 1 || (item.Direction != "Buy" && item.Direction != "Sell") {
-			return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
+		quantity := int(item.Quantity)
+		month, monthErr := time.Parse("200601", strings.TrimPrefix(strings.ToUpper(item.Code), "TMF"))
+		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || len(item.Code) != 9 || monthErr != nil || month.Format("200601") != item.Code[3:] || item.Quantity != float64(quantity) || quantity < 1 || quantity > 2 || (item.Direction != "Buy" && item.Direction != "Sell") || math.IsNaN(item.PNL) || math.IsInf(item.PNL, 0) || item.Price <= 0 || item.LastPrice <= 0 || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || math.IsNaN(item.LastPrice) || math.IsInf(item.LastPrice, 0) {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
 		}
-		observed = item
+		delta := quantity
 		if item.Direction == "Buy" {
-			position++
+			result.Position += quantity
 		} else {
-			position--
+			result.Position -= quantity
+			delta = -quantity
 		}
-		pnl += item.PNL
+		result.TotalContracts += quantity
+		result.NetByContract[item.Code] += delta
+		result.PNL += item.PNL
+		byContract[item.Code] = item
 	}
-	if position < -1 || position > 1 {
+	if result.TotalContracts > 2 {
+		return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+	}
+	for contract, count := range result.NetByContract {
+		if count == 0 {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+		}
+		if len(result.NetByContract) == 1 {
+			observed := byContract[contract]
+			result.Product, result.Contract = "TMF", contract
+			result.EntryPrice, result.MarkPrice = observed.Price, observed.LastPrice
+		}
+	}
+	return result, nil
+}
+
+func simulationTMFPosition(positions []simulationPosition) (int, float64, string, string, float64, float64, error) {
+	result, err := simulationTMFAccount(positions)
+	if err != nil || result.TotalContracts > 1 {
 		return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
 	}
-	if len(positions) != 1 || position == 0 {
-		return position, pnl, "", "", 0, 0, nil
-	}
-	return position, pnl, "TMF", observed.Code, observed.Price, observed.LastPrice, nil
+	return result.Position, result.PNL, result.Product, result.Contract, result.EntryPrice, result.MarkPrice, nil
 }
 
 func matchesPaperArtifactPath(artifact, output, workspaceRoot string) bool {

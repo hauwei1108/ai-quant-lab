@@ -104,7 +104,8 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
 	}
-	if !position.Verified {
+	now = config.Now().In(agentTaipei())
+	if !validSnapshot(position, now) {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	stage = "market_evidence"

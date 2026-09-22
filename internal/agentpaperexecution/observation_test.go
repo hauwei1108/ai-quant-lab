@@ -148,6 +148,48 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	}
 }
 
+func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(t *testing.T) {
+	summary, err := simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 2, Price: 1_000, LastPrice: 1_005, PNL: 100},
+	})
+	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || summary.NetByContract["TMF202609"] != 2 {
+		t.Fatalf("same-contract two-lane summary=%+v err=%v", summary, err)
+	}
+	summary, err = simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50},
+		{Code: "TMF202610", Direction: "Buy", Quantity: 1, Price: 1_010, LastPrice: 1_015, PNL: 50},
+	})
+	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || len(summary.NetByContract) != 2 || summary.Contract != "" {
+		t.Fatalf("cross-contract two-lane summary=%+v err=%v", summary, err)
+	}
+	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 3}}); err == nil {
+		t.Fatal("account snapshot accepted more than the approved two contracts")
+	}
+}
+
+func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
+	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, BrokerEquityTWD: 240000.75, BrokerAvailableTWD: 176400, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
+	if _, err := portfolioAccountSnapshot(source, at, false); err == nil {
+		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
+	}
+	converted, err := portfolioAccountSnapshot(source, at, true)
+	if err != nil || converted.VerifiedEquityTWD != 240000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
+		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
+	}
+}
+
+func TestLegacyDaySnapshotCannotMistakeTwoContractSpreadForFlat(t *testing.T) {
+	at := time.Date(2026, 9, 21, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	snapshot := AccountSnapshot{
+		Verified: true, AsOf: at, EquityTWD: 200000, AccountHighWaterTWD: 200000, AvailableMarginTWD: 136400,
+		Position: 0, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 1, "TMF202610": -1},
+	}
+	if validSnapshot(snapshot, at) {
+		t.Fatal("legacy day input treated a two-contract spread as a verified flat account")
+	}
+}
+
 func TestProfitLossObservationUsesPrivateContextAndOnlyReadCommand(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")

@@ -109,6 +109,14 @@ func TestNewRiskAllowsOnePositionPerLaneWithinAggregateLimit(t *testing.T) {
 	}
 }
 
+func TestNewRiskRejectsAnAccountLevelStop(t *testing.T) {
+	account := snapshot(200_000, nil)
+	account.ActiveStopConditions = []string{"paper_equity_depleted"}
+	if gate := GateNewRisk(Book{}, account, request(DayLane, Long, 3_000)); gate.Allowed || !contains(gate.Reasons, "account_stop_active") {
+		t.Fatalf("account stop did not block new risk: %+v", gate)
+	}
+}
+
 func TestNewMultiDayPositionCannotSilentlyNetAnExistingIntradayPosition(t *testing.T) {
 	book := Book{Day: &Position{PositionID: "day-position", Lane: DayLane, StrategyID: "day", StrategyVersion: "1", ContractID: "TMF202609", Side: Short, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: testNow, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: 0.70}}
 	account := snapshot(200_000, map[string]int{"TMF202609": -1})
