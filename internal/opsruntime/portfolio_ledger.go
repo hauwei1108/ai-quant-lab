@@ -1,6 +1,7 @@
 package opsruntime
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,8 +16,9 @@ const portfolioLedgerEvent = "paper.portfolio_ledger"
 const portfolioLedgerKey = "tmf-paper-portfolio"
 
 type PortfolioLedger struct {
-	Revision uint64               `json:"revision"`
-	State    multidaypaper.Ledger `json:"state"`
+	Revision uint64                `json:"revision"`
+	State    multidaypaper.Ledger  `json:"state"`
+	Pending  *PortfolioOrderIntent `json:"pending_order_intent,omitempty"`
 }
 
 type PortfolioLedgerUpdate struct {
@@ -34,6 +36,22 @@ type PortfolioLedgerUpdate struct {
 	ResetStrategyVersion string
 	ResetObservedAt      time.Time
 	Account              *multidaypaper.AccountSnapshot
+	Intent               *PortfolioOrderIntent
+	CancelClientOrderID  string
+}
+
+type PortfolioOrderIntent struct {
+	ClientOrderID   string                        `json:"client_order_id"`
+	CycleID         string                        `json:"cycle_id"`
+	TaskID          string                        `json:"task_id"`
+	PositionEffect  string                        `json:"position_effect"`
+	Lane            multidaypaper.Lane            `json:"lane"`
+	AuthorizedAt    time.Time                     `json:"authorized_at"`
+	Before          multidaypaper.AccountSnapshot `json:"before"`
+	Opening         multidaypaper.OpenRequest     `json:"opening,omitempty"`
+	RuleSHA256      string                        `json:"rule_sha256"`
+	StopPricePoints float64                       `json:"stop_price_points,omitempty"`
+	CostsTWD        float64                       `json:"costs_twd"`
 }
 
 type PortfolioOpenConfirmation struct {
@@ -51,7 +69,9 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		(input.Close != nil) != (input.Reason == "confirmed_close") ||
 		(input.TradingDate != "" || !input.SessionClosedAt.IsZero()) != (input.Reason == "completed_trading_date") ||
 		(input.ResetStrategyID != "" || input.ResetStrategyVersion != "" || !input.ResetObservedAt.IsZero()) != (input.Reason == "completed_trend_reset") ||
-		(input.Account != nil) != (input.Reason == "verified_account_snapshot") {
+		(input.Account != nil) != (input.Reason == "verified_account_snapshot") ||
+		(input.Intent != nil) != (input.Reason == "authorized_order_intent") ||
+		(input.CancelClientOrderID != "") != (input.Reason == "cancelled_order_intent") {
 		return previous, ErrConflict
 	}
 	switch input.Reason {
@@ -82,6 +102,8 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		return previous.ObserveTrendReset(input.ResetStrategyID, input.ResetStrategyVersion, input.ResetObservedAt, true), nil
 	case "verified_account_snapshot":
 		return previous.ObserveVerifiedAccount(*input.Account, input.At)
+	case "authorized_order_intent", "cancelled_order_intent":
+		return previous, nil
 	default:
 		return previous, ErrConflict
 	}
@@ -108,7 +130,7 @@ func readPortfolioLedger(ctx context.Context, reader ledgerReader) (PortfolioLed
 		Schema int             `json:"portfolio_ledger_schema_version"`
 		Ledger PortfolioLedger `json:"ledger"`
 	}
-	if json.Unmarshal([]byte(raw), &value) != nil || value.Schema != 1 || value.Ledger.Revision == 0 || value.Ledger.State.Validate() != nil {
+	if json.Unmarshal([]byte(raw), &value) != nil || value.Schema != 1 || value.Ledger.Revision == 0 || value.Ledger.State.Validate() != nil || !validPortfolioPending(value.Ledger) {
 		return PortfolioLedger{}, false, fmt.Errorf("%w: portfolio ledger is invalid", ErrConflict)
 	}
 	return value.Ledger, true, nil
@@ -122,7 +144,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 		return PortfolioLedger{}, ErrConflict
 	}
 	switch input.Reason {
-	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot":
+	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot", "authorized_order_intent", "cancelled_order_intent":
 	default:
 		return PortfolioLedger{}, ErrConflict
 	}
@@ -143,7 +165,34 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 	if err != nil || state.Validate() != nil {
 		return PortfolioLedger{}, fmt.Errorf("%w: invalid portfolio transition", ErrConflict)
 	}
-	updated := PortfolioLedger{Revision: previous.Revision + 1, State: state}
+	updated := PortfolioLedger{Revision: previous.Revision + 1, State: state, Pending: previous.Pending}
+	switch input.Reason {
+	case "authorized_order_intent":
+		if previous.Pending != nil || !validPortfolioIntent(previous.State, *input.Intent, input.At) {
+			return PortfolioLedger{}, fmt.Errorf("%w: invalid portfolio order intent", ErrConflict)
+		}
+		copy := *input.Intent
+		updated.Pending = &copy
+	case "confirmed_open":
+		if !pendingMatchesOpen(previous.Pending, input.Open) {
+			return PortfolioLedger{}, fmt.Errorf("%w: confirmed open lacks its authorized intent", ErrConflict)
+		}
+		updated.Pending = nil
+	case "confirmed_close":
+		if !pendingMatchesClose(previous.Pending, input.Close) {
+			return PortfolioLedger{}, fmt.Errorf("%w: confirmed close lacks its authorized intent", ErrConflict)
+		}
+		updated.Pending = nil
+	case "cancelled_order_intent":
+		if previous.Pending == nil || previous.Pending.ClientOrderID != input.CancelClientOrderID {
+			return PortfolioLedger{}, fmt.Errorf("%w: cancelled intent identity differs", ErrConflict)
+		}
+		updated.Pending = nil
+	default:
+		if previous.Pending != nil && input.Reason != "verified_account_snapshot" {
+			return PortfolioLedger{}, fmt.Errorf("%w: portfolio order intent is pending", ErrConflict)
+		}
+	}
 	if err := s.recordEvent(ctx, tx, portfolioLedgerEvent, input.ReleaseID, "", portfolioLedgerKey, map[string]any{"portfolio_ledger_schema_version": 1, "ledger": updated, "reason": input.Reason, "source_sha256": input.SourceSHA256, "transition": input}, input.At); err != nil {
 		return PortfolioLedger{}, err
 	}
@@ -151,4 +200,48 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 		return PortfolioLedger{}, err
 	}
 	return updated, nil
+}
+
+func validPortfolioPending(ledger PortfolioLedger) bool {
+	return ledger.Pending == nil || validPortfolioIntent(ledger.State, *ledger.Pending, ledger.Pending.AuthorizedAt)
+}
+
+func validPortfolioIntent(state multidaypaper.Ledger, intent PortfolioOrderIntent, at time.Time) bool {
+	if !validIdentifier(intent.ClientOrderID) || !validIdentifier(intent.CycleID) || !validIdentifier(intent.TaskID) || !sha256Pattern.MatchString(intent.RuleSHA256) || intent.AuthorizedAt.IsZero() || intent.AuthorizedAt.After(at) || intent.CostsTWD < 80 {
+		return false
+	}
+	if _, err := state.ObserveVerifiedAccount(intent.Before, intent.AuthorizedAt); err != nil {
+		return false
+	}
+	switch intent.PositionEffect {
+	case "Open":
+		if intent.Lane != intent.Opening.Lane || intent.StopPricePoints <= 0 {
+			return false
+		}
+		return multidaypaper.GateNewRisk(state.Book(), intent.Before, intent.Opening).Allowed
+	case "Close":
+		if intent.StopPricePoints != 0 || intent.Opening.PositionID != "" {
+			return false
+		}
+		if intent.Lane == multidaypaper.DayLane {
+			return state.Book().Day != nil
+		}
+		return intent.Lane == multidaypaper.MultiDayLane && state.Book().MultiDay != nil
+	default:
+		return false
+	}
+}
+
+func pendingMatchesOpen(intent *PortfolioOrderIntent, confirmation *PortfolioOpenConfirmation) bool {
+	return intent != nil && confirmation != nil && intent.PositionEffect == "Open" && intent.ClientOrderID == confirmation.Fill.EntryOrderID && intent.CycleID == confirmation.Fill.EntryCycleID && intent.TaskID == confirmation.Fill.OwnerTaskID && intent.RuleSHA256 == confirmation.Fill.RuleSHA && intent.StopPricePoints == confirmation.Fill.StopPricePoints && intent.CostsTWD == confirmation.Fill.CostsTWD && samePortfolioFact(intent.Before, confirmation.Before) && samePortfolioFact(intent.Opening, confirmation.Request)
+}
+
+func pendingMatchesClose(intent *PortfolioOrderIntent, confirmation *multidaypaper.CloseConfirmation) bool {
+	return intent != nil && confirmation != nil && intent.PositionEffect == "Close" && intent.ClientOrderID == confirmation.CloseOrderID && intent.Lane == confirmation.Lane
+}
+
+func samePortfolioFact(left, right any) bool {
+	leftRaw, leftErr := json.Marshal(left)
+	rightRaw, rightErr := json.Marshal(right)
+	return leftErr == nil && rightErr == nil && bytes.Equal(leftRaw, rightRaw)
 }

@@ -1,11 +1,12 @@
 package agentpaperexecution
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"reflect"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
@@ -89,11 +90,47 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 	return PortfolioEvaluation{Decision: decision, Ledger: ledger, Request: request}, nil
 }
 
+// Authorize writes the exact Risk-approved intent before any Broker submit.
+// A restart can therefore finish reconciliation without recreating a decision.
+func (c *PortfolioCaller) Authorize(ctx context.Context, clientOrderID string, request paperrisk.TMFPortfolioRequest) (PortfolioEvaluation, error) {
+	if c == nil || clientOrderID == "" {
+		return PortfolioEvaluation{}, ErrInvalidRequest
+	}
+	evaluated, err := c.Evaluate(ctx, request)
+	if err != nil || !evaluated.Decision.Allowed() {
+		return evaluated, err
+	}
+	risk := evaluated.Request.Risk
+	intent := opsruntime.PortfolioOrderIntent{
+		ClientOrderID: clientOrderID, CycleID: c.config.CycleID, TaskID: string(risk.Context.TaskID), PositionEffect: string(risk.Order.PositionEffect),
+		Lane: evaluated.Request.Opening.Lane, AuthorizedAt: risk.EvaluatedAt, Before: evaluated.Request.Account,
+		Opening: evaluated.Request.Opening, RuleSHA256: risk.Evidence.SHA256(), CostsTWD: risk.Order.CostsTWD,
+	}
+	if risk.Order.PositionEffect == paperrisk.PositionEffectOpen {
+		intent.StopPricePoints = risk.Order.ProtectiveStopTWD
+	} else {
+		intent.Lane = evaluated.Request.CloseLane
+		intent.Opening = multidaypaper.OpenRequest{}
+	}
+	updated, err := c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
+		ReleaseID: c.config.ReleaseID, ExpectedRevision: evaluated.Ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: c.config.SourceSHA256, At: risk.EvaluatedAt, Intent: &intent,
+	})
+	if err != nil {
+		return PortfolioEvaluation{}, err
+	}
+	evaluated.Ledger = updated
+	return evaluated, nil
+}
+
 // ConfirmOpen records strategy ownership only after the Broker reports a
 // verified fill and a later account snapshot matches the expected net.
-func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, evaluated PortfolioEvaluation, clientOrderID string) (opsruntime.PortfolioLedger, error) {
-	if c == nil || !evaluated.Decision.Allowed() || evaluated.Request.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen || evaluated.Ledger.Revision == 0 || clientOrderID == "" {
+func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, clientOrderID string) (opsruntime.PortfolioLedger, error) {
+	if c == nil || clientOrderID == "" {
 		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	current, intent, err := c.pending(ctx, clientOrderID, "Open")
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
 	}
 	status, err := verifiedOrder(ctx, c.config.Broker, clientOrderID)
 	if err != nil || !validPortfolioFill(status, clientOrderID) {
@@ -108,32 +145,35 @@ func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, evaluated PortfolioEv
 	if err != nil || after.CapturedAt.Before(status.FilledAt) {
 		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
 	}
-	current, found, err := c.config.Store.PortfolioLedger(ctx)
-	if err != nil || !found || !reflect.DeepEqual(current.State.Book(), evaluated.Request.Book) {
+	latest, found, err := c.config.Store.PortfolioLedger(ctx)
+	if err != nil || !found || latest.Pending == nil || latest.Pending.ClientOrderID != clientOrderID || !samePortfolioBook(latest.State.Book(), current.State.Book()) {
 		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: portfolio changed after risk evaluation", opsruntime.ErrConflict)
 	}
-	risk := evaluated.Request.Risk
 	fill := multidaypaper.FilledPosition{
-		OwnerTaskID:      string(risk.Context.TaskID),
-		EntryCycleID:     c.config.CycleID,
+		OwnerTaskID:      intent.TaskID,
+		EntryCycleID:     intent.CycleID,
 		EntryOrderID:     clientOrderID,
 		FillEvidenceSHA:  status.LastEventSHA256,
-		RuleSHA:          risk.Evidence.SHA256(),
+		RuleSHA:          intent.RuleSHA256,
 		EntryPricePoints: status.FillPriceTWD,
-		StopPricePoints:  risk.Order.ProtectiveStopTWD,
-		CostsTWD:         risk.Order.CostsTWD,
+		StopPricePoints:  intent.StopPricePoints,
+		CostsTWD:         intent.CostsTWD,
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: current.Revision, Reason: "confirmed_open", SourceSHA256: c.config.SourceSHA256, At: at,
-		Open: &opsruntime.PortfolioOpenConfirmation{Before: evaluated.Request.Account, Request: evaluated.Request.Opening, After: after, Fill: fill},
+		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_open", SourceSHA256: c.config.SourceSHA256, At: at,
+		Open: &opsruntime.PortfolioOpenConfirmation{Before: intent.Before, Request: intent.Opening, After: after, Fill: fill},
 	})
 }
 
 // ConfirmClose removes only the Risk-authorized lane after a verified fill and
 // a matching post-trade account snapshot. Other lane ownership is preserved.
-func (c *PortfolioCaller) ConfirmClose(ctx context.Context, evaluated PortfolioEvaluation, clientOrderID, reason string) (opsruntime.PortfolioLedger, error) {
-	if c == nil || !evaluated.Decision.Allowed() || evaluated.Request.Risk.Order.PositionEffect != paperrisk.PositionEffectClose || evaluated.Ledger.Revision == 0 || clientOrderID == "" || reason == "" {
+func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID, reason string) (opsruntime.PortfolioLedger, error) {
+	if c == nil || clientOrderID == "" || reason == "" {
 		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	current, intent, err := c.pending(ctx, clientOrderID, "Close")
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
 	}
 	status, err := verifiedOrder(ctx, c.config.Broker, clientOrderID)
 	if err != nil || !validPortfolioFill(status, clientOrderID) {
@@ -148,31 +188,56 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, evaluated PortfolioE
 	if err != nil || after.CapturedAt.Before(status.FilledAt) {
 		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
 	}
-	current, found, err := c.config.Store.PortfolioLedger(ctx)
-	if err != nil || !found || !reflect.DeepEqual(current.State.Book(), evaluated.Request.Book) {
+	latest, found, err := c.config.Store.PortfolioLedger(ctx)
+	if err != nil || !found || latest.Pending == nil || latest.Pending.ClientOrderID != clientOrderID || !samePortfolioBook(latest.State.Book(), current.State.Book()) {
 		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: portfolio changed after risk evaluation", opsruntime.ErrConflict)
 	}
-	held := evaluated.Request.Book.Day
-	if evaluated.Request.CloseLane == multidaypaper.MultiDayLane {
-		held = evaluated.Request.Book.MultiDay
+	held := current.State.Book().Day
+	if intent.Lane == multidaypaper.MultiDayLane {
+		held = current.State.Book().MultiDay
 	}
 	if held == nil {
 		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
 	}
 	var entryOrderID string
-	for _, position := range evaluated.Ledger.State.Positions {
+	for _, position := range current.State.Positions {
 		if position.Risk.PositionID == held.PositionID && position.Risk.Lane == held.Lane {
 			entryOrderID = position.EntryOrderID
 		}
 	}
 	close := multidaypaper.CloseConfirmation{
-		Lane: evaluated.Request.CloseLane, PositionID: held.PositionID, EntryOrderID: entryOrderID,
+		Lane: intent.Lane, PositionID: held.PositionID, EntryOrderID: entryOrderID,
 		CloseOrderID: clientOrderID, FillEvidenceSHA: status.LastEventSHA256, FilledQuantity: status.FilledQuantity,
 		FilledAt: status.FilledAt, ExitPricePoints: status.FillPriceTWD, Reason: reason, After: after,
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: current.Revision, Reason: "confirmed_close", SourceSHA256: c.config.SourceSHA256, At: at, Close: &close,
+		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_close", SourceSHA256: c.config.SourceSHA256, At: at, Close: &close,
 	})
+}
+
+// ConfirmCancelled clears a persisted intent only after the Broker proves the
+// order is terminal and unfilled.
+func (c *PortfolioCaller) ConfirmCancelled(ctx context.Context, clientOrderID string) (opsruntime.PortfolioLedger, error) {
+	if c == nil || clientOrderID == "" {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	current, _, err := c.pending(ctx, clientOrderID, "")
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	status, err := verifiedOrderState(ctx, c.config.Broker, clientOrderID)
+	if err != nil || status.State != "cancelled" || status.Filled || !status.ExternalVerified {
+		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, ExpectedRevision: current.Revision, Reason: "cancelled_order_intent", SourceSHA256: c.config.SourceSHA256, At: c.config.Now(), CancelClientOrderID: clientOrderID})
+}
+
+func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect string) (opsruntime.PortfolioLedger, opsruntime.PortfolioOrderIntent, error) {
+	ledger, found, err := c.config.Store.PortfolioLedger(ctx)
+	if err != nil || !found || ledger.Pending == nil || ledger.Pending.ClientOrderID != clientOrderID || effect != "" && ledger.Pending.PositionEffect != effect {
+		return opsruntime.PortfolioLedger{}, opsruntime.PortfolioOrderIntent{}, fmt.Errorf("%w: portfolio order intent is unavailable", opsruntime.ErrConflict)
+	}
+	return ledger, *ledger.Pending, nil
 }
 
 func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
@@ -211,6 +276,12 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 
 func validPortfolioFill(status OrderStatus, clientOrderID string) bool {
 	return validFilled(status, clientOrderID) && status.FilledQuantity == 1 && status.FillPriceTWD > 0 && !math.IsNaN(status.FillPriceTWD) && !math.IsInf(status.FillPriceTWD, 0) && !status.FilledAt.IsZero() && sha256Pattern.MatchString(status.RequestSHA256) && sha256Pattern.MatchString(status.LastEventSHA256)
+}
+
+func samePortfolioBook(left, right multidaypaper.Book) bool {
+	leftRaw, leftErr := json.Marshal(left)
+	rightRaw, rightErr := json.Marshal(right)
+	return leftErr == nil && rightErr == nil && bytes.Equal(leftRaw, rightRaw)
 }
 
 var _ PortfolioLedgerStore = (*opsruntime.Store)(nil)

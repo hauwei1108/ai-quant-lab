@@ -32,17 +32,40 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 		state = *update.InitialState
 	case "verified_account_snapshot":
 		state, err = state.ObserveVerifiedAccount(*update.Account, update.At)
+	case "authorized_order_intent":
+		if s.ledger.Pending != nil {
+			err = errors.New("intent already pending")
+		}
 	case "confirmed_open":
+		if s.ledger.Pending == nil {
+			err = errors.New("open intent missing")
+			break
+		}
 		state, err = state.WithConfirmedOpen(update.Open.Before, update.Open.Request, update.Open.After, update.Open.Fill)
 	case "confirmed_close":
+		if s.ledger.Pending == nil {
+			err = errors.New("close intent missing")
+			break
+		}
 		state, err = state.WithConfirmedClose(*update.Close)
+	case "cancelled_order_intent":
+		if s.ledger.Pending == nil || s.ledger.Pending.ClientOrderID != update.CancelClientOrderID {
+			err = errors.New("cancelled intent missing")
+		}
 	default:
 		err = errors.New("unexpected portfolio transition")
 	}
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, err
 	}
-	s.ledger = opsruntime.PortfolioLedger{Revision: s.ledger.Revision + 1, State: state}
+	pending := s.ledger.Pending
+	if update.Reason == "authorized_order_intent" {
+		copy := *update.Intent
+		pending = &copy
+	} else if update.Reason == "confirmed_open" || update.Reason == "confirmed_close" || update.Reason == "cancelled_order_intent" {
+		pending = nil
+	}
+	s.ledger = opsruntime.PortfolioLedger{Revision: s.ledger.Revision + 1, State: state, Pending: pending}
 	s.found = true
 	return s.ledger, nil
 }
@@ -94,24 +117,24 @@ func TestPortfolioCallerUsesBrokerAndLedgerFactsAndRecordsOnlyConfirmedFills(t *
 	// These forged fields must never become Risk authority.
 	request.Account = multidaypaper.AccountSnapshot{SnapshotID: "caller-forged", VerifiedEquityTWD: 9_999_999, EquityVerified: true, Reconciled: true}
 	request.Book = multidaypaper.Book{Day: &multidaypaper.Position{PositionID: "caller-forged"}}
-	evaluated, err := caller.Evaluate(context.Background(), request)
+	evaluated, err := caller.Authorize(context.Background(), "portfolio-cycle-entry", request)
 	if err != nil || !evaluated.Decision.Allowed() {
 		t.Fatalf("decision=%s err=%v", evaluated.Decision.ReasonCode(), err)
 	}
-	if evaluated.Ledger.Revision != 2 || evaluated.Ledger.State.AccountHighWaterTWD != 250_000 || evaluated.Request.Account.SnapshotID == "caller-forged" || len(evaluated.Request.Book.Positions()) != 0 {
+	if evaluated.Ledger.Revision != 3 || evaluated.Ledger.State.AccountHighWaterTWD != 250_000 || evaluated.Ledger.Pending == nil || evaluated.Request.Account.SnapshotID == "caller-forged" || len(evaluated.Request.Book.Positions()) != 0 {
 		t.Fatalf("caller facts escaped replacement: %+v", evaluated)
 	}
 
 	orderID := "portfolio-cycle-entry"
 	concurrentObservation := multidaypaper.AccountSnapshot{SnapshotID: "new-peak", CapturedAt: at.Add(time.Second), VerifiedEquityTWD: 260_000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
-	if _, err = store.RecordPortfolioLedger(context.Background(), opsruntime.PortfolioLedgerUpdate{ExpectedRevision: 2, Reason: "verified_account_snapshot", At: at.Add(time.Second), Account: &concurrentObservation}); err != nil {
+	if _, err = store.RecordPortfolioLedger(context.Background(), opsruntime.PortfolioLedgerUpdate{ExpectedRevision: 3, Reason: "verified_account_snapshot", At: at.Add(time.Second), Account: &concurrentObservation}); err != nil {
 		t.Fatal(err)
 	}
 	now = at.Add(2 * time.Second)
 	broker.status = filledPortfolioOrder(orderID, at.Add(time.Second), 45_000)
 	broker.snapshots = append(broker.snapshots, portfolioSnapshot(now, 249_920, map[string]int{contract: 1}))
-	opened, err := caller.ConfirmOpen(context.Background(), evaluated, orderID)
-	if err != nil || opened.Revision != 4 || opened.State.Book().Day == nil || opened.State.Book().Day.ContractID != contract || opened.State.AccountHighWaterTWD != 260_000 {
+	opened, err := caller.ConfirmOpen(context.Background(), orderID)
+	if err != nil || opened.Revision != 5 || opened.Pending != nil || opened.State.Book().Day == nil || opened.State.Book().Day.ContractID != contract || opened.State.AccountHighWaterTWD != 260_000 {
 		t.Fatalf("open ledger=%+v err=%v", opened, err)
 	}
 
@@ -126,7 +149,7 @@ func TestPortfolioCallerUsesBrokerAndLedgerFactsAndRecordsOnlyConfirmedFills(t *
 	closeRequest.Risk.Order.OvernightPosition = false
 	closeRequest.Opening = multidaypaper.OpenRequest{}
 	closeRequest.CloseLane = multidaypaper.DayLane
-	closeEvaluation, err := caller.Evaluate(context.Background(), closeRequest)
+	closeEvaluation, err := caller.Authorize(context.Background(), "portfolio-cycle-exit", closeRequest)
 	if err != nil || !closeEvaluation.Decision.Allowed() {
 		t.Fatalf("close decision=%s err=%v", closeEvaluation.Decision.ReasonCode(), err)
 	}
@@ -135,8 +158,8 @@ func TestPortfolioCallerUsesBrokerAndLedgerFactsAndRecordsOnlyConfirmedFills(t *
 	now = at.Add(5 * time.Second)
 	broker.status = filledPortfolioOrder(closeID, at.Add(4*time.Second), 45_100)
 	broker.snapshots = append(broker.snapshots, portfolioSnapshot(now, 250_020, map[string]int{}))
-	closed, err := caller.ConfirmClose(context.Background(), closeEvaluation, closeID, "session_end")
-	if err != nil || closed.Revision != 6 || len(closed.State.Positions) != 0 || closed.State.RealizedPNLTWD != 920 {
+	closed, err := caller.ConfirmClose(context.Background(), closeID, "session_end")
+	if err != nil || closed.Revision != 8 || closed.Pending != nil || len(closed.State.Positions) != 0 || closed.State.RealizedPNLTWD != 920 {
 		t.Fatalf("close ledger=%+v err=%v", closed, err)
 	}
 }

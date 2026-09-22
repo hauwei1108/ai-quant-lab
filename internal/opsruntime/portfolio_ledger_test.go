@@ -117,3 +117,34 @@ func TestPortfolioLedgerAppendsVerifiedAccountHighWater(t *testing.T) {
 		t.Fatalf("lower equity replaced the historical peak: %+v err=%v", updated, err)
 	}
 }
+
+func TestPortfolioLedgerPersistsAuthorizedIntentUntilConfirmedFill(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	initial := multidaypaper.Ledger{}
+	ledger, err := store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", Reason: "initial_reconciliation", SourceSHA256: testSHA256, At: now, InitialState: &initial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := multidaypaper.AccountSnapshot{SnapshotID: "before", CapturedAt: now, VerifiedEquityTWD: 250000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: testSHA256, At: now, Account: &before})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := multidaypaper.OpenRequest{PositionID: "day-position", Lane: multidaypaper.DayLane, StrategyID: "strategy", StrategyVersion: "1", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: now, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: .7}
+	intent := PortfolioOrderIntent{ClientOrderID: "cycle-entry", CycleID: "cycle", TaskID: "task", PositionEffect: "Open", Lane: multidaypaper.DayLane, AuthorizedAt: now, Before: before, Opening: opening, RuleSHA256: testSHA256, StopPricePoints: 44608, CostsTWD: 80}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: testSHA256, At: now, Intent: &intent})
+	if err != nil || ledger.Pending == nil || ledger.Pending.ClientOrderID != intent.ClientOrderID {
+		t.Fatalf("intent was not persisted: %+v err=%v", ledger, err)
+	}
+	loaded, found, err := store.PortfolioLedger(ctx)
+	if err != nil || !found || loaded.Pending == nil || loaded.Pending.ClientOrderID != intent.ClientOrderID {
+		t.Fatalf("restart lost pending intent: %+v err=%v", loaded, err)
+	}
+	after := multidaypaper.AccountSnapshot{SnapshotID: "after", CapturedAt: now.Add(time.Second), VerifiedEquityTWD: 249920, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{"TMF202610": 1}}
+	fill := multidaypaper.FilledPosition{OwnerTaskID: "task", EntryCycleID: "cycle", EntryOrderID: "cycle-entry", FillEvidenceSHA: testSHA256, RuleSHA: testSHA256, EntryPricePoints: 45000, StopPricePoints: 44608, CostsTWD: 80}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: loaded.Revision, Reason: "confirmed_open", SourceSHA256: testSHA256, At: after.CapturedAt, Open: &PortfolioOpenConfirmation{Before: before, Request: opening, After: after, Fill: fill}})
+	if err != nil || ledger.Pending != nil || ledger.State.Book().Day == nil {
+		t.Fatalf("confirmed fill did not replace intent with ownership: %+v err=%v", ledger, err)
+	}
+}
