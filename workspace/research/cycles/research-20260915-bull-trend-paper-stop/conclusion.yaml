@@ -1,9 +1,9 @@
 research_conclusion_schema_version: 1
 cycle_id: research-20260915-bull-trend-paper-stop
-status: local_chronology_corrected_formal_evidence_pending
+status: aws_reproduced_execution_wiring_pending
 strategy_version: 0.3.0
 decision: do_not_claim_edge_from_one_correctly_ordered_trade
-environment: local_exploration
+environment: aws_development
 hypothesis_reference: hypothesis-0.3.0.yaml
 risk:
   planned_loss_twd: 6000
@@ -14,7 +14,7 @@ window:
   start: '2025-01-20'
   end: '2025-08-19'
 baseline:
-  run_id: bt-c4f97971a7d667fe6dea
+  run_id: bt-c13cb17dd7e77e91edf5
   metrics:
     gross_pnl_points: 359.0
     incomplete_open_positions: 0
@@ -26,8 +26,12 @@ baseline:
     round_trips: 1
     short_round_trips: 0
     total_cost_points: 12
+  artifact_sha256: c80489f527c68e4e7ca4c6a2bc21e095491292340e19567563d31f26cd35de4d
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/35748488486
+  ssm_status: Success
+  ssm_response_code: 0
 stress:
-  run_id: bt-f768e23c753d48e95739
+  run_id: bt-e74e389448f4f52a8a69
   metrics:
     gross_pnl_points: 359.0
     incomplete_open_positions: 0
@@ -39,6 +43,10 @@ stress:
     round_trips: 1
     short_round_trips: 0
     total_cost_points: 16
+  artifact_sha256: 79c41d8a20b473cf18032088873a60ee1b608e73a9242151ca642bf0979798d3
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/35748561711
+  ssm_status: Success
+  ssm_response_code: 0
 interpretation: After correcting exchange-date chronology (night precedes day), only
   one complete trade remains in the original pre-holdout window. Baseline net TWD3470
   and stress net TWD3430 do not establish Edge; removing the single winner leaves
@@ -62,7 +70,9 @@ local_run_accounting:
   - bt-a04390e2dc999e0c8516
   - bt-972c8b7b15742871b541
 limitations:
-- Local results confer no formal admission or qualification.
+- AWS reproduction verifies this historical execution model only. The one trade does
+  not establish edge, stop execution, maximum-holding exit or prospective Broker behavior;
+  multi-day Runtime integration remains unfinished.
 - Session OHLC fill model is not actual future order/fill quality.
 - Only one complete trade; no claim of performance reliability.
 - The new runtime handling of overnight positions is not yet implemented or validated.
@@ -112,3 +122,17 @@ superseded_temporal_results:
       round_trips: 1
       short_round_trips: 0
       total_cost_points: 16
+aws_verification:
+  verified_on: '2026-09-22'
+  raw_artifact_hashes_verified_in_memory: true
+  future_session_observations_used: 0
+  contract_substitutions: 0
+  missing_required_session_segments: 0
+  incomplete_pending_actions: 0
+  incomplete_open_positions: 0
+  stop_events_observed: 0
+  maximum_holding_exit_events_observed: 0
+  expiry_unsafe_entry_attempts_skipped: 27
+  durable_trial_summary_written: true
+  frozen_parameter_versions: 1
+  cost_scenarios: 2
