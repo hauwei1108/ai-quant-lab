@@ -658,6 +658,7 @@ prepare_daily_candidate() (
   before=$(component_protected_state)
   if test -f "$directory/prepared.json"; then
     jq -e --arg image "$image" '.image_digest==$image' "$directory/prepared.json" >/dev/null
+    python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
     verify_daily_rehearsal_cache "$directory/prepared.json" "$request"
     jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
     exit 0
@@ -694,6 +695,7 @@ prepare_daily_candidate() (
   fi
   test "$before" = "$(component_protected_state)"
   test -z "$(find "$directory" -type l -print -quit)"
+  python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
   find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
   find "$directory" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
   jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"

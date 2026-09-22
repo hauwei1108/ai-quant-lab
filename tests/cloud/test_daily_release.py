@@ -5,6 +5,8 @@ import io
 import json
 import subprocess
 import sys
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -16,6 +18,110 @@ spec = importlib.util.spec_from_file_location("daily_platform_release", ROOT / "
 daily = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(daily)
 NEW_IMAGE = IMAGE[:-64] + "b" * 64
+
+
+class AuxiliaryMarketSeedTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.source = Path(temporary.name) / "development"
+        self.target = Path(temporary.name) / "paper"
+        self.source.mkdir()
+        self.target.mkdir()
+        self.fee = daily.AUXILIARY_ROOTS[1]
+        root = self.source / self.fee
+        root.mkdir(parents=True)
+        (root / "latest-index.json").write_bytes(b'{"snapshots":[]}')
+        (root / "facts.jsonl").write_bytes(b'{"date":"2026-09-22"}\n')
+        (self.source / "research-history.duckdb").write_bytes(b"market-research-fixture")
+        self.metadata = {"roster": {"strategies": [{"market_roots": ["workspace/data/market/" + self.fee]}]}}
+
+    def test_seed_is_bounded_atomic_and_does_not_overwrite_paper_data(self):
+        (self.source / "runtime.sqlite3").write_bytes(b"must-not-copy")
+        result = daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(result["seeded_datasets"], 2)
+        self.assertFalse((self.target / "runtime.sqlite3").exists())
+        database = self.target / "research-history.duckdb"
+        database.write_bytes(b"existing-paper-cache")
+        repeated = daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(repeated["seeded_datasets"], 0)
+        self.assertEqual(database.read_bytes(), b"existing-paper-cache")
+        self.assertFalse(list(self.target.rglob(".market-seed-*")))
+
+    def test_missing_projection_stops_before_any_target_is_published(self):
+        (self.source / self.fee / "latest-index.json").unlink()
+        with self.assertRaisesRegex(ValueError, "indexed market facts"):
+            daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_a_changing_source_cannot_publish_a_partial_database(self):
+        original = daily.shutil.copyfile
+        def changing_copy(source, target):
+            original(source, target)
+            if source.name == "research-history.duckdb":
+                source.write_bytes(b"changed-source")
+        with patch.object(daily.shutil, "copyfile", changing_copy):
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertFalse((self.target / "research-history.duckdb").exists())
+        self.assertFalse(list(self.target.rglob(".market-seed-*")))
+
+    def test_uncheckpointed_source_is_rejected_without_discarding_wal(self):
+        wal = self.source / "research-history.duckdb.wal"
+        wal.write_bytes(b"committed-data-not-in-base-file")
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertTrue(wal.exists())
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    @unittest.skipIf(sys.platform == "win32", "Production lock and symlink layout is Linux")
+    def test_formal_alias_and_actual_writer_locks_guard_the_initial_seed(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            operational = host / "operational"
+            target = operational / "workspace/data/market"
+            target.mkdir(parents=True)
+            (host / "paper").symlink_to(operational, target_is_directory=True)
+            source = host / "development/workspace/data/market"
+            daily.shutil.copytree(self.source, source)
+            control = operational / "runtime"
+            control.mkdir()
+            (control / "agent-paper-runtime-context.json").write_text(json.dumps({
+                "context_schema_version": 3, "mode": "paper", "status": "active"
+            }))
+            prepared = host / "daily-candidates/test"
+            prepared.mkdir(parents=True)
+            (prepared / "prepared.json").write_text(json.dumps({"release_id": "test", **self.metadata}))
+            locks = host / "locks"
+            locks.mkdir()
+            for name in ("development-control.lock", "control.lock"):
+                with (locks / name).open("a+b") as held:
+                    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    with self.assertRaisesRegex(ValueError, "runtime operation busy"):
+                        daily.seed_prepared_market("test", host, locks)
+            with patch.object(daily.subprocess, "check_output", return_value="false\n"):
+                result = daily.seed_prepared_market("test", host, locks)
+            self.assertEqual(result["seeded_datasets"], 2)
+            self.assertTrue((target / self.fee / "latest-index.json").is_file())
+
+    def test_canonical_active_roster_binding_cannot_hide_auxiliary_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            runtime = host / "operational/runtime"
+            runtime.mkdir(parents=True)
+            relative = "workspace/automation/runtime-control/rosters/active.json"
+            path = host / "operational" / relative
+            path.parent.mkdir(parents=True)
+            raw = json.dumps(self.metadata["roster"]).encode()
+            path.write_bytes(raw)
+            context = {"mode": "paper", "status": "active", "daily_context_schema_version": 1,
+                       "roster_reference": {"path": relative, "sha256": daily.hashlib.sha256(raw).hexdigest()}}
+            (runtime / "agent-paper-runtime-context.json").write_text(json.dumps(context))
+            self.assertIn("workspace/data/market/" + self.fee, daily.active_market_roots(host))
+            path.write_bytes(b'{"strategies":[]}')
+            with self.assertRaisesRegex(ValueError, "binding differs"):
+                daily.active_market_roots(host)
 
 
 class DailyMigrationTests(unittest.TestCase):
