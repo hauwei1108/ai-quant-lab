@@ -280,6 +280,18 @@ func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
 	}
 	return ExecutionProfileFixed
 }
+func (c ExecutionContext) ExecutionSession() string {
+	if c.daily != nil {
+		return c.daily.ExecutionSession
+	}
+	if c.trial != nil {
+		return c.trial.ExecutionSession
+	}
+	if c.fixed != nil {
+		return c.fixed.ExecutionSession
+	}
+	return ""
+}
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.rehearsal {
 		return ErrSessionInvalid
