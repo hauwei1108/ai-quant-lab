@@ -86,7 +86,7 @@ class ProvisionalLifecycleTests(unittest.TestCase):
         from tools.ops.lib.provisional_paper import assess_provisional_admission
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
         patched=patch.multiple(STRATEGY,ROOT=self.root,LIBRARY=self.root/"strategies/library",STATE_ROOT=self.root/"strategies/state");patched.start();self.addCleanup(patched.stop)
-        self.contract=self.write("workspace/research/contract.yaml",{"strategy_id":"candidate-a","version":"0.1.0","status":"frozen","product":"TMF","session":"day","exit_schedule":{"primary_flatten_at":"13:43","independent_safety_at":"13:44"},"risk":{"maximum_contracts":1,"protective_stop_points":380,"stress_cost_buffer_twd":160,"maximum_planned_loss_twd":3960,"absolute_paper_cap_twd":4000,"simulation":True,"live_effect":"none"}})
+        self.contract=self.write("workspace/research/contract.yaml",{"paper_signal_contract_schema_version":1,"strategy_id":"candidate-a","version":"0.1.0","status":"frozen","product":"TMF","session":"day","exit_schedule":{"primary_flatten_at":"13:43","independent_safety_at":"13:44"},"risk":{"maximum_contracts":1,"protective_stop_points":380,"stress_cost_buffer_twd":160,"maximum_planned_loss_twd":3960,"absolute_paper_cap_twd":4000,"simulation":True,"live_effect":"none"}})
         contract=json.loads((self.root/self.contract["path"]).read_bytes());contract["signal"]={"maximum_directional_gap_return":0.1};self.contract=self.write(self.contract["path"],contract)
         hypothesis=self.write("workspace/research/hypothesis.yaml",{"hypothesis_id":"tmf-sector-test-hypothesis","engine_id":"tmf-sector-test","version":"0.1.0","status":"frozen","market":{"product":"TMF","session":"day"},"parameters":{"reference_observations":252,"lower_percentile":0.2,"protective_stop_points":380,"force_flat_at":"13:43"}})
         self.evidence=self.write("workspace/research/evidence.yaml",{"environment":"aws_development","integrity":{"data_integrity_passed":True},"frozen_subject":{"hypothesis":hypothesis["path"],"hypothesis_sha256":hypothesis["sha256"]},"baseline":{"cost_points_per_side":6,"metrics":{"round_trips":9,"net_pnl_points":100}},"stress":{"cost_points_per_side":8,"metrics":{"round_trips":9,"net_pnl_points":60,"net_without_largest_winner_points":10}}})
@@ -114,6 +114,38 @@ class ProvisionalLifecycleTests(unittest.TestCase):
         self.assertEqual((self.root/self.state_path).read_bytes(),changed);self.assertTrue(second["data"]["replayed"])
         value=json.loads(changed);self.assertEqual(value["stage"],"provisional_paper");self.assertEqual(len(value["history"]),1)
         self.assertFalse(value["paper_activated"]);self.assertFalse(value["live_eligible"]);self.assertFalse(value["qualification_authority"])
+
+    def test_frozen_research_execution_contract_does_not_inherit_the_b_gap_filter(self):
+        from tools.ops.lib.provisional_paper import assess_provisional_admission
+        self.args.dry_run=True
+        evidence=json.loads((self.root/self.evidence["path"]).read_bytes())
+        hyp_path=evidence["frozen_subject"]["hypothesis"]
+        hypothesis=json.loads((self.root/hyp_path).read_bytes())
+        hypothesis["engine_id"]="tmf-government-bank-support-paper"
+        hypothesis["parameters"]={"source_product":"TX","regime_direction":"Sideway"}
+        execution={"product":"TMF","session":"day","maximum_contracts":1,"entry_at":"08:47","exit_at":"13:43","protective_stop_points":380,"stress_round_trip_cost_twd":160,"maximum_planned_loss_twd":3960}
+        hypothesis["execution_contract"]=execution
+        hyp_ref=self.write(hyp_path,hypothesis)
+        evidence["frozen_subject"]["hypothesis_sha256"]=hyp_ref["sha256"]
+        config_ref=self.write("workspace/research/config.yaml",{"engine_id":hypothesis["engine_id"],"status":"frozen","product":"TMF","session":"day","cost_points_per_side":6})
+        contract=json.loads((self.root/self.contract["path"]).read_bytes())
+        contract.update(paper_signal_contract_schema_version=2,execution_hypothesis_reference=hyp_ref,signal={"opening_gap_filter":"none"})
+        contract_ref=self.write(self.contract["path"],contract)
+        source=json.loads((self.root/"workspace/research/candidate.yaml").read_bytes())
+        source.update(data_contract_reference=contract_ref,frozen_contract_sha256=contract_ref["sha256"],paper_signal_config_reference=config_ref,aws_development_evidence_reference=self.write(self.evidence["path"],evidence))
+        source_ref=self.write("workspace/research/candidate.yaml",source)
+        artifact=json.loads((self.root/self.admission["path"]).read_bytes())
+        artifact.update(candidate_source=source_ref,assessment=assess_provisional_admission(source))
+        defined=self.library["candidate"]
+        defined.update(engine_id=hypothesis["engine_id"],parameters=dict(hypothesis["parameters"]),execution_contract=execution,provisional_paper_admission=self.write(self.admission["path"],artifact))
+        defined["research_lineage"]["hypothesis_fingerprint"]=hyp_ref["sha256"]
+        self.write(self.library_path,self.library)
+        _,code=STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(code,0)
+        defined["parameters"]["maximum_directional_gap_return"]=0.1
+        self.write(self.library_path,self.library)
+        with self.assertRaises(STRATEGY.CliError) as caught: STRATEGY.command_admit_provisional(self.args)
+        self.assertEqual(caught.exception.error_code,"provisional_signal_contract_mismatch")
     def test_zero_event_aws_evidence_is_distinct_from_a_missing_metric(self):
         from tools.ops.lib.provisional_paper import assess_provisional_admission
         self.args.dry_run=True

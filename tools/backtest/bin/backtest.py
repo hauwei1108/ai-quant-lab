@@ -188,7 +188,7 @@ from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
 from tools.backtest.lib import trial_history
 from tools.backtest.lib.policy_comparison import compare as compare_frozen_policies
-from tools.market.lib import historical_store
+from tools.market.lib import historical_store, fee_projection
 from tools.common.qualification_export import (
     QualificationExportError,
     export_json_chunk,
@@ -23792,6 +23792,8 @@ def command_signal(args: argparse.Namespace):
         "tx-day-price-shock-night-reversal",
         "tx-day-price-shock-cross-session-reversal",
         "tmf-twse-sector-relative-strength-sideway-reversal-intraday",
+        tmf_paper_candidates.BANK,
+        tmf_paper_candidates.FEE,
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -23857,7 +23859,44 @@ def command_signal(args: argparse.Namespace):
     )
     apply_official_future_expiry_calendar(curve_series, official_calendar)
     signal_extra_evidence: list[dict[str, Any]] = []
-    if engine_id == "tx-foreign-positioning-global-intraday":
+    if engine_id in (tmf_paper_candidates.BANK, tmf_paper_candidates.FEE):
+        tx_rows,tx_evidence=load_market("TX",parse_day(config["signal_data_start_date"],"TX signal start"),as_of)
+        tx_series=front_series(tx_rows,"day")
+        previous=as_of-timedelta(days=1)
+        calendars={as_of.year:official_calendar}
+        while True:
+            if previous.year not in calendars:
+                previous_calendar,previous_path,previous_hash=load_official_market_calendar(previous.year)
+                calendars[previous.year]=previous_calendar
+                signal_extra_evidence.append({"type":"official_market_calendar","path":str(previous_path),"sha256":previous_hash})
+            if official_calendar_is_trading_day(previous,calendars[previous.year]):break
+            previous-=timedelta(days=1)
+        if engine_id == tmf_paper_candidates.BANK:
+            support, support_evidence = load_finmind_government_bank_buy_sell_support(
+                previous, as_of - timedelta(days=1), required_dates={previous}
+            )
+        else:
+            projection_root = MARKET_ROOT.parent / fee_projection.DATASET / fee_projection.PRODUCT
+            try:
+                support, support_evidence = fee_projection.load(
+                    projection_root, cutoff=as_of - timedelta(days=1), required_date=previous,
+                    history_start=parse_day(config["auxiliary_start_date"], "lending fee history start")
+                )
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise CliError(4, "fee_projection_invalid", "Frozen lending fee facts are unavailable or invalid") from exc
+        prior=[row for row in price_series if parse_day(row["date"],"TMF date")<as_of]
+        execution=[{"date":as_of.isoformat(),"near_contract":prior[-1].get("contract")} ] if prior else [{}]
+        if prior:
+            apply_contract_expiry_calendar(execution,product_spec)
+            apply_official_future_expiry_calendar(execution,official_calendar)
+        try:
+            signal=tmf_paper_candidates.evaluate_daily_open_signal(strategy=strategy,config=config,as_of=as_of,previous_trading_date=previous,tx_series=tx_series,tmf_series=price_series,regime_tags=tag_regimes(tx_series,regime_spec),auxiliary_rows=support,execution_metadata=execution[0])
+        except tmf_paper_candidates.PaperCandidateError as exc:
+            raise CliError(4,exc.code,exc.message) from exc
+        if not official_calendar_is_trading_day(as_of,official_calendar):
+            signal={"as_of":as_of.isoformat(),"raw_signal":"flat","effective_session":"day","decision_reason":"market_closed","end_of_day_flat":True,"uses_execution_day_close":False}
+        data_evidence=[*data_evidence,*tx_evidence,*support_evidence]
+    elif engine_id == "tx-foreign-positioning-global-intraday":
         try:
             signal = evaluate_institutional_signal(
                 contract_series(rows, "day"),

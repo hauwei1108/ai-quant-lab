@@ -39,25 +39,26 @@ func NewAdapter(runner toolclient.StrategyPaperEvaluateRunner) *Adapter {
 var _ runtimeintegration.PaperEvaluationSource = (*Adapter)(nil)
 
 type evaluateData struct {
-	SignalID                     *string          `json:"signal_id"`
-	StrategyID                   *string          `json:"strategy_id"`
-	StrategyVersion              *string          `json:"strategy_version"`
-	StrategyStage                *string          `json:"strategy_stage"`
-	Purpose                      *string          `json:"purpose"`
-	AsOf                         *string          `json:"as_of"`
-	Product                      *string          `json:"data_product"`
-	RawSignal                    *string          `json:"raw_signal"`
-	EffectiveSignal              *string          `json:"effective_signal"`
-	OpeningGapGuard              *openingGapGuard `json:"opening_gap_guard"`
-	SignalRuntimeWindow          *signalWindow    `json:"signal_runtime_window"`
-	PortfolioEligible            *bool            `json:"portfolio_eligible"`
-	PortfolioDecision            *bool            `json:"portfolio_decision"`
-	RiskApproved                 *bool            `json:"risk_approved"`
-	ExecutionAuthorized          *bool            `json:"execution_authorized"`
-	DryRun                       *bool            `json:"dry_run"`
-	ProtectiveStopDistancePoints json.RawMessage  `json:"protective_stop_distance_points"`
-	Artifact                     *string          `json:"artifact"`
-	SHA256                       *string          `json:"sha256"`
+	SignalID                     *string                                    `json:"signal_id"`
+	StrategyID                   *string                                    `json:"strategy_id"`
+	StrategyVersion              *string                                    `json:"strategy_version"`
+	StrategyStage                *string                                    `json:"strategy_stage"`
+	Purpose                      *string                                    `json:"purpose"`
+	AsOf                         *string                                    `json:"as_of"`
+	Product                      *string                                    `json:"data_product"`
+	RawSignal                    *string                                    `json:"raw_signal"`
+	EffectiveSignal              *string                                    `json:"effective_signal"`
+	OpeningGapGuard              *openingGapGuard                           `json:"opening_gap_guard"`
+	Execution                    *runtimeintegration.SignalExecutionBinding `json:"execution_binding"`
+	SignalRuntimeWindow          *signalWindow                              `json:"signal_runtime_window"`
+	PortfolioEligible            *bool                                      `json:"portfolio_eligible"`
+	PortfolioDecision            *bool                                      `json:"portfolio_decision"`
+	RiskApproved                 *bool                                      `json:"risk_approved"`
+	ExecutionAuthorized          *bool                                      `json:"execution_authorized"`
+	DryRun                       *bool                                      `json:"dry_run"`
+	ProtectiveStopDistancePoints json.RawMessage                            `json:"protective_stop_distance_points"`
+	Artifact                     *string                                    `json:"artifact"`
+	SHA256                       *string                                    `json:"sha256"`
 }
 
 type openingGapGuard struct {
@@ -135,7 +136,10 @@ func decode(request runtimeintegration.PaperEvaluationRequest, envelope contract
 			return runtimeintegration.EvaluationResult{}, ErrInvalidResponse
 		}
 	}
-	return runtimeintegration.EvaluationResult{PortfolioEligible: data.PortfolioEligible != nil && *data.PortfolioEligible, Identity: request.Identity, Product: request.Product, Session: request.Session, AsOf: request.AsOf, Window: runtimeintegration.EvaluationWindow{ConfigStartDate: optional(window.ConfigStartDate), ConfigEndDate: optional(window.ConfigEndDate), MarketDataCutoff: *window.MarketDataCutoff, HistoricalConfigUnchanged: true}, Signal: runtimeintegration.EvaluatedSignal{ID: *data.SignalID, ArtifactPath: *data.Artifact, ArtifactSHA256: *data.SHA256, ProtectiveStopDistancePoints: stop, Raw: *data.RawSignal, Effective: *data.EffectiveSignal, OpeningGapGuard: guard}, Authority: runtimeintegration.PaperReadOnlyAuthority(), Evidence: refs}, nil
+	if data.Execution != nil && (data.Execution.ExecutionDate != request.AsOf || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(data.Execution.Contract) || guard != nil && (guard.ExecutionDate != data.Execution.ExecutionDate || guard.Contract != data.Execution.Contract)) {
+		return runtimeintegration.EvaluationResult{}, ErrInvalidResponse
+	}
+	return runtimeintegration.EvaluationResult{PortfolioEligible: data.PortfolioEligible != nil && *data.PortfolioEligible, Identity: request.Identity, Product: request.Product, Session: request.Session, AsOf: request.AsOf, Window: runtimeintegration.EvaluationWindow{ConfigStartDate: optional(window.ConfigStartDate), ConfigEndDate: optional(window.ConfigEndDate), MarketDataCutoff: *window.MarketDataCutoff, HistoricalConfigUnchanged: true}, Signal: runtimeintegration.EvaluatedSignal{ID: *data.SignalID, ArtifactPath: *data.Artifact, ArtifactSHA256: *data.SHA256, ProtectiveStopDistancePoints: stop, Raw: *data.RawSignal, Effective: *data.EffectiveSignal, OpeningGapGuard: guard, Execution: data.Execution}, Authority: runtimeintegration.PaperReadOnlyAuthority(), Evidence: refs}, nil
 }
 
 func evidence(items []map[string]any) ([]runtimeintegration.EvidenceReference, error) {

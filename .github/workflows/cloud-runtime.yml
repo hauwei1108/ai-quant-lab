@@ -96,7 +96,7 @@ jobs:
         run: |
           docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" \
             --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
-            -B -m unittest tools.market.tests.test_historical_store
+            -B -m unittest tools.market.tests.test_historical_store tools.market.tests.test_fee_projection
 
       - name: Build and push immutable ARM64 image
         if: inputs.component != 'host-control'

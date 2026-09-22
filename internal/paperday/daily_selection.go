@@ -113,10 +113,9 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 		}
 		if result.PortfolioEligible && (result.Signal.Effective == "long" || result.Signal.Effective == "short") {
 			signal := result.Signal
-			if signal.OpeningGapGuard == nil || signal.ProtectiveStopDistancePoints <= 0 {
+			if signal.OpeningGapGuard == nil && signal.Execution == nil || signal.ProtectiveStopDistancePoints <= 0 {
 				return agentpaper.Decision{}, agentpaper.ErrInvalidDecision
 			}
-			guard := signal.OpeningGapGuard
 			decision.Action = agentpaper.ActionEnter
 			decision.Strategy = selected.Strategy
 			decision.Side = agentpaper.SideBuy
@@ -124,7 +123,13 @@ func (s *DailySelection) Build(ctx context.Context, execution agentpaper.Executi
 				decision.Side = agentpaper.SideSell
 			}
 			decision.Limits.MaximumPlannedLossTWD = selected.MaximumPlannedLossTWD
-			decision.Signal = agentpaper.SignalBinding{SignalID: signal.ID, ArtifactSHA256: signal.ArtifactSHA256, RawSignal: signal.Raw, EffectiveSignal: signal.Effective, OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}, StrategyStopDistancePoints: signal.ProtectiveStopDistancePoints, ProtectiveStopDistancePoints: math.Min(signal.ProtectiveStopDistancePoints, (selected.MaximumPlannedLossTWD-selected.RoundTripCostsTWD)/10)}
+			decision.Signal = agentpaper.SignalBinding{SignalID: signal.ID, ArtifactSHA256: signal.ArtifactSHA256, RawSignal: signal.Raw, EffectiveSignal: signal.Effective, StrategyStopDistancePoints: signal.ProtectiveStopDistancePoints, ProtectiveStopDistancePoints: math.Min(signal.ProtectiveStopDistancePoints, (selected.MaximumPlannedLossTWD-selected.RoundTripCostsTWD)/10)}
+			if guard := signal.OpeningGapGuard; guard != nil {
+				decision.Signal.OpeningGapGuard = agentpaper.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}
+			}
+			if binding := signal.Execution; binding != nil {
+				decision.Signal.Execution = &agentpaper.SignalExecutionBinding{ExecutionDate: binding.ExecutionDate, Contract: binding.Contract}
+			}
 		} else {
 			decision.Rationale = "Selected strategy has no currently eligible signal; remain cash. " + proposal.Rationale
 		}

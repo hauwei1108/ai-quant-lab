@@ -11,6 +11,7 @@ market data sync --source finmind --dataset futures-daily --product TX|TMF --sta
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
+market data project --dataset securities-lending-fee-crowding --start <date> --end <date>
 market data sync --source finmind --dataset tx-txo-dealer-volume --product TX-TXO-DEALER-VOLUME --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
@@ -523,3 +524,21 @@ FinMind `TaiwanStockSecuritiesLending` 的全市場模式，把每筆借券成�
 日夜盤唯一性，保存原始日盤／夜盤列，並只對日盤正成交量計算券商家數、總量與 HHI；缺日固定空手。
 資料沒有買賣方向，CLI 固定輸出
 `directional_information=none`；不得由成交量猜多空，也不得授予 Signal、Paper、Risk、Broker 或 Live。
+
+### Borrowing fee daily projection
+
+`data project --dataset securities-lending-fee-crowding` reads verified, bounded
+securities-lending batches from the existing historical store. It uses the same
+volume-weighted per-stock fee and cross-sectional median SQL as the backtest,
+then writes immutable daily JSONL facts with source batch hashes. It makes no
+provider or account request. The decision reader only receives these facts,
+not the raw transaction database. Observations are usable from the next trading
+day; missing completed-date facts or insufficient prior observations cannot
+produce an entry signal. This command does not grant Paper or Live authority.
+
+For securities-lending raw data, `data status` distinguishes `requested_end`
+(the greatest batch end) from `continuous_start` / `continuous_end` (the first
+unbroken calendar range). Daily refresh resumes from continuous coverage and
+keeps empty non-trading batches, so a later batch cannot hide an earlier gap.
+The projection reader requires the frozen auxiliary start, not merely the last
+observation date; publishing a shorter snapshot cannot shorten its threshold history.

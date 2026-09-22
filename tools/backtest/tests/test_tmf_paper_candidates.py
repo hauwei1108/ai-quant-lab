@@ -1,3 +1,5 @@
+from contextlib import ExitStack
+from types import SimpleNamespace
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 import hashlib
@@ -25,6 +27,74 @@ def minute_rows(start="08:46", count=300):
 
 
 class PaperCandidateTests(unittest.TestCase):
+    def test_prospective_government_signal_preserves_rule_and_has_no_invented_gap_filter(self):
+        strategy={"engine_id":paper.BANK,"parameters":paper.SIGNAL_RULES[paper.BANK],"execution_contract":paper.execution_contract(paper.BANK)}
+        config={"engine_id":paper.BANK,"status":"frozen","product":"TMF","session":"day","point_value_twd":10,"cost_points_per_side":6}
+        tmf=[{"date":"2025-07-22","contract":"202508","close":20000}]
+        inputs=dict(strategy=strategy,config=config,as_of=date(2025,7,23),previous_trading_date=date(2025,7,22),tx_series=daily_rows(),tmf_series=tmf,regime_tags=[{"date":"2025-07-21","direction":"Sideway","volatility":"Normal"}],auxiliary_rows=[{"date":"2025-07-22","net_buy_amount_twd":100}],execution_metadata={"date":"2025-07-23","near_contract":"202508","verified_last_trading_day":"2025-08-20","trading_days_to_last_trading_day":20})
+        result=paper.evaluate_daily_open_signal(**inputs)
+        self.assertEqual(result["raw_signal"],"long")
+        self.assertEqual(result["execution_binding"],{"execution_date":"2025-07-23","contract":"202508"})
+        self.assertEqual(result["protective_stop_distance_points"],380)
+        self.assertNotIn("opening_gap_guard",result)
+        tmf.append({"date":"2025-07-23","contract":"209912","close":1})
+        self.assertEqual(paper.evaluate_daily_open_signal(**inputs),result)
+        inputs["execution_metadata"]["trading_days_to_last_trading_day"]=3
+        self.assertEqual(paper.evaluate_daily_open_signal(**inputs)["raw_signal"],"flat")
+        inputs["previous_trading_date"]=date(2025,7,21)
+        self.assertEqual(paper.evaluate_daily_open_signal(**inputs)["decision_reason"],"previous_completed_session_missing")
+
+    def test_fee_signal_command_uses_frozen_projection_and_prior_completed_date(self):
+        strategy = {"engine_id": paper.FEE, "parameters": paper.SIGNAL_RULES[paper.FEE],
+                    "execution_contract": paper.execution_contract(paper.FEE)}
+        config = {"engine_id": paper.FEE, "status": "frozen", "product": "TMF",
+                  "session": "day", "point_value_twd": 10, "cost_points_per_side": 6,
+                  "start_date": "2024-07-29", "end_date": "2025-07-23",
+                  "signal_data_start_date": "2021-01-04", "auxiliary_start_date": "2021-01-04"}
+        begin = date(2024, 1, 1)
+        facts = [{"date": (begin + timedelta(days=i)).isoformat(),
+                  "unique_security_count": 100, "median_stock_fee_rate": 1.0,
+                  "observation_status": "complete", "decision_usable_from": "next_trading_day_only"}
+                 for i in range(252)]
+        facts.append({**facts[-1], "date": "2025-07-22", "median_stock_fee_rate": 2.0})
+        tmf = [{"date": "2025-07-22", "contract": "202508", "close": 20000}]
+        path = Path("frozen-fixture.yaml")
+        ref = lambda value: (value, path, "a" * 64)
+        def expiry(rows, _spec):
+            for row in rows:
+                row.update(verified_last_trading_day="2025-08-20", trading_days_to_last_trading_day=20)
+        bindings = {
+            "load_strategy": lambda *_: ref(strategy),
+            "load_yaml": lambda *_: ref(config),
+            "load_regime_spec": lambda *_: ref({}),
+            "load_product_spec": lambda *_: ref({"product": "TMF"}),
+            "validate_product_alignment": lambda *_: None,
+            "load_market": lambda product, *_: (tmf if product == "TMF" else daily_rows(), []),
+            "front_series": lambda rows, *_: rows,
+            "term_structure_series": lambda *_: [],
+            "apply_contract_expiry_calendar": expiry,
+            "load_official_market_calendar": lambda *_: ref({"year": 2025, "scheduled_non_trading_dates": []}),
+            "apply_official_future_expiry_calendar": lambda *_: None,
+            "tag_regimes": lambda *_: [{"date": "2025-07-21", "direction": "Sideway", "volatility": "Normal"}],
+        }
+        args = SimpleNamespace(strategy="fee-fixture", version="0.1.0", data="TMF",
+                               config=str(path), as_of="2025-07-23", allow_prospective_as_of=False)
+        with ExitStack() as stack:
+            for name, value in bindings.items():
+                stack.enter_context(patch.object(backtest, name, value))
+            reader = stack.enter_context(patch.object(backtest.fee_projection, "load", return_value=(facts, [])))
+            result, code = backtest.command_signal(args)
+            self.assertEqual(code, 0)
+            self.assertEqual(result["data"]["signal"]["raw_signal"], "long")
+            self.assertEqual(result["data"]["signal"]["execution_binding"]["contract"], "202508")
+            self.assertNotIn("opening_gap_guard", result["data"]["signal"])
+            self.assertEqual(reader.call_args.kwargs, {"cutoff": date(2025, 7, 22),
+                             "required_date": date(2025, 7, 22), "history_start": date(2021, 1, 4)})
+            reader.side_effect = ValueError("missing completed date")
+            with self.assertRaises(backtest.CliError) as caught:
+                backtest.command_signal(args)
+            self.assertEqual(caught.exception.error_code, "fee_projection_invalid")
+
     def test_government_loader_reads_all_batches_in_the_requested_window(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

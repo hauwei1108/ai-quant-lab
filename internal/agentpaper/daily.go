@@ -53,6 +53,7 @@ type DailyStrategy struct {
 	MaximumPlannedLossTWD float64           `json:"maximum_planned_loss_twd"`
 	RoundTripCostsTWD     float64           `json:"round_trip_costs_twd"`
 	PaperObservation      PaperObservation  `json:"paper_observation"`
+	OpeningGapFilter      string            `json:"opening_gap_filter,omitempty"`
 }
 
 type DailyRoster struct {
@@ -313,5 +314,12 @@ func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decis
 		return ErrInvalidDecision
 	}
 	loss, costs := selected.MaximumPlannedLossTWD(), selected.RoundTripCostsTWD()
-	return validateDecision(root, decision, now, loss, (loss-costs)/10)
+	return validateDecision(root, decision, now, loss, (loss-costs)/10, selected.OpeningGapFilter() == "none")
+}
+
+func (c ExecutionContext) OpeningGapFilter() string {
+	if c.selected != nil && c.selected.OpeningGapFilter == "none" {
+		return "none"
+	}
+	return "required"
 }

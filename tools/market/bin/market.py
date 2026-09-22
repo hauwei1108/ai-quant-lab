@@ -44,6 +44,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
 from tools.market.lib import historical_store
+from tools.market.lib import fee_projection
 from tools.market.lib import sources as market_sources
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
@@ -595,6 +596,8 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == fee_projection.PRODUCT:
+        return DATA_ROOT / "finmind" / fee_projection.DATASET / fee_projection.PRODUCT
     if product.upper() == "TXO-OPTION-DAILY":
         return DATA_ROOT / "finmind" / "TaiwanOptionDaily" / "TXO-OPTION-DAILY"
     if product.upper() == "TAIWAN-MARGIN-MAINTENANCE-ALL":
@@ -2496,6 +2499,21 @@ def taifex_margin_output_path(value: str) -> Path:
     return path
 
 
+def command_data_project(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    evidence = validate_context(args.context)
+    start, end = parse_date(args.start,"start date"),parse_date(args.end,"end date")
+    if args.dataset != "securities-lending-fee-crowding" or end < start:
+        raise CliError(2,"fee_projection_request_invalid","借券費率投影的資料集或日期無效")
+    try:
+        rows, source = historical_store.HistoricalStore(historical_store.database_path(DATA_ROOT)).load_securities_lending_fee_crowding(dataset="TaiwanStockSecuritiesLending",product="TAIWAN-SECURITIES-LENDING-ALL",start=start,end=end,stock_id_pattern="^[1-9][0-9]{3}$")
+    except historical_store.HistoricalStoreError as exc:
+        raise CliError(4,"fee_projection_source_invalid",str(exc)) from exc
+    evidence=[*evidence,*source]
+    run_id=uuid.uuid4().hex
+    data=persist_immutable_snapshot(run_id=run_id,source="finmind",dataset=fee_projection.DATASET,product=fee_projection.PRODUCT,start_date=start,end_date=end,rows=rows,evidence=evidence,manifest_extra={**fee_projection.CONTRACT,"source_batches":source})
+    return make_envelope("data project",run_id=run_id,data=data,evidence=evidence),0
+
+
 def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
     token_available = bool(os.environ.get("FINMIND_TOKEN"))
@@ -2515,6 +2533,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "data_root_exists": DATA_ROOT.exists(),
             "capabilities": {
                 "data_sync": True,
+                "securities_lending_fee_projection": True,
                 "data_reconcile": True,
                 "data_status": True,
                 "historical_futures_kbars": ["TX", "TMF"],
@@ -5877,8 +5896,8 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "request_scope": safety_contract["request_scope"],
             "unique_stock_count": len({str(row["stock_id"]) for row in rows}),
             "transaction_types": sorted({str(row["transaction_type"]) for row in rows}),
-            "fee_rate_min": min(fee_rates),
-            "fee_rate_max": max(fee_rates),
+            "fee_rate_min": min(fee_rates) if fee_rates else None,
+            "fee_rate_max": max(fee_rates) if fee_rates else None,
             "research_only": True,
             "qualification_eligible": False,
             "account_queries": False,
@@ -8751,6 +8770,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(sync, dry_run=True)
     sync.set_defaults(handler=command_data_sync, command_label="data sync")
 
+    project = data_commands.add_parser("project",help="由已驗證原始資料產生不可變每日特徵")
+    project.add_argument("--dataset",choices=("securities-lending-fee-crowding",),required=True)
+    project.add_argument("--start",required=True)
+    project.add_argument("--end",required=True)
+    add_common_options(project)
+    project.set_defaults(handler=command_data_project,command_label="data project")
+
     status = data_commands.add_parser("status", help="檢查本地資料狀態")
     status.add_argument("--product", required=True)
     add_common_options(status)
@@ -8893,6 +8919,7 @@ def build_parser() -> argparse.ArgumentParser:
         health,
         data,
         sync,
+        project,
         status,
         migrate,
         reconcile,

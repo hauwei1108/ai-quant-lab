@@ -33,6 +33,7 @@ type AgentExecutorConfig struct {
 	MaximumPlannedLossTWD float64
 	RoundTripCostsTWD     float64
 	EligibleStrategyStage string
+	OpeningGapFilter      string
 }
 
 // AgentExecutor adapts the strategy-neutral Session controller to the existing
@@ -70,6 +71,12 @@ func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
 	if config.RoundTripCostsTWD == 0 {
 		config.RoundTripCostsTWD = 80
 	}
+	if config.OpeningGapFilter == "" {
+		config.OpeningGapFilter = "required"
+	}
+	if config.OpeningGapFilter != "required" && config.OpeningGapFilter != "none" {
+		return nil, ErrInvalidRequest
+	}
 	if math.IsNaN(config.RoundTripCostsTWD) || math.IsInf(config.RoundTripCostsTWD, 0) || config.RoundTripCostsTWD < 80 || config.RoundTripCostsTWD >= config.MaximumPlannedLossTWD || config.EligibleStrategyStage == "provisional_paper" && config.MaximumPlannedLossTWD > 4000 {
 		return nil, ErrInvalidRequest
 	}
@@ -82,6 +89,11 @@ func (e *AgentExecutor) acceptsStage(stage string) bool {
 
 func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) (int, error) {
 	if e == nil || decision.Action != agentpaper.ActionEnter || decision.Strategy.ID == "" || decision.Strategy.Version == "" || !e.acceptsStage(decision.Strategy.Stage) || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != e.config.MaximumPlannedLossTWD || !decision.Simulation || decision.LiveEffect != "none" {
+		return 0, ErrInvalidRequest
+	}
+	execution := decision.Signal.ExecutionIdentity()
+	month, monthErr := time.Parse("200601", execution.Contract)
+	if execution.ExecutionDate != decision.TradingDate || monthErr != nil || month.Format("200601") != execution.Contract || decision.Signal.HasOpeningGapGuard() != (e.config.OpeningGapFilter == "required") || e.config.OpeningGapFilter == "none" && decision.Signal.Execution == nil {
 		return 0, ErrInvalidRequest
 	}
 	e.record("market.opening_observation", "started", "", nil)
@@ -112,9 +124,16 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		guardEvaluatedAt = expectedObservation.Add(time.Minute)
 	}
 	guard := decision.Signal.OpeningGapGuard
-	guarded := traderuntime.ApplyOpeningGapGuards([]traderuntime.StrategySignal{{StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, Direction: direction, RawSignal: decision.Signal.RawSignal, EffectiveSignal: decision.Signal.EffectiveSignal, OpeningGapGuard: &traderuntime.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}}}, traderuntime.OpeningObservation{Contract: observation.DeliveryMonth, ObservedAt: observation.ObservedAt, Open: observation.Open, Completed: observation.Completed, EvaluatedAt: guardEvaluatedAt})
-	if len(guarded) != 1 || guarded[0].Direction == 0 {
+	var gapFilter *traderuntime.OpeningGapGuard
+	if decision.Signal.HasOpeningGapGuard() {
+		gapFilter = &traderuntime.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}
+	}
+	guarded := traderuntime.ApplyOpeningGapGuards([]traderuntime.StrategySignal{{StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, Direction: direction, RawSignal: decision.Signal.RawSignal, EffectiveSignal: decision.Signal.EffectiveSignal, OpeningGapGuard: gapFilter}}, traderuntime.OpeningObservation{Contract: observation.DeliveryMonth, ObservedAt: observation.ObservedAt, Open: observation.Open, Completed: observation.Completed, EvaluatedAt: guardEvaluatedAt})
+	if len(guarded) != 1 || guarded[0].Direction == 0 || observation.DeliveryMonth != execution.Contract {
 		reason := "opening_gap_guard_failed"
+		if observation.DeliveryMonth != execution.Contract {
+			reason = "opening_contract_mismatch"
+		}
 		if len(guarded) == 1 && guarded[0].EntryGuardResult != nil {
 			reason = guarded[0].EntryGuardResult.ReasonCode
 		}
@@ -498,7 +517,7 @@ func (e *AgentExecutor) IntradayCheck(ctx context.Context, decision agentpaper.D
 		}
 	}
 	month, monthErr := time.Parse("200601", quote.DeliveryMonth)
-	if err != nil || !quote.Verified || quote.Contract != "TMFR1" || monthErr != nil || month.Format("200601") != quote.DeliveryMonth || quote.DeliveryMonth != decision.Signal.OpeningGapGuard.Contract || quote.ObservedAt.IsZero() || quote.ObservedAt.After(e.now()) || e.now().Sub(quote.ObservedAt) > 5*time.Minute || quote.High < quote.Low || quote.Last < quote.Low || quote.Last > quote.High || quote.Open < quote.Low || quote.Open > quote.High {
+	if err != nil || !quote.Verified || quote.Contract != "TMFR1" || monthErr != nil || month.Format("200601") != quote.DeliveryMonth || quote.DeliveryMonth != decision.Signal.ExecutionIdentity().Contract || quote.ObservedAt.IsZero() || quote.ObservedAt.After(e.now()) || e.now().Sub(quote.ObservedAt) > 5*time.Minute || quote.High < quote.Low || quote.Last < quote.Low || quote.Last > quote.High || quote.Open < quote.Low || quote.Open > quote.High {
 		return ErrBrokerStateUnknown
 	}
 	e.record("risk.intraday_check", "succeeded", "", map[string]any{"position": snapshot.Position, "observed_at": quote.ObservedAt})

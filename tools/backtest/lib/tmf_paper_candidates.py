@@ -221,3 +221,37 @@ def evaluate(*, hypothesis: dict[str, Any], config: dict[str, Any], tx_series: l
     values = [item["net_pnl_points"] for item in trades]
     total, best = sum(values), max(values) if values else None
     return {"metrics": {"round_trips": len(trades), "long_round_trips": sum(item["direction"] == "long" for item in trades), "short_round_trips": sum(item["direction"] == "short" for item in trades), "net_pnl_points": total, "gross_pnl_points": sum(item["gross_pnl_points"] for item in trades), "total_cost_points": sum(item["cost_points"] for item in trades), "largest_winner_pnl_points": best, "net_without_largest_winner_points": total - best if best is not None else None, "end_of_day_open_positions": 0}, "round_trip_log": trades, "period_log": periods, "integrity": {"missing_execution_sessions": missing, "missing_signal_sessions": missing_signal, "future_signal_observations_used": 0, "execution_product": "TMF"}, "warnings": ["TMF minute execution study; source minute-end labels and pre-deadline close are declared historical fill proxies, not guaranteed live fill prices. Original TX signal/regime lag is retained. No trading or qualification authority."]}
+
+
+def evaluate_daily_open_signal(*, strategy: dict[str, Any], config: dict[str, Any], as_of: date, previous_trading_date: date, tx_series: list[dict[str, Any]], tmf_series: list[dict[str, Any]], regime_tags: list[dict[str, Any]], auxiliary_rows: list[dict[str, Any]], execution_metadata: dict[str, Any]) -> dict[str, Any]:
+    """Prospective Gov/Fee signal using the same causal rule as the study.
+
+    Execution identity is required; a directional opening-gap filter is not
+    part of these frozen strategies and is deliberately absent.
+    """
+    engine = strategy.get("engine_id")
+    if (engine not in {BANK, FEE} or strategy.get("parameters") != SIGNAL_RULES[engine]
+            or strategy.get("execution_contract") != execution_contract(engine)
+            or config.get("engine_id") != engine or config.get("status") != "frozen"
+            or config.get("product") != "TMF" or config.get("session") != "day"
+            or config.get("point_value_twd") != 10 or config.get("cost_points_per_side") != 6):
+        raise PaperCandidateError("paper_candidate_signal_contract_invalid", "Prospective signal differs from the frozen research/execution rules")
+    result = {"as_of": as_of.isoformat(), "raw_signal": "flat", "effective_session": "day", "decision_reason": "signal_not_triggered", "uses_execution_day_close": False, "end_of_day_flat": True}
+    prior_tmf = [row for row in tmf_series if str(row.get("date", "")) < as_of.isoformat()]
+    prior_tx = [row for row in tx_series if str(row.get("date", "")) < as_of.isoformat()]
+    if not prior_tmf or not prior_tx or any(str(rows[-1].get("date")) != previous_trading_date.isoformat() for rows in (prior_tmf, prior_tx)):
+        return {**result, "decision_reason": "previous_completed_session_missing"}
+    contract = str(prior_tmf[-1].get("contract", ""))
+    try:
+        valid_contract = len(contract) == 6 and date(int(contract[:4]), int(contract[4:]), 1).strftime("%Y%m") == contract
+    except ValueError:
+        valid_contract = False
+    expiry = execution_metadata.get("trading_days_to_last_trading_day")
+    if (not valid_contract or execution_metadata.get("date") != as_of.isoformat() or execution_metadata.get("near_contract") != contract
+            or not execution_metadata.get("verified_last_trading_day") or type(expiry) is not int or expiry <= EXECUTION["minimum_trading_days_to_expiry"]):
+        return {**result, "decision_reason": "execution_contract_or_expiry_ineligible"}
+    signal = causal_signal(engine, as_of.isoformat(), tx_series, regime_tags, auxiliary_rows)
+    result.update(decision_reason=signal["reason"], signal_date=signal.get("signal_date"), historical_regime_information_date=signal.get("regime_information_date"))
+    if signal["side"] != "cash":
+        result.update(raw_signal=signal["side"], execution_binding={"execution_date":as_of.isoformat(),"contract":contract}, selected_contract=contract, protective_stop_distance_points=EXECUTION["protective_stop_points"], maximum_round_trips_per_day=1)
+    return result

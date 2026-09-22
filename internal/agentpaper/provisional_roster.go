@@ -33,11 +33,11 @@ func ValidateProvisionalDailyAdmission(root string, profile DailyStrategy) error
 		Assessment struct {
 			Environment   string            `json:"evidence_environment"`
 			DataIntegrity bool              `json:"data_integrity_passed"`
-			RoundTrips    int               `json:"complete_round_trips"`
+			RoundTrips    *int              `json:"complete_round_trips"`
 			Evidence      EvidenceReference `json:"aws_development_evidence_reference"`
 		} `json:"assessment"`
 	}
-	if json.Unmarshal(raw, &admission) != nil || admission.Assessment.Environment != "aws_development" || !admission.Assessment.DataIntegrity || admission.Assessment.RoundTrips <= 0 {
+	if json.Unmarshal(raw, &admission) != nil || admission.Assessment.Environment != "aws_development" || !admission.Assessment.DataIntegrity || admission.Assessment.RoundTrips == nil || *admission.Assessment.RoundTrips < 0 {
 		return ErrSessionInvalid
 	}
 	raw, err = readFrozenReference(root, admission.Assessment.Evidence)

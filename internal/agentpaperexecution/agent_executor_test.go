@@ -113,6 +113,49 @@ func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T)
 	}
 }
 
+func TestNoGapStrategyStillRequiresItsBoundContractRiskAndBroker(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	for _, filter := range []string{"required", "none"} {
+		for _, contract := range []string{"202608", "202609"} {
+			broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0), snapshotFixture(at, 1, 0)}}
+			executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-day", Broker: broker, Journal: &recordingJournal{}, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }, OpeningGapFilter: filter, MaximumPlannedLossTWD: 3960, RoundTripCostsTWD: 160, EligibleStrategyStage: "provisional_paper"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			decision := agentpaper.Decision{TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "no-gap", Version: "0.1.0", Stage: "provisional_paper"}, Signal: agentpaper.SignalBinding{RawSignal: "long", EffectiveSignal: "long", Execution: &agentpaper.SignalExecutionBinding{ExecutionDate: "2026-08-14", Contract: contract}, StrategyStopDistancePoints: 380, ProtectiveStopDistancePoints: 380}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 3960}, Simulation: true, LiveEffect: "none"}
+			fills, err := executor.Open(context.Background(), decision)
+			if filter == "none" && contract == "202608" {
+				if err != nil || fills != 1 || len(broker.orders) != 1 || !broker.orders[0].RiskDecision.Allowed() {
+					t.Fatal("valid no-gap entry failed", fills, err, broker.orders)
+				}
+			} else if filter == "none" {
+				if err != nil || fills != 0 || len(broker.orders) != 0 {
+					t.Fatal("a different quoted delivery month must remain cash", err, broker.orders)
+				}
+			} else if err == nil || len(broker.orders) != 0 {
+				t.Fatal("missing filter or mismatched contract placed an order", err, broker.orders)
+			}
+		}
+	}
+}
+
+func TestExistingGapStrategiesKeepContractMismatchAsCash(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	for _, gap := range []float64{0.02, 0.1} {
+		broker := &recordingBroker{}
+		journal := &recordingJournal{}
+		executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "existing-gap-strategy", Broker: broker, Journal: journal, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision := agentpaper.Decision{TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "existing", Version: "0.1.0", Stage: "experimental_paper"}, Signal: agentpaper.SignalBinding{RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202609", PriorClose: 44900, MaximumDirectionalGapReturn: gap}, StrategyStopDistancePoints: 380, ProtectiveStopDistancePoints: 380}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+		fills, err := executor.Open(context.Background(), decision)
+		if err != nil || fills != 0 || len(broker.orders) != 0 || !equalStatePrefix(journal.states, []string{"agent_opening_observation_verified", "agent_entry_reduced_to_cash"}) {
+			t.Fatal("known contract mismatch became a service failure", gap, err, journal.states)
+		}
+	}
+}
+
 func TestAgentExecutorTracePinpointsInitialBrokerSnapshotFailure(t *testing.T) {
 	at := time.Date(2026, 8, 26, 8, 47, 0, 0, taipei())
 	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 45_000, Close: 45_000, Completed: true}}

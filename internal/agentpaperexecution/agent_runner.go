@@ -115,7 +115,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage()})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter()})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}

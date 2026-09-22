@@ -114,6 +114,42 @@ class AgentPaperCleanupTest(unittest.TestCase):
                     self.assertIn("--dataset sector-total-return",result.stderr)
                     self.assertIn("--product TX --start 2021-01-04",result.stderr)
 
+    def test_auxiliary_sync_preserves_completed_day_and_incremental_calendar_coverage(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq is required for the native Host parser")
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper = source[source.index("read_agent_market_roots() {"):source.index("prepare_input() {")]
+        bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
+        harness = r'''set -euo pipefail
+jq() { command jq "$@" | tr -d '\r'; }
+PAPER_CONTAINER=fixture
+AGENT_MARKET_ROOTS=(
+ workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+ workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING
+ workspace/data/market/finmind/TaiwanFuturesDaily/TX
+)
+docker() {
+  printf 'CALL:%s\n' "$*" >&2
+  case "$*" in
+    *" summary "*) printf '{"data":{"date":"2026-09-18"}}' ;;
+    *" data status "*) printf '{"data":{"continuous_start":"2021-01-04","continuous_end":"%s","requested_end":"2026-09-20"}}' "$PREVIOUS_END" ;;
+    *) printf '{"status":"success"}' ;;
+  esac
+}
+'''
+        for previous_end, raw_sync_count in [("2026-09-18", 1), ("2026-09-20", 0)]:
+            with self.subTest(previous_end=previous_end):
+                script = harness + helper + "\nPREVIOUS_END=" + previous_end + "\nsync_agent_market_roots 2026-09-20\n"
+                result = subprocess.run([bash, "-s"], input=script, text=True, capture_output=True, cwd=ROOT, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                lines = result.stderr.splitlines()
+                self.assertIn("--product TX --start 2021-01-04", lines[0])
+                self.assertIn("--start 2026-09-18 --end 2026-09-18", lines[2])
+                self.assertEqual(result.stderr.count("--dataset securities-lending-all"), raw_sync_count)
+                if raw_sync_count:
+                    self.assertIn("--start 2026-09-19 --end 2026-09-20", result.stderr)
+                self.assertIn("data project --dataset securities-lending-fee-crowding --start 2021-01-04 --end 2026-09-20", lines[-1])
+
     def test_trial_prestage_guard_does_not_get_swallowed_by_if_negation(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         functions=source[source.index("require_trial_activation_window() {"):source.index("agent_paper_runtime_fully_active() {")]

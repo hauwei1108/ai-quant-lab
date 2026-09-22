@@ -68,18 +68,35 @@ type OpeningGapGuard struct {
 	MaximumDirectionalGapReturn float64 `json:"maximum_directional_gap_return"`
 }
 
+type SignalExecutionBinding struct {
+	ExecutionDate string `json:"execution_date"`
+	Contract      string `json:"contract"`
+}
+
 // SignalBinding carries the exact, already-produced Strategy Signal selected
 // by the Agent. Runtime still revalidates the frozen strategy identity and can
 // only reduce this signal to cash after the completed 08:46 observation.
 type SignalBinding struct {
-	SignalID                     string          `json:"signal_id"`
-	ArtifactSHA256               string          `json:"artifact_sha256"`
-	RawSignal                    string          `json:"raw_signal"`
-	EffectiveSignal              string          `json:"effective_signal"`
-	OpeningGapGuard              OpeningGapGuard `json:"opening_gap_guard"`
-	StrategyStopDistancePoints   float64         `json:"strategy_stop_distance_points"`
-	ProtectiveStopDistancePoints float64         `json:"protective_stop_distance_points"`
+	SignalID                     string                  `json:"signal_id"`
+	ArtifactSHA256               string                  `json:"artifact_sha256"`
+	RawSignal                    string                  `json:"raw_signal"`
+	EffectiveSignal              string                  `json:"effective_signal"`
+	OpeningGapGuard              OpeningGapGuard         `json:"opening_gap_guard"`
+	Execution                    *SignalExecutionBinding `json:"execution_binding,omitempty"`
+	StrategyStopDistancePoints   float64                 `json:"strategy_stop_distance_points"`
+	ProtectiveStopDistancePoints float64                 `json:"protective_stop_distance_points"`
 }
+
+// ExecutionIdentity is independent of a strategy's optional gap filter. The
+// fallback reads the unchanged historical A/B decision format.
+func (s SignalBinding) ExecutionIdentity() SignalExecutionBinding {
+	if s.Execution != nil {
+		return *s.Execution
+	}
+	return SignalExecutionBinding{ExecutionDate: s.OpeningGapGuard.ExecutionDate, Contract: s.OpeningGapGuard.Contract}
+}
+
+func (s SignalBinding) HasOpeningGapGuard() bool { return s.OpeningGapGuard != (OpeningGapGuard{}) }
 
 type Decision struct {
 	SchemaVersion int             `json:"agent_paper_decision_schema_version"`
@@ -124,7 +141,7 @@ func ValidateTrialDecision(repositoryRoot string, contextValue TrialRuntimeConte
 	return nil
 }
 
-func validateDecision(repositoryRoot string, decision Decision, now time.Time, maximumPlannedLoss, maximumStopDistance float64) error {
+func validateDecision(repositoryRoot string, decision Decision, now time.Time, maximumPlannedLoss, maximumStopDistance float64, allowNoGap ...bool) error {
 	now = now.In(taipeiLocation())
 	issued := decision.IssuedAt.In(taipeiLocation())
 	expires := decision.ExpiresAt.In(taipeiLocation())
@@ -155,18 +172,28 @@ func validateDecision(repositoryRoot string, decision Decision, now time.Time, m
 	if err := validateStrategyBinding(repositoryRoot, decision.Strategy); err != nil {
 		return err
 	}
-	return validateSignalBinding(decision, maximumStopDistance)
+	return validateSignalBinding(decision, maximumStopDistance, allowNoGap...)
 }
 
-func validateSignalBinding(decision Decision, maximumStopDistance float64) error {
+func validateSignalBinding(decision Decision, maximumStopDistance float64, allowNoGap ...bool) error {
 	signal := decision.Signal
 	guard := signal.OpeningGapGuard
+	execution := signal.ExecutionIdentity()
 	expected := "long"
 	if decision.Side == SideSell {
 		expected = "short"
 	}
-	if !identifierPattern.MatchString(signal.SignalID) || !hashPattern.MatchString(signal.ArtifactSHA256) || signal.RawSignal != expected || signal.EffectiveSignal != expected || guard.ExecutionDate != decision.TradingDate || !validDate(guard.ExecutionDate) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(guard.Contract) || !finitePositive(guard.PriorClose) || !finite(guard.MaximumDirectionalGapReturn) || guard.MaximumDirectionalGapReturn < 0 || guard.MaximumDirectionalGapReturn >= 1 || !finitePositive(signal.StrategyStopDistancePoints) || !finitePositive(signal.ProtectiveStopDistancePoints) {
+	month, monthErr := time.Parse("200601", execution.Contract)
+	if !identifierPattern.MatchString(signal.SignalID) || !hashPattern.MatchString(signal.ArtifactSHA256) || signal.RawSignal != expected || signal.EffectiveSignal != expected || execution.ExecutionDate != decision.TradingDate || !validDate(execution.ExecutionDate) || monthErr != nil || month.Format("200601") != execution.Contract || !finitePositive(signal.StrategyStopDistancePoints) || !finitePositive(signal.ProtectiveStopDistancePoints) {
 		return fmt.Errorf("%w: frozen signal binding", ErrInvalidDecision)
+	}
+	noGap := len(allowNoGap) == 1 && allowNoGap[0]
+	if signal.HasOpeningGapGuard() {
+		if noGap || guard.ExecutionDate != execution.ExecutionDate || guard.Contract != execution.Contract || !finitePositive(guard.PriorClose) || !finite(guard.MaximumDirectionalGapReturn) || guard.MaximumDirectionalGapReturn < 0 || guard.MaximumDirectionalGapReturn >= 1 {
+			return fmt.Errorf("%w: opening gap filter differs", ErrInvalidDecision)
+		}
+	} else if !noGap || signal.Execution == nil {
+		return fmt.Errorf("%w: required opening gap filter missing", ErrInvalidDecision)
 	}
 	if signal.ProtectiveStopDistancePoints != math.Min(signal.StrategyStopDistancePoints, maximumStopDistance) {
 		return fmt.Errorf("%w: account stop overlay mismatch", ErrInvalidDecision)

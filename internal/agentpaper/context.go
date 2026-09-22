@@ -442,10 +442,12 @@ func validMarketEvidenceRoots(roots []string) bool {
 		return false
 	}
 	supported := map[string]bool{
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                                    true,
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TX":                                     true,
-		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                 true,
-		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN": true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                                                          true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TX":                                                           true,
+		"workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT": true,
+		"workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING":       true,
+		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                                       true,
+		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN":                       true,
 	}
 	seen := map[string]bool{}
 	for _, root := range roots {
