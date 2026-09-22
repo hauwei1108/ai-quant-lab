@@ -132,7 +132,7 @@ func TestPortfolioLedgerPersistsAuthorizedIntentUntilConfirmedFill(t *testing.T)
 		t.Fatal(err)
 	}
 	opening := multidaypaper.OpenRequest{PositionID: "day-position", Lane: multidaypaper.DayLane, StrategyID: "strategy", StrategyVersion: "1", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: now, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: .7}
-	intent := PortfolioOrderIntent{ClientOrderID: "cycle-entry", CycleID: "cycle", TaskID: "task", PositionEffect: "Open", Lane: multidaypaper.DayLane, AuthorizedAt: now, Before: before, Opening: opening, RuleSHA256: testSHA256, StopPricePoints: 44608, CostsTWD: 80}
+	intent := PortfolioOrderIntent{ClientOrderID: "cycle-entry", CycleID: "cycle", TaskID: "task", PositionEffect: "Open", Lane: multidaypaper.DayLane, AuthorizedAt: now, Before: before, Opening: opening, RuleSHA256: testSHA256, AuthorizationSHA256: testSHA256, StopPricePoints: 44608, CostsTWD: 80}
 	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: testSHA256, At: now, Intent: &intent})
 	if err != nil || ledger.Pending == nil || ledger.Pending.ClientOrderID != intent.ClientOrderID {
 		t.Fatalf("intent was not persisted: %+v err=%v", ledger, err)

@@ -232,18 +232,47 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 const paperriskCapitalTWD = 200_000.0
 
 func (b *ShioajiBroker) Submit(ctx context.Context, order AuthorizedOrder) (OrderStatus, error) {
-	if err := b.validateOrder(order); err != nil {
+	prepared, err := b.PrepareOrder(order)
+	if err != nil {
 		return OrderStatus{}, err
+	}
+	return b.SubmitPrepared(ctx, prepared)
+}
+
+func (b *ShioajiBroker) PrepareOrder(order AuthorizedOrder) (PreparedOrder, error) {
+	if err := b.validateOrder(order); err != nil {
+		return PreparedOrder{}, err
 	}
 	authorizationPath := filepath.Join(b.workspaceRoot, "execution", "authorizations", order.ClientOrderID+".json")
 	if err := b.ensureAuthorization(authorizationPath, order); err != nil {
+		return PreparedOrder{}, err
+	}
+	raw, err := os.ReadFile(authorizationPath)
+	if err != nil {
+		return PreparedOrder{}, err
+	}
+	digest := sha256.Sum256(raw)
+	return PreparedOrder{ClientOrderID: order.ClientOrderID, AuthorizationSHA256: hex.EncodeToString(digest[:])}, nil
+}
+
+func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrder) (OrderStatus, error) {
+	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) {
+		return OrderStatus{}, ErrInvalidRequest
+	}
+	authorizationPath := filepath.Join(b.workspaceRoot, "execution", "authorizations", prepared.ClientOrderID+".json")
+	raw, err := os.ReadFile(authorizationPath)
+	if err != nil {
 		return OrderStatus{}, err
 	}
-	result, err := b.run(ctx, "execution-submit", "--context", b.contextPath, "--authorization", authorizationPath, "--client-order-id", order.ClientOrderID, "--confirm-simulation", "--format", "json")
-	if err != nil {
-		return OrderStatus{ClientOrderID: order.ClientOrderID}, err
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != prepared.AuthorizationSHA256 {
+		return OrderStatus{}, ErrBrokerStateUnknown
 	}
-	return orderStatus(result.Data, order.ClientOrderID, false)
+	result, err := b.run(ctx, "execution-submit", "--context", b.contextPath, "--authorization", authorizationPath, "--client-order-id", prepared.ClientOrderID, "--confirm-simulation", "--format", "json")
+	if err != nil {
+		return OrderStatus{ClientOrderID: prepared.ClientOrderID}, err
+	}
+	return orderStatus(result.Data, prepared.ClientOrderID, false)
 }
 
 func (b *ShioajiBroker) Status(ctx context.Context, clientOrderID string) (OrderStatus, error) {

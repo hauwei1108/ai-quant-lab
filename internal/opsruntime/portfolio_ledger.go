@@ -41,17 +41,19 @@ type PortfolioLedgerUpdate struct {
 }
 
 type PortfolioOrderIntent struct {
-	ClientOrderID   string                        `json:"client_order_id"`
-	CycleID         string                        `json:"cycle_id"`
-	TaskID          string                        `json:"task_id"`
-	PositionEffect  string                        `json:"position_effect"`
-	Lane            multidaypaper.Lane            `json:"lane"`
-	AuthorizedAt    time.Time                     `json:"authorized_at"`
-	Before          multidaypaper.AccountSnapshot `json:"before"`
-	Opening         multidaypaper.OpenRequest     `json:"opening,omitempty"`
-	RuleSHA256      string                        `json:"rule_sha256"`
-	StopPricePoints float64                       `json:"stop_price_points,omitempty"`
-	CostsTWD        float64                       `json:"costs_twd"`
+	ClientOrderID       string                        `json:"client_order_id"`
+	CycleID             string                        `json:"cycle_id"`
+	TaskID              string                        `json:"task_id"`
+	PositionEffect      string                        `json:"position_effect"`
+	Lane                multidaypaper.Lane            `json:"lane"`
+	AuthorizedAt        time.Time                     `json:"authorized_at"`
+	Before              multidaypaper.AccountSnapshot `json:"before"`
+	Opening             multidaypaper.OpenRequest     `json:"opening,omitempty"`
+	RuleSHA256          string                        `json:"rule_sha256"`
+	AuthorizationSHA256 string                        `json:"authorization_sha256"`
+	StopPricePoints     float64                       `json:"stop_price_points,omitempty"`
+	CostsTWD            float64                       `json:"costs_twd"`
+	CloseReason         string                        `json:"close_reason,omitempty"`
 }
 
 type PortfolioOpenConfirmation struct {
@@ -207,7 +209,7 @@ func validPortfolioPending(ledger PortfolioLedger) bool {
 }
 
 func validPortfolioIntent(state multidaypaper.Ledger, intent PortfolioOrderIntent, at time.Time) bool {
-	if !validIdentifier(intent.ClientOrderID) || !validIdentifier(intent.CycleID) || !validIdentifier(intent.TaskID) || !sha256Pattern.MatchString(intent.RuleSHA256) || intent.AuthorizedAt.IsZero() || intent.AuthorizedAt.After(at) || intent.CostsTWD < 80 {
+	if !validIdentifier(intent.ClientOrderID) || !validIdentifier(intent.CycleID) || !validIdentifier(intent.TaskID) || !sha256Pattern.MatchString(intent.RuleSHA256) || !sha256Pattern.MatchString(intent.AuthorizationSHA256) || intent.AuthorizedAt.IsZero() || intent.AuthorizedAt.After(at) || intent.CostsTWD < 80 {
 		return false
 	}
 	if _, err := state.ObserveVerifiedAccount(intent.Before, intent.AuthorizedAt); err != nil {
@@ -215,12 +217,12 @@ func validPortfolioIntent(state multidaypaper.Ledger, intent PortfolioOrderInten
 	}
 	switch intent.PositionEffect {
 	case "Open":
-		if intent.Lane != intent.Opening.Lane || intent.StopPricePoints <= 0 {
+		if intent.Lane != intent.Opening.Lane || intent.StopPricePoints <= 0 || intent.CloseReason != "" {
 			return false
 		}
 		return multidaypaper.GateNewRisk(state.Book(), intent.Before, intent.Opening).Allowed
 	case "Close":
-		if intent.StopPricePoints != 0 || intent.Opening.PositionID != "" {
+		if intent.StopPricePoints != 0 || intent.Opening.PositionID != "" || intent.CloseReason == "" {
 			return false
 		}
 		if intent.Lane == multidaypaper.DayLane {

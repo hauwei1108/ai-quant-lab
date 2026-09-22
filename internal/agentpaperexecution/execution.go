@@ -94,6 +94,16 @@ type AuthorizedOrder struct {
 	RiskDecision   paperrisk.Decision
 }
 
+type PreparedOrder struct {
+	ClientOrderID       string
+	AuthorizationSHA256 string
+}
+
+type preparedOrderBroker interface {
+	PrepareOrder(AuthorizedOrder) (PreparedOrder, error)
+	SubmitPrepared(context.Context, PreparedOrder) (OrderStatus, error)
+}
+
 type OpeningObservation struct {
 	Contract      string
 	DeliveryMonth string
