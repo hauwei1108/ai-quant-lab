@@ -110,6 +110,28 @@ func TestLedgerRejectsOldCloseForReplacementLotAndStaleSnapshot(t *testing.T) {
 	}
 }
 
+func TestLedgerPersistsAccountHighWaterWithoutChangingPositions(t *testing.T) {
+	ledger := twoLotLedger()
+	first := snapshot(240000, ledger.Book().NetByContract())
+	observed, err := ledger.ObserveVerifiedAccount(first, first.CapturedAt)
+	if err != nil || observed.AccountHighWaterTWD != 240000 || len(observed.Positions) != 2 {
+		t.Fatalf("first account observation=%+v err=%v", observed, err)
+	}
+	lower := snapshot(210000, ledger.Book().NetByContract())
+	lower.SnapshotID = "snapshot-lower-equity"
+	lower.CapturedAt = first.CapturedAt.Add(time.Minute)
+	retained, err := observed.ObserveVerifiedAccount(lower, lower.CapturedAt)
+	if err != nil || retained.AccountHighWaterTWD != 240000 || len(retained.Positions) != 2 {
+		t.Fatalf("historical peak was lost: %+v err=%v", retained, err)
+	}
+	mismatched := lower
+	mismatched.SnapshotID = "snapshot-mismatched"
+	mismatched.NetByContract = map[string]int{"TMF202610": 1}
+	if _, err = retained.ObserveVerifiedAccount(mismatched, mismatched.CapturedAt); err == nil {
+		t.Fatal("mismatched Broker position advanced the account high water")
+	}
+}
+
 func TestLedgerLossCannotOverflowIntoNegativeRisk(t *testing.T) {
 	lot := ledgerLot("multi", MultiDayLane, 1100, 1684, 6000)
 	lot.Risk.Side = Short

@@ -26,6 +26,7 @@ type FilledPosition struct {
 type Ledger struct {
 	Positions              []FilledPosition     `json:"positions"`
 	RealizedPNLTWD         float64              `json:"realized_pnl_twd"`
+	AccountHighWaterTWD    int64                `json:"account_high_water_twd"`
 	LastCountedTradingDate string               `json:"last_counted_trading_date"`
 	StoppedAtByStrategy    map[string]time.Time `json:"stopped_at_by_strategy"`
 }
@@ -60,7 +61,7 @@ func (l Ledger) Book() Book {
 }
 
 func (l Ledger) Validate() error {
-	if math.IsNaN(l.RealizedPNLTWD) || math.IsInf(l.RealizedPNLTWD, 0) || l.Book().Validate() != nil || len(l.Positions) != len(l.Book().Positions()) {
+	if math.IsNaN(l.RealizedPNLTWD) || math.IsInf(l.RealizedPNLTWD, 0) || l.AccountHighWaterTWD < 0 || l.Book().Validate() != nil || len(l.Positions) != len(l.Book().Positions()) {
 		return errors.New("invalid portfolio ledger")
 	}
 	for identity, at := range l.StoppedAtByStrategy {
@@ -109,6 +110,8 @@ func (l Ledger) WithConfirmedOpen(before AccountSnapshot, request OpenRequest, a
 	}
 	updated := l.clone()
 	updated.Positions = append(updated.Positions, fill)
+	updated.observeEquity(before)
+	updated.observeEquity(after)
 	if err := updated.Validate(); err != nil {
 		return l, err
 	}
@@ -133,6 +136,7 @@ func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
 		return l, err
 	}
 	updated := l.clone()
+	updated.observeEquity(after)
 	updated.Positions = nil
 	for _, held := range l.Positions {
 		if held.Risk.Lane != lane {
@@ -149,6 +153,24 @@ func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
 		}
 	}
 	return updated, updated.Validate()
+}
+
+// ObserveVerifiedAccount preserves the historical equity peak in the same
+// append-only projection as strategy lots. It never changes a position or
+// authorizes new risk.
+func (l Ledger) ObserveVerifiedAccount(snapshot AccountSnapshot, observedAt time.Time) (Ledger, error) {
+	if err := l.Validate(); err != nil || observedAt.IsZero() || snapshot.SnapshotID == "" || snapshot.CapturedAt.IsZero() || snapshot.CapturedAt.After(observedAt) || observedAt.Sub(snapshot.CapturedAt) > RiskPollInterval || !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || !snapshot.Reconciled || !equalNet(l.Book().NetByContract(), snapshot.NetByContract) {
+		return l, errors.New("verified account observation is invalid")
+	}
+	updated := l.clone()
+	updated.observeEquity(snapshot)
+	return updated, updated.Validate()
+}
+
+func (l *Ledger) observeEquity(snapshot AccountSnapshot) {
+	if snapshot.EquityVerified && snapshot.VerifiedEquityTWD > l.AccountHighWaterTWD {
+		l.AccountHighWaterTWD = snapshot.VerifiedEquityTWD
+	}
 }
 
 // CountCompletedTradingDate is idempotent even when EOD is retried after a

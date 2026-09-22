@@ -71,6 +71,14 @@ func TestPortfolioTransitionCannotReplaceLedgerThroughAReset(t *testing.T) {
 	}
 }
 
+func TestPortfolioInitializationCannotInventAccountHighWater(t *testing.T) {
+	initial := multidaypaper.Ledger{AccountHighWaterTWD: 240000}
+	request := PortfolioLedgerUpdate{Reason: "initial_reconciliation", InitialState: &initial}
+	if _, err := applyPortfolioTransition(multidaypaper.Ledger{}, request); err == nil {
+		t.Fatal("initial state invented account high water without a verified snapshot transition")
+	}
+}
+
 func TestPortfolioResetCannotUsePreStopOrFutureObservation(t *testing.T) {
 	store, now := dailyStoreFixture(t)
 	initial := multidaypaper.Ledger{StoppedAtByStrategy: map[string]time.Time{"multi@1": now}}
@@ -86,5 +94,26 @@ func TestPortfolioResetCannotUsePreStopOrFutureObservation(t *testing.T) {
 	request.ExpectedRevision, request.ResetObservedAt = 2, now.Add(time.Hour)
 	if _, err := store.RecordPortfolioLedger(context.Background(), request); err == nil {
 		t.Fatal("future reset evidence was accepted")
+	}
+}
+
+func TestPortfolioLedgerAppendsVerifiedAccountHighWater(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	initial := multidaypaper.Ledger{}
+	first, err := store.RecordPortfolioLedger(context.Background(), PortfolioLedgerUpdate{ReleaseID: "daily-release", InitialState: &initial, Reason: "initial_reconciliation", SourceSHA256: testSHA256, At: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := multidaypaper.AccountSnapshot{SnapshotID: "broker-account-peak", CapturedAt: now, VerifiedEquityTWD: 240000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
+	updated, err := store.RecordPortfolioLedger(context.Background(), PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: first.Revision, Reason: "verified_account_snapshot", SourceSHA256: testSHA256, At: now, Account: &snapshot})
+	if err != nil || updated.State.AccountHighWaterTWD != 240000 {
+		t.Fatalf("account high water was not appended: %+v err=%v", updated, err)
+	}
+	snapshot.SnapshotID = "broker-account-lower"
+	snapshot.VerifiedEquityTWD = 210000
+	snapshot.CapturedAt = now.Add(time.Minute)
+	updated, err = store.RecordPortfolioLedger(context.Background(), PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: updated.Revision, Reason: "verified_account_snapshot", SourceSHA256: testSHA256, At: snapshot.CapturedAt, Account: &snapshot})
+	if err != nil || updated.State.AccountHighWaterTWD != 240000 {
+		t.Fatalf("lower equity replaced the historical peak: %+v err=%v", updated, err)
 	}
 }

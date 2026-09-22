@@ -33,6 +33,7 @@ type PortfolioLedgerUpdate struct {
 	ResetStrategyID      string
 	ResetStrategyVersion string
 	ResetObservedAt      time.Time
+	Account              *multidaypaper.AccountSnapshot
 }
 
 type PortfolioOpenConfirmation struct {
@@ -49,12 +50,13 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		(input.Open != nil) != (input.Reason == "confirmed_open") ||
 		(input.Close != nil) != (input.Reason == "confirmed_close") ||
 		(input.TradingDate != "" || !input.SessionClosedAt.IsZero()) != (input.Reason == "completed_trading_date") ||
-		(input.ResetStrategyID != "" || input.ResetStrategyVersion != "" || !input.ResetObservedAt.IsZero()) != (input.Reason == "completed_trend_reset") {
+		(input.ResetStrategyID != "" || input.ResetStrategyVersion != "" || !input.ResetObservedAt.IsZero()) != (input.Reason == "completed_trend_reset") ||
+		(input.Account != nil) != (input.Reason == "verified_account_snapshot") {
 		return previous, ErrConflict
 	}
 	switch input.Reason {
 	case "initial_reconciliation":
-		if len(input.InitialState.Positions) != 0 || input.InitialState.Validate() != nil {
+		if len(input.InitialState.Positions) != 0 || input.InitialState.AccountHighWaterTWD != 0 || input.InitialState.Validate() != nil {
 			return previous, ErrConflict
 		}
 		return *input.InitialState, nil
@@ -78,6 +80,8 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 			return previous, ErrConflict
 		}
 		return previous.ObserveTrendReset(input.ResetStrategyID, input.ResetStrategyVersion, input.ResetObservedAt, true), nil
+	case "verified_account_snapshot":
+		return previous.ObserveVerifiedAccount(*input.Account, input.At)
 	default:
 		return previous, ErrConflict
 	}
@@ -118,7 +122,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 		return PortfolioLedger{}, ErrConflict
 	}
 	switch input.Reason {
-	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset":
+	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot":
 	default:
 		return PortfolioLedger{}, ErrConflict
 	}
