@@ -92,15 +92,18 @@ class SimulationFillEvidenceTests(unittest.TestCase):
         self.assertNotIn("PRIVATE",json.dumps(payload))
 
     def test_status_keeps_actual_deals_without_broker_identifiers(self):
+        first_fill = datetime(2026, 9, 23, 15, 1, 1, tzinfo=ZoneInfo("Asia/Taipei"))
+        last_fill = first_fill + timedelta(seconds=1)
         trade = SimpleNamespace(status=SimpleNamespace(
             status="Filled", status_code="00", order_quantity=3,
             deal_quantity=3, cancel_quantity=0,
-            deals=[SimpleNamespace(price=47550, quantity=1, seq="PRIVATE"),
-                   SimpleNamespace(price=47553, quantity=2, seq="PRIVATE")],
+            deals=[SimpleNamespace(price=47550, quantity=1, ts=first_fill.timestamp(), seq="PRIVATE"),
+                   SimpleNamespace(price=47553, quantity=2, ts=last_fill.timestamp(), seq="PRIVATE")],
         ))
         actual = broker_cli.simulation_order_status(trade)
         self.assertEqual(actual.get("fill_price"), 47552)
         self.assertEqual(actual.get("filled_quantity"), 3)
+        self.assertEqual(actual.get("filled_at"), last_fill.isoformat())
         self.assertNotIn("PRIVATE", json.dumps(actual))
 
     def test_missing_or_incomplete_deals_do_not_invent_a_fill_price(self):

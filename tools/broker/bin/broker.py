@@ -1017,6 +1017,7 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
         return result
     amount = 0.0
     observed_quantity = 0
+    timestamps = []
     for deal in deals:
         price = getattr(deal, "price", None)
         count = getattr(deal, "quantity", None)
@@ -1026,9 +1027,17 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
             return result
         amount += price * count
         observed_quantity += count
+        raw_timestamp = getattr(deal, "ts", None)
+        if isinstance(raw_timestamp, (int, float)) and not isinstance(raw_timestamp, bool) and math.isfinite(raw_timestamp):
+            try:
+                timestamps.append(datetime.fromtimestamp(raw_timestamp, TAIPEI))
+            except (ValueError, OverflowError, OSError):
+                timestamps = []
     if observed_quantity == quantity and math.isfinite(amount):
         result["fill_price"] = amount / quantity
         result["filled_quantity"] = quantity
+        if len(timestamps) == len(deals):
+            result["filled_at"] = max(timestamps).isoformat()
     return result
 
 

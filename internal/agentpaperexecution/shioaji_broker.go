@@ -664,6 +664,9 @@ func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, er
 		if priceOK && quantityOK && dealtOK && price > 0 && !math.IsNaN(price) && !math.IsInf(price, 0) && quantity == 1 && dealt == quantity {
 			result.FillPriceTWD, result.FilledQuantity = price, 1
 		}
+		if filledAt, present := stringValue(external, "filled_at"); present {
+			result.FilledAt, _ = time.Parse(time.RFC3339Nano, filledAt)
+		}
 	}
 	return result, nil
 }

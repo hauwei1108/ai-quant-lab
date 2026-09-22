@@ -113,6 +113,7 @@ type OrderStatus struct {
 	LastEventSHA256  string
 	FillPriceTWD     float64
 	FilledQuantity   int
+	FilledAt         time.Time
 }
 
 type Broker interface {
@@ -279,14 +280,16 @@ func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidayp
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	total := 0
+	signed := 0
 	for contract, count := range snapshot.NetByContract {
 		month, err := time.Parse("200601", strings.TrimPrefix(contract, "TMF"))
 		if !portfolioContractPattern.MatchString(contract) || err != nil || month.Format("200601") != strings.TrimPrefix(contract, "TMF") || count == 0 || count < -2 || count > 2 {
 			return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 		}
 		total += int(math.Abs(float64(count)))
+		signed += count
 	}
-	if total != snapshot.CurrentTotalContracts {
+	if total != snapshot.CurrentTotalContracts || signed != snapshot.Position {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	return multidaypaper.AccountSnapshot{SnapshotID: snapshot.SnapshotID, CapturedAt: snapshot.AsOf, VerifiedEquityTWD: int64(math.Floor(snapshot.BrokerEquityTWD)), EquityVerified: true, Reconciled: true, NetByContract: copyContractNet(snapshot.NetByContract), ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...)}, nil

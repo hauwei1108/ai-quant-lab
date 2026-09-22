@@ -176,7 +176,7 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 
 func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
 	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, BrokerEquityTWD: 240000.75, BrokerAvailableTWD: 176400, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
+	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, BrokerEquityTWD: 240000.75, BrokerAvailableTWD: 176400, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
 	if _, err := portfolioAccountSnapshot(source, at); err == nil {
 		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
 	}
@@ -184,6 +184,10 @@ func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
 	converted, err := portfolioAccountSnapshot(source, at)
 	if err != nil || converted.VerifiedEquityTWD != 240000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
 		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
+	}
+	source.Position = 0
+	if _, err = portfolioAccountSnapshot(source, at); err == nil {
+		t.Fatal("portfolio snapshot accepted a net direction that disagrees with the account position")
 	}
 }
 
