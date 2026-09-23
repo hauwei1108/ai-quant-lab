@@ -742,7 +742,13 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("paper_daily_schedule_safe_paused", release)
         self.assertIn("Live must remain stopped during Paper recovery release", release)
         dispatch = script.split('action="$1"', 1)[1].split('case "$action" in', 2)[1]
-        self.assertIn("run-host-tool|recover-agent-paper-context|release)", dispatch)
+        self.assertIn("run-host-tool)", dispatch)
+        self.assertIn('HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1")', dispatch)
+        self.assertIn('acquire_host_tool_lock "$HOST_TOOL_ROUTE"', dispatch)
+        self.assertIn("recover-agent-paper-context|release)", dispatch)
+        locks = script.split("acquire_host_tool_lock()", 1)[1].split("run_read_only_historical_market_tool()", 1)[0]
+        self.assertIn('market-read-control.lock', locks)
+        self.assertIn('legacy)\n      acquire_control_lock try', locks)
         self.assertIn(
             "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
             script,
