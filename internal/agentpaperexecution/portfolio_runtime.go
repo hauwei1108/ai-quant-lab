@@ -243,12 +243,17 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	if err != nil {
 		return PortfolioPollResult{}, err
 	}
+	observedNow := r.caller.config.Now()
+	if !window.Contains(observedNow) {
+		decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{Now: observedNow, Session: input.Session, SessionOpen: false})
+		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
+	}
 	losses, stops, err := ledger.State.Losses(input.MarkByContract)
 	if err != nil {
 		return PortfolioPollResult{}, ErrBrokerStateUnknown
 	}
 	decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{
-		Now: now, Session: input.Session, SessionOpen: true, BrokerSnapshotID: account.SnapshotID, BrokerCapturedAt: account.CapturedAt,
+		Now: observedNow, Session: input.Session, SessionOpen: true, BrokerSnapshotID: account.SnapshotID, BrokerCapturedAt: account.CapturedAt,
 		LossSnapshotID: input.LossSnapshotID, Reconciled: account.Reconciled, BrokerNetByContract: account.NetByContract,
 		LossByLaneTWD: losses, ProtectiveStopByLane: stops,
 	})

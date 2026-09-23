@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -14,11 +16,12 @@ import (
 )
 
 type portfolioRehearsalConfig struct {
-	RepositoryRoot string
-	DBPath         string
-	ContextPath    string
-	SignalPath     string
-	Now            func() time.Time
+	RepositoryRoot      string
+	DBPath              string
+	ContextPath         string
+	SignalPath          string
+	InitializeIfMissing bool
+	Now                 func() time.Time
 }
 
 type portfolioBrokerFactory func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error)
@@ -51,15 +54,27 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 		return nil, err
 	}
 	defer store.Close()
-	cycleID := "agent-paper-" + strings.ReplaceAll(signal.TradingDate, "-", "")
-	broker, err := newBroker(agentpaperexecution.ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: filepath.Join(config.RepositoryRoot, "workspace"), CycleID: cycleID, TaskID: contextValue.TaskID, Now: config.Now})
+	if config.InitializeIfMissing {
+		relativeContext, relErr := filepath.Rel(config.RepositoryRoot, config.ContextPath)
+		if relErr != nil {
+			return nil, relErr
+		}
+		if err = store.InitializePortfolioRehearsalRelease(ctx, opsruntime.PortfolioRehearsalReleaseInput{ReleaseID: contextValue.OperationalReleaseID, ContextPath: filepath.ToSlash(relativeContext), ContextSHA256: contextValue.SHA256(), At: now}); err != nil {
+			return nil, err
+		}
+	}
+	cycleID, err := portfolioRehearsalCycleID(signal.TradingDate)
+	if err != nil {
+		return nil, err
+	}
+	broker, err := newBroker(agentpaperexecution.ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: filepath.Join(config.RepositoryRoot, "workspace"), CycleID: cycleID, TaskID: contextValue.TaskID, Now: config.Now, RehearsalOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	if cleanup, ok := broker.(interface{ Cleanup() error }); ok {
 		defer cleanup.Cleanup()
 	}
-	entry, err := agentpaperexecution.ObservePortfolioEntry(ctx, broker, contextValue.ExecutionSession, signal.TradingDate, signal.ContractID, now)
+	entry, err := agentpaperexecution.ObservePortfolioEntry(ctx, broker, contextValue.ExecutionSession, signal.TradingDate, signal.ContractID, config.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +102,14 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 		"status": result.State, "strategy_id": contextValue.StrategyID, "strategy_version": contextValue.StrategyVersion,
 		"lane": contextValue.Lane, "execution_session": contextValue.ExecutionSession, "trading_date": signal.TradingDate,
 		"day_lane_flat": result.DayLaneFlat, "multi_day_held": result.MultiDayHeld, "pending_order": result.PendingOrder,
-		"broker_order_created": false, "simulation": true, "live_effect": "none",
+		"cycle_id": cycleID, "ledger_revision": result.Revision, "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none",
 	}, nil
+}
+
+func portfolioRehearsalCycleID(tradingDate string) (string, error) {
+	var nonce [6]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return "agent-paper-replay-" + strings.ReplaceAll(tradingDate, "-", "") + "-" + hex.EncodeToString(nonce[:]), nil
 }

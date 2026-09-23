@@ -28,6 +28,7 @@ type ShioajiBrokerConfig struct {
 	Now              func() time.Time
 	HostTool         HostToolRunner
 	RiskReducingOnly bool
+	RehearsalOnly    bool
 }
 
 type ShioajiBroker struct {
@@ -40,6 +41,7 @@ type ShioajiBroker struct {
 	taskID            string
 	now               func() time.Time
 	riskReducingOnly  bool
+	rehearsalOnly     bool
 }
 
 func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
@@ -63,12 +65,21 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	}
 	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), marketContextPath: filepath.Join(workspace, "automation", "agent-paper-market-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	adapter.riskReducingOnly = config.RiskReducingOnly
-	if config.RiskReducingOnly {
+	adapter.rehearsalOnly = config.RehearsalOnly
+	if config.RiskReducingOnly && config.RehearsalOnly {
+		return nil, ErrInvalidRequest
+	}
+	if config.RiskReducingOnly || config.RehearsalOnly {
 		var nonce [12]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return nil, err
 		}
-		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-safety-"+hex.EncodeToString(nonce[:])+".json")
+		kind := "safety"
+		if config.RehearsalOnly {
+			kind = "rehearsal"
+			adapter.marketContextPath = filepath.Join(workspace, "automation", "agent-paper-rehearsal-market-"+hex.EncodeToString(nonce[:])+".json")
+		}
+		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-"+kind+"-"+hex.EncodeToString(nonce[:])+".json")
 	}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
@@ -232,6 +243,9 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 const paperriskCapitalTWD = 200_000.0
 
 func (b *ShioajiBroker) Submit(ctx context.Context, order AuthorizedOrder) (OrderStatus, error) {
+	if b.rehearsalOnly {
+		return OrderStatus{}, ErrInvalidRequest
+	}
 	prepared, err := b.PrepareOrder(order)
 	if err != nil {
 		return OrderStatus{}, err
@@ -256,6 +270,9 @@ func (b *ShioajiBroker) PrepareOrder(order AuthorizedOrder) (PreparedOrder, erro
 }
 
 func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrder) (OrderStatus, error) {
+	if b.rehearsalOnly {
+		return OrderStatus{}, ErrInvalidRequest
+	}
 	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) {
 		return OrderStatus{}, ErrInvalidRequest
 	}
@@ -340,6 +357,15 @@ func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
 }
 
 func (b *ShioajiBroker) Cleanup() error {
+	if b.rehearsalOnly {
+		var result error
+		for _, path := range []string{b.contextPath, b.marketContextPath, filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		}
+		return result
+	}
 	if b.riskReducingOnly {
 		// The independent safety process owns only its context. Removing the
 		// session's context or execution files races the primary close/reconcile.
@@ -399,6 +425,11 @@ func (b *ShioajiBroker) ensureContext() error {
 	payload := map[string]any{"task_id": b.taskID, "mode": "simulation", "status": "active", "test_only": true, "products": []string{"TMF"}, "trading": true, "execution_authorization_ttl_minutes": 15}
 	if b.riskReducingOnly {
 		payload["risk_reducing_only"] = true
+		payload["execution_cycle_id"] = b.cycleID
+	}
+	if b.rehearsalOnly {
+		payload["rehearsal_only"] = true
+		payload["trading"] = false
 		payload["execution_cycle_id"] = b.cycleID
 	}
 	return writeImmutableOrEqual(b.contextPath, payload)

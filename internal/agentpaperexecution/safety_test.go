@@ -71,6 +71,45 @@ func TestConcurrentSafetyAdaptersOwnSeparateContexts(t *testing.T) {
 	}
 }
 
+func TestRehearsalAdapterOwnsPrivateContextsAndCannotSubmit(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	active, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: workspace, CycleID: "agent-paper-20260923", TaskID: "active-paper", HostTool: &fakeHostTool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.Cleanup()
+	rehearsalCycle := "agent-paper-replay-20260923-abcdef123456"
+	rehearsal, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: workspace, CycleID: rehearsalCycle, TaskID: "rehearsal", HostTool: &fakeHostTool{}, RehearsalOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rehearsal.contextPath == active.contextPath || rehearsal.marketContextPath == active.marketContextPath {
+		t.Fatal("rehearsal shares the active Paper Context")
+	}
+	if _, err = rehearsal.SubmitPrepared(context.Background(), PreparedOrder{}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("rehearsal submit err=%v", err)
+	}
+	rehearsalObservation := filepath.Join(workspace, "data", "market", "realtime", rehearsalCycle+"-opening-observation.json")
+	if err = os.MkdirAll(filepath.Dir(rehearsalObservation), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rehearsalObservation, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = rehearsal.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(rehearsalObservation); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rehearsal observation remains: %v", err)
+	}
+	for _, path := range []string{active.contextPath, active.marketContextPath} {
+		if _, err = os.Stat(path); err != nil {
+			t.Fatalf("rehearsal cleanup removed active Paper state %s: %v", path, err)
+		}
+	}
+}
+
 type hostToolCall struct {
 	tool      string
 	arguments []string

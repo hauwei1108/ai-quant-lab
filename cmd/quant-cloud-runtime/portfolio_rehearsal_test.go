@@ -3,19 +3,17 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
-	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
-	_ "modernc.org/sqlite"
 )
 
 type commandPortfolioBroker struct {
@@ -99,29 +97,16 @@ func TestPortfolioRehearsalCommandUsesVersionedContextWithoutBrokerOrder(t *test
 		StrategyID: "fixture", StrategyVersion: "1.0.0", StrategyStage: "experimental_paper", Lane: multidaypaper.DayLane, ExecutionSession: multidaypaper.DaySession,
 		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 1,
 		RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Bull"}, RegimeThreshold: .7,
-		OperationalReleaseID: "paper-release", StrategyStateReference: agentpaperexecution.PortfolioEvidenceRef{Path: "strategies/state/fixture/1.0.0.json", SHA256: hex.EncodeToString(stateDigest[:])}, RepositoryEvidence: []agentpaperexecution.PortfolioEvidenceRef{{Path: "workspace/evidence.yaml", SHA256: hex.EncodeToString(evidenceDigest[:])}},
+		OperationalReleaseID: "portfolio-rehearsal-fixture", StrategyStateReference: agentpaperexecution.PortfolioEvidenceRef{Path: "strategies/state/fixture/1.0.0.json", SHA256: hex.EncodeToString(stateDigest[:])}, RepositoryEvidence: []agentpaperexecution.PortfolioEvidenceRef{{Path: "workspace/evidence.yaml", SHA256: hex.EncodeToString(evidenceDigest[:])}},
 		Simulation: true, BrokerOrders: false, AutomationInitialState: "PAUSED", LiveEffect: "none",
 	})
 	signalPath := filepath.Join(root, "signal.json")
 	writeCommandJSON(t, signalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: "fixture", StrategyVersion: "1.0.0", TradingDate: "2026-09-23", ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: now, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	dbPath := filepath.Join(root, "runtime.sqlite3")
-	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = store.Close()
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	sha := hex.EncodeToString(make([]byte, 32))
-	if _, err = db.Exec(`INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, "paper-release", "1.0.0", "canary", "fixture", sha, sha, now.Format(time.RFC3339), now.Format(time.RFC3339)); err != nil {
-		t.Fatal(err)
-	}
 	broker := &commandPortfolioBroker{now: now}
-	result, err := rehearsePortfolioOpenWithBroker(context.Background(), portfolioRehearsalConfig{RepositoryRoot: root, DBPath: dbPath, ContextPath: contextPath, SignalPath: signalPath, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) { return broker, nil })
-	if err != nil || result["status"] != "prepared_no_submit" || result["broker_order_created"] != false || broker.calls != 2 || broker.prepared != (agentpaperexecution.PreparedOrder{}) {
+	result, err := rehearsePortfolioOpenWithBroker(context.Background(), portfolioRehearsalConfig{RepositoryRoot: root, DBPath: dbPath, ContextPath: contextPath, SignalPath: signalPath, InitializeIfMissing: true, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) { return broker, nil })
+	cycle, _ := result["cycle_id"].(string)
+	if err != nil || result["status"] != "prepared_no_submit" || result["broker_order_created"] != false || result["transaction_authority"] != false || !strings.HasPrefix(cycle, "agent-paper-replay-20260923-") || broker.calls != 2 || broker.prepared != (agentpaperexecution.PreparedOrder{}) {
 		t.Fatalf("result=%+v broker=%+v err=%v", result, broker, err)
 	}
 }

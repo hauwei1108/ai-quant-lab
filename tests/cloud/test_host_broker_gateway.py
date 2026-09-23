@@ -43,6 +43,15 @@ class HostBrokerGatewayTest(unittest.TestCase):
             response = self.gateway.execute({"schema_version":1, "tool":"broker", "arguments":["execution-submit", "--context", context, "--authorization", f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json", "--client-order-id", client_order_id, "--confirm-simulation", "--format", "json"]})
             self.assertEqual(response["exit_code"], expected, response)
 
+    def test_rehearsal_context_can_snapshot_but_never_submit(self) -> None:
+        context = "/opt/aiql/workspace/automation/agent-paper-rehearsal-aaaaaaaaaaaaaaaaaaaaaaaa.json"
+        snapshot = self.gateway.execute({"schema_version":1,"tool":"broker","arguments":["simulation-snapshot","--context",context,"--output","/opt/aiql/workspace/risk/snapshots/agent-paper-20260923-simulation-20260923T084700.json","--check-orders","--format","json"]})
+        self.assertEqual(snapshot["exit_code"], 0, snapshot)
+        client_order_id = "agent-paper-20260923-day-entry"
+        submit = self.gateway.execute({"schema_version":1,"tool":"broker","arguments":["execution-submit","--context",context,"--authorization",f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json","--client-order-id",client_order_id,"--confirm-simulation","--format","json"]})
+        self.assertEqual(submit["exit_code"], 2, submit)
+        self.assertEqual(len(self.calls), 1)
+
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         root = pathlib.Path(self.temporary.name)

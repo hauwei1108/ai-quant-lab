@@ -169,7 +169,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			fmt.Fprintln(stderr, "portfolio rehearsal configuration is incomplete")
 			return 2
 		}
-		result, err := rehearsePortfolioOpen(ctx, portfolioRehearsalConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
+		result, err := rehearsePortfolioOpen(ctx, portfolioRehearsalConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, InitializeIfMissing: *initializeIfMissing, Now: runtimeNow})
 		if err != nil {
 			fmt.Fprintln(stderr, "portfolio rehearsal failed:", err)
 			return 1

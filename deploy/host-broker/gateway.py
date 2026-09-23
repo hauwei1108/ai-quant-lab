@@ -61,11 +61,12 @@ AGENT_PAPER_COMMANDS = {
 }
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
 AGENT_PAPER_SAFETY_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-safety-[a-f0-9]{24}\.json$")
+AGENT_PAPER_REHEARSAL_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-rehearsal-[a-f0-9]{24}\.json$")
 AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
 AGENT_PAPER_ORDER_ID = re.compile(
-    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit)$"
+    r"^(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-(entry|exit|recovery-exit|day-entry|day-exit|multi-day-entry|multi-day-exit)$"
 )
 
 
@@ -160,10 +161,11 @@ class Gateway:
         options = self._options(arguments[1:])
         context = options.get("--context")
         safety_context = isinstance(context, str) and AGENT_PAPER_SAFETY_CONTEXT.fullmatch(context) is not None
+        rehearsal_context = isinstance(context, str) and AGENT_PAPER_REHEARSAL_CONTEXT.fullmatch(context) is not None
         if command == "simulation-instrument":
             if context not in {AGENT_PAPER_CONTEXT, AGENT_PAPER_VALIDATION_CONTEXT}:
                 raise ProtocolError("Agent Paper simulation context is required")
-        elif context != AGENT_PAPER_CONTEXT and not safety_context:
+        elif context != AGENT_PAPER_CONTEXT and not safety_context and not rehearsal_context:
             raise ProtocolError("Agent Paper simulation context is required")
         if "--confirm-taiwan-ip" in options or "--dry-run" in options:
             raise ProtocolError("production or dry-run execution is not allowed")
@@ -201,6 +203,8 @@ class Gateway:
             if "--confirm-simulation" not in options:
                 raise ProtocolError("simulation confirmation is required")
         elif command == "execution-submit":
+            if rehearsal_context:
+                raise ProtocolError("rehearsal context cannot submit an order")
             if safety_context and not client_order_id.endswith("-exit"):
                 raise ProtocolError("safety context cannot submit an opening order")
             expected = (

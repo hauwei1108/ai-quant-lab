@@ -80,10 +80,11 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 
 type portfolioBrokerFixture struct {
 	recordingBroker
-	snapshots []AccountSnapshot
-	status    OrderStatus
-	prepared  PreparedOrder
-	submitted bool
+	snapshots  []AccountSnapshot
+	status     OrderStatus
+	prepared   PreparedOrder
+	submitted  bool
+	onSnapshot func()
 }
 
 func (b *portfolioBrokerFixture) Snapshot(context.Context, string) (AccountSnapshot, error) {
@@ -95,6 +96,9 @@ func (b *portfolioBrokerFixture) SnapshotForNewRisk(context.Context, string) (Ac
 }
 
 func (b *portfolioBrokerFixture) nextSnapshot() (AccountSnapshot, error) {
+	if b.onSnapshot != nil {
+		b.onSnapshot()
+	}
 	if len(b.snapshots) == 0 {
 		return AccountSnapshot{}, ErrBrokerStateUnknown
 	}

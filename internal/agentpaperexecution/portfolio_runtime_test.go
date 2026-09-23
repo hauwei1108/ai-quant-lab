@@ -112,6 +112,26 @@ func TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane(t *testing.T) {
 	}
 }
 
+func TestPortfolioRuntimePollAcceptsSnapshotCapturedAfterBrokerDelay(t *testing.T) {
+	now := time.Date(2026, 9, 23, 10, 0, 0, 0, taipei())
+	contract := "TMF202610"
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, now.AddDate(0, 0, -3), 20)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{multi}, AccountHighWaterTWD: 250_000}}}
+	broker := &portfolioBrokerFixture{}
+	broker.onSnapshot = func() { now = now.Add(time.Second) }
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(now.Add(time.Second), 250_000, map[string]int{contract: 1})}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20260923", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-09-23", Calendar: &calendar, LossSnapshotID: strings.Repeat("8", 64), MarkByContract: map[string]float64{contract: 45_000}})
+	if err != nil || result.Decision.Action != "hold" || result.Runtime.State != "hold" || !result.Runtime.MultiDayHeld {
+		t.Fatalf("delayed poll=%+v err=%v", result, err)
+	}
+}
+
 func TestNightSafetyScheduleUsesExchangeWindowAndBlocksLateNewRisk(t *testing.T) {
 	calendar := loadAgentCalendar(t)
 	schedule, err := ResolveNightSafetySchedule(calendar, "2026-09-21")
