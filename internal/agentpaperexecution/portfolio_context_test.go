@@ -84,12 +84,16 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	contextValue.Status = "active"
 	contextValue.BrokerOrders = true
 	contextValue.AutomationInitialState = "ACTIVE"
-	writePortfolioJSON(t, contextPath, contextValue)
-	active, err := LoadActivePortfolioRuntimeContext(contextPath, root)
+	activePath := filepath.Join(root, "workspace", "automation", "runtime-control", "contexts", "portfolio-runtime.json")
+	if err := os.MkdirAll(filepath.Dir(activePath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writePortfolioJSON(t, activePath, contextValue)
+	active, err := LoadActivePortfolioRuntimeContext(activePath, root)
 	if err != nil || !active.BrokerOrders || active.Mode != "paper" || active.Status != "active" {
 		t.Fatalf("active Paper Context was not loaded: context=%+v err=%v", active, err)
 	}
-	if _, err = LoadPortfolioRuntimeContext(contextPath, root); err == nil {
+	if _, err = LoadPortfolioRuntimeContext(activePath, root); err == nil {
 		t.Fatal("active Paper Context was accepted by the no-order rehearsal loader")
 	}
 }

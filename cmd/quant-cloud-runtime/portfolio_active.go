@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
@@ -13,13 +18,16 @@ import (
 )
 
 type portfolioActiveConfig struct {
-	RepositoryRoot     string
-	DBPath             string
-	ProgramContextPath string
-	SignalPath         string
-	TradingDate        string
-	Session            string
-	Now                func() time.Time
+	RepositoryRoot       string
+	DBPath               string
+	ProgramContextPath   string
+	SelectionContextPath string
+	SignalPath           string
+	TradingDate          string
+	Session              string
+	CloseReason          string
+	RunningImageDigest   string
+	Now                  func() time.Time
 }
 
 func openPortfolio(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
@@ -38,6 +46,61 @@ func openPortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, 
 	if err != nil {
 		return nil, err
 	}
+	return executePortfolioOpen(ctx, config, program, strategy, signal, newBroker)
+}
+
+func openDailyPortfolio(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
+	return openDailyPortfolioWithBroker(ctx, config, func(value agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
+		return agentpaperexecution.NewShioajiBroker(value)
+	})
+}
+
+func openDailyPortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
+	program, err := loadActivePortfolioConfig(config)
+	if err != nil || config.SelectionContextPath == "" || config.TradingDate == "" || newBroker == nil {
+		return nil, activePortfolioError(err)
+	}
+	selection, contextSHA, err := agentpaper.LoadExecutionContext(config.SelectionContextPath, config.RepositoryRoot, program.ExactImageDigest, config.Now())
+	if err != nil || !selection.IsDailySelection() || selection.ReleaseID() != program.OperationalReleaseID {
+		return nil, fmt.Errorf("daily selection Context differs from the active portfolio program")
+	}
+	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
+	_ = store.Close()
+	if err != nil || !found || len(accepted.ProposalBytes) == 0 {
+		return nil, fmt.Errorf("accepted daily selection is unavailable")
+	}
+	var decision agentpaper.Decision
+	var input agentpaper.InputSnapshot
+	var proposal agentpaper.DailyProposal
+	if json.Unmarshal(accepted.DecisionBytes, &decision) != nil || json.Unmarshal(accepted.InputBytes, &input) != nil || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil {
+		return nil, fmt.Errorf("accepted daily selection is invalid")
+	}
+	inputDigest := sha256.Sum256(accepted.InputBytes)
+	inputSHA := hex.EncodeToString(inputDigest[:])
+	decisionDigest := sha256.Sum256(accepted.DecisionBytes)
+	decisionSHA := hex.EncodeToString(decisionDigest[:])
+	if agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, input, selection, input.IssuedAt) != nil || proposal.Validate(input, inputSHA) != nil || agentpaper.ValidateDecisionInput(input, inputSHA, decision) != nil || selection.ValidateDecision(config.RepositoryRoot, contextSHA, decision, decision.IssuedAt) != nil {
+		return nil, fmt.Errorf("accepted daily selection failed exact revalidation")
+	}
+	if decision.Action == agentpaper.ActionCash {
+		return map[string]any{"status": "cash", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "trading_date": config.TradingDate, "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
+	}
+	strategy, ok := program.Strategy(decision.Strategy.ID, decision.Strategy.Version)
+	if !ok {
+		return nil, fmt.Errorf("selected daily strategy is absent from the active portfolio program")
+	}
+	signal, err := agentpaperexecution.PortfolioSignalFromDailySelection("sqlite://agent-paper/"+decision.CycleID+"/premarket", decisionSHA, strategy, decision, input, proposal)
+	if err != nil {
+		return nil, err
+	}
+	return executePortfolioOpen(ctx, config, program, strategy, signal, newBroker)
+}
+
+func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, strategy agentpaperexecution.PortfolioRuntimeContext, signal agentpaperexecution.PortfolioSignal, newBroker portfolioBrokerFactory) (map[string]any, error) {
 	calendar, err := loadPortfolioCalendar(config.RepositoryRoot, signal.TradingDate)
 	if err != nil {
 		return nil, err
@@ -176,6 +239,48 @@ func closePortfolioSession(ctx context.Context, config portfolioActiveConfig) (m
 	})
 }
 
+func closePortfolioDay(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
+	return closePortfolioDayWithBroker(ctx, config, func(value agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
+		return agentpaperexecution.NewShioajiBroker(value)
+	})
+}
+
+func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
+	program, session, _, cycleID, err := loadActivePortfolioSession(config)
+	if err != nil || newBroker == nil || config.CloseReason != "strategy_exit" && config.CloseReason != "session_end" && config.CloseReason != "safety_flatten" {
+		return nil, activePortfolioError(err)
+	}
+	store, _, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	ledger, found, err := store.PortfolioLedger(ctx)
+	if err != nil || !found {
+		if err != nil {
+			return nil, err
+		}
+		return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+	}
+	held, closeMayBeRequired := portfolioDayClosePosition(ledger)
+	if !closeMayBeRequired {
+		return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+	}
+	strategy, ok := program.Strategy(held.StrategyID, held.StrategyVersion)
+	if !ok {
+		return nil, fmt.Errorf("held day-lane strategy is absent from the active program")
+	}
+	request, err := strategy.CloseRequest(held, session)
+	if err != nil {
+		return nil, err
+	}
+	result, err := runtime.CloseDayLane(ctx, agentpaperexecution.PortfolioDayClose{ClientOrderID: portfolioOrderID(cycleID, multidaypaper.DayLane, session, false), Reason: config.CloseReason, Risk: request})
+	if err != nil {
+		return nil, err
+	}
+	return activePortfolioOutput(program, result, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+}
+
 func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
 	program, session, calendar, cycleID, err := loadActivePortfolioSession(config)
 	if err != nil || newBroker == nil {
@@ -191,8 +296,15 @@ func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActive
 	if err != nil {
 		return nil, err
 	}
-	if found && ledger.State.Book().Day != nil {
-		held := *ledger.State.Book().Day
+	if found {
+		held, closeMayBeRequired := portfolioDayClosePosition(ledger)
+		if !closeMayBeRequired {
+			result, endErr := runtime.EndSession(ctx, closeInput)
+			if endErr != nil {
+				return nil, endErr
+			}
+			return activePortfolioOutput(program, result, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session}), nil
+		}
 		strategy, ok := program.Strategy(held.StrategyID, held.StrategyVersion)
 		if !ok {
 			return nil, fmt.Errorf("held day-lane strategy is absent from the active program")
@@ -208,6 +320,17 @@ func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActive
 		return nil, err
 	}
 	return activePortfolioOutput(program, result, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session}), nil
+}
+
+func portfolioDayClosePosition(ledger opsruntime.PortfolioLedger) (multidaypaper.Position, bool) {
+	if ledger.State.Book().Day != nil {
+		return *ledger.State.Book().Day, true
+	}
+	if ledger.Pending != nil && ledger.Pending.PositionEffect == "Open" && ledger.Pending.Opening.Lane == multidaypaper.DayLane {
+		opening := ledger.Pending.Opening
+		return multidaypaper.Position{PositionID: opening.PositionID, Lane: opening.Lane, StrategyID: opening.StrategyID, StrategyVersion: opening.StrategyVersion, ContractID: opening.ContractID, Side: opening.Side, Contracts: opening.Contracts, PlannedLossTWD: opening.PlannedLossTWD}, true
+	}
+	return multidaypaper.Position{}, false
 }
 
 func portfolioStatus(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
@@ -235,7 +358,11 @@ func loadActivePortfolioConfig(config portfolioActiveConfig) (agentpaperexecutio
 	if config.RepositoryRoot == "" || config.DBPath == "" || config.ProgramContextPath == "" || config.Now == nil {
 		return agentpaperexecution.PortfolioProgramContext{}, fmt.Errorf("active portfolio configuration is incomplete")
 	}
-	return agentpaperexecution.LoadActivePortfolioProgramContext(config.ProgramContextPath, config.RepositoryRoot)
+	image := config.RunningImageDigest
+	if image == "" {
+		image = os.Getenv("AIQL_IMAGE_DIGEST")
+	}
+	return agentpaperexecution.LoadActivePortfolioProgramContext(config.ProgramContextPath, config.RepositoryRoot, image, config.Now())
 }
 
 func loadActivePortfolioSession(config portfolioActiveConfig) (agentpaperexecution.PortfolioProgramContext, multidaypaper.Session, tradingcalendar.Calendar, string, error) {

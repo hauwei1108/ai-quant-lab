@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var portfolioImagePattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
 
 // PortfolioProgramContext is the single active Paper binding for the shared
 // portfolio runtime. Strategy contexts remain separately versioned so Risk can
@@ -21,6 +24,9 @@ type PortfolioProgramContext struct {
 	Status                 string                 `json:"status"`
 	Product                string                 `json:"product"`
 	OperationalReleaseID   string                 `json:"operational_release_id"`
+	ExactImageDigest       string                 `json:"exact_image_digest"`
+	NotBefore              time.Time              `json:"not_before"`
+	ExpiresAt              time.Time              `json:"expires_at"`
 	StrategyContexts       []PortfolioEvidenceRef `json:"strategy_contexts"`
 	Simulation             bool                   `json:"simulation"`
 	BrokerOrders           bool                   `json:"broker_orders"`
@@ -47,12 +53,12 @@ func (c PortfolioProgramContext) OwnsTask(taskID string) bool {
 	return false
 }
 
-func LoadActivePortfolioProgramContext(path, repositoryRoot string) (PortfolioProgramContext, error) {
+func LoadActivePortfolioProgramContext(path, repositoryRoot, runningImageDigest string, now time.Time) (PortfolioProgramContext, error) {
 	root, rootErr := filepath.Abs(repositoryRoot)
 	target, targetErr := filepath.Abs(path)
 	relative, relErr := filepath.Rel(root, target)
 	cleanRelative := filepath.ToSlash(relative)
-	if rootErr != nil || targetErr != nil || relErr != nil || !strings.HasPrefix(cleanRelative, "workspace/context/") || strings.HasPrefix(cleanRelative, "../") {
+	if rootErr != nil || targetErr != nil || relErr != nil || !strings.HasPrefix(cleanRelative, "workspace/automation/runtime-control/contexts/") || strings.HasPrefix(cleanRelative, "../") {
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	raw, err := readStrictPortfolioJSON(path, 64*1024)
@@ -60,14 +66,14 @@ func LoadActivePortfolioProgramContext(path, repositoryRoot string) (PortfolioPr
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	var value PortfolioProgramContext
-	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || !portfolioImagePattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest || now.IsZero() || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	value.strategies = make(map[string]PortfolioRuntimeContext, len(value.StrategyContexts))
 	seenPaths := make(map[string]bool, len(value.StrategyContexts))
 	for _, reference := range value.StrategyContexts {
 		clean := filepath.ToSlash(filepath.Clean(reference.Path))
-		if clean != reference.Path || !strings.HasPrefix(clean, "workspace/context/") || !sha256Pattern.MatchString(reference.SHA256) || seenPaths[clean] {
+		if clean != reference.Path || !strings.HasPrefix(clean, "workspace/automation/runtime-control/contexts/") || !sha256Pattern.MatchString(reference.SHA256) || seenPaths[clean] {
 			return PortfolioProgramContext{}, ErrInvalidRequest
 		}
 		contextPath := filepath.Join(root, filepath.FromSlash(clean))

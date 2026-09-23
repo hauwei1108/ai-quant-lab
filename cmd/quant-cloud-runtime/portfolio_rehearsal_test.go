@@ -208,7 +208,7 @@ func TestActivePortfolioOpenRequiresProgramAndRecordsConfirmedFill(t *testing.T)
 	_ = os.MkdirAll(filepath.Dir(statePath), 0o750)
 	_ = os.WriteFile(statePath, stateRaw, 0o600)
 	stateDigest := sha256.Sum256(stateRaw)
-	strategyPath := filepath.Join(root, "workspace", "context", "fixture-active.json")
+	strategyPath := filepath.Join(root, "workspace", "automation", "runtime-control", "contexts", "fixture-active.json")
 	_ = os.MkdirAll(filepath.Dir(strategyPath), 0o750)
 	writeCommandJSON(t, strategyPath, agentpaperexecution.PortfolioRuntimeContext{
 		SchemaVersion: 1, ContextID: "tmf-portfolio-runtime", Version: "1.0.0", TaskID: "fixture-paper", Mode: "paper", Status: "active", Product: "TMF",
@@ -220,10 +220,11 @@ func TestActivePortfolioOpenRequiresProgramAndRecordsConfirmedFill(t *testing.T)
 	})
 	strategyRaw, _ := os.ReadFile(strategyPath)
 	strategyDigest := sha256.Sum256(strategyRaw)
-	programPath := filepath.Join(root, "workspace", "context", "portfolio-active.json")
+	programPath := filepath.Join(root, "workspace", "automation", "runtime-control", "contexts", "portfolio-active.json")
+	image := "example.invalid/runtime@sha256:" + strings.Repeat("d", 64)
 	writeCommandJSON(t, programPath, agentpaperexecution.PortfolioProgramContext{
 		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.0.0", TaskID: "portfolio-active", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: "portfolio-rehearsal-active-fixture",
-		StrategyContexts: []agentpaperexecution.PortfolioEvidenceRef{{Path: "workspace/context/fixture-active.json", SHA256: hex.EncodeToString(strategyDigest[:])}}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
+		ExactImageDigest: image, NotBefore: now.Add(-time.Hour), ExpiresAt: now.AddDate(1, 0, 0), StrategyContexts: []agentpaperexecution.PortfolioEvidenceRef{{Path: "workspace/automation/runtime-control/contexts/fixture-active.json", SHA256: hex.EncodeToString(strategyDigest[:])}}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})
 	programRaw, _ := os.ReadFile(programPath)
 	dbPath := filepath.Join(root, "runtime.sqlite3")
@@ -239,7 +240,7 @@ func TestActivePortfolioOpenRequiresProgramAndRecordsConfirmedFill(t *testing.T)
 	signalPath := filepath.Join(root, "signal.json")
 	writeCommandJSON(t, signalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: "fixture", StrategyVersion: "1.0.0", TradingDate: "2026-09-23", ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: now.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	broker := &activeCommandPortfolioBroker{now: now}
-	result, err := openPortfolioWithBroker(context.Background(), portfolioActiveConfig{RepositoryRoot: root, DBPath: dbPath, ProgramContextPath: programPath, SignalPath: signalPath, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) { return broker, nil })
+	result, err := openPortfolioWithBroker(context.Background(), portfolioActiveConfig{RepositoryRoot: root, DBPath: dbPath, ProgramContextPath: programPath, SignalPath: signalPath, RunningImageDigest: image, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) { return broker, nil })
 	if err != nil || result["status"] != "filled" || result["broker_order_created"] != true || result["transaction_authority"] != true || result["day_lane_flat"] != false || !broker.submitted {
 		t.Fatalf("result=%+v broker=%+v err=%v", result, broker, err)
 	}

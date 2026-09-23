@@ -54,6 +54,12 @@ type PortfolioLaneClose struct {
 	Risk          paperrisk.TMFPortfolioRequest
 }
 
+type PortfolioDayClose struct {
+	ClientOrderID string
+	Reason        string
+	Risk          paperrisk.TMFPortfolioRequest
+}
+
 type PortfolioRiskPoll struct {
 	Session     multidaypaper.Session
 	TradingDate string
@@ -183,6 +189,36 @@ func (r *PortfolioRuntime) Reconcile(ctx context.Context) (opsruntime.PortfolioL
 	return r.caller.ReconcileAccount(ctx)
 }
 
+// CloseDayLane cancels or reconciles a pending order first, then flattens only
+// the short-horizon lane. It is the shared primary, retry, and failure-safety
+// operation; the multi-day lane is never flattened as collateral damage.
+func (r *PortfolioRuntime) CloseDayLane(ctx context.Context, input PortfolioDayClose) (PortfolioRuntimeResult, error) {
+	if r == nil || input.ClientOrderID == "" || input.Reason != "strategy_exit" && input.Reason != "session_end" && input.Reason != "safety_flatten" || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose || input.Risk.CloseLane != multidaypaper.DayLane {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	ledger, err := r.caller.CancelPending(ctx)
+	if err != nil {
+		return runtimeResult("recovery_required", ledger, false), err
+	}
+	if ledger.State.Book().Day == nil {
+		ledger, err = r.caller.ReconcileAccount(ctx)
+		if err != nil {
+			return runtimeResult("recovery_required", ledger, false), err
+		}
+		if ledger.State.Book().Day == nil {
+			return runtimeResult("day_lane_flat", ledger, false), nil
+		}
+	}
+	executed, err := r.caller.Execute(ctx, input.ClientOrderID, input.Reason, input.Risk)
+	if err != nil {
+		return runtimeResult(executed.State, executed.Ledger, false), err
+	}
+	if executed.State != "filled" || executed.Ledger.Pending != nil || executed.Ledger.State.Book().Day != nil {
+		return runtimeResult("close_pending", executed.Ledger, false), ErrBrokerStateUnknown
+	}
+	return runtimeResult("day_lane_flat", executed.Ledger, false), nil
+}
+
 // EndSession cancels any unfinished order, closes only the intraday lane, and
 // keeps the multi-day lane. A completed day session advances the holding clock;
 // a night close never does.
@@ -204,13 +240,13 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 		if input.ClientOrderID == "" || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose || input.Risk.CloseLane != multidaypaper.DayLane {
 			return runtimeResult("close_required", ledger, false), ErrInvalidRequest
 		}
-		executed, executeErr := r.caller.Execute(ctx, input.ClientOrderID, "session_end", input.Risk)
-		if executeErr != nil {
-			return runtimeResult(executed.State, executed.Ledger, false), executeErr
+		closed, closeErr := r.CloseDayLane(ctx, PortfolioDayClose{ClientOrderID: input.ClientOrderID, Reason: "session_end", Risk: input.Risk})
+		if closeErr != nil {
+			return closed, closeErr
 		}
-		ledger = executed.Ledger
-		if executed.State != "filled" || ledger.Pending != nil || ledger.State.Book().Day != nil {
-			return runtimeResult("close_pending", ledger, false), ErrBrokerStateUnknown
+		ledger, _, err = r.caller.config.Store.PortfolioLedger(ctx)
+		if err != nil {
+			return runtimeResult("recovery_required", ledger, false), err
 		}
 	}
 	aged := false

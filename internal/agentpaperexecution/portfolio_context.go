@@ -97,7 +97,11 @@ func loadPortfolioRuntimeContext(path, repositoryRoot string, rehearsal bool) (P
 	target, targetErr := filepath.Abs(path)
 	relative, relErr := filepath.Rel(root, target)
 	cleanRelative := filepath.ToSlash(relative)
-	if rootErr != nil || targetErr != nil || relErr != nil || !strings.HasPrefix(cleanRelative, "workspace/context/") || strings.HasPrefix(cleanRelative, "../") {
+	expectedPrefix := "workspace/context/"
+	if !rehearsal {
+		expectedPrefix = "workspace/automation/runtime-control/contexts/"
+	}
+	if rootErr != nil || targetErr != nil || relErr != nil || !strings.HasPrefix(cleanRelative, expectedPrefix) || strings.HasPrefix(cleanRelative, "../") {
 		return PortfolioRuntimeContext{}, ErrInvalidRequest
 	}
 	raw, err := readStrictPortfolioJSON(path, 64*1024)

@@ -71,7 +71,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"rehearse-open": true, "open": true, "recover": true, "reconcile": true, "poll-risk": true, "close-session": true, "status": true}
+		actions := map[string]bool{"rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -124,7 +124,9 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
 	portfolioSignalPath := flags.String("portfolio-signal", "", "versioned portfolio strategy signal JSON")
+	portfolioSelectionContext := flags.String("selection-context", "", "active daily strategy selection Context JSON")
 	portfolioSession := flags.String("session", "", "portfolio trading session: day or night")
+	portfolioCloseReason := flags.String("close-reason", "", "strategy_exit, session_end, or safety_flatten")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -191,12 +193,23 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return 1
 		}
 		return encode(stdout, stderr, result)
-	case "recover", "reconcile", "poll-risk", "close-session", "portfolio-status":
+	case "open-daily":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSelectionContext == "" || *tradingDateValue == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active daily portfolio open configuration is incomplete")
+			return 2
+		}
+		result, err := openDailyPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SelectionContextPath: *portfolioSelectionContext, TradingDate: *tradingDateValue, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "recover", "reconcile", "poll-risk", "close-day", "close-session", "portfolio-status":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *initializeIfMissing {
 			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
 			return 2
 		}
-		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, Now: runtimeNow}
+		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, CloseReason: *portfolioCloseReason, Now: runtimeNow}
 		var result map[string]any
 		var err error
 		switch dispatchCommand {
@@ -206,6 +219,8 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			result, err = reconcilePortfolio(ctx, config)
 		case "poll-risk":
 			result, err = pollPortfolioRisk(ctx, config)
+		case "close-day":
+			result, err = closePortfolioDay(ctx, config)
 		case "close-session":
 			result, err = closePortfolioSession(ctx, config)
 		case "portfolio-status":
