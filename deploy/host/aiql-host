@@ -645,7 +645,7 @@ verify_daily_rehearsal_cache() {
 verify_daily_selector_candidate() {
   local metadata="$1" directory expected path
   directory=$(dirname "$metadata")
-  test "$(jq -er '.daily_candidate_schema_version' "$metadata")" = 2
+  test "$(jq -er '.portfolio_candidate_schema_version' "$metadata")" = 2
   test "$(jq -er '.selector.path' "$metadata")" = selector.json
   expected=$(jq -er '.selector.sha256 | select(test("^[a-f0-9]{64}$"))' "$metadata")
   path="$directory/selector.json"
@@ -673,10 +673,16 @@ prepare_daily_candidate() (
     python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
     verify_daily_rehearsal_cache "$directory/prepared.json" "$request"
     verify_daily_selector_candidate "$directory/prepared.json"
-    jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
+    jq -c '{status:"portfolio_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.portfolio_program.strategy_contexts|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
     exit 0
   fi
-  test ! -e "$directory" || { echo "incomplete daily candidate requires inspection" >&2; exit 1; }
+  if test -e "$directory"; then
+    test -d "$directory" && test ! -L "$directory"
+    test ! -e "$directory/prepared.json"
+    test -z "$(find "$directory" -type l -print -quit)"
+    rm -rf "$directory"
+    test ! -e "$directory"
+  fi
   install -d -o 10001 -g 10001 -m 0750 "$directory" "$directory/runtime-control"
   if printf '%s' "$request" | jq -e '.replay_proposal != null' >/dev/null; then
     printf '%s' "$request" | jq -cS '.replay_proposal' >"$directory/replay-proposal.json"
@@ -712,7 +718,7 @@ prepare_daily_candidate() (
   python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
   find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
   find "$directory" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
-  jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
+  jq -c '{status:"portfolio_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.portfolio_program.strategy_contexts|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
 )
 
 verify_trial_candidate() (
