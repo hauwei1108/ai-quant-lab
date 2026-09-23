@@ -28,7 +28,7 @@ func (b *commandPortfolioBroker) ReferencePrice(context.Context, string) (float6
 	return 0, errors.New("not used")
 }
 func (b *commandPortfolioBroker) OpeningObservation(context.Context, string, string) (agentpaperexecution.OpeningObservation, error) {
-	return agentpaperexecution.OpeningObservation{}, errors.New("not used")
+	return agentpaperexecution.OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202610", ObservedAt: b.now.Add(-time.Minute), EvaluatedAt: b.now, Open: 44_990, Close: 45_000, Completed: true}, nil
 }
 func (b *commandPortfolioBroker) Snapshot(context.Context, string) (agentpaperexecution.AccountSnapshot, error) {
 	return b.SnapshotForNewRisk(context.Background(), "")
@@ -67,7 +67,7 @@ func (b *commandPortfolioBroker) DiscardPrepared(prepared agentpaperexecution.Pr
 
 func TestPortfolioRehearsalCommandUsesVersionedContextWithoutBrokerOrder(t *testing.T) {
 	root := t.TempDir()
-	now := time.Date(2026, 9, 22, 15, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	now := time.Date(2026, 9, 23, 8, 47, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 	copyFile := func(source, target string) {
 		raw, err := os.ReadFile(source)
 		if err != nil {
@@ -96,14 +96,14 @@ func TestPortfolioRehearsalCommandUsesVersionedContextWithoutBrokerOrder(t *test
 	_ = os.MkdirAll(filepath.Dir(contextPath), 0o750)
 	writeCommandJSON(t, contextPath, agentpaperexecution.PortfolioRuntimeContext{
 		SchemaVersion: 1, ContextID: "tmf-portfolio-runtime", Version: "1.0.0", TaskID: "portfolio-rehearsal", Mode: "development", Status: "rehearsal", Product: "TMF",
-		StrategyID: "fixture", StrategyVersion: "1.0.0", StrategyStage: "experimental_paper", Lane: multidaypaper.MultiDayLane, ExecutionSession: multidaypaper.NightSession,
-		MaximumContracts: 1, PlannedLossTWD: 6000, RoundTripCostsTWD: 160, StopDistancePoints: 584, MaximumHoldingDays: 20,
-		RegimePolicy: multidaypaper.ExitOutsideHeldRegimes, HeldRegimes: []string{"Bull"}, RegimeThreshold: .7, OvernightStressTWD: 6000,
+		StrategyID: "fixture", StrategyVersion: "1.0.0", StrategyStage: "experimental_paper", Lane: multidaypaper.DayLane, ExecutionSession: multidaypaper.DaySession,
+		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 1,
+		RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Bull"}, RegimeThreshold: .7,
 		OperationalReleaseID: "paper-release", StrategyStateReference: agentpaperexecution.PortfolioEvidenceRef{Path: "strategies/state/fixture/1.0.0.json", SHA256: hex.EncodeToString(stateDigest[:])}, RepositoryEvidence: []agentpaperexecution.PortfolioEvidenceRef{{Path: "workspace/evidence.yaml", SHA256: hex.EncodeToString(evidenceDigest[:])}},
 		Simulation: true, BrokerOrders: false, AutomationInitialState: "PAUSED", LiveEffect: "none",
 	})
 	signalPath := filepath.Join(root, "signal.json")
-	writeCommandJSON(t, signalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: "fixture", StrategyVersion: "1.0.0", TradingDate: "2026-09-23", ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: now, EntryPricePoints: 45_000, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
+	writeCommandJSON(t, signalPath, agentpaperexecution.PortfolioSignal{SchemaVersion: 1, StrategyID: "fixture", StrategyVersion: "1.0.0", TradingDate: "2026-09-23", ContractID: "TMF202610", Side: agentpaperexecution.Buy, ObservedAt: now, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	dbPath := filepath.Join(root, "runtime.sqlite3")
 	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
 	if err != nil {

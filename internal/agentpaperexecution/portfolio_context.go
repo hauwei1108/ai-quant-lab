@@ -74,7 +74,6 @@ type PortfolioSignal struct {
 	ContractID       string    `json:"contract_id"`
 	Side             Side      `json:"side"`
 	ObservedAt       time.Time `json:"observed_at"`
-	EntryPricePoints float64   `json:"entry_price_points"`
 	Regime           string    `json:"regime"`
 	RegimeConfidence float64   `json:"regime_confidence"`
 	Simulation       bool      `json:"simulation"`
@@ -119,7 +118,7 @@ func LoadPortfolioRuntimeContext(path, repositoryRoot string) (PortfolioRuntimeC
 	}
 	for _, evidence := range value.RepositoryEvidence {
 		clean := filepath.ToSlash(filepath.Clean(evidence.Path))
-		if clean != evidence.Path || !strings.HasPrefix(clean, "workspace/") && !strings.HasPrefix(clean, "rules/") || !sha256Pattern.MatchString(evidence.SHA256) {
+		if clean != evidence.Path || !strings.HasPrefix(clean, "workspace/") && !strings.HasPrefix(clean, "rules/") && !strings.HasPrefix(clean, "strategies/library/") || !sha256Pattern.MatchString(evidence.SHA256) {
 			return PortfolioRuntimeContext{}, ErrInvalidRequest
 		}
 		content, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(clean)))
@@ -137,7 +136,7 @@ func LoadPortfolioSignal(path string, context PortfolioRuntimeContext, now time.
 		return PortfolioSignal{}, ErrInvalidRequest
 	}
 	var value PortfolioSignal
-	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.StrategyID != context.StrategyID || value.StrategyVersion != context.StrategyVersion || !validPortfolioContractID(value.ContractID) || value.Side != Buy && value.Side != Sell || value.ObservedAt.IsZero() || value.ObservedAt.After(now) || now.Sub(value.ObservedAt) > 5*time.Minute || math.IsNaN(value.EntryPricePoints) || math.IsInf(value.EntryPricePoints, 0) || value.EntryPricePoints <= 0 || value.Regime == "" || !slices.Contains(context.HeldRegimes, value.Regime) || math.IsNaN(value.RegimeConfidence) || value.RegimeConfidence < context.RegimeThreshold || value.RegimeConfidence > 1 || !value.Simulation || value.LiveEffect != "none" {
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.StrategyID != context.StrategyID || value.StrategyVersion != context.StrategyVersion || !validPortfolioContractID(value.ContractID) || value.Side != Buy && value.Side != Sell || value.ObservedAt.IsZero() || value.ObservedAt.After(now) || now.Sub(value.ObservedAt) > 5*time.Minute || value.Regime == "" || !slices.Contains(context.HeldRegimes, value.Regime) || math.IsNaN(value.RegimeConfidence) || value.RegimeConfidence < context.RegimeThreshold || value.RegimeConfidence > 1 || !value.Simulation || value.LiveEffect != "none" {
 		return PortfolioSignal{}, ErrInvalidRequest
 	}
 	if day, parseErr := time.ParseInLocation(time.DateOnly, value.TradingDate, agentTaipei()); parseErr != nil || day.Format(time.DateOnly) != value.TradingDate {
@@ -147,8 +146,8 @@ func LoadPortfolioSignal(path string, context PortfolioRuntimeContext, now time.
 	return value, nil
 }
 
-func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal) (paperrisk.TMFPortfolioRequest, error) {
-	if c.validate() != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion {
+func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPricePoints float64) (paperrisk.TMFPortfolioRequest, error) {
+	if c.validate() != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion || math.IsNaN(entryPricePoints) || math.IsInf(entryPricePoints, 0) || entryPricePoints <= 0 {
 		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity("portfolio_signal", filepath.ToSlash(signal.path), signal.sha256)
@@ -157,14 +156,14 @@ func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal) (paperrisk.
 	}
 	identity := paperrisk.TMFProposalIdentity{TaskID: paperrisk.TMFTaskID(c.TaskID), Mode: "simulation", Product: "TMF", StrategyID: paperrisk.TMFStrategyID(c.StrategyID), StrategyVersion: paperrisk.TMFStrategyVersion(c.StrategyVersion), StrategyStatus: paperrisk.TMFStrategyStatus(c.StrategyStage)}
 	orderSide, positionSide := paperrisk.OrderSide(signal.Side), multidaypaper.Long
-	stop := signal.EntryPricePoints - c.StopDistancePoints
+	stop := entryPricePoints - c.StopDistancePoints
 	if signal.Side == Sell {
-		positionSide, stop = multidaypaper.Short, signal.EntryPricePoints+c.StopDistancePoints
+		positionSide, stop = multidaypaper.Short, entryPricePoints+c.StopDistancePoints
 	}
 	overnight := c.Lane == multidaypaper.MultiDayLane || c.ExecutionSession == multidaypaper.NightSession
 	risk := paperrisk.TMFPolicy13Request{
 		Context: identity, Proposal: identity, Evidence: evidence, MaximumPlannedLossTWD: float64(c.PlannedLossTWD),
-		Order: paperrisk.TMFOrder{ContractID: signal.ContractID, Session: paperrisk.TMFTradingSession(c.ExecutionSession), Quantity: 1, Side: orderSide, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: float64(c.PlannedLossTWD), EntryPriceTWD: signal.EntryPricePoints, ProtectiveStopTWD: stop, PointValueTWD: 10, CostsTWD: c.RoundTripCostsTWD, EstimatedMarginTWD: 31_800, OvernightPosition: overnight},
+		Order: paperrisk.TMFOrder{ContractID: signal.ContractID, Session: paperrisk.TMFTradingSession(c.ExecutionSession), Quantity: 1, Side: orderSide, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: float64(c.PlannedLossTWD), EntryPriceTWD: entryPricePoints, ProtectiveStopTWD: stop, PointValueTWD: 10, CostsTWD: c.RoundTripCostsTWD, EstimatedMarginTWD: 31_800, OvernightPosition: overnight},
 	}
 	if overnight {
 		risk.Stress = paperrisk.TMFOvernightStress{TaskID: identity.TaskID, Product: identity.Product, StrategyID: identity.StrategyID, StrategyVersion: identity.StrategyVersion, Passed: true, BufferedWorstLossTWD: c.OvernightStressTWD}

@@ -42,10 +42,6 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 	if err != nil {
 		return nil, err
 	}
-	request, err := contextValue.OpenRequest(signal)
-	if err != nil {
-		return nil, err
-	}
 	calendar, err := tradingcalendar.Load(filepath.Join(config.RepositoryRoot, "rules", "calendars", "taifex-"+signal.TradingDate[:4]+".json"))
 	if err != nil {
 		return nil, err
@@ -62,6 +58,14 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 	}
 	if cleanup, ok := broker.(interface{ Cleanup() error }); ok {
 		defer cleanup.Cleanup()
+	}
+	entry, err := agentpaperexecution.ObservePortfolioEntry(ctx, broker, contextValue.ExecutionSession, signal.TradingDate, signal.ContractID, now)
+	if err != nil {
+		return nil, err
+	}
+	request, err := contextValue.OpenRequest(signal, entry.PricePoints)
+	if err != nil {
+		return nil, err
 	}
 	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: contextValue.OperationalReleaseID, CycleID: cycleID, SourceSHA256: contextValue.SHA256(), Broker: broker, Store: store, Now: config.Now})
 	if err != nil {

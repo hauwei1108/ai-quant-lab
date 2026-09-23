@@ -1,0 +1,60 @@
+{
+  "portfolio_runtime_context_schema_version": 1,
+  "context_id": "tmf-portfolio-runtime",
+  "version": "1.0.0",
+  "task_id": "portfolio-rehearsal-sector-0.1.0",
+  "mode": "development",
+  "status": "rehearsal",
+  "product": "TMF",
+  "strategy_id": "tmf-sector-relative-sideway-reversal-provisional",
+  "strategy_version": "0.1.0",
+  "strategy_stage": "provisional_paper",
+  "lane": "day",
+  "execution_session": "day",
+  "maximum_contracts": 1,
+  "planned_loss_twd": 3960,
+  "round_trip_costs_twd": 160,
+  "stop_distance_points": 380,
+  "maximum_holding_trading_days": 1,
+  "regime_policy": "ignore_after_entry",
+  "held_regimes": ["Sideway Low", "Sideway Normal"],
+  "regime_confidence_threshold": 0.7,
+  "overnight_stress_twd": 0,
+  "weekend_holding": false,
+  "weekend_stress_loss_twd": 0,
+  "weekend_evidence_id": "",
+  "roll_allowed": false,
+  "roll_maximum_cost_twd": 0,
+  "roll_evidence_id": "",
+  "operational_release_id": "portfolio-rehearsal-sector-0.1.0",
+  "strategy_state_reference": {
+    "path": "strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.0.json",
+    "sha256": "dcaadd8f2566a27d405e3d7fbc2bc27990cd56316ab8acdc10a593ffe5ed0abb"
+  },
+  "repository_evidence": [
+    {
+      "path": "strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.0.yaml",
+      "sha256": "6e72c4f6c7ca33aa8d4dc7fceb3e1b4fc4065612e7508e0cab215a3ed20fc23a"
+    },
+    {
+      "path": "workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json",
+      "sha256": "c7b643c03efcc37435cea4610e6b4e29849015637a28015a67c662c9abf999af"
+    },
+    {
+      "path": "workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/paper/tmf-sector-relative-sideway-reversal-contract-0.1.0.yaml",
+      "sha256": "ec9fc9b0fc542ae07e277b47cbc4a23a8fc6a06f3ab5b79f823136c33b2951b8"
+    },
+    {
+      "path": "workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml",
+      "sha256": "4c2f553279b8e95f935e56583466258605ec5c5c62767d6a5d3a1b6658deba0f"
+    },
+    {
+      "path": "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md",
+      "sha256": "8da7e1f41545b920b6f03d6c5644724d3529377494ff53a9fb6e0bdaff5529af"
+    }
+  ],
+  "simulation": true,
+  "broker_orders": false,
+  "automation_initial_state": "PAUSED",
+  "live_effect": "none"
+}

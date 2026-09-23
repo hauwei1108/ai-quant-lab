@@ -48,12 +48,12 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	}
 	now := time.Date(2026, 9, 22, 15, 0, 0, 0, taipei())
 	signalPath := filepath.Join(root, "signal.json")
-	writePortfolioJSON(t, signalPath, PortfolioSignal{SchemaVersion: 1, StrategyID: contextValue.StrategyID, StrategyVersion: contextValue.StrategyVersion, TradingDate: "2026-09-23", ContractID: "TMF202610", Side: Buy, ObservedAt: now, EntryPricePoints: 45_000, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
+	writePortfolioJSON(t, signalPath, PortfolioSignal{SchemaVersion: 1, StrategyID: contextValue.StrategyID, StrategyVersion: contextValue.StrategyVersion, TradingDate: "2026-09-23", ContractID: "TMF202610", Side: Buy, ObservedAt: now, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	signal, err := LoadPortfolioSignal(signalPath, loaded, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := loaded.OpenRequest(signal)
+	request, err := loaded.OpenRequest(signal, 45_000)
 	if err != nil || request.Opening.Lane != multidaypaper.MultiDayLane || request.Opening.MaximumHoldingDays != 20 || request.Risk.Order.PlannedLossTWD != 6000 || request.Risk.Order.ProtectiveStopTWD != 44_416 || !request.Risk.Order.OvernightPosition || !request.Risk.Stress.Passed {
 		t.Fatalf("request=%+v err=%v", request, err)
 	}
@@ -74,6 +74,21 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	writePortfolioJSON(t, contextPath, contextValue)
 	if _, err = LoadPortfolioRuntimeContext(contextPath, root); err == nil {
 		t.Fatal("a backtested-only strategy obtained Runtime rehearsal authority")
+	}
+}
+
+func TestCheckedInSectorPortfolioRehearsalContextBindsFrozenStrategyFacts(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "workspace", "context", "tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json")
+	value, err := LoadPortfolioRuntimeContext(path, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.StrategyID != "tmf-sector-relative-sideway-reversal-provisional" || value.StrategyVersion != "0.1.0" || value.StrategyStage != "provisional_paper" || value.Lane != multidaypaper.DayLane || value.ExecutionSession != multidaypaper.DaySession || value.PlannedLossTWD != 3960 || value.StopDistancePoints != 380 || value.RoundTripCostsTWD != 160 || value.BrokerOrders || value.AutomationInitialState != "PAUSED" {
+		t.Fatalf("checked-in rehearsal context drifted: %+v", value)
 	}
 }
 
