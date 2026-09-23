@@ -3904,6 +3904,7 @@ def command_simulation_snapshot(
             getattr(margin, "available_margin", None)
         ),
         "equity": numeric_or_zero(getattr(margin, "equity", None)),
+        "equity_amount": numeric_or_zero(getattr(margin, "equity_amount", None)),
         "current_total_contracts": int(
             sum(
                 abs(numeric_or_zero(getattr(position, "quantity", None)))
@@ -3939,6 +3940,7 @@ def command_simulation_snapshot(
                 "as_of": snapshot["as_of"],
                 "available_margin": snapshot["available_margin"],
                 "equity": snapshot["equity"],
+                "equity_amount": snapshot["equity_amount"],
                 "current_total_contracts": snapshot["current_total_contracts"],
                 "position_count": snapshot["position_count"],
                 "simulation": True,

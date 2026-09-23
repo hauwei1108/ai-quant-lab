@@ -3,6 +3,7 @@ package agentpaperexecution
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,7 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 			Environment:          "simulation",
 			AvailableMargin:      paperriskCapitalTWD,
 			Equity:               paperriskCapitalTWD,
+			EquityAmount:         paperriskCapitalTWD,
 			IdentifiersRedacted:  true,
 			ActiveStopConditions: []string{},
 			Positions:            []simulationPosition{},
@@ -115,7 +117,7 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	source := simulationSnapshot{
 		SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano),
 		SchemaVersion: 1, SnapshotID: "broker-account-across-days", Environment: "simulation",
-		Equity: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
+		Equity: 0, EquityAmount: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
 		OrdersVerified: true, OrderCount: 1, ActiveOrderCount: 0, UnknownOrderCount: 0,
 		DailyRealizedPNL: 1_250, DailyUnrealizedPNL: 50, IdentifiersRedacted: true,
 		ActiveStopConditions: []string{}, Positions: []simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50}},
@@ -152,6 +154,28 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	}
 	if snapshot.SnapshotID != source.SnapshotID || snapshot.EquityTWD != 201_300 || snapshot.AvailableMarginTWD != 169_500 || snapshot.AccountHighWaterTWD != 201_300 || snapshot.BrokerEquityTWD != 213_500 || snapshot.BrokerAvailableTWD != 181_700 || snapshot.Position != 1 || snapshot.DailyRealizedPNLTWD != 1_250 || snapshot.DailyUnrealizedPNLTWD != 50 || snapshot.ActiveStopConditions == nil {
 		t.Fatalf("mandate and Broker account facts were mixed or lost: %+v", snapshot)
+	}
+}
+
+func TestSimulationMarginRequiresExplicitPositiveEquityAmount(t *testing.T) {
+	valid := simulationSnapshot{Equity: 250_000, EquityAmount: 213_500, AvailableMargin: 181_700}
+	equity, available, err := simulationMarginFacts(valid)
+	if err != nil || equity != 213_500 || available != 181_700 {
+		t.Fatalf("margin facts equity=%v available=%v err=%v", equity, available, err)
+	}
+	for name, value := range map[string]float64{"missing": 0, "negative": -100, "nan": math.NaN(), "infinite": math.Inf(1)} {
+		t.Run(name, func(t *testing.T) {
+			invalid := valid
+			invalid.EquityAmount = value
+			if _, _, err = simulationMarginFacts(invalid); err == nil {
+				t.Fatal("invalid total equity fell back to the narrower equity field")
+			}
+		})
+	}
+	invalid := valid
+	invalid.AvailableMargin = invalid.EquityAmount + 1
+	if _, _, err = simulationMarginFacts(invalid); err == nil {
+		t.Fatal("available margin exceeded total equity")
 	}
 }
 

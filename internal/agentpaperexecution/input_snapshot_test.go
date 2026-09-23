@@ -85,7 +85,7 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		}
 		snapshot := simulationSnapshot{
 			SourceTool: "broker", Verified: true, Simulation: true, AsOf: nowValue.Format(time.RFC3339Nano), SchemaVersion: 1,
-			SnapshotID: "input-context-test", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD,
+			SnapshotID: "input-context-test", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD, EquityAmount: paperriskCapitalTWD,
 			IdentifiersRedacted: true, ActiveStopConditions: []string{}, OrdersVerified: true, Positions: []simulationPosition{},
 		}
 		raw, marshalErr := json.Marshal(snapshot)

@@ -264,6 +264,7 @@ class FakeSimulationApi:
     def margin(self, *, account: object, timeout: int) -> SimpleNamespace:
         return SimpleNamespace(
             equity=1000000.0,
+            equity_amount=1000000.0,
             available_margin=800000.0,
             future_settle_profitloss=0.0,
         )
@@ -1415,6 +1416,7 @@ class BrokerCliTest(unittest.TestCase):
         self.assertFalse(snapshot["test_fixture"])
         self.assertEqual(snapshot["available_margin"], 800000.0)
         self.assertEqual(snapshot["equity"], 1000000.0)
+        self.assertEqual(snapshot["equity_amount"], 1000000.0)
         self.assertEqual(envelope["data"]["position_count"], 0)
         self.assertNotIn("orders_verified", snapshot)
 

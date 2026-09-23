@@ -262,7 +262,7 @@ func nativeTrialInputHandoff(t *testing.T, loaded agentpaper.ExecutionContext, c
 			return nil, fmt.Errorf("capture used another task")
 		}
 		output := filepath.Join(workspace, "risk", "snapshots", config.CycleID+"-simulation-"+at.Format("20060102T150405.000000000")+".json")
-		snapshot := simulationSnapshot{SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano), SchemaVersion: 1, SnapshotID: "native-qa-fake-only", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD, IdentifiersRedacted: true, ActiveStopConditions: []string{}, OrdersVerified: true, Positions: []simulationPosition{}}
+		snapshot := simulationSnapshot{SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano), SchemaVersion: 1, SnapshotID: "native-qa-fake-only", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD, EquityAmount: paperriskCapitalTWD, IdentifiersRedacted: true, ActiveStopConditions: []string{}, OrdersVerified: true, Positions: []simulationPosition{}}
 		encoded, _ := json.Marshal(snapshot)
 		if err := writeImmutable(output, encoded); err != nil {
 			return nil, err

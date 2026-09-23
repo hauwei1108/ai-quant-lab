@@ -184,8 +184,8 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 	if snapshot.CurrentTotalContracts != summary.TotalContracts {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position total mismatch", ErrBrokerStateUnknown)
 	}
-	brokerEquity, brokerAvailable := snapshot.Equity, snapshot.AvailableMargin
-	if math.IsNaN(brokerEquity) || math.IsInf(brokerEquity, 0) || brokerEquity <= 0 || math.IsNaN(brokerAvailable) || math.IsInf(brokerAvailable, 0) || brokerAvailable < 0 || brokerAvailable > brokerEquity {
+	brokerEquity, brokerAvailable, marginErr := simulationMarginFacts(snapshot)
+	if marginErr != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
 	}
 	// Existing day Paper remains bound to its approved TWD 200,000 mandate.
@@ -197,6 +197,17 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
 	}
 	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), OrdersVerified: snapshot.OrdersVerified, ActiveOrderCount: snapshot.ActiveOrderCount, UnknownOrderCount: snapshot.UnknownOrderCount, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
+}
+
+func simulationMarginFacts(snapshot simulationSnapshot) (float64, float64, error) {
+	// Shioaji reports total account equity separately from the narrower equity
+	// field. The portfolio gate requires the explicit total and never substitutes
+	// a different account measure when that total is zero or unavailable.
+	equity, available := snapshot.EquityAmount, snapshot.AvailableMargin
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || equity <= 0 || math.IsNaN(available) || math.IsInf(available, 0) || available < 0 || available > equity {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	return equity, available, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
@@ -635,6 +646,7 @@ type simulationSnapshot struct {
 	Environment           string               `json:"environment"`
 	AvailableMargin       float64              `json:"available_margin"`
 	Equity                float64              `json:"equity"`
+	EquityAmount          float64              `json:"equity_amount"`
 	PositionCount         int                  `json:"position_count"`
 	DailyUnrealizedPNL    float64              `json:"daily_unrealized_pnl"`
 	ActiveStopConditions  []string             `json:"active_stop_conditions"`
