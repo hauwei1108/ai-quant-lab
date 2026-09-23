@@ -7,8 +7,25 @@ import re
 import signal
 import subprocess
 import sys
+from datetime import date
 
 from paper_switch import Host, UnsafeState, CONTEXTS, FIXED
+
+
+SHA256 = re.compile(r"[a-f0-9]{64}")
+REGIME_DIRECTIONS = {"Bull", "Bear", "Sideway"}
+REGIME_VOLATILITIES = {"Low", "Normal", "High"}
+REGIME_SHADOW_REASONS = {
+    "shadow_configuration_invalid", "shadow_evidence_digest_failed",
+    "shadow_indicators_invalid", "shadow_indicators_unavailable",
+    "shadow_market_evidence_incomplete", "shadow_market_tool_unavailable",
+    "shadow_source_date_invalid", "shadow_spec_drift", "shadow_spec_invalid",
+    "shadow_spec_unavailable", "shadow_summary_invalid",
+    "shadow_summary_unavailable", "shadow_trading_date_invalid",
+}
+REGIME_SPEC_ID = "tmf-daily-tx-source-two-dimensional"
+REGIME_SPEC_VERSION = "2.0.0"
+REGIME_SPEC_SHA256 = "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012"
 
 
 def safe_activation_failure(stdout, stderr):
@@ -35,6 +52,93 @@ def safe_activation_failure(stdout, stderr):
         if text in stderr:
             result["error_code"] = code
     return result
+
+
+def safe_regime_shadow_rehearsal(stdout):
+    """Extract the one non-authoritative Shadow result without forwarding child output."""
+    prefix = "Regime shadow rehearsal evidence "
+    matches = []
+    for line in stdout.splitlines():
+        if not line.startswith(prefix):
+            continue
+        try:
+            value = json.loads(line[len(prefix):])
+        except (ValueError, TypeError):
+            return None
+        observation = value.get("observation") if isinstance(value, dict) else None
+        status = value.get("status") if isinstance(value, dict) else None
+        if (not isinstance(status, str) or status not in {"observed", "not_observed"} or not isinstance(observation, dict)
+                or observation.get("status") != status
+                or observation.get("regime_shadow_observation_schema_version") != 1
+                or value.get("transaction_authority") is not False or value.get("live_effect") != "none"
+                or observation.get("selector_effect") != "none"
+                or observation.get("paper_effect") != "none"
+                or observation.get("live_effect") != "none"):
+            return None
+        try:
+            trading_date = date.fromisoformat(observation.get("trading_date", ""))
+        except (TypeError, ValueError):
+            return None
+        if observation.get("source_product") != "TX" or type(observation.get("active_regime_observed")) is not bool:
+            return None
+        spec_id, spec_version = observation.get("spec_id"), observation.get("spec_version")
+        spec_sha = observation.get("spec_sha256")
+        if (not all(isinstance(item, str) for item in (spec_id, spec_version, spec_sha))
+                or spec_id not in {"", REGIME_SPEC_ID} or spec_version not in {"", REGIME_SPEC_VERSION}
+                or spec_sha != "" and SHA256.fullmatch(spec_sha) is None):
+            return None
+        source_as_of = observation.get("source_as_of", "")
+        if not isinstance(source_as_of, str):
+            return None
+        if source_as_of:
+            try:
+                if date.fromisoformat(source_as_of) >= trading_date:
+                    return None
+            except (TypeError, ValueError):
+                return None
+        direction, volatility = observation.get("direction", ""), observation.get("volatility", "")
+        evidence_sha = observation.get("evidence_sha256", "")
+        if (not all(isinstance(item, str) for item in (direction, volatility, evidence_sha))
+                or direction not in REGIME_DIRECTIONS | {""} or volatility not in REGIME_VOLATILITIES | {""}
+                or evidence_sha != "" and SHA256.fullmatch(evidence_sha) is None):
+            return None
+        active = observation["active_regime_observed"]
+        active_direction, active_volatility = observation.get("active_direction", ""), observation.get("active_volatility", "")
+        direction_match, volatility_match = observation.get("direction_match"), observation.get("volatility_match")
+        if not all(isinstance(item, str) for item in (active_direction, active_volatility)):
+            return None
+        if active:
+            if (active_direction not in REGIME_DIRECTIONS or active_volatility not in REGIME_VOLATILITIES
+                    or type(direction_match) is not bool or type(volatility_match) is not bool
+                    or direction_match != (active_direction == direction)
+                    or volatility_match != (active_volatility == volatility)):
+                return None
+        elif active_direction != "" or active_volatility != "" or direction_match is not None or volatility_match is not None:
+            return None
+        reason = observation.get("reason", "")
+        if not isinstance(reason, str):
+            return None
+        if status == "observed":
+            if (reason != "" or source_as_of == "" or spec_id != REGIME_SPEC_ID
+                    or spec_version != REGIME_SPEC_VERSION or spec_sha != REGIME_SPEC_SHA256
+                    or direction not in REGIME_DIRECTIONS or volatility not in REGIME_VOLATILITIES
+                    or SHA256.fullmatch(evidence_sha) is None):
+                return None
+        elif reason not in REGIME_SHADOW_REASONS:
+            return None
+        safe_keys = (
+            "regime_shadow_observation_schema_version", "status", "reason",
+            "trading_date", "source_product", "source_as_of",
+            "spec_id", "spec_version", "spec_sha256", "direction", "volatility",
+            "evidence_sha256", "active_regime_observed", "active_direction",
+            "active_volatility", "direction_match", "volatility_match",
+            "selector_effect", "paper_effect", "live_effect",
+        )
+        safe_observation = {key: observation[key] for key in safe_keys if key in observation}
+        matches.append({"status": "regime_shadow_rehearsal_recorded",
+                        "observation": safe_observation,
+                        "transaction_authority": False, "live_effect": "none"})
+    return matches[0] if len(matches) == 1 else None
 
 
 class DailyHost(Host):
@@ -67,6 +171,11 @@ class DailyHost(Host):
         if child.returncode:
             print(json.dumps({"status": "daily_child_failed", "exit_code": child.returncode, **safe_activation_failure(stdout, stderr)}), flush=True)
             raise RuntimeError("platform release exited " + str(child.returncode))
+        if command[:2] == ("/usr/local/bin/aiql-agent-paper", "activate-daily"):
+            evidence = safe_regime_shadow_rehearsal(stdout)
+            if evidence is None:
+                raise RuntimeError("daily activation omitted validated regime shadow rehearsal evidence")
+            print(json.dumps(evidence, separators=(",", ":")), flush=True)
         return stdout
 
 
