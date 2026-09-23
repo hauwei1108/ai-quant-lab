@@ -203,10 +203,6 @@ func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, clientOrderID string)
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	at := c.config.Now()
-	after, err := portfolioAccountSnapshot(afterRaw, at)
-	if err != nil || after.CapturedAt.Before(status.FilledAt) {
-		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
-	}
 	latest, found, err := c.config.Store.PortfolioLedger(ctx)
 	if err != nil || !found || latest.Pending == nil || latest.Pending.ClientOrderID != clientOrderID || !samePortfolioBook(latest.State.Book(), current.State.Book()) {
 		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: portfolio changed after risk evaluation", opsruntime.ErrConflict)
@@ -220,6 +216,26 @@ func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, clientOrderID string)
 		EntryPricePoints: status.FillPriceTWD,
 		StopPricePoints:  intent.StopPricePoints,
 		CostsTWD:         intent.CostsTWD,
+	}
+	preliminaryRaw, err := portfolioPaperCapital(afterRaw, current.State)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	preliminaryAfter, err := portfolioAccountSnapshot(preliminaryRaw, at)
+	if err != nil || preliminaryAfter.CapturedAt.Before(status.FilledAt) {
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
+	}
+	projected, err := current.State.WithConfirmedOpen(intent.Before, intent.Opening, preliminaryAfter, fill)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	afterRaw, err = portfolioPaperCapital(afterRaw, projected)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	after, err := portfolioAccountSnapshot(afterRaw, at)
+	if err != nil || after.CapturedAt.Before(status.FilledAt) {
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
 		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_open", SourceSHA256: c.config.SourceSHA256, At: at,
@@ -246,10 +262,6 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	at := c.config.Now()
-	after, err := portfolioAccountSnapshot(afterRaw, at)
-	if err != nil || after.CapturedAt.Before(status.FilledAt) {
-		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
-	}
 	latest, found, err := c.config.Store.PortfolioLedger(ctx)
 	if err != nil || !found || latest.Pending == nil || latest.Pending.ClientOrderID != clientOrderID || !samePortfolioBook(latest.State.Book(), current.State.Book()) {
 		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: portfolio changed after risk evaluation", opsruntime.ErrConflict)
@@ -267,11 +279,32 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 			entryOrderID = position.EntryOrderID
 		}
 	}
-	close := multidaypaper.CloseConfirmation{
+	if entryOrderID == "" {
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
+	}
+	placeholderAfter := multidaypaper.AccountSnapshot{
+		SnapshotID: afterRaw.SnapshotID, CapturedAt: afterRaw.AsOf, VerifiedEquityTWD: 1, EquityVerified: true, Reconciled: true,
+		NetByContract: copyContractNet(afterRaw.NetByContract), ActiveStopConditions: append([]string(nil), afterRaw.ActiveStopConditions...),
+	}
+	projectedClose := multidaypaper.CloseConfirmation{
 		Lane: intent.Lane, PositionID: held.PositionID, EntryOrderID: entryOrderID,
 		CloseOrderID: clientOrderID, FillEvidenceSHA: status.LastEventSHA256, FilledQuantity: status.FilledQuantity,
-		FilledAt: status.FilledAt, ExitPricePoints: status.FillPriceTWD, Reason: intent.CloseReason, After: after,
+		FilledAt: status.FilledAt, ExitPricePoints: status.FillPriceTWD, Reason: intent.CloseReason, After: placeholderAfter,
 	}
+	projected, err := current.State.WithConfirmedClose(projectedClose)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	afterRaw, err = portfolioPaperCapital(afterRaw, projected)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	after, err := portfolioAccountSnapshot(afterRaw, at)
+	if err != nil || after.CapturedAt.Before(status.FilledAt) {
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
+	}
+	close := projectedClose
+	close.After = after
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
 		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_close", SourceSHA256: c.config.SourceSHA256, At: at, Close: &close,
 	})
@@ -427,16 +460,12 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	at := c.config.Now()
-	account, err := portfolioAccountSnapshot(broker, at)
-	if err != nil {
-		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
-	}
 	ledger, found, err := c.config.Store.PortfolioLedger(ctx)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	if !found {
-		if broker.CurrentTotalContracts != 0 || len(account.NetByContract) != 0 {
+		if broker.CurrentTotalContracts != 0 || len(broker.NetByContract) != 0 {
 			return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 		}
 		initial := multidaypaper.Ledger{}
@@ -444,6 +473,14 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 		if err != nil {
 			return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 		}
+	}
+	broker, err = portfolioPaperCapital(broker, ledger.State)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
+	}
+	account, err := portfolioAccountSnapshot(broker, at)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	if _, err = ledger.State.ObserveVerifiedAccount(account, at); err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown

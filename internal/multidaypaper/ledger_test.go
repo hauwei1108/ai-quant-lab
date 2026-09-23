@@ -28,6 +28,10 @@ func ledgerClose(lane Lane, after AccountSnapshot, price float64, reason string)
 
 func TestLedgerUsesEachStrategyFillInsteadOfBrokerAverage(t *testing.T) {
 	ledger := twoLotLedger()
+	unrealized, unrealizedErr := ledger.UnrealizedPNLTWD(map[string]float64{"TMF202610": 900})
+	if unrealizedErr != nil || unrealized != -3_320 {
+		t.Fatalf("per-lot unrealized=%v err=%v", unrealized, unrealizedErr)
+	}
 	losses, stops, err := ledger.Losses(map[string]float64{"TMF202610": 900})
 	if err != nil || losses[DayLane] != 1160 || losses[MultiDayLane] != 2160 || stops[DayLane] || stops[MultiDayLane] {
 		t.Fatalf("lot-specific loss attribution failed: %v %v %v", losses, stops, err)
@@ -39,6 +43,9 @@ func TestLedgerUsesEachStrategyFillInsteadOfBrokerAverage(t *testing.T) {
 	}
 	if len(ledger.Positions) != 2 || ledger.RealizedPNLTWD != 0 {
 		t.Fatal("a new projection changed the original ledger")
+	}
+	if unrealized, err = closed.UnrealizedPNLTWD(map[string]float64{"TMF202610": 900}); err != nil || unrealized != -2_160 {
+		t.Fatalf("remaining lot unrealized=%v err=%v", unrealized, err)
 	}
 }
 
@@ -129,6 +136,14 @@ func TestLedgerPersistsAccountHighWaterWithoutChangingPositions(t *testing.T) {
 	mismatched.NetByContract = map[string]int{"TMF202610": 1}
 	if _, err = retained.ObserveVerifiedAccount(mismatched, mismatched.CapturedAt); err == nil {
 		t.Fatal("mismatched Broker position advanced the account high water")
+	}
+	depleted := lower
+	depleted.SnapshotID = "snapshot-depleted"
+	depleted.VerifiedEquityTWD = -1_000
+	depleted.CapturedAt = lower.CapturedAt.Add(time.Minute)
+	preserved, err := retained.ObserveVerifiedAccount(depleted, depleted.CapturedAt)
+	if err != nil || preserved.AccountHighWaterTWD != 240_000 {
+		t.Fatalf("depleted verified account could not reconcile safely: %+v err=%v", preserved, err)
 	}
 }
 

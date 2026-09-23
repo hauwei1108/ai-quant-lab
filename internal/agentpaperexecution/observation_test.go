@@ -179,6 +179,13 @@ func TestSimulationMarginKeepsBrokerFactsObservationOnly(t *testing.T) {
 	}
 }
 
+func TestSimulationPaperAccountFactsPreserveDepletedEquityForCloseOnly(t *testing.T) {
+	equity, available, err := simulationPaperAccountFacts(-210_000, 0, 0)
+	if err != nil || equity != -10_000 || available != 0 {
+		t.Fatalf("depleted simulation facts equity=%v available=%v err=%v", equity, available, err)
+	}
+}
+
 func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(t *testing.T) {
 	summary, err := simulationTMFAccount([]simulationPosition{
 		{Code: "TMF202609", Direction: "Buy", Quantity: 2, Price: 1_000, LastPrice: 1_005, PNL: 100},
@@ -195,6 +202,12 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 	}
 	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 3}}); err == nil {
 		t.Fatal("account snapshot accepted more than the approved two contracts")
+	}
+	if _, err = simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005},
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_100, LastPrice: 1_006},
+	}); err == nil {
+		t.Fatal("one contract received two incompatible current marks")
 	}
 }
 

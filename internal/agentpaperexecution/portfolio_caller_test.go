@@ -15,8 +15,9 @@ import (
 )
 
 type portfolioStoreFixture struct {
-	ledger opsruntime.PortfolioLedger
-	found  bool
+	ledger     opsruntime.PortfolioLedger
+	found      bool
+	lastUpdate opsruntime.PortfolioLedgerUpdate
 }
 
 func (s *portfolioStoreFixture) PortfolioLedger(context.Context) (opsruntime.PortfolioLedger, bool, error) {
@@ -24,6 +25,7 @@ func (s *portfolioStoreFixture) PortfolioLedger(context.Context) (opsruntime.Por
 }
 
 func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update opsruntime.PortfolioLedgerUpdate) (opsruntime.PortfolioLedger, error) {
+	s.lastUpdate = update
 	if s.found != (update.Reason != "initial_reconciliation") || update.ExpectedRevision != s.ledger.Revision {
 		return opsruntime.PortfolioLedger{}, opsruntime.ErrConflict
 	}
@@ -158,7 +160,7 @@ func TestPortfolioCallerUsesBrokerAndLedgerFactsAndRecordsOnlyConfirmedFills(t *
 	if err != nil || !evaluated.Decision.Allowed() {
 		t.Fatalf("decision=%s err=%v", evaluated.Decision.ReasonCode(), err)
 	}
-	if evaluated.Ledger.Revision != 3 || evaluated.Ledger.State.AccountHighWaterTWD != 250_000 || evaluated.Ledger.Pending == nil || evaluated.Request.Account.SnapshotID == "caller-forged" || len(evaluated.Request.Book.Positions()) != 0 {
+	if evaluated.Ledger.Revision != 3 || evaluated.Ledger.State.AccountHighWaterTWD != 200_000 || evaluated.Ledger.Pending == nil || evaluated.Request.Account.SnapshotID == "caller-forged" || len(evaluated.Request.Book.Positions()) != 0 {
 		t.Fatalf("caller facts escaped replacement: %+v", evaluated)
 	}
 
@@ -293,6 +295,115 @@ func TestPortfolioCallerRejectsLedgerBrokerMismatchBeforeRisk(t *testing.T) {
 	}
 }
 
+func TestPortfolioCallerCarriesCumulativeLossIntoAggregateRisk(t *testing.T) {
+	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
+	contract := "TMF202610"
+	held := portfolioHeldPosition("held-day", multidaypaper.DayLane, "held-strategy", contract, 4_000, at.Add(-time.Hour), 1)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}, RealizedPNLTWD: -12_000, AccountHighWaterTWD: 200_000}}}
+	snapshot := portfolioSnapshot(at, 200_000, map[string]int{contract: 1})
+	snapshot.DailyUnrealizedPNLTWD = 0
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{snapshot}}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := portfolioOpenRequest(t, contract)
+	request.Risk.MaximumPlannedLossTWD = 6_000
+	request.Risk.Order.PlannedLossTWD = 6_000
+	request.Risk.Order.ProtectiveStopTWD = request.Risk.Order.EntryPriceTWD - 584
+	request.Risk.Order.OvernightPosition = true
+	request.Risk.Stress = paperrisk.TMFOvernightStress{TaskID: request.Risk.Context.TaskID, Product: request.Risk.Context.Product, StrategyID: request.Risk.Context.StrategyID, StrategyVersion: request.Risk.Context.StrategyVersion, Passed: true, BufferedWorstLossTWD: 6_000}
+	request.Opening.Lane = multidaypaper.MultiDayLane
+	request.Opening.PlannedLossTWD = 6_000
+	request.Opening.MaximumHoldingDays = 20
+	evaluated, err := caller.Evaluate(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evaluated.Decision.Allowed() || evaluated.Request.Account.VerifiedEquityTWD != 187_920 || evaluated.Request.Risk.Snapshot.EquityTWD != 187_920 || evaluated.Decision.ReasonCode() != "portfolio_aggregate_planned_loss_over_limit" {
+		t.Fatalf("cumulative loss escaped aggregate risk: decision=%s equity=%d snapshot=%+v", evaluated.Decision.ReasonCode(), evaluated.Request.Account.VerifiedEquityTWD, evaluated.Request.Risk.Snapshot)
+	}
+}
+
+func TestConfirmCloseIncludesFillInCumulativePaperCapital(t *testing.T) {
+	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
+	contract := "TMF202610"
+	held := portfolioHeldPosition("held-day", multidaypaper.DayLane, "held-strategy", contract, 4_000, at.Add(-time.Hour), 1)
+	held.EntryPricePoints, held.StopPricePoints, held.CostsTWD = 45_000, 44_608, 80
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}, RealizedPNLTWD: -12_000, AccountHighWaterTWD: 200_000}}}
+	before := portfolioSnapshot(at, 200_000, map[string]int{contract: 1})
+	before.DailyUnrealizedPNLTWD = 0
+	after := portfolioSnapshot(at.Add(2*time.Second), 200_000, map[string]int{})
+	after.DailyUnrealizedPNLTWD = 0
+	now := at
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{before}, status: filledPortfolioOrder("portfolio-cycle-day-exit", at.Add(time.Second), 44_608)}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := portfolioCloseRequest(t, held.Risk)
+	if _, err = caller.Authorize(context.Background(), "portfolio-cycle-day-exit", "protective_stop", request); err != nil {
+		t.Fatal(err)
+	}
+	now = at.Add(2 * time.Second)
+	broker.snapshots = append(broker.snapshots, after)
+	closed, err := caller.ConfirmClose(context.Background(), "portfolio-cycle-day-exit")
+	if err != nil || closed.State.RealizedPNLTWD != -16_000 || store.lastUpdate.Close == nil || store.lastUpdate.Close.After.VerifiedEquityTWD != 184_000 {
+		t.Fatalf("close did not preserve cumulative capital: ledger=%+v update=%+v err=%v", closed, store.lastUpdate, err)
+	}
+}
+
+func TestConfirmCloseKeepsRemainingSameContractLotAtItsOwnCost(t *testing.T) {
+	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
+	contract := "TMF202610"
+	day := portfolioHeldPosition("day", multidaypaper.DayLane, "day-strategy", contract, 4_000, at.Add(-time.Hour), 1)
+	day.EntryPricePoints, day.StopPricePoints, day.CostsTWD = 1_000, 620, 160
+	multi := portfolioHeldPosition("multi", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, at.AddDate(0, 0, -2), 20)
+	multi.EntryPricePoints, multi.StopPricePoints, multi.CostsTWD = 1_100, 516, 160
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{day, multi}, AccountHighWaterTWD: 200_000}}}
+	before := portfolioSnapshot(at, 200_000, map[string]int{contract: 2})
+	before.MarkByContract[contract] = 1_050
+	after := portfolioSnapshot(at.Add(2*time.Second), 200_000, map[string]int{contract: 1})
+	after.MarkByContract[contract] = 1_050
+	now := at
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{before}, status: filledPortfolioOrder("portfolio-cycle-day-exit", at.Add(time.Second), 1_050)}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = caller.Authorize(context.Background(), "portfolio-cycle-day-exit", "session_end", portfolioCloseRequest(t, day.Risk)); err != nil {
+		t.Fatal(err)
+	}
+	now = at.Add(2 * time.Second)
+	broker.snapshots = append(broker.snapshots, after)
+	closed, err := caller.ConfirmClose(context.Background(), "portfolio-cycle-day-exit")
+	if err != nil || closed.State.RealizedPNLTWD != 340 || closed.State.Book().Day != nil || closed.State.Book().MultiDay == nil || store.lastUpdate.Close == nil || store.lastUpdate.Close.After.VerifiedEquityTWD != 199_680 {
+		t.Fatalf("same-contract lot attribution failed: ledger=%+v update=%+v err=%v", closed, store.lastUpdate, err)
+	}
+}
+
+func TestPortfolioCapitalFloorsUnavailableMarginWithoutBlockingClose(t *testing.T) {
+	at := time.Date(2026, 9, 23, 15, 1, 0, 0, taipei())
+	held := portfolioHeldPosition("held-day", multidaypaper.DayLane, "held-strategy", "TMF202610", 4_000, at.Add(-time.Hour), 1)
+	ledger := multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}, RealizedPNLTWD: -170_000, AccountHighWaterTWD: 200_000}
+	snapshot := portfolioSnapshot(at, 200_000, map[string]int{"TMF202610": 1})
+	capital, err := portfolioPaperCapital(snapshot, ledger)
+	if err != nil || capital.EquityTWD != 29_920 || capital.AvailableMarginTWD != 0 {
+		t.Fatalf("depleted close-only capital=%+v err=%v", capital, err)
+	}
+	if _, err = portfolioAccountSnapshot(capital, at); err != nil {
+		t.Fatalf("zero available margin blocked reconciliation: %v", err)
+	}
+	flat := portfolioSnapshot(at, 200_000, map[string]int{})
+	depleted, err := portfolioPaperCapital(flat, multidaypaper.Ledger{RealizedPNLTWD: -210_000, AccountHighWaterTWD: 200_000})
+	if err != nil || depleted.EquityTWD != -10_000 || depleted.AvailableMarginTWD != 0 {
+		t.Fatalf("depleted capital was hidden: %+v err=%v", depleted, err)
+	}
+	if _, err = portfolioAccountSnapshot(depleted, at); err != nil {
+		t.Fatalf("depleted account could not reach close-only Risk: %v", err)
+	}
+}
+
 func portfolioOpenRequest(t *testing.T, contract string) paperrisk.TMFPortfolioRequest {
 	t.Helper()
 	evidence, err := paperrisk.NewEvidenceIdentity("agent_assessment", "sqlite://paper/assessment", strings.Repeat("d", 64))
@@ -311,12 +422,16 @@ func portfolioOpenRequest(t *testing.T, contract string) paperrisk.TMFPortfolioR
 
 func portfolioSnapshot(at time.Time, equity float64, net map[string]int) AccountSnapshot {
 	total, signed := 0, 0
+	marks := map[string]float64{}
 	for _, count := range net {
 		total += int(mathAbs(float64(count)))
 		signed += count
 	}
+	for contract := range net {
+		marks[contract] = 45_000
+	}
 	available := equity - float64(total*31_800)
-	return AccountSnapshot{SnapshotID: "snapshot-" + at.Format("150405.000"), Verified: true, AsOf: at, EquityTWD: equity, AvailableMarginTWD: available, BrokerEquityTWD: equity, BrokerAvailableTWD: available, CurrentTotalContracts: total, NetByContract: net, Position: signed, OrdersVerified: true, ActiveStopConditions: []string{}}
+	return AccountSnapshot{SnapshotID: "snapshot-" + at.Format("150405.000"), Verified: true, AsOf: at, EquityTWD: equity, AvailableMarginTWD: available, BrokerEquityTWD: equity, BrokerAvailableTWD: available, CurrentTotalContracts: total, NetByContract: net, MarkByContract: marks, Position: signed, OrdersVerified: true, DailyUnrealizedPNLTWD: equity - paperriskCapitalTWD, ActiveStopConditions: []string{}}
 }
 
 func filledPortfolioOrder(id string, at time.Time, price float64) OrderStatus {

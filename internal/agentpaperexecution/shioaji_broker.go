@@ -191,12 +191,26 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 	// Existing day Paper remains bound to its approved TWD 200,000 mandate.
 	// The actual simulation account values are separate inputs for the future
 	// account-wide portfolio gate; callers cannot silently swap the two bases.
-	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + summary.PNL
-	available := equity - float64(summary.TotalContracts)*31_800
-	if available < 0 {
+	equity, available, err := simulationPaperAccountFacts(snapshot.DailyRealizedPNL, summary.PNL, summary.TotalContracts)
+	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), OrdersVerified: snapshot.OrdersVerified, ActiveOrderCount: snapshot.ActiveOrderCount, UnknownOrderCount: snapshot.UnknownOrderCount, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
+	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), MarkByContract: copyContractMarks(summary.MarkByContract), OrdersVerified: snapshot.OrdersVerified, ActiveOrderCount: snapshot.ActiveOrderCount, UnknownOrderCount: snapshot.UnknownOrderCount, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
+}
+
+func simulationPaperAccountFacts(dailyRealizedPNLTWD, unrealizedPNLTWD float64, totalContracts int) (float64, float64, error) {
+	if math.IsNaN(dailyRealizedPNLTWD) || math.IsInf(dailyRealizedPNLTWD, 0) || math.IsNaN(unrealizedPNLTWD) || math.IsInf(unrealizedPNLTWD, 0) || totalContracts < 0 || totalContracts > 2 {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	equity := paperriskCapitalTWD + dailyRealizedPNLTWD + unrealizedPNLTWD
+	available := equity - float64(totalContracts)*31_800
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || math.IsNaN(available) || math.IsInf(available, 0) {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	if available < 0 {
+		available = 0
+	}
+	return equity, available, nil
 }
 
 func simulationMarginFacts(snapshot simulationSnapshot) (float64, float64, error) {
@@ -671,6 +685,7 @@ type simulationTMFAccountSummary struct {
 	Position       int
 	TotalContracts int
 	NetByContract  map[string]int
+	MarkByContract map[string]float64
 	PNL            float64
 	Product        string
 	Contract       string
@@ -679,7 +694,7 @@ type simulationTMFAccountSummary struct {
 }
 
 func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountSummary, error) {
-	result := simulationTMFAccountSummary{NetByContract: map[string]int{}}
+	result := simulationTMFAccountSummary{NetByContract: map[string]int{}, MarkByContract: map[string]float64{}}
 	byContract := map[string]simulationPosition{}
 	for _, item := range positions {
 		quantity := int(item.Quantity)
@@ -696,6 +711,10 @@ func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountS
 		}
 		result.TotalContracts += quantity
 		result.NetByContract[item.Code] += delta
+		if previous, exists := result.MarkByContract[item.Code]; exists && previous != item.LastPrice {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+		}
+		result.MarkByContract[item.Code] = item.LastPrice
 		result.PNL += item.PNL
 		byContract[item.Code] = item
 	}

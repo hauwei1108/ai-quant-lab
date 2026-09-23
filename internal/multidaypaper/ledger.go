@@ -159,7 +159,7 @@ func (l Ledger) WithConfirmedClose(close CloseConfirmation) (Ledger, error) {
 // append-only projection as strategy lots. It never changes a position or
 // authorizes new risk.
 func (l Ledger) ObserveVerifiedAccount(snapshot AccountSnapshot, observedAt time.Time) (Ledger, error) {
-	if err := l.Validate(); err != nil || observedAt.IsZero() || snapshot.SnapshotID == "" || snapshot.CapturedAt.IsZero() || snapshot.CapturedAt.After(observedAt) || observedAt.Sub(snapshot.CapturedAt) > RiskPollInterval || !snapshot.EquityVerified || snapshot.VerifiedEquityTWD <= 0 || !snapshot.Reconciled || !equalNet(l.Book().NetByContract(), snapshot.NetByContract) {
+	if err := l.Validate(); err != nil || observedAt.IsZero() || snapshot.SnapshotID == "" || snapshot.CapturedAt.IsZero() || snapshot.CapturedAt.After(observedAt) || observedAt.Sub(snapshot.CapturedAt) > RiskPollInterval || !snapshot.EquityVerified || !snapshot.Reconciled || !equalNet(l.Book().NetByContract(), snapshot.NetByContract) {
 		return l, errors.New("verified account observation is invalid")
 	}
 	updated := l.clone()
@@ -231,6 +231,31 @@ func (l Ledger) Losses(markByContract map[string]float64) (map[Lane]int64, map[L
 		stops[held.Risk.Lane] = sign*(mark-held.StopPricePoints) <= 0
 	}
 	return losses, stops, nil
+}
+
+// UnrealizedPNLTWD values each strategy lot from its own confirmed fill rather
+// than the Broker's account-average cost. Frozen round-trip costs are reserved
+// once while the lot is open and become part of realized P&L when it closes.
+func (l Ledger) UnrealizedPNLTWD(markByContract map[string]float64) (float64, error) {
+	if err := l.Validate(); err != nil {
+		return 0, err
+	}
+	total := 0.0
+	for _, held := range l.Positions {
+		mark, ok := markByContract[held.Risk.ContractID]
+		if !ok || !positivePrice(mark) {
+			return 0, errors.New("portfolio lot mark is unavailable")
+		}
+		sign := 1.0
+		if held.Risk.Side == Short {
+			sign = -1
+		}
+		total += sign*(mark-held.EntryPricePoints)*10 - held.CostsTWD
+		if math.IsNaN(total) || math.IsInf(total, 0) {
+			return 0, errors.New("portfolio unrealized P&L is outside supported range")
+		}
+	}
+	return total, nil
 }
 
 func (l Ledger) clone() Ledger {

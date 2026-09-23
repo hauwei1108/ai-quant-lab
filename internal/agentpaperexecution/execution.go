@@ -69,6 +69,7 @@ type AccountSnapshot struct {
 	Position              int
 	CurrentTotalContracts int
 	NetByContract         map[string]int
+	MarkByContract        map[string]float64
 	OrdersVerified        bool
 	ActiveOrderCount      int
 	UnknownOrderCount     int
@@ -287,7 +288,7 @@ func snapshotContractCount(snapshot AccountSnapshot) int {
 }
 
 func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidaypaper.AccountSnapshot, error) {
-	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.EquityTWD) || math.IsInf(snapshot.EquityTWD, 0) || snapshot.EquityTWD <= 0 || math.IsNaN(snapshot.AvailableMarginTWD) || math.IsInf(snapshot.AvailableMarginTWD, 0) || snapshot.AvailableMarginTWD < 0 || snapshot.AvailableMarginTWD > snapshot.EquityTWD || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD < 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
+	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.EquityTWD) || math.IsInf(snapshot.EquityTWD, 0) || math.IsNaN(snapshot.AvailableMarginTWD) || math.IsInf(snapshot.AvailableMarginTWD, 0) || snapshot.AvailableMarginTWD < 0 || snapshot.EquityTWD > 0 && snapshot.AvailableMarginTWD > snapshot.EquityTWD || snapshot.EquityTWD <= 0 && snapshot.AvailableMarginTWD != 0 || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD < 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	total := 0
@@ -306,10 +307,40 @@ func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidayp
 	return multidaypaper.AccountSnapshot{SnapshotID: snapshot.SnapshotID, CapturedAt: snapshot.AsOf, VerifiedEquityTWD: int64(math.Floor(snapshot.EquityTWD)), EquityVerified: true, Reconciled: true, NetByContract: copyContractNet(snapshot.NetByContract), ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...)}, nil
 }
 
+func portfolioPaperCapital(snapshot AccountSnapshot, ledger multidaypaper.Ledger) (AccountSnapshot, error) {
+	if math.IsNaN(ledger.RealizedPNLTWD) || math.IsInf(ledger.RealizedPNLTWD, 0) || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 {
+		return AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	unrealized, err := ledger.UnrealizedPNLTWD(snapshot.MarkByContract)
+	if err != nil {
+		return AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	equity := paperriskCapitalTWD + ledger.RealizedPNLTWD + unrealized
+	available := equity - float64(snapshot.CurrentTotalContracts)*31_800
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || math.IsNaN(available) || math.IsInf(available, 0) || equity > 0 && available > equity {
+		return AccountSnapshot{}, ErrBrokerStateUnknown
+	}
+	if available < 0 {
+		available = 0
+	}
+	snapshot.EquityTWD = equity
+	snapshot.AvailableMarginTWD = available
+	snapshot.DailyUnrealizedPNLTWD = unrealized
+	return snapshot, nil
+}
+
 func copyContractNet(source map[string]int) map[string]int {
 	result := make(map[string]int, len(source))
 	for contract, count := range source {
 		result[contract] = count
+	}
+	return result
+}
+
+func copyContractMarks(source map[string]float64) map[string]float64 {
+	result := make(map[string]float64, len(source))
+	for contract, mark := range source {
+		result[contract] = mark
 	}
 	return result
 }

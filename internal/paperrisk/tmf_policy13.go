@@ -172,7 +172,7 @@ func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountC
 	if !paperAllowedStrategyStatus(request.Proposal.StrategyStatus) {
 		return decision(ReasonInvalidStrategy, request.Evidence), nil
 	}
-	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt) {
+	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt, request.Order.PositionEffect == PositionEffectClose) {
 		return decision(ReasonSnapshotUnverified, request.Evidence), nil
 	}
 	if hasActiveStop(request.Snapshot.ActiveStopConditions) {
@@ -281,8 +281,12 @@ func paperAllowedStrategyStatus(status TMFStrategyStatus) bool {
 		return false
 	}
 }
-func validPolicySnapshot(snapshot TMFAccountSnapshot, evaluatedAt time.Time) bool {
-	return snapshot.SourceTool == "broker" && snapshot.Verified && !snapshot.Fixture && !snapshot.AsOf.IsZero() && !evaluatedAt.IsZero() && !snapshot.AsOf.After(evaluatedAt) && evaluatedAt.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.CurrentTotalContracts >= 0 && finitePositive(snapshot.EquityTWD) && snapshot.AccountHighWaterTWD >= TMFCapitalTWD && finiteNonNegative(snapshot.AvailableMarginTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
+func validPolicySnapshot(snapshot TMFAccountSnapshot, evaluatedAt time.Time, closeOnly bool) bool {
+	equityValid := finitePositive(snapshot.EquityTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD
+	if closeOnly {
+		equityValid = finite(snapshot.EquityTWD) && (snapshot.EquityTWD > 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD || snapshot.EquityTWD <= 0 && snapshot.AvailableMarginTWD == 0)
+	}
+	return snapshot.SourceTool == "broker" && snapshot.Verified && !snapshot.Fixture && !snapshot.AsOf.IsZero() && !evaluatedAt.IsZero() && !snapshot.AsOf.After(evaluatedAt) && evaluatedAt.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.CurrentTotalContracts >= 0 && equityValid && snapshot.AccountHighWaterTWD >= TMFCapitalTWD && finiteNonNegative(snapshot.AvailableMarginTWD) && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
 }
 func hasActiveStop(conditions []string) bool {
 	for _, condition := range conditions {

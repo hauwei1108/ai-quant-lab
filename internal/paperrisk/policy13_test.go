@@ -83,6 +83,19 @@ func TestEvaluateTMFPolicy13BlocksOpenAtDailyNewRiskStopButAllowsClose(t *testin
 	}
 }
 
+func TestEvaluateTMFPolicy13AllowsVerifiedCloseAfterEquityDepletion(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.Snapshot.EquityTWD = -1_000
+	request.Snapshot.AvailableMarginTWD = 0
+	assertTMFRejected(t, request, ReasonSnapshotUnverified)
+	request.Order = TMFOrder{Quantity: 1, PositionEffect: PositionEffectClose}
+	request.Snapshot.CurrentTotalContracts = 1
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("depleted close=%+v err=%v, want allowed", decision, err)
+	}
+}
+
 func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *testing.T) {
 	request := validTMFPolicyRequest()
 	decision, err := EvaluateTMFPolicy13(context.Background(), request)
