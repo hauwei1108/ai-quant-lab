@@ -1,6 +1,6 @@
 import { EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, MetricTile, Panel, PanelHeading, PerformanceChart, StatusBadge } from "../../components";
-import { formatMoney, formatNumber, formatTime, humanize, pnlTone, statusTone, strategyName } from "../../format";
-import type { HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade } from "../../types";
+import { formatMoney, formatNumber, formatPercent, formatTime, humanize, pnlTone, statusTone, strategyName } from "../../format";
+import type { HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, SelectionSummary } from "../../types";
 import type { AsyncState, Tab } from "../types";
 import { TabPanel } from "../page-primitives";
 import { TradingDetails } from "./trading-details";
@@ -45,11 +45,15 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
       <button className="text-link" type="button" onClick={() => onGoTab("operations")}>查看執行原因 →</button>
     </section>
     <section className="desk-kpis" aria-label="交易與部位摘要">
-      <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.today_realized_pnl_twd === null ? "尚未取得已實現損益" : "費用另列，不當作帳戶報酬率"} tone={pnlTone(pnl.today_realized_pnl_twd)} />
+      <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.evidence_message} tone={pnlTone(pnl.today_realized_pnl_twd)} />
+      <MetricTile label="今日淨損益" value={formatMoney(pnl.today_net_pnl_twd)} detail="已實現 − 費用 + 目前未實現；缺一項就不估算" tone={pnlTone(pnl.today_net_pnl_twd)} />
+      <MetricTile label="累計淨損益" value={formatMoney(pnl.cumulative_pnl_twd)} detail="只累加有可靠 Evidence 的 Paper 結果" tone={pnlTone(pnl.cumulative_pnl_twd)} />
       <MetricTile label="最近核對部位" value={positionLabel} detail={position.as_of ? formatTime(position.as_of) + " 核對" : "尚無部位核對時間"} />
-      <MetricTile label="持倉未實現損益" value={formatMoney(pnl.current_unrealized_pnl_twd)} detail={position.contracts === 0 ? "最近核對時沒有持倉" : "依最近價格觀察"} tone={pnlTone(pnl.current_unrealized_pnl_twd)} />
-      <MetricTile label="可計算完整交易" value={formatNumber(performance?.metrics.verified_trades)} detail={formatNumber(performance?.metrics.partial_records) + " 筆紀錄仍有欄位缺漏"} />
     </section>
+    <div className={`pnl-evidence-banner pnl-evidence-${pnl.evidence_status}`} role="status">
+      <strong>損益證據</strong><span>{pnl.evidence_message}</span>
+      <small>{pnl.as_of ? `截至 ${formatTime(pnl.as_of)}` : "尚無可核對時間"} · {humanize(pnl.source)}</small>
+    </div>
     <div className="desk-main-grid">
       <Panel className="desk-performance">
         <PanelHeading eyebrow="PERFORMANCE" title="累計交易成果" action={<button className="text-link" onClick={() => onGoTab("performance")}>查看績效 →</button>} />
@@ -65,13 +69,17 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
         </div>}
       </Panel>
       <Panel className="desk-decision">
-        <PanelHeading eyebrow="STRATEGY" title="今天執行的策略" />
+        <PanelHeading eyebrow="REGIME → SELECTOR → EXECUTION" title="今日選擇與執行" />
+        {today.selection ? <SelectionFlow selection={today.selection} /> : <div className="evidence-empty"><strong>今天沒有 Selector 紀錄</strong><span>舊交易日或 Evidence 尚未接入；不能從最終 cash 反推是否曾選過策略。</span></div>}
+        <div className="execution-decision">
+          <span className="summary-label">03 / 最終執行</span>
         {decision ? <>
           <h3 className="strategy-title">{decision.strategy_id ? strategyName(decision.strategy_id) : "策略身分未確認"}</h3>
           <div className="decision-line"><StatusBadge tone={statusTone(decision.action)}>{humanize(decision.action)}</StatusBadge><span>{formatTime(decision.at)}</span></div>
           <p className="decision-rationale">{decision.rationale || "未保存決策理由"}</p>
           <button className="text-link" onClick={() => onGoTab("strategies")}>查看策略規則與研究狀態 →</button>
         </> : <div className="evidence-empty"><strong>今天沒有有效決策紀錄</strong><span>{failed ? "執行失敗與策略主動選擇空手是不同結果。" : "資料尚未齊備，不能判斷策略選擇。"}</span></div>}
+        </div>
         <div className="data-footnote">事件紀錄截至 {formatTime(day.evidence_as_of)}<br />資料更新時間與交易結果分開判讀。</div>
         <div className="advice-note"><strong>AI 盤中建議</strong>
           {today.advice ? <><span>{humanize(today.advice.action)} · {formatTime(today.advice.at)}</span><p>{today.advice.rationale || "本次沒有有效建議"}</p><small>{today.advice.position_effect === "none" ? "只記錄建議，部位依固定規則執行" : "參照當時執行政策"}</small></> : <p>尚無已記錄的盤中建議。成對收益資料未齊，暫不判斷 AI 增量價值。</p>}
@@ -85,4 +93,29 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
         <div className="compact-empty">今天尚無交易紀錄。{failed ? "當日流程未成功執行。" : "請與上方策略決策一起判讀。"}</div>}
     </Panel>
   </>;
+}
+
+function SelectionFlow({ selection }: { selection: SelectionSummary }) {
+  const regime = selection.regime;
+  const auditPassed = selection.audit?.status === "observed" && selection.audit.direction_match === true && selection.audit.volatility_match === true;
+  const selected = selection.candidate_strategy_id
+    ? `${strategyName(selection.candidate_strategy_id)} · ${selection.candidate_strategy_version ?? "版本未知"}`
+    : "Cash／沒有選定策略";
+  return <div className="selection-flow">
+    <div className="selection-step">
+      <span className="summary-label">01 / TX 市場狀態</span>
+      {regime ? <>
+        <div className="selection-badges"><StatusBadge tone="neutral">{regime.direction}</StatusBadge><StatusBadge tone="neutral">{regime.volatility}</StatusBadge><StatusBadge tone={auditPassed ? "positive" : "warning"}>{auditPassed ? "確定性核對通過" : humanize(selection.audit?.status ?? "audit_pending")}</StatusBadge></div>
+        <small>{regime.as_of} · 信心 {formatPercent(regime.confidence)}（不是獲利機率）</small>
+      </> : <><strong>未提供 Regime</strong><small>可能是資料不足、人工 cash 或 Selector fallback。</small></>}
+    </div>
+    <div className="selection-step">
+      <span className="summary-label">02 / 盤前 Selector</span>
+      <strong>{selected}</strong>
+      <small>Selector {selection.selector_version ?? "版本未知"} · {humanize(selection.source)} · {formatTime(selection.accepted_at)}</small>
+      <p>{selection.rationale}</p>
+      <details className="candidate-detail"><summary>查看 {selection.candidates.length} 個凍結候選</summary><ul>{selection.candidates.map(candidate =>
+        <li key={`${candidate.strategy_id}@${candidate.strategy_version}`}><span>{strategyName(candidate.strategy_id)} · {candidate.strategy_version}</span><StatusBadge tone={candidate.eligible ? "positive" : "warning"}>{candidate.eligible ? "可評估" : "不符合"}</StatusBadge>{candidate.reason && <small>{humanize(candidate.reason)}</small>}</li>)}</ul></details>
+    </div>
+  </div>;
 }

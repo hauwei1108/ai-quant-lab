@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -280,6 +282,203 @@ func TestReaderKeepsAgentPaperPnlAndExecutionFieldsUnknown(t *testing.T) {
 	}
 }
 
+func TestReaderUsesDelayedBrokerProfitLossObservationForItsTradingDate(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	reportedAt := time.Date(2026, 9, 24, 7, 25, 0, 0, taipei)
+	insertRuntimeEvent(t, runtimeDB, runtimeEvent{
+		eventID:   "paper-profit-loss-20260923",
+		eventType: "paper.agent_session.state",
+		releaseID: "daily-release",
+		cycleID:   "agent-paper-20260923",
+		payload: string(encodeJSONWithoutHTML(map[string]any{
+			"agent_paper_state_schema_version": 1,
+			"state":                            "broker_profit_loss_observed",
+			"details": map[string]any{
+				"trading_date":          "2026-09-23",
+				"records":               []any{},
+				"fills":                 []any{},
+				"round_trip":            nil,
+				"ambiguous_cycle_tags":  false,
+				"ledger_available":      true,
+				"ledger_dates_observed": []any{},
+				"source_operation":      "list_profit_loss_and_list_trades",
+				"simulation":            true,
+				"production_accessed":   false,
+				"read_only":             true,
+				"strategy_attribution":  "not_inferred",
+			},
+		})),
+		createdAt: reportedAt,
+	})
+
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, Now: func() time.Time { return reportedAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	pnl, err := reader.PNL(context.Background(), "2026-09-23")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 0 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 0 || pnl.CumulativeRealizedPNLTWD == nil || *pnl.CumulativeRealizedPNLTWD != 0 || pnl.CumulativeFeesTWD == nil || *pnl.CumulativeFeesTWD != 0 || pnl.EvidenceStatus != "observed" || pnl.Source != "broker_profit_loss_report" {
+		t.Fatalf("verified empty broker ledger must be known zero: %+v", pnl)
+	}
+	if pnl.EvidenceAsOf == nil || !pnl.EvidenceAsOf.Equal(reportedAt) {
+		t.Fatalf("delayed report receipt time missing from evidence freshness: %+v", pnl.EvidenceAsOf)
+	}
+	bounds, err := reader.HistoryBounds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bounds.ObservedDates) != 1 || bounds.ObservedDates[0] != "2026-09-23" {
+		t.Fatalf("delayed report was attributed to the observation time instead of its trading date: %+v", bounds.ObservedDates)
+	}
+}
+
+func TestReaderUsesOnlyCompleteBrokerRoundTripForStrategyPerformance(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	reportedAt := time.Date(2026, 9, 24, 7, 25, 0, 0, taipei)
+	insertRuntimeEvent(t, runtimeDB, runtimeEvent{
+		eventID: "paper-profit-loss-round-trip", eventType: "paper.agent_session.state", releaseID: "daily-release", cycleID: "agent-paper-20260923",
+		payload: string(encodeJSONWithoutHTML(map[string]any{
+			"agent_paper_state_schema_version": 1, "state": "broker_profit_loss_observed",
+			"details": map[string]any{
+				"trading_date": "2026-09-23", "ledger_available": true, "ambiguous_cycle_tags": false,
+				"fills": []map[string]any{{"effect": "entry"}, {"effect": "exit"}}, "records": []map[string]any{{"code": "TMFR1"}},
+				"round_trip":       map[string]any{"gross_pnl_twd": 1000.0, "fees_twd": 20.0, "tax_twd": 10.0, "net_pnl_twd": 970.0},
+				"source_operation": "list_profit_loss_and_list_trades", "simulation": true, "production_accessed": false, "read_only": true, "strategy_attribution": "not_inferred",
+			},
+		})), createdAt: reportedAt,
+	})
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, Now: func() time.Time { return reportedAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	pnl, err := reader.PNL(context.Background(), "2026-09-23")
+	if err != nil || pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1000 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 30 {
+		t.Fatalf("pnl=%+v err=%v", pnl, err)
+	}
+	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
+	if err != nil || performance.Metrics.RealizedPNLTWD == nil || *performance.Metrics.RealizedPNLTWD != 1000 || performance.Metrics.FeesTWD == nil || *performance.Metrics.FeesTWD != 30 || performance.Metrics.NetRealizedPNLTWD == nil || *performance.Metrics.NetRealizedPNLTWD != 970 || performance.Observations.KnownPNLDays != 1 {
+		t.Fatalf("performance=%+v err=%v", performance, err)
+	}
+}
+
+func TestReaderDoesNotTurnAmbiguousBrokerReportIntoProfit(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	reportedAt := time.Date(2026, 9, 24, 7, 25, 0, 0, taipei)
+	insertRuntimeEvent(t, runtimeDB, runtimeEvent{
+		eventID: "paper-profit-loss-ambiguous", eventType: "paper.agent_session.state", releaseID: "daily-release", cycleID: "agent-paper-20260923",
+		payload: string(encodeJSONWithoutHTML(map[string]any{
+			"agent_paper_state_schema_version": 1, "state": "broker_profit_loss_observed",
+			"details": map[string]any{
+				"trading_date": "2026-09-23", "ledger_available": true, "ambiguous_cycle_tags": true,
+				"fills": []map[string]any{{"effect": "entry"}, {"effect": "exit"}}, "records": []map[string]any{{"code": "TMFR1"}},
+				"round_trip":       map[string]any{"gross_pnl_twd": 1000.0, "fees_twd": 20.0, "tax_twd": 10.0, "net_pnl_twd": 970.0},
+				"source_operation": "list_profit_loss_and_list_trades", "simulation": true, "production_accessed": false, "read_only": true, "strategy_attribution": "not_inferred",
+			},
+		})), createdAt: reportedAt,
+	})
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, Now: func() time.Time { return reportedAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	pnl, err := reader.PNL(context.Background(), "2026-09-23")
+	if err != nil || pnl.TodayRealizedPNLTWD != nil || pnl.TodayFeesTWD != nil || pnl.EvidenceStatus != "partial" {
+		t.Fatalf("ambiguous report became authoritative P&L: %+v err=%v", pnl, err)
+	}
+}
+
+func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
+	runtimeDB := newCanonicalRuntimeDB(t)
+	selectorRaw, err := os.ReadFile(filepath.Join("..", "..", "workspace", "automation", "selector", "paper-selector-2.0.0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	selectorDigest := sha256.Sum256(selectorRaw)
+	selectorSHA := hex.EncodeToString(selectorDigest[:])
+	proposal := encodeJSONWithoutHTML(map[string]any{
+		"daily_proposal_schema_version": 1,
+		"trading_date":                  "2026-09-23",
+		"phase":                         "premarket",
+		"action":                        "select",
+		"strategy_id":                   "tmf-sector-relative-sideway-reversal-provisional",
+		"strategy_version":              "0.1.1",
+		"rationale":                     "Sideway and Normal matched the frozen candidate.",
+		"input_sha256":                  strings.Repeat("a", 64),
+		"regime": map[string]any{
+			"schema_version": 1, "regime_id": "tmf-daily-tx-source-two-dimensional", "as_of": "2026-09-23",
+			"product": "TMF", "session": "day", "direction": "Sideway", "volatility": "Normal", "confidence": 0.8,
+			"final_decider": "Market Agent", "evidence": []map[string]any{{"type": "market_root", "path": "workspace/data/market/finmind/TaiwanFuturesDaily/TX", "sha256": strings.Repeat("b", 64)}},
+		},
+	})
+	input := encodeJSONWithoutHTML(map[string]any{
+		"agent_paper_input_schema_version": 3, "trading_date": "2026-09-23", "phase": "premarket",
+		"issued_at": "2026-09-23T08:14:00+08:00", "expires_at": "2026-09-23T08:35:00+08:00",
+		"operational_release_id": "daily-release", "exact_image_digest": "example/runtime@sha256:" + strings.Repeat("c", 64),
+		"task_context_sha256": strings.Repeat("d", 64), "strategy": map[string]any{},
+		"candidates": []map[string]any{
+			{"strategy": map[string]any{"strategy_id": "tmf-foreign-options-agreement-only", "strategy_version": "0.1.0", "stage": "experimental_paper"}, "eligible": true},
+			{"strategy": map[string]any{"strategy_id": "tmf-sector-relative-sideway-reversal-provisional", "strategy_version": "0.1.1", "stage": "provisional_paper"}, "eligible": true},
+		},
+		"selection": map[string]any{"mode": "ai"}, "selector_sha256": selectorSHA,
+		"market_roots": []map[string]any{}, "market_bundle_sha256": strings.Repeat("e", 64),
+		"paper_position":     map[string]any{"verified": true, "as_of": "2026-09-23T08:14:00+08:00", "contracts": 0, "daily_realized_pnl_twd": 0, "daily_unrealized_pnl_twd": 0, "identifiers_redacted": true},
+		"new_risk_permitted": true, "simulation": true, "live_effect": "none",
+	})
+	insertRuntimeEvent(t, runtimeDB, runtimeEvent{
+		eventID: "paper-decision-20260923", eventType: "paper.daily_decision.accepted", releaseID: "daily-release",
+		cycleID: "agent-paper-20260923", scheduleID: "paper-decision-2026-09-23-premarket",
+		payload:   string(encodeJSONWithoutHTML(map[string]any{"decision_bytes": []byte(`{"agent_paper_decision_schema_version":2,"trading_date":"2026-09-23","phase":"premarket","action":"cash","rationale":"selected strategy had no eligible signal"}`), "input_bytes": input, "proposal_bytes": proposal})),
+		createdAt: time.Date(2026, 9, 23, 8, 20, 0, 0, taipei),
+	})
+	proposalDigest := sha256.Sum256(proposal)
+	directionMatch, volatilityMatch := true, true
+	insertRuntimeEvent(t, runtimeDB, runtimeEvent{
+		eventID: "paper-regime-audit-20260923", eventType: "paper.regime_shadow.observed", releaseID: "daily-release",
+		cycleID: "agent-paper-20260923", scheduleID: "paper-regime-shadow-2026-09-23",
+		payload: string(encodeJSONWithoutHTML(map[string]any{
+			"proposal_sha256": hex.EncodeToString(proposalDigest[:]),
+			"observation": map[string]any{
+				"regime_shadow_observation_schema_version": 1, "status": "observed", "trading_date": "2026-09-23",
+				"source_product": "TX", "source_as_of": "2026-09-22", "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0",
+				"spec_sha256": strings.Repeat("f", 64), "direction": "Sideway", "volatility": "Normal", "evidence_sha256": strings.Repeat("b", 64),
+				"active_regime_observed": true, "active_direction": "Sideway", "active_volatility": "Normal",
+				"direction_match": directionMatch, "volatility_match": volatilityMatch, "selector_effect": "none", "paper_effect": "none", "live_effect": "none",
+			},
+		})), createdAt: time.Date(2026, 9, 23, 8, 21, 0, 0, taipei),
+	})
+
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, RepositoryRoot: filepath.Join("..", ".."), Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	today, err := reader.Today(context.Background(), "2026-09-23")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(encodeJSONWithoutHTML(today))
+	for _, expected := range []string{`"selection"`, `"selector_version":"2.0.0"`, `"proposal_action":"select"`, `"direction":"Sideway"`, `"volatility":"Normal"`, `"candidate_strategy_id":"tmf-sector-relative-sideway-reversal-provisional"`, `"spec_version":"2.1.0"`, `"direction_match":true`} {
+		if !strings.Contains(raw, expected) {
+			t.Fatalf("daily selector summary missing %s: %s", expected, raw)
+		}
+	}
+	timeline, err := reader.Timeline(context.Background(), "2026-09-23")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := map[string]bool{}
+	for _, event := range timeline.Events {
+		original[event.OriginalStage] = true
+	}
+	if !original["paper.daily_decision.accepted"] || !original["market.regime-audit"] {
+		t.Fatalf("selector or Regime audit missing from operations timeline: %+v", timeline.Events)
+	}
+}
+
 func TestHistoricalDayProjectsVerifiedActiveTradingSession(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	operationDB := filepath.Join(t.TempDir(), "operation-log.sqlite3")
@@ -476,6 +675,29 @@ func insertRuntimeAuditRecords(t *testing.T, path string, records []paperbroker.
 			t.Fatal(err)
 		}
 		previous = event.eventHash
+	}
+}
+
+func insertRuntimeEvent(t *testing.T, path string, event runtimeEvent) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var sequence int64
+	var previous sql.NullString
+	err = db.QueryRow(`SELECT event_sequence,event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1`).Scan(&sequence, &previous)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	event.sequence = sequence + 1
+	event.previousEventHash = previous.String
+	event.createdRaw = event.createdAt.Format(time.RFC3339Nano)
+	event.eventHash = eventDigest(event, event.previousEventHash)
+	_, err = db.Exec(`INSERT INTO runtime_events(event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, event.sequence, event.eventID, event.eventType, nullableString(event.releaseID), nullableString(event.cycleID), nullableString(event.scheduleID), event.payload, nullableString(event.previousEventHash), event.eventHash, event.createdRaw)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

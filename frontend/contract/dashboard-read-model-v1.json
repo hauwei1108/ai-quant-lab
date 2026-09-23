@@ -17,6 +17,54 @@
       "status": "holding",
       "status_source": "runtime_evidence",
       "cycle_id": "fixture-cycle",
+      "selection": {
+        "source": "ai",
+        "selector_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selector_version": "2.0.0",
+        "operational_release_id": "fixture-release",
+        "proposal_action": "select",
+        "candidate_strategy_id": "fixture-strategy",
+        "candidate_strategy_version": "1.0.0",
+        "rationale": "Sideway and Normal matched the frozen candidate.",
+        "fallback_reason": null,
+        "cash_only_reason": null,
+        "candidates": [
+          {
+            "strategy_id": "fixture-strategy",
+            "strategy_version": "1.0.0",
+            "stage": "experimental_paper",
+            "eligible": true,
+            "reason": null
+          },
+          {
+            "strategy_id": "fixture-alternative",
+            "strategy_version": "0.1.0",
+            "stage": "provisional_paper",
+            "eligible": false,
+            "reason": "regime_not_applicable"
+          }
+        ],
+        "regime": {
+          "id": "tmf-daily-tx-source-two-dimensional",
+          "as_of": "2026-08-26",
+          "direction": "Sideway",
+          "volatility": "Normal",
+          "confidence": 0.8,
+          "final_decider": "Market Agent"
+        },
+        "audit": {
+          "status": "observed",
+          "reason": null,
+          "spec_version": "2.1.0",
+          "source_as_of": "2026-08-25",
+          "direction": "Sideway",
+          "volatility": "Normal",
+          "direction_match": true,
+          "volatility_match": true,
+          "observed_at": "2026-08-26T08:21:00+08:00"
+        },
+        "accepted_at": "2026-08-26T08:20:00+08:00"
+      },
       "decision": {
         "action": "enter",
         "side": "Buy",
@@ -91,6 +139,9 @@
       "cumulative_pnl_twd": null,
       "current_unrealized_pnl_twd": 1000,
       "as_of": "2026-08-26T09:04:00+08:00",
+      "evidence_status": "partial",
+      "evidence_message": "已取得券商 Snapshot 的未實現損益，但完整成交費用尚未齊",
+      "source": "runtime_evidence",
       "evidence_as_of": "2026-08-26T09:04:00+08:00"
     },
     "trades": {

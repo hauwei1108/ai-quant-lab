@@ -8,7 +8,7 @@ import (
 func (d dashboardData) evidenceAsOf() *time.Time {
 	var latest time.Time
 	for _, event := range d.runtimeEvents {
-		if event.createdAt.In(taipei).Format(time.DateOnly) == d.tradingDate && event.createdAt.After(latest) {
+		if runtimeEventBelongsToDate(event, d.tradingDate) && event.createdAt.After(latest) {
 			latest = event.createdAt
 		}
 	}

@@ -19,6 +19,17 @@ unknown_fields and nullable evidence_as_of. Today additionally includes:
 - position: independent last-observed quantity, prices, P&L and as_of.
 - advice: a separately recorded intraday advisory, or null. It is not an
   executed order or a replacement for the accepted premarket decision.
+- selection: the accepted premarket Selector proposal, bounded candidate list,
+  TX-derived Regime, exact Selector hash/version match and deterministic Regime
+  audit. It remains separate from the final executable decision because a
+  selected strategy can still become cash at its frozen Signal gate.
+
+P&L responses carry evidence_status, evidence_message and source. A broker
+profit/loss observation is attributed to its declared trading_date even when it
+is recorded the next morning. An available, unambiguous empty Simulation ledger
+proves zero realized P&L and fees; it does not prove current position or
+unrealized P&L. A complete tagged round trip contributes gross realized P&L and
+known fees/tax. Partial or ambiguous broker results remain nullable.
 
 Safety reconciliation alone does not set completed. Missing data does not imply
 cash. Input/session failures remain visible even when exposure is safely zero.

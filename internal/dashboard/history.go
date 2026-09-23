@@ -440,9 +440,9 @@ func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNL
 	if status == nil {
 		todayUnknown = append(todayUnknown, "today.status")
 	}
-	today := TodayResponse{ResponseMeta: data.meta(todayUnknown), Status: status, StatusSource: source, CycleID: data.latestCycleID(), Decision: data.decision, Position: positionView, System: data.systemStatus(pnlData), Execution: data.executionSummary(), Advice: data.agent.advice}
+	today := TodayResponse{ResponseMeta: data.meta(todayUnknown), Status: status, StatusSource: source, CycleID: data.latestCycleID(), Selection: data.selection, Decision: data.decision, Position: positionView, System: data.systemStatus(pnlData), Execution: data.executionSummary(), Advice: data.agent.advice}
 	position := PositionResponse{ResponseMeta: data.meta(positionUnknownFields(data.position)), Position: positionView}
-	pnl := PNLResponse{ResponseMeta: data.meta(pnlUnknownFields(pnlData)), TodayRealizedPNLTWD: pnlData.todayRealized, CumulativeRealizedPNLTWD: pnlData.cumulativeRealized, TodayFeesTWD: pnlData.todayFees, CumulativeFeesTWD: pnlData.cumulativeFees, TodayNetPNLTWD: pnlData.todayNet, CumulativePNLTWD: pnlData.cumulative, CurrentUnrealizedPNLTWD: pnlData.currentUnrealized, AsOf: pnlData.asOf}
+	pnl := PNLResponse{ResponseMeta: data.meta(pnlUnknownFields(pnlData)), TodayRealizedPNLTWD: pnlData.todayRealized, CumulativeRealizedPNLTWD: pnlData.cumulativeRealized, TodayFeesTWD: pnlData.todayFees, CumulativeFeesTWD: pnlData.cumulativeFees, TodayNetPNLTWD: pnlData.todayNet, CumulativePNLTWD: pnlData.cumulative, CurrentUnrealizedPNLTWD: pnlData.currentUnrealized, AsOf: pnlData.asOf, EvidenceStatus: pnlData.evidenceStatus, EvidenceMessage: pnlData.evidenceMessage, Source: pnlData.source}
 	timelineEvents := data.timeline()
 	seen := map[TimelineStage]bool{}
 	for _, event := range timelineEvents {
@@ -486,6 +486,7 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 	}
 	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
 	data.agent = extractAgentData(s.runtimeEvents, operations, date)
+	data.selection = dailySelection(s.runtimeEvents, date, s.repositoryRoot)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data
@@ -1020,9 +1021,14 @@ func (s evidenceSnapshot) projectDay(date string, rows []HistoricalTrade) histor
 		projection.realized = float64Ptr(realized)
 		projection.fees = float64Ptr(fees)
 		projection.net = float64Ptr(realized - fees)
-	} else if len(rows) == 0 && explicitCompleteCash(data) {
-		zero := 0.0
-		projection.realized, projection.fees, projection.net = &zero, &zero, &zero
+	} else if pnl := data.pnl(); pnl.todayRealized != nil && pnl.todayFees != nil {
+		projection.realized = float64Ptr(*pnl.todayRealized)
+		projection.fees = float64Ptr(*pnl.todayFees)
+		projection.net = float64Ptr(*pnl.todayRealized - *pnl.todayFees)
+		if pnl.evidenceStatus == "partial" {
+			projection.status = HistoryDataPartial
+			projection.message = pnl.evidenceMessage
+		}
 	} else if partial == 0 {
 		projection.status = HistoryDataPartial
 		projection.message = "有執行紀錄，但目前沒有足夠的損益證據"
@@ -1082,7 +1088,7 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 	metrics.WinningTrades = intPtr(wins)
 	metrics.LosingTrades = intPtr(losses)
 	metrics.FlatTrades = intPtr(flats)
-	if verified == 0 {
+	if verified == 0 && !allDaysKnown {
 		return metrics
 	}
 	net := realized - fees
@@ -1092,6 +1098,12 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 	metrics.CumulativeRealizedPNLTWD = float64Ptr(realized)
 	metrics.CumulativeFeesTWD = float64Ptr(fees)
 	metrics.CumulativeNetRealizedPNLTWD = float64Ptr(net)
+	if verified == 0 {
+		if len(points) > 0 {
+			metrics.RealizedDrawdownTWD, metrics.MaxRealizedDrawdownTWD = realizedDrawdownFromPoints(points)
+		}
+		return metrics
+	}
 	metrics.WinRate = float64Ptr(float64(wins) / float64(verified))
 	if grossLosses > 0 {
 		metrics.ProfitFactor = float64Ptr(grossWins / grossLosses)
@@ -1363,6 +1375,14 @@ func runtimeEventDates(event runtimeEvent) []string {
 		}
 		if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.Result.TradingDate != "" {
 			return []string{payload.Result.TradingDate}
+		}
+	case "paper.agent_session.state":
+		if observation, ok := brokerProfitLossFromEvent(event); ok {
+			return []string{observation.tradingDate}
+		}
+	case dailyDecisionAcceptedEvent, dailyRegimeAuditEvent, "paper.daily_selection.requested":
+		if observed := dailySelectionEventDate(event); observed != "" {
+			return []string{observed}
 		}
 	}
 	if !event.createdAt.IsZero() {

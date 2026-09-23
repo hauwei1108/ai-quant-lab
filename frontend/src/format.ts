@@ -39,6 +39,7 @@ export const labels: Record<string, string> = {
   failed_closed: "執行受阻",
   incomplete: "尚未完成",
   experimental_paper: "Paper 觀察中",
+  provisional_paper: "暫定 Paper 候選",
   backtested: "已回測",
   idea: "研究想法",
   validated: "已驗證",
@@ -78,10 +79,19 @@ export const labels: Record<string, string> = {
   runtime_evidence: "Runtime 證據",
   operation_log: "操作紀錄",
   observation: "觀察紀錄",
+  ai: "AI 選擇",
+  manual: "人工指定",
+  fallback: "安全退路",
+  audit_pending: "核對尚未完成",
+  regime_not_applicable: "市場狀態不適用",
+  broker_profit_loss_report: "券商損益報告",
+  completed_cash: "完整空手日",
 };
 
 export function strategyName(id: string): string {
-  return id === "tmf-foreign-options-agreement-only" ? "外資期貨與選擇權同向策略" : id;
+  if (id === "tmf-foreign-options-agreement-only") return "外資期貨與選擇權同向策略";
+  if (id === "tmf-sector-relative-sideway-reversal-provisional") return "產業相對強弱盤整反轉策略";
+  return id;
 }
 
 export function humanize(value: string | null | undefined): string {

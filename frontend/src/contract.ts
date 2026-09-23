@@ -199,6 +199,62 @@ function historicalTrades(value: unknown, location: string): void {
   }
 }
 
+function selectionSummary(value: unknown, location: string): void {
+  if (value === null) return;
+  const result = record(value, location);
+  for (const key of [
+    "source",
+    "selector_sha256",
+    "operational_release_id",
+    "proposal_action",
+    "rationale",
+    "accepted_at",
+  ]) {
+    stringValue(required(result, key, location), location + "." + key);
+  }
+  for (const key of [
+    "selector_version",
+    "candidate_strategy_id",
+    "candidate_strategy_version",
+    "fallback_reason",
+    "cash_only_reason",
+  ]) {
+    nullableString(required(result, key, location), location + "." + key);
+  }
+  const candidates = required(result, "candidates", location);
+  if (!Array.isArray(candidates)) fail(location + ".candidates", "an array");
+  candidates.forEach((candidate, index) => {
+    const itemLocation = location + ".candidates[" + index + "]";
+    const item = record(candidate, itemLocation);
+    for (const key of ["strategy_id", "strategy_version", "stage"]) {
+      stringValue(required(item, key, itemLocation), itemLocation + "." + key);
+    }
+    booleanValue(required(item, "eligible", itemLocation), itemLocation + ".eligible");
+    nullableString(required(item, "reason", itemLocation), itemLocation + ".reason");
+  });
+  const regime = required(result, "regime", location);
+  if (regime !== null) {
+    const item = record(regime, location + ".regime");
+    for (const key of ["id", "as_of", "direction", "volatility", "final_decider"]) {
+      stringValue(required(item, key, location + ".regime"), location + ".regime." + key);
+    }
+    const confidence = required(item, "confidence", location + ".regime");
+    if (typeof confidence !== "number") fail(location + ".regime.confidence", "a number");
+  }
+  const audit = required(result, "audit", location);
+  if (audit !== null) {
+    const item = record(audit, location + ".audit");
+    stringValue(required(item, "status", location + ".audit"), location + ".audit.status");
+    stringValue(required(item, "observed_at", location + ".audit"), location + ".audit.observed_at");
+    for (const key of ["reason", "spec_version", "source_as_of", "direction", "volatility"]) {
+      nullableString(required(item, key, location + ".audit"), location + ".audit." + key);
+    }
+    for (const key of ["direction_match", "volatility_match"]) {
+      nullableBoolean(required(item, key, location + ".audit"), location + ".audit." + key);
+    }
+  }
+}
+
 function day(value: unknown): void {
   const result = responseMeta(value, "historical_day");
   const status = required(result, "data_status", "historical_day");
@@ -228,6 +284,10 @@ function day(value: unknown): void {
     required(today, "status", "historical_day.today"),
     "historical_day.today.status",
   );
+  selectionSummary(
+    required(today, "selection", "historical_day.today"),
+    "historical_day.today.selection",
+  );
   position(
     required(today, "position", "historical_day.today"),
     "historical_day.today.position",
@@ -254,6 +314,12 @@ function day(value: unknown): void {
     "current_unrealized_pnl_twd",
   ]) {
     nullableNumber(
+      required(pnl, key, "historical_day.pnl"),
+      "historical_day.pnl." + key,
+    );
+  }
+  for (const key of ["evidence_status", "evidence_message", "source"]) {
+    stringValue(
       required(pnl, key, "historical_day.pnl"),
       "historical_day.pnl." + key,
     );

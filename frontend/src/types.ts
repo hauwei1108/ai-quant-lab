@@ -45,6 +45,52 @@ export interface DecisionSummary {
   source: string;
 }
 
+export interface SelectionCandidate {
+  strategy_id: string;
+  strategy_version: string;
+  stage: string;
+  eligible: boolean;
+  reason: Nullable<string>;
+}
+
+export interface RegimeSummary {
+  id: string;
+  as_of: string;
+  direction: string;
+  volatility: string;
+  confidence: number;
+  final_decider: string;
+}
+
+export interface RegimeAuditSummary {
+  status: string;
+  reason: Nullable<string>;
+  spec_version: Nullable<string>;
+  source_as_of: Nullable<string>;
+  direction: Nullable<string>;
+  volatility: Nullable<string>;
+  direction_match: Nullable<boolean>;
+  volatility_match: Nullable<boolean>;
+  observed_at: string;
+}
+
+export interface SelectionSummary {
+  source: string;
+  selector_sha256: string;
+  selector_version: Nullable<string>;
+  operational_release_id: string;
+  proposal_action: string;
+  candidate_strategy_id: Nullable<string>;
+  candidate_strategy_version: Nullable<string>;
+  rationale: string;
+  fallback_reason: Nullable<string>;
+  cash_only_reason: Nullable<string>;
+  candidates: SelectionCandidate[];
+  regime: Nullable<RegimeSummary>;
+  audit: Nullable<RegimeAuditSummary>;
+  accepted_at: string;
+}
+
 export interface SystemStatusView {
   status: SystemState;
   reasons: string[];
@@ -54,6 +100,7 @@ export interface TodayResponse extends ResponseMeta {
   status: Nullable<TodayStatus>;
   status_source: string;
   cycle_id?: string;
+  selection: Nullable<SelectionSummary>;
   decision?: DecisionSummary;
   position: PositionView;
   system_status: SystemStatusView;
@@ -70,6 +117,9 @@ export interface PNLResponse extends ResponseMeta {
   cumulative_pnl_twd: Nullable<number>;
   current_unrealized_pnl_twd: Nullable<number>;
   as_of: Nullable<string>;
+  evidence_status: string;
+  evidence_message: string;
+  source: string;
 }
 
 export type TimelineStage =

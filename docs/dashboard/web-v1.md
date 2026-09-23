@@ -9,8 +9,11 @@ or activate Paper/Live.
 
 - Trading overview combines the former Overview and Trading Session pages:
   daily execution result and cause, last verified position/time, realized and
-  unrealized P&L, available complete trades, observation counts, decision and
-  separate intraday AI advice. Price charts appear only when observations exist;
+  unrealized P&L, available complete trades, observation counts, accepted
+  Regime/Selector choice, final execution decision and separate intraday AI
+  advice. Selector choice and final execution are distinct: a selected strategy
+  can still remain cash when its frozen Signal gate has no eligible signal.
+  Price charts appear only when observations exist;
   risk, orders and detailed stages are progressively disclosed.
 - Performance presents evidenced net realized P&L, costs, realized-P&L drawdown,
   complete/partial trade counts and daily observation counts. Win rate,
@@ -23,7 +26,9 @@ or activate Paper/Live.
   research summaries. Research product, sample, cost assumptions and point units
   are separate from Paper TWD results. No comparison grants trading eligibility.
 - Operations is the technical drill-down, including failed input preparation
-  and session events. Safety reconciliation is distinct from daily completion.
+  and session events. Daily selection acceptance, deterministic Regime audit and
+  broker P&L observation are visible without renaming their append-only source
+  events. Safety reconciliation is distinct from daily completion.
 
 ## Freshness and outcome
 
@@ -37,6 +42,9 @@ A successful safety cleanup or final reconciliation alone cannot establish a
 completed day. Failed input followed by zero position must show both facts.
 A completed audited legacy trade may be flat without a completed daily run.
 AI advice with no position effect is not substituted for the executed decision.
+Broker reports recorded after midnight remain attached to their declared
+trading date. A verified empty Simulation ledger is shown as NT$0 realized P&L,
+while missing, ambiguous or incomplete fill/fee evidence remains unavailable.
 
 ## Architecture and data
 

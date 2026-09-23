@@ -320,6 +320,13 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .desk-kpis .metric-tile:last-child { border-right: 0; }
 .desk-kpis .metric-value { font-size: clamp(1.2rem, 2vw, 1.65rem); white-space: normal; overflow-wrap: anywhere; }
 .desk-kpis .metric-detail { text-align: left; max-width: none; font-size: .7rem; }
+.pnl-evidence-banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: -4px 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 5px; background: var(--surface); font-size: .76rem; }
+.pnl-evidence-banner strong { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+.pnl-evidence-banner span { line-height: 1.6; }
+.pnl-evidence-banner small { color: var(--muted); text-align: right; }
+.pnl-evidence-observed { border-left-color: var(--positive); }
+.pnl-evidence-partial { border-left-color: var(--warning); }
+.pnl-evidence-unavailable { border-left-color: var(--negative); }
 .desk-main-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
 .desk-pnl-value { font-family: var(--font-mono); font-size: 1.8rem; font-weight: 600; letter-spacing: -.055em; margin-top: 12px; }
 .desk-performance .chart-frame { min-height: 220px; }
@@ -333,6 +340,19 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .strategy-title { margin: 20px 0 12px; font-size: 1.06rem; line-height: 1.5; }
 .decision-line { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .72rem; }
 .decision-rationale { font-size: .87rem; line-height: 1.85; margin: 16px 0 10px; }
+.selection-flow { display: grid; gap: 0; margin-top: 16px; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.selection-step { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); }
+.selection-step + .selection-step { border-top: 1px solid var(--line); }
+.selection-step > strong { line-height: 1.55; }
+.selection-step > small { color: var(--muted); line-height: 1.55; }
+.selection-step > p { margin: 2px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.7; }
+.selection-badges { display: flex; flex-wrap: wrap; gap: 7px; }
+.candidate-detail { font-size: .74rem; color: var(--muted); }
+.candidate-detail summary { cursor: pointer; color: var(--accent); }
+.candidate-detail ul { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.candidate-detail li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.candidate-detail li small { grid-column: 1 / -1; }
+.execution-decision { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .data-footnote { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 16px; font-size: .72rem; color: var(--muted); line-height: 1.7; }
 .advice-note { margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--line); font-size: .8rem; }
 .advice-note strong, .advice-note span { display: block; margin-bottom: 8px; }
@@ -374,6 +394,8 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   .run-summary { flex-wrap: wrap; padding: 16px; gap: 12px; }
   .run-summary .text-link { margin-left: 48px; }
   .desk-kpis .metric-tile { padding: 14px; }
+  .pnl-evidence-banner { grid-template-columns: 1fr; gap: 6px; }
+  .pnl-evidence-banner small { text-align: left; }
   .observation-strip { grid-template-columns: 1fr 1fr; }
   .detail-disclosure > summary span { display: block; margin: 6px 0 0; }
   .strategy-rules > div { grid-template-columns: 1fr; gap: 4px; }

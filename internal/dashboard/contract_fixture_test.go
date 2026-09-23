@@ -59,6 +59,9 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	if day.Mode != ModePaper || day.Today.Position.StopPriceTWD != nil || day.Trades.PartialRecords == nil || *day.Trades.PartialRecords != 1 {
 		t.Fatalf("day contract=%+v", day)
 	}
+	if day.Today.Selection == nil || day.Today.Selection.SelectorVersion == nil || *day.Today.Selection.SelectorVersion != "2.0.0" || day.PNL.EvidenceStatus != "partial" {
+		t.Fatalf("selection or P&L evidence contract=%+v %+v", day.Today.Selection, day.PNL)
+	}
 	if performance.Metrics.NetRealizedPNLTWD != nil {
 		t.Fatalf("fixture must preserve unavailable realized P&L")
 	}
@@ -67,6 +70,8 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	}
 
 	assertJSONKeys(t, marshalContract(t, day), "historical_day", "schema_version", "mode", "trading_date", "unknown_fields", "data_status", "data_message", "today", "position", "pnl", "trades", "timeline", "system_status", "session")
+	assertJSONKeys(t, marshalContract(t, day.Today), "historical_day.today", "selection", "decision", "execution")
+	assertJSONKeys(t, marshalContract(t, day.PNL), "historical_day.pnl", "today_realized_pnl_twd", "today_fees_twd", "evidence_status", "evidence_message", "source")
 	assertJSONKeys(t, marshalContract(t, performance), "historical_performance", "schema_version", "mode", "range", "data_status", "unknown_fields", "metrics", "daily")
 	assertJSONKeys(t, marshalContract(t, trades), "historical_trades", "schema_version", "mode", "range", "data_status", "unknown_fields", "trades", "total_records", "verified_trades", "partial_records")
 	assertJSONKeys(t, marshalContract(t, strategies), "historical_strategies", "schema_version", "mode", "range", "data_status", "unknown_fields", "strategies", "unknown_strategy_records")

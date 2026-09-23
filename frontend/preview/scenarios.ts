@@ -32,6 +32,13 @@ export function scenarioData(scenario: Scenario): Dataset {
   day.unknown_fields = [];
   day.today.status = cash ? "cash" : "completed";
   day.today.execution.message = cash ? "合成情境：策略空手，日盤流程已完成" : "合成情境：交易、平倉與對帳已完成";
+  if (day.today.selection && cash) {
+    day.today.selection.proposal_action = "cash";
+    day.today.selection.candidate_strategy_id = null;
+    day.today.selection.candidate_strategy_version = null;
+    day.today.selection.regime = null;
+    day.today.selection.rationale = "合成情境：目前市場狀態沒有符合硬條件的策略。";
+  }
   if (day.today.decision) { day.today.decision.action = cash ? "cash" : "enter"; day.today.decision.side = cash ? "" : "Buy"; }
   day.today.position = flat;
   day.position.position = flat;
@@ -39,7 +46,9 @@ export function scenarioData(scenario: Scenario): Dataset {
   day.system_status.status = "normal";
   day.system_status.reasons = [];
   Object.assign(day.pnl, { today_realized_pnl_twd: gross, today_fees_twd: fees, today_net_pnl_twd: net,
-    cumulative_realized_pnl_twd: gross, cumulative_fees_twd: fees, cumulative_pnl_twd: net, current_unrealized_pnl_twd: 0, unknown_fields: [] });
+    cumulative_realized_pnl_twd: gross, cumulative_fees_twd: fees, cumulative_pnl_twd: net, current_unrealized_pnl_twd: 0,
+    evidence_status: "observed", evidence_message: cash ? "券商模擬帳本已確認本日沒有成交，已實現損益為 NT$0" : "已由券商模擬成交與費稅報告核對本日損益",
+    source: "broker_profit_loss_report", unknown_fields: [] });
   Object.assign(day.session, { state: "flat", position: flat, today_realized_pnl_twd: gross, today_fees_twd: fees,
     next_expected_action: "session_complete", holding_since: null, distance_to_stop_points: null, unknown_fields: [] });
   day.session.risk.position_contracts = 0;

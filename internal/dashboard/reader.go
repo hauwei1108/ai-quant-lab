@@ -86,6 +86,7 @@ func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, 
 		Status:       status,
 		StatusSource: source,
 		CycleID:      data.latestCycleID(),
+		Selection:    data.selection,
 		Decision:     data.decision,
 		Position:     position,
 		System:       data.systemStatus(pnl),
@@ -156,6 +157,9 @@ func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, erro
 		CumulativePNLTWD:         pnl.cumulative,
 		CurrentUnrealizedPNLTWD:  pnl.currentUnrealized,
 		AsOf:                     pnl.asOf,
+		EvidenceStatus:           pnl.evidenceStatus,
+		EvidenceMessage:          pnl.evidenceMessage,
+		Source:                   pnl.source,
 	}, nil
 }
 
@@ -213,6 +217,7 @@ type dashboardData struct {
 	operationEvents    []operationEvent
 	operationAvailable bool
 	decision           *DecisionSummary
+	selection          *SelectionSummary
 	position           positionEvidence
 	agent              agentData
 }
@@ -224,6 +229,7 @@ type dashboardData struct {
 // meaning through separate loading paths.
 type evidenceSnapshot struct {
 	mode               Mode
+	repositoryRoot     string
 	runtimeEvents      []runtimeEvent
 	runtimeChainValid  bool
 	warnings           []string
@@ -307,6 +313,7 @@ func (r *Reader) loadEvidence(ctx context.Context, tradingDate string) (evidence
 	warnings = append(warnings, auditWarnings...)
 	return evidenceSnapshot{
 		mode:               r.mode,
+		repositoryRoot:     r.repositoryRoot,
 		runtimeEvents:      events,
 		runtimeChainValid:  chainValid,
 		warnings:           uniqueStrings(warnings),
@@ -347,7 +354,7 @@ func (d dashboardData) latestCycleID() string {
 		}
 	}
 	for _, event := range d.runtimeEvents {
-		if event.cycleID == "" || event.createdAt.IsZero() || event.createdAt.Before(latestAt) {
+		if event.cycleID == "" || !runtimeEventBelongsToDate(event, d.tradingDate) || event.createdAt.Before(latestAt) {
 			continue
 		}
 		if event.createdAt.After(latestAt) || event.createdAt.Equal(latestAt) && event.cycleID > latest {
@@ -574,45 +581,103 @@ func (d dashboardData) trades() []TradeView {
 }
 
 func (d dashboardData) pnl() pnlData {
-	var result pnlData
-	var todayRealized, todayFees, cumulativeRealized, cumulativeFees float64
-	todayKnown, cumulativeKnown := false, false
+	result := pnlData{evidenceStatus: "unavailable", evidenceMessage: "尚未取得可核對的損益 Evidence", source: "unknown"}
+	type dailyPNL struct {
+		realized float64
+		fees     float64
+		at       *time.Time
+		source   string
+	}
+	known := map[string]dailyPNL{}
 	for _, cycle := range d.audits.cycles {
 		for _, event := range cycle.events {
 			if event.TradingDate() > d.tradingDate {
 				continue
 			}
-			cumulativeKnown = true
-			cumulativeRealized += event.RealizedPNLDeltaTWD()
-			cumulativeFees += event.FeeDeltaTWD()
-			if event.TradingDate() == d.tradingDate {
-				todayKnown = true
-				todayRealized += event.RealizedPNLDeltaTWD()
-				todayFees += event.FeeDeltaTWD()
-			}
+			value := known[event.TradingDate()]
+			value.realized += event.RealizedPNLDeltaTWD()
+			value.fees += event.FeeDeltaTWD()
+			value.at = timePtr(event.EventAt())
+			value.source = "runtime_audit"
+			known[event.TradingDate()] = value
 		}
 	}
-	if d.agent.hasObservedFill && d.observedFillUnmatched() {
+	reports := latestBrokerProfitLoss(d.runtimeEvents)
+	currentReport, hasCurrentReport := reports[d.tradingDate]
+	reportResolvedCurrent := false
+	for date, report := range reports {
+		if date > d.tradingDate {
+			continue
+		}
+		if report.knownZero() {
+			known[date] = dailyPNL{at: timePtr(report.at), source: "broker_profit_loss_report"}
+			reportResolvedCurrent = reportResolvedCurrent || date == d.tradingDate
+			continue
+		}
+		if realized, fees, ok := report.completeRoundTrip(); ok {
+			known[date] = dailyPNL{realized: realized, fees: fees, at: timePtr(report.at), source: "broker_profit_loss_report"}
+			reportResolvedCurrent = reportResolvedCurrent || date == d.tradingDate
+		}
+	}
+	if d.agent.hasObservedFill && d.observedFillUnmatched() && !reportResolvedCurrent {
 		// The current Agent Paper path records order/position evidence but not
 		// fill price, fees, or realized P&L. Do not combine partial sources into
 		// a number that looks authoritative.
-		todayKnown = false
-		cumulativeKnown = false
+		delete(known, d.tradingDate)
 	}
-	if d.position.dailyRealized != nil {
+	if _, found := known[d.tradingDate]; !found && explicitCompleteCash(d) {
+		known[d.tradingDate] = dailyPNL{source: "completed_cash"}
+	}
+	if today, found := known[d.tradingDate]; found {
+		result.todayRealized = float64Ptr(today.realized)
+		result.todayFees = float64Ptr(today.fees)
+		result.evidenceStatus = "observed"
+		result.source = today.source
+		result.asOf = today.at
+	}
+	if result.todayRealized == nil && d.position.dailyRealized != nil {
 		result.todayRealized = d.position.dailyRealized
+		result.evidenceStatus = "partial"
+		result.evidenceMessage = "已取得券商 Snapshot 的當日已實現損益，但費用或完整成交仍未齊"
+		result.source = d.position.source
 	}
-	if !todayKnown && explicitCompleteCash(d) {
-		todayKnown = true
-		todayRealized, todayFees = 0, 0
+	var cumulativeRealized, cumulativeFees float64
+	for date, value := range known {
+		if date <= d.tradingDate {
+			cumulativeRealized += value.realized
+			cumulativeFees += value.fees
+		}
 	}
-	if todayKnown {
-		result.todayRealized = float64Ptr(todayRealized)
-		result.todayFees = float64Ptr(todayFees)
-	}
-	if cumulativeKnown && !d.observedFillUnmatched() {
+	if len(known) > 0 && (!d.observedFillUnmatched() || reportResolvedCurrent) {
 		result.cumulativeRealized = float64Ptr(cumulativeRealized)
 		result.cumulativeFees = float64Ptr(cumulativeFees)
+	}
+	if hasCurrentReport {
+		switch {
+		case currentReport.knownZero():
+			result.evidenceStatus = "observed"
+			result.evidenceMessage = "券商模擬帳本已確認本日沒有成交，已實現損益為 NT$0"
+			result.source = "broker_profit_loss_report"
+			result.asOf = timePtr(currentReport.at)
+		case reportResolvedCurrent:
+			result.evidenceStatus = "observed"
+			result.evidenceMessage = "已由券商模擬成交與費稅報告核對本日損益"
+			result.source = "broker_profit_loss_report"
+			result.asOf = timePtr(currentReport.at)
+		case currentReport.partialRealized() != nil:
+			result.todayRealized = currentReport.partialRealized()
+			result.evidenceStatus = "partial"
+			result.evidenceMessage = "已取得成交損益，但費用或成交配對尚未完整"
+			result.source = "broker_profit_loss_report"
+			result.asOf = timePtr(currentReport.at)
+		default:
+			result.evidenceStatus = "partial"
+			result.evidenceMessage = "券商損益報告存在，但沒有足夠證據計算策略損益"
+			result.source = "broker_profit_loss_report"
+			result.asOf = timePtr(currentReport.at)
+		}
+	} else if result.todayRealized != nil && result.todayFees != nil {
+		result.evidenceMessage = "已由保存的 Runtime Evidence 核對本日損益"
 	}
 	if d.position.known {
 		if d.position.contracts == 0 {
@@ -627,7 +692,9 @@ func (d dashboardData) pnl() pnlData {
 	if result.cumulativeRealized != nil && result.cumulativeFees != nil && result.currentUnrealized != nil {
 		result.cumulative = float64Ptr(*result.cumulativeRealized - *result.cumulativeFees + *result.currentUnrealized)
 	}
-	result.asOf = d.position.asOf
+	if d.position.asOf != nil && (result.asOf == nil || d.position.asOf.After(*result.asOf)) {
+		result.asOf = d.position.asOf
+	}
 	if result.asOf == nil {
 		for _, cycle := range d.audits.cycles {
 			if cycle.asOf != nil && (result.asOf == nil || cycle.asOf.After(*result.asOf)) {
@@ -743,6 +810,9 @@ type pnlData struct {
 	todayNet, cumulative              *float64
 	currentUnrealized                 *float64
 	asOf                              *time.Time
+	evidenceStatus                    string
+	evidenceMessage                   string
+	source                            string
 }
 
 func pnlUnknownFields(p pnlData) []string {
@@ -1338,7 +1408,7 @@ func extractAgentData(events []runtimeEvent, operations []operationEvent, date s
 		agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, stage: event.stage, status: event.status, at: event.at, source: "operation_log", details: event.details, sequence: event.sequence})
 	}
 	for _, event := range events {
-		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+		if !runtimeEventBelongsToDate(event, date) {
 			continue
 		}
 		switch event.eventType {
@@ -1687,6 +1757,10 @@ func operationTimelineStage(stage string, details map[string]any) (TimelineStage
 		return StagePreparation, true
 	case lower == "paper-day.session" || lower == "paper-day.activate":
 		return StageRuntime, true
+	case lower == "market.regime-shadow":
+		return StageDecision, true
+	case lower == "paper-day.trade-report":
+		return StageReconcile, true
 	case lower == "agent.decision" || lower == "decision" || strings.Contains(lower, "accept-decision"):
 		return StageDecision, true
 	case strings.Contains(lower, "opening_gap_guard"):
@@ -1740,7 +1814,7 @@ func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.
 			return StageReconcile, at, "succeeded", original, true
 		}
 	case "paper.agent_session.state":
-		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
+		if !runtimeEventBelongsToDate(event, date) {
 			return "", time.Time{}, "", "", false
 		}
 		var payload struct {
@@ -1759,6 +1833,21 @@ func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.
 			stage = StageOrder
 		}
 		return stage, at, status, original, true
+	case dailyDecisionAcceptedEvent:
+		if dailySelectionEventDate(event) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageDecision, at, "succeeded", event.eventType, true
+	case "paper.daily_selection.requested":
+		if dailySelectionEventDate(event) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageDecision, at, "succeeded", event.eventType, true
+	case dailyRegimeAuditEvent:
+		if dailySelectionEventDate(event) != date {
+			return "", time.Time{}, "", "", false
+		}
+		return StageDecision, at, "succeeded", "market.regime-audit", true
 	case "paper.agent_session.day_result":
 		if event.createdAt.IsZero() || event.createdAt.In(taipei).Format(time.DateOnly) != date {
 			return "", time.Time{}, "", "", false
@@ -1812,8 +1901,20 @@ func stateTimelineStage(state string) (TimelineStage, time.Time, string, string,
 		return StageExit, time.Time{}, "succeeded", state, true
 	case "agent_end_of_day_safety_completed":
 		return StageEOD, time.Time{}, "succeeded", state, true
+	case brokerProfitLossObservedState:
+		return StageReconcile, time.Time{}, "succeeded", state, true
 	}
 	return "", time.Time{}, "", "", false
+}
+
+func runtimeEventBelongsToDate(event runtimeEvent, date string) bool {
+	if observation, ok := brokerProfitLossFromEvent(event); ok {
+		return observation.tradingDate == date
+	}
+	if observed := dailySelectionEventDate(event); observed != "" {
+		return observed == date
+	}
+	return !event.createdAt.IsZero() && event.createdAt.In(taipei).Format(time.DateOnly) == date
 }
 
 func sideDirection(side string) string {

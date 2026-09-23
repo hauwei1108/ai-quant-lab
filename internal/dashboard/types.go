@@ -399,14 +399,61 @@ const (
 
 type TodayResponse struct {
 	ResponseMeta
-	Status       *TodayStatus     `json:"status"`
-	StatusSource string           `json:"status_source"`
-	CycleID      string           `json:"cycle_id,omitempty"`
-	Decision     *DecisionSummary `json:"decision,omitempty"`
-	Position     PositionView     `json:"position"`
-	System       SystemStatusView `json:"system_status"`
-	Execution    ExecutionSummary `json:"execution"`
-	Advice       *AdviceSummary   `json:"advice"`
+	Status       *TodayStatus      `json:"status"`
+	StatusSource string            `json:"status_source"`
+	CycleID      string            `json:"cycle_id,omitempty"`
+	Selection    *SelectionSummary `json:"selection"`
+	Decision     *DecisionSummary  `json:"decision,omitempty"`
+	Position     PositionView      `json:"position"`
+	System       SystemStatusView  `json:"system_status"`
+	Execution    ExecutionSummary  `json:"execution"`
+	Advice       *AdviceSummary    `json:"advice"`
+}
+
+type SelectionSummary struct {
+	Source                   string               `json:"source"`
+	SelectorSHA256           string               `json:"selector_sha256"`
+	SelectorVersion          *string              `json:"selector_version"`
+	OperationalReleaseID     string               `json:"operational_release_id"`
+	ProposalAction           string               `json:"proposal_action"`
+	CandidateStrategyID      *string              `json:"candidate_strategy_id"`
+	CandidateStrategyVersion *string              `json:"candidate_strategy_version"`
+	Rationale                string               `json:"rationale"`
+	FallbackReason           *string              `json:"fallback_reason"`
+	CashOnlyReason           *string              `json:"cash_only_reason"`
+	Candidates               []SelectionCandidate `json:"candidates"`
+	Regime                   *RegimeSummary       `json:"regime"`
+	Audit                    *RegimeAuditSummary  `json:"audit"`
+	AcceptedAt               time.Time            `json:"accepted_at"`
+}
+
+type SelectionCandidate struct {
+	StrategyID      string  `json:"strategy_id"`
+	StrategyVersion string  `json:"strategy_version"`
+	Stage           string  `json:"stage"`
+	Eligible        bool    `json:"eligible"`
+	Reason          *string `json:"reason"`
+}
+
+type RegimeSummary struct {
+	ID           string  `json:"id"`
+	AsOf         string  `json:"as_of"`
+	Direction    string  `json:"direction"`
+	Volatility   string  `json:"volatility"`
+	Confidence   float64 `json:"confidence"`
+	FinalDecider string  `json:"final_decider"`
+}
+
+type RegimeAuditSummary struct {
+	Status          string    `json:"status"`
+	Reason          *string   `json:"reason"`
+	SpecVersion     *string   `json:"spec_version"`
+	SourceAsOf      *string   `json:"source_as_of"`
+	Direction       *string   `json:"direction"`
+	Volatility      *string   `json:"volatility"`
+	DirectionMatch  *bool     `json:"direction_match"`
+	VolatilityMatch *bool     `json:"volatility_match"`
+	ObservedAt      time.Time `json:"observed_at"`
 }
 
 type AdviceSummary struct {
@@ -486,6 +533,9 @@ type PNLResponse struct {
 	CumulativePNLTWD         *float64   `json:"cumulative_pnl_twd"`
 	CurrentUnrealizedPNLTWD  *float64   `json:"current_unrealized_pnl_twd"`
 	AsOf                     *time.Time `json:"as_of"`
+	EvidenceStatus           string     `json:"evidence_status"`
+	EvidenceMessage          string     `json:"evidence_message"`
+	Source                   string     `json:"source"`
 }
 
 type TimelineStage string
