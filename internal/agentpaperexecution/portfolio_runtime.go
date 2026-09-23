@@ -114,7 +114,7 @@ func validatePortfolioOpenAt(input PortfolioOpenCommand, now time.Time) error {
 	if input.ClientOrderID == "" || input.Calendar == nil || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
 		return ErrInvalidRequest
 	}
-	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, agentTaipei())
 	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
 		return ErrInvalidRequest
 	}
@@ -133,7 +133,7 @@ func validatePortfolioOpenAt(input PortfolioOpenCommand, now time.Time) error {
 }
 
 func ResolveNightSafetySchedule(calendar tradingcalendar.Calendar, tradingDate string) (NightSafetySchedule, error) {
-	day, err := time.ParseInLocation(time.DateOnly, tradingDate, taipei())
+	day, err := time.ParseInLocation(time.DateOnly, tradingDate, agentTaipei())
 	if err != nil || day.Format(time.DateOnly) != tradingDate {
 		return NightSafetySchedule{}, ErrInvalidRequest
 	}
@@ -213,7 +213,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		return PortfolioPollResult{}, ErrInvalidRequest
 	}
 	now := r.caller.config.Now()
-	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, agentTaipei())
 	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
 		return PortfolioPollResult{}, ErrInvalidRequest
 	}
@@ -288,11 +288,11 @@ func errorsOrState(err error) error {
 }
 
 func validPortfolioSessionClose(input PortfolioSessionClose) bool {
-	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, agentTaipei())
 	if err != nil || day.Format(time.DateOnly) != input.TradingDate || input.ClosedAt.IsZero() {
 		return false
 	}
-	local := input.ClosedAt.In(taipei())
+	local := input.ClosedAt.In(agentTaipei())
 	switch input.Session {
 	case multidaypaper.DaySession:
 		return local.Format(time.DateOnly) == input.TradingDate && local.Hour() == 13 && local.Minute() == 45
