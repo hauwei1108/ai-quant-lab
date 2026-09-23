@@ -1,0 +1,51 @@
+context_schema_version: 3
+context_id: tmf-regime-v2-active-selector-development
+version: 1.0.0
+task_id: tmf-regime-v2-active-selector-20260923
+mode: development
+status: active
+created_at: 2026-09-23T15:30:00+08:00
+owner: AI Quant Team
+verification_stage: operational_release
+objective: 依 Owner 直接切換指示，讓前一完整 TX 日盤衍生的 v2.1 Regime 正式驅動每日 Paper 策略選擇。
+approved_scope:
+  active_regime_spec: rules/market-regime/tmf-daily-2.1.0.yaml
+  active_regime_spec_sha256: 4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa
+  active_selector: workspace/automation/selector/paper-selector-2.0.0.json
+  active_selector_sha256: 1ea6109bf16b435c98de6ab263df4af2844dbca9e7416e1e10eaf13b37ef0a86
+  source: prior_completed_TX_day
+  strategy_specific_hard_gates: unchanged
+  roster: unchanged_two_strategy_daily_roster
+  product: TMF
+  session: day
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  simulation: true
+  live_effect: none
+  intraday_strategy_switch: forbidden
+  risk_change: false
+  broker_change: false
+affected_chain:
+  - prior completed TX market roots
+  - v2.1 Regime judgement
+  - premarket DailyProposal
+  - frozen strategy hard eligibility
+  - accepted daily selection or cash
+  - existing Signal, Risk, Broker, exit and reconciliation
+completion:
+  required:
+    - selector 2.0 references only v2.1 for premarket Regime.
+    - missing or conflicting TX evidence produces cash.
+    - deterministic runtime audit accepts v2.1 and cannot change the accepted decision.
+    - exact-image zero-order rehearsal has zero transaction authority.
+    - original Paper is restored with four timers enabled and active.
+    - Live remains stopped.
+  future_observation:
+    - first official 08:15 proposal using selector 2.0
+    - first full trading day result
+authority:
+  source: Owner private Codex thread direct switch instruction on 2026-09-23
+  selector_change: approved
+  strategy_definition_change: false
+  risk_or_broker_change: false
+  live_authority: false

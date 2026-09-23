@@ -120,8 +120,16 @@ func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 		input.MarketRoots = append(input.MarketRoots, market)
 	}
 	inputPath := writeJSON("input.json", input)
-	market := input.MarketRoots[0]
-	proposalPath := writeJSON("proposal.json", agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: id, StrategyVersion: version, Rationale: "isolated first observation", InputSHA256: ref("input.json").SHA256, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: "fixture", AsOf: day, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: 0.8, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}})
+	var market agentpaper.MarketEvidenceRoot
+	for _, candidate := range input.MarketRoots {
+		if candidate.Path == agentpaper.ActiveDailyRegimeMarketRoot {
+			market = candidate
+		}
+	}
+	if market.Path == "" {
+		t.Fatal("active v2 TX market root is missing")
+	}
+	proposalPath := writeJSON("proposal.json", agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: id, StrategyVersion: version, Rationale: "isolated first observation", InputSHA256: ref("input.json").SHA256, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: day, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}})
 	data := map[string]any{"signal_id": "sig-fixture", "strategy_id": id, "strategy_version": version, "strategy_stage": "provisional_paper", "purpose": "paper", "as_of": day, "data_product": "TMF", "raw_signal": "long", "effective_signal": "long", "opening_gap_guard": map[string]any{"execution_date": day, "contract": "202610", "prior_close": 30000, "maximum_directional_gap_return": 0.1}, "signal_runtime_window": map[string]any{"as_of": day, "market_data_cutoff": day, "historical_config_unchanged": true, "prospective_extension_requested": true, "operational_session_evidence_used": false, "prospective_extension_used": true}, "portfolio_eligible": true, "portfolio_decision": false, "risk_approved": false, "execution_authorized": false, "dry_run": false, "protective_stop_distance_points": 380, "artifact": "workspace/signals/fixture.json", "sha256": sha}
 	writeJSON("tools/strategy/bin/fixture.json", map[string]any{"schema_version": "1", "tool": "strategy", "command": "evaluate", "run_id": "fixture", "timestamp": now.Format(time.RFC3339), "status": "ok", "data": data, "evidence": []map[string]any{{"type": "fixture", "path": "fixture", "sha256": sha}}, "warnings": []string{}, "error": nil})
 	write("tools/strategy/bin/strategy.py", []byte("from pathlib import Path\nprint(Path(__file__).with_name('fixture.json').read_text())\n"))
@@ -141,7 +149,18 @@ func TestFirstProvisionalEnterPassesTheActualSelectionReceiver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, replayed, err := acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now })
+	observer := func(match bool) activeRegimeObserver {
+		return func(context.Context, string, string, *papercontract.MarketRegime) paperday.RegimeShadowObservation {
+			return paperday.RegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: day, SourceProduct: "TX", SourceAsOf: "2026-09-15", SpecID: agentpaper.ActiveDailyRegimeID, SpecVersion: "2.1.0", SpecSHA256: "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa", Direction: "Sideway", Volatility: "Normal", EvidenceSHA256: sha, ActiveRegimeObserved: true, ActiveDirection: "Sideway", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+		}
+	}
+	if _, _, err = acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now }, observer(false)); err == nil {
+		t.Fatal("proposal differing from deterministic v2.1 Regime was accepted")
+	}
+	if _, found, readErr := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket); readErr != nil || found {
+		t.Fatalf("rejected v2 proposal reached SQLite: %v", readErr)
+	}
+	receipt, replayed, err := acceptDailySelection(ctx, root, dbPath, contextPath, inputPath, proposalPath, "", func() time.Time { return now }, observer(true))
 	if err != nil || replayed || receipt.Action != agentpaper.ActionEnter {
 		t.Fatalf("actual first enter was not accepted: receipt=%+v replay=%v err=%v", receipt, replayed, err)
 	}

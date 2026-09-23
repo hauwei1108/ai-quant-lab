@@ -1,6 +1,7 @@
 """The production migration with isolated Docker/systemd and real recovery files."""
 import importlib.util
 import contextlib
+import hashlib
 import io
 import json
 import subprocess
@@ -18,6 +19,7 @@ spec = importlib.util.spec_from_file_location("daily_platform_release", ROOT / "
 daily = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(daily)
 NEW_IMAGE = IMAGE[:-64] + "b" * 64
+
 
 
 class AuxiliaryMarketSeedTests(unittest.TestCase):
@@ -123,6 +125,16 @@ class AuxiliaryMarketSeedTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "binding differs"):
                 daily.active_market_roots(host)
 
+def active_selector_evidence():
+    return "Active selector rehearsal evidence " + json.dumps({
+        "status": "passed", "execution_scope": "isolated_active_selection_and_acceptance",
+        "selector_version": "2.0.0", "regime_spec_version": "2.1.0",
+        "active_regime_verified": True, "strategy_eligibility_verified": True, "decision_action": "enter",
+        "proposal_sha256": "b" * 64, "broker_access": False, "orders_submitted": 0,
+        "canonical_decision_changed": False, "simulation": True, "live_effect": "none",
+    })
+
+
 
 class DailyMigrationTests(unittest.TestCase):
     def test_activation_failure_returns_only_known_step_and_safe_code(self):
@@ -151,8 +163,8 @@ class DailyMigrationTests(unittest.TestCase):
                 "regime_shadow_observation_schema_version": 1,
                 "status": "not_observed", "reason": "shadow_summary_unavailable",
                 "trading_date": "2026-09-23", "source_product": "TX",
-                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.0.0",
-                "spec_sha256": "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012",
+                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0",
+                "spec_sha256": "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa",
                 "active_regime_observed": False,
                 "selector_effect": "none", "paper_effect": "none", "live_effect": "none",
                 "private": "PRIVATE_ACCOUNT_AND_CREDENTIAL",
@@ -161,15 +173,16 @@ class DailyMigrationTests(unittest.TestCase):
             "private": "PRIVATE_ACCOUNT_AND_CREDENTIAL",
         }
         child = Mock(returncode=0)
-        child.communicate.return_value = ("private child output\nRegime shadow rehearsal evidence " + json.dumps(shadow), "")
+        child.communicate.return_value = ("private child output\n" + active_selector_evidence() + "\nRegime shadow rehearsal evidence " + json.dumps(shadow), "")
         output = io.StringIO()
         with patch.object(daily.subprocess, "Popen", return_value=child), contextlib.redirect_stdout(output):
             daily.DailyHost.call(object(), "/usr/local/bin/aiql-agent-paper", "activate-daily", "candidate")
-        evidence = json.loads(output.getvalue())
-        self.assertEqual(evidence["status"], "regime_shadow_rehearsal_recorded")
-        self.assertEqual(evidence["observation"]["status"], "not_observed")
-        self.assertEqual(evidence["observation"]["reason"], "shadow_summary_unavailable")
-        self.assertFalse(evidence["transaction_authority"])
+        evidence = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(evidence[0]["status"], "active_selector_rehearsal_recorded")
+        self.assertEqual(evidence[1]["status"], "regime_shadow_rehearsal_recorded")
+        self.assertEqual(evidence[1]["observation"]["status"], "not_observed")
+        self.assertEqual(evidence[1]["observation"]["reason"], "shadow_summary_unavailable")
+        self.assertFalse(evidence[1]["transaction_authority"])
         self.assertNotIn("PRIVATE", output.getvalue())
 
         shadow["observation"]["reason"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
@@ -183,8 +196,8 @@ class DailyMigrationTests(unittest.TestCase):
             "observation": {
                 "regime_shadow_observation_schema_version": 1, "status": "observed",
                 "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22",
-                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.0.0",
-                "spec_sha256": "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012",
+                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.1.0",
+                "spec_sha256": "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa",
                 "direction": "Bull", "volatility": "Normal", "evidence_sha256": "a" * 64,
                 "active_regime_observed": True, "active_direction": "Bull", "active_volatility": "High",
                 "direction_match": True, "volatility_match": False,
@@ -200,8 +213,17 @@ class DailyMigrationTests(unittest.TestCase):
         child = Mock(returncode=0)
         child.communicate.return_value = ("Daily selection zero-order worker rehearsal passed", "")
         with patch.object(daily.subprocess, "Popen", return_value=child):
-            with self.assertRaisesRegex(RuntimeError, "omitted validated regime shadow rehearsal evidence"):
+            with self.assertRaisesRegex(RuntimeError, "omitted validated active selector rehearsal evidence"):
                 daily.DailyHost.call(object(), "/usr/local/bin/aiql-agent-paper", "activate-daily", "candidate")
+
+    def test_active_selector_evidence_is_strict_and_redacted(self):
+        self.assertIsNotNone(daily.safe_active_selector_rehearsal(active_selector_evidence()))
+        value = json.loads(active_selector_evidence().split(" ", 4)[4])
+        value["proposal_sha256"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
+        self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
+        value = json.loads(active_selector_evidence().split(" ", 4)[4])
+        value["strategy_eligibility_verified"] = False
+        self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
 
     def test_docker_startup_failures_keep_only_a_fixed_error_code(self):
         for message, code in (
@@ -216,12 +238,22 @@ class DailyMigrationTests(unittest.TestCase):
 
     def setUp(self):
         host_fixture.HostAdapterTests.setUp(self)
+        self.host.__class__ = daily.DailyHost
+        self.host.selector = self.root / "paper-selector/current.json"
+        self.host.daily_candidates = self.root / "daily-candidates"
+        self.host.selector.parent.mkdir(parents=True)
+        self.old_selector = b'{"paper_selector_schema_version":1,"version":"1.0.0"}'
+        self.host.selector.write_bytes(self.old_selector)
+        selector = b'{"paper_selector_schema_version":1,"version":"2.0.0"}'
+        selector_path = self.host.daily_candidates / "daily-test/selector.json"
+        selector_path.parent.mkdir(parents=True)
+        selector_path.write_bytes(selector)
         program_path = "workspace/automation/runtime-control/contexts/daily-test-portfolio-program.json"
         program_raw = json.dumps({"operational_release_id": "daily-test", "exact_image_digest": NEW_IMAGE}).encode()
         target = self.host.paper / program_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(program_raw)
-        self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}, "portfolio_program": {"strategy_contexts": [{}, {}]}, "portfolio_program_reference": {"path": program_path, "sha256": daily.hashlib.sha256(program_raw).hexdigest()}}
+        self.metadata = {"portfolio_candidate_schema_version": 2, "release_id": "daily-test", "image_digest": NEW_IMAGE, "selector": {"path": "selector.json", "sha256": hashlib.sha256(selector).hexdigest()}, "roster": {"strategies": [{}]}, "portfolio_program": {"strategy_contexts": [{}, {}]}, "portfolio_program_reference": {"path": program_path, "sha256": daily.hashlib.sha256(program_raw).hexdigest()}}
         self.migration_failure = None
         self.crash = False
 
@@ -255,9 +287,18 @@ class DailyMigrationTests(unittest.TestCase):
     def test_migrate_and_retry_install_once_and_restore_four_timers(self):
         self.assertFalse(daily.migrate(self.metadata, self.host)["idempotent_replay"])
         self.assertTrue(daily.migrate(self.metadata, self.host)["idempotent_replay"])
+        self.assertEqual(json.loads(self.host.selector.read_bytes())["version"], "2.0.0")
         self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
         self.assertIsNone(self.host.pending())
         self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+
+    def test_invalid_selector_is_rejected_before_paper_pause(self):
+        before = self.host.snapshot()
+        self.metadata["selector"]["sha256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "selector differs"):
+            daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.host.snapshot(), before)
+        self.assertFalse(any(command[:2] == ("systemctl", "disable") for command in self.calls))
 
     def test_failure_after_image_or_partial_activation_restores_original(self):
         for phase in ("release", "activate"):
@@ -267,6 +308,7 @@ class DailyMigrationTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     daily.migrate(self.metadata, self.host)
                 self.assertEqual(self.host.snapshot(), before)
+                self.assertEqual(self.host.selector.read_bytes(), self.old_selector)
                 self.assertIsNone(self.host.pending())
 
     def test_interruption_after_image_or_partial_activation_recovers_on_same_entry(self):

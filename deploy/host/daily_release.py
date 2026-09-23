@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One planned platform migration using the existing Paper recovery snapshot."""
-import json
+import base64
 import hashlib
+import json
 from contextlib import ExitStack
 import os
 from pathlib import Path, PurePosixPath
@@ -13,7 +14,8 @@ import sys
 import tempfile
 from datetime import date
 
-from paper_switch import Host, UnsafeState, CONTEXTS, FIXED, PORTFOLIO
+
+from paper_switch import Host, UnsafeState, CONTEXTS, FIXED, PORTFOLIO, regular_file
 
 
 AUXILIARY_ROOTS = (
@@ -167,6 +169,7 @@ def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/
         return seed_market_inputs(metadata, source, target)
 
 
+
 SHA256 = re.compile(r"[a-f0-9]{64}")
 REGIME_DIRECTIONS = {"Bull", "Bear", "Sideway"}
 REGIME_VOLATILITIES = {"Low", "Normal", "High"}
@@ -179,14 +182,14 @@ REGIME_SHADOW_REASONS = {
     "shadow_summary_unavailable", "shadow_trading_date_invalid",
 }
 REGIME_SPEC_ID = "tmf-daily-tx-source-two-dimensional"
-REGIME_SPEC_VERSION = "2.0.0"
-REGIME_SPEC_SHA256 = "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012"
+REGIME_SPEC_VERSION = "2.1.0"
+REGIME_SPEC_SHA256 = "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa"
 
 
 def safe_activation_failure(stdout, stderr):
     """Return step/code only; provider messages, account values and credentials stay private."""
     result = {"stage": "unknown", "error_code": "unavailable"}
-    stages = {"verify_paused", "install_candidate_artifacts", "create_release", "control_rehearsal", "rehearsal_roots", "rehearsal_capture", "rehearsal_worker", "admit_release", "install_active_context", "enable_timers"}
+    stages = {"verify_paused", "verify_selector", "install_candidate_artifacts", "create_release", "control_rehearsal", "rehearsal_roots", "rehearsal_capture", "rehearsal_worker", "admit_release", "install_active_context", "enable_timers"}
     for line in stderr.splitlines():
         if re.fullmatch(r"AIQL_PAPER_STAGE=[a-z][a-z0-9_]{0,63}", line):
             stage = line.split("=", 1)[1]
@@ -296,7 +299,82 @@ def safe_regime_shadow_rehearsal(stdout):
     return matches[0] if len(matches) == 1 else None
 
 
+def safe_active_selector_rehearsal(stdout):
+    """Extract the exact v2 proposal/receiver rehearsal without child output."""
+    prefix = "Active selector rehearsal evidence "
+    matches = []
+    for line in stdout.splitlines():
+        if not line.startswith(prefix):
+            continue
+        try:
+            value = json.loads(line[len(prefix):])
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(value, dict):
+            return None
+        action = value.get("decision_action")
+        active = value.get("active_regime_verified")
+        if (value.get("status") != "passed" or value.get("execution_scope") != "isolated_active_selection_and_acceptance"
+                or value.get("selector_version") != "2.0.0" or value.get("regime_spec_version") != "2.1.0"
+                or action not in {"cash", "enter"} or active is not True
+                or value.get("strategy_eligibility_verified") is not True
+                or SHA256.fullmatch(str(value.get("proposal_sha256", ""))) is None
+                or value.get("broker_access") is not False or type(value.get("orders_submitted")) is not int or value.get("orders_submitted") != 0
+                or value.get("canonical_decision_changed") is not False or value.get("simulation") is not True
+                or value.get("live_effect") != "none"):
+            return None
+        matches.append({"status": "active_selector_rehearsal_recorded", "selector_version": "2.0.0",
+                        "regime_spec_version": "2.1.0", "active_regime_verified": True,
+                        "strategy_eligibility_verified": True,
+                        "decision_action": action, "proposal_sha256": value["proposal_sha256"],
+                        "broker_access": False, "orders_submitted": 0,
+                        "canonical_decision_changed": False, "simulation": True, "live_effect": "none"})
+    return matches[0] if len(matches) == 1 else None
+
+
 class DailyHost(Host):
+    def __init__(self):
+        super().__init__()
+        self.selector = Path("/srv/aiql/paper-selector/current.json")
+        self.daily_candidates = Path("/srv/aiql/daily-candidates")
+
+    def snapshot(self):
+        state = super().snapshot()
+        state["selector"] = base64.b64encode(regular_file(self.selector, maximum=32768)).decode() if self.selector.exists() else None
+        return state
+
+    def selector_bytes(self, metadata):
+        reference = metadata.get("selector")
+        if (metadata.get("daily_candidate_schema_version") != 2 or not isinstance(reference, dict)
+                or reference.get("path") != "selector.json"
+                or SHA256.fullmatch(str(reference.get("sha256", ""))) is None):
+            raise ValueError("daily candidate selector binding is invalid")
+        path = self.daily_candidates / metadata["release_id"] / "selector.json"
+        raw = regular_file(path, maximum=32768)
+        if hashlib.sha256(raw).hexdigest() != reference["sha256"]:
+            raise ValueError("daily candidate selector differs from its binding")
+        value = json.loads(raw)
+        if value.get("paper_selector_schema_version") != 1 or value.get("version") != "2.0.0":
+            raise ValueError("daily candidate selector identity is invalid")
+        return raw
+
+    def install_selector(self, metadata):
+        self.replace_selector(self.selector_bytes(metadata))
+
+    def replace_selector(self, raw):
+        if os.name == "nt" and self.selector.exists():
+            self.selector.chmod(0o600)
+        self.write(self.selector, raw)
+        self.selector.chmod(0o600 if os.name == "nt" else 0o440)
+
+    def restore(self, before):
+        selector = before.get("selector")
+        if selector is None:
+            self.selector.unlink(missing_ok=True)
+        else:
+            self.replace_selector(base64.b64decode(selector))
+        return super().restore(before)
+
     def call(self, *command, input=None):
         if command[:2] not in (("/usr/local/bin/aiql-host", "release"),
                                ("/usr/local/bin/aiql-host", "apply-paper-configuration"),
@@ -327,9 +405,11 @@ class DailyHost(Host):
             print(json.dumps({"status": "daily_child_failed", "exit_code": child.returncode, **safe_activation_failure(stdout, stderr)}), flush=True)
             raise RuntimeError("platform release exited " + str(child.returncode))
         if command[:2] == ("/usr/local/bin/aiql-agent-paper", "activate-daily"):
+            selector_evidence = safe_active_selector_rehearsal(stdout)
             evidence = safe_regime_shadow_rehearsal(stdout)
-            if evidence is None:
-                raise RuntimeError("daily activation omitted validated regime shadow rehearsal evidence")
+            if selector_evidence is None or evidence is None:
+                raise RuntimeError("daily activation omitted validated active selector rehearsal evidence")
+            print(json.dumps(selector_evidence, separators=(",", ":")), flush=True)
             print(json.dumps(evidence, separators=(",", ":")), flush=True)
         return stdout
 
@@ -337,7 +417,11 @@ class DailyHost(Host):
 def matches(host, metadata, state):
     context_path = host.runtime / CONTEXTS[0]
     context = json.loads(context_path.read_bytes()) if context_path.exists() else {}
-    if state["image"] != metadata["image_digest"] or context.get("daily_context_schema_version") != 1 or context.get("operational_release_id") != metadata["release_id"]:
+    selector = state.get("selector")
+    selector_reference = metadata.get("selector", {})
+    if (state["image"] != metadata["image_digest"] or context.get("daily_context_schema_version") != 1
+            or context.get("operational_release_id") != metadata["release_id"] or not selector
+            or hashlib.sha256(base64.b64decode(selector)).hexdigest() != selector_reference.get("sha256")):
         return False
     program_ref = metadata.get("portfolio_program_reference")
     if not isinstance(program_ref, dict) or not isinstance(program_ref.get("path"), str) or not isinstance(program_ref.get("sha256"), str):
@@ -376,6 +460,7 @@ def migrate(metadata, host):
     release = metadata["release_id"]
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
         raise ValueError("invalid prepared daily release")
+    host.selector_bytes(metadata)
     if host.gate.exists():
         raise UnsafeState("existing recovery gate requires reconciliation")
     pending = host.pending()
@@ -407,6 +492,7 @@ def migrate(metadata, host):
     try:
         host.pause()
         host.verify_flat()
+        host.install_selector(metadata)
         for path in before["contexts"]:
             Path(path).unlink(missing_ok=True)
         host.call("/usr/local/bin/aiql-host", "release", metadata["image_digest"])

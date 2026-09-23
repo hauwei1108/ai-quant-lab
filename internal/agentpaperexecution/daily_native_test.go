@@ -85,7 +85,7 @@ func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.Dai
 		definition := write("strategies/library/"+id+"/1.0.0.yaml", []byte("strategy_id: "+id+"\nversion: 1.0.0\n"))
 		state := write("strategies/state/"+id+"/1.0.0.json", []byte(fmt.Sprintf(`{"strategy_id":%q,"version":"1.0.0","stage":%q}`, id, stage)))
 		config := write("workspace/research/cycles/fixture/"+id+".yaml", []byte("protective_stop_points: 380\n"))
-		profile := agentpaper.DailyStrategy{Strategy: agentpaper.StrategyBinding{ID: id, Version: "1.0.0", Stage: stage, DefinitionSHA256: definition.SHA256, StateSHA256: state.SHA256}, SignalConfig: config, MarketRoots: []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, MaximumPlannedLossTWD: 4000 - float64(index)*40, RoundTripCostsTWD: 80 + float64(index)*80, PaperObservation: agentpaper.PaperObservation{ReleaseID: "proof-" + id, CycleID: "agent-paper-20260909", TradingDate: "2026-09-09"}}
+		profile := agentpaper.DailyStrategy{Strategy: agentpaper.StrategyBinding{ID: id, Version: "1.0.0", Stage: stage, DefinitionSHA256: definition.SHA256, StateSHA256: state.SHA256}, SignalConfig: config, MarketRoots: []string{agentpaper.ActiveDailyRegimeMarketRoot}, MaximumPlannedLossTWD: 4000 - float64(index)*40, RoundTripCostsTWD: 80 + float64(index)*80, PaperObservation: agentpaper.PaperObservation{ReleaseID: "proof-" + id, CycleID: "agent-paper-20260909", TradingDate: "2026-09-09"}}
 		stateValue := map[string]any{"strategy_id": id, "version": "1.0.0", "stage": stage}
 		if stage == "provisional_paper" {
 			contractRaw, _ := json.Marshal(map[string]any{"paper_signal_contract_schema_version": 1, "strategy_id": id, "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "market_evidence_roots": profile.MarketRoots, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": 3960, "stress_cost_buffer_twd": 160, "protective_stop_points": 380, "absolute_paper_cap_twd": 4000, "simulation": true, "live_effect": "none"}})
@@ -102,7 +102,7 @@ func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.Dai
 		roster.Strategies = append(roster.Strategies, profile)
 
 	}
-	write("workspace/data/market/finmind/TaiwanFuturesDaily/TMF/fixture.json", []byte("{}\n"))
+	write(agentpaper.ActiveDailyRegimeMarketRoot+"/fixture.json", []byte("{}\n"))
 	raw, _ := json.Marshal(roster)
 	rosterRef := write("workspace/automation/runtime-control/rosters/fixture.json", raw)
 	image := "example/runtime@sha256:" + agentTestSHA
@@ -135,7 +135,7 @@ func TestDailyManualSelectionRunsACashBThroughOneExecutionPath(t *testing.T) {
 		for _, profile := range profiles {
 			input.Candidates = append(input.Candidates, agentpaper.DailyCandidate{DailyStrategy: profile, Eligible: true})
 		}
-		proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: selected.Strategy.ID, StrategyVersion: selected.Strategy.Version, Rationale: "isolated manual selection", InputSHA256: agentTestSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: "fixture-regime", AsOf: day, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: 0.8, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}}
+		proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: selected.Strategy.ID, StrategyVersion: selected.Strategy.Version, Rationale: "isolated manual selection", InputSHA256: agentTestSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: day, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}}
 		if index == 1 {
 			proposal.Action = "cash"
 			proposal.StrategyID = ""
@@ -222,7 +222,7 @@ func TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData(t *testing.T
 	raw, _ := json.Marshal(input)
 	_ = os.WriteFile(inputPath, raw, 0o640)
 	inputSHA, _ := fileSHA(inputPath)
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: input.TradingDate, Phase: input.Phase, Action: "select", StrategyID: profiles[1].Strategy.ID, StrategyVersion: profiles[1].Strategy.Version, Rationale: "isolated AI choice", InputSHA256: inputSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: "regime", AsOf: input.TradingDate, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: 0.8, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}}
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: input.TradingDate, Phase: input.Phase, Action: "select", StrategyID: profiles[1].Strategy.ID, StrategyVersion: profiles[1].Strategy.Version, Rationale: "isolated AI choice", InputSHA256: inputSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: agentpaper.ActiveDailyRegimeID, AsOf: input.TradingDate, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: agentpaper.ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: market.Path, SHA256: market.SHA256}}}}
 	output := filepath.Join(root, "output", "proposal.json")
 	worker := paperday.WorkerConfig{RepositoryRoot: root, TaskContextPath: path, RunningImageDigest: image, InputPath: inputPath, OutputPath: output, Phase: input.Phase, Mode: paperday.ProposalModeCodex, Now: func() time.Time { return now }, RunCodex: func(_ context.Context, request paperday.CodexRequest) error {
 		if request.Model != "gpt-5.6-sol" || request.Reasoning != "high" || request.ImageDigest != image || len(request.PromptContent) == 0 {

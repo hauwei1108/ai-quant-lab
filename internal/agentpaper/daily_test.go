@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 )
 
 func dailyFixture(t *testing.T) (string, string, string, DailyRuntimeContext, []DailyStrategy) {
@@ -47,6 +49,39 @@ func dailyFixture(t *testing.T) (string, string, string, DailyRuntimeContext, []
 		t.Fatal(err)
 	}
 	return root, path, image, value, profiles
+}
+
+func TestDailyProposalRequiresActiveV2RegimeBinding(t *testing.T) {
+	_, _, _, _, profiles := dailyFixture(t)
+	input := InputSnapshot{SchemaVersion: 3, TradingDate: "2026-09-24", Phase: PhasePremarket, NewRiskPermitted: true, Selection: DailySelectionSource{Mode: "ai"}, MarketRoots: []MarketEvidenceRoot{{Path: ActiveDailyRegimeMarketRoot, SHA256: testSHA}}}
+	input.Candidates = []DailyCandidate{{DailyStrategy: profiles[0], Eligible: true}}
+	proposal := DailyProposal{SchemaVersion: 1, TradingDate: input.TradingDate, Phase: input.Phase, Action: "select", StrategyID: profiles[0].Strategy.ID, StrategyVersion: profiles[0].Strategy.Version, Rationale: "bounded v2 selection", InputSHA256: testSHA, Regime: &papercontract.MarketRegime{SchemaVersion: 1, RegimeID: ActiveDailyRegimeID, AsOf: input.TradingDate, Product: "TMF", Session: "day", Direction: "Bull", Volatility: "Normal", Confidence: ActiveDailyRegimeConfidence, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_root", Path: ActiveDailyRegimeMarketRoot, SHA256: testSHA}}}}
+	if err := proposal.Validate(input, testSHA); err != nil {
+		t.Fatal(err)
+	}
+	cash := proposal
+	cash.Action, cash.StrategyID, cash.StrategyVersion, cash.Regime = "cash", "", "", nil
+	if err := cash.Validate(input, testSHA); err != nil {
+		t.Fatalf("v2 fail-closed cash was rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*DailyProposal){
+		"v1 or arbitrary regime": func(value *DailyProposal) { value.Regime.RegimeID = "tmf-daily-two-dimensional" },
+		"variable confidence":    func(value *DailyProposal) { value.Regime.Confidence = 0.79 },
+		"non TX evidence": func(value *DailyProposal) {
+			value.Regime.Evidence[0].Path = "workspace/data/market/finmind/TaiwanFuturesDaily/TMF"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := proposal
+			regime := *proposal.Regime
+			regime.Evidence = append([]papercontract.Evidence(nil), proposal.Regime.Evidence...)
+			candidate.Regime = &regime
+			mutate(&candidate)
+			if candidate.Validate(input, testSHA) == nil {
+				t.Fatal("invalid active v2 binding was accepted")
+			}
+		})
+	}
 }
 
 func TestDailyContextAllowsDifferentDaysWithoutChangingReleaseOrContext(t *testing.T) {

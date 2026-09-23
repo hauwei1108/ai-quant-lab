@@ -327,9 +327,9 @@ deploy_container() {
       /usr/local/bin/aiql-install-host-broker "$image"
     fi
     host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
-    if test -f "$base/workspace/automation/selector/paper-selector-1.0.0.json" && ! test -e /srv/aiql/paper-selector/current.json; then
+    if test -f "$base/workspace/automation/selector/paper-selector-2.0.0.json" && ! test -e /srv/aiql/paper-selector/current.json; then
       install -d -o root -g 10001 -m 0750 /srv/aiql/paper-selector
-      install -o root -g 10001 -m 0440 "$base/workspace/automation/selector/paper-selector-1.0.0.json" /srv/aiql/paper-selector/current.json
+      install -o root -g 10001 -m 0440 "$base/workspace/automation/selector/paper-selector-2.0.0.json" /srv/aiql/paper-selector/current.json
     fi
     if test -d /srv/aiql/paper-selector; then
       test -s /srv/aiql/paper-selector/current.json || return 1
@@ -642,6 +642,18 @@ verify_daily_rehearsal_cache() {
   fi
 }
 
+verify_daily_selector_candidate() {
+  local metadata="$1" directory expected path
+  directory=$(dirname "$metadata")
+  test "$(jq -er '.daily_candidate_schema_version' "$metadata")" = 2
+  test "$(jq -er '.selector.path' "$metadata")" = selector.json
+  expected=$(jq -er '.selector.sha256 | select(test("^[a-f0-9]{64}$"))' "$metadata")
+  path="$directory/selector.json"
+  test -f "$path" && test ! -L "$path"
+  test "$(sha256sum "$path" | awk '{print $1}')" = "$expected"
+  jq -e '.paper_selector_schema_version==1 and .version=="2.0.0"' "$path" >/dev/null
+}
+
 prepare_daily_candidate() (
   set -e
   local encoded="$1" request release image directory before name
@@ -660,6 +672,7 @@ prepare_daily_candidate() (
     jq -e --arg image "$image" '.image_digest==$image' "$directory/prepared.json" >/dev/null
     python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
     verify_daily_rehearsal_cache "$directory/prepared.json" "$request"
+    verify_daily_selector_candidate "$directory/prepared.json"
     jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
     exit 0
   fi
@@ -693,6 +706,7 @@ prepare_daily_candidate() (
     jq -c '{status:"candidate_failed",error:.error}' "$directory/prepare-output.json" || true
     exit 1
   fi
+  verify_daily_selector_candidate "$directory/prepared.json"
   test "$before" = "$(component_protected_state)"
   test -z "$(find "$directory" -type l -print -quit)"
   python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
