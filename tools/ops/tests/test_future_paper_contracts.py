@@ -51,6 +51,13 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(contract["implementation"], "tools/ops/lib/provisional_paper.py")
         self.assertEqual(contract["cli_binding"], "ops_provisional_paper_assess")
         self.assertFalse(contract["authority"]["automatic_activation"])
+        rehearsal = contract["portfolio_runtime_rehearsal"]
+        self.assertEqual(rehearsal["status"], "development_only_release_pending")
+        self.assertEqual(rehearsal["context"], "workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json")
+        self.assertEqual(rehearsal["command"], "quant-cloud-runtime paper-portfolio rehearse-open")
+        self.assertFalse(rehearsal["broker_orders"])
+        self.assertEqual(rehearsal["automation_initial_state"], "PAUSED")
+        self.assertEqual(rehearsal["current_paper_effect"], "none")
 
     def test_multi_day_contract_is_disabled_and_uses_aggregate_risk(self):
         policy = load("rules/tmf-multi-day-paper-1.0.0.yaml")

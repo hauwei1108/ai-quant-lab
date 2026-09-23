@@ -20,6 +20,14 @@ roster:
   full_effect: fifo_wait
   short_term_ranking_or_eviction: forbidden
 revalidation: {complete_trades: 10, calendar_days: 90, trigger: whichever_first}
+portfolio_runtime_rehearsal:
+  status: development_only_release_pending
+  context: workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json
+  command: quant-cloud-runtime paper-portfolio rehearse-open
+  environment: development
+  broker_orders: false
+  automation_initial_state: PAUSED
+  current_paper_effect: none
 authority:
   simulation: true
   live: forbidden
