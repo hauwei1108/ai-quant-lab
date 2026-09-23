@@ -81,7 +81,7 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 		AsOf:                  account.CapturedAt,
 		EquityTWD:             float64(account.VerifiedEquityTWD),
 		AccountHighWaterTWD:   float64(ledger.State.AccountHighWaterTWD),
-		AvailableMarginTWD:    math.Floor(broker.BrokerAvailableTWD),
+		AvailableMarginTWD:    math.Floor(broker.AvailableMarginTWD),
 		CurrentTotalContracts: broker.CurrentTotalContracts,
 		DailyRealizedPNLTWD:   broker.DailyRealizedPNLTWD,
 		DailyUnrealizedPNLTWD: broker.DailyUnrealizedPNLTWD,

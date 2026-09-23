@@ -315,7 +315,8 @@ func portfolioSnapshot(at time.Time, equity float64, net map[string]int) Account
 		total += int(mathAbs(float64(count)))
 		signed += count
 	}
-	return AccountSnapshot{SnapshotID: "snapshot-" + at.Format("150405.000"), Verified: true, AsOf: at, BrokerEquityTWD: equity, BrokerAvailableTWD: equity - float64(total*31_800), CurrentTotalContracts: total, NetByContract: net, Position: signed, OrdersVerified: true, ActiveStopConditions: []string{}}
+	available := equity - float64(total*31_800)
+	return AccountSnapshot{SnapshotID: "snapshot-" + at.Format("150405.000"), Verified: true, AsOf: at, EquityTWD: equity, AvailableMarginTWD: available, BrokerEquityTWD: equity, BrokerAvailableTWD: available, CurrentTotalContracts: total, NetByContract: net, Position: signed, OrdersVerified: true, ActiveStopConditions: []string{}}
 }
 
 func filledPortfolioOrder(id string, at time.Time, price float64) OrderStatus {

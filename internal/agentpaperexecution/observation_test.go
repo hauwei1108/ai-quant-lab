@@ -157,25 +157,25 @@ func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testi
 	}
 }
 
-func TestSimulationMarginRequiresExplicitPositiveEquityAmount(t *testing.T) {
+func TestSimulationMarginKeepsBrokerFactsObservationOnly(t *testing.T) {
 	valid := simulationSnapshot{Equity: 250_000, EquityAmount: 213_500, AvailableMargin: 181_700}
 	equity, available, err := simulationMarginFacts(valid)
 	if err != nil || equity != 213_500 || available != 181_700 {
 		t.Fatalf("margin facts equity=%v available=%v err=%v", equity, available, err)
 	}
-	for name, value := range map[string]float64{"missing": 0, "negative": -100, "nan": math.NaN(), "infinite": math.Inf(1)} {
+	zero := valid
+	zero.EquityAmount, zero.AvailableMargin = 0, 0
+	if equity, available, err = simulationMarginFacts(zero); err != nil || equity != 0 || available != 0 {
+		t.Fatalf("zero-valued simulation facts were treated as Paper capital: equity=%v available=%v err=%v", equity, available, err)
+	}
+	for name, value := range map[string]float64{"negative": -100, "nan": math.NaN(), "infinite": math.Inf(1)} {
 		t.Run(name, func(t *testing.T) {
 			invalid := valid
 			invalid.EquityAmount = value
 			if _, _, err = simulationMarginFacts(invalid); err == nil {
-				t.Fatal("invalid total equity fell back to the narrower equity field")
+				t.Fatal("malformed Broker total equity was accepted")
 			}
 		})
-	}
-	invalid := valid
-	invalid.AvailableMargin = invalid.EquityAmount + 1
-	if _, _, err = simulationMarginFacts(invalid); err == nil {
-		t.Fatal("available margin exceeded total equity")
 	}
 }
 
@@ -200,13 +200,13 @@ func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(
 
 func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
 	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, BrokerEquityTWD: 240000.75, BrokerAvailableTWD: 176400, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
+	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, EquityTWD: 200_000.75, AvailableMarginTWD: 136_400, BrokerEquityTWD: 0, BrokerAvailableTWD: 0, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
 	if _, err := portfolioAccountSnapshot(source, at); err == nil {
 		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
 	}
 	source.OrdersVerified = true
 	converted, err := portfolioAccountSnapshot(source, at)
-	if err != nil || converted.VerifiedEquityTWD != 240000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
+	if err != nil || converted.VerifiedEquityTWD != 200000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
 		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
 	}
 	source.Position = 0

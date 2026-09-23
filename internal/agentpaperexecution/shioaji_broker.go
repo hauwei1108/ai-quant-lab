@@ -200,11 +200,11 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 }
 
 func simulationMarginFacts(snapshot simulationSnapshot) (float64, float64, error) {
-	// Shioaji reports total account equity separately from the narrower equity
-	// field. The portfolio gate requires the explicit total and never substitutes
-	// a different account measure when that total is zero or unavailable.
+	// Shioaji simulation margin is observation-only. The approved Paper mandate
+	// below remains the sole capital authority; malformed negative/non-finite
+	// Broker values still fail closed.
 	equity, available := snapshot.EquityAmount, snapshot.AvailableMargin
-	if math.IsNaN(equity) || math.IsInf(equity, 0) || equity <= 0 || math.IsNaN(available) || math.IsInf(available, 0) || available < 0 || available > equity {
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || equity < 0 || math.IsNaN(available) || math.IsInf(available, 0) || available < 0 {
 		return 0, 0, ErrBrokerStateUnknown
 	}
 	return equity, available, nil

@@ -35,7 +35,7 @@ func (b *commandPortfolioBroker) Snapshot(context.Context, string) (agentpaperex
 }
 func (b *commandPortfolioBroker) SnapshotForNewRisk(context.Context, string) (agentpaperexecution.AccountSnapshot, error) {
 	b.calls++
-	return agentpaperexecution.AccountSnapshot{SnapshotID: "snapshot-" + string(rune('0'+b.calls)), Verified: true, AsOf: b.now, BrokerEquityTWD: 250_000, BrokerAvailableTWD: 250_000, NetByContract: map[string]int{}, OrdersVerified: true, ActiveStopConditions: []string{}}, nil
+	return agentpaperexecution.AccountSnapshot{SnapshotID: "snapshot-" + string(rune('0'+b.calls)), Verified: true, AsOf: b.now, EquityTWD: 200_000, AvailableMarginTWD: 200_000, BrokerEquityTWD: 0, BrokerAvailableTWD: 0, NetByContract: map[string]int{}, OrdersVerified: true, ActiveStopConditions: []string{}}, nil
 }
 func (b *commandPortfolioBroker) Submit(context.Context, agentpaperexecution.AuthorizedOrder) (agentpaperexecution.OrderStatus, error) {
 	return agentpaperexecution.OrderStatus{}, errors.New("rehearsal attempted submit")

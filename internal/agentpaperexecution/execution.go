@@ -287,7 +287,7 @@ func snapshotContractCount(snapshot AccountSnapshot) int {
 }
 
 func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidaypaper.AccountSnapshot, error) {
-	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD <= 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.BrokerAvailableTWD > snapshot.BrokerEquityTWD || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
+	if !snapshot.Verified || snapshot.SnapshotID == "" || snapshot.AsOf.IsZero() || snapshot.AsOf.After(at) || at.Sub(snapshot.AsOf) > multidaypaper.RiskPollInterval || math.IsNaN(snapshot.EquityTWD) || math.IsInf(snapshot.EquityTWD, 0) || snapshot.EquityTWD <= 0 || math.IsNaN(snapshot.AvailableMarginTWD) || math.IsInf(snapshot.AvailableMarginTWD, 0) || snapshot.AvailableMarginTWD < 0 || snapshot.AvailableMarginTWD > snapshot.EquityTWD || math.IsNaN(snapshot.BrokerEquityTWD) || math.IsInf(snapshot.BrokerEquityTWD, 0) || snapshot.BrokerEquityTWD < 0 || math.IsNaN(snapshot.BrokerAvailableTWD) || math.IsInf(snapshot.BrokerAvailableTWD, 0) || snapshot.BrokerAvailableTWD < 0 || snapshot.CurrentTotalContracts < 0 || snapshot.CurrentTotalContracts > 2 || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	total := 0
@@ -303,7 +303,7 @@ func portfolioAccountSnapshot(snapshot AccountSnapshot, at time.Time) (multidayp
 	if total != snapshot.CurrentTotalContracts || signed != snapshot.Position {
 		return multidaypaper.AccountSnapshot{}, ErrBrokerStateUnknown
 	}
-	return multidaypaper.AccountSnapshot{SnapshotID: snapshot.SnapshotID, CapturedAt: snapshot.AsOf, VerifiedEquityTWD: int64(math.Floor(snapshot.BrokerEquityTWD)), EquityVerified: true, Reconciled: true, NetByContract: copyContractNet(snapshot.NetByContract), ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...)}, nil
+	return multidaypaper.AccountSnapshot{SnapshotID: snapshot.SnapshotID, CapturedAt: snapshot.AsOf, VerifiedEquityTWD: int64(math.Floor(snapshot.EquityTWD)), EquityVerified: true, Reconciled: true, NetByContract: copyContractNet(snapshot.NetByContract), ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...)}, nil
 }
 
 func copyContractNet(source map[string]int) map[string]int {
