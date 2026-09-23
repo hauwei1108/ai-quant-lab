@@ -1,0 +1,108 @@
+package agentpaperexecution
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// PortfolioProgramContext is the single active Paper binding for the shared
+// portfolio runtime. Strategy contexts remain separately versioned so Risk can
+// retain the exact strategy identity while Broker execution has one stable
+// owner across day, night, and multi-day jobs.
+type PortfolioProgramContext struct {
+	SchemaVersion          int                    `json:"portfolio_program_context_schema_version"`
+	ContextID              string                 `json:"context_id"`
+	Version                string                 `json:"version"`
+	TaskID                 string                 `json:"task_id"`
+	Mode                   string                 `json:"mode"`
+	Status                 string                 `json:"status"`
+	Product                string                 `json:"product"`
+	OperationalReleaseID   string                 `json:"operational_release_id"`
+	StrategyContexts       []PortfolioEvidenceRef `json:"strategy_contexts"`
+	Simulation             bool                   `json:"simulation"`
+	BrokerOrders           bool                   `json:"broker_orders"`
+	AutomationInitialState string                 `json:"automation_initial_state"`
+	LiveEffect             string                 `json:"live_effect"`
+	path                   string
+	sha256                 string
+	strategies             map[string]PortfolioRuntimeContext
+}
+
+func (c PortfolioProgramContext) SHA256() string { return c.sha256 }
+
+func (c PortfolioProgramContext) Strategy(strategyID, version string) (PortfolioRuntimeContext, bool) {
+	value, ok := c.strategies[strategyID+"@"+version]
+	return value, ok
+}
+
+func (c PortfolioProgramContext) OwnsTask(taskID string) bool {
+	for _, strategy := range c.strategies {
+		if strategy.TaskID == taskID {
+			return true
+		}
+	}
+	return false
+}
+
+func LoadActivePortfolioProgramContext(path, repositoryRoot string) (PortfolioProgramContext, error) {
+	root, rootErr := filepath.Abs(repositoryRoot)
+	target, targetErr := filepath.Abs(path)
+	relative, relErr := filepath.Rel(root, target)
+	cleanRelative := filepath.ToSlash(relative)
+	if rootErr != nil || targetErr != nil || relErr != nil || !strings.HasPrefix(cleanRelative, "workspace/context/") || strings.HasPrefix(cleanRelative, "../") {
+		return PortfolioProgramContext{}, ErrInvalidRequest
+	}
+	raw, err := readStrictPortfolioJSON(path, 64*1024)
+	if err != nil {
+		return PortfolioProgramContext{}, ErrInvalidRequest
+	}
+	var value PortfolioProgramContext
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
+		return PortfolioProgramContext{}, ErrInvalidRequest
+	}
+	value.strategies = make(map[string]PortfolioRuntimeContext, len(value.StrategyContexts))
+	seenPaths := make(map[string]bool, len(value.StrategyContexts))
+	for _, reference := range value.StrategyContexts {
+		clean := filepath.ToSlash(filepath.Clean(reference.Path))
+		if clean != reference.Path || !strings.HasPrefix(clean, "workspace/context/") || !sha256Pattern.MatchString(reference.SHA256) || seenPaths[clean] {
+			return PortfolioProgramContext{}, ErrInvalidRequest
+		}
+		contextPath := filepath.Join(root, filepath.FromSlash(clean))
+		contextRaw, readErr := os.ReadFile(contextPath)
+		if readErr != nil || digestPortfolioBytes(contextRaw) != reference.SHA256 {
+			return PortfolioProgramContext{}, ErrInvalidRequest
+		}
+		strategy, loadErr := LoadActivePortfolioRuntimeContext(contextPath, root)
+		key := strategy.StrategyID + "@" + strategy.StrategyVersion
+		if loadErr != nil || strategy.OperationalReleaseID != value.OperationalReleaseID || value.strategies[key].StrategyID != "" {
+			return PortfolioProgramContext{}, ErrInvalidRequest
+		}
+		seenPaths[clean] = true
+		value.strategies[key] = strategy
+	}
+	value.path, value.sha256 = path, digestPortfolioBytes(raw)
+	return value, nil
+}
+
+func LoadPortfolioSignalForProgram(path string, program PortfolioProgramContext, now time.Time) (PortfolioRuntimeContext, PortfolioSignal, error) {
+	raw, err := readStrictPortfolioJSON(path, 32*1024)
+	if err != nil {
+		return PortfolioRuntimeContext{}, PortfolioSignal{}, ErrInvalidRequest
+	}
+	var identity struct {
+		StrategyID      string `json:"strategy_id"`
+		StrategyVersion string `json:"strategy_version"`
+	}
+	if json.Unmarshal(raw, &identity) != nil {
+		return PortfolioRuntimeContext{}, PortfolioSignal{}, ErrInvalidRequest
+	}
+	strategy, ok := program.Strategy(identity.StrategyID, identity.StrategyVersion)
+	if !ok {
+		return PortfolioRuntimeContext{}, PortfolioSignal{}, ErrInvalidRequest
+	}
+	signal, err := LoadPortfolioSignal(path, strategy, now)
+	return strategy, signal, err
+}

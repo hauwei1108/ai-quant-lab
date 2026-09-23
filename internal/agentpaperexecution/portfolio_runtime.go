@@ -55,13 +55,11 @@ type PortfolioLaneClose struct {
 }
 
 type PortfolioRiskPoll struct {
-	Session        multidaypaper.Session
-	TradingDate    string
-	Calendar       *tradingcalendar.Calendar
-	LastCheckAt    time.Time
-	LossSnapshotID string
-	MarkByContract map[string]float64
-	CloseByLane    map[multidaypaper.Lane]PortfolioLaneClose
+	Session     multidaypaper.Session
+	TradingDate string
+	Calendar    *tradingcalendar.Calendar
+	LastCheckAt time.Time
+	CloseByLane map[multidaypaper.Lane]PortfolioLaneClose
 }
 
 type PortfolioPollResult struct {
@@ -176,6 +174,15 @@ func (r *PortfolioRuntime) Recover(ctx context.Context) (PortfolioRuntimeResult,
 	return runtimeResult(result.State, result.Ledger, false), err
 }
 
+// Reconcile verifies Broker net exposure against the append-only strategy
+// ledger without creating, cancelling, or closing an order.
+func (r *PortfolioRuntime) Reconcile(ctx context.Context) (opsruntime.PortfolioLedger, error) {
+	if r == nil {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	return r.caller.ReconcileAccount(ctx)
+}
+
 // EndSession cancels any unfinished order, closes only the intraday lane, and
 // keeps the multi-day lane. A completed day session advances the holding clock;
 // a night close never does.
@@ -224,7 +231,7 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 // PollRisk uses confirmed per-strategy fill prices and current contract marks.
 // It can close either lane independently and never asks AI for a stop decision.
 func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll) (PortfolioPollResult, error) {
-	if r == nil || input.Calendar == nil || !sha256Pattern.MatchString(input.LossSnapshotID) {
+	if r == nil || input.Calendar == nil {
 		return PortfolioPollResult{}, ErrInvalidRequest
 	}
 	now := r.caller.config.Now()
@@ -254,7 +261,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	if !decision.Due || !base.SessionOpen {
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
-	ledger, account, err := r.caller.ObserveAccount(ctx)
+	ledger, broker, account, _, err := r.caller.sync(ctx)
 	if err != nil {
 		return PortfolioPollResult{}, err
 	}
@@ -263,13 +270,13 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{Now: observedNow, Session: input.Session, SessionOpen: false})
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
-	losses, stops, err := ledger.State.Losses(input.MarkByContract)
+	losses, stops, err := ledger.State.Losses(broker.MarkByContract)
 	if err != nil {
 		return PortfolioPollResult{}, ErrBrokerStateUnknown
 	}
 	decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{
 		Now: observedNow, Session: input.Session, SessionOpen: true, BrokerSnapshotID: account.SnapshotID, BrokerCapturedAt: account.CapturedAt,
-		LossSnapshotID: input.LossSnapshotID, Reconciled: account.Reconciled, BrokerNetByContract: account.NetByContract,
+		LossSnapshotID: broker.SnapshotID, Reconciled: account.Reconciled, BrokerNetByContract: account.NetByContract,
 		LossByLaneTWD: losses, ProtectiveStopByLane: stops,
 	})
 	if decision.Action == "reconcile_required" {

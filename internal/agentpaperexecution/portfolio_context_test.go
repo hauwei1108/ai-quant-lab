@@ -46,6 +46,9 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = LoadActivePortfolioRuntimeContext(contextPath, root); err == nil {
+		t.Fatal("rehearsal Context obtained active Paper authority")
+	}
 	now := time.Date(2026, 9, 22, 15, 0, 0, 0, taipei())
 	signalPath := filepath.Join(root, "signal.json")
 	writePortfolioJSON(t, signalPath, PortfolioSignal{SchemaVersion: 1, StrategyID: contextValue.StrategyID, StrategyVersion: contextValue.StrategyVersion, TradingDate: "2026-09-23", ContractID: "TMF202610", Side: Buy, ObservedAt: now, Regime: "Bull", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
@@ -74,6 +77,20 @@ func TestVersionedPortfolioContextBuildsOnlyBoundedNoOrderRehearsal(t *testing.T
 	writePortfolioJSON(t, contextPath, contextValue)
 	if _, err = LoadPortfolioRuntimeContext(contextPath, root); err == nil {
 		t.Fatal("a backtested-only strategy obtained Runtime rehearsal authority")
+	}
+
+	contextValue.StrategyStage = "experimental_paper"
+	contextValue.Mode = "paper"
+	contextValue.Status = "active"
+	contextValue.BrokerOrders = true
+	contextValue.AutomationInitialState = "ACTIVE"
+	writePortfolioJSON(t, contextPath, contextValue)
+	active, err := LoadActivePortfolioRuntimeContext(contextPath, root)
+	if err != nil || !active.BrokerOrders || active.Mode != "paper" || active.Status != "active" {
+		t.Fatalf("active Paper Context was not loaded: context=%+v err=%v", active, err)
+	}
+	if _, err = LoadPortfolioRuntimeContext(contextPath, root); err == nil {
+		t.Fatal("active Paper Context was accepted by the no-order rehearsal loader")
 	}
 }
 

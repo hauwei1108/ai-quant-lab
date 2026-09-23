@@ -85,6 +85,14 @@ type PortfolioSignal struct {
 func (c PortfolioRuntimeContext) SHA256() string { return c.sha256 }
 
 func LoadPortfolioRuntimeContext(path, repositoryRoot string) (PortfolioRuntimeContext, error) {
+	return loadPortfolioRuntimeContext(path, repositoryRoot, true)
+}
+
+func LoadActivePortfolioRuntimeContext(path, repositoryRoot string) (PortfolioRuntimeContext, error) {
+	return loadPortfolioRuntimeContext(path, repositoryRoot, false)
+}
+
+func loadPortfolioRuntimeContext(path, repositoryRoot string, rehearsal bool) (PortfolioRuntimeContext, error) {
 	root, rootErr := filepath.Abs(repositoryRoot)
 	target, targetErr := filepath.Abs(path)
 	relative, relErr := filepath.Rel(root, target)
@@ -97,7 +105,7 @@ func LoadPortfolioRuntimeContext(path, repositoryRoot string) (PortfolioRuntimeC
 		return PortfolioRuntimeContext{}, ErrInvalidRequest
 	}
 	var value PortfolioRuntimeContext
-	if decodeStrictPortfolioJSON(raw, &value) != nil || value.validate() != nil {
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.validate(rehearsal) != nil {
 		return PortfolioRuntimeContext{}, ErrInvalidRequest
 	}
 	expectedStatePath := "strategies/state/" + value.StrategyID + "/" + value.StrategyVersion + ".json"
@@ -147,7 +155,7 @@ func LoadPortfolioSignal(path string, context PortfolioRuntimeContext, now time.
 }
 
 func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPricePoints float64) (paperrisk.TMFPortfolioRequest, error) {
-	if c.validate() != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion || math.IsNaN(entryPricePoints) || math.IsInf(entryPricePoints, 0) || entryPricePoints <= 0 {
+	if c.validate(c.Status == "rehearsal") != nil || c.sha256 == "" || signal.sha256 == "" || signal.StrategyID != c.StrategyID || signal.StrategyVersion != c.StrategyVersion || math.IsNaN(entryPricePoints) || math.IsInf(entryPricePoints, 0) || entryPricePoints <= 0 {
 		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity("portfolio_signal", filepath.ToSlash(signal.path), signal.sha256)
@@ -178,9 +186,38 @@ func (c PortfolioRuntimeContext) OpenRequest(signal PortfolioSignal, entryPriceP
 	return paperrisk.TMFPortfolioRequest{Risk: risk, Opening: opening}, nil
 }
 
-func (c PortfolioRuntimeContext) validate() error {
+// CloseRequest binds a risk-reducing order to the exact active strategy
+// Context that owns the confirmed ledger lot. It cannot manufacture or close
+// another strategy's exposure.
+func (c PortfolioRuntimeContext) CloseRequest(held multidaypaper.Position, session multidaypaper.Session) (paperrisk.TMFPortfolioRequest, error) {
+	if c.validate(false) != nil || c.sha256 == "" || held.StrategyID != c.StrategyID || held.StrategyVersion != c.StrategyVersion || held.PlannedLossTWD != c.PlannedLossTWD || held.Contracts != 1 || held.Lane != c.Lane || held.ContractID == "" || session != multidaypaper.DaySession && session != multidaypaper.NightSession {
+		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
+	}
+	evidence, err := paperrisk.NewEvidenceIdentity("portfolio_runtime_context", filepath.ToSlash(c.path), c.sha256)
+	if err != nil {
+		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
+	}
+	identity := paperrisk.TMFProposalIdentity{TaskID: paperrisk.TMFTaskID(c.TaskID), Mode: "simulation", Product: "TMF", StrategyID: paperrisk.TMFStrategyID(c.StrategyID), StrategyVersion: paperrisk.TMFStrategyVersion(c.StrategyVersion), StrategyStatus: paperrisk.TMFStrategyStatus(c.StrategyStage)}
+	side := paperrisk.OrderSideSell
+	if held.Side == multidaypaper.Short {
+		side = paperrisk.OrderSideBuy
+	} else if held.Side != multidaypaper.Long {
+		return paperrisk.TMFPortfolioRequest{}, ErrInvalidRequest
+	}
+	return paperrisk.TMFPortfolioRequest{
+		Risk: paperrisk.TMFPolicy13Request{
+			Context: identity, Proposal: identity, Evidence: evidence, MaximumPlannedLossTWD: float64(c.PlannedLossTWD),
+			Order: paperrisk.TMFOrder{ContractID: held.ContractID, Session: paperrisk.TMFTradingSession(session), Quantity: 1, Side: side, PositionEffect: paperrisk.PositionEffectClose, PointValueTWD: 10, CostsTWD: c.RoundTripCostsTWD, EstimatedMarginTWD: 31_800},
+		},
+		CloseLane: held.Lane,
+	}, nil
+}
+
+func (c PortfolioRuntimeContext) validate(rehearsal bool) error {
 	validStage := c.StrategyStage == "provisional_paper" || c.StrategyStage == "experimental_paper" || c.StrategyStage == "validated_candidate" || c.StrategyStage == "paper"
-	if c.SchemaVersion != 1 || c.ContextID != "tmf-portfolio-runtime" || c.Version != "1.0.0" || c.Mode != "development" || c.Status != "rehearsal" || c.Product != "TMF" || !validStage || !portfolioIdentifierPattern.MatchString(c.StrategyID) || !portfolioVersionPattern.MatchString(c.StrategyVersion) || !portfolioIdentifierPattern.MatchString(c.TaskID) || !portfolioIdentifierPattern.MatchString(c.OperationalReleaseID) || c.MaximumContracts != 1 || c.PlannedLossTWD <= 0 || c.RoundTripCostsTWD < 80 || c.StopDistancePoints <= 0 || math.Abs(c.StopDistancePoints*10+c.RoundTripCostsTWD-float64(c.PlannedLossTWD)) > .000001 || c.RegimeThreshold < .6 || c.RegimeThreshold > .85 || len(c.HeldRegimes) == 0 || !c.Simulation || c.BrokerOrders || c.AutomationInitialState != "PAUSED" || c.LiveEffect != "none" || c.StrategyStateReference.Path == "" || len(c.RepositoryEvidence) == 0 {
+	modeValid := (rehearsal && c.Mode == "development" && c.Status == "rehearsal" && !c.BrokerOrders && c.AutomationInitialState == "PAUSED") ||
+		(!rehearsal && c.Mode == "paper" && c.Status == "active" && c.BrokerOrders && c.AutomationInitialState == "ACTIVE")
+	if c.SchemaVersion != 1 || c.ContextID != "tmf-portfolio-runtime" || c.Version != "1.0.0" || !modeValid || c.Product != "TMF" || !validStage || !portfolioIdentifierPattern.MatchString(c.StrategyID) || !portfolioVersionPattern.MatchString(c.StrategyVersion) || !portfolioIdentifierPattern.MatchString(c.TaskID) || !portfolioIdentifierPattern.MatchString(c.OperationalReleaseID) || c.MaximumContracts != 1 || c.PlannedLossTWD <= 0 || c.RoundTripCostsTWD < 80 || c.StopDistancePoints <= 0 || math.Abs(c.StopDistancePoints*10+c.RoundTripCostsTWD-float64(c.PlannedLossTWD)) > .000001 || c.RegimeThreshold < .6 || c.RegimeThreshold > .85 || len(c.HeldRegimes) == 0 || !c.Simulation || c.LiveEffect != "none" || c.StrategyStateReference.Path == "" || len(c.RepositoryEvidence) == 0 {
 		return ErrInvalidRequest
 	}
 	if c.ExecutionSession != multidaypaper.DaySession && c.ExecutionSession != multidaypaper.NightSession || c.Lane != multidaypaper.DayLane && c.Lane != multidaypaper.MultiDayLane || c.RegimePolicy != multidaypaper.IgnoreRegimeAfterEntry && c.RegimePolicy != multidaypaper.ExitOutsideHeldRegimes {

@@ -82,11 +82,15 @@ func TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane(t *testing.T) {
 	day := portfolioHeldPosition("day-position", multidaypaper.DayLane, "day-strategy", contract, 4_000, at.Add(-time.Hour), 1)
 	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, at.AddDate(0, 0, -3), 20)
 	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{day, multi}, AccountHighWaterTWD: 250_000}}}
+	triggered := portfolioSnapshot(at, 245_920, map[string]int{contract: 2})
+	triggered.MarkByContract[contract] = 44_600
+	afterClose := portfolioSnapshot(at, 245_920, map[string]int{contract: 1})
+	afterClose.MarkByContract[contract] = 44_600
 	broker := &portfolioBrokerFixture{
 		snapshots: []AccountSnapshot{
-			portfolioSnapshot(at, 245_920, map[string]int{contract: 2}),
-			portfolioSnapshot(at, 245_920, map[string]int{contract: 2}),
-			portfolioSnapshot(at, 245_920, map[string]int{contract: 1}),
+			triggered,
+			triggered,
+			afterClose,
 		},
 		status: filledPortfolioOrder("agent-paper-20260923-day-exit", at, 44_600),
 	}
@@ -98,7 +102,6 @@ func TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane(t *testing.T) {
 	calendar := loadAgentCalendar(t)
 	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{
 		Session: multidaypaper.DaySession, TradingDate: "2026-09-23", Calendar: &calendar,
-		LossSnapshotID: strings.Repeat("8", 64), MarkByContract: map[string]float64{contract: 44_600},
 		CloseByLane: map[multidaypaper.Lane]PortfolioLaneClose{
 			multidaypaper.DayLane: {ClientOrderID: "agent-paper-20260923-day-exit", Risk: portfolioCloseRequest(t, day.Risk)},
 		},
@@ -126,7 +129,7 @@ func TestPortfolioRuntimePollAcceptsSnapshotCapturedAfterBrokerDelay(t *testing.
 	}
 	runtime, _ := NewPortfolioRuntime(caller)
 	calendar := loadAgentCalendar(t)
-	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-09-23", Calendar: &calendar, LossSnapshotID: strings.Repeat("8", 64), MarkByContract: map[string]float64{contract: 45_000}})
+	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-09-23", Calendar: &calendar})
 	if err != nil || result.Decision.Action != "hold" || result.Runtime.State != "hold" || !result.Runtime.MultiDayHeld {
 		t.Fatalf("delayed poll=%+v err=%v", result, err)
 	}

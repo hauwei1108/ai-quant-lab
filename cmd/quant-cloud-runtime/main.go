@@ -47,7 +47,7 @@ func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string
 
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio rehearse-open")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio <action>")
 		return 2
 	}
 	command := arguments[0]
@@ -71,11 +71,15 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		if len(arguments) < 2 || arguments[1] != "rehearse-open" {
-			fmt.Fprintln(stderr, "Paper portfolio action must be rehearse-open")
+		actions := map[string]bool{"rehearse-open": true, "open": true, "recover": true, "reconcile": true, "poll-risk": true, "close-session": true, "status": true}
+		if len(arguments) < 2 || !actions[arguments[1]] {
+			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
 		}
 		dispatchCommand = arguments[1]
+		if dispatchCommand == "status" {
+			dispatchCommand = "portfolio-status"
+		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command != "serve" && command != "check" {
 		fmt.Fprintln(stderr, "command must be serve, check, paper-day, or paper-portfolio")
@@ -120,6 +124,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
 	portfolioSignalPath := flags.String("portfolio-signal", "", "versioned portfolio strategy signal JSON")
+	portfolioSession := flags.String("session", "", "portfolio trading session: day or night")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -172,6 +177,42 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		result, err := rehearsePortfolioOpen(ctx, portfolioRehearsalConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, InitializeIfMissing: *initializeIfMissing, Now: runtimeNow})
 		if err != nil {
 			fmt.Fprintln(stderr, "portfolio rehearsal failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "open":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSignalPath == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active portfolio open configuration is incomplete")
+			return 2
+		}
+		result, err := openPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio open failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "recover", "reconcile", "poll-risk", "close-session", "portfolio-status":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
+			return 2
+		}
+		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, Now: runtimeNow}
+		var result map[string]any
+		var err error
+		switch dispatchCommand {
+		case "recover":
+			result, err = recoverPortfolio(ctx, config)
+		case "reconcile":
+			result, err = reconcilePortfolio(ctx, config)
+		case "poll-risk":
+			result, err = pollPortfolioRisk(ctx, config)
+		case "close-session":
+			result, err = closePortfolioSession(ctx, config)
+		case "portfolio-status":
+			result, err = portfolioStatus(ctx, config)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio "+dispatchCommand+" failed:", err)
 			return 1
 		}
 		return encode(stdout, stderr, result)

@@ -115,6 +115,19 @@ func (s *Store) PortfolioLedger(ctx context.Context) (PortfolioLedger, bool, err
 	return readPortfolioLedger(ctx, s.db)
 }
 
+// VerifyPortfolioRelease prevents a command from creating Broker capability
+// before the canonical control plane has activated the exact release ID.
+func (s *Store) VerifyPortfolioRelease(ctx context.Context, releaseID string) error {
+	if s == nil || !validIdentifier(releaseID) {
+		return ErrConflict
+	}
+	var state string
+	if err := s.db.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", releaseID).Scan(&state); err != nil || state != "canary" {
+		return fmt.Errorf("%w: an active Paper release is required", ErrConflict)
+	}
+	return nil
+}
+
 type ledgerReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
