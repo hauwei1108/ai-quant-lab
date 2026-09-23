@@ -55,6 +55,7 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(rehearsal["status"], "development_only_release_pending")
         self.assertEqual(rehearsal["context"], "workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json")
         self.assertEqual(rehearsal["command"], "quant-cloud-runtime paper-portfolio rehearse-open")
+        self.assertEqual(rehearsal["cloud_operation"], "paper-portfolio-rehearse")
         self.assertFalse(rehearsal["broker_orders"])
         self.assertEqual(rehearsal["automation_initial_state"], "PAUSED")
         self.assertEqual(rehearsal["current_paper_effect"], "none")

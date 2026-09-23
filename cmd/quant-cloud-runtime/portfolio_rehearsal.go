@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func rehearsePortfolioOpen(ctx context.Context, config portfolioRehearsalConfig)
 	})
 }
 
-func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehearsalConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
+func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehearsalConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
 	if config.RepositoryRoot == "" || config.DBPath == "" || config.ContextPath == "" || config.SignalPath == "" || config.Now == nil || newBroker == nil {
 		return nil, fmt.Errorf("portfolio rehearsal configuration is incomplete")
 	}
@@ -72,7 +73,9 @@ func rehearsePortfolioOpenWithBroker(ctx context.Context, config portfolioRehear
 		return nil, err
 	}
 	if cleanup, ok := broker.(interface{ Cleanup() error }); ok {
-		defer cleanup.Cleanup()
+		defer func() {
+			resultErr = errors.Join(resultErr, cleanup.Cleanup())
+		}()
 	}
 	entry, err := agentpaperexecution.ObservePortfolioEntry(ctx, broker, contextValue.ExecutionSession, signal.TradingDate, signal.ContractID, config.Now)
 	if err != nil {

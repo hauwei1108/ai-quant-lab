@@ -93,7 +93,7 @@ func (r *PortfolioRuntime) RehearseOpen(ctx context.Context, input PortfolioOpen
 	if r == nil {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
-	if err := validatePortfolioOpenAt(input, r.caller.config.Now()); err != nil {
+	if err := validatePortfolioRehearsal(input); err != nil {
 		return PortfolioRuntimeResult{}, err
 	}
 	evaluated, err := r.caller.Authorize(ctx, input.ClientOrderID, "", input.Risk)
@@ -108,6 +108,21 @@ func (r *PortfolioRuntime) RehearseOpen(ctx context.Context, input PortfolioOpen
 		return runtimeResult("rehearsal_cleanup_failed", ledger, false), err
 	}
 	return runtimeResult("prepared_no_submit", ledger, false), nil
+}
+
+func validatePortfolioRehearsal(input PortfolioOpenCommand) error {
+	if input.ClientOrderID == "" || input.Calendar == nil || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
+		return ErrInvalidRequest
+	}
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, agentTaipei())
+	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
+		return ErrInvalidRequest
+	}
+	_, err = input.Calendar.Window(day, string(input.Risk.Risk.Order.Session))
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	return nil
 }
 
 func validatePortfolioOpenAt(input PortfolioOpenCommand, now time.Time) error {

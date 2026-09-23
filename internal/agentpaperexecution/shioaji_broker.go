@@ -359,7 +359,16 @@ func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
 func (b *ShioajiBroker) Cleanup() error {
 	if b.rehearsalOnly {
 		var result error
-		for _, path := range []string{b.contextPath, b.marketContextPath, filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")} {
+		targets := []string{b.contextPath, b.marketContextPath, filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")}
+		for _, suffix := range paperExecutionOrderSuffixes {
+			clientOrderID := b.cycleID + "-" + suffix
+			if b.KnownOrder(clientOrderID) {
+				result = errors.Join(result, ErrBrokerStateUnknown)
+				continue
+			}
+			targets = append(targets, filepath.Join(b.workspaceRoot, "execution", "authorizations", clientOrderID+".json"))
+		}
+		for _, path := range targets {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				result = errors.Join(result, err)
 			}

@@ -556,8 +556,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("OnCalendar=Fri 2026-09-04", source)
         self.assertNotIn("paper-controls/r24/activate.json", source)
         preparation_gate = source[source.index('case "$action" in'):source.index('case "$action" in', source.index('case "$action" in') + 1)]
-        self.assertIn("rehearse|rehearse-input|prepare-release)", preparation_gate)
-        activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release)", 1)[1]
+        self.assertIn("rehearse|rehearse-input|prepare-release|portfolio-rehearse)", preparation_gate)
+        activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release|portfolio-rehearse)", 1)[1]
         self.assertIn("activate|activate-daily|replay-entry", activation_gate)
         self.assertIn('test ! -e "$RECOVERY_GATE"', activation_gate)
         self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', source)

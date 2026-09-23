@@ -91,10 +91,21 @@ func TestRehearsalAdapterOwnsPrivateContextsAndCannotSubmit(t *testing.T) {
 		t.Fatalf("rehearsal submit err=%v", err)
 	}
 	rehearsalObservation := filepath.Join(workspace, "data", "market", "realtime", rehearsalCycle+"-opening-observation.json")
+	rehearsalAuthorization := filepath.Join(workspace, "execution", "authorizations", rehearsalCycle+"-day-entry.json")
+	activeAuthorization := filepath.Join(workspace, "execution", "authorizations", "agent-paper-20260923-day-entry.json")
 	if err = os.MkdirAll(filepath.Dir(rehearsalObservation), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err = os.MkdirAll(filepath.Dir(rehearsalAuthorization), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err = os.WriteFile(rehearsalObservation, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rehearsalAuthorization, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(activeAuthorization, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err = rehearsal.Cleanup(); err != nil {
@@ -102,6 +113,12 @@ func TestRehearsalAdapterOwnsPrivateContextsAndCannotSubmit(t *testing.T) {
 	}
 	if _, err = os.Stat(rehearsalObservation); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rehearsal observation remains: %v", err)
+	}
+	if _, err = os.Stat(rehearsalAuthorization); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rehearsal authorization remains: %v", err)
+	}
+	if _, err = os.Stat(activeAuthorization); err != nil {
+		t.Fatalf("rehearsal cleanup removed active authorization: %v", err)
 	}
 	for _, path := range []string{active.contextPath, active.marketContextPath} {
 		if _, err = os.Stat(path); err != nil {

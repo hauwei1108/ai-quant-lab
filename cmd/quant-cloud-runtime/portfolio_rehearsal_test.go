@@ -17,9 +17,11 @@ import (
 )
 
 type commandPortfolioBroker struct {
-	now      time.Time
-	calls    int
-	prepared agentpaperexecution.PreparedOrder
+	now        time.Time
+	calls      int
+	prepared   agentpaperexecution.PreparedOrder
+	cleaned    bool
+	cleanupErr error
 }
 
 func (b *commandPortfolioBroker) ReferencePrice(context.Context, string) (float64, error) {
@@ -61,6 +63,10 @@ func (b *commandPortfolioBroker) DiscardPrepared(prepared agentpaperexecution.Pr
 	}
 	b.prepared = agentpaperexecution.PreparedOrder{}
 	return nil
+}
+func (b *commandPortfolioBroker) Cleanup() error {
+	b.cleaned = true
+	return b.cleanupErr
 }
 
 func TestPortfolioRehearsalCommandUsesVersionedContextWithoutBrokerOrder(t *testing.T) {
@@ -106,8 +112,16 @@ func TestPortfolioRehearsalCommandUsesVersionedContextWithoutBrokerOrder(t *test
 	broker := &commandPortfolioBroker{now: now}
 	result, err := rehearsePortfolioOpenWithBroker(context.Background(), portfolioRehearsalConfig{RepositoryRoot: root, DBPath: dbPath, ContextPath: contextPath, SignalPath: signalPath, InitializeIfMissing: true, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) { return broker, nil })
 	cycle, _ := result["cycle_id"].(string)
-	if err != nil || result["status"] != "prepared_no_submit" || result["broker_order_created"] != false || result["transaction_authority"] != false || !strings.HasPrefix(cycle, "agent-paper-replay-20260923-") || broker.calls != 2 || broker.prepared != (agentpaperexecution.PreparedOrder{}) {
+	if err != nil || result["status"] != "prepared_no_submit" || result["broker_order_created"] != false || result["transaction_authority"] != false || !strings.HasPrefix(cycle, "agent-paper-replay-20260923-") || broker.calls != 2 || broker.prepared != (agentpaperexecution.PreparedOrder{}) || !broker.cleaned {
 		t.Fatalf("result=%+v broker=%+v err=%v", result, broker, err)
+	}
+	cleanupFailure := errors.New("cleanup failed")
+	failingBroker := &commandPortfolioBroker{now: now, cleanupErr: cleanupFailure}
+	_, err = rehearsePortfolioOpenWithBroker(context.Background(), portfolioRehearsalConfig{RepositoryRoot: root, DBPath: filepath.Join(root, "runtime-cleanup.sqlite3"), ContextPath: contextPath, SignalPath: signalPath, InitializeIfMissing: true, Now: func() time.Time { return now }}, func(agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
+		return failingBroker, nil
+	})
+	if !errors.Is(err, cleanupFailure) || !failingBroker.cleaned {
+		t.Fatalf("cleanup failure was not propagated: cleaned=%v err=%v", failingBroker.cleaned, err)
 	}
 }
 

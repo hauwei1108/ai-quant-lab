@@ -156,7 +156,7 @@ func TestNightSafetyScheduleUsesExchangeWindowAndBlocksLateNewRisk(t *testing.T)
 }
 
 func TestPortfolioRuntimeRehearsalStopsBeforeBrokerOrderAndCleansIntent(t *testing.T) {
-	at := time.Date(2026, 9, 23, 10, 0, 0, 0, taipei())
+	at := time.Date(2026, 9, 23, 14, 10, 0, 0, taipei())
 	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{
 		portfolioSnapshot(at, 250_000, map[string]int{}),
 		portfolioSnapshot(at, 250_000, map[string]int{}),

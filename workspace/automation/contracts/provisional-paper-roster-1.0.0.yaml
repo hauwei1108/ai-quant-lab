@@ -24,6 +24,7 @@ portfolio_runtime_rehearsal:
   status: development_only_release_pending
   context: workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json
   command: quant-cloud-runtime paper-portfolio rehearse-open
+  cloud_operation: paper-portfolio-rehearse
   environment: development
   broker_orders: false
   automation_initial_state: PAUSED

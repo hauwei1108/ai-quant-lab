@@ -944,6 +944,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "agent-paper-status",
             "agent-paper-recovery-status",
             "agent-paper-rehearse",
+            "paper-portfolio-rehearse",
             "agent-paper-trial-deactivate",
             "agent-paper-rehearse-premarket-input",
             "agent-paper-rehearse-intraday-input",
@@ -955,6 +956,17 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
 
         self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close", str(operations))
+        self.assertIn("paper-portfolio-rehearse) sudo /usr/local/bin/aiql-agent-paper portfolio-rehearse", str(operations))
+
+        script = self.agent_paper_script
+        portfolio = script.split("run_portfolio_rehearsal() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("portfolio-rehearsal-signal.pending.json", portfolio)
+        self.assertIn("/rehearsals/portfolio-", portfolio)
+        self.assertIn("paper-portfolio rehearse-open", portfolio)
+        self.assertIn("--initialize-if-missing", portfolio)
+        self.assertIn('.broker_order_created == false', portfolio)
+        self.assertIn('.transaction_authority == false', portfolio)
+        self.assertIn('.pending_order == false', portfolio)
 
         self.assertIn(
             "agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status",

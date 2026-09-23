@@ -24,6 +24,8 @@ CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
 TRIAL_CONTROL_CONTEXT_HOST="$CONTROL_ROOT/qualified-single-day-paper-trial-context.pending.json"
 TRIAL_CONTROL_CONTEXT=/var/lib/aiql/qualified-single-day-paper-trial-context.pending.json
 REPLAY_DECISION_HOST="$CONTROL_ROOT/agent-paper-replay-decision.pending.json"
+PORTFOLIO_SIGNAL_HOST=""
+PORTFOLIO_REHEARSAL_DB_HOST=""
 PAPER_CONTAINER=$(/usr/local/bin/aiql-host container-name paper)
 OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
 AGENT_PAPER_TIMER_UNITS=(
@@ -74,9 +76,52 @@ run_ops() {
 
 cleanup_control() {
   rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT_HOST" "$TRIAL_CONTROL_CONTEXT" "$REPLAY_DECISION_HOST"
+  if test -n "$PORTFOLIO_SIGNAL_HOST"; then rm -f "$PORTFOLIO_SIGNAL_HOST"; fi
+  if test -n "$PORTFOLIO_REHEARSAL_DB_HOST"; then rm -f "$PORTFOLIO_REHEARSAL_DB_HOST" "$PORTFOLIO_REHEARSAL_DB_HOST-wal" "$PORTFOLIO_REHEARSAL_DB_HOST-shm"; fi
   if test -n "$CONTROL_OBJECT_KEY"; then
     aws s3api delete-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$CONTROL_OBJECT_KEY" >/dev/null 2>&1 || true
   fi
+}
+
+run_portfolio_rehearsal() {
+  local encoded="$1" request context_path context_sha signal_container db_container rehearsal_id output paper_image
+  (( ${#encoded} >= 1 && ${#encoded} <= 32768 )) || return 2
+  [[ "$encoded" =~ ^[A-Za-z0-9_-]+$ ]] || return 2
+  request=$(printf '%s' "$encoded" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))') || return 2
+  printf '%s' "$request" >"$CONTROL_ENVELOPE"
+  jq -e '
+    .control_schema_version == 1 and .purpose == "portfolio_rehearsal" and
+    (.context_path | type == "string" and test("^workspace/context/[A-Za-z0-9._-]+[.]json$")) and
+    (.context_sha256 | type == "string" and test("^[a-f0-9]{64}$")) and
+    (.portfolio_signal | type == "object") and
+    ((keys | sort) == ["context_path","context_sha256","control_schema_version","portfolio_signal","purpose"])
+  ' "$CONTROL_ENVELOPE" >/dev/null || return 2
+  context_path=$(jq -er '.context_path' "$CONTROL_ENVELOPE")
+  context_sha=$(jq -er '.context_sha256' "$CONTROL_ENVELOPE")
+  test "$(docker exec "$PAPER_CONTAINER" sha256sum "/opt/aiql/$context_path" | awk '{print $1}')" = "$context_sha" || return 1
+  PORTFOLIO_SIGNAL_HOST="/srv/aiql/paper/workspace/automation/portfolio-rehearsal-signal.pending.json"
+  jq -c '.portfolio_signal' "$CONTROL_ENVELOPE" >"$PORTFOLIO_SIGNAL_HOST"
+  chown 10001:aiql-runtime "$PORTFOLIO_SIGNAL_HOST"
+  chmod 0440 "$PORTFOLIO_SIGNAL_HOST"
+  signal_container=/opt/aiql/workspace/automation/portfolio-rehearsal-signal.pending.json
+  rehearsal_id=$(tr -d '-' </proc/sys/kernel/random/uuid)
+  [[ "$rehearsal_id" =~ ^[0-9a-f]{32}$ ]] || return 1
+  install -d -o 10001 -g aiql-runtime -m 0770 "$CONTROL_ROOT/rehearsals"
+  PORTFOLIO_REHEARSAL_DB_HOST="$CONTROL_ROOT/rehearsals/portfolio-$rehearsal_id.sqlite3"
+  db_container="/var/lib/aiql/rehearsals/$(basename "$PORTFOLIO_REHEARSAL_DB_HOST")"
+  paper_image=$(cat /srv/aiql/deployments/paper.current)
+  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$paper_image" || return 1
+  ensure_agent_paper_host_broker
+  output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio rehearse-open \
+    --environment development --initialize-if-missing --repository-root /opt/aiql --db "$db_container" \
+    --task-context "/opt/aiql/$context_path" --portfolio-signal "$signal_container") || return 1
+  printf '%s' "$output" | jq -e '
+    .status == "prepared_no_submit" and .broker_order_created == false and
+    .transaction_authority == false and .pending_order == false and
+    .day_lane_flat == true and .multi_day_held == false and
+    .simulation == true and .live_effect == "none"
+  ' >/dev/null || return 1
+  printf '%s\n' "$output"
 }
 
 load_control_object() {
@@ -2004,7 +2049,7 @@ case "$action" in
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input|select-strategy)
     require_healthy_paper
     ;;
-  rehearse|rehearse-input|prepare-release)
+  rehearse|rehearse-input|prepare-release|portfolio-rehearse)
     acquire_control_lock
     require_agent_paper_runtime_safe_paused
     require_healthy_paper
@@ -2019,7 +2064,7 @@ case "$action" in
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2117,6 +2162,11 @@ status)
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$CONTROL_CONTEXT"
+    ;;
+  portfolio-rehearse)
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper portfolio-rehearse REQUEST_BASE64URL" >&2; exit 2; }
+    trap cleanup_control EXIT
+    run_portfolio_rehearsal "$1"
     ;;
   install-trial-context)
     test "$#" -eq 1 || exit 2
