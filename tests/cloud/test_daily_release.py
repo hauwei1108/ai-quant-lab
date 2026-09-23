@@ -144,6 +144,65 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertEqual(result["error_code"],"daily_context_mismatch")
         self.assertNotIn("PRIVATE_VALUE",output.getvalue())
 
+    def test_child_success_forwards_only_validated_regime_shadow_evidence(self):
+        shadow = {
+            "status": "not_observed",
+            "observation": {
+                "regime_shadow_observation_schema_version": 1,
+                "status": "not_observed", "reason": "shadow_summary_unavailable",
+                "trading_date": "2026-09-23", "source_product": "TX",
+                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.0.0",
+                "spec_sha256": "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012",
+                "active_regime_observed": False,
+                "selector_effect": "none", "paper_effect": "none", "live_effect": "none",
+                "private": "PRIVATE_ACCOUNT_AND_CREDENTIAL",
+            },
+            "transaction_authority": False, "live_effect": "none",
+            "private": "PRIVATE_ACCOUNT_AND_CREDENTIAL",
+        }
+        child = Mock(returncode=0)
+        child.communicate.return_value = ("private child output\nRegime shadow rehearsal evidence " + json.dumps(shadow), "")
+        output = io.StringIO()
+        with patch.object(daily.subprocess, "Popen", return_value=child), contextlib.redirect_stdout(output):
+            daily.DailyHost.call(object(), "/usr/local/bin/aiql-agent-paper", "activate-daily", "candidate")
+        evidence = json.loads(output.getvalue())
+        self.assertEqual(evidence["status"], "regime_shadow_rehearsal_recorded")
+        self.assertEqual(evidence["observation"]["status"], "not_observed")
+        self.assertEqual(evidence["observation"]["reason"], "shadow_summary_unavailable")
+        self.assertFalse(evidence["transaction_authority"])
+        self.assertNotIn("PRIVATE", output.getvalue())
+
+        shadow["observation"]["reason"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
+        self.assertIsNone(daily.safe_regime_shadow_rehearsal("Regime shadow rehearsal evidence " + json.dumps(shadow)))
+        shadow["status"] = shadow["observation"]["status"] = "observed"
+        shadow["observation"]["reason"] = ""
+        self.assertIsNone(daily.safe_regime_shadow_rehearsal("Regime shadow rehearsal evidence " + json.dumps(shadow)))
+
+        observed = {
+            "status": "observed", "transaction_authority": False, "live_effect": "none",
+            "observation": {
+                "regime_shadow_observation_schema_version": 1, "status": "observed",
+                "trading_date": "2026-09-23", "source_product": "TX", "source_as_of": "2026-09-22",
+                "spec_id": "tmf-daily-tx-source-two-dimensional", "spec_version": "2.0.0",
+                "spec_sha256": "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012",
+                "direction": "Bull", "volatility": "Normal", "evidence_sha256": "a" * 64,
+                "active_regime_observed": True, "active_direction": "Bull", "active_volatility": "High",
+                "direction_match": True, "volatility_match": False,
+                "selector_effect": "none", "paper_effect": "none", "live_effect": "none",
+            },
+        }
+        observed_line = "Regime shadow rehearsal evidence " + json.dumps(observed)
+        self.assertIsNotNone(daily.safe_regime_shadow_rehearsal(observed_line))
+        observed["observation"]["direction_match"] = False
+        self.assertIsNone(daily.safe_regime_shadow_rehearsal("Regime shadow rehearsal evidence " + json.dumps(observed)))
+
+    def test_child_success_without_valid_shadow_evidence_fails_closed(self):
+        child = Mock(returncode=0)
+        child.communicate.return_value = ("Daily selection zero-order worker rehearsal passed", "")
+        with patch.object(daily.subprocess, "Popen", return_value=child):
+            with self.assertRaisesRegex(RuntimeError, "omitted validated regime shadow rehearsal evidence"):
+                daily.DailyHost.call(object(), "/usr/local/bin/aiql-agent-paper", "activate-daily", "candidate")
+
     def test_docker_startup_failures_keep_only_a_fixed_error_code(self):
         for message, code in (
             ('bind source path does not exist: /private/account', 'decision_mount_source_missing'),

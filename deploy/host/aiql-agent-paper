@@ -624,7 +624,7 @@ prepare_input() {
 }
 
 rehearse_agent_paper_decision() {
-  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container=""
+  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow
   local -a capture_args handoff_args
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
@@ -676,6 +676,13 @@ rehearse_agent_paper_decision() {
   if jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then
     # The real isolated worker validates DailyProposal itself. Do not send this
     # rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
+    if test "$phase" = premarket; then
+      shadow=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow \
+        --environment development --repository-root /opt/aiql --trading-date "$trading_date" \
+        --proposal "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json") || return 1
+      printf '%s' "$shadow" | jq -e '(.status=="observed" or .status=="not_observed") and .observation.selector_effect=="none" and .observation.paper_effect=="none" and .observation.live_effect=="none" and .transaction_authority==false and .live_effect=="none"' >/dev/null || return 1
+      printf 'Regime shadow rehearsal evidence %s\n' "$shadow"
+    fi
     echo "Daily selection zero-order worker rehearsal passed release_id=$release_id phase=$phase"
     rm -rf "$qa_root"
     return 0
@@ -917,8 +924,25 @@ restore_daily_selection() {
   result=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day restore-decision \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql \
     --task-context "$context_path" --trading-date "$day" --phase "$phase") || return 1
-  if test "$(printf '%s' "$result" | jq -er '.restored')" = true; then return 0; fi
+  if test "$(printf '%s' "$result" | jq -er '.restored')" = true; then
+    if test "$phase" = premarket; then systemctl start --no-block aiql-agent-paper-regime-shadow.service >/dev/null 2>&1 || true; fi
+    return 0
+  fi
   return 3
+}
+
+record_regime_shadow() {
+  local trading_date directory proposal result
+  local -a args
+  trading_date=$(TZ=Asia/Taipei date +%F)
+  directory="$INBOX_ROOT/$trading_date"
+  proposal="$directory/premarket.proposal.json"
+  args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow
+    --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --trading-date "$trading_date")
+  test -s "$proposal" || return 1
+  args+=(--proposal "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.proposal.json")
+  result=$("${args[@]}") || return 1
+  printf '%s' "$result" | jq -e '(.status=="observed" or .status=="not_observed") and (.canonical_replay==true or .canonical_replay==false) and .observation.selector_effect=="none" and .observation.paper_effect=="none" and .observation.live_effect=="none" and .transaction_authority==false and .live_effect=="none"' >/dev/null || return 1
 }
 
 accept_daily_selection() {
@@ -933,6 +957,7 @@ accept_daily_selection() {
     --proposal "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$day/$phase.proposal.json")
   if test "$phase" = intraday; then args+=(--premarket-decision "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$day/premarket.json"); fi
   "${args[@]}" >/dev/null
+  if test "$phase" = premarket; then systemctl start --no-block aiql-agent-paper-regime-shadow.service >/dev/null 2>&1 || true; fi
 }
 
 create_agent_paper_decision() {
@@ -1807,6 +1832,19 @@ ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session
 ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert session'
 TimeoutStartSec=__AIQL_SESSION_TIMEOUT_SECONDS__s
 AGENT_PAPER_SESSION_SERVICE
+  cat >/etc/systemd/system/aiql-agent-paper-regime-shadow.service <<'AGENT_PAPER_REGIME_SHADOW_SERVICE'
+[Unit]
+Description=Record passive TX-derived TMF Regime shadow after accepted premarket selection
+After=docker.service network-online.target aiql-agent-paper-decision-premarket.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper regime-shadow
+TimeoutStartSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+AGENT_PAPER_REGIME_SHADOW_SERVICE
   cat >/etc/systemd/system/aiql-agent-paper-failure-safety.service <<'AGENT_PAPER_FAILURE_SAFETY_SERVICE'
 [Unit]
 Description=Immediately flatten and reconcile after Agent Paper session failure
@@ -2046,6 +2084,11 @@ case "$action" in
     flock -x 6
     require_healthy_paper
     ;;
+  regime-shadow)
+    exec 8>/var/lib/aiql-host/regime-shadow.lock
+    flock -x 8
+    require_healthy_paper
+    ;;
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input|select-strategy)
     require_healthy_paper
     ;;
@@ -2064,7 +2107,7 @@ case "$action" in
     ;;
   alert|status|timeline) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, regime-shadow, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2142,6 +2185,10 @@ status)
   decide-intraday)
     test "$#" -eq 0 || exit 2
     create_agent_paper_decision intraday
+    ;;
+  regime-shadow)
+    test "$#" -eq 0 || exit 2
+    record_regime_shadow
     ;;
   trial-decide-premarket)
     test "$#" -eq 0 || exit 2
