@@ -283,6 +283,14 @@ workspace/research/cycles/research-20260916-tmf-paper-day-candidates/**/*.yaml -
 workspace/research/cycles/research-20260915-bull-trend-paper-stop/*.yaml -text
 workspace/context/tmf-paper-candidate-preparation-20260916.yaml -text
 
+# Provisional sector portfolio rehearsal binds these exact bytes across Windows and Linux.
+strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.0.json -text
+strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.0.yaml -text
+workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json -text
+workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/paper/tmf-sector-relative-sideway-reversal-contract-0.1.0.yaml -text
+workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml -text
+workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md -text
+
 workspace/validation/provisional-paper/tmf-government-bank-support-sideway-rebound-provisional-0.1.0.json -text
 strategies/library/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.yaml -text
 strategies/state/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.json -text

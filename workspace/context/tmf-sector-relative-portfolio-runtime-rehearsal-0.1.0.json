@@ -29,24 +29,24 @@
   "operational_release_id": "portfolio-rehearsal-sector-0.1.0",
   "strategy_state_reference": {
     "path": "strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.0.json",
-    "sha256": "dcaadd8f2566a27d405e3d7fbc2bc27990cd56316ab8acdc10a593ffe5ed0abb"
+    "sha256": "05a35a519dbe540fba0a2431d068747b21d2867a85fd23215d5036e77d0b9278"
   },
   "repository_evidence": [
     {
       "path": "strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.0.yaml",
-      "sha256": "6e72c4f6c7ca33aa8d4dc7fceb3e1b4fc4065612e7508e0cab215a3ed20fc23a"
+      "sha256": "35c7fb1c214473ee5f6e2608f2dbe3dca57f46a3b390cb300d9b5c8b44f6cb2e"
     },
     {
       "path": "workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json",
-      "sha256": "c7b643c03efcc37435cea4610e6b4e29849015637a28015a67c662c9abf999af"
+      "sha256": "64e04728764830dc3102a1580e1e5bde8fe31e2753049ed119ad86692f371c1a"
     },
     {
       "path": "workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/paper/tmf-sector-relative-sideway-reversal-contract-0.1.0.yaml",
-      "sha256": "ec9fc9b0fc542ae07e277b47cbc4a23a8fc6a06f3ab5b79f823136c33b2951b8"
+      "sha256": "b072dd7227f60e9f381e9158997a10fb0b615a0ba0e9eb84bee8ff092f8273cc"
     },
     {
       "path": "workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml",
-      "sha256": "4c2f553279b8e95f935e56583466258605ec5c5c62767d6a5d3a1b6658deba0f"
+      "sha256": "fc892a61fb69ee03fe695eacea3c820636accda8c13e5d4743d7e4a32df7c1e1"
     },
     {
       "path": "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md",
