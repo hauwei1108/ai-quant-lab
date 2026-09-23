@@ -1,0 +1,97 @@
+market_research_hypothesis_schema_version: 1
+hypothesis_id: tmf-regime-selection-policy
+version: 0.1.0
+created_at: 2026-09-23T11:50:00+08:00
+owner: Research Agent
+status: frozen_before_new_results
+mode: research
+research_role: market_regime_and_strategy_selection_diagnostic
+claim:
+  source: TX prior-completed daily prices can describe the common TX/TMF market state with materially fewer uncertain observations and without materially changing determinate TMF labels.
+  routing: Strategy-specific continuous fit can improve cost-adjusted opportunity selection relative to the current hard regime gate without changing strategy entry, exit, holding, costs or risk.
+market:
+  state_source_candidates: [TMF, TX]
+  outcome_product: TMF
+  state_session: completed_day
+  outcome_session: next_complete_day
+  decision_time: premarket
+base_regime:
+  specification:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+    sha256: 0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c
+  direction:
+    close_sma_window: 120
+    return_lookback: 60
+    bull_minimum_return: 0.05
+    bear_maximum_return: -0.05
+  volatility:
+    realized_window: 20
+    trailing_reference_window: 252
+    low_percentile: 0.30
+    high_percentile: 0.70
+  source_comparison_changes_thresholds: false
+continuous_features:
+  fields:
+    - hard_regime_eligible
+    - continuous_direction_fit
+    - volatility_percentile
+  future_information_allowed: false
+  parameter_search: forbidden
+source_coverage_gates:
+  minimum_paired_next_day_outcomes: 350
+  minimum_both_sources_determinate: 180
+  minimum_tmf_uncertain_tx_determinate_reduction: 100
+source_equivalence_gates:
+  minimum_direction_agreement_when_both_determinate: 0.95
+  minimum_full_key_agreement_when_both_determinate: 0.90
+hard_label_utility_gates:
+  bull_minus_bear_median_next_day_return: 0.001
+  high_divided_by_low_median_normalized_range: 1.10
+  directional_minus_sideway_median_efficiency: 0.05
+  effect_direction_must_repeat_each_window: true
+paired_policy_comparison:
+  policies: [ungated_raw_opportunity, current_hard_regime, frozen_continuous_fit]
+  subjects:
+    - strategy_id: tx-bear-opening-vwap-acceptance-short
+      mechanism: trend_continuation
+      cost_points_per_side: [6, 8]
+    - strategy_id: tmf-sector-relative-sideway-reversal-provisional
+      version: 0.1.1
+      mechanism: sideway_reversal
+      cost_points_per_side: [6, 8]
+  continuous_scores:
+    trend_continuation:
+      direction_fit_weight: 0.80
+      volatility_fit_weight: 0.20
+      threshold: 0.70
+    sideway_reversal:
+      direction_fit_weight: 0.70
+      volatility_fit_weight: 0.30
+      threshold: 0.60
+  pass_requires:
+    - Frozen continuous fit has positive incremental net PnL versus current hard regime in every declared window.
+    - Stress-cost net PnL remains positive.
+    - Net PnL remains positive after removing the largest winner.
+    - Maximum drawdown is no worse than current hard regime.
+    - Every policy uses the identical raw opportunity universe and execution outcomes.
+sample_plan:
+  source_history_start: 2019-01-02
+  tmf_overlap_start: 2024-07-29
+  frozen_data_end: 2026-09-01
+  overlap_1: 2024-07-29 through 2025-08-19
+  overlap_2: 2025-08-20 through 2026-09-01
+  prospective_shadow_start: 2026-09-24
+data_reuse_disclosure:
+  current_regime_history_seen: true
+  subject_strategy_history_seen: true
+  final_2025_2026_history_opened_by_prior_research: true
+  independent_oos_claim_allowed: false
+  evaluation_use: exploratory_only_and_prospective_required
+stop_conditions:
+  - Source coverage or equivalence gates fail.
+  - Raw opportunities excluded by the current regime cannot be reconstructed with the exact original execution and costs.
+  - Any feature, weight, threshold, cost or window would need post-result adjustment.
+  - A strategy comparison lacks complete paired outcomes.
+authority: {market_regime_spec: false, strategy: false, signal: false, qualification: false, paper: false, risk: false, broker: false, automation: false, deployment: false, live: false}

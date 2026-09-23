@@ -14,6 +14,10 @@ AWS Development 的 `backtest run` 將成功與完整性失敗 Run 的最小摘�
 
 `backtest compare-policies --plan <yaml> --dataset <json>` 比較同一組原始交易機會下的 baseline、simple_rule 與 small_model 預測。Plan 固定 `mode: research`、`qualification_authority: false`、三個 policy 名稱、`minimum_paired_observations`、`round_trip_cost_points` 與 `point_value_twd`。每筆機會提供唯一 `opportunity_id`、`features_as_of`、`decision_at`、`outcome_at`、`model_training_end`、固定策略的 `gross_pnl_points`，以及三個 policy 的布林 `selected`。
 
+`backtest regime-selection-diagnostic --plan <yaml> --output <json>` 對事前凍結的 TMF Regime 選擇研究，比較 TMF-native 與 TX-derived 的相同 v1 門檻。它只使用已完成日資料，輸出 determinate Coverage、兩來源標籤一致率、轉換／停留診斷，以及 TX-derived 標籤對下一完整 TMF 日盤報酬、範圍與方向效率的分組效果。命令不計算策略 PnL、不產生 Signal，也不修改活動 Regime、Paper 名單或 Live 權限。
+
+`backtest prepare-regime-policy-comparison --research-plan <yaml> --comparison-contract <yaml> --run <bt-id> --mechanism trend_continuation|sideway_reversal --round-trip-cost-points 12|16 --output-dir <cycle-path>` 只接受已通過來源 Coverage／一致率、版本化公式與完整 `opportunity_log`，建立相同原始機會下的 ungated baseline、現行硬 Regime 與凍結連續分數資料。任何原始特徵缺漏會整批失敗為不可衡量，不得省略機會；Run 未涵蓋契約窗口也會拒絕。它會綁定成本、來源雜湊及時間窗口，再交給 `compare-policies`；結果只供探索，不授予 Strategy、Paper 或 Live 資格。
+
 Plan 的 `source_bindings` 必須以相對路徑與 SHA-256 綁定四份 JSON：`opportunity_universe`（完整機會集合）、`feature_spec`（一至三個數值特徵）、`simple_rule`（單一門檻）及 `small_model`（`linear_score`、固定係數、截距、門檻與訓練截止時間）。Dataset 的機會、時間、損益與特徵必須符合來源，程式會重新計算規則與模型選擇，拒絕偽造預測或事後刪除機會；格式範例見 `tools/backtest/tests/test_policy_comparison.py`。
 
 資料必須先於決策、模型訓練必須早於被比較的決策。缺來源或預測時整組回報 `not_measurable`。輸出交易次數、成本、淨損益、回撤、移除最佳機會後損益與相對 baseline 的差額。來源雜湊只證明檔案一致，歷史凍結時間尚無外部佐證，故 `freeze_timing_externally_attested=false`；結果只供探索，不能據此宣稱樣本外優勢。工具不自行訓練或替 Agent 選模型，也不授予策略、Paper 或 Live 資格。

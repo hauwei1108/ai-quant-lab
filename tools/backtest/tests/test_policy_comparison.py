@@ -20,10 +20,13 @@ def sources(data=None):
 
 class PolicyComparisonTests(unittest.TestCase):
     def test_same_opportunities_costs_and_drawdown(self):
-        result=compare(PLAN,rows(),sources())
+        plan={**PLAN,"windows":[{"name":"first","start":"2025-01-02T00:00:00+08:00","end":"2025-01-02T23:59:59+08:00"}]}
+        result=compare(plan,rows(),sources())
         self.assertEqual(result["comparison"]["baseline"]["net_pnl_twd"],-40)
         self.assertEqual(result["comparison"]["baseline"]["maximum_drawdown_twd"],-220)
         self.assertEqual(result["comparison"]["small_model"]["incremental_net_pnl_twd"],220)
+        self.assertEqual(result["comparison"]["small_model"]["incremental_vs_current_hard_regime_twd"],0)
+        self.assertEqual(result["windows"]["first"]["comparison"]["baseline"]["net_pnl_twd"],180)
         self.assertFalse(result["qualification_authority"])
     def test_missing_prediction_is_not_silently_dropped(self):
         data=rows();del data[1]["selected"]["small_model"]
@@ -42,3 +45,7 @@ class PolicyComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError):compare(PLAN,rows()[:1],sources())
         data=rows();data[1]["selected"]["small_model"]=True
         with self.assertRaises(ValueError):compare(PLAN,data,sources())
+
+    def test_windows_must_be_ordered_and_disjoint(self):
+        plan={**PLAN,"windows":[{"name":"later","start":"2025-01-03T00:00:00+08:00","end":"2025-01-04T00:00:00+08:00"},{"name":"overlap","start":"2025-01-03T12:00:00+08:00","end":"2025-01-05T00:00:00+08:00"}]}
+        with self.assertRaises(ValueError):compare(plan,rows(),sources())

@@ -947,7 +947,7 @@ tools:
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 3.4.0
+    engine_version: 3.5.0
     market_regime_research:
       coverage_command: regime-coverage
       diagnostic_command: regime-diagnostic
@@ -956,6 +956,17 @@ tools:
       strategy_performance_metrics: forbidden
       strategy_signal: forbidden
       lifecycle_effect: none
+    regime_selection_research:
+      diagnostic_command: regime-selection-diagnostic
+      comparison_prepare_command: prepare-regime-policy-comparison
+      comparison_command: compare-policies
+      frozen_plan: tmf-regime-selection-policy@0.1.0
+      sources: [TMF_native, TX_derived]
+      thresholds_changed_during_source_comparison: false
+      strategy_performance_metrics: forbidden
+      strategy_signal: forbidden
+      paper_effect: none
+      live_effect: none
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

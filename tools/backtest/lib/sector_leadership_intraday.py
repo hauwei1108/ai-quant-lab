@@ -10,7 +10,6 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-
 class SectorLeadershipIntradayError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -624,7 +623,7 @@ def evaluate_sector_relative_reversal_intraday(
     ordered = sorted(sector_rows, key=lambda x: str(x.get("date"))); relative=[]
     for prior,row in zip(ordered,ordered[1:]):
         relative.append((_day(row["date"]), float(row["electronic_total_return_index"])/float(prior["electronic_total_return_index"])-float(row["financial_insurance_total_return_index"])/float(prior["financial_insurance_total_return_index"])))
-    rel_index={day.isoformat():i for i,(day,_) in enumerate(relative)}; cost=float(config["cost_points_per_side"]); trades=[]; reference_ready=0; extreme_ready=0; regime_ready=0; execution_ready=0; holdout_tag_counts=defaultdict(int)
+    rel_index={day.isoformat():i for i,(day,_) in enumerate(relative)}; cost=float(config["cost_points_per_side"]); trades=[]; opportunities=[]; reference_ready=0; extreme_ready=0; regime_ready=0; execution_ready=0; holdout_tag_counts=defaultdict(int)
     for i,signal in enumerate(series[:-1]):
         sd=_day(signal["date"]); execution=series[i+1]; ed=_day(execution["date"])
         if sd<evaluation_start or ed>evaluation_end: continue
@@ -637,11 +636,10 @@ def evaluate_sector_relative_reversal_intraday(
         extreme_ready+=1
         tag=regime_tags[i-1] if i>0 else {}
         holdout_tag_counts[f"{tag.get('direction')}|{tag.get('volatility')}"]+=1
-        if tag.get("direction")!="Sideway" or tag.get("volatility") not in {"Low","Normal"}: continue
-        regime_ready+=1
+        hard_regime_eligible = tag.get("direction")=="Sideway" and tag.get("volatility") in {"Low","Normal"}
         if ed<=sd or (ed-sd).days>4 or signal.get("contract")!=execution.get("contract"): continue
         if any(x.get("trading_days_to_last_trading_day") is None or int(x["trading_days_to_last_trading_day"])<=3 for x in (signal,execution)): continue
-        execution_ready+=1; entry=float(execution["open"]); exit_price=float(execution["close"]); stop_triggered=False
+        entry=float(execution["open"]); exit_price=float(execution["close"]); stop_triggered=False
         if transfer:
             stop=entry-380 if position>0 else entry+380
             stop_triggered=float(execution["low"])<=stop if position>0 else float(execution["high"])>=stop
@@ -654,6 +652,9 @@ def evaluate_sector_relative_reversal_intraday(
             terminal_close=float(minute_days[ed.isoformat()][-1]["close"])
             comparison = {"prior_daily_close_net_points":original_net,"paired_1345_net_points":position*(paired_exit-entry)-2*cost,"exit_price_proxy":exit_price,"force_flat_at":"13:43","daily_terminal_close":float(execution["close"]),"minute_terminal_close":terminal_close,"terminal_close_difference":terminal_close-float(execution["close"]),"terminal_close_difference_cause":"UNKNOWN" if terminal_close!=float(execution["close"]) else "not_applicable","entry_assumption":"frozen_daily_open_not_prospective_limit_fill","exit_assumption":"last_bar_strictly_before_deadline_close_or_causal_stop"}
         gross=position*(exit_price-entry); net=gross-2*cost
+        opportunities.append({"opportunity_id":f"sector-relative-{ed.isoformat()}","strategy_id":"tmf-sector-relative-sideway-reversal-provisional","strategy_version":str(hypothesis["version"]),"mechanism":"sideway_reversal","features_as_of":f"{sd.isoformat()}T13:45:00+08:00","decision_at":f"{ed.isoformat()}T08:15:00+08:00","outcome_at":f"{ed.isoformat()}T13:43:00+08:00" if earlier_exit else f"{ed.isoformat()}T13:45:00+08:00","gross_pnl_points":gross,"policy_evidence":{"hard_regime_eligible":1.0 if hard_regime_eligible else 0.0,"trailing_return_60":tag.get("evidence",{}).get("trailing_return"),"sma120_distance_fraction":tag.get("evidence",{}).get("sma_distance_fraction"),"volatility_percentile":tag.get("evidence",{}).get("volatility_percentile")},"regime_direction":str(tag.get("direction")),"regime_volatility":str(tag.get("volatility"))})
+        if not hard_regime_eligible: continue
+        regime_ready+=1; execution_ready+=1
         trades.append({"signal_date":sd.isoformat(),"entry_date":ed.isoformat(),"direction":"long" if position>0 else "short","regime_direction":"Sideway","regime_volatility":str(tag["volatility"]),"gross_pnl_points":gross,"total_cost_points":2*cost,"net_pnl_points":net,"stop_triggered":stop_triggered,"end_of_day_position":0,**comparison})
     ranges=({"tmf_available":(date(2024,7,29),date(2026,8,19))} if transfer else {"final_holdout":(date(2025,8,20),date(2026,8,19))} if holdout else {"ai_era_oos_1":(date(2023,1,3),date(2024,6,28)),"ai_era_oos_2":(date(2024,7,1),date(2025,8,19))})
     counts={name:sum(start<=_day(t["signal_date"]) and _day(t["entry_date"])<=end for t in trades) for name,(start,end) in ranges.items()}
@@ -668,4 +669,4 @@ def evaluate_sector_relative_reversal_intraday(
             raise SectorLeadershipIntradayError("sector_exit_baseline_reproduction_failed","The published 33-trade TMF baseline summary was not reproduced")
         fingerprint=hashlib.sha256(json.dumps([(t["signal_date"],t["entry_date"],t["direction"]) for t in trades],separators=(",",":")).encode()).hexdigest()
         for trade in trades: trade["recomputed_sample_sha256"]=fingerprint
-    return {"metrics":{"round_trips":n,"long_round_trips":long_n,"short_round_trips":short_n,"gross_pnl_points":sum(t["gross_pnl_points"] for t in trades),"total_cost_points":2*n*cost,"net_pnl_points":total,"win_rate":sum(v>0 for v in values)/n if n else None,"largest_winner_pnl_points":best if values else None,"largest_winner_share_of_positive_pnl":best/positive if values and positive else None,"net_without_largest_winner_points":total-best if values else None,"end_of_day_open_positions":0},"round_trip_log":trades,"recent_oos_window_metrics":winmetrics,"direction_evidence":{"long":{"round_trips":long_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="long")},"short":{"round_trips":short_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="short")}},"coverage_reproduction":{"eligible_regime_observations":n,"eligible_long_events":long_n,"eligible_short_events":short_n,"recent_window_event_counts":counts},"integrity":{"future_sector_observations_used":0,"post_sealed_history_observations_used":0,"forbidden_regime_exposures":0,"overnight_exposure_observations":0,"end_of_day_open_positions":0},"warnings":["Final holdout opened once; no Strategy, Paper, Risk, Broker, or Live authority" if holdout else "Exploratory sector-relative performance only; no Strategy, Paper, Risk, Broker, or Live authority"]}
+    return {"metrics":{"round_trips":n,"long_round_trips":long_n,"short_round_trips":short_n,"gross_pnl_points":sum(t["gross_pnl_points"] for t in trades),"total_cost_points":2*n*cost,"net_pnl_points":total,"win_rate":sum(v>0 for v in values)/n if n else None,"largest_winner_pnl_points":best if values else None,"largest_winner_share_of_positive_pnl":best/positive if values and positive else None,"net_without_largest_winner_points":total-best if values else None,"end_of_day_open_positions":0},"round_trip_log":trades,"opportunity_log":opportunities,"recent_oos_window_metrics":winmetrics,"direction_evidence":{"long":{"round_trips":long_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="long")},"short":{"round_trips":short_n,"net_pnl_points":sum(t["net_pnl_points"] for t in trades if t["direction"]=="short")}},"coverage_reproduction":{"eligible_regime_observations":n,"eligible_long_events":long_n,"eligible_short_events":short_n,"recent_window_event_counts":counts},"integrity":{"future_sector_observations_used":0,"post_sealed_history_observations_used":0,"forbidden_regime_exposures":0,"overnight_exposure_observations":0,"end_of_day_open_positions":0},"warnings":["Final holdout opened once; no Strategy, Paper, Risk, Broker, or Live authority" if holdout else "Exploratory sector-relative performance only; no Strategy, Paper, Risk, Broker, or Live authority"]}

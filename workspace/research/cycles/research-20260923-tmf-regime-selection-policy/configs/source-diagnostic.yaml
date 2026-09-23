@@ -1,0 +1,30 @@
+market_research_config_schema_version: 1
+config_id: tmf-regime-selection-source-diagnostic
+status: frozen_for_reproduction_only
+mode: research
+research_engine_id: tmf-regime-selection-source-diagnostic
+tx_product: TX
+tmf_product: TMF
+session: day
+source_history_start: 2019-01-02
+tmf_overlap_start: 2024-07-29
+evaluation_end: 2026-09-01
+recent_windows:
+  - {name: overlap_1, start: 2024-07-29, end: 2025-08-19}
+  - {name: overlap_2, start: 2025-08-20, end: 2026-09-01}
+minimum_paired_next_day_outcomes: 350
+minimum_both_sources_determinate: 180
+minimum_tmf_uncertain_tx_determinate_reduction: 100
+minimum_direction_agreement_when_both_determinate: 0.95
+minimum_full_key_agreement_when_both_determinate: 0.90
+bull_minus_bear_median_next_day_return: 0.001
+high_divided_by_low_median_normalized_range: 1.10
+directional_minus_sideway_median_efficiency: 0.05
+effect_direction_must_repeat_each_window: true
+parameter_search: forbidden
+strategy_performance_metrics: forbidden
+prospective_shadow: {start: 2026-09-24, access: future_only}
+market_data_sha256: a9393e844ed17ecdd0d8b2c312b57fe5b2c6841d74c7bc163e4a44ae84bd2958
+market_data_binding_timing: after_first_exploratory_result
+independent_oos_claim_allowed: false
+effects: {strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

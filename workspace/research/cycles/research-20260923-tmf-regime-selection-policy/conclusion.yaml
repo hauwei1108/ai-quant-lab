@@ -1,0 +1,101 @@
+market_research_conclusion_schema_version: 1
+cycle_id: research-20260923-tmf-regime-selection-policy
+created_at: 2026-09-23T12:18:00+08:00
+owner: Research Agent
+status: completed
+decision: tx_derived_source_candidate_for_shadow_continuous_policy_not_measurable
+plain_language_conclusion: >-
+  TX 與 TMF 都可判斷時，方向完全一致、完整 Regime 一致率 96.17%；TX 來源另外恢復 269 個
+  因 TMF 短歷史而 uncertain 的隔日觀察，因此 TX 前一完整日值得成為新版共同市場狀態的前瞻
+  Shadow 候選。現行 High/Low 與 Sideway 分類分別通過隔日區間及方向效率診斷。連續適配比較因
+  Bear VWAP 有缺漏特徵、Sideway reversal 未涵蓋凍結到 9/1 的窗口而不可衡量；沒有證據可替換目前硬 Gate。
+context: workspace/context/tmf-regime-selection-policy-research-1.0.0.yaml
+source_diagnostic:
+  artifact: diagnostics/source-diagnostic.json
+  artifact_sha256: f28f9a41da1feeb524f30ff1ab1e518b4221a1e1ed56fdcda95e9191f5560553
+  evaluation_use: post_result_reproduction_only
+  market_data_sha256: a9393e844ed17ecdd0d8b2c312b57fe5b2c6841d74c7bc163e4a44ae84bd2958
+  market_data_binding_timing: after_first_exploratory_result
+  decision: tx_derived_source_supported_hard_label_utility_rejected
+  coverage:
+    paired_next_day_outcomes: 504
+    tx_determinate: 504
+    tmf_determinate: 235
+    both_sources_determinate: 235
+    tmf_uncertain_tx_determinate: 269
+  agreement_when_both_determinate:
+    direction: 1.0
+    full_regime_key: 0.9617021276595744
+  overall_market_outcomes:
+    bull_minus_bear_median_next_day_return: 0.0015204185903542333
+    high_divided_by_low_median_normalized_range: 1.2963843298218174
+    directional_minus_sideway_median_efficiency: 0.11211072664359856
+  gates:
+    coverage: passed
+    source_equivalence: passed
+    direction_label_utility: failed_second_window_had_no_bear_observation
+    volatility_label_utility: passed
+    sideway_label_utility: passed
+paired_policy_comparisons:
+  contract: configs/policy-comparison-contract.yaml
+  status: not_measurable
+  independent_oos_claim: forbidden
+  bear_vwap:
+    subject: tx-bear-opening-vwap-acceptance-short@0.1.0
+    reproduction_run_id: bt-dbff9e222a4c921b0ca2
+    reproduction_run_artifact_sha256: 97834ae19a98d56770a3ae44a946c868a0b19c072a1622a2c1e7d2de4abde461
+    attempted_round_trip_cost_points: [12, 16]
+    result: not_measurable
+    blocker: At least one raw opportunity lacks the complete continuous feature prediction; the Tool rejected the whole universe instead of dropping it.
+  sector_relative:
+    subject: tmf-sector-relative-sideway-reversal-provisional@0.1.1
+    reproduction_run_id: bt-d6cc3f76236f40722933
+    reproduction_run_artifact_sha256: 9718ef9f94e9c4fcea06eb583e774c8235e1404f73c250d54066fb14471e489f
+    attempted_round_trip_cost_points: [12]
+    result: not_measurable
+    blocker: Frozen Run ends 2026-08-19 but the approved comparison window ends 2026-09-01; the Tool rejected the shorter substitute.
+  invalidated_first_pass:
+    status: excluded_from_conclusion
+    reasons:
+      - Only the 16-point round-trip stress cost was initially compared.
+      - Incremental PnL was initially reported against ungated baseline instead of the current hard Regime.
+      - The sector comparison silently used the shorter 2026-08-19 window.
+      - The exact feature transform was not fully versioned before the first result.
+interpretation:
+  - TMF 自身短歷史造成的 uncertain 是資料來源問題，不是市場真的不可分類；TX 是同指數且結算規則相同的較長共同狀態來源。
+  - High/Low 能分離下一日盤區間，Sideway 能分離較低方向效率；這兩個維度不應因方向 Gate 證據不足而一起移除。
+  - 一般市場方向標籤不能被解讀為保證下一日報酬方向；策略專屬硬 Gate 在新的完整配對證據出現前維持不變。
+  - 連續分數比較沒有完整、同窗口、無缺漏的機會集合，因此不能宣稱優於或劣於現行 Gate，也不能調權重或門檻救援。
+recommendation:
+  market_regime_v2:
+    source: prior_completed_TX_day
+    product_interpretation: common_TX_TMF_underlying_market_state
+    direction_thresholds: unchanged_from_v1
+    volatility_thresholds: unchanged_from_v1
+    final_decider: Market Agent
+    insufficient_or_conflicting_data: uncertain
+  strategy_selection:
+    keep_strategy_specific_hard_regime_eligibility: true
+    universal_continuous_score: not_measurable_keep_current_hard_gates
+    no_matching_strategy: cash
+    intraday_strategy_switch: forbidden
+  next_evidence:
+    - Version and shadow TX-derived versus TMF-native daily labels prospectively before changing the active Paper Regime contract.
+    - Continue recording each strategy's own selected and rejected opportunities; do not infer one universal direction-to-strategy mapping.
+limitations:
+  - Market data digest was bound only after the first exploratory source result; the final diagnostic is reproduction-only, not independent OOS or Qualification.
+  - All historical subject performance was previously seen; the paired continuous-policy comparison is not measurable.
+  - Bear VWAP is TX research and does not establish authentic TMF execution transfer.
+  - Sector-relative Run ends before the approved overlap_2 end; a shorter window is not substituted.
+  - Bear VWAP has incomplete continuous features for at least one raw opportunity; no opportunity is silently removed.
+independent_review:
+  standards:
+    actor: /root/standards_review
+    initial_findings: 5
+    remaining_findings_after_fix: 0
+  specification:
+    actor: /root/spec_review
+    initial_findings: 4
+    remaining_findings_after_fix: 0
+effects: {active_market_regime: none, strategy: none, signal: none, qualification: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+next_step: Owner confirms whether to version the TX-derived TMF Regime and run prospective shadow without changing the currently active Paper selector.

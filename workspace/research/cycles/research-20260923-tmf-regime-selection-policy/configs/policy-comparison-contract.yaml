@@ -1,0 +1,67 @@
+regime_policy_comparison_contract_schema_version: 1
+contract_id: tmf-regime-selection-policy-comparison
+version: 0.1.0
+created_at: 2026-09-23T12:28:00+08:00
+status: post_result_reproduction_only
+freeze_timing:
+  opportunity_counts_seen: true
+  first_comparison_results_seen: true
+  independent_oos_claim_allowed: false
+  purpose: Correct and reproduce the exploratory comparison after independent review; it cannot support adoption.
+source_research:
+  plan: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/research-plan.yaml
+  plan_sha256: 376a49c068a7f0ea9827d7557e77deea6df1bbc670779a7b35e93c6692344ecf
+  diagnostic: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/diagnostics/source-diagnostic.json
+  diagnostic_sha256: f28f9a41da1feeb524f30ff1ab1e518b4221a1e1ed56fdcda95e9191f5560553
+raw_features:
+  - hard_regime_eligible
+  - trailing_return_60
+  - sma120_distance_fraction
+  - volatility_percentile
+derived_features:
+  - hard_regime_eligible
+  - continuous_direction_fit
+  - volatility_percentile
+direction_fit:
+  trend_continuation:
+    operator: minimum_clamped_negative_ratio
+    inputs: [trailing_return_60, sma120_distance_fraction]
+    scale: 0.05
+  sideway_reversal:
+    operator: one_minus_max_clamped_absolute_ratio
+    inputs: [trailing_return_60, sma120_distance_fraction]
+    scale: 0.05
+models:
+  trend_continuation:
+    coefficients: {hard_regime_eligible: 0.0, continuous_direction_fit: 0.80, volatility_percentile: 0.20}
+    intercept: 0.0
+    threshold: 0.70
+    defined_through: 2020-03-22T13:45:00+08:00
+  sideway_reversal:
+    coefficients: {hard_regime_eligible: 0.0, continuous_direction_fit: 0.70, volatility_percentile: -0.30}
+    intercept: 0.30
+    threshold: 0.60
+    defined_through: 2024-07-28T13:45:00+08:00
+costs:
+  round_trip_points: [12, 16]
+subjects:
+  trend_continuation:
+    run_strategy_id: tx-bear-opening-vwap-acceptance-short
+    reported_strategy_id: tx-bear-opening-vwap-acceptance-short
+    version: 0.1.0
+    point_value_twd: 200
+    required_evaluation_end: 2025-08-19
+    windows:
+      - {name: recent_oos_1, start: 2020-03-23T00:00:00+08:00, end: 2022-12-30T23:59:59+08:00}
+      - {name: recent_oos_2, start: 2023-01-03T00:00:00+08:00, end: 2025-08-19T23:59:59+08:00}
+  sideway_reversal:
+    run_strategy_id: tmf-twse-sector-relative-strength-sideway-reversal-provisional
+    reported_strategy_id: tmf-sector-relative-sideway-reversal-provisional
+    version: 0.1.1
+    point_value_twd: 10
+    required_evaluation_end: 2026-09-01
+    windows:
+      - {name: overlap_1, start: 2024-07-29T00:00:00+08:00, end: 2025-08-19T23:59:59+08:00}
+      - {name: overlap_2, start: 2025-08-20T00:00:00+08:00, end: 2026-09-01T23:59:59+08:00}
+missing_raw_feature_or_incomplete_window: not_measurable
+effects: {strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
