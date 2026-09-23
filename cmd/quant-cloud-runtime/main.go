@@ -47,7 +47,7 @@ func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string
 
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio rehearse-open")
 		return 2
 	}
 	command := arguments[0]
@@ -70,8 +70,15 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return 2
 		}
 		arguments = append([]string{command}, arguments[2:]...)
+	} else if command == "paper-portfolio" {
+		if len(arguments) < 2 || arguments[1] != "rehearse-open" {
+			fmt.Fprintln(stderr, "Paper portfolio action must be rehearse-open")
+			return 2
+		}
+		dispatchCommand = arguments[1]
+		arguments = append([]string{command}, arguments[2:]...)
 	} else if command != "serve" && command != "check" {
-		fmt.Fprintln(stderr, "command must be serve, check, or paper-day")
+		fmt.Fprintln(stderr, "command must be serve, check, paper-day, or paper-portfolio")
 		return 2
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -112,6 +119,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	pageOffset := flags.Int("page-offset", 0, "append-only timeline event offset from the previous page")
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
+	portfolioSignalPath := flags.String("portfolio-signal", "", "versioned portfolio strategy signal JSON")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -156,6 +164,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 
 	switch dispatchCommand {
+	case "rehearse-open":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSignalPath == "" {
+			fmt.Fprintln(stderr, "portfolio rehearsal configuration is incomplete")
+			return 2
+		}
+		result, err := rehearsePortfolioOpen(ctx, portfolioRehearsalConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio rehearsal failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
 	case "rehearse-selection":
 		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *proposalPath == "" {
 			fmt.Fprintln(stderr, "isolated daily selection rehearsal configuration is incomplete")
