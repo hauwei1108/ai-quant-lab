@@ -50,6 +50,8 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 			break
 		}
 		state, err = state.WithConfirmedClose(*update.Close)
+	case "completed_trading_date":
+		state, err = state.CountCompletedTradingDate(update.TradingDate, update.SessionClosedAt)
 	case "cancelled_order_intent":
 		if s.ledger.Pending == nil || s.ledger.Pending.ClientOrderID != update.CancelClientOrderID {
 			err = errors.New("cancelled intent missing")

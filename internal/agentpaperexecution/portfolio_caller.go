@@ -97,6 +97,16 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 	return PortfolioEvaluation{Decision: decision, Ledger: ledger, Request: request}, nil
 }
 
+// ReconcileAccount verifies the complete Broker net against strategy ownership
+// and appends the verified account observation without authorizing an order.
+func (c *PortfolioCaller) ReconcileAccount(ctx context.Context) (opsruntime.PortfolioLedger, error) {
+	if c == nil {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	ledger, _, _, _, err := c.sync(ctx)
+	return ledger, err
+}
+
 // Authorize writes the exact Risk-approved intent before any Broker submit.
 // A restart can therefore finish reconciliation without recreating a decision.
 func (c *PortfolioCaller) Authorize(ctx context.Context, clientOrderID, closeReason string, request paperrisk.TMFPortfolioRequest) (PortfolioEvaluation, error) {
@@ -316,6 +326,50 @@ func (c *PortfolioCaller) ConfirmCancelled(ctx context.Context, clientOrderID st
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, ExpectedRevision: current.Revision, Reason: "cancelled_order_intent", SourceSHA256: c.config.SourceSHA256, At: c.config.Now(), CancelClientOrderID: clientOrderID})
+}
+
+// CancelPending reduces risk without evaluating new strategy input. A fill
+// racing the cancellation is reconciled into the ledger instead of being
+// mistaken for a cancelled order.
+func (c *PortfolioCaller) CancelPending(ctx context.Context) (opsruntime.PortfolioLedger, error) {
+	if c == nil {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	ledger, found, err := c.config.Store.PortfolioLedger(ctx)
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	if !found {
+		initialized, _, _, _, syncErr := c.sync(ctx)
+		return initialized, syncErr
+	}
+	if ledger.Pending == nil {
+		return ledger, nil
+	}
+	intent := *ledger.Pending
+	status, cancelErr := c.config.Broker.Cancel(ctx, intent.ClientOrderID)
+	if cancelErr != nil || !validOrderIdentity(status, intent.ClientOrderID) {
+		status, err = verifiedOrderState(ctx, c.config.Broker, intent.ClientOrderID)
+		if err != nil {
+			return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, cancelErr, err)
+		}
+	} else {
+		status, err = verifiedOrderState(ctx, c.config.Broker, intent.ClientOrderID)
+		if err != nil {
+			return opsruntime.PortfolioLedger{}, err
+		}
+	}
+	switch status.State {
+	case "cancelled":
+		return c.ConfirmCancelled(ctx, intent.ClientOrderID)
+	case "filled":
+		if intent.PositionEffect == "Open" {
+			return c.ConfirmOpen(ctx, intent.ClientOrderID)
+		}
+		return c.ConfirmClose(ctx, intent.ClientOrderID)
+	default:
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
+	}
 }
 
 func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect string) (opsruntime.PortfolioLedger, opsruntime.PortfolioOrderIntent, error) {
