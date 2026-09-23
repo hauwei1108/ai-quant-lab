@@ -633,7 +633,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             "Live 與真實資金保持關閉",
             "硬口數與損失上限可強制執行",
             "停止新委託、歸零與對帳可執行",
-            "活動 Context 與唯一策略可驗證",
+            "活動 Context 與其唯一策略或有界 Strategy Program 可驗證",
             "SQLite 與 Runtime log 可事後追查",
         ):
             self.assertIn(boundary, rule)
