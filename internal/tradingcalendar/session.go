@@ -31,6 +31,38 @@ func (c Calendar) NextTradingDate(value time.Time) (time.Time, error) {
 	}
 }
 
+// ExchangeTradingDateAt resolves a wall-clock instant to the exchange trading
+// date used by session evidence and order identity. A Friday night therefore
+// resolves to Monday, including its Saturday-morning continuation.
+func (c Calendar) ExchangeTradingDateAt(value time.Time, session string) (time.Time, error) {
+	local := value.In(taipeiLocation)
+	switch session {
+	case "day":
+		day, err := inTaipei(local)
+		if err != nil {
+			return time.Time{}, err
+		}
+		open, err := c.IsTradingDate(day)
+		if err != nil || !open || local.Hour() < 8 || local.Hour() > 14 {
+			return time.Time{}, errors.New("day session trading date is unavailable")
+		}
+		return day, nil
+	case "night":
+		physical, err := inTaipei(local)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if local.Hour() < 5 {
+			physical = physical.AddDate(0, 0, -1)
+		} else if local.Hour() < 15 {
+			return time.Time{}, errors.New("night session is closed")
+		}
+		return c.NextTradingDate(physical)
+	default:
+		return time.Time{}, errors.New("unsupported trading session")
+	}
+}
+
 // Window accepts an exchange trading date, never an inferred wall-clock date.
 func (c Calendar) Window(tradingDate time.Time, session string) (SessionWindow, error) {
 	day, err := inTaipei(tradingDate)

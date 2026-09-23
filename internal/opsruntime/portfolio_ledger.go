@@ -23,6 +23,7 @@ type PortfolioLedger struct {
 
 type PortfolioLedgerUpdate struct {
 	ReleaseID            string
+	CycleID              string
 	ExpectedRevision     uint64
 	Reason               string
 	SourceSHA256         string
@@ -155,7 +156,7 @@ func readPortfolioLedger(ctx context.Context, reader ledgerReader) (PortfolioLed
 // revision prevents a session, safety worker or restarted process from silently
 // overwriting another transition; an original event is never updated or deleted.
 func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedgerUpdate) (PortfolioLedger, error) {
-	if input.At.IsZero() || !validIdentifier(input.ReleaseID) || !sha256Pattern.MatchString(input.SourceSHA256) {
+	if input.At.IsZero() || !validIdentifier(input.ReleaseID) || !validIdentifier(input.CycleID) || !sha256Pattern.MatchString(input.SourceSHA256) {
 		return PortfolioLedger{}, ErrConflict
 	}
 	switch input.Reason {
@@ -208,7 +209,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 			return PortfolioLedger{}, fmt.Errorf("%w: portfolio order intent is pending", ErrConflict)
 		}
 	}
-	if err := s.recordEvent(ctx, tx, portfolioLedgerEvent, input.ReleaseID, "", portfolioLedgerKey, map[string]any{"portfolio_ledger_schema_version": 1, "ledger": updated, "reason": input.Reason, "source_sha256": input.SourceSHA256, "transition": input}, input.At); err != nil {
+	if err := s.recordEvent(ctx, tx, portfolioLedgerEvent, input.ReleaseID, input.CycleID, portfolioLedgerKey, map[string]any{"portfolio_ledger_schema_version": 1, "ledger": updated, "reason": input.Reason, "source_sha256": input.SourceSHA256, "transition": input}, input.At); err != nil {
 		return PortfolioLedger{}, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -635,6 +635,17 @@ func (d dashboardData) pnl() pnlData {
 			}
 		}
 	}
+	if d.agent.portfolioPNL != nil {
+		portfolio := d.agent.portfolioPNL
+		result.todayRealized = float64Ptr(portfolio.todayRealized)
+		result.todayFees = float64Ptr(portfolio.todayFees)
+		result.cumulativeRealized = float64Ptr(portfolio.cumulativeRealized)
+		result.cumulativeFees = float64Ptr(portfolio.cumulativeFees)
+		result.currentUnrealized = portfolio.unrealized
+		result.todayNet = portfolio.todayNet
+		result.cumulative = portfolio.cumulativeNet
+		result.asOf = portfolio.asOf
+	}
 	return result
 }
 
@@ -1321,6 +1332,7 @@ type agentData struct {
 	exitOrder       map[string]string
 	contract        map[string]string
 	advice          *AdviceSummary
+	portfolioPNL    *portfolioPNL
 }
 
 type agentEvent struct {
@@ -1397,6 +1409,7 @@ func extractAgentData(events []runtimeEvent, operations []operationEvent, date s
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
+	data.collectPortfolio(events, date)
 	return data
 }
 
@@ -1683,6 +1696,16 @@ type timelineItem struct {
 func operationTimelineStage(stage string, details map[string]any) (TimelineStage, bool) {
 	lower := strings.ToLower(stage)
 	switch {
+	case lower == "paper-portfolio.open" || lower == "paper-portfolio.open-daily":
+		return StageRuntime, true
+	case lower == "paper-portfolio.poll-risk":
+		return StageRisk, true
+	case lower == "paper-portfolio.close-day":
+		return StageExit, true
+	case lower == "paper-portfolio.close-session":
+		return StageEOD, true
+	case lower == "paper-portfolio.reconcile" || lower == "paper-portfolio.recover":
+		return StageReconcile, true
 	case lower == "paper-day.capture-input" || strings.HasPrefix(lower, "input.capture."):
 		return StagePreparation, true
 	case lower == "paper-day.session" || lower == "paper-day.activate":
@@ -1788,6 +1811,31 @@ func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.
 			return "", time.Time{}, "", "", false
 		}
 		return StageReconcile, at, "succeeded", event.eventType, true
+	case "paper.portfolio_ledger":
+		if portfolioCycleDate(event.cycleID) != date {
+			return "", time.Time{}, "", "", false
+		}
+		var payload struct {
+			Schema int    `json:"portfolio_ledger_schema_version"`
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 {
+			return "", time.Time{}, "", "", false
+		}
+		switch payload.Reason {
+		case "authorized_order_intent":
+			return StageRisk, at, "succeeded", payload.Reason, true
+		case "confirmed_open":
+			return StageFill, at, "succeeded", payload.Reason, true
+		case "confirmed_close":
+			return StageExit, at, "succeeded", payload.Reason, true
+		case "completed_trading_date":
+			return StageEOD, at, "succeeded", payload.Reason, true
+		case "initial_reconciliation", "verified_account_snapshot":
+			return StageReconcile, at, "succeeded", payload.Reason, true
+		case "cancelled_order_intent", "abandoned_unsubmitted_intent":
+			return StageOrder, at, "succeeded", payload.Reason, true
+		}
 	}
 	return "", time.Time{}, "", "", false
 }

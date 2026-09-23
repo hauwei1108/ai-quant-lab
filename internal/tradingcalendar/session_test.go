@@ -25,6 +25,14 @@ func TestNightExchangeDatePreservesFridaySessionAcrossMidnight(t *testing.T) {
 	if err != nil || next.Format(time.DateOnly) != window.TradingDate {
 		t.Fatalf("night anchor failed to recover exchange date: %v %v", next, err)
 	}
+	friday := time.Date(2026, 9, 18, 15, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	saturday := time.Date(2026, 9, 19, 4, 50, 0, 0, friday.Location())
+	for _, observed := range []time.Time{friday, saturday} {
+		resolved, resolveErr := calendar.ExchangeTradingDateAt(observed, "night")
+		if resolveErr != nil || resolved.Format(time.DateOnly) != "2026-09-21" {
+			t.Fatalf("%s resolved to %v err=%v", observed, resolved, resolveErr)
+		}
+	}
 }
 
 func TestSessionWindowRejectsUnknownYearAndClosedDay(t *testing.T) {

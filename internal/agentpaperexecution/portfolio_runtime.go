@@ -252,7 +252,7 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	aged := false
 	if input.Session == multidaypaper.DaySession {
 		updated, recordErr := r.caller.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-			ReleaseID: r.caller.config.ReleaseID, ExpectedRevision: ledger.Revision, Reason: "completed_trading_date", SourceSHA256: r.caller.config.SourceSHA256,
+			ReleaseID: r.caller.config.ReleaseID, CycleID: r.caller.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "completed_trading_date", SourceSHA256: r.caller.config.SourceSHA256,
 			At: input.ClosedAt, TradingDate: input.TradingDate, SessionClosedAt: input.ClosedAt,
 		})
 		if recordErr != nil {

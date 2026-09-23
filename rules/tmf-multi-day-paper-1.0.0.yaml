@@ -1,7 +1,7 @@
 policy_id: tmf-multi-day-paper
 version: 1.0.0
-status: disabled_pending_phased_implementation
-decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+status: implementation_complete_operational_release_pending
+decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 scope:
   product: TMF
   sessions: [day, night, cross_midnight]
@@ -40,4 +40,4 @@ cross_horizon_hedge:
   restore_hard_gates: [original_hold_rule, strategy_regime_rule, no_stop, known_position, reconciled, aggregate_risk]
   agent_may_change_direction_or_size: false
 safety: {risk_rejection_overridable: false, broker_only_outlet: true, unknown_state_effect: no_new_risk}
-activation: {automatic: false, schedules_created: false, current_paper_effect: none, live_effect: none}
+activation: {automatic: false, schedules_created: true, active_only_through_exact_portfolio_program: true, current_paper_effect: none_until_operational_release, live_effect: none}

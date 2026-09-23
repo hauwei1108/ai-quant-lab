@@ -1168,11 +1168,14 @@ case "$action" in
     report_agent_paper_timer "aiql-agent-paper-decision-premarket.timer"
     report_agent_paper_timer "aiql-agent-paper-decision-intraday.timer"
     report_agent_paper_timer "aiql-agent-paper-eod.timer"
+    report_agent_paper_timer "aiql-portfolio-paper-tick.timer"
     report_agent_paper_service "aiql-agent-paper-decision-premarket.service"
     report_agent_paper_service "aiql-agent-paper-decision-intraday.service"
     report_agent_paper_service "aiql-agent-paper-session.service"
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
+    report_agent_paper_service "aiql-portfolio-paper-tick.service"
+    report_agent_paper_service "aiql-portfolio-paper-failure-safety.service"
     report_agent_paper_service "aiql-dashboard.service"
     report_dashboard_files
     report_dashboard_journal

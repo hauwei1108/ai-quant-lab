@@ -397,6 +397,15 @@ class MarketCliTest(unittest.TestCase):
             "contract_delivery_month_invalid",
         )
 
+    def test_resolve_futures_contract_accepts_unique_canonical_delivery_month(self) -> None:
+        near = SimpleNamespace(code="TMFJ6", delivery_month="202610")
+        following = SimpleNamespace(code="TMFK6", delivery_month="202611")
+        api = SimpleNamespace(contracts=SimpleNamespace(futures=lambda _root: [near, following]))
+        self.assertIs(market_cli.resolve_futures_contract(api, "TMF", "TMF202610"), near)
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.resolve_futures_contract(api, "TMF", "TMF202612")
+        self.assertEqual(raised.exception.error_code, "contract_not_found")
+
     def test_load_context_accepts_only_repository_or_explicit_gateway_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

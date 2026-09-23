@@ -447,6 +447,19 @@ def normalize_snapshot_observation(
 
 
 def resolve_futures_contract(api: Any, product: str, contract_code: str) -> Any:
+    canonical = re.fullmatch(rf"{re.escape(product)}(\d{{6}})", contract_code)
+    if canonical:
+        matches = []
+        for candidate in futures_contracts(api, product):
+            try:
+                info = futures_contract_info(api, candidate)
+            except CliError:
+                continue
+            if str(object_value(info, "delivery_month") or "") == canonical.group(1):
+                matches.append(candidate)
+        if len(matches) != 1:
+            raise CliError(4, "contract_not_found", "找不到唯一的指定月份期貨契約")
+        return matches[0]
     query = getattr(getattr(api, "contracts", None), "get", None)
     if callable(query):
         try:

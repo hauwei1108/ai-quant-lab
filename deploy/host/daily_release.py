@@ -13,7 +13,7 @@ import sys
 import tempfile
 from datetime import date
 
-from paper_switch import Host, UnsafeState, CONTEXTS, FIXED
+from paper_switch import Host, UnsafeState, CONTEXTS, FIXED, PORTFOLIO
 
 
 AUXILIARY_ROOTS = (
@@ -339,8 +339,23 @@ def matches(host, metadata, state):
     context = json.loads(context_path.read_bytes()) if context_path.exists() else {}
     if state["image"] != metadata["image_digest"] or context.get("daily_context_schema_version") != 1 or context.get("operational_release_id") != metadata["release_id"]:
         return False
-    return all(value == {"UnitFileState": "enabled" if unit in FIXED else "disabled",
-                         "ActiveState": "active" if unit in FIXED else "inactive"}
+    program_ref = metadata.get("portfolio_program_reference")
+    if not isinstance(program_ref, dict) or not isinstance(program_ref.get("path"), str) or not isinstance(program_ref.get("sha256"), str):
+        return False
+    program_path = host.paper / program_ref["path"]
+    if not program_path.is_file() or program_path.is_symlink():
+        return False
+    raw = program_path.read_bytes()
+    try:
+        program = json.loads(raw)
+    except (ValueError, TypeError):
+        return False
+    if (hashlib.sha256(raw).hexdigest() != program_ref["sha256"]
+            or program.get("operational_release_id") != metadata["release_id"]
+            or program.get("exact_image_digest") != metadata["image_digest"]):
+        return False
+    return all(value == {"UnitFileState": "enabled" if unit in PORTFOLIO else "disabled",
+                         "ActiveState": "active" if unit in PORTFOLIO else "inactive"}
                for unit, value in state["timers"].items())
 
 
@@ -415,9 +430,9 @@ def migrate(metadata, host):
 
 
 def result(metadata, before, replayed):
-    return {"status": "daily_selection_configured", "release_id": metadata["release_id"],
+    return {"status": "portfolio_paper_configured", "release_id": metadata["release_id"],
             "image_digest": metadata["image_digest"], "paper_was_active": before["paper_was_active"],
-            "timers_enabled_active": True, "strategy_count": len(metadata["roster"]["strategies"]),
+            "timers_enabled_active": True, "strategy_count": len(metadata["portfolio_program"]["strategy_contexts"]),
             "idempotent_replay": replayed, "runtime_started": "not_observed",
             "full_cycle_completed": "not_observed", "live_effect": "none"}
 

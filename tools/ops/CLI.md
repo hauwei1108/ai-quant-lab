@@ -85,7 +85,7 @@ prepare 在目標 executable 的 AWS Development 環境，從指定的 provision
 
 日常選擇使用 Cloud Runtime Operations 的 paper-strategy-switch：selection_mode=manual 時提供 strategy=id@version 與 trial_date；selection_mode=ai 時指定日期即可。它只追加當日選擇來源到 SQLite，不部署、不停 timer、不重建容器；08:15 後不可改變當日來源。人工与 AI 都輸出 DailyProposal，固定 Runtime 再以凍結配置計算 Signal。Root 的 accept-selection 寫入一次性的 canonical Decision/Input/Proposal；Session 在開 Broker 前核對同一份 accepted bytes。傳輸檔可從 SQLite 恢復，不是第二個決策來源。
 
-paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的名單及一次平台 Entry；不修改正式 Paper。paper-daily-migrate 接續既有 exact-image release、同 Runtime control smoke、Roster 准入與四個 timer 恢復；失敗恢復原 image／Context／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇或 Selector 設定。無真實成交的層仍為 not_observed。
+paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的日盤名單、夜盤策略 Context 與單一 Portfolio Program；不修改正式 Paper。paper-daily-migrate 接續既有 exact-image release、同 Runtime control smoke、Roster／Program 准入與該 Release 完整 timer set 恢復；失敗恢復原 image／Context／Program／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇或 Selector 設定。無真實成交的層仍為 not_observed。
 
 首次安裝未完成 Paper 觀察的候選使用 paper-trial-install，保留原候選 verify/finalize/admit 與單日限制；它不等於日常選擇。prepare 的五個 frozen data files 仍只能唯讀掛載，禁止覆蓋程式、規則或秘密。
 

@@ -255,6 +255,23 @@ func TestActivePortfolioOpenRequiresProgramAndRecordsConfirmedFill(t *testing.T)
 	}
 }
 
+func TestPortfolioExchangeDateUsesExchangeCalendarAcrossFridayNight(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := time.FixedZone("Asia/Taipei", 8*60*60)
+	for _, at := range []time.Time{
+		time.Date(2026, 9, 18, 15, 0, 0, 0, zone),
+		time.Date(2026, 9, 19, 4, 55, 0, 0, zone),
+	} {
+		result, resolveErr := portfolioExchangeDate(root, "night", at)
+		if resolveErr != nil || result["trading_date"] != "2026-09-21" {
+			t.Fatalf("at=%s result=%+v err=%v", at, result, resolveErr)
+		}
+	}
+}
+
 func sha256Sum(raw []byte) []byte {
 	digest := sha256.Sum256(raw)
 	return digest[:]

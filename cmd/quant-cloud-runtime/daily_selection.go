@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -313,5 +315,40 @@ func previewDailyRoster(ctx context.Context, root, db, beforeDate string) (agent
 			roster.Strategies = append(roster.Strategies, profile)
 		}
 	}
+	sort.Slice(roster.Strategies, func(i, j int) bool {
+		left, right := roster.Strategies[i].Strategy, roster.Strategies[j].Strategy
+		if left.ID != right.ID {
+			return left.ID < right.ID
+		}
+		return dailyVersionLess(left.Version, right.Version)
+	})
+	deduplicated := make([]agentpaper.DailyStrategy, 0, len(roster.Strategies))
+	for _, profile := range roster.Strategies {
+		if len(deduplicated) > 0 && deduplicated[len(deduplicated)-1].Strategy.ID == profile.Strategy.ID {
+			rejected = append(rejected, map[string]string{"strategy": deduplicated[len(deduplicated)-1].Strategy.ID + "@" + deduplicated[len(deduplicated)-1].Strategy.Version, "reason": "superseded_by_newer_version"})
+			deduplicated[len(deduplicated)-1] = profile
+			continue
+		}
+		deduplicated = append(deduplicated, profile)
+	}
+	roster.Strategies = deduplicated
 	return roster, rejected, nil
+}
+
+func dailyVersionLess(left, right string) bool {
+	l, r := strings.Split(left, "."), strings.Split(right, ".")
+	if len(l) != 3 || len(r) != 3 {
+		return left < right
+	}
+	for index := range l {
+		lv, le := strconv.Atoi(l[index])
+		rv, re := strconv.Atoi(r[index])
+		if le != nil || re != nil {
+			return left < right
+		}
+		if lv != rv {
+			return lv < rv
+		}
+	}
+	return false
 }

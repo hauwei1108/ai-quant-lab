@@ -71,7 +71,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -134,7 +134,8 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	defer stop()
 	var operationSQLite *operationlog.SQLiteRecorder
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	if command == "paper-day" && dispatchCommand != "timeline" && *environment == cloudruntime.EnvironmentPaper {
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open"
+	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
 			path = os.Getenv("AIQL_OPERATION_LOG_DB")
@@ -145,15 +146,35 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		operationSQLite = operationlog.OpenBestEffort(path)
 		operationRecorder = operationlog.Fanout(operationRecorder, operationSQLite)
 		at := runtimeNow().In(paperday.Taipei())
+		operationTradingDate := at.Format(time.DateOnly)
 		logMode := "paper"
 		if dispatchCommand == "replay-entry" {
 			logMode = "replay"
 		}
 		cycleID := "paper-day-" + at.Format("20060102")
+		stagePrefix := "paper-day."
+		if logPortfolio {
+			stagePrefix = "paper-portfolio."
+			day := *tradingDateValue
+			if day == "" && *portfolioSignalPath != "" {
+				if raw, readErr := os.ReadFile(*portfolioSignalPath); readErr == nil {
+					var identity struct {
+						TradingDate string `json:"trading_date"`
+					}
+					if json.Unmarshal(raw, &identity) == nil {
+						day = identity.TradingDate
+					}
+				}
+			}
+			if parsed, parseErr := time.Parse(time.DateOnly, day); parseErr == nil && parsed.Format(time.DateOnly) == day {
+				cycleID = "agent-paper-" + strings.ReplaceAll(day, "-", "")
+				operationTradingDate = day
+			}
+		}
 		if logMode == "replay" && *replayID != "" {
 			cycleID = *replayID
 		}
-		operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: at.Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: "started", OccurredAt: at, Replay: logMode == "replay"})
+		operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: "started", OccurredAt: at, Replay: logMode == "replay"})
 		if operationSQLite != nil {
 			defer func() {
 				closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -166,11 +187,22 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			if exitCode != 0 {
 				status, code = "failed", "action_failed"
 			}
-			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: runtimeNow().In(paperday.Taipei()).Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
+			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
 		}()
 	}
 
 	switch dispatchCommand {
+	case "exchange-date":
+		if command != "paper-portfolio" || *repositoryRoot == "" || *portfolioSession == "" {
+			fmt.Fprintln(stderr, "portfolio exchange-date configuration is incomplete")
+			return 2
+		}
+		result, err := portfolioExchangeDate(*repositoryRoot, *portfolioSession, runtimeNow())
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio exchange-date failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
 	case "rehearse-open":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSignalPath == "" {
 			fmt.Fprintln(stderr, "portfolio rehearsal configuration is incomplete")

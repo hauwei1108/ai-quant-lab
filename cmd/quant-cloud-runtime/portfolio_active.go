@@ -417,6 +417,26 @@ func loadPortfolioCalendar(repositoryRoot, tradingDate string) (tradingcalendar.
 	return tradingcalendar.Load(filepath.Join(repositoryRoot, "rules", "calendars", "taifex-"+day.Format("2006")+".json"))
 }
 
+func portfolioExchangeDate(repositoryRoot, session string, now time.Time) (map[string]any, error) {
+	if repositoryRoot == "" || now.IsZero() || session != string(multidaypaper.DaySession) && session != string(multidaypaper.NightSession) {
+		return nil, fmt.Errorf("portfolio exchange-date configuration is incomplete")
+	}
+	local := now.In(portfolioTaipei())
+	anchor := local
+	if session == string(multidaypaper.NightSession) && local.Hour() < 5 {
+		anchor = anchor.AddDate(0, 0, -1)
+	}
+	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot, "rules", "calendars", "taifex-"+anchor.Format("2006")+".json"))
+	if err != nil {
+		return nil, err
+	}
+	day, err := calendar.ExchangeTradingDateAt(local, session)
+	if err != nil {
+		return map[string]any{"status": "closed_session", "session": session, "simulation": true, "live_effect": "none"}, nil
+	}
+	return map[string]any{"status": "resolved", "session": session, "trading_date": day.Format(time.DateOnly), "simulation": true, "live_effect": "none"}, nil
+}
+
 func portfolioCycleID(tradingDate string) (string, error) {
 	day, err := time.ParseInLocation(time.DateOnly, tradingDate, portfolioTaipei())
 	if err != nil || day.Format(time.DateOnly) != tradingDate {

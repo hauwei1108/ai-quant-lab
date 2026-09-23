@@ -19,10 +19,26 @@ import subprocess
 from paper_configuration import checksum, mounts, regular_file
 
 TAIPEI = timezone(timedelta(hours=8))
-FIXED = tuple("aiql-agent-paper-" + phase for phase in ("decision-premarket", "decision-intraday", "session", "eod"))
+LEGACY_FIXED = tuple("aiql-agent-paper-" + phase for phase in ("decision-premarket", "decision-intraday", "session", "eod"))
+PORTFOLIO_ONLY = ("aiql-portfolio-paper-tick",)
+PORTFOLIO = (*LEGACY_FIXED[:2], *PORTFOLIO_ONLY)
+FIXED = LEGACY_FIXED
+ALL_FIXED = (*LEGACY_FIXED, *PORTFOLIO_ONLY)
 TRIAL = tuple("aiql-qualified-paper-trial-" + phase for phase in ("decision-premarket", "decision-intraday", "session", "eod"))
 CONTEXTS = ("agent-paper-runtime-context.json", "qualified-single-day-paper-trial-runtime-context.json")
 CANDIDATE = re.compile(r"[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}")
+
+
+def fixed_schedule(state):
+    active = {unit for unit in ALL_FIXED if state["timers"].get(unit, {"ActiveState": "inactive"})["ActiveState"] == "active"}
+    legacy, portfolio = set(LEGACY_FIXED), set(PORTFOLIO)
+    if not active:
+        return "paused"
+    if active == legacy:
+        return "legacy"
+    if active == portfolio:
+        return "portfolio"
+    raise UnsafeState("fixed Paper schedule is partial or mixed")
 
 
 class UnsafeState(RuntimeError):
@@ -249,7 +265,7 @@ class Host:
         for name in CONTEXTS:
             for path in (self.runtime / name, self.mirror / name):
                 result["contexts"][str(path)] = base64.b64encode(regular_file(path)).decode() if path.exists() else None
-        for unit in (*FIXED, *TRIAL):
+        for unit in (*ALL_FIXED, *TRIAL):
             state = self.unit(unit + ".timer", "UnitFileState", "ActiveState")
             if (state["UnitFileState"], state["ActiveState"]) not in (("enabled", "active"), ("disabled", "inactive")):
                 raise UnsafeState("partial or unknown Paper timer state")
@@ -278,7 +294,7 @@ class Host:
         return self.ops("release", "verify", "--release-id", target["context"]["operational_release_id"]).get("state") == "canary"
 
     def idle(self):
-        for unit in (*FIXED, *TRIAL, "aiql-agent-paper-failure-safety", "aiql-qualified-paper-trial-failure-safety"):
+        for unit in (*ALL_FIXED, *TRIAL, "aiql-agent-paper-failure-safety", "aiql-portfolio-paper-failure-safety", "aiql-qualified-paper-trial-failure-safety"):
             if self.unit(unit + ".service", "ActiveState")["ActiveState"] not in ("inactive", "failed"):
                 raise UnsafeState("Paper service is still running: " + unit)
 
@@ -288,12 +304,16 @@ class Host:
         self.require_window(target["context"]["trial_date"])
         self.idle()
         active_groups = 0
-        for name, units in zip(CONTEXTS, (FIXED, TRIAL)):
-            active = [before["timers"][unit]["ActiveState"] == "active" for unit in units]
-            context_exists = before["contexts"][str(self.runtime / name)] is not None
-            if any(active) and (not all(active) or not context_exists):
-                raise UnsafeState("original Paper schedule is partial or has no Context")
-            active_groups += int(any(active))
+        fixed = fixed_schedule(before)
+        fixed_context = before["contexts"][str(self.runtime / CONTEXTS[0])] is not None
+        if fixed != "paused" and not fixed_context:
+            raise UnsafeState("original fixed Paper schedule has no Context")
+        active_groups += int(fixed != "paused")
+        trial_active = [before["timers"][unit]["ActiveState"] == "active" for unit in TRIAL]
+        trial_context = before["contexts"][str(self.runtime / CONTEXTS[1])] is not None
+        if any(trial_active) and (not all(trial_active) or not trial_context):
+            raise UnsafeState("original Trial Paper schedule is partial or has no Context")
+        active_groups += int(any(trial_active))
         if active_groups > 1:
             raise UnsafeState("two Paper schedules are active")
         # All immutable data and acceptance are checked before the first pause.
@@ -309,9 +329,9 @@ class Host:
             raise ValueError("strategy switching is allowed only before 08:15 for today or after 14:00 for tomorrow")
 
     def pause(self):
-        self.call("systemctl", "disable", "--now", *(unit + ".timer" for unit in (*FIXED, *TRIAL)))
+        self.call("systemctl", "disable", "--now", *(unit + ".timer" for unit in (*ALL_FIXED, *TRIAL)))
         self.idle()
-        for unit in (*FIXED, *TRIAL):
+        for unit in (*ALL_FIXED, *TRIAL):
             if self.unit(unit + ".timer", "UnitFileState", "ActiveState") != {"UnitFileState": "disabled", "ActiveState": "inactive"}:
                 raise UnsafeState("Paper pause could not be verified")
 
@@ -400,9 +420,16 @@ class Host:
                 self.write(Path(path), base64.b64decode(raw))
             else:
                 Path(path).unlink(missing_ok=True)
-        for name, units in zip(CONTEXTS, (FIXED, TRIAL)):
-            if any(before["timers"][unit]["ActiveState"] == "active" for unit in units):
-                self.call("docker", "exec", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", "/var/lib/aiql/" + name)
+        schedule = fixed_schedule(before)
+        if schedule == "legacy":
+            self.call("docker", "exec", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", "/var/lib/aiql/" + CONTEXTS[0])
+        elif schedule == "portfolio":
+            context = json.loads(base64.b64decode(before["contexts"][str(self.runtime / CONTEXTS[0])]))
+            release = context["operational_release_id"]
+            program = f"/opt/aiql/workspace/automation/runtime-control/contexts/{release}-portfolio-program.json"
+            self.call("docker", "exec", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio", "status", "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", program)
+        if any(before["timers"][unit]["ActiveState"] == "active" for unit in TRIAL):
+            self.call("docker", "exec", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-day", "rehearse-control", "--environment", "paper", "--repository-root", "/opt/aiql", "--db", "/var/lib/aiql/runtime.sqlite3", "--task-context", "/var/lib/aiql/" + CONTEXTS[1])
         self.idle()
         for unit, state in before["timers"].items():
             if state["ActiveState"] == "active":
@@ -412,7 +439,7 @@ class Host:
 
     def hold_for_recovery(self):
         self.gate.touch(mode=0o600)
-        self.call("systemctl", "disable", "--now", *(unit + ".timer" for unit in (*FIXED, *TRIAL)))
+        self.call("systemctl", "disable", "--now", *(unit + ".timer" for unit in (*ALL_FIXED, *TRIAL)))
 
     def record(self, result):
         self.ops("paper-trial", "switch-event", input=json.dumps(result))

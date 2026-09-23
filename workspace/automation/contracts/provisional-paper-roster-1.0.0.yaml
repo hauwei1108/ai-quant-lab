@@ -1,8 +1,8 @@
 automation_validation_contract_schema_version: 1
 contract_id: provisional-paper-roster
 version: 1.0.0
-status: active_candidate_admission_runtime_pending
-decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+status: runtime_integrated_operational_release_pending
+decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 policy: rules/provisional-paper-admission-1.0.0.yaml
 implementation: tools/ops/lib/provisional_paper.py
 cli_binding: ops_provisional_paper_assess
@@ -21,16 +21,17 @@ roster:
   short_term_ranking_or_eviction: forbidden
 revalidation: {complete_trades: 10, calendar_days: 90, trigger: whichever_first}
 portfolio_runtime_rehearsal:
-  status: development_only_release_pending
+  status: completed_no_order
   context: workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json
   command: quant-cloud-runtime paper-portfolio rehearse-open
   cloud_operation: paper-portfolio-rehearse
   environment: development
   broker_orders: false
   automation_initial_state: PAUSED
-  current_paper_effect: none
+  evidence: https://github.com/hauwei1108/ai-quant-lab/actions/runs/35835786787
+  current_paper_effect: none_until_operational_release
 authority:
   simulation: true
   live: forbidden
   automatic_activation: false
-  current_fixed_paper_effect: valid_signal_preempts_after_operational_release
+  current_fixed_paper_effect: portfolio_program_replaces_legacy_execution_after_operational_release

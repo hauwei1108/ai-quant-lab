@@ -1364,6 +1364,10 @@ func runtimeEventDates(event runtimeEvent) []string {
 		if json.Unmarshal([]byte(event.payload), &payload) == nil && payload.Result.TradingDate != "" {
 			return []string{payload.Result.TradingDate}
 		}
+	case "paper.portfolio_ledger":
+		if value := portfolioCycleDate(event.cycleID); value != "" {
+			return []string{value}
+		}
 	}
 	if !event.createdAt.IsZero() {
 		dates = append(dates, event.createdAt.In(taipei).Format(time.DateOnly))

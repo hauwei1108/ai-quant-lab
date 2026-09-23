@@ -151,7 +151,7 @@ func (c *PortfolioCaller) Authorize(ctx context.Context, clientOrderID, closeRea
 		intent.CloseReason = closeReason
 	}
 	updated, err := c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: evaluated.Ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: c.config.SourceSHA256, At: risk.EvaluatedAt, Intent: &intent,
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: evaluated.Ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: c.config.SourceSHA256, At: risk.EvaluatedAt, Intent: &intent,
 	})
 	if err != nil {
 		return PortfolioEvaluation{}, err
@@ -238,7 +238,7 @@ func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, clientOrderID string)
 		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_open", SourceSHA256: c.config.SourceSHA256, At: at,
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: latest.Revision, Reason: "confirmed_open", SourceSHA256: c.config.SourceSHA256, At: at,
 		Open: &opsruntime.PortfolioOpenConfirmation{Before: intent.Before, Request: intent.Opening, After: after, Fill: fill},
 	})
 }
@@ -306,7 +306,7 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 	close := projectedClose
 	close.After = after
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: latest.Revision, Reason: "confirmed_close", SourceSHA256: c.config.SourceSHA256, At: at, Close: &close,
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: latest.Revision, Reason: "confirmed_close", SourceSHA256: c.config.SourceSHA256, At: at, Close: &close,
 	})
 }
 
@@ -363,7 +363,7 @@ func (c *PortfolioCaller) ConfirmCancelled(ctx context.Context, clientOrderID st
 	if err != nil || status.State != "cancelled" || status.Filled || !status.ExternalVerified {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
-	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, ExpectedRevision: current.Revision, Reason: "cancelled_order_intent", SourceSHA256: c.config.SourceSHA256, At: c.config.Now(), CancelClientOrderID: clientOrderID})
+	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: current.Revision, Reason: "cancelled_order_intent", SourceSHA256: c.config.SourceSHA256, At: c.config.Now(), CancelClientOrderID: clientOrderID})
 }
 
 // CancelPending reduces risk without evaluating new strategy input. A fill
@@ -429,7 +429,7 @@ func (c *PortfolioCaller) AbandonUnsubmitted(ctx context.Context) (opsruntime.Po
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	updated, err := c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
-		ReleaseID: c.config.ReleaseID, ExpectedRevision: ledger.Revision, Reason: "abandoned_unsubmitted_intent", SourceSHA256: c.config.SourceSHA256,
+		ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "abandoned_unsubmitted_intent", SourceSHA256: c.config.SourceSHA256,
 		At: c.config.Now(), CancelClientOrderID: intent.ClientOrderID,
 	})
 	if err != nil {
@@ -469,7 +469,7 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 			return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 		}
 		initial := multidaypaper.Ledger{}
-		ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, Reason: "initial_reconciliation", SourceSHA256: c.config.SourceSHA256, At: at, InitialState: &initial})
+		ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, Reason: "initial_reconciliation", SourceSHA256: c.config.SourceSHA256, At: at, InitialState: &initial})
 		if err != nil {
 			return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 		}
@@ -485,7 +485,7 @@ func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger,
 	if _, err = ledger.State.ObserveVerifiedAccount(account, at); err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, ErrBrokerStateUnknown
 	}
-	ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
+	ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}

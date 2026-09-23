@@ -216,7 +216,12 @@ class DailyMigrationTests(unittest.TestCase):
 
     def setUp(self):
         host_fixture.HostAdapterTests.setUp(self)
-        self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}}
+        program_path = "workspace/automation/runtime-control/contexts/daily-test-portfolio-program.json"
+        program_raw = json.dumps({"operational_release_id": "daily-test", "exact_image_digest": NEW_IMAGE}).encode()
+        target = self.host.paper / program_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(program_raw)
+        self.metadata = {"release_id": "daily-test", "image_digest": NEW_IMAGE, "roster": {"strategies": [{}]}, "portfolio_program": {"strategy_contexts": [{}, {}]}, "portfolio_program_reference": {"path": program_path, "sha256": daily.hashlib.sha256(program_raw).hexdigest()}}
         self.migration_failure = None
         self.crash = False
 
@@ -231,7 +236,7 @@ class DailyMigrationTests(unittest.TestCase):
             self.calls.append(command)
             raw = json.dumps({"daily_context_schema_version": 1, "operational_release_id": command[2]}).encode()
             (self.host.runtime / switcher.CONTEXTS[0]).write_bytes(raw)
-            for unit in switcher.FIXED:
+            for unit in switcher.PORTFOLIO:
                 self.timers[unit] = {"UnitFileState": "enabled", "ActiveState": "active"}
                 self.fail("activate")
             self.fail("all_timers")
