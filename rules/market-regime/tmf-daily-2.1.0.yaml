@@ -1,23 +1,23 @@
 regime_spec_id: tmf-daily-tx-source-two-dimensional
-version: 2.0.0
-created_at: 2026-09-23T13:00:00+08:00
+version: 2.1.0
+created_at: 2026-09-23T15:30:00+08:00
 owner: Market Agent
-status: prospective_shadow
+status: paper_active_canary
 market:
   product: TMF
   session: day
   frequency: daily
   state_source_product: TX
 purpose:
-  shadow: Compare the prior-completed TX-derived state with the active TMF-native v1 Market Agent decision.
-  active_selector_effect: none
-  strategy_eligibility_effect: none
-  paper_effect: none
+  daily_selector: Use the prior completed TX day as the common TX/TMF market state for the bounded Paper roster.
+  active_selector_effect: tx_derived_regime_selects_frozen_daily_strategy_or_cash
+  strategy_eligibility_effect: preserve_strategy_specific_hard_gates
+  paper_effect: premarket_daily_selector
   live_effect: none
 economic_alignment:
   underlying: TX and TMF both track the Taiwan Stock Exchange Capitalization Weighted Stock Index.
   settlement: TMF daily settlement equals the corresponding TX daily settlement under the product specification.
-  threshold_policy: Preserve v1 thresholds so the prospective shadow isolates the source change.
+  threshold_policy: Preserve v1 thresholds; this promotion changes the state source and selector authority only.
   product_spec: rules/product-specs/tmf-1.0.0.json
 dimensions:
   direction:
@@ -45,18 +45,35 @@ integrity:
   latest_close_must_match_summary: true
   maximum_source_calendar_gap_days: 4
   future_information_allowed: false
-  missing_stale_conflicting_or_incomplete_result: not_observed
+  missing_stale_conflicting_or_incomplete_result: cash
   specification_changes_require_new_version: true
+active_selection:
+  evaluator: market_agent_with_deterministic_runtime_audit
+  final_decider: Market Agent
+  complete_evidence_confidence: 0.80
+  confidence_is_profit_probability: false
+  strategy_specific_hard_gates_required: true
+  no_matching_strategy_result: cash
+  missing_or_conflicting_evidence_result: cash
+  intraday_strategy_switch: forbidden
+  maximum_switches_per_day: 0
 shadow_observation:
   evaluator: deterministic_non_authoritative_runtime
   active_selector_effect: none
   operation_log_stage: market.regime-shadow
-  compare_with_active_v1_when_available: true
-  failure_effect: shadow_not_observed_active_decision_unchanged
+  compare_with_active_selector_when_available: true
+  failure_effect: audit_not_observed_active_decision_unchanged
   selection_authority: false
   qualification_authority: false
   risk_authority: false
   broker_authority: false
+authority:
+  source: owner_direct_switch_instruction_2026-09-23
+  paper_selector_change: true
+  strategy_definition_change: false
+  risk_change: false
+  broker_change: false
+  live_effect: none
 research_provenance:
   conclusion:
     path: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/conclusion.yaml
@@ -64,6 +81,7 @@ research_provenance:
   source_diagnostic:
     path: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/diagnostics/source-diagnostic.json
     sha256: f28f9a41da1feeb524f30ff1ab1e518b4221a1e1ed56fdcda95e9191f5560553
-  limitations:
-    - Market data digest was bound after the first exploratory source result; prospective observations are required before promotion.
-    - The frozen continuous policy comparison was not measurable; v2 changes only the source and keeps every strategy-specific hard Gate unchanged.
+  owner_override:
+    decision: promote_tx_derived_regime_directly_to_bounded_paper_selector
+    limitation_acknowledged: frozen continuous policy comparison was not measurable
+    unchanged_controls: strategy-specific hard gates, maximum one contract, TWD 4000 loss cap, Broker, Risk, Live stopped

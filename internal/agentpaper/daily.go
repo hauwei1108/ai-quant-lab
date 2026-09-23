@@ -13,6 +13,10 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 )
 
+const ActiveDailyRegimeID = "tmf-daily-tx-source-two-dimensional"
+const ActiveDailyRegimeConfidence = 0.80
+const ActiveDailyRegimeMarketRoot = "workspace/data/market/finmind/TaiwanFuturesDaily/TX"
+
 // DailyRuntimeContext authorizes a bounded roster for an execution release.
 // Individual trading dates and selections belong to Decision, not this file.
 type DailyRuntimeContext struct {
@@ -127,7 +131,7 @@ func (p DailyProposal) Validate(input InputSnapshot, inputSHA string) error {
 	if !found {
 		return ErrInvalidDecision
 	}
-	if p.Regime == nil || !finite(p.Regime.Confidence) || papercontract.ValidateRegime(*p.Regime, "TMF", "day", p.TradingDate) != nil {
+	if p.Regime == nil || !finite(p.Regime.Confidence) || p.Regime.RegimeID != ActiveDailyRegimeID || p.Regime.Confidence != ActiveDailyRegimeConfidence || papercontract.ValidateRegime(*p.Regime, "TMF", "day", p.TradingDate) != nil || len(p.Regime.Evidence) != 1 || p.Regime.Evidence[0].Type != "market_root" || p.Regime.Evidence[0].Path != ActiveDailyRegimeMarketRoot {
 		return ErrInvalidDecision
 	}
 	for _, ref := range p.Regime.Evidence {

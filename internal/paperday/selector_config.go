@@ -12,7 +12,7 @@ import (
 	"regexp"
 )
 
-const SelectorDefaultPath = "workspace/automation/selector/paper-selector-1.0.0.json"
+const SelectorDefaultPath = "workspace/automation/selector/paper-selector-2.0.0.json"
 
 // SelectorConfig is independently published data for the isolated decision
 // process. It contains no execution settings, strategy definitions or secrets.
@@ -27,9 +27,12 @@ type SelectorConfig struct {
 
 func LoadSelectorConfig(root string) (SelectorConfig, string, error) {
 	path := filepath.Join(root, filepath.FromSlash(SelectorDefaultPath))
-	external := filepath.Join(root, ".paper-selector")
-	if _, err := os.Stat(external); err == nil {
-		path = filepath.Join(external, "current.json")
+	external := filepath.Join(root, ".paper-selector", "current.json")
+	if info, err := os.Lstat(external); err == nil {
+		if !info.Mode().IsRegular() {
+			return SelectorConfig{}, "", ErrPlanInvalid
+		}
+		path = external
 	} else if !os.IsNotExist(err) {
 		return SelectorConfig{}, "", err
 	}

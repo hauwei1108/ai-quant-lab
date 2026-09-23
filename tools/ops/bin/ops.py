@@ -9102,6 +9102,14 @@ def command_paper_daily_prepare(args):
         published=common_publish_immutable_bytes(path,raw)
         references.append({"path":relative,"sha256":published.sha256})
     output=Path(args.output)
+    selector_path=ROOT/"workspace/automation/selector/paper-selector-2.0.0.json"
+    selector_raw=selector_path.read_bytes()
+    try: selector_value=json.loads(selector_raw)
+    except ValueError as error: raise CliError(5,"daily_selector_invalid","Candidate selector is not valid JSON") from error
+    if selector_value.get("paper_selector_schema_version")!=1 or selector_value.get("version")!="2.0.0":
+        raise CliError(5,"daily_selector_invalid","Candidate selector identity is invalid")
+    selector_output=output.parent/"selector.json"
+    selector_published=common_publish_immutable_bytes(selector_output,selector_raw)
     replay = None
     if getattr(args,"replay_proposal",None):
         replayed=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","rehearse-selection","--environment","development","--repository-root",str(ROOT),"--db",args.source_db,"--task-context",str(ROOT/envelope["context_reference"]["path"]),"--proposal",args.replay_proposal,"--operation-log-db","/tmp/daily-rehearsal-operation-log.sqlite3"],capture_output=True,text=True,encoding="utf-8",timeout=180)
@@ -9110,7 +9118,7 @@ def command_paper_daily_prepare(args):
         replay=json.loads(replayed.stdout)
         if replay.get("status")!="passed" or replay.get("orders_submitted")!=0 or replay.get("canonical_decision_changed") is not False:
             raise CliError(5,"daily_real_tool_rehearsal_invalid","Isolated replay did not prove its required result")
-    result={"daily_candidate_schema_version":1,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    result={"daily_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"selector":{"path":"selector.json","sha256":selector_published.sha256},"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
     result["selection_rehearsal"] = replay
     common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
     return result

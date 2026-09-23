@@ -18,8 +18,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const regimeShadowSpecPath = "rules/market-regime/tmf-daily-2.0.0.yaml"
-const regimeShadowSpecSHA256 = "f49bf5d4d261dfe096a903e69e6f9202e966372bf5f7b0bc4c682c3ea2333012"
+const regimeShadowSpecPath = "rules/market-regime/tmf-daily-2.1.0.yaml"
+const regimeShadowSpecSHA256 = "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa"
 
 // RegimeShadowObservation is passive research evidence. It has no decision,
 // Strategy, Risk, Broker, Paper, or Live authority.
@@ -61,6 +61,17 @@ type regimeShadowSpec struct {
 		PaperEffect               string `yaml:"paper_effect"`
 		LiveEffect                string `yaml:"live_effect"`
 	} `yaml:"purpose"`
+	Active struct {
+		Evaluator                  string  `yaml:"evaluator"`
+		FinalDecider               string  `yaml:"final_decider"`
+		CompleteEvidenceConfidence float64 `yaml:"complete_evidence_confidence"`
+		ConfidenceIsProfit         bool    `yaml:"confidence_is_profit_probability"`
+		HardGatesRequired          bool    `yaml:"strategy_specific_hard_gates_required"`
+		NoMatchResult              string  `yaml:"no_matching_strategy_result"`
+		MissingResult              string  `yaml:"missing_or_conflicting_evidence_result"`
+		IntradaySwitch             string  `yaml:"intraday_strategy_switch"`
+		MaximumSwitches            int     `yaml:"maximum_switches_per_day"`
+	} `yaml:"active_selection"`
 	Dimensions struct {
 		Direction struct {
 			SMAWindow      int `yaml:"close_sma_window"`
@@ -220,7 +231,7 @@ func priorTradingDate(root string, tradingDate time.Time) (time.Time, error) {
 
 func validRegimeShadowSpec(spec regimeShadowSpec) bool {
 	required := strings.Split(toolclient.TXRegimeShadowIndicators, ",")
-	return spec.ID == "tmf-daily-tx-source-two-dimensional" && spec.Version == "2.0.0" && spec.Status == "prospective_shadow" && spec.Market.Product == "TMF" && spec.Market.Session == "day" && spec.Market.SourceProduct == "TX" && spec.Purpose.ActiveSelectorEffect == "none" && spec.Purpose.StrategyEligibilityEffect == "none" && spec.Purpose.PaperEffect == "none" && spec.Purpose.LiveEffect == "none" && spec.Dimensions.Direction.SMAWindow > 1 && spec.Dimensions.Direction.ReturnLookback > 0 && spec.Dimensions.Direction.Bull.Minimum > 0 && spec.Dimensions.Direction.Bear.Maximum < 0 && spec.Dimensions.Volatility.Window > 1 && spec.Dimensions.Volatility.ReferenceWindow > 1 && spec.Dimensions.Volatility.LowPercentile >= 0 && spec.Dimensions.Volatility.LowPercentile < spec.Dimensions.Volatility.HighPercentile && spec.Dimensions.Volatility.HighPercentile <= 1 && slices.Equal(spec.Integrity.RequiredIndicators, required) && spec.Integrity.MaximumSourceCalendarGap == 4 && spec.Shadow.Evaluator == "deterministic_non_authoritative_runtime" && spec.Shadow.ActiveSelectorEffect == "none" && !spec.Shadow.SelectionAuthority && !spec.Shadow.QualificationAuthority && !spec.Shadow.RiskAuthority && !spec.Shadow.BrokerAuthority
+	return spec.ID == "tmf-daily-tx-source-two-dimensional" && spec.Version == "2.1.0" && spec.Status == "paper_active_canary" && spec.Market.Product == "TMF" && spec.Market.Session == "day" && spec.Market.SourceProduct == "TX" && spec.Purpose.ActiveSelectorEffect == "tx_derived_regime_selects_frozen_daily_strategy_or_cash" && spec.Purpose.StrategyEligibilityEffect == "preserve_strategy_specific_hard_gates" && spec.Purpose.PaperEffect == "premarket_daily_selector" && spec.Purpose.LiveEffect == "none" && spec.Active.Evaluator == "market_agent_with_deterministic_runtime_audit" && spec.Active.FinalDecider == "Market Agent" && spec.Active.CompleteEvidenceConfidence == 0.80 && !spec.Active.ConfidenceIsProfit && spec.Active.HardGatesRequired && spec.Active.NoMatchResult == "cash" && spec.Active.MissingResult == "cash" && spec.Active.IntradaySwitch == "forbidden" && spec.Active.MaximumSwitches == 0 && spec.Dimensions.Direction.SMAWindow > 1 && spec.Dimensions.Direction.ReturnLookback > 0 && spec.Dimensions.Direction.Bull.Minimum > 0 && spec.Dimensions.Direction.Bear.Maximum < 0 && spec.Dimensions.Volatility.Window > 1 && spec.Dimensions.Volatility.ReferenceWindow > 1 && spec.Dimensions.Volatility.LowPercentile >= 0 && spec.Dimensions.Volatility.LowPercentile < spec.Dimensions.Volatility.HighPercentile && spec.Dimensions.Volatility.HighPercentile <= 1 && slices.Equal(spec.Integrity.RequiredIndicators, required) && spec.Integrity.MaximumSourceCalendarGap == 4 && spec.Shadow.Evaluator == "deterministic_non_authoritative_runtime" && spec.Shadow.ActiveSelectorEffect == "none" && !spec.Shadow.SelectionAuthority && !spec.Shadow.QualificationAuthority && !spec.Shadow.RiskAuthority && !spec.Shadow.BrokerAuthority
 }
 
 func finiteNumber(value any) (float64, bool) {
@@ -252,4 +263,10 @@ func (value RegimeShadowObservation) Details() map[string]any {
 		"direction_match": value.DirectionMatch, "volatility_match": value.VolatilityMatch,
 		"selector_effect": value.SelectorEffect, "paper_effect": value.PaperEffect, "live_effect": value.LiveEffect,
 	}
+}
+
+// ValidatesActiveSelector proves that the deterministic v2.1 calculation
+// matches the Market Agent's proposed labels before acceptance.
+func (value RegimeShadowObservation) ValidatesActiveSelector() bool {
+	return value.Status == "observed" && value.SpecID == "tmf-daily-tx-source-two-dimensional" && value.SpecVersion == "2.1.0" && value.SpecSHA256 == regimeShadowSpecSHA256 && value.ActiveRegimeObserved && value.DirectionMatch != nil && *value.DirectionMatch && value.VolatilityMatch != nil && *value.VolatilityMatch && value.SelectorEffect == "none" && value.PaperEffect == "none" && value.LiveEffect == "none"
 }

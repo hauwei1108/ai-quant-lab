@@ -1064,7 +1064,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('handoff_args+=(--premarket-decision "$premarket_container")', rehearsal)
         self.assertIn('quant-cloud-runtime "${handoff_args[@]}"', rehearsal)
         self.assertNotIn("stage_decision", rehearsal)
-        self.assertNotIn("agent-paper-inbox", rehearsal)
+        self.assertIn("--tmpfs /opt/aiql/workspace/automation/agent-paper-inbox", rehearsal)
+        self.assertNotIn("source=/srv/aiql/paper/workspace/automation/agent-paper-inbox", rehearsal)
         self.assertIn('qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"', template)
         self.assertIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"', template)
         self.assertNotIn('rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"\n                  stage_decision', template)
@@ -1192,6 +1193,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
     def test_regime_shadow_is_post_acceptance_retryable_and_has_no_failure_safety(self):
         template = paper_runtime_source()
+        host_control = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
         self.assertIn("aiql-agent-paper-regime-shadow.service", template)
         shadow_unit = template[
             template.index("[Unit]\nDescription=Record passive TX-derived TMF Regime shadow"):
@@ -1206,8 +1208,13 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         accepted = runtime[runtime.index('case "accept-selection":'):runtime.index('case "accept-decision":')]
         self.assertNotIn("ObserveRegimeShadow", accepted)
         self.assertIn('case "regime-shadow":', runtime)
+        self.assertIn('case "rehearse-active-selection":', runtime)
+        self.assertIn("isolated_active_selection_and_acceptance", template)
+        self.assertIn("Active selector rehearsal evidence", template)
         self.assertIn('(.status=="observed" or .status=="not_observed")', template)
         self.assertIn("Regime shadow rehearsal evidence", template)
+        self.assertIn("verify_daily_selector_candidate", host_control)
+        self.assertIn("AIQL_PAPER_STAGE=verify_selector", template)
 
     def test_daily_paper_contract_keeps_safe_and_cash_days_active(self):
         contract = yaml.safe_load(

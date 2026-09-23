@@ -30,6 +30,23 @@ func TestDailyRehearsalRequiresIsolationBeforeReadingAnyData(t *testing.T) {
 	}
 }
 
+func TestActiveDailyRehearsalRequiresIsolationBeforeReadingAnyData(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "missing.sqlite3")
+	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "")
+	if _, err := rehearseActiveDailySelection(context.Background(), root, dbPath, "missing", "missing", "missing"); err == nil || !strings.Contains(err.Error(), "isolated candidate") {
+		t.Fatalf("missing isolation: %v", err)
+	}
+	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "1")
+	t.Setenv("SHIOAJI_API_KEY", "non-secret-test-fixture")
+	if _, err := rehearseActiveDailySelection(context.Background(), root, dbPath, "missing", "missing", "missing"); err == nil || !strings.Contains(err.Error(), "credentials") {
+		t.Fatalf("credential boundary: %v", err)
+	}
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatal("active selector rehearsal created a database before isolation checks")
+	}
+}
+
 func TestDailyRehearsalRejectsAnotherInputWithoutChangingCanonicalRows(t *testing.T) {
 	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "1")
 	for _, key := range []string{"OPENAI_API_KEY", "FINMIND_TOKEN", "SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {

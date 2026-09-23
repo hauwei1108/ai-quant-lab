@@ -16,8 +16,11 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
+
+type activeRegimeObserver func(context.Context, string, string, *papercontract.MarketRegime) paperday.RegimeShadowObservation
 
 func restoreDailyDecision(ctx context.Context, root, db, day string, phase agentpaper.Phase, execution agentpaper.ExecutionContext, contextSHA string) (bool, error) {
 	if !execution.IsDailySelection() {
@@ -88,7 +91,7 @@ func publishDailyTransport(path string, raw []byte) error {
 	return os.Rename(pending, path)
 }
 
-func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath, premarketPath string, now func() time.Time) (paperday.DecisionReceipt, bool, error) {
+func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath, premarketPath string, now func() time.Time, observe activeRegimeObserver) (paperday.DecisionReceipt, bool, error) {
 	if db == "" || root == "" {
 		return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
 	}
@@ -128,6 +131,19 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 		}
 		sha := sha256.Sum256(prior.DecisionBytes)
 		return paperday.DecisionReceipt{TradingDate: accepted.TradingDate, Phase: accepted.Phase, Action: accepted.Action, InputSHA256: inputSHA, DecisionSHA256: hex.EncodeToString(sha[:]), OperationalReleaseID: execution.ReleaseID(), Simulation: true, LiveEffect: "none"}, true, nil
+	}
+	if input.Phase == agentpaper.PhasePremarket && proposal.Action == "select" {
+		if observe == nil {
+			observe = func(ctx context.Context, root, day string, active *papercontract.MarketRegime) paperday.RegimeShadowObservation {
+				return paperday.ObserveRegimeShadow(ctx, root, day, active, nil)
+			}
+		}
+		regimeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		observation := observe(regimeCtx, root, input.TradingDate, proposal.Regime)
+		cancel()
+		if !observation.ValidatesActiveSelector() {
+			return paperday.DecisionReceipt{}, false, agentpaper.ErrInvalidDecision
+		}
 	}
 	selector, err := paperday.NewDailySelection(root, now)
 	if err != nil {
@@ -232,7 +248,7 @@ func ensureDailyDecision(ctx context.Context, root, db, contextPath string, now 
 	if err = os.WriteFile(proposalPath, raw, 0o640); err != nil {
 		return err
 	}
-	if _, _, err = acceptDailySelection(ctx, root, db, contextPath, inputPath, proposalPath, "", now); err != nil {
+	if _, _, err = acceptDailySelection(ctx, root, db, contextPath, inputPath, proposalPath, "", now, nil); err != nil {
 		// Another valid decision may have won the canonical once-only commit.
 		if restored, restoreErr := restoreDailyDecision(ctx, root, db, day, agentpaper.PhasePremarket, execution, contextSHA); restoreErr == nil && restored {
 			return nil

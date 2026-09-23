@@ -2597,16 +2597,24 @@ automations:
       live_schema_ready: true
       live_enabled: false
       transaction_control_effect: none
-      regime_shadow:
-        specification: rules/market-regime/tmf-daily-2.0.0.yaml
+      active_regime_selector:
+        specification: rules/market-regime/tmf-daily-2.1.0.yaml
+        selector: workspace/automation/selector/paper-selector-2.0.0.json
         source_product: TX
+        trigger: premarket_daily_selection
+        missing_or_invalid_effect: cash
+        strategy_specific_hard_gates: unchanged
+        intraday_strategy_switch: forbidden
+        live_effect: none
+      regime_audit:
+        specification: rules/market-regime/tmf-daily-2.1.0.yaml
         trigger: accepted_premarket_daily_proposal
         stage: market.regime-shadow
         canonical_store: runtime_sqlite_append_only
         canonical_binding: exact_accepted_premarket_proposal_bytes
         operation_log: best_effort_mirror
         active_selector_effect: none
-        strategy_eligibility_effect: none
+        strategy_eligibility_effect: none_audit_only
         risk_broker_execution_effect: none
         missing_or_invalid_effect: not_observed
     live_effect: none

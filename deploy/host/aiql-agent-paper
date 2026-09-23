@@ -547,8 +547,8 @@ prepare_input() {
 }
 
 rehearse_agent_paper_decision() {
-  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow
-  local -a capture_args handoff_args
+  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow acceptance image configuration_lines configuration_source configuration_target market_root
+  local -a capture_args handoff_args acceptance_args
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   printf 'AIQL_PAPER_STAGE=rehearsal_roots\n' >&2
@@ -600,6 +600,32 @@ rehearse_agent_paper_decision() {
     # The real isolated worker validates DailyProposal itself. Do not send this
     # rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
     if test "$phase" = premarket; then
+      image=$(cat /srv/aiql/deployments/paper.current)
+      acceptance_args=(run --rm --network none --read-only --user 10001:10001
+        --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m
+        --env "AIQL_IMAGE_DIGEST=$image" --env AIQL_DAILY_REHEARSAL_ISOLATED=1
+        --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m
+        --tmpfs /opt/aiql/workspace/signals:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=64m
+        --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+        --mount type=bind,source=/srv/aiql/paper/runtime,target=/run/aiql-source,readonly
+        --mount "type=bind,source=$context_host_path,target=/run/aiql-context.json,readonly"
+        --mount "type=bind,source=$input_host,target=/run/aiql-input.json,readonly"
+        --mount "type=bind,source=$output_root/paper-decision.json,target=/run/aiql-proposal.json,readonly")
+      configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts) || return 1
+      while IFS='|' read -r configuration_source configuration_target; do
+        test -n "$configuration_source" || continue
+        acceptance_args+=(--mount "type=bind,src=$configuration_source,dst=$configuration_target,readonly")
+      done <<<"$configuration_lines"
+      for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
+        test -d "/srv/aiql/paper/$market_root" || return 1
+        acceptance_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
+      done
+      add_daily_roster_mount "$context_host_path" acceptance_args || return 1
+      acceptance=$(docker "${acceptance_args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-active-selection \
+        --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 \
+        --task-context /run/aiql-context.json --input-snapshot /run/aiql-input.json --proposal /run/aiql-proposal.json) || return 1
+      printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance" and .selector_version=="2.0.0" and .regime_spec_version=="2.1.0" and .active_regime_verified==true and .strategy_eligibility_verified==true and (.decision_action=="enter" or .decision_action=="cash") and .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
+      printf 'Active selector rehearsal evidence %s\n' "$acceptance"
       shadow=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow \
         --environment development --repository-root /opt/aiql --trading-date "$trading_date" \
         --proposal "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json") || return 1
@@ -774,7 +800,7 @@ run_decision_container() {
 }
 
 activate_daily_release() {
-  local release="$1" directory metadata path relative source target expected
+  local release="$1" directory metadata path relative source target expected selector_expected selector_actual
   [[ "$release" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 2
   directory="/srv/aiql/daily-candidates/$release"
   metadata="$directory/prepared.json"
@@ -796,6 +822,11 @@ activate_daily_release() {
   install -o 10001 -g aiql-runtime -m 0440 "/srv/aiql/paper/$(jq -er '.context_reference.path' "$metadata")" "$CONTROL_CONTEXT_HOST"
   printf 'AIQL_PAPER_STAGE=create_release\n' >&2
   run_ops release create --manifest "$(jq -er '.manifest_path' "$metadata")"
+  printf 'AIQL_PAPER_STAGE=verify_selector\n' >&2
+  selector_expected=$(jq -er '.selector.sha256 | select(test("^[a-f0-9]{64}$"))' "$metadata") || return 1
+  selector_actual=$(sha256sum /srv/aiql/paper-selector/current.json | awk '{print $1}') || return 1
+  test "$selector_actual" = "$selector_expected" || return 1
+  test "$(docker exec "$PAPER_CONTAINER" sha256sum /opt/aiql/workspace/automation/selector/paper-selector-2.0.0.json | awk '{print $1}')" = "$selector_expected" || return 1
   printf 'AIQL_PAPER_STAGE=control_rehearsal\n' >&2
   docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --task-context "$CONTROL_CONTEXT"
