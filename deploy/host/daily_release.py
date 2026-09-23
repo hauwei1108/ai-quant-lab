@@ -345,7 +345,7 @@ class DailyHost(Host):
 
     def selector_bytes(self, metadata):
         reference = metadata.get("selector")
-        if (metadata.get("daily_candidate_schema_version") != 2 or not isinstance(reference, dict)
+        if (metadata.get("portfolio_candidate_schema_version") != 2 or not isinstance(reference, dict)
                 or reference.get("path") != "selector.json"
                 or SHA256.fullmatch(str(reference.get("sha256", ""))) is None):
             raise ValueError("daily candidate selector binding is invalid")
