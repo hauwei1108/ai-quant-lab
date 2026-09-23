@@ -21,6 +21,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
@@ -61,7 +62,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
-			"roster-preview": true, "roster-check": true, "rehearse-selection": true,
+			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "regime-shadow": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -156,6 +157,71 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 
 	switch dispatchCommand {
+	case "regime-shadow":
+		if *repositoryRoot == "" || *tradingDateValue == "" || *environment != cloudruntime.EnvironmentDevelopment && *environment != cloudruntime.EnvironmentPaper || *environment == cloudruntime.EnvironmentPaper && *dbPath == "" {
+			fmt.Fprintln(stderr, "Regime shadow rehearsal configuration is incomplete")
+			return 2
+		}
+		var activeRegime *papercontract.MarketRegime
+		var proposalBytes []byte
+		if *proposalPath != "" {
+			proposal, raw, err := agentpaper.LoadDailyProposal(*proposalPath)
+			if err != nil || proposal.TradingDate != *tradingDateValue || proposal.Phase != agentpaper.PhasePremarket {
+				fmt.Fprintln(stderr, "Regime shadow proposal is invalid")
+				return 2
+			}
+			activeRegime, proposalBytes = proposal.Regime, raw
+		} else if *environment == cloudruntime.EnvironmentPaper {
+			fmt.Fprintln(stderr, "Regime shadow requires the accepted premarket proposal")
+			return 2
+		}
+		var shadow paperday.RegimeShadowObservation
+		canonicalReplay := false
+		if *environment == cloudruntime.EnvironmentPaper {
+			store, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+			if openErr != nil {
+				fmt.Fprintln(stderr, "Regime shadow canonical SQLite is unavailable")
+				return 1
+			}
+			canonicalObservation, found, readErr := store.DailyRegimeShadow(ctx, *tradingDateValue, proposalBytes)
+			openErr = readErr
+			canonicalReplay = found
+			if openErr == nil && canonicalReplay {
+				canonicalBytes, marshalErr := json.Marshal(canonicalObservation)
+				if marshalErr != nil || json.Unmarshal(canonicalBytes, &shadow) != nil {
+					openErr = opsruntime.ErrConflict
+				}
+			}
+			if openErr == nil && !canonicalReplay {
+				shadowContext, cancelShadow := context.WithTimeout(ctx, 15*time.Second)
+				shadow = paperday.ObserveRegimeShadow(shadowContext, *repositoryRoot, *tradingDateValue, activeRegime, nil)
+				cancelShadow()
+				observationBytes, marshalErr := json.Marshal(shadow)
+				if marshalErr != nil {
+					_ = store.Close()
+					fmt.Fprintln(stderr, "Regime shadow could not be encoded")
+					return 1
+				}
+				canonicalReplay, openErr = store.RecordDailyRegimeShadow(ctx, *tradingDateValue, proposalBytes, observationBytes, runtimeNow())
+			}
+			_ = store.Close()
+			if openErr != nil {
+				fmt.Fprintln(stderr, "Regime shadow was not bound to the accepted premarket proposal")
+				return 1
+			}
+			status := "skipped"
+			if shadow.Status == "observed" {
+				status = "succeeded"
+			}
+			details := shadow.Details()
+			details["canonical_replay"] = canonicalReplay
+			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: *tradingDateValue, CycleID: "agent-paper-" + strings.ReplaceAll(*tradingDateValue, "-", ""), Component: "market", Stage: "market.regime-shadow", Status: status, OccurredAt: runtimeNow().In(paperday.Taipei()), Details: details})
+		} else {
+			shadowContext, cancelShadow := context.WithTimeout(ctx, 15*time.Second)
+			shadow = paperday.ObserveRegimeShadow(shadowContext, *repositoryRoot, *tradingDateValue, activeRegime, nil)
+			cancelShadow()
+		}
+		return encode(stdout, stderr, map[string]any{"status": shadow.Status, "observation": shadow, "canonical_replay": canonicalReplay, "transaction_authority": false, "live_effect": "none"})
 	case "rehearse-selection":
 		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *proposalPath == "" {
 			fmt.Fprintln(stderr, "isolated daily selection rehearsal configuration is incomplete")

@@ -1,0 +1,53 @@
+context_schema_version: 3
+context_id: tmf-regime-v2-shadow-development
+version: 1.0.0
+task_id: tmf-regime-v2-shadow-development-20260923
+mode: development
+status: active
+created_at: 2026-09-23T13:00:00+08:00
+owner: AI Quant Team
+verification_stage: operational_release_bounded_shadow
+objective: 在每日盤前決策接受後，以同一份已完成行情建立 TX-derived TMF Regime v2 Shadow，且任何 Shadow 結果都不影響活動 v1 選擇或交易。
+approved_scope:
+  active_selector: tmf-daily-1.0.0
+  shadow_spec: rules/market-regime/tmf-daily-2.0.0.yaml
+  shadow_source: prior_completed_TX_day
+  strategy_specific_hard_gates: unchanged
+  product: TMF
+  session: day
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  simulation: true
+  live_effect: none
+  no_new_timer_or_schedule: true
+  no_selector_schema_change: true
+affected_chain:
+  - accepted premarket DailyProposal
+  - registered Market summary and indicators
+  - deterministic non-authoritative v2 evaluation
+  - canonical append-only Runtime SQLite shadow Evidence
+  - passive Operation Log mirror
+  - existing v1 Decision and execution remain unchanged
+unacceptable_failures:
+  - Shadow missing or invalid changes the accepted v1 Decision, action, strategy, Risk, Broker, order, position, flatten or reconciliation result.
+  - Shadow reads incomplete or same-day future market data.
+  - Shadow gains Strategy, Paper, Risk, Broker or Live authority.
+permissions:
+  source_edit: true
+  targeted_tests: true
+  relevant_go_tests: true
+  exact_image_build: true
+  paper_deployment: true
+  same_runtime_zero_order_rehearsal: true
+  active_selector_change: false
+  strategy_eligibility_change: false
+  risk_change: false
+  broker_change: false
+  live_trading: false
+completion:
+  required:
+    - v2 spec is versioned and keeps v1 thresholds while changing only the state source.
+    - observed and missing-evidence tests prove shadow cannot affect selection.
+    - exact Runtime zero-order rehearsal records observed or explicit not_observed shadow status with zero transaction authority.
+    - original Paper image, Context and four timers are restored on success or rollback.
+    - Live remains stopped.

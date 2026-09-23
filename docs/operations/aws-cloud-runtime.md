@@ -69,6 +69,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 正常平倉單若已由券商外部驗證為 `cancelled`、但 Simulation 部位仍存在，獨立安全流程最多可使用同週期唯一的 `recovery-exit` 冪等鍵再次送出一口平倉。原單仍是 submitted、已成交或狀態不明時不得建立補救單；補救單也不得再次衍生另一個委託 ID。
 
+每日盤前選擇被正式接受後，獨立且可重試的 one-shot worker 會以已登錄的 Market summary／indicators 對前一完整 TX 日盤計算 `tmf-daily-2.0.0` Shadow。Worker 先以已接受 proposal 的原始 bytes 綁定 canonical Runtime SQLite，再把 `market.regime-shadow` 鏡像至 Operation Log；重試只重用同一 canonical Evidence。原接受命令不等待 Shadow；沒有新增 timer 或排程。Shadow 只比較 TX-derived v2 與活動 v1 結果；缺資料、過期、衝突或 Tool 失敗固定記為 `not_observed`。它不修改已接受決策、策略資格、Risk、Broker、委託、部位、歸零、對帳或 Live。
+
 Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
 
 Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。

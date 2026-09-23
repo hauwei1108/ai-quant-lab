@@ -1,0 +1,69 @@
+regime_spec_id: tmf-daily-tx-source-two-dimensional
+version: 2.0.0
+created_at: 2026-09-23T13:00:00+08:00
+owner: Market Agent
+status: prospective_shadow
+market:
+  product: TMF
+  session: day
+  frequency: daily
+  state_source_product: TX
+purpose:
+  shadow: Compare the prior-completed TX-derived state with the active TMF-native v1 Market Agent decision.
+  active_selector_effect: none
+  strategy_eligibility_effect: none
+  paper_effect: none
+  live_effect: none
+economic_alignment:
+  underlying: TX and TMF both track the Taiwan Stock Exchange Capitalization Weighted Stock Index.
+  settlement: TMF daily settlement equals the corresponding TX daily settlement under the product specification.
+  threshold_policy: Preserve v1 thresholds so the prospective shadow isolates the source change.
+  product_spec: rules/product-specs/tmf-1.0.0.json
+dimensions:
+  direction:
+    labels: [Bull, Bear, Sideway, uncertain]
+    close_sma_window: 120
+    return_lookback: 60
+    bull: {close_vs_sma: above, minimum_return: 0.05, condition: all}
+    bear: {close_vs_sma: below, maximum_return: -0.05, condition: all}
+    fallback: Sideway
+  volatility:
+    labels: [High, Normal, Low, uncertain]
+    realized_window: 20
+    annualization_periods: 252
+    trailing_reference_window: 252
+    reference_includes_current: false
+    low_percentile: 0.30
+    high_percentile: 0.70
+    below_or_equal_low: Low
+    above_or_equal_high: High
+    fallback: Normal
+integrity:
+  historical_inputs:
+    - prior completed TX day close
+  required_indicators: [sma120, return60, volatility20, volatility20_p30_252, volatility20_p70_252]
+  latest_close_must_match_summary: true
+  maximum_source_calendar_gap_days: 4
+  future_information_allowed: false
+  missing_stale_conflicting_or_incomplete_result: not_observed
+  specification_changes_require_new_version: true
+shadow_observation:
+  evaluator: deterministic_non_authoritative_runtime
+  active_selector_effect: none
+  operation_log_stage: market.regime-shadow
+  compare_with_active_v1_when_available: true
+  failure_effect: shadow_not_observed_active_decision_unchanged
+  selection_authority: false
+  qualification_authority: false
+  risk_authority: false
+  broker_authority: false
+research_provenance:
+  conclusion:
+    path: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/conclusion.yaml
+    sha256: c162a898408423c6bbb37ac6f33b7ac9a4aceeb4497e9ae9b41738cf7a0880a5
+  source_diagnostic:
+    path: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/diagnostics/source-diagnostic.json
+    sha256: f28f9a41da1feeb524f30ff1ab1e518b4221a1e1ed56fdcda95e9191f5560553
+  limitations:
+    - Market data digest was bound after the first exploratory source result; prospective observations are required before promotion.
+    - The frozen continuous policy comparison was not measurable; v2 changes only the source and keeps every strategy-specific hard Gate unchanged.

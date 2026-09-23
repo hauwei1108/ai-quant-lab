@@ -1190,6 +1190,25 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("disable_agent_paper_runtime || true", eod_case)
         self.assertNotIn("run_safety false\n                  if ! disable_agent_paper_runtime", eod_case)
 
+    def test_regime_shadow_is_post_acceptance_retryable_and_has_no_failure_safety(self):
+        template = paper_runtime_source()
+        self.assertIn("aiql-agent-paper-regime-shadow.service", template)
+        shadow_unit = template[
+            template.index("[Unit]\nDescription=Record passive TX-derived TMF Regime shadow"):
+            template.index("AGENT_PAPER_REGIME_SHADOW_SERVICE")
+        ]
+        self.assertNotIn("OnFailure=", shadow_unit)
+        self.assertNotIn("regime-shadow.timer", template)
+        self.assertIn("systemctl start --no-block aiql-agent-paper-regime-shadow.service", template)
+        self.assertIn("RecordDailyRegimeShadow", (ROOT / "cmd/quant-cloud-runtime/main.go").read_text(encoding="utf-8"))
+        self.assertIn("flock -x 8", template)
+        runtime = (ROOT / "cmd/quant-cloud-runtime/main.go").read_text(encoding="utf-8")
+        accepted = runtime[runtime.index('case "accept-selection":'):runtime.index('case "accept-decision":')]
+        self.assertNotIn("ObserveRegimeShadow", accepted)
+        self.assertIn('case "regime-shadow":', runtime)
+        self.assertIn('(.status=="observed" or .status=="not_observed")', template)
+        self.assertIn("Regime shadow rehearsal evidence", template)
+
     def test_daily_paper_contract_keeps_safe_and_cash_days_active(self):
         contract = yaml.safe_load(
             (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml").read_text(encoding="utf-8")
