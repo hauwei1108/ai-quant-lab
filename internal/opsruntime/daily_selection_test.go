@@ -67,6 +67,64 @@ func TestDailyDecisionAcceptanceIsOnceAcrossConcurrentRetries(t *testing.T) {
 	}
 }
 
+func TestDailyRegimeShadowBindsAcceptedProposalAndIsIdempotent(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	decision, accepted := dailyAcceptedFixture(t, now)
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: decision.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "safe cash", InputSHA256: testSHA256}
+	proposalRaw, _ := json.Marshal(proposal)
+	accepted.ProposalBytes = proposalRaw
+	if _, err := store.AcceptDailyDecision(ctx, "daily-release", decision, accepted, now); err != nil {
+		t.Fatal(err)
+	}
+	match := true
+	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: decision.TradingDate, SourceProduct: "TX", SourceAsOf: "2026-09-09", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "2.0.0", SpecSHA256: testSHA256, Direction: "Bull", Volatility: "Normal", EvidenceSHA256: testSHA256, ActiveRegimeObserved: true, ActiveDirection: "Bull", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+	observationRaw, _ := json.Marshal(observation)
+	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || replay {
+		t.Fatalf("first shadow record: replay=%v err=%v", replay, err)
+	}
+	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || !replay {
+		t.Fatalf("shadow retry was not idempotent: replay=%v err=%v", replay, err)
+	}
+	actual, found, err := store.DailyRegimeShadow(ctx, decision.TradingDate, proposalRaw)
+	if err != nil || !found || actual.Direction != "Bull" || actual.SelectorEffect != "none" {
+		t.Fatalf("canonical shadow unavailable: %+v found=%v err=%v", actual, found, err)
+	}
+	proposal.Rationale = "unaccepted replacement"
+	wrongProposal, _ := json.Marshal(proposal)
+	if _, _, err = store.DailyRegimeShadow(ctx, decision.TradingDate, wrongProposal); err == nil {
+		t.Fatal("canonical shadow replay accepted a proposal that differs from its binding")
+	}
+	if _, err = store.RecordDailyRegimeShadow(ctx, decision.TradingDate, wrongProposal, observationRaw, now); err == nil {
+		t.Fatal("shadow accepted a proposal that differs from canonical acceptance")
+	}
+	var count int
+	if err = store.db.QueryRow(`SELECT count(*) FROM runtime_events WHERE event_type=?`, dailyRegimeShadowEvent).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("shadow event count=%d err=%v", count, err)
+	}
+}
+
+func TestDailyRegimeShadowRecordsSpecFailureAsNotObserved(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	decision, accepted := dailyAcceptedFixture(t, now)
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: decision.TradingDate, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "safe cash", InputSHA256: testSHA256}
+	proposalRaw, _ := json.Marshal(proposal)
+	accepted.ProposalBytes = proposalRaw
+	if _, err := store.AcceptDailyDecision(ctx, "daily-release", decision, accepted, now); err != nil {
+		t.Fatal(err)
+	}
+	observation := DailyRegimeShadowObservation{SchemaVersion: 1, Status: "not_observed", Reason: "shadow_spec_unavailable", TradingDate: decision.TradingDate, SourceProduct: "TX", SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
+	observationRaw, _ := json.Marshal(observation)
+	if replay, err := store.RecordDailyRegimeShadow(ctx, decision.TradingDate, proposalRaw, observationRaw, now); err != nil || replay {
+		t.Fatalf("not_observed shadow record: replay=%v err=%v", replay, err)
+	}
+	actual, found, err := store.DailyRegimeShadow(ctx, decision.TradingDate, proposalRaw)
+	if err != nil || !found || actual.Status != "not_observed" || actual.Reason != "shadow_spec_unavailable" {
+		t.Fatalf("canonical not_observed shadow unavailable: %+v found=%v err=%v", actual, found, err)
+	}
+}
+
 func TestDailySelectionSourceDoesNotChangeReleaseAndLocksBeforePremarket(t *testing.T) {
 	store, now := dailyStoreFixture(t)
 	ctx := context.Background()

@@ -29,3 +29,19 @@ func TestProductionToolDrainsOutputBeforeProcessWait(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyFrozenTXRegimeIndicatorsArePermitted(t *testing.T) {
+	args := []string{"indicators", "--product", "TX", "--indicators", TXRegimeShadowIndicators}
+	command, err := permittedCommand(Market, args)
+	if err != nil || command != "indicators" || !isPermittedIdentity(Market, command) {
+		t.Fatalf("frozen indicator request rejected: command=%q err=%v", command, err)
+	}
+	for _, invalid := range [][]string{
+		{"indicators", "--product", "TMF", "--indicators", args[4]},
+		{"indicators", "--product", "TX", "--indicators", "sma120,return60"},
+	} {
+		if _, err = permittedCommand(Market, invalid); err == nil {
+			t.Fatalf("unexpected indicator request accepted: %v", invalid)
+		}
+	}
+}

@@ -2360,6 +2360,7 @@ case "$action" in
     flock -x 8
     require_healthy_paper
     ;;
+
   portfolio-tick|portfolio-day-open|portfolio-night-open|portfolio-poll|portfolio-close|portfolio-finalize)
     exec 6>/var/lib/aiql-host/portfolio-runtime.lock
     flock -x 6
@@ -2371,6 +2372,7 @@ case "$action" in
     flock -x 7
     require_healthy_paper
     ;;
+
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input|select-strategy)
     require_healthy_paper
     ;;
@@ -2389,7 +2391,9 @@ case "$action" in
     ;;
   alert|status|timeline) ;;
   *)
+
   echo "action must be install, decide-premarket, decide-intraday, regime-shadow, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, portfolio-tick, portfolio-day-open, portfolio-night-open, portfolio-poll, portfolio-close, portfolio-finalize, portfolio-safety, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
+
     exit 2
     ;;
 esac

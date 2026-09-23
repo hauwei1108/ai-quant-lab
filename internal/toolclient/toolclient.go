@@ -23,6 +23,9 @@ const (
 	MaxStdoutBytes int64 = 1 << 20
 	// MaxStderrBytes 保留受限診斷訊息而不讓錯誤輸出無界成長。
 	MaxStderrBytes int64 = 64 << 10
+	// TXRegimeShadowIndicators is the only indicator set exposed to the passive
+	// TMF v2 shadow observer.
+	TXRegimeShadowIndicators = "sma120,return60,volatility20,volatility20_p30_252,volatility20_p70_252"
 )
 
 var (
@@ -444,6 +447,12 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 		if matchesOptions(args, "summary", []string{"--product", "--session"}, map[string][]string{"--product": {"TX", "TMF"}, "--session": {"day", "night", "all"}}) {
 			return "summary", nil
 		}
+		if matchesOptions(args, "indicators", []string{"--product", "--indicators"}, map[string][]string{
+			"--product":    {"TX"},
+			"--indicators": {TXRegimeShadowIndicators},
+		}) {
+			return "indicators", nil
+		}
 	}
 	return "", fmt.Errorf("%w: 僅允許固定的 Strategy／Market 唯讀引數與 research dry-run evaluate", ErrConfiguration)
 }
@@ -453,7 +462,7 @@ func isPermittedIdentity(tool Tool, command string) bool {
 	case Strategy:
 		return command == "list" || command == "show" || command == "evaluate"
 	case Market:
-		return command == "data status" || command == "summary"
+		return command == "data status" || command == "summary" || command == "indicators"
 	default:
 		return false
 	}
