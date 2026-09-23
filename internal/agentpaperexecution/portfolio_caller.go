@@ -377,6 +377,42 @@ func (c *PortfolioCaller) CancelPending(ctx context.Context) (opsruntime.Portfol
 	}
 }
 
+// AbandonUnsubmitted clears an intent only when no Broker request exists and
+// the complete account still reconciles to the pre-submit Book.
+func (c *PortfolioCaller) AbandonUnsubmitted(ctx context.Context) (opsruntime.PortfolioLedger, error) {
+	if c == nil {
+		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
+	}
+	ledger, found, err := c.config.Store.PortfolioLedger(ctx)
+	if err != nil || !found || ledger.Pending == nil {
+		return opsruntime.PortfolioLedger{}, fmt.Errorf("%w: no unsubmitted intent", opsruntime.ErrConflict)
+	}
+	intent := *ledger.Pending
+	if c.config.Broker.KnownOrder(intent.ClientOrderID) {
+		return opsruntime.PortfolioLedger{}, ErrBrokerStateUnknown
+	}
+	ledger, _, err = c.ObserveAccount(ctx)
+	if err != nil || ledger.Pending == nil || ledger.Pending.ClientOrderID != intent.ClientOrderID {
+		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	updated, err := c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
+		ReleaseID: c.config.ReleaseID, ExpectedRevision: ledger.Revision, Reason: "abandoned_unsubmitted_intent", SourceSHA256: c.config.SourceSHA256,
+		At: c.config.Now(), CancelClientOrderID: intent.ClientOrderID,
+	})
+	if err != nil {
+		return opsruntime.PortfolioLedger{}, err
+	}
+	preparer, ok := c.config.Broker.(preparedOrderBroker)
+	if !ok {
+		return updated, ErrInvalidRequest
+	}
+	prepared := PreparedOrder{ClientOrderID: intent.ClientOrderID, AuthorizationSHA256: intent.AuthorizationSHA256}
+	if err = preparer.DiscardPrepared(prepared); err != nil {
+		return updated, err
+	}
+	return updated, nil
+}
+
 func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect string) (opsruntime.PortfolioLedger, opsruntime.PortfolioOrderIntent, error) {
 	ledger, found, err := c.config.Store.PortfolioLedger(ctx)
 	if err != nil || !found || ledger.Pending == nil || ledger.Pending.ClientOrderID != clientOrderID || effect != "" && ledger.Pending.PositionEffect != effect {

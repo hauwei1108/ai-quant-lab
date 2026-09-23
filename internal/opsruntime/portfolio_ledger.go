@@ -73,7 +73,7 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		(input.ResetStrategyID != "" || input.ResetStrategyVersion != "" || !input.ResetObservedAt.IsZero()) != (input.Reason == "completed_trend_reset") ||
 		(input.Account != nil) != (input.Reason == "verified_account_snapshot") ||
 		(input.Intent != nil) != (input.Reason == "authorized_order_intent") ||
-		(input.CancelClientOrderID != "") != (input.Reason == "cancelled_order_intent") {
+		(input.CancelClientOrderID != "") != (input.Reason == "cancelled_order_intent" || input.Reason == "abandoned_unsubmitted_intent") {
 		return previous, ErrConflict
 	}
 	switch input.Reason {
@@ -104,7 +104,7 @@ func applyPortfolioTransition(previous multidaypaper.Ledger, input PortfolioLedg
 		return previous.ObserveTrendReset(input.ResetStrategyID, input.ResetStrategyVersion, input.ResetObservedAt, true), nil
 	case "verified_account_snapshot":
 		return previous.ObserveVerifiedAccount(*input.Account, input.At)
-	case "authorized_order_intent", "cancelled_order_intent":
+	case "authorized_order_intent", "cancelled_order_intent", "abandoned_unsubmitted_intent":
 		return previous, nil
 	default:
 		return previous, ErrConflict
@@ -146,7 +146,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 		return PortfolioLedger{}, ErrConflict
 	}
 	switch input.Reason {
-	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot", "authorized_order_intent", "cancelled_order_intent":
+	case "initial_reconciliation", "confirmed_open", "confirmed_close", "completed_trading_date", "completed_trend_reset", "verified_account_snapshot", "authorized_order_intent", "cancelled_order_intent", "abandoned_unsubmitted_intent":
 	default:
 		return PortfolioLedger{}, ErrConflict
 	}
@@ -185,7 +185,7 @@ func (s *Store) RecordPortfolioLedger(ctx context.Context, input PortfolioLedger
 			return PortfolioLedger{}, fmt.Errorf("%w: confirmed close lacks its authorized intent", ErrConflict)
 		}
 		updated.Pending = nil
-	case "cancelled_order_intent":
+	case "cancelled_order_intent", "abandoned_unsubmitted_intent":
 		if previous.Pending == nil || previous.Pending.ClientOrderID != input.CancelClientOrderID {
 			return PortfolioLedger{}, fmt.Errorf("%w: cancelled intent identity differs", ErrConflict)
 		}

@@ -56,6 +56,10 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 		if s.ledger.Pending == nil || s.ledger.Pending.ClientOrderID != update.CancelClientOrderID {
 			err = errors.New("cancelled intent missing")
 		}
+	case "abandoned_unsubmitted_intent":
+		if s.ledger.Pending == nil || s.ledger.Pending.ClientOrderID != update.CancelClientOrderID {
+			err = errors.New("abandoned intent missing")
+		}
 	default:
 		err = errors.New("unexpected portfolio transition")
 	}
@@ -66,7 +70,7 @@ func (s *portfolioStoreFixture) RecordPortfolioLedger(_ context.Context, update 
 	if update.Reason == "authorized_order_intent" {
 		copy := *update.Intent
 		pending = &copy
-	} else if update.Reason == "confirmed_open" || update.Reason == "confirmed_close" || update.Reason == "cancelled_order_intent" {
+	} else if update.Reason == "confirmed_open" || update.Reason == "confirmed_close" || update.Reason == "cancelled_order_intent" || update.Reason == "abandoned_unsubmitted_intent" {
 		pending = nil
 	}
 	s.ledger = opsruntime.PortfolioLedger{Revision: s.ledger.Revision + 1, State: state, Pending: pending}
@@ -118,6 +122,14 @@ func (b *portfolioBrokerFixture) SubmitPrepared(_ context.Context, prepared Prep
 	}
 	b.submitted = true
 	return b.status, nil
+}
+
+func (b *portfolioBrokerFixture) DiscardPrepared(prepared PreparedOrder) error {
+	if b.submitted || prepared != b.prepared {
+		return ErrBrokerStateUnknown
+	}
+	b.prepared = PreparedOrder{}
+	return nil
 }
 
 func (b *portfolioBrokerFixture) KnownOrder(string) bool { return b.submitted }
@@ -242,6 +254,16 @@ func TestPreparedBrokerOrderIsBoundToItsImmutableAuthorization(t *testing.T) {
 		t.Fatalf("prepared=%+v err=%v", prepared, err)
 	}
 	path := filepath.Join(workspace, "execution", "authorizations", "portfolio-cycle-entry.json")
+	if err = broker.DiscardPrepared(prepared); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("discarded authorization remains: %v", err)
+	}
+	prepared, err = broker.PrepareOrder(order)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err = os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

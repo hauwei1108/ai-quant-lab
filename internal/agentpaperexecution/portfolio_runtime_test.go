@@ -135,6 +135,27 @@ func TestNightSafetyScheduleUsesExchangeWindowAndBlocksLateNewRisk(t *testing.T)
 	}
 }
 
+func TestPortfolioRuntimeRehearsalStopsBeforeBrokerOrderAndCleansIntent(t *testing.T) {
+	at := time.Date(2026, 9, 23, 10, 0, 0, 0, taipei())
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{
+		portfolioSnapshot(at, 250_000, map[string]int{}),
+		portfolioSnapshot(at, 250_000, map[string]int{}),
+	}}
+	store := &portfolioStoreFixture{}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20260923", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	result, err := runtime.RehearseOpen(context.Background(), PortfolioOpenCommand{
+		ClientOrderID: "agent-paper-20260923-day-entry", TradingDate: "2026-09-23", Calendar: &calendar, Risk: portfolioOpenRequest(t, "TMF202610"),
+	})
+	if err != nil || result.State != "prepared_no_submit" || result.PendingOrder || !result.DayLaneFlat || result.MultiDayHeld || broker.submitted || broker.prepared != (PreparedOrder{}) || store.ledger.Revision != 5 {
+		t.Fatalf("rehearsal=%+v broker=%+v ledger=%+v err=%v", result, broker, store.ledger, err)
+	}
+}
+
 func portfolioHeldPosition(id string, lane multidaypaper.Lane, strategy, contract string, planned int64, openedAt time.Time, maximumDays int) multidaypaper.FilledPosition {
 	return multidaypaper.FilledPosition{
 		Risk:        multidaypaper.Position{PositionID: id, Lane: lane, StrategyID: strategy, StrategyVersion: "1", ContractID: contract, Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: planned, OpenedAt: openedAt, MaximumHoldingDays: maximumDays, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: .7},

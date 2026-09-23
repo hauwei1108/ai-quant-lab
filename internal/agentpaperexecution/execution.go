@@ -102,6 +102,7 @@ type PreparedOrder struct {
 type preparedOrderBroker interface {
 	PrepareOrder(AuthorizedOrder) (PreparedOrder, error)
 	SubmitPrepared(context.Context, PreparedOrder) (OrderStatus, error)
+	DiscardPrepared(PreparedOrder) error
 }
 
 type OpeningObservation struct {

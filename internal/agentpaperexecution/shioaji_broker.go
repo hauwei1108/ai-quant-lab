@@ -275,6 +275,22 @@ func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrd
 	return orderStatus(result.Data, prepared.ClientOrderID, false)
 }
 
+func (b *ShioajiBroker) DiscardPrepared(prepared PreparedOrder) error {
+	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) || b.KnownOrder(prepared.ClientOrderID) {
+		return ErrBrokerStateUnknown
+	}
+	path := filepath.Join(b.workspaceRoot, "execution", "authorizations", prepared.ClientOrderID+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != prepared.AuthorizationSHA256 {
+		return ErrBrokerStateUnknown
+	}
+	return os.Remove(path)
+}
+
 func (b *ShioajiBroker) Status(ctx context.Context, clientOrderID string) (OrderStatus, error) {
 	if !validClientOrderID(clientOrderID, b.cycleID) {
 		return OrderStatus{}, ErrInvalidRequest

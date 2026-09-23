@@ -148,3 +148,28 @@ func TestPortfolioLedgerPersistsAuthorizedIntentUntilConfirmedFill(t *testing.T)
 		t.Fatalf("confirmed fill did not replace intent with ownership: %+v err=%v", ledger, err)
 	}
 }
+
+func TestPortfolioLedgerCanClearVerifiedUnsubmittedIntent(t *testing.T) {
+	store, now := dailyStoreFixture(t)
+	ctx := context.Background()
+	initial := multidaypaper.Ledger{}
+	ledger, err := store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", Reason: "initial_reconciliation", SourceSHA256: testSHA256, At: now, InitialState: &initial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := multidaypaper.AccountSnapshot{SnapshotID: "before", CapturedAt: now, VerifiedEquityTWD: 250000, EquityVerified: true, Reconciled: true, NetByContract: map[string]int{}}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: testSHA256, At: now, Account: &before})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := multidaypaper.OpenRequest{PositionID: "day-position", Lane: multidaypaper.DayLane, StrategyID: "strategy", StrategyVersion: "1", ContractID: "TMF202610", Side: multidaypaper.Long, Contracts: 1, PlannedLossTWD: 4000, OpenedAt: now, MaximumHoldingDays: 1, EntryRegime: "Bull", RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, RegimeConfidenceThreshold: .7}
+	intent := PortfolioOrderIntent{ClientOrderID: "cycle-day-entry", CycleID: "cycle", TaskID: "task", PositionEffect: "Open", Lane: multidaypaper.DayLane, AuthorizedAt: now, Before: before, Opening: opening, RuleSHA256: testSHA256, AuthorizationSHA256: testSHA256, StopPricePoints: 44608, CostsTWD: 80}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "authorized_order_intent", SourceSHA256: testSHA256, At: now, Intent: &intent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err = store.RecordPortfolioLedger(ctx, PortfolioLedgerUpdate{ReleaseID: "daily-release", ExpectedRevision: ledger.Revision, Reason: "abandoned_unsubmitted_intent", SourceSHA256: testSHA256, At: now, CancelClientOrderID: intent.ClientOrderID})
+	if err != nil || ledger.Pending != nil || len(ledger.State.Positions) != 0 {
+		t.Fatalf("unsubmitted intent was not cleared safely: %+v err=%v", ledger, err)
+	}
+}

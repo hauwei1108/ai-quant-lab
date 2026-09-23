@@ -77,26 +77,59 @@ func NewPortfolioRuntime(caller *PortfolioCaller) (*PortfolioRuntime, error) {
 }
 
 func (r *PortfolioRuntime) Open(ctx context.Context, input PortfolioOpenCommand) (PortfolioRuntimeResult, error) {
-	if r == nil || input.ClientOrderID == "" || input.Calendar == nil || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
+	if r == nil {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
-	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
-	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
-		return PortfolioRuntimeResult{}, ErrInvalidRequest
-	}
-	session := string(input.Risk.Risk.Order.Session)
-	window, err := input.Calendar.Window(day, session)
-	if err != nil || !window.Contains(r.caller.config.Now()) {
-		return PortfolioRuntimeResult{}, ErrInvalidRequest
-	}
-	if session == string(multidaypaper.NightSession) {
-		schedule, scheduleErr := ResolveNightSafetySchedule(*input.Calendar, input.TradingDate)
-		if scheduleErr != nil || !r.caller.config.Now().Before(schedule.PrecheckAt) {
-			return PortfolioRuntimeResult{}, ErrRiskRejected
-		}
+	if err := validatePortfolioOpenAt(input, r.caller.config.Now()); err != nil {
+		return PortfolioRuntimeResult{}, err
 	}
 	result, err := r.caller.Execute(ctx, input.ClientOrderID, "", input.Risk)
 	return runtimeResult(result.State, result.Ledger, false), err
+}
+
+// RehearseOpen stops at the immutable Broker authorization boundary. It proves
+// account, Risk, ledger, and restart bindings without creating an order.
+func (r *PortfolioRuntime) RehearseOpen(ctx context.Context, input PortfolioOpenCommand) (PortfolioRuntimeResult, error) {
+	if r == nil {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	if err := validatePortfolioOpenAt(input, r.caller.config.Now()); err != nil {
+		return PortfolioRuntimeResult{}, err
+	}
+	evaluated, err := r.caller.Authorize(ctx, input.ClientOrderID, "", input.Risk)
+	if err != nil || !evaluated.Decision.Allowed() {
+		return runtimeResult("rejected", evaluated.Ledger, false), err
+	}
+	if r.caller.config.Broker.KnownOrder(input.ClientOrderID) {
+		return runtimeResult("unexpected_order", evaluated.Ledger, false), ErrBrokerStateUnknown
+	}
+	ledger, err := r.caller.AbandonUnsubmitted(ctx)
+	if err != nil {
+		return runtimeResult("rehearsal_cleanup_failed", ledger, false), err
+	}
+	return runtimeResult("prepared_no_submit", ledger, false), nil
+}
+
+func validatePortfolioOpenAt(input PortfolioOpenCommand, now time.Time) error {
+	if input.ClientOrderID == "" || input.Calendar == nil || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
+		return ErrInvalidRequest
+	}
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
+		return ErrInvalidRequest
+	}
+	session := string(input.Risk.Risk.Order.Session)
+	window, err := input.Calendar.Window(day, session)
+	if err != nil || !window.Contains(now) {
+		return ErrInvalidRequest
+	}
+	if session == string(multidaypaper.NightSession) {
+		schedule, scheduleErr := ResolveNightSafetySchedule(*input.Calendar, input.TradingDate)
+		if scheduleErr != nil || !now.Before(schedule.PrecheckAt) {
+			return ErrRiskRejected
+		}
+	}
+	return nil
 }
 
 func ResolveNightSafetySchedule(calendar tradingcalendar.Calendar, tradingDate string) (NightSafetySchedule, error) {
