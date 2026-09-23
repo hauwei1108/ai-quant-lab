@@ -100,11 +100,16 @@ func (c *PortfolioCaller) Evaluate(ctx context.Context, request paperrisk.TMFPor
 // ReconcileAccount verifies the complete Broker net against strategy ownership
 // and appends the verified account observation without authorizing an order.
 func (c *PortfolioCaller) ReconcileAccount(ctx context.Context) (opsruntime.PortfolioLedger, error) {
-	if c == nil {
-		return opsruntime.PortfolioLedger{}, ErrInvalidRequest
-	}
-	ledger, _, _, _, err := c.sync(ctx)
+	ledger, _, err := c.ObserveAccount(ctx)
 	return ledger, err
+}
+
+func (c *PortfolioCaller) ObserveAccount(ctx context.Context) (opsruntime.PortfolioLedger, multidaypaper.AccountSnapshot, error) {
+	if c == nil {
+		return opsruntime.PortfolioLedger{}, multidaypaper.AccountSnapshot{}, ErrInvalidRequest
+	}
+	ledger, _, account, _, err := c.sync(ctx)
+	return ledger, account, err
 }
 
 // Authorize writes the exact Risk-approved intent before any Broker submit.

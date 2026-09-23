@@ -1966,6 +1966,12 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
     )
 
 
+PAPER_EXECUTION_EVIDENCE_SUFFIXES = (
+    "entry", "exit", "recovery-exit", "day-entry", "day-exit",
+    "multi-day-entry", "multi-day-exit",
+)
+
+
 def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
@@ -1977,7 +1983,7 @@ def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any]
         raise CliError(5,"execution_cycle_mismatch","安全 Context 不屬於本 Cycle")
     records=[]
     owners=set()
-    for suffix in ("entry","exit","recovery-exit"):
+    for suffix in PAPER_EXECUTION_EVIDENCE_SUFFIXES:
         client_id=cycle+"-"+suffix
         _, path=execution_paths(args.context,client_id)
         if not path.exists(): continue

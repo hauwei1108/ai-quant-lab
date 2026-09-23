@@ -2,6 +2,7 @@ package agentpaperexecution
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,6 +73,65 @@ func TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane(t *
 	invalid := closedAt.Add(-time.Minute)
 	if _, err = runtime.EndSession(context.Background(), PortfolioSessionClose{Session: multidaypaper.NightSession, TradingDate: "2026-09-21", ClosedAt: invalid, Calendar: &calendar}); err == nil {
 		t.Fatal("night session closed before the historical 04:50 primary boundary")
+	}
+}
+
+func TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane(t *testing.T) {
+	at := time.Date(2026, 9, 23, 10, 0, 0, 0, taipei())
+	contract := "TMF202610"
+	day := portfolioHeldPosition("day-position", multidaypaper.DayLane, "day-strategy", contract, 4_000, at.Add(-time.Hour), 1)
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, at.AddDate(0, 0, -3), 20)
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{day, multi}, AccountHighWaterTWD: 250_000}}}
+	broker := &portfolioBrokerFixture{
+		snapshots: []AccountSnapshot{
+			portfolioSnapshot(at, 245_920, map[string]int{contract: 2}),
+			portfolioSnapshot(at, 245_920, map[string]int{contract: 2}),
+			portfolioSnapshot(at, 245_920, map[string]int{contract: 1}),
+		},
+		status: filledPortfolioOrder("agent-paper-20260923-day-exit", at, 44_600),
+	}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20260923", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{
+		Session: multidaypaper.DaySession, TradingDate: "2026-09-23", Calendar: &calendar,
+		LossSnapshotID: strings.Repeat("8", 64), MarkByContract: map[string]float64{contract: 44_600},
+		CloseByLane: map[multidaypaper.Lane]PortfolioLaneClose{
+			multidaypaper.DayLane: {ClientOrderID: "agent-paper-20260923-day-exit", Risk: portfolioCloseRequest(t, day.Risk)},
+		},
+	})
+	if err != nil || result.Decision.Action != "exit_required" || len(result.Decision.ExitLanes) != 1 || result.Decision.ExitLanes[0] != multidaypaper.DayLane || !result.Runtime.DayLaneFlat || !result.Runtime.MultiDayHeld {
+		t.Fatalf("poll=%+v err=%v", result, err)
+	}
+	book := store.ledger.State.Book()
+	if book.Day != nil || book.MultiDay == nil || book.MultiDay.PositionID != "multi-position" || store.ledger.Revision != 11 {
+		t.Fatalf("protective stop changed the wrong lane: %+v", store.ledger)
+	}
+}
+
+func TestNightSafetyScheduleUsesExchangeWindowAndBlocksLateNewRisk(t *testing.T) {
+	calendar := loadAgentCalendar(t)
+	schedule, err := ResolveNightSafetySchedule(calendar, "2026-09-21")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if schedule.PrecheckAt.Hour() != 4 || schedule.PrecheckAt.Minute() != 45 || schedule.PrimaryFlattenAt.Minute() != 50 || schedule.RetryAt.Minute() != 52 || schedule.IndependentAt.Minute() != 55 || schedule.ZeroExposureAt.Hour() != 5 || schedule.ZeroExposureAt.Minute() != 0 {
+		t.Fatalf("night schedule=%+v", schedule)
+	}
+	broker := &portfolioBrokerFixture{}
+	store := &portfolioStoreFixture{}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20260921", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return schedule.PrecheckAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	request := portfolioOpenRequest(t, "TMF202610")
+	request.Risk.Order.Session = paperrisk.TMFTradingSessionNight
+	if _, err = runtime.Open(context.Background(), PortfolioOpenCommand{ClientOrderID: "agent-paper-20260921-day-entry", TradingDate: "2026-09-21", Calendar: &calendar, Risk: request}); !errors.Is(err, ErrRiskRejected) {
+		t.Fatalf("04:45 accepted new night risk: %v", err)
 	}
 }
 

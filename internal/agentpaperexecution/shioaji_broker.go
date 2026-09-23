@@ -337,12 +337,12 @@ func (b *ShioajiBroker) Cleanup() error {
 		b.contextPath,
 		filepath.Join(b.workspaceRoot, "automation", "agent-paper-market-context.json"),
 		filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-recovery-exit.json"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-exit"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-recovery-exit"),
+	}
+	for _, suffix := range paperExecutionOrderSuffixes {
+		targets = append(targets,
+			filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-"+suffix+".json"),
+			filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-"+suffix),
+		)
 	}
 	realtimeMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-*"))
 	if err != nil {
@@ -425,7 +425,7 @@ func (b *ShioajiBroker) executionEvidence(ctx context.Context) (map[string]any, 
 		return nil, ErrBrokerStateUnknown
 	}
 	records, ok := result.Data["records"].([]any)
-	if !ok || len(records) > 3 {
+	if !ok || len(records) > len(paperExecutionOrderSuffixes) {
 		return nil, ErrBrokerStateUnknown
 	}
 	owner, _ := stringValue(result.Data, "task_id")
@@ -821,8 +821,16 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 		return 0, false
 	}
 }
+
+var paperExecutionOrderSuffixes = []string{"entry", "exit", "recovery-exit", "day-entry", "day-exit", "multi-day-entry", "multi-day-exit"}
+
 func validClientOrderID(value, cycleID string) bool {
-	return value == cycleID+"-entry" || value == cycleID+"-exit" || value == cycleID+"-recovery-exit"
+	for _, suffix := range paperExecutionOrderSuffixes {
+		if value == cycleID+"-"+suffix {
+			return true
+		}
+	}
+	return false
 }
 func digestText(value string) string {
 	sum := sha256.Sum256([]byte(value))

@@ -338,12 +338,12 @@ func TestAgentExecutorUsesOneRecoveryExitAfterVerifiedCancelledPrimaryExit(t *te
 
 func TestAgentExecutorClientOrderIDsAllowOnlyOneBoundedRecoveryExit(t *testing.T) {
 	cycleID := "agent-paper-20260903"
-	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit"} {
+	for _, id := range []string{cycleID + "-entry", cycleID + "-exit", cycleID + "-recovery-exit", cycleID + "-day-entry", cycleID + "-day-exit", cycleID + "-multi-day-entry", cycleID + "-multi-day-exit"} {
 		if !validClientOrderID(id, cycleID) {
 			t.Fatalf("expected allowed client order id %s", id)
 		}
 	}
-	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-recovery-exit-2", "agent-paper-20260904-recovery-exit"} {
+	for _, id := range []string{cycleID + "-recovery-entry", cycleID + "-recovery-exit-2", cycleID + "-multi-entry", cycleID + "-multi-day-exit-2", "agent-paper-20260904-recovery-exit"} {
 		if validClientOrderID(id, cycleID) {
 			t.Fatalf("unexpected allowed client order id %s", id)
 		}

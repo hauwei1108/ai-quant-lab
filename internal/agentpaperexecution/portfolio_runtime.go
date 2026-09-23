@@ -15,6 +15,21 @@ type PortfolioRuntime struct {
 	caller *PortfolioCaller
 }
 
+type PortfolioOpenCommand struct {
+	ClientOrderID string
+	TradingDate   string
+	Calendar      *tradingcalendar.Calendar
+	Risk          paperrisk.TMFPortfolioRequest
+}
+
+type NightSafetySchedule struct {
+	PrecheckAt       time.Time
+	PrimaryFlattenAt time.Time
+	RetryAt          time.Time
+	IndependentAt    time.Time
+	ZeroExposureAt   time.Time
+}
+
 type PortfolioSessionClose struct {
 	Session       multidaypaper.Session
 	TradingDate   string
@@ -34,6 +49,26 @@ type PortfolioRuntimeResult struct {
 	LiveEffect     string
 }
 
+type PortfolioLaneClose struct {
+	ClientOrderID string
+	Risk          paperrisk.TMFPortfolioRequest
+}
+
+type PortfolioRiskPoll struct {
+	Session        multidaypaper.Session
+	TradingDate    string
+	Calendar       *tradingcalendar.Calendar
+	LastCheckAt    time.Time
+	LossSnapshotID string
+	MarkByContract map[string]float64
+	CloseByLane    map[multidaypaper.Lane]PortfolioLaneClose
+}
+
+type PortfolioPollResult struct {
+	Decision multidaypaper.PollDecision
+	Runtime  PortfolioRuntimeResult
+}
+
 func NewPortfolioRuntime(caller *PortfolioCaller) (*PortfolioRuntime, error) {
 	if caller == nil || caller.config.Store == nil || caller.config.Broker == nil {
 		return nil, ErrInvalidRequest
@@ -41,12 +76,42 @@ func NewPortfolioRuntime(caller *PortfolioCaller) (*PortfolioRuntime, error) {
 	return &PortfolioRuntime{caller: caller}, nil
 }
 
-func (r *PortfolioRuntime) Open(ctx context.Context, clientOrderID string, request paperrisk.TMFPortfolioRequest) (PortfolioRuntimeResult, error) {
-	if r == nil || request.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
+func (r *PortfolioRuntime) Open(ctx context.Context, input PortfolioOpenCommand) (PortfolioRuntimeResult, error) {
+	if r == nil || input.ClientOrderID == "" || input.Calendar == nil || input.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectOpen {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
-	result, err := r.caller.Execute(ctx, clientOrderID, "", request)
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	session := string(input.Risk.Risk.Order.Session)
+	window, err := input.Calendar.Window(day, session)
+	if err != nil || !window.Contains(r.caller.config.Now()) {
+		return PortfolioRuntimeResult{}, ErrInvalidRequest
+	}
+	if session == string(multidaypaper.NightSession) {
+		schedule, scheduleErr := ResolveNightSafetySchedule(*input.Calendar, input.TradingDate)
+		if scheduleErr != nil || !r.caller.config.Now().Before(schedule.PrecheckAt) {
+			return PortfolioRuntimeResult{}, ErrRiskRejected
+		}
+	}
+	result, err := r.caller.Execute(ctx, input.ClientOrderID, "", input.Risk)
 	return runtimeResult(result.State, result.Ledger, false), err
+}
+
+func ResolveNightSafetySchedule(calendar tradingcalendar.Calendar, tradingDate string) (NightSafetySchedule, error) {
+	day, err := time.ParseInLocation(time.DateOnly, tradingDate, taipei())
+	if err != nil || day.Format(time.DateOnly) != tradingDate {
+		return NightSafetySchedule{}, ErrInvalidRequest
+	}
+	window, err := calendar.Window(day, "night")
+	if err != nil {
+		return NightSafetySchedule{}, ErrInvalidRequest
+	}
+	return NightSafetySchedule{
+		PrecheckAt: window.CloseAt.Add(-15 * time.Minute), PrimaryFlattenAt: window.CloseAt.Add(-10 * time.Minute),
+		RetryAt: window.CloseAt.Add(-8 * time.Minute), IndependentAt: window.CloseAt.Add(-5 * time.Minute), ZeroExposureAt: window.CloseAt,
+	}, nil
 }
 
 // Recover resumes the single persisted intent. It does not accept a new Risk
@@ -106,6 +171,87 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 		ledger = updated
 	}
 	return runtimeResult("session_closed", ledger, aged), nil
+}
+
+// PollRisk uses confirmed per-strategy fill prices and current contract marks.
+// It can close either lane independently and never asks AI for a stop decision.
+func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll) (PortfolioPollResult, error) {
+	if r == nil || input.Calendar == nil || !sha256Pattern.MatchString(input.LossSnapshotID) {
+		return PortfolioPollResult{}, ErrInvalidRequest
+	}
+	now := r.caller.config.Now()
+	day, err := time.ParseInLocation(time.DateOnly, input.TradingDate, taipei())
+	if err != nil || day.Format(time.DateOnly) != input.TradingDate {
+		return PortfolioPollResult{}, ErrInvalidRequest
+	}
+	window, err := input.Calendar.Window(day, string(input.Session))
+	if err != nil {
+		return PortfolioPollResult{}, ErrInvalidRequest
+	}
+	ledger, found, err := r.caller.config.Store.PortfolioLedger(ctx)
+	if err != nil {
+		return PortfolioPollResult{}, err
+	}
+	if !found {
+		ledger, err = r.caller.ReconcileAccount(ctx)
+		if err != nil {
+			return PortfolioPollResult{}, err
+		}
+	}
+	if ledger.Pending != nil {
+		return PortfolioPollResult{Runtime: runtimeResult("recovery_required", ledger, false)}, fmt.Errorf("%w: portfolio order is pending", opsruntime.ErrConflict)
+	}
+	base := multidaypaper.PollInput{Now: now, Session: input.Session, SessionOpen: window.Contains(now)}
+	decision := multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, base)
+	if !decision.Due || !base.SessionOpen {
+		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
+	}
+	ledger, account, err := r.caller.ObserveAccount(ctx)
+	if err != nil {
+		return PortfolioPollResult{}, err
+	}
+	losses, stops, err := ledger.State.Losses(input.MarkByContract)
+	if err != nil {
+		return PortfolioPollResult{}, ErrBrokerStateUnknown
+	}
+	decision = multidaypaper.EvaluateRiskPoll(ledger.State.Book(), input.LastCheckAt, multidaypaper.PollInput{
+		Now: now, Session: input.Session, SessionOpen: true, BrokerSnapshotID: account.SnapshotID, BrokerCapturedAt: account.CapturedAt,
+		LossSnapshotID: input.LossSnapshotID, Reconciled: account.Reconciled, BrokerNetByContract: account.NetByContract,
+		LossByLaneTWD: losses, ProtectiveStopByLane: stops,
+	})
+	if decision.Action == "reconcile_required" {
+		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, ErrBrokerStateUnknown
+	}
+	for _, lane := range decision.ExitLanes {
+		close, ok := input.CloseByLane[lane]
+		if !ok || close.ClientOrderID == "" || close.Risk.CloseLane != lane || close.Risk.Risk.Order.PositionEffect != paperrisk.PositionEffectClose {
+			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult("close_required", ledger, false)}, ErrInvalidRequest
+		}
+		reason := "holding_limit"
+		if stops[lane] || losses[lane] >= lanePosition(ledger.State.Book(), lane).PlannedLossTWD {
+			reason = "protective_stop"
+		}
+		executed, executeErr := r.caller.Execute(ctx, close.ClientOrderID, reason, close.Risk)
+		if executeErr != nil || executed.State != "filled" {
+			return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(executed.State, executed.Ledger, false)}, errorsOrState(executeErr)
+		}
+		ledger = executed.Ledger
+	}
+	return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
+}
+
+func lanePosition(book multidaypaper.Book, lane multidaypaper.Lane) *multidaypaper.Position {
+	if lane == multidaypaper.DayLane {
+		return book.Day
+	}
+	return book.MultiDay
+}
+
+func errorsOrState(err error) error {
+	if err != nil {
+		return err
+	}
+	return ErrBrokerStateUnknown
 }
 
 func validPortfolioSessionClose(input PortfolioSessionClose) bool {
