@@ -98,7 +98,10 @@ run_portfolio_rehearsal() {
   ' "$CONTROL_ENVELOPE" >/dev/null || return 2
   context_path=$(jq -er '.context_path' "$CONTROL_ENVELOPE")
   context_sha=$(jq -er '.context_sha256' "$CONTROL_ENVELOPE")
-  test "$(docker exec "$PAPER_CONTAINER" sha256sum "/opt/aiql/$context_path" | awk '{print $1}')" = "$context_sha" || return 1
+  test "$(docker exec "$PAPER_CONTAINER" sha256sum "/opt/aiql/$context_path" | awk '{print $1}')" = "$context_sha" || {
+    echo "portfolio_rehearsal_stage=context_sha_mismatch" >&2
+    return 1
+  }
   PORTFOLIO_SIGNAL_HOST="/srv/aiql/paper/workspace/automation/portfolio-rehearsal-signal.pending.json"
   jq -c '.portfolio_signal' "$CONTROL_ENVELOPE" >"$PORTFOLIO_SIGNAL_HOST"
   chown 10001:aiql-runtime "$PORTFOLIO_SIGNAL_HOST"
@@ -110,17 +113,26 @@ run_portfolio_rehearsal() {
   PORTFOLIO_REHEARSAL_DB_HOST="$CONTROL_ROOT/rehearsals/portfolio-$rehearsal_id.sqlite3"
   db_container="/var/lib/aiql/rehearsals/$(basename "$PORTFOLIO_REHEARSAL_DB_HOST")"
   paper_image=$(cat /srv/aiql/deployments/paper.current)
-  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$paper_image" || return 1
+  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$paper_image" || {
+    echo "portfolio_rehearsal_stage=paper_image_mismatch" >&2
+    return 1
+  }
   ensure_agent_paper_host_broker
   output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio rehearse-open \
     --environment development --initialize-if-missing --repository-root /opt/aiql --db "$db_container" \
-    --task-context "/opt/aiql/$context_path" --portfolio-signal "$signal_container") || return 1
+    --task-context "/opt/aiql/$context_path" --portfolio-signal "$signal_container") || {
+    echo "portfolio_rehearsal_stage=runtime_failed" >&2
+    return 1
+  }
   printf '%s' "$output" | jq -e '
     .status == "prepared_no_submit" and .broker_order_created == false and
     .transaction_authority == false and .pending_order == false and
     .day_lane_flat == true and .multi_day_held == false and
     .simulation == true and .live_effect == "none"
-  ' >/dev/null || return 1
+  ' >/dev/null || {
+    echo "portfolio_rehearsal_stage=runtime_result_invalid" >&2
+    return 1
+  }
   printf '%s\n' "$output"
 }
 
