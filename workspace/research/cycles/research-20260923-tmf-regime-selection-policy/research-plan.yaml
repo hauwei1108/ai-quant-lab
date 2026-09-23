@@ -1,0 +1,50 @@
+market_research_plan_schema_version: 1
+plan_id: tmf-regime-selection-policy-0.1.0
+created_at: 2026-09-23T11:50:00+08:00
+status: frozen_for_reproduction_only
+mode: research
+context: workspace/context/tmf-regime-selection-policy-research-1.0.0.yaml
+hypothesis: hypotheses/tmf-regime-selection-policy-0.1.0.yaml
+hypothesis_sha256: 0796d937f7b51fd6cd2d4972d274b057425ba8f4b1dfaea91f5b7318a7c7d178
+source_diagnostic_config: configs/source-diagnostic.yaml
+source_diagnostic_config_sha256: b6338a46dc9faaa93e2c044fc872eb724324e0fdc2c1817b335846986097dd10
+stages:
+  - name: source_coverage_and_equivalence
+    required_first: true
+    outputs:
+      - paired_next_day_outcomes
+      - determinate_coverage
+      - source_label_agreement
+      - transition_and_dwell_diagnostics
+    forbidden_outputs: [strategy_pnl, strategy_signal, orders, positions]
+  - name: hard_label_market_outcome_diagnostic
+    allowed_only_if_source_coverage_passes: true
+    outputs:
+      - next_day_return_by_direction
+      - normalized_range_by_volatility
+      - directional_efficiency_by_direction
+      - repeated_window_effects
+    forbidden_outputs: [strategy_pnl, strategy_signal, orders, positions]
+  - name: paired_strategy_policy_comparison
+    allowed_only_if_source_diagnostic_is_complete: true
+    outputs:
+      - identical_raw_opportunity_count
+      - cost_adjusted_results_by_policy
+      - incremental_net_pnl
+      - maximum_drawdown
+      - result_without_largest_winner
+    authority_effect: none
+  - name: prospective_shadow_protocol
+    allowed_only_if_frozen_continuous_policy_passes: true
+    minimum_start: 2026-09-24
+    paper_effect: none
+stop_conditions:
+  - Any frozen source Coverage or equivalence gate fails.
+  - Required bounded TX or TMF data are missing or drift after the first stage.
+  - A strategy's raw pre-regime opportunity cannot be reconstructed without changing its execution contract.
+  - Any feature, coefficient, threshold, cost, sample window or pass gate would need post-result change.
+effects: {market_regime_spec: none, strategy: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+integrity_disclosure:
+  first_source_result_seen_before_market_data_digest_binding: true
+  final_source_diagnostic_use: post_result_reproduction_only
+  independent_oos_claim_allowed: false

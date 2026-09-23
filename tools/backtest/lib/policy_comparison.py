@@ -81,16 +81,42 @@ def compare(plan: dict[str, Any], rows: list[dict[str, Any]], sources: dict[str,
     # Missing predictions must never silently select a more favorable subset.
     if missing_predictions or len(ordered) < minimum:
         return {**result,"status":"not_measurable","reason":"missing_predictions" if missing_predictions else "insufficient_paired_observations"}
-    comparisons = {}
-    for policy in policies:
-        pnl = [row["gross_pnl_points"]-cost if row["selected"][policy] else 0.0 for _,row in ordered]
-        trades = sum(row["selected"][policy] for _,row in ordered)
+    def summarize(selected_rows: list[dict[str, Any]], policy: str) -> dict[str, Any]:
+        pnl = [row["gross_pnl_points"]-cost if row["selected"][policy] else 0.0 for row in selected_rows]
+        trades = sum(row["selected"][policy] for row in selected_rows)
         equity=peak=drawdown=0.0
         for value in pnl:
             equity += value
             peak=max(peak,equity)
             drawdown=min(drawdown,equity-peak)
-        comparisons[policy]={"selected_trades":trades,"net_pnl_points":sum(pnl),"net_pnl_twd":sum(pnl)*point_value,"transaction_cost_points":trades*cost,"maximum_drawdown_twd":drawdown*point_value,"net_without_best_opportunity_points":sum(pnl)-max(pnl,default=0),"selection_fraction":trades/len(ordered)}
+        return {"opportunities":len(selected_rows),"selected_trades":trades,"net_pnl_points":sum(pnl),"net_pnl_twd":sum(pnl)*point_value,"transaction_cost_points":trades*cost,"maximum_drawdown_twd":drawdown*point_value,"net_without_best_opportunity_points":sum(pnl)-max(pnl,default=0),"selection_fraction":trades/len(selected_rows) if selected_rows else None}
+
+    comparisons = {}
+    for policy in policies:
+        comparisons[policy]=summarize([row for _,row in ordered],policy)
     baseline=comparisons["baseline"]["net_pnl_twd"]
-    for values in comparisons.values(): values["incremental_net_pnl_twd"]=values["net_pnl_twd"]-baseline
-    return {**result,"status":"exploratory_comparison","comparison":comparisons,"freeze_timing_externally_attested":False,"limitations":["Source hashes and predictions are verified, but historical freeze timing is not externally attested; this is not independent OOS proof.","Skipping trades changes exposure. Lower drawdown or a short positive result alone does not establish value.","Compute, data and maintenance costs are reported separately; missing bills are not assumed to be zero."]}
+    hard_regime=comparisons["simple_rule"]["net_pnl_twd"]
+    for values in comparisons.values():
+        values["incremental_net_pnl_twd"]=values["net_pnl_twd"]-baseline
+        values["incremental_vs_current_hard_regime_twd"]=values["net_pnl_twd"]-hard_regime
+    window_results={}
+    windows=plan.get("windows",[])
+    if windows:
+        if not isinstance(windows,list) or any(not isinstance(item,dict) or set(item)!={"name","start","end"} for item in windows):
+            raise ValueError("comparison windows must declare name, start and end")
+        seen=set();previous_end=None
+        for window in windows:
+            name=window["name"]
+            start,end=time_value(window["start"]),time_value(window["end"])
+            if not isinstance(name,str) or not name or name in seen or start>end or previous_end is not None and start<=previous_end:
+                raise ValueError("comparison windows must be unique and ordered")
+            seen.add(name);previous_end=end
+            subset=[row for at,row in ordered if start<=at<=end]
+            values={policy:summarize(subset,policy) for policy in policies}
+            window_baseline=values["baseline"]["net_pnl_twd"]
+            window_hard=values["simple_rule"]["net_pnl_twd"]
+            for item in values.values():
+                item["incremental_net_pnl_twd"]=item["net_pnl_twd"]-window_baseline
+                item["incremental_vs_current_hard_regime_twd"]=item["net_pnl_twd"]-window_hard
+            window_results[name]={"start":window["start"],"end":window["end"],"comparison":values}
+    return {**result,"status":"exploratory_comparison","comparison":comparisons,"windows":window_results,"freeze_timing_externally_attested":False,"limitations":["Source hashes and predictions are verified, but historical freeze timing is not externally attested; this is not independent OOS proof.","Skipping trades changes exposure. Lower drawdown or a short positive result alone does not establish value.","Compute, data and maintenance costs are reported separately; missing bills are not assumed to be zero."]}

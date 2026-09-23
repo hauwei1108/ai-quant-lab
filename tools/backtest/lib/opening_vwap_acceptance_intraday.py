@@ -7,7 +7,6 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-
 TAIPEI = ZoneInfo("Asia/Taipei")
 
 
@@ -223,6 +222,7 @@ def evaluate_opening_vwap_acceptance_bull_intraday(
         )
 
     round_trips: list[dict[str, Any]] = []
+    opportunity_log: list[dict[str, Any]] = []
     period_log: list[dict[str, Any]] = []
     incomplete_day_cash = 0
     zero_volume_cash = 0
@@ -272,52 +272,77 @@ def evaluate_opening_vwap_acceptance_bull_intraday(
                         else "close_not_strictly_below_opening_vwap"
                     )
                     non_acceptance_cash += 1
-                elif direction != expected_regime_direction or volatility not in {"Low", "Normal", "High"}:
-                    reason = "prior_regime_not_applicable"
-                    forbidden_regime_cash += 1
                 else:
-                    position = configured_position
-                    reason = (
-                        "prior_bull_close_strictly_above_opening_vwap"
-                        if configured_position > 0
-                        else "prior_bear_close_strictly_below_opening_vwap"
-                    )
                     entry_price = float(bars[30]["open"])
                     exit_price = float(bars[299]["close"])
-                    gross = (exit_price - entry_price) * configured_position
-                    net = gross - 2 * cost_per_side
-                    trade = {
-                        "signal_date": day_text,
-                        "entry_date": day_text,
-                        "exit_date": day_text,
-                        "contract": "TXFR1",
-                        "direction": trade_direction,
-                        "information_cutoff": f"{day_text}T09:15:00+08:00",
-                        "entry_timestamp": f"{day_text}T09:16:00+08:00",
-                        "exit_timestamp": f"{day_text}T13:45:00+08:00",
-                        "entry_price": entry_price,
-                        "exit_price": exit_price,
-                        "opening_vwap": opening_vwap,
-                        "signal_close": signal_close,
-                        "gross_pnl_points": gross,
-                        "total_cost_points": 2 * cost_per_side,
-                        "net_pnl_points": net,
-                        "exit_reason": "end_of_day_flat",
-                        "end_of_day_position": 0,
-                        "regime_information_date": prior_date,
-                        "regime_direction": direction,
-                        "regime_volatility": volatility,
-                    }
-                    round_trips.append(trade)
-                    key = f"{expected_regime_direction}|{volatility}"
-                    bucket = by_regime.setdefault(
-                        key,
-                        {"round_trips": 0, "gross_pnl_points": 0.0, "total_cost_points": 0.0, "net_pnl_points": 0.0},
+                    raw_gross = (exit_price - entry_price) * configured_position
+                    hard_regime_eligible = (
+                        direction == expected_regime_direction
+                        and volatility in {"Low", "Normal", "High"}
                     )
-                    bucket["round_trips"] += 1
-                    bucket["gross_pnl_points"] += gross
-                    bucket["total_cost_points"] += 2 * cost_per_side
-                    bucket["net_pnl_points"] += net
+                    opportunity_log.append(
+                        {
+                            "opportunity_id": f"bear-vwap-{day_text}",
+                            "strategy_id": str(hypothesis["hypothesis_id"]),
+                            "mechanism": "trend_continuation",
+                            "features_as_of": f"{prior_date}T13:45:00+08:00",
+                            "decision_at": f"{day_text}T08:15:00+08:00",
+                            "outcome_at": f"{day_text}T13:45:00+08:00",
+                            "gross_pnl_points": raw_gross,
+                            "policy_evidence": {
+                                "hard_regime_eligible": 1.0 if hard_regime_eligible else 0.0,
+                                "trailing_return_60": regime.get("evidence", {}).get("trailing_return"),
+                                "sma120_distance_fraction": regime.get("evidence", {}).get("sma_distance_fraction"),
+                                "volatility_percentile": regime.get("evidence", {}).get("volatility_percentile"),
+                            },
+                            "regime_direction": direction,
+                            "regime_volatility": volatility,
+                        }
+                    )
+                    if not hard_regime_eligible:
+                        reason = "prior_regime_not_applicable"
+                        forbidden_regime_cash += 1
+                    else:
+                        position = configured_position
+                        reason = (
+                            "prior_bull_close_strictly_above_opening_vwap"
+                            if configured_position > 0
+                            else "prior_bear_close_strictly_below_opening_vwap"
+                        )
+                        gross = raw_gross
+                        net = gross - 2 * cost_per_side
+                        trade = {
+                            "signal_date": day_text,
+                            "entry_date": day_text,
+                            "exit_date": day_text,
+                            "contract": "TXFR1",
+                            "direction": trade_direction,
+                            "information_cutoff": f"{day_text}T09:15:00+08:00",
+                            "entry_timestamp": f"{day_text}T09:16:00+08:00",
+                            "exit_timestamp": f"{day_text}T13:45:00+08:00",
+                            "entry_price": entry_price,
+                            "exit_price": exit_price,
+                            "opening_vwap": opening_vwap,
+                            "signal_close": signal_close,
+                            "gross_pnl_points": gross,
+                            "total_cost_points": 2 * cost_per_side,
+                            "net_pnl_points": net,
+                            "exit_reason": "end_of_day_flat",
+                            "end_of_day_position": 0,
+                            "regime_information_date": prior_date,
+                            "regime_direction": direction,
+                            "regime_volatility": volatility,
+                        }
+                        round_trips.append(trade)
+                        key = f"{expected_regime_direction}|{volatility}"
+                        bucket = by_regime.setdefault(
+                            key,
+                            {"round_trips": 0, "gross_pnl_points": 0.0, "total_cost_points": 0.0, "net_pnl_points": 0.0},
+                        )
+                        bucket["round_trips"] += 1
+                        bucket["gross_pnl_points"] += gross
+                        bucket["total_cost_points"] += 2 * cost_per_side
+                        bucket["net_pnl_points"] += net
         period_log.append(
             {
                 "date": day_text,
@@ -381,6 +406,7 @@ def evaluate_opening_vwap_acceptance_bull_intraday(
             "end_of_day_open_positions": 0,
         },
         "round_trip_log": round_trips,
+        "opportunity_log": opportunity_log,
         "period_log": period_log,
         "recent_oos_window_metrics": recent_metrics,
         "regime_evidence": {"by_regime": dict(sorted(by_regime.items()))},

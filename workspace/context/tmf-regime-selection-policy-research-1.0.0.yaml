@@ -1,0 +1,68 @@
+context_schema_version: 3
+context_id: tmf-regime-selection-policy-research
+version: 1.0.0
+task_id: tmf-regime-selection-policy-research-20260923
+mode: research
+status: completed
+created_at: 2026-09-23T11:50:00+08:00
+owner: AI Quant Team
+objective: 驗證 TX 衍生的 TMF 市場狀態與連續策略適配，是否比現行 TMF 硬分類更適合盤前策略選擇。
+scope:
+  product: TMF
+  session: day
+  decision_time: premarket
+  prior_completed_data_only: true
+  current_daily_paper_unchanged: true
+  strategy_pnl_effect: none
+  paper_effect: none
+research_controls:
+  parameter_search: forbidden
+  source_diagnostic_before_policy_pnl: true
+  current_thresholds_unchanged_in_source_comparison: true
+  no_post_result_feature_weight_threshold_or_window_change: true
+  evaluation_use: exploratory_only_and_prospective_required
+  first_market_data_digest_bound_after_exploratory_result: true
+  independent_oos_claim_allowed: false
+historical_research:
+  as_of: 2026-09-23T11:50:00+08:00
+  tx_data_start: 2019-01-02
+  tmf_data_start: 2024-07-29
+  frozen_data_end: 2026-09-01
+  diagnostic_windows:
+    - {name: overlap_1, start: 2024-07-29, end: 2025-08-19}
+    - {name: overlap_2, start: 2025-08-20, end: 2026-09-01}
+  prospective_evidence: {start: 2026-09-24, access: future_only}
+memory_recall:
+  performed_before_new_results: true
+  matched_sources: 20
+  authority_effect: none
+  repository_binding: false
+permissions:
+  market_data_read: true
+  deterministic_regime_diagnostic: true
+  deterministic_policy_comparison: true
+  source_edit: true
+  targeted_tests: true
+  strategy_registration: false
+  paper_trading_change: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  deployment: false
+  live_trading: false
+safety:
+  live_enabled: false
+  missing_or_mismatched_data_result: not_measurable
+  paper_runtime_must_not_consume_research_outputs: true
+completion:
+  accepted_outcomes:
+    - current_hard_regime_retained
+    - tx_derived_source_supported_for_new_version_research
+    - continuous_policy_supported_for_prospective_shadow
+    - not_measurable
+  required_output: source coverage and outcome diagnostic followed by frozen paired policy comparison only when opportunity data are complete
+result:
+  decision: tx_derived_source_candidate_for_shadow_continuous_policy_not_measurable
+  conclusion: workspace/research/cycles/research-20260923-tmf-regime-selection-policy/conclusion.yaml
+  active_paper_effect: none
+  live_effect: none

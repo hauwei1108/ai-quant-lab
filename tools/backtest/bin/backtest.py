@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "3.4.0"
+ENGINE_VERSION = "3.5.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-trend-following-full-session-fixed-stop",
     "tx-bull-opening-vwap-excessive-positive-gap-veto-intraday",
@@ -185,6 +185,12 @@ from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
 from tools.backtest.lib import trial_history
 from tools.backtest.lib.policy_comparison import compare as compare_frozen_policies
+from tools.backtest.lib.regime_selection_policy import (
+    RegimeSelectionPolicyError,
+    build_regime_observations,
+    evaluate_regime_selection_source,
+    frozen_policy_features,
+)
 from tools.market.lib import historical_store
 from tools.common.qualification_export import (
     QualificationExportError,
@@ -12935,102 +12941,16 @@ def tag_regimes(
     series: list[dict[str, Any]],
     spec: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    dimensions = spec.get("dimensions", {})
-    direction_spec = dimensions.get("direction", {})
-    volatility_spec = dimensions.get("volatility", {})
-    sma_window = int(direction_spec.get("close_sma_window", 0))
-    return_lookback = int(direction_spec.get("return_lookback", 0))
-    bull_minimum = float(direction_spec.get("bull", {}).get("minimum_return", 0))
-    bear_maximum = float(direction_spec.get("bear", {}).get("maximum_return", 0))
-    realized_window = int(volatility_spec.get("realized_window", 0))
-    annualization = int(volatility_spec.get("annualization_periods", 0))
-    reference_window = int(volatility_spec.get("trailing_reference_window", 0))
-    low_fraction = float(volatility_spec.get("low_percentile", -1))
-    high_fraction = float(volatility_spec.get("high_percentile", -1))
-    if (
-        sma_window <= 1
-        or return_lookback <= 0
-        or realized_window <= 1
-        or annualization <= 0
-        or reference_window <= 1
-        or not 0 <= low_fraction < high_fraction <= 1
-        or volatility_spec.get("reference_includes_current") is not False
-    ):
-        raise CliError(4, "regime_spec_invalid", "Regime Specification 的歷史分類參數無效")
-
-    closes = [row["close"] for row in series]
-    daily_returns: list[float | None] = [None]
-    for index in range(1, len(closes)):
-        previous = closes[index - 1]
-        daily_returns.append(closes[index] / previous - 1 if previous else None)
-
-    realized_volatility: list[float | None] = []
-    for index in range(len(series)):
-        window = daily_returns[index - realized_window + 1 : index + 1]
-        if (
-            index < realized_window
-            or len(window) != realized_window
-            or any(value is None for value in window)
-        ):
-            realized_volatility.append(None)
-        else:
-            realized_volatility.append(
-                statistics.stdev(value for value in window if value is not None)
-                * math.sqrt(annualization)
-            )
-
-    tags = []
-    for index, row in enumerate(series):
-        direction = "uncertain"
-        sma = moving_average(closes, index, sma_window)
-        trailing_return = (
-            closes[index] / closes[index - return_lookback] - 1
-            if index >= return_lookback and closes[index - return_lookback]
-            else None
+    try:
+        observations = build_regime_observations(
+            series, spec, require_unique_ordered_dates=False
         )
-        if sma is not None and trailing_return is not None:
-            if closes[index] > sma and trailing_return >= bull_minimum:
-                direction = "Bull"
-            elif closes[index] < sma and trailing_return <= bear_maximum:
-                direction = "Bear"
-            else:
-                direction = "Sideway"
-
-        volatility = "uncertain"
-        current_volatility = realized_volatility[index]
-        prior_values = [
-            value
-            for value in realized_volatility[max(0, index - reference_window) : index]
-            if value is not None
-        ]
-        low_boundary = None
-        high_boundary = None
-        if current_volatility is not None and len(prior_values) == reference_window:
-            low_boundary = percentile(prior_values, low_fraction)
-            high_boundary = percentile(prior_values, high_fraction)
-            if current_volatility <= low_boundary:
-                volatility = "Low"
-            elif current_volatility >= high_boundary:
-                volatility = "High"
-            else:
-                volatility = "Normal"
-
-        tags.append(
-            {
-                "date": row["date"],
-                "direction": direction,
-                "volatility": volatility,
-                "evidence": {
-                    "close": closes[index],
-                    "direction_sma": sma,
-                    "trailing_return": trailing_return,
-                    "realized_volatility": current_volatility,
-                    "low_volatility_boundary": low_boundary,
-                    "high_volatility_boundary": high_boundary,
-                },
-            }
-        )
-    return tags
+    except RegimeSelectionPolicyError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    return [
+        {key: value for key, value in observation.items() if key != "determinate"}
+        for observation in observations
+    ]
 
 
 def regime_position(
@@ -19788,6 +19708,7 @@ def command_health(_: argparse.Namespace):
             "market_regime_research": {
                 "regime_coverage": True,
                 "regime_diagnostic": True,
+                "regime_selection_diagnostic": True,
                 "implied_realized_trend_efficiency": True,
                 "strategy_performance_metrics_calculated": False,
                 "strategy_signal_generated": False,
@@ -23503,6 +23424,135 @@ def command_regime_diagnostic(args: argparse.Namespace):
     ), 0
 
 
+def command_regime_selection_diagnostic(args: argparse.Namespace):
+    plan, plan_path, plan_hash = load_yaml(args.plan, "Regime Selection Research Plan")
+    if (
+        plan.get("market_research_plan_schema_version") != 1
+        or plan.get("plan_id") != "tmf-regime-selection-policy-0.1.0"
+        or plan.get("status") != "frozen_for_reproduction_only"
+        or plan.get("mode") != "research"
+    ):
+        raise CliError(4, "regime_selection_plan_invalid", "Regime selection plan is not frozen")
+
+    def frozen(relative: Any, expected: Any, label: str) -> tuple[dict[str, Any], Path, str]:
+        if not isinstance(relative, str) or not isinstance(expected, str):
+            raise CliError(4, "regime_selection_plan_invalid", f"{label} binding is missing")
+        path = (plan_path.parent / relative).resolve()
+        value, resolved, digest_value = load_yaml(str(path), label)
+        if digest_value != expected:
+            raise CliError(4, "regime_selection_binding_drift", f"{label} SHA-256 changed")
+        return value, resolved, digest_value
+
+    hypothesis, hypothesis_path, hypothesis_hash = frozen(
+        plan.get("hypothesis"), plan.get("hypothesis_sha256"), "Regime Selection Hypothesis"
+    )
+    config, config_path, config_hash = frozen(
+        plan.get("source_diagnostic_config"),
+        plan.get("source_diagnostic_config_sha256"),
+        "Regime Selection Diagnostic Config",
+    )
+    spec_ref = hypothesis.get("base_regime", {}).get("specification", {})
+    if (
+        hypothesis.get("market_research_hypothesis_schema_version") != 1
+        or hypothesis.get("hypothesis_id") != "tmf-regime-selection-policy"
+        or hypothesis.get("version") != "0.1.0"
+        or hypothesis.get("status") != "frozen_before_new_results"
+        or hypothesis.get("data_reuse_disclosure", {}).get("independent_oos_claim_allowed") is not False
+        or config.get("market_research_config_schema_version") != 1
+        or config.get("research_engine_id") != "tmf-regime-selection-source-diagnostic"
+        or config.get("strategy_performance_metrics") != "forbidden"
+        or spec_ref.get("id") != "tmf-daily-two-dimensional"
+        or str(spec_ref.get("version")) != "1.0.0"
+    ):
+        raise CliError(4, "regime_selection_contract_invalid", "Regime selection research contract changed")
+    spec_path = (ROOT / str(spec_ref.get("path"))).resolve()
+    spec, spec_path, spec_hash = load_yaml(str(spec_path), "TMF Regime Specification")
+    if spec_hash != spec_ref.get("sha256"):
+        raise CliError(4, "regime_selection_binding_drift", "TMF Regime Specification SHA-256 changed")
+
+    source_start = parse_day(config.get("source_history_start"), "source history start")
+    tmf_start = parse_day(config.get("tmf_overlap_start"), "TMF overlap start")
+    evaluation_end = parse_day(config.get("evaluation_end"), "evaluation end")
+    tx_rows, tx_evidence = load_bounded_market_history("TX", source_start, evaluation_end)
+    tmf_rows, tmf_evidence = load_bounded_market_history("TMF", tmf_start, evaluation_end)
+    market_evidence = [*tx_evidence, *tmf_evidence]
+    market_data_hash = hashlib.sha256(
+        "|".join(str(item.get("sha256") or item.get("manifest_sha256")) for item in market_evidence).encode("utf-8")
+    ).hexdigest()
+    if (
+        config.get("status") != "frozen_for_reproduction_only"
+        or config.get("market_data_binding_timing") != "after_first_exploratory_result"
+        or config.get("independent_oos_claim_allowed") is not False
+        or config.get("market_data_sha256") != market_data_hash
+    ):
+        raise CliError(4, "regime_selection_data_binding_invalid", "Bound market data changed or is not explicitly reproduction-only")
+    tx_series = front_series(tx_rows, "day")
+    tmf_series = front_series(tmf_rows, "day")
+    try:
+        diagnostic = evaluate_regime_selection_source(tx_series, tmf_series, spec, config)
+    except RegimeSelectionPolicyError as exc:
+        raise CliError(4, exc.code, exc.message) from exc
+    evidence = [
+        {"type": "regime_selection_plan", "path": str(plan_path), "sha256": plan_hash},
+        {"type": "regime_selection_hypothesis", "path": str(hypothesis_path), "sha256": hypothesis_hash},
+        {"type": "regime_selection_config", "path": str(config_path), "sha256": config_hash},
+        {"type": "regime_spec", "path": str(spec_path), "sha256": spec_hash},
+        *market_evidence,
+    ]
+    data_hash = hashlib.sha256(
+        "|".join(str(item.get("sha256") or item.get("manifest_sha256")) for item in evidence).encode("utf-8")
+    ).hexdigest()
+    diagnostic_id = "regime-selection-diagnostic-" + hashlib.sha256(
+        "|".join((plan_hash, hypothesis_hash, config_hash, data_hash)).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "regime_selection_diagnostic_schema_version": 1,
+        "diagnostic_id": diagnostic_id,
+        "created_at": now(),
+        "decision": diagnostic["decision"],
+        "plan": {"path": str(plan_path), "sha256": plan_hash},
+        "hypothesis": {"path": str(hypothesis_path), "sha256": hypothesis_hash},
+        "config": {"path": str(config_path), "sha256": config_hash},
+        "data_sha256": data_hash,
+        "market_data_sha256": market_data_hash,
+        "evaluation_use": "post_result_reproduction_only",
+        "diagnostic": diagnostic,
+        "evidence": evidence,
+        "strategy_performance_metrics_calculated": False,
+        "strategy_signal_generated": False,
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "automation_effect": "none",
+        "deployment_effect": "none",
+        "live_effect": "none",
+        "lifecycle_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "regime_selection_diagnostic_conflict",
+        "Existing Regime selection diagnostic is immutable",
+    )
+    return output(
+        "regime-selection-diagnostic",
+        data={
+            "diagnostic_id": diagnostic_id,
+            "decision": diagnostic["decision"],
+            "diagnostic": diagnostic,
+            "artifact": str(target),
+            "sha256": file_hash(target),
+            "strategy_performance_metrics_calculated": False,
+            "lifecycle_effect": "none",
+        },
+        evidence=evidence,
+        warnings=[
+            "This is an exploratory no-strategy-PnL diagnostic; it cannot change the active Regime, Paper roster, or Live authority."
+        ],
+    ), 0
+
+
 def command_drift_coverage(args: argparse.Namespace):
     """Evaluate the frozen TX–US drift gate without P&L or trading effects."""
 
@@ -25595,6 +25645,203 @@ def command_compare_policies(args: argparse.Namespace):
     return output("compare-policies", data=result, evidence=[{"type":"comparison_plan","path":str(plan_path),"sha256":plan_sha},{"type":"paired_opportunities","path":str(dataset_path),"sha256":hashlib.sha256(dataset_bytes).hexdigest()},*source_evidence]),0
 
 
+def command_prepare_regime_policy_comparison(args: argparse.Namespace):
+    research_plan, research_path, research_hash = load_yaml(
+        args.research_plan, "Regime Selection Research Plan"
+    )
+    contract, contract_path, contract_hash = load_yaml(
+        args.comparison_contract, "Regime Policy Comparison Contract"
+    )
+    diagnostic_path = research_path.parent / "diagnostics" / "source-diagnostic.json"
+    try:
+        diagnostic = json.loads(diagnostic_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "regime_policy_source_diagnostic_missing", "Passed source diagnostic is required") from exc
+    if (
+        research_plan.get("plan_id") != "tmf-regime-selection-policy-0.1.0"
+        or contract.get("regime_policy_comparison_contract_schema_version") != 1
+        or contract.get("contract_id") != "tmf-regime-selection-policy-comparison"
+        or contract.get("status") != "post_result_reproduction_only"
+        or contract.get("freeze_timing", {}).get("independent_oos_claim_allowed") is not False
+        or contract.get("source_research", {}).get("plan_sha256") != research_hash
+        or contract.get("source_research", {}).get("diagnostic_sha256") != file_hash(diagnostic_path)
+        or diagnostic.get("regime_selection_diagnostic_schema_version") != 1
+        or diagnostic.get("plan", {}).get("sha256") != research_hash
+        or diagnostic.get("diagnostic", {}).get("gates", {}).get("coverage_passed") is not True
+        or diagnostic.get("diagnostic", {}).get("gates", {}).get("source_equivalence_passed") is not True
+    ):
+        raise CliError(4, "regime_policy_source_diagnostic_invalid", "Source diagnostic did not pass")
+
+    run, run_path = load_run(args.run)
+    mechanism = args.mechanism
+    subject = contract.get("subjects", {}).get(mechanism)
+    model = contract.get("models", {}).get(mechanism)
+    if not isinstance(subject, dict) or not isinstance(model, dict):
+        raise CliError(2, "regime_policy_mechanism_invalid", "Unsupported policy comparison mechanism")
+    if (
+        run.get("strategy_id") != subject.get("run_strategy_id")
+        or str(run.get("strategy_version")) != str(subject.get("version"))
+    ):
+        raise CliError(4, "regime_policy_run_mismatch", "Backtest run does not match the frozen subject")
+    try:
+        run_end = parse_day(run.get("config", {}).get("evaluation_end_date"), "run evaluation end")
+        required_end = parse_day(subject.get("required_evaluation_end"), "required evaluation end")
+    except CliError:
+        raise
+    if run_end < required_end:
+        raise CliError(
+            4,
+            "regime_policy_run_window_incomplete",
+            "Backtest run does not cover the versioned comparison window",
+            {"run_end": run_end.isoformat(), "required_end": required_end.isoformat()},
+        )
+    round_trip_cost = int(args.round_trip_cost_points)
+    if round_trip_cost not in contract.get("costs", {}).get("round_trip_points", []):
+        raise CliError(4, "regime_policy_cost_invalid", "Comparison cost is outside the versioned contract")
+    opportunities = run.get("result", {}).get("opportunity_log")
+    if not isinstance(opportunities, list) or not opportunities:
+        raise CliError(4, "regime_policy_opportunities_missing", "Run has no raw paired opportunities")
+    raw_features = contract.get("raw_features")
+    features = contract.get("derived_features")
+    coefficients = model.get("coefficients")
+    if (
+        raw_features != [
+            "hard_regime_eligible",
+            "trailing_return_60",
+            "sma120_distance_fraction",
+            "volatility_percentile",
+        ]
+        or features != ["hard_regime_eligible", "continuous_direction_fit", "volatility_percentile"]
+        or not isinstance(coefficients, dict)
+        or set(coefficients) != set(features)
+    ):
+        raise CliError(4, "regime_policy_contract_invalid", "Versioned feature or model contract is invalid")
+    threshold = float(model["threshold"])
+    universe = []
+    dataset = []
+    for item in opportunities:
+        raw = item.get("policy_evidence")
+        if (
+            item.get("mechanism") != mechanism
+            or not isinstance(raw, dict)
+            or set(raw) != set(raw_features)
+        ):
+            raise CliError(4, "regime_policy_opportunity_invalid", "Raw opportunity evidence contract changed")
+        try:
+            values = frozen_policy_features(raw, contract, mechanism, bool(raw["hard_regime_eligible"]))
+        except RegimeSelectionPolicyError as exc:
+            raise CliError(4, "regime_policy_predictions_missing", exc.message) from exc
+        row = {
+            key: item[key]
+            for key in (
+                "opportunity_id",
+                "features_as_of",
+                "decision_at",
+                "outcome_at",
+                "gross_pnl_points",
+            )
+        }
+        row["features"] = values
+        universe.append(row)
+        score = float(model["intercept"]) + sum(
+            coefficients[name] * float(values[name]) for name in features
+        )
+        dataset.append(
+            {
+                **row,
+                "model_training_end": model["defined_through"],
+                "selected": {
+                    "baseline": True,
+                    "simple_rule": float(values["hard_regime_eligible"]) >= 1.0,
+                    "small_model": score >= threshold,
+                },
+            }
+        )
+    output_dir = (ROOT / args.output_dir).resolve()
+    try:
+        output_dir.relative_to(research_path.parent)
+    except ValueError as exc:
+        raise CliError(2, "regime_policy_output_invalid", "Comparison output must stay in its research cycle") from exc
+    output_dir.mkdir(parents=True, exist_ok=True)
+    source_values = {
+        "opportunity-universe.json": universe,
+        "feature-spec.json": {"features": features},
+        "simple-rule.json": {"feature": "hard_regime_eligible", "operator": ">=", "threshold": 1.0},
+        "small-model.json": {
+            "kind": "linear_score",
+            "coefficients": coefficients,
+            "intercept": float(model["intercept"]),
+            "threshold": threshold,
+            "trained_through": model["defined_through"],
+        },
+        "dataset.json": dataset,
+    }
+    evidence = []
+    for name, value in source_values.items():
+        path = coverage_artifact_path(str(output_dir / name))
+        immutable_write_json(path, value, "regime_policy_source_conflict", "Frozen policy source is immutable")
+        evidence.append({"type": name[:-5], "path": str(path), "sha256": file_hash(path)})
+    binding_names = {
+        "opportunity_universe": "opportunity-universe.json",
+        "feature_spec": "feature-spec.json",
+        "simple_rule": "simple-rule.json",
+        "small_model": "small-model.json",
+    }
+    comparison_plan = {
+        "mode": "research",
+        "qualification_authority": False,
+        "policies": ["baseline", "simple_rule", "small_model"],
+        "minimum_paired_observations": 1,
+        "round_trip_cost_points": round_trip_cost,
+        "point_value_twd": subject["point_value_twd"],
+        "windows": subject["windows"],
+        "subject": {
+            "strategy_id": subject["reported_strategy_id"],
+            "strategy_version": str(subject["version"]),
+            "mechanism": mechanism,
+            "run_id": run.get("run_id"),
+            "run_sha256": file_hash(run_path),
+            "evaluation_use": "post_result_reproduction_only",
+        },
+        "source_bindings": {
+            key: {"path": filename, "sha256": next(item["sha256"] for item in evidence if item["type"] == filename[:-5])}
+            for key, filename in binding_names.items()
+        },
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    comparison_path = coverage_artifact_path(str(output_dir / "comparison-plan.json"))
+    immutable_write_json(
+        comparison_path,
+        comparison_plan,
+        "regime_policy_comparison_plan_conflict",
+        "Frozen policy comparison plan is immutable",
+    )
+    return output(
+        "prepare-regime-policy-comparison",
+        data={
+            "strategy_id": subject["reported_strategy_id"],
+            "mechanism": mechanism,
+            "opportunity_count": len(dataset),
+            "comparison_plan": str(comparison_path),
+            "comparison_plan_sha256": file_hash(comparison_path),
+            "dataset": str(output_dir / "dataset.json"),
+            "dataset_sha256": file_hash(output_dir / "dataset.json"),
+            "qualification_authority": False,
+            "paper_effect": "none",
+            "live_effect": "none",
+        },
+        evidence=[
+            {"type": "research_plan", "path": str(research_path), "sha256": research_hash},
+            {"type": "comparison_contract", "path": str(contract_path), "sha256": contract_hash},
+            {"type": "source_diagnostic", "path": str(diagnostic_path), "sha256": file_hash(diagnostic_path)},
+            {"type": "backtest_run", "path": str(run_path), "sha256": file_hash(run_path)},
+            *evidence,
+        ],
+        warnings=["The comparison contract was materialized after the first exploratory result; this is reproduction-only and cannot support adoption or an independent OOS claim."],
+    ), 0
+
+
 def command_trial_history(args: argparse.Namespace):
     database = Path(args.trial_ledger).resolve() if args.trial_ledger else trial_history.default_database(ROOT)
     if database is None:
@@ -27589,6 +27836,13 @@ def parser():
         handler=command_regime_diagnostic,
         label="regime-diagnostic",
     )
+    regime_selection_diagnostic = commands.add_parser("regime-selection-diagnostic")
+    regime_selection_diagnostic.add_argument("--plan", required=True)
+    regime_selection_diagnostic.add_argument("--output", required=True)
+    regime_selection_diagnostic.set_defaults(
+        handler=command_regime_selection_diagnostic,
+        label="regime-selection-diagnostic",
+    )
     drift_coverage = commands.add_parser("drift-coverage")
     drift_coverage.add_argument("--plan", required=True)
     drift_coverage.add_argument("--output", required=True)
@@ -27654,6 +27908,21 @@ def parser():
     comparison.add_argument("--plan", required=True)
     comparison.add_argument("--dataset", required=True)
     comparison.set_defaults(handler=command_compare_policies, label="compare-policies")
+    prepare_policy = commands.add_parser("prepare-regime-policy-comparison")
+    prepare_policy.add_argument("--research-plan", required=True)
+    prepare_policy.add_argument("--comparison-contract", required=True)
+    prepare_policy.add_argument("--run", required=True)
+    prepare_policy.add_argument(
+        "--round-trip-cost-points", required=True, type=int, choices=(12, 16)
+    )
+    prepare_policy.add_argument(
+        "--mechanism", required=True, choices=("trend_continuation", "sideway_reversal")
+    )
+    prepare_policy.add_argument("--output-dir", required=True)
+    prepare_policy.set_defaults(
+        handler=command_prepare_regime_policy_comparison,
+        label="prepare-regime-policy-comparison",
+    )
     return root
 
 
