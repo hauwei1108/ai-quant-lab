@@ -97,7 +97,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         policy = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("計畫性 Paper 暫停必須同任務恢復鐵律", policy)
         self.assertIn("paper_was_active", policy)
-        self.assertIn("四個 Paper timers", policy)
+        self.assertIn("完整 Paper timer set", policy)
         self.assertIn("不得宣稱任務完成", policy)
         self.assertIn("Broker、Risk、委託、部位、歸零或對帳", policy)
 
@@ -851,7 +851,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
         self.assertNotIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertEqual(script.count("Persistent=false"), 4)
+        self.assertEqual(script.count("Persistent=false"), 5)
         self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
         self.assertIn("aiql-qualified-paper-trial-session.timer", script)
         self.assertIn('disable_trial_paper_runtime || return 1', self.agent_paper_script)
@@ -878,7 +878,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn(".timeout_seconds", script)
         self.assertIn("TimeoutStartSec=__AIQL_SESSION_TIMEOUT_SECONDS__s", script)
         self.assertNotIn("run-session|eod-safety)", script)
-        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
+        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
 
@@ -890,7 +890,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("run_decision_container", script)
         self.assertNotIn("paper-decisions/$trading_date/$phase.json", script)
         self.assertIn("quant-cloud-runtime paper-day eod-safety", script)
-        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
+        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
         self.assertNotIn(".auto_pause == true", script)
         self.assertIn("eod-safety)\n", script)
         self.assertIn("failure-safety)\n", script)
@@ -908,8 +908,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         renderer = self.agent_paper_script.split("install_paper_systemd_units() {", 1)[1].split("install_systemd() {", 1)[0]
         install = self.agent_paper_script.split("install_systemd() {", 1)[1].split('CONTROL_OBJECT_KEY=""', 1)[0]
         self.assertIn("install_paper_systemd_units", install)
-        self.assertIn('preserve_daily_schedule=true', renderer)
-        self.assertIn('agent_paper_runtime_fully_active || preserve_daily_schedule=false', renderer)
+        self.assertIn('preserve_paper_schedule=paused', renderer)
+        self.assertIn('portfolio_paper_runtime_fully_active', renderer)
+        self.assertIn('preserve_paper_schedule=legacy', renderer)
+        self.assertIn('preserve_paper_schedule=portfolio', renderer)
         for unit in (
             "aiql-agent-paper-decision-premarket.timer",
             "aiql-agent-paper-decision-intraday.timer",
@@ -922,6 +924,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('systemctl is-enabled --quiet "$unit"', active_check)
         self.assertIn('systemctl is-active --quiet "$unit"', active_check)
         self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', renderer)
+        self.assertIn('systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"', renderer)
         self.assertIn('if ! disable_agent_paper_runtime; then', renderer)
         self.assertIn('touch "$RECOVERY_GATE"', renderer)
         self.assertIn('timer restoration could not prove safe-paused state', renderer)
@@ -998,7 +1001,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("release activate-experimental-paper", script)
         self.assertNotIn("release activate-canary", script)
         self.assertIn("systemctl enable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
-        self.assertIn('systemctl disable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', script)
+        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
         self.assertIn("aws s3api delete-object", script)
         self.assertIn("Agent Paper timer activation rolled back", script)
         self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
