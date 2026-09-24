@@ -106,6 +106,12 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 
 ## Recovery
 
+Owner 明確批准的當日暫停修復可透過 `paper-daily-migrate` 的
+`object_key=<release-id>/paused-repair-YYYY-MM-DD` 立即執行。日期必須是當日台北日期，
+且切版前所有 Paper timers 已 disabled／inactive、相關服務閒置、Paper healthy、Live stopped，
+再由原子流程驗證 Simulation 零部位、零活動／未知委託。一般 `<release-id>` 切版仍限
+08:15 前或 14:00 後。此選項不補送錯過的進場，不更改 Risk 或策略權限。
+
 Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context 查詢，Gateway 只接受
 其已檢查掛單的 Simulation snapshot，交易命令仍使用原 Portfolio Context。資料擷取
 只清理自身 Context 與精確暫存檔，不覆寫或刪除交易 Context、Authorization 或委託紀錄。

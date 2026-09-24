@@ -12,10 +12,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 
 from paper_switch import Host, UnsafeState, CONTEXTS, FIXED, PORTFOLIO, regular_file
+
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 AUXILIARY_ROOTS = (
@@ -446,6 +449,9 @@ def matches(host, metadata, state):
 def restore(host, before):
     if host.gate.exists():
         raise UnsafeState("recovery gate prohibits automatic resumption")
+    live = json.loads(host.call("docker", "inspect", "aiql-live"))[0]
+    if live["State"]["Status"] not in ("created", "exited"):
+        raise UnsafeState("Live isolation is unknown before image recovery")
     host.pause()
     host.verify_flat()
     if (host.deployments / "paper.current").read_text().strip() != before["image"]:
@@ -456,7 +462,14 @@ def restore(host, before):
     host.clear_pending()
 
 
-def migrate(metadata, host):
+def require_paused_repair(state):
+    if state["paper_was_active"] or not state["timers"] or any(
+            timer != {"UnitFileState": "disabled", "ActiveState": "inactive"}
+            for timer in state["timers"].values()):
+        raise UnsafeState("intraday repair requires every Paper timer already paused")
+
+
+def migrate(metadata, host, *, paused_repair=False):
     release = metadata["release_id"]
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
         raise ValueError("invalid prepared daily release")
@@ -479,6 +492,8 @@ def migrate(metadata, host):
             if current is not None and matches(host, metadata, current):
                 host.clear_pending()
                 return result(metadata, before, replayed=True)
+            if paused_repair:
+                require_paused_repair(before)
             restore(host, before)
         except Exception:
             host.hold_for_recovery()
@@ -486,6 +501,8 @@ def migrate(metadata, host):
     before = host.snapshot()
     if matches(host, metadata, before):
         return result(metadata, before, replayed=True)
+    if paused_repair:
+        require_paused_repair(before)
     host.idle()
     saved = dict(before, daily_target={"release_id": release, "image_digest": metadata["image_digest"]})
     host.save_pending(saved)
@@ -523,14 +540,29 @@ def result(metadata, before, replayed):
             "full_cycle_completed": "not_observed", "live_effect": "none"}
 
 
-def main(release):
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
-        raise ValueError("invalid prepared daily release")
+def migration_request(value, now=None):
+    match = re.fullmatch(r"([A-Za-z0-9._-]{1,128})(?:/paused-repair-([0-9]{4}-[0-9]{2}-[0-9]{2}))?", value)
+    if not match or match.group(1) in {".", ".."}:
+        raise ValueError("invalid prepared daily release or paused repair request")
+    at = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
+    release, repair_date = match.groups()
+    if repair_date:
+        if date.fromisoformat(repair_date) != at.date():
+            raise ValueError("paused repair request must name today's Taipei date")
+        return release, True
+    clock = at.strftime("%H:%M")
+    if not (clock < "08:15" or clock > "13:59"):
+        raise ValueError("daily migration requires the maintenance window")
+    return release, False
+
+
+def main(request):
+    release, paused_repair = migration_request(request)
     directory = Path("/srv/aiql/daily-candidates") / release
     metadata = json.loads((directory / "prepared.json").read_bytes())
     if metadata["release_id"] != release:
         raise ValueError("prepared daily release differs")
-    print(json.dumps(migrate(metadata, DailyHost())))
+    print(json.dumps(migrate(metadata, DailyHost(), paused_repair=paused_repair)))
 
 
 if __name__ == "__main__":

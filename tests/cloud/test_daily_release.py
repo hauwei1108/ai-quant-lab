@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from datetime import datetime, timezone
 
 from tests.cloud import test_paper_switch_host as host_fixture
 from tests.cloud.test_paper_switch import ROOT, IMAGE, switcher
@@ -19,6 +20,25 @@ spec = importlib.util.spec_from_file_location("daily_platform_release", ROOT / "
 daily = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(daily)
 NEW_IMAGE = IMAGE[:-64] + "b" * 64
+
+
+class MigrationRequestTests(unittest.TestCase):
+    def test_normal_migration_keeps_the_taipei_maintenance_window(self):
+        for hour, minute, allowed in ((8,14,True),(8,15,False),(9,30,False),(13,59,False),(14,0,True)):
+            at = datetime(2026,9,24,hour,minute,tzinfo=daily.TAIPEI)
+            with self.subTest(at=at):
+                if allowed:
+                    self.assertEqual(daily.migration_request("daily-test", at), ("daily-test",False))
+                else:
+                    with self.assertRaisesRegex(ValueError,"maintenance window"):
+                        daily.migration_request("daily-test",at)
+
+    def test_paused_repair_is_explicit_and_expires_on_its_taipei_date(self):
+        at = datetime(2026,9,24,1,30,tzinfo=timezone.utc)
+        self.assertEqual(daily.migration_request("daily-test/paused-repair-2026-09-24",at),("daily-test",True))
+        for request in ("daily-test/paused-repair-2026-09-23","daily-test/paused-repair-2026-09-25","daily-test/paused-repair-2026-99-24","../daily-test/paused-repair-2026-09-24","daily-test/paused-repair"):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                daily.migration_request(request,at)
 
 
 
@@ -291,6 +311,76 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
         self.assertIsNone(self.host.pending())
         self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+
+    def test_explicit_paused_repair_rejects_active_timers_without_changing_state(self):
+        before = self.host.snapshot()
+        with self.assertRaisesRegex(switcher.UnsafeState, "already paused"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertEqual(self.host.snapshot(),before)
+        self.assertIsNone(self.host.pending())
+        self.assertFalse(any(command[:2]==("systemctl","disable") or command[:2]==("/usr/local/bin/aiql-host","release") for command in self.calls))
+
+    def test_explicit_paused_repair_uses_the_original_flat_probe_and_atomic_release(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        result = daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertFalse(result["paper_was_active"])
+        self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot()))
+        probe=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-agent-paper","recovery-status"))
+        release=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-host","release"))
+        self.assertLess(probe,release)
+        self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True)["idempotent_replay"])
+
+    def test_paused_repair_never_bypasses_unknown_broker_or_live_isolation(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.live["State"]["Status"]="running"
+        with self.assertRaises(switcher.UnsafeState): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.live["State"]["Status"]="exited"
+        self.flat=False
+        with self.assertRaises(switcher.UnsafeState): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertTrue(self.host.gate.exists())
+        self.assertFalse(any(c[:2]==("/usr/local/bin/aiql-host","release") for c in self.calls))
+
+    def test_paused_repair_rejects_a_running_service_before_recording_a_migration(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        original=self.host.unit
+        def unit(name,*properties):
+            if name=="aiql-portfolio-paper-tick.service": return {"ActiveState":"active"}
+            return original(name,*properties)
+        self.host.unit=unit
+        with self.assertRaisesRegex(switcher.UnsafeState,"still running"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNone(self.host.pending())
+
+    def test_paused_repair_cannot_restore_an_active_normal_migration_baseline(self):
+        self.migration_failure, self.crash = "release", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host)
+        self.calls.clear()
+        with self.assertRaisesRegex(switcher.UnsafeState,"already paused"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNotNone(self.host.pending())
+        self.assertTrue(self.host.gate.exists())
+        self.assertFalse(any(s["ActiveState"]=="active" for s in self.timers.values()))
+        self.assertFalse(any(c[:2]==("systemctl","enable") or c[:2]==("/usr/local/bin/aiql-host","release") for c in self.calls))
+
+    def test_interrupted_paused_repair_restores_only_its_paused_baseline(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure, self.crash = "activate", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertFalse(daily.migrate(self.metadata,self.host,paused_repair=True)["idempotent_replay"])
+        self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot()))
+        self.assertIsNone(self.host.pending())
+
+    def test_interrupted_paused_repair_checks_live_before_any_image_recovery(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure, self.crash = "release", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.live["State"]["Status"]="running"
+        self.calls.clear()
+        with self.assertRaisesRegex(switcher.UnsafeState,"Live isolation"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertTrue(self.host.gate.exists())
+        self.assertIsNotNone(self.host.pending())
+        self.assertFalse(any(c[:2]==("/usr/local/bin/aiql-host","release") or c[:2]==("systemctl","enable") for c in self.calls))
 
     def test_invalid_selector_is_rejected_before_paper_pause(self):
         before = self.host.snapshot()

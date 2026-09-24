@@ -349,6 +349,8 @@ Evidence漂移、跨Release或回填都以Exit Code 4或5失敗關閉。
 Daily Paper 的人工 cash 使用相同 `paper-day selection-source --selection-mode manual --strategy-id cash --strategy-version "" --trading-date YYYY-MM-DD` 入口；只限盤前且不得覆寫已接受的當日決策。
 
 Daily Paper 有界修復候選可提供 `paper-daily-prepare --replay-proposal <原 AI proposal JSON>`。隔離候選以唯讀 canonical SQLite 取得同日原始輸入，核對 proposal 的 input SHA，再以候選 image／Context 重算實際 Strategy Tool 並執行 Handoff 接收驗證。此重放不呼叫 Broker、不接受正式每日決策、不建立交易 Cycle，不寫回正式輸入；結果包含原輸入及 proposal 指紋。既有候選快取只有已完成相同 proposal 的演練才可沿用。
+
+正式 `cloud-operations.yml action=paper-daily-migrate` 的 `object_key=<release-id>/paused-repair-YYYY-MM-DD` 表示 Owner 明確批准的當日已暫停修復。台北日期必須相符，所有 Paper timers 必須原已暫停，服務閒置與 Live stopped，並沿用零部位／零活動及未知委託、exact image、演練、原子切換及回滾檢查。普通 release-id 不享有盤中例外。
 Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可用、接收／計算拒絕、輸入不可用與截止時間；AI 輸出 Schema 不提供此 Runtime 欄位。
 
 Paper 的部位輪詢只對 timeout、EOF／unexpected EOF、連線中斷／拒絕或 broken pipe 類型額外唯讀重查一次，額外請求最多 3 秒；取消、權限錯誤與無效快照不得因此放行，仍失敗則沿用安全停止。合法錯誤 envelope 的 `data:null` 保留安全錯誤代碼；快照格式、時間與數值驗證失敗分開記錄到既有 Operation Log。

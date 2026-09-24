@@ -1094,8 +1094,6 @@ case "$action" in
     ;;
   migrate-daily)
     test "$#" -eq 1 || exit 2
-    clock=$(TZ=Asia/Taipei date +%H:%M)
-    [[ "$clock" < "08:15" || "$clock" > "13:59" ]] || { echo "daily migration requires the maintenance window" >&2; exit 1; }
     python3 -B /usr/local/bin/daily_release.py "$1"
     ;;
   configuration-mounts)
