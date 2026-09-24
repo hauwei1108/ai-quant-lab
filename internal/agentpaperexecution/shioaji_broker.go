@@ -29,6 +29,7 @@ type ShioajiBrokerConfig struct {
 	HostTool         HostToolRunner
 	RiskReducingOnly bool
 	RehearsalOnly    bool
+	ReadOnly         bool
 }
 
 type ShioajiBroker struct {
@@ -42,6 +43,9 @@ type ShioajiBroker struct {
 	now               func() time.Time
 	riskReducingOnly  bool
 	rehearsalOnly     bool
+	readOnly          bool
+	observationNonce  string
+	observationFiles  []string
 }
 
 func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
@@ -66,10 +70,11 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), marketContextPath: filepath.Join(workspace, "automation", "agent-paper-market-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	adapter.riskReducingOnly = config.RiskReducingOnly
 	adapter.rehearsalOnly = config.RehearsalOnly
-	if config.RiskReducingOnly && config.RehearsalOnly {
+	adapter.readOnly = config.ReadOnly
+	if config.RiskReducingOnly && config.RehearsalOnly || config.ReadOnly && (config.RiskReducingOnly || config.RehearsalOnly) {
 		return nil, ErrInvalidRequest
 	}
-	if config.RiskReducingOnly || config.RehearsalOnly {
+	if config.RiskReducingOnly || config.RehearsalOnly || config.ReadOnly {
 		var nonce [12]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return nil, err
@@ -79,6 +84,11 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 			kind = "rehearsal"
 			adapter.marketContextPath = filepath.Join(workspace, "automation", "agent-paper-rehearsal-market-"+hex.EncodeToString(nonce[:])+".json")
 		}
+		if config.ReadOnly {
+			kind = "observation"
+			adapter.observationNonce = hex.EncodeToString(nonce[:])
+			adapter.marketContextPath = filepath.Join(workspace, "automation", "agent-paper-observation-market-"+adapter.observationNonce+".json")
+		}
 		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-"+kind+"-"+hex.EncodeToString(nonce[:])+".json")
 	}
 	if err = adapter.ensureContext(); err != nil {
@@ -86,6 +96,9 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	}
 	if !config.RiskReducingOnly {
 		if err = adapter.ensureMarketContext(); err != nil {
+			if config.ReadOnly {
+				_ = adapter.Cleanup()
+			}
 			return nil, err
 		}
 	}
@@ -149,7 +162,7 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 	if cycleID != b.cycleID {
 		return AccountSnapshot{}, ErrInvalidRequest
 	}
-	output := filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
+	output := b.observationOutput("risk/snapshots", "-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
 	arguments := []string{"--context", b.contextPath, "--output", output, "--format", "json"}
 	if checkOrders {
 		arguments = append(arguments, "--check-orders")
@@ -225,7 +238,7 @@ func simulationMarginFacts(snapshot simulationSnapshot) (float64, float64, error
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
-	output := filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-intraday-quote.json")
+	output := b.observationOutput("data/market/realtime", "-intraday-quote.json")
 	result, err := b.runTool(ctx, "market", "quote", "--product", "TMF", "--contract", "TMFR1", "--max-age-seconds", "300", "--context", b.marketContextPath, "--output", output, "--format", "json")
 	if err != nil {
 		return agentpaper.MarketQuote{}, err
@@ -268,7 +281,7 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 const paperriskCapitalTWD = 200_000.0
 
 func (b *ShioajiBroker) Submit(ctx context.Context, order AuthorizedOrder) (OrderStatus, error) {
-	if b.rehearsalOnly {
+	if b.rehearsalOnly || b.readOnly {
 		return OrderStatus{}, ErrInvalidRequest
 	}
 	prepared, err := b.PrepareOrder(order)
@@ -295,7 +308,7 @@ func (b *ShioajiBroker) PrepareOrder(order AuthorizedOrder) (PreparedOrder, erro
 }
 
 func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrder) (OrderStatus, error) {
-	if b.rehearsalOnly {
+	if b.rehearsalOnly || b.readOnly {
 		return OrderStatus{}, ErrInvalidRequest
 	}
 	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) {
@@ -318,6 +331,9 @@ func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrd
 }
 
 func (b *ShioajiBroker) DiscardPrepared(prepared PreparedOrder) error {
+	if b.readOnly {
+		return ErrInvalidRequest
+	}
 	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) || b.KnownOrder(prepared.ClientOrderID) {
 		return ErrBrokerStateUnknown
 	}
@@ -382,6 +398,15 @@ func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
 }
 
 func (b *ShioajiBroker) Cleanup() error {
+	if b.readOnly {
+		var result error
+		for _, path := range append([]string{b.contextPath, b.marketContextPath}, b.observationFiles...) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		}
+		return result
+	}
 	if b.rehearsalOnly {
 		var result error
 		targets := []string{b.contextPath, b.marketContextPath, filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")}
@@ -444,6 +469,9 @@ func (b *ShioajiBroker) Cleanup() error {
 }
 
 func (b *ShioajiBroker) validateOrder(order AuthorizedOrder) error {
+	if b.readOnly {
+		return ErrInvalidRequest
+	}
 	if b.riskReducingOnly && order.PositionEffect != Close {
 		return ErrInvalidRequest
 	}
@@ -466,7 +494,24 @@ func (b *ShioajiBroker) ensureContext() error {
 		payload["trading"] = false
 		payload["execution_cycle_id"] = b.cycleID
 	}
+	if b.readOnly {
+		payload["trading"] = false
+	}
 	return writeImmutableOrEqual(b.contextPath, payload)
+}
+
+// Read-only capture owns only nonce-bound transport files, never the session's
+// Context, authorizations, requests, or another capture's artifacts.
+func (b *ShioajiBroker) observationOutput(directory, suffix string) string {
+	prefix := b.cycleID
+	if b.readOnly {
+		prefix += "-observation-" + b.observationNonce
+	}
+	path := filepath.Join(b.workspaceRoot, filepath.FromSlash(directory), prefix+suffix)
+	if b.readOnly {
+		b.observationFiles = append(b.observationFiles, path)
+	}
+	return path
 }
 
 // BindExecutionOwner obtains ownership from the Broker's verified request,
@@ -570,6 +615,9 @@ func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...st
 }
 
 func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, arguments ...string) (brokerResult, error) {
+	if b.readOnly && !(tool == "broker" && command == "simulation-snapshot" || tool == "market" && command == "quote") {
+		return brokerResult{}, ErrInvalidRequest
+	}
 	result, err := b.hostTool.Run(ctx, tool, append([]string{command}, arguments...)...)
 	if err != nil {
 		return brokerResult{}, fmt.Errorf("host Broker Tool unavailable: %w", err)

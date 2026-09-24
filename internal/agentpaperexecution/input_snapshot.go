@@ -92,11 +92,12 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	cycleID := "agent-paper-" + now.Format("20060102")
 	stage = "broker_context"
-	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now})
+	readOnly := contextValue.IsDailySelection()
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now, ReadOnly: readOnly})
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
-	if !config.PreserveBrokerContext {
+	if readOnly || !config.PreserveBrokerContext {
 		defer broker.Cleanup()
 	}
 	stage = "broker_snapshot"

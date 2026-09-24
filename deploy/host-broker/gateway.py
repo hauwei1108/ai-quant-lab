@@ -62,6 +62,7 @@ AGENT_PAPER_COMMANDS = {
 AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
 AGENT_PAPER_SAFETY_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-safety-[a-f0-9]{24}\.json$")
 AGENT_PAPER_REHEARSAL_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-rehearsal-[a-f0-9]{24}\.json$")
+AGENT_PAPER_OBSERVATION_CONTEXT = re.compile(r"^/opt/aiql/workspace/automation/agent-paper-observation-([a-f0-9]{24})\.json$")
 AGENT_PAPER_VALIDATION_CONTEXT = (
     "/opt/aiql/workspace/automation/agent-paper-candidate-validation-context.yaml"
 )
@@ -162,10 +163,13 @@ class Gateway:
         context = options.get("--context")
         safety_context = isinstance(context, str) and AGENT_PAPER_SAFETY_CONTEXT.fullmatch(context) is not None
         rehearsal_context = isinstance(context, str) and AGENT_PAPER_REHEARSAL_CONTEXT.fullmatch(context) is not None
+        observation_context = AGENT_PAPER_OBSERVATION_CONTEXT.fullmatch(context) if isinstance(context, str) else None
+        if observation_context and command != "simulation-snapshot":
+            raise ProtocolError("observation context permits only a simulation snapshot")
         if command == "simulation-instrument":
             if context not in {AGENT_PAPER_CONTEXT, AGENT_PAPER_VALIDATION_CONTEXT}:
                 raise ProtocolError("Agent Paper simulation context is required")
-        elif context != AGENT_PAPER_CONTEXT and not safety_context and not rehearsal_context:
+        elif context != AGENT_PAPER_CONTEXT and not safety_context and not rehearsal_context and not observation_context:
             raise ProtocolError("Agent Paper simulation context is required")
         if "--confirm-taiwan-ip" in options or "--dry-run" in options:
             raise ProtocolError("production or dry-run execution is not allowed")
@@ -175,6 +179,13 @@ class Gateway:
             return
         if command == "simulation-snapshot":
             output = options.get("--output", "")
+            if observation_context:
+                if (set(options) - {"--context", "--output", "--check-orders", "--format"}
+                        or "--check-orders" not in options
+                        or not re.fullmatch(r"/opt/aiql/workspace/risk/snapshots/agent-paper-[0-9]{8}-observation-"
+                                            + observation_context.group(1) + r"-simulation-[0-9T.]+\.json", output)):
+                    raise ProtocolError("observation snapshot must verify orders and own its output")
+                return
             if not re.fullmatch(
                 r"/opt/aiql/workspace/risk/snapshots/(agent-paper-[0-9]{8}|agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24})-simulation-[0-9T.]+\.json",
                 output,

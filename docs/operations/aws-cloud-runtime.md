@@ -104,6 +104,10 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 
 ## Recovery
 
+Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context 查詢，Gateway 只接受
+其已檢查掛單的 Simulation snapshot，交易命令仍使用原 Portfolio Context。資料擷取
+只清理自身 Context 與精確暫存檔，不覆寫或刪除交易 Context、Authorization 或委託紀錄。
+
 - 一般程式發布由同一次 AWS release 自動回復。
 - Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有四個日常 timers 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。
 - `PaperContainerHealthy` 只表示 Paper container 與需要的 Host Broker 是否真的健康；Recovery Gate 或安全暫停本身不再把健康值壓成 0。Gate 存在時 Watchdog 不自動重啟 Paper，但仍會檢查實際服務，真正不健康時照常告警。
