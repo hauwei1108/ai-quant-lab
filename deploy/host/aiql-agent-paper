@@ -224,10 +224,24 @@ paper_night_stage() {
     stage "$1" "$2" "$3" >/dev/null 2>&1 || true
 }
 
+paper_host_tool_json() {
+  local output status
+  set +e
+  output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool "$@" 2>/dev/null)
+  status=$?
+  set -e
+  # Shioaji/Solace may write connection events to stdout before the bounded
+  # Tool envelope. Accept only the final non-empty line and require JSON.
+  output=$(printf '%s\n' "$output" | awk 'NF {line=$0} END {print line}')
+  printf '%s' "$output" | jq -e 'type=="object"' >/dev/null 2>&1 || return 1
+  printf '%s\n' "$output"
+  return "$status"
+}
+
 portfolio_night_signal() {
   local signal_date="$1" trading_date="$2" instrument delivery next_delivery evidence_host evidence_container evidence raw
-  if ! instrument=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool broker simulation-instrument \
-    --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json 2>/dev/null); then
+  if ! instrument=$(paper_host_tool_json broker simulation-instrument \
+    --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json); then
     paper_night_stage night_instrument failed "$trading_date" "$instrument"
     return 1
   fi
@@ -247,9 +261,9 @@ PY
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date.json"
   evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date.json"
   if ! test -s "$evidence_host"; then
-    if ! evidence=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool market session-evidence \
+    if ! evidence=$(paper_host_tool_json market session-evidence \
       --product TMF --near-contract "TMF$delivery" --next-contract "TMF$next_delivery" --date "$signal_date" \
-      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container" 2>/dev/null); then
+      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container"); then
       paper_night_stage night_session_evidence failed "$trading_date" "$evidence"
       return 1
     fi

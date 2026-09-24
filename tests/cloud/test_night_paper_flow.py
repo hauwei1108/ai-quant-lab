@@ -48,10 +48,10 @@ chown() { :; }
 docker() {
  printf 'docker:%s\n' "$*" >>"$TRACE"
  case "$*" in
-  *'broker simulation-instrument'*) printf '{"data":{"instrument":{"delivery_month":"202610"}}}';;
+  *'broker simulation-instrument'*) printf 'SDK PRIVATE CONNECTION EVENT\n{"data":{"instrument":{"delivery_month":"202610"}}}\n';;
   *'quant-host-tool market session-evidence'*)
     if test "$FAILURE" = market; then printf 'PRIVATE_STDERR' >&2; printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 4; fi
-    printf '{"status":"ok"}';;
+    printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok"}\n';;
   *'/market.py session-evidence'*) printf '{"status":"error","error":{"code":"secret_unavailable"}}'; return 3;;
   *'/backtest.py signal'*)
     if test "$FAILURE" = signal; then printf '{"status":"error","error":{"code":"operational_session_evidence_invalid","message":"PRIVATE_SECRET"}}'; return 4; fi
@@ -84,6 +84,12 @@ require_night_input_rehearsal() { :; }
                 self.assertNotIn("/market.py session-evidence",trace)
                 self.assertNotIn("ORDER_ATTEMPT",trace)
                 self.assertEqual(files,0)
+
+    def test_host_tool_boundary_keeps_only_the_final_json_envelope(self):
+        result,trace,files=self.run_night(signal("Bull","flat"))
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertNotIn("SDK PRIVATE CONNECTION EVENT",result.stdout+result.stderr)
+        self.assertEqual(files,0)
 
     def test_invalid_or_ineligible_entries_never_reach_open(self):
         for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown"),signal("PRIVATE_SECRET","flat")):
