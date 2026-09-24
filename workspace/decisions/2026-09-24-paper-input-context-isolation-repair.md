@@ -15,3 +15,7 @@ Broker 唯一出口維持原契約；input cleanup 只清本次 Context 及精�
 
 修復不補送已錯過的日盤進場，不改盤中選策略或晚到決策期限。當日維持 cash，
 未實際觀察的委託、成交及完整日／夜週期仍為 not_observed。
+
+發布查核發現今日 Host 更新將 Portfolio 控制程式換回僅支援 daily candidate 的版本。
+恢復使用已驗證的 Portfolio Host 程式，並整合今日已批准的 Dashboard WAL 與安全收尾
+P&L 變更；只更新 HostControlAssociation 的程式包 SHA，不更改基礎設施、IAM 或排程規則。
