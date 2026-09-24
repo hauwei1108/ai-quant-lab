@@ -239,7 +239,7 @@ paper_host_tool_json() {
 }
 
 portfolio_night_signal() {
-  local signal_date="$1" trading_date="$2" instrument delivery next_delivery evidence_host evidence_container evidence raw
+  local signal_date="$1" trading_date="$2" instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
   if ! instrument=$(paper_host_tool_json broker simulation-instrument \
     --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json); then
     paper_night_stage night_instrument failed "$trading_date" "$instrument"
@@ -249,20 +249,39 @@ portfolio_night_signal() {
     paper_night_stage night_instrument failed "$trading_date"
     return 1
   }
-  next_delivery=$(python3 -B - "$delivery" <<'PY'
-import sys
-value=sys.argv[1]
-year,month=int(value[:4]),int(value[4:])
-month+=1
-if month==13: year,month=year+1,1
-print(f"{year:04d}{month:02d}")
-PY
-  ) || return 1
+  contracts_host="/srv/aiql/paper/workspace/data/market/realtime/tmf-contracts-$signal_date.json"
+  contracts_container="/opt/aiql/workspace/data/market/realtime/tmf-contracts-$signal_date.json"
+  if test -s "$contracts_host"; then
+    contracts=$(docker exec "$PAPER_CONTAINER" cat "$contracts_container") || return 1
+  elif ! contracts=$(paper_host_tool_json market contracts --product TMF \
+      --context /opt/aiql/workspace/automation/agent-paper-market-context.json \
+      --format json --output "$contracts_container"); then
+    paper_night_stage night_contracts failed "$trading_date" "$contracts"
+    return 1
+  fi
+  if ! printf '%s' "$contracts" | jq -e '
+      .status=="ok" and .data.source=="sinopac_shioaji" and .data.source_environment=="production_market_data" and
+      .data.product=="TMF" and .data.read_only==true and .data.account_queries==false and .data.order_effect=="none" and
+      (.data.contracts | type=="array" and length>1) and
+      all(.data.contracts[]; (.delivery_month | type=="string" and test("^[0-9]{6}$")) and
+          (.code | type=="string" and test("^TMF[A-Z0-9]+$")) and
+          .canonical_contract==("TMF"+.delivery_month))
+    ' >/dev/null 2>&1; then
+    paper_night_stage night_contracts failed "$trading_date"
+    return 1
+  fi
+  near_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
+    '[.data.contracts[] | select(.delivery_month==$delivery) | .code] | unique | if length==1 then .[0] else error("near contract") end') || return 1
+  next_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
+    '[.data.contracts[] | select(.delivery_month>$delivery)] | sort_by(.delivery_month,.code) | if length>0 then .[0].code else error("next contract") end') || {
+      paper_night_stage night_contracts failed "$trading_date"
+      return 1
+    }
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date.json"
   evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date.json"
   if ! test -s "$evidence_host"; then
     if ! evidence=$(paper_host_tool_json market session-evidence \
-      --product TMF --near-contract "TMF$delivery" --next-contract "TMF$next_delivery" --date "$signal_date" \
+      --product TMF --near-contract "$near_contract" --next-contract "$next_contract" --date "$signal_date" \
       --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container"); then
       paper_night_stage night_session_evidence failed "$trading_date" "$evidence"
       return 1
@@ -1637,12 +1656,12 @@ WRAPPER_COMPONENTS = {
     "portfolio-night-open", "portfolio-night-risk", "portfolio-day-close",
     "portfolio-day-finalize", "portfolio-night-close", "portfolio-night-finalize",
 }
-NIGHT_STAGES = {"night_reconcile", "night_instrument", "night_session_evidence", "night_signal", "night_validation", "night_cash", "night_input_rehearsal"}
+NIGHT_STAGES = {"night_reconcile", "night_instrument", "night_contracts", "night_session_evidence", "night_signal", "night_validation", "night_cash", "night_input_rehearsal"}
 NIGHT_ERROR_CODES = {
     "secret_unavailable", "sdk_unavailable", "market_data_service_error", "invalid_context",
     "day_session_not_closed", "day_session_incomplete", "day_session_timestamp_mapping_invalid",
     "day_session_evidence_unavailable", "session_kbars_invalid", "session_evidence_date_not_current",
-    "contract_not_found", "contract_pair_invalid", "contract_pair_not_adjacent",
+    "contract_not_found", "contracts_unavailable", "contract_pair_invalid", "contract_pair_not_adjacent",
     "operational_session_evidence_missing", "operational_session_evidence_invalid",
     "operational_session_evidence_incomplete", "operational_session_evidence_hash_mismatch",
     "operational_session_evidence_aggregate_mismatch", "market_data_missing",
