@@ -51,9 +51,14 @@ docker() {
   *'broker simulation-instrument'*) printf 'SDK PRIVATE CONNECTION EVENT\n{"data":{"instrument":{"delivery_month":"202610"}}}\n';;
   *'quant-host-tool market contracts'*)
     if test "$FAILURE" = contracts; then printf '{"status":"error","error":{"code":"contracts_unavailable","message":"PRIVATE_SECRET"}}'; return 4; fi
-    printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok","data":{"source":"sinopac_shioaji","source_environment":"production_market_data","product":"TMF","read_only":true,"account_queries":false,"order_effect":"none","contracts":[{"code":"TMFJ6","delivery_month":"202610","canonical_contract":"TMF202610"},{"code":"TMFL6","delivery_month":"202612","canonical_contract":"TMF202612"}]}}\n';;
+    if test "$FAILURE" = gapped_contracts; then
+      printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok","data":{"source":"sinopac_shioaji","source_environment":"production_market_data","product":"TMF","read_only":true,"account_queries":false,"order_effect":"none","contracts":[{"code":"TMFJ6","delivery_month":"202610","canonical_contract":"TMF202610"},{"code":"TMFL6","delivery_month":"202612","canonical_contract":"TMF202612"}]}}\n'
+    else
+      printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok","data":{"source":"sinopac_shioaji","source_environment":"production_market_data","product":"TMF","read_only":true,"account_queries":false,"order_effect":"none","contracts":[{"code":"TMFJ6","delivery_month":"202610","canonical_contract":"TMF202610"},{"code":"TMFK6","delivery_month":"202611","canonical_contract":"TMF202611"}]}}\n'
+    fi;;
   *'quant-host-tool market session-evidence'*)
     if test "$FAILURE" = market; then printf 'PRIVATE_STDERR' >&2; printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 4; fi
+    if test "$FAILURE" = gapped_contracts; then printf '{"status":"error","error":{"code":"contract_pair_not_adjacent","message":"PRIVATE_SECRET"}}'; return 4; fi
     printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok"}\n';;
   *'/market.py session-evidence'*) printf '{"status":"error","error":{"code":"secret_unavailable"}}'; return 3;;
   *'/backtest.py signal'*)
@@ -84,7 +89,7 @@ require_night_input_rehearsal() { :; }
                 self.assertEqual(result.returncode,0,result.stderr+trace)
                 self.assertIn('"status":"cash"',result.stdout)
                 self.assertIn("quant-host-tool market session-evidence",trace)
-                self.assertIn("--near-contract TMFJ6 --next-contract TMFL6",trace)
+                self.assertIn("--near-contract TMFJ6 --next-contract TMFK6",trace)
                 self.assertNotIn("/market.py session-evidence",trace)
                 self.assertNotIn("ORDER_ATTEMPT",trace)
                 self.assertEqual(files,0)
@@ -114,7 +119,7 @@ require_night_input_rehearsal() { :; }
                 self.assertEqual(files,0)
 
     def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
-        for failure in ("contracts","market","signal"):
+        for failure in ("contracts","gapped_contracts","market","signal"):
             result,trace,files=self.run_night(signal("Bull","long"),failure=failure)
             self.assertNotEqual(result.returncode,0)
             self.assertNotIn("ORDER_ATTEMPT",trace)
