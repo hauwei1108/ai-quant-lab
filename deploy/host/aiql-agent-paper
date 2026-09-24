@@ -239,7 +239,8 @@ paper_host_tool_json() {
 }
 
 portfolio_night_signal() {
-  local signal_date="$1" trading_date="$2" instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
+  local signal_date="$1" trading_date="$2" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
+  release=$(jq -er '.operational_release_id | select(test("^[A-Za-z0-9._:-]{1,128}$"))' "$RUNTIME_CONTEXT_HOST") || return 1
   if ! instrument=$(paper_host_tool_json broker simulation-instrument \
     --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json); then
     paper_night_stage night_instrument failed "$trading_date" "$instrument"
@@ -277,8 +278,8 @@ portfolio_night_signal() {
       paper_night_stage night_contracts failed "$trading_date"
       return 1
     }
-  evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date.json"
-  evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date.json"
+  evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
+  evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
   if ! test -s "$evidence_host"; then
     if ! evidence=$(paper_host_tool_json market session-evidence \
       --product TMF --near-contract "$near_contract" --next-contract "$next_contract" --date "$signal_date" \
@@ -1228,6 +1229,8 @@ activate_daily_release() {
   status_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio status \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --task-context "/opt/aiql/$program")
   printf '%s' "$status_output" | jq -e '.status=="observed" and .pending_order==false and .day_lane_flat==true and .multi_day_held==false and .simulation==true and .live_effect=="none"' >/dev/null
+  printf 'AIQL_PAPER_STAGE=night_input_rehearsal\n' >&2
+  portfolio_night_input_rehearsal "$trading_date"
   printf 'AIQL_PAPER_STAGE=enable_timers\n' >&2
   systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
   systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"

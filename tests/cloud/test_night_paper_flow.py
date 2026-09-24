@@ -33,9 +33,11 @@ class NightPaperFlowTests(unittest.TestCase):
             root=Path(folder)
             (root/"deployments").mkdir()
             (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
+            (root/"runtime-context.json").write_text('{"operational_release_id":"fixture-release"}')
             functions=functions.replace("/srv/aiql/",root.as_posix()+"/")
             script=r'''set -euo pipefail
 PAPER_CONTAINER=isolated
+RUNTIME_CONTEXT_HOST="$TEST_ROOT/runtime-context.json"
 jq() { command jq "$@" | tr -d '\r'; }
 date() { case "$*" in *iso-8601*) printf '2026-09-24T15:00:02+08:00';; *) printf '2026-09-24';; esac; }
 python3() { printf '202611'; }
@@ -72,7 +74,7 @@ docker() {
 paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
 require_night_input_rehearsal() { :; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
-            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure)
+            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root))
             scenario=root/"scenario.sh"
             scenario.write_text(script,encoding="utf-8",newline="\n")
             result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=10)

@@ -543,6 +543,15 @@ exit "$wrapper_status"
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
+    def test_daily_activation_rehearses_night_input_before_enabling_timers(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        activation = source[source.index("activate_daily_release() {"):source.index("update_paper_selector() {")]
+        rehearsal = 'portfolio_night_input_rehearsal "$trading_date"'
+        enable = 'systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"'
+        self.assertIn(rehearsal, activation)
+        self.assertIn(enable, activation)
+        self.assertLess(activation.index(rehearsal), activation.index(enable))
+
     def test_retired_delayed_recovery_units_are_removed_and_normal_activation_is_fail_closed(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         retired = source[source.index("remove_retired_recovery_schedule() {"):source.index("agent_paper_runtime_fully_active() {")]
