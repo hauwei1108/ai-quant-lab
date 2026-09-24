@@ -1,0 +1,19 @@
+# 夜盤資料接線、cash 與診斷修復
+
+Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。沿用當日已批准的
+立即暫停修復與原 Portfolio Paper 範圍，不補送已錯過的 15:00 進場。
+
+本次只有 Host 控制程式改變，沿用活動 Runtime exact image、Program、五個策略與
+Risk 上限。夜盤仍是 `tmf-day-price-shock-night-reversal@0.2.0`，沒有改變訊號公式、
+參數、Regime 或退出規則，Live 保持關閉。
+
+- `market session-evidence` 使用既有 Host Gateway，保留秘密隔離。
+- 驗證後的 flat 正常 cash；非 flat 才檢查原凍結的進場資格，不能由 cash 取得交易權限。
+- Portfolio wrapper 接回日誌上傳；只保存固定階段／白名單錯誤碼及既有 SQLite 去敏鏡像。
+  跨午夜／假日事件保留原 exchange trading date，不讓 Host 診斷冒充正式交易 Evidence。
+- 同 Runtime 夜盤輸入演練必須全排程暫停、服務閒置、Live stopped、日期與 exact image
+  相符；即使輸入符合進場，也停止在驗證結果，不建立訊號、授權、交易 Cycle 或委託。
+
+受影響鏈：完整日盤資料 → 夜盤 Signal → cash／既有進場分流 → failure-safety／日誌。
+依既有範圍內有界修復完成目標回歸、獨立檢視、真實零委託資料演練與恢復前券商
+零部位／零掛單驗證，再恢復原 timer set。完整夜盤交易週期未實際發生前仍 not_observed。

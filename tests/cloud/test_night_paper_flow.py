@@ -1,0 +1,213 @@
+"""Run the production night shell with isolated Tool responses and no Broker."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import hashlib
+import io
+import sqlite3
+import sys
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
+
+from tests.cloud.test_agent_paper_operational_day import agent_paper_log_uploader_source
+
+ROOT = Path(__file__).resolve().parents[2]
+BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\bash.exe"
+
+
+def signal(regime="Bull", side="flat"):
+    return {"status":"ok","data":{"strategy_id":"tmf-day-price-shock-night-reversal","strategy_version":"0.2.0","risk_approved":False,"execution_authorized":False,"signal":{"as_of":"2026-09-24","regime_direction_evidence":regime,"regime_applicable_evidence":regime=="Bull","raw_signal":side,"signal_near_contract":"202610","execution_contract_rule":"same_explicit_near_contract_if_still_near_and_expiry_safe","future_execution_prices_read":False}}}
+
+
+@unittest.skipUnless(shutil.which("jq"), "Host jq required")
+class NightPaperFlowTests(unittest.TestCase):
+    def run_night(self, payload, action="portfolio_night_open", failure=""):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        start=source.index("paper_night_stage() {") if "paper_night_stage() {" in source else source.index("portfolio_night_open() {")
+        functions=source[start:source.index("\nportfolio_tick() {",start)]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/"deployments").mkdir()
+            (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
+            functions=functions.replace("/srv/aiql/",root.as_posix()+"/")
+            script=r'''set -euo pipefail
+PAPER_CONTAINER=isolated
+jq() { command jq "$@" | tr -d '\r'; }
+date() { case "$*" in *iso-8601*) printf '2026-09-24T15:00:02+08:00';; *) printf '2026-09-24';; esac; }
+python3() { printf '202611'; }
+portfolio_exchange_date() { printf '2026-09-29'; }
+portfolio_program_path() { printf 'workspace/automation/runtime-control/contexts/fixture.json'; }
+portfolio_runtime_call() { printf 'runtime:%s\n' "$*" >>"$TRACE"; }
+install_agent_paper_logging() { :; }
+install() { mkdir -p "${@: -1}"; }
+chown() { :; }
+docker() {
+ printf 'docker:%s\n' "$*" >>"$TRACE"
+ case "$*" in
+  *'broker simulation-instrument'*) printf '{"data":{"instrument":{"delivery_month":"202610"}}}';;
+  *'quant-host-tool market session-evidence'*)
+    if test "$FAILURE" = market; then printf 'PRIVATE_STDERR' >&2; printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 4; fi
+    printf '{"status":"ok"}';;
+  *'/market.py session-evidence'*) printf '{"status":"error","error":{"code":"secret_unavailable"}}'; return 3;;
+  *'/backtest.py signal'*)
+    if test "$FAILURE" = signal; then printf '{"status":"error","error":{"code":"operational_session_evidence_invalid","message":"PRIVATE_SECRET"}}'; return 4; fi
+    printf '%s' "$RAW";;
+  *'paper-portfolio open '*) printf 'ORDER_ATTEMPT\n' >>"$TRACE";;
+  *) printf 'UNEXPECTED\n' >>"$TRACE"; return 99;;
+ esac
+}
+''' + functions + r'''
+paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
+require_night_input_rehearsal() { :; }
+''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
+            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure)
+            scenario=root/"scenario.sh"
+            scenario.write_text(script,encoding="utf-8",newline="\n")
+            result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=10)
+            trace=(root/"trace").read_text() if (root/"trace").exists() else ""
+            created=list(root.rglob("*-night.json"))
+            return result,trace,len(created)
+
+    def test_flat_is_cash_for_every_regime_and_uses_host_market_gateway(self):
+        for regime in ("Bull","Sideway","Bear","uncertain"):
+            with self.subTest(regime=regime):
+                payload=signal(regime)
+                payload["data"]["signal"]["signal_near_contract"]=None
+                result,trace,files=self.run_night(payload)
+                self.assertEqual(result.returncode,0,result.stderr+trace)
+                self.assertIn('"status":"cash"',result.stdout)
+                self.assertIn("quant-host-tool market session-evidence",trace)
+                self.assertNotIn("/market.py session-evidence",trace)
+                self.assertNotIn("ORDER_ATTEMPT",trace)
+                self.assertEqual(files,0)
+
+    def test_invalid_or_ineligible_entries_never_reach_open(self):
+        for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown")):
+            result,trace,files=self.run_night(payload)
+            self.assertNotEqual(result.returncode,0)
+            self.assertNotIn("ORDER_ATTEMPT",trace)
+            self.assertEqual(files,0)
+
+    def test_night_input_rehearsal_never_reconciles_or_opens_even_with_entry_signal(self):
+        for side in ("flat","long","short"):
+            with self.subTest(side=side):
+                result,trace,files=self.run_night(signal("Bull",side),"portfolio_night_input_rehearsal")
+                self.assertEqual(result.returncode,0,result.stderr+trace)
+                self.assertIn('"orders_submitted":0',result.stdout)
+                self.assertNotIn("runtime:reconcile",trace)
+                self.assertNotIn("ORDER_ATTEMPT",trace)
+                self.assertNotIn("authorization",trace.lower())
+                self.assertEqual(files,0)
+
+    def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
+        for failure in ("market","signal"):
+            result,trace,files=self.run_night(signal("Bull","long"),failure=failure)
+            self.assertNotEqual(result.returncode,0)
+            self.assertNotIn("ORDER_ATTEMPT",trace)
+            self.assertNotIn("PRIVATE_SECRET",result.stdout+result.stderr)
+            self.assertNotIn("PRIVATE_STDERR",result.stdout+result.stderr)
+            self.assertIn("stage:night_",trace)
+            self.assertEqual(files,0)
+
+    def test_rehearsal_guard_rejects_stale_date_active_timers_services_and_live(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function=source[source.index("require_night_input_rehearsal() {"):source.index("portfolio_night_input_rehearsal() {")]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/"deployments").mkdir()
+            (root/"deployments/paper.current").write_text("fixture-image")
+            (root/"context.json").write_text("{}")
+            script=r'''set -euo pipefail
+ALL_PAPER_TIMER_UNITS=(legacy.timer portfolio.timer)
+TRIAL_PAPER_TIMER_UNITS=(trial.timer)
+PAPER_CONTAINER=isolated
+date() { printf '2026-09-24'; }
+systemctl() {
+ case "$1" in
+ is-enabled) if test "$FAILURE" = timer; then printf enabled; else printf disabled; fi;;
+ is-active) printf inactive;;
+ show) if test "$FAILURE" = service; then printf active; else printf inactive; fi;;
+ esac
+}
+docker() {
+ if test "${@: -1}" = aiql-live; then
+   if test "$FAILURE" = live; then printf running; else printf exited; fi
+ else if test "$FAILURE" = image; then printf wrong-image; else printf fixture-image; fi; fi
+}
+require_healthy_paper() { test "$FAILURE" != health; }
+portfolio_program_path() { printf 'fixture'; }
+''' + function.replace("/srv/aiql/",root.as_posix()+"/") + '\nrequire_night_input_rehearsal "$REQUEST_DATE"\n'
+            scenario=root/"guard.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+            for failure,day,allowed in (("","2026-09-24",True),("","2026-09-23",False),("timer","2026-09-24",False),("service","2026-09-24",False),("live","2026-09-24",False),("image","2026-09-24",False),("health","2026-09-24",False)):
+                env=dict(os.environ,FAILURE=failure,REQUEST_DATE=day,RECOVERY_GATE=str(root/"missing-gate"),RUNTIME_CONTEXT_HOST=str(root/"context.json"))
+                result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=5)
+                self.assertEqual(result.returncode==0,allowed,result.stderr)
+
+    def test_diagnostic_failure_preserves_json_stdin_and_cannot_stop_the_service(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function=source[source.index("paper_night_stage() {"):source.index("portfolio_night_signal() {")]
+        payload=json.dumps({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}})
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);capture=root/"captured.json"
+            script=r'''set -euo pipefail
+test() { if [[ "$1" = -x ]]; then return 0; fi; builtin test "$@"; }
+timeout() { cat >"$CAPTURE"; return 73; }
+''' + function + '\npaper_night_stage night_signal failed 2026-09-29 "$PAYLOAD"\nprintf continued\n'
+            scenario=root/"diagnostic.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+            result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,CAPTURE=str(capture),PAYLOAD=payload),capture_output=True,text=True,timeout=5)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(result.stdout,"continued")
+            self.assertEqual(json.loads(capture.read_text()),json.loads(payload))
+
+
+class NightDiagnosticTests(unittest.TestCase):
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        self.root=Path(temporary.name)
+        self.uploader=ModuleType("night_uploader_test")
+        locking=SimpleNamespace(LOCK_EX=1,LOCK_NB=4,LOCK_UN=2,flock=lambda *args: None)
+        with patch.dict(sys.modules,{"fcntl":locking}):
+            exec(compile(agent_paper_log_uploader_source(),"uploader","exec"),self.uploader.__dict__)
+        self.uploader.SAFE_SPOOL_DIR=self.root/"spool"
+
+    def test_portfolio_components_are_captured_without_raw_output(self):
+        with patch.object(self.uploader,"sqlite_events",return_value=[]):
+            for component in ("portfolio-tick","portfolio-safety"):
+                self.assertEqual(self.uploader.capture("batch-"+component,component,"1"),0)
+        events=[json.loads(json.loads(p.read_text())[0]["message"]) for p in self.uploader.SAFE_SPOOL_DIR.glob("*.json")]
+        self.assertEqual({e["component"] for e in events},{"portfolio-tick","portfolio-safety"})
+        self.assertTrue(all(e["service_status"]==1 for e in events))
+
+    def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
+        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
+            with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
+                self.assertEqual(self.uploader.record_stage("night_signal","failed","2026-09-29"),0)
+            path=max(self.uploader.SAFE_SPOOL_DIR.glob("*.json"),key=lambda p:p.stat().st_mtime_ns)
+            raw=path.read_text();event=json.loads(json.loads(raw)[0]["message"])
+            self.assertEqual(event["error_code"],expected)
+            self.assertEqual(event["event_type"],"agent_paper_stage_result")
+            self.assertEqual(event["trading_date"],"2026-09-29")
+            self.assertNotIn("PRIVATE_SECRET",raw)
+            self.assertNotIn("operation_log_schema_version",raw)
+        before=len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json")))
+        self.uploader.record_stage("PRIVATE_SECRET","failed","2026-09-29")
+        self.uploader.record_stage("night_signal","failed","2026-99-99")
+        self.assertEqual(len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))),before)
+
+    def test_sqlite_mirror_preserves_exchange_dates_and_compares_timezone_instants(self):
+        path=self.root/"operations.sqlite3"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE operation_log_events(event_sequence INTEGER PRIMARY KEY,event_id TEXT,mode TEXT,trading_date TEXT,cycle_id TEXT,component TEXT,stage TEXT,status TEXT,error_code TEXT,occurred_at TEXT,duration_ms INTEGER,replay INTEGER,details_json TEXT)")
+            for i,(name,at) in enumerate((("local","2026-09-24T15:00:05+08:00"),("utc","2026-09-24T07:00:05Z"),("midnight","2026-09-23T16:30:00Z"),("before","2026-09-23T15:59:59Z"),("after","2026-09-24T16:00:00Z")),1):
+                db.execute("INSERT INTO operation_log_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(i,name,"paper","2026-09-29","agent-paper-20260929","runtime","paper-portfolio.reconcile","succeeded",None,at,0,0,'{"private":"PRIVATE_SECRET"}'))
+        db.close()
+        before=hashlib.sha256(path.read_bytes()).digest()
+        with patch.dict(os.environ,{"AIQL_AGENT_PAPER_OPERATION_DB":str(path),"AIQL_AGENT_PAPER_TRADING_DATE":"2026-09-24"}):
+            events=self.uploader.sqlite_events()
+        self.assertEqual({e["event_id"] for e in events},{"local","utc","midnight"})
+        self.assertTrue(all(e["trading_date"]=="2026-09-29" for e in events))
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(),before)
+        self.assertNotIn("PRIVATE_SECRET",json.dumps(events))

@@ -214,16 +214,27 @@ portfolio_finalize_session() {
   printf '%s\n' "$output"
 }
 
-portfolio_night_open() {
-  local signal_date trading_date program instrument delivery next_delivery evidence_host evidence_container signal_host signal_container raw signal_side observed temporary
-  signal_date=$(TZ=Asia/Taipei date +%F)
-  trading_date=$(portfolio_exchange_date night)
-  test -n "$trading_date" || { echo '{"status":"market_closed","simulation":true,"live_effect":"none"}'; return 0; }
-  program=$(portfolio_program_path) || return 1
-  portfolio_runtime_call reconcile night "$trading_date" >/dev/null
-  instrument=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool broker simulation-instrument \
-    --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json) || return 1
-  delivery=$(printf '%s' "$instrument" | jq -er '.data.instrument.delivery_month | select(test("^[0-9]{6}$"))') || return 1
+paper_night_stage() {
+  # Diagnostics are best-effort and contain no raw Tool output. The uploader
+  # admits only fixed stages and known error codes before writing its spool.
+  local payload="${4:-}"
+  test -n "$payload" || payload='{}'
+  test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
+  printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
+    stage "$1" "$2" "$3" >/dev/null 2>&1 || true
+}
+
+portfolio_night_signal() {
+  local signal_date="$1" trading_date="$2" instrument delivery next_delivery evidence_host evidence_container evidence raw
+  if ! instrument=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool broker simulation-instrument \
+    --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json 2>/dev/null); then
+    paper_night_stage night_instrument failed "$trading_date" "$instrument"
+    return 1
+  fi
+  delivery=$(printf '%s' "$instrument" | jq -er '.data.instrument.delivery_month | select(test("^[0-9]{6}$"))') || {
+    paper_night_stage night_instrument failed "$trading_date"
+    return 1
+  }
   next_delivery=$(python3 -B - "$delivery" <<'PY'
 import sys
 value=sys.argv[1]
@@ -236,23 +247,48 @@ PY
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date.json"
   evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date.json"
   if ! test -s "$evidence_host"; then
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python /opt/aiql/tools/market/bin/market.py session-evidence \
+    if ! evidence=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-host-tool market session-evidence \
       --product TMF --near-contract "TMF$delivery" --next-contract "TMF$next_delivery" --date "$signal_date" \
-      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container" >/dev/null
+      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container" 2>/dev/null); then
+      paper_night_stage night_session_evidence failed "$trading_date" "$evidence"
+      return 1
+    fi
   fi
-  raw=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python /opt/aiql/tools/backtest/bin/backtest.py signal \
+  if ! raw=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python /opt/aiql/tools/backtest/bin/backtest.py signal \
     --strategy tmf-day-price-shock-night-reversal --version 0.2.0 --data TMF \
     --config /opt/aiql/workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml \
-    --as-of "$signal_date" --allow-prospective-as-of --session-evidence "$evidence_container") || return 1
-  printf '%s' "$raw" | jq -e --arg day "$signal_date" '
+    --as-of "$signal_date" --allow-prospective-as-of --session-evidence "$evidence_container" 2>/dev/null); then
+    paper_night_stage night_signal failed "$trading_date" "$raw"
+    return 1
+  fi
+  if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" '
     .status=="ok" and .data.strategy_id=="tmf-day-price-shock-night-reversal" and .data.strategy_version=="0.2.0" and
-    .data.signal.as_of==$day and .data.signal.regime_direction_evidence=="Bull" and
-    (.data.signal.signal_near_contract | type=="string" and test("^[0-9]{6}$")) and
+    .data.signal.as_of==$day and (.data.signal.raw_signal=="long" or .data.signal.raw_signal=="short" or .data.signal.raw_signal=="flat") and
     .data.signal.execution_contract_rule=="same_explicit_near_contract_if_still_near_and_expiry_safe" and
-    .data.signal.future_execution_prices_read==false and .data.risk_approved==false and .data.execution_authorized==false
-  ' >/dev/null || return 1
+    .data.signal.future_execution_prices_read==false and .data.risk_approved==false and .data.execution_authorized==false and
+    (.data.signal.raw_signal=="flat" or
+      (.data.signal.regime_direction_evidence=="Bull" and .data.signal.regime_applicable_evidence==true and
+       (.data.signal.signal_near_contract | type=="string" and test("^[0-9]{6}$"))))
+  ' >/dev/null 2>&1; then
+    paper_night_stage night_validation failed "$trading_date"
+    return 1
+  fi
+  printf '%s\n' "$raw"
+}
+
+portfolio_night_open() {
+  local signal_date trading_date program signal_host signal_container raw signal_side observed temporary
+  signal_date=$(TZ=Asia/Taipei date +%F)
+  trading_date=$(portfolio_exchange_date night)
+  test -n "$trading_date" || { echo '{"status":"market_closed","simulation":true,"live_effect":"none"}'; return 0; }
+  program=$(portfolio_program_path) || return 1
+  # Reconciliation already has canonical failure evidence. Do not delay the
+  # independent safety handler to produce an additional Host diagnostic.
+  portfolio_runtime_call reconcile night "$trading_date" >/dev/null || return 1
+  raw=$(portfolio_night_signal "$signal_date" "$trading_date") || return 1
   signal_side=$(printf '%s' "$raw" | jq -er '.data.signal.raw_signal | select(.=="long" or .=="short" or .=="flat")') || return 1
   if test "$signal_side" = flat; then
+    paper_night_stage night_cash succeeded "$trading_date"
     printf '{"status":"cash","strategy_id":"tmf-day-price-shock-night-reversal","trading_date":"%s","broker_order_created":false,"transaction_authority":false,"simulation":true,"live_effect":"none"}\n' "$trading_date"
     return 0
   fi
@@ -271,6 +307,44 @@ PY
   docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio open \
     --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
     --task-context "$program" --portfolio-signal "$signal_container"
+}
+
+require_night_input_rehearsal() {
+  local day="$1" unit state image
+  [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && test "$day" = "$(TZ=Asia/Taipei date +%F)" || return 1
+  test ! -e "$RECOVERY_GATE" && test -s "$RUNTIME_CONTEXT_HOST" || return 1
+  for unit in "${ALL_PAPER_TIMER_UNITS[@]}" "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
+    test "$(systemctl is-enabled "$unit" 2>/dev/null || true)" = disabled || return 1
+    test "$(systemctl is-active "$unit" 2>/dev/null || true)" = inactive || return 1
+    state=$(systemctl show "${unit%.timer}.service" --property=ActiveState --value) || return 1
+    case "$state" in inactive|failed) ;; *) return 1;; esac
+  done
+  for unit in aiql-agent-paper-failure-safety.service aiql-portfolio-paper-failure-safety.service aiql-qualified-paper-trial-failure-safety.service; do
+    state=$(systemctl show "$unit" --property=ActiveState --value) || return 1
+    case "$state" in inactive|failed) ;; *) return 1;; esac
+  done
+  state=$(docker inspect --format '{{.State.Status}}' aiql-live) || return 1
+  case "$state" in created|exited) ;; *) return 1;; esac
+  image=$(cat /srv/aiql/deployments/paper.current) || return 1
+  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$image" || return 1
+  require_healthy_paper || return 1
+  portfolio_program_path >/dev/null
+}
+
+portfolio_night_input_rehearsal() {
+  local signal_date="$1" trading_date raw image
+  require_night_input_rehearsal "$signal_date" || return 1
+  install_agent_paper_logging || true
+  trading_date=$(portfolio_exchange_date night) || return 1
+  test -n "$trading_date" || return 1
+  raw=$(portfolio_night_signal "$signal_date" "$trading_date") || return 1
+  image=$(cat /srv/aiql/deployments/paper.current) || return 1
+  paper_night_stage night_input_rehearsal succeeded "$trading_date"
+  printf '%s' "$raw" | jq -c --arg image "$image" --arg day "$trading_date" '
+    {status:"night_input_rehearsal_passed",image_digest:$image,trading_date:$day,signal_date:.data.signal.as_of,
+     strategy_id:.data.strategy_id,strategy_version:.data.strategy_version,signal:.data.signal.raw_signal,
+     regime_direction:.data.signal.regime_direction_evidence,orders_submitted:0,canonical_decision_changed:false,
+     simulation:true,live_effect:"none"}'
 }
 
 portfolio_tick() {
@@ -1516,6 +1590,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -1540,7 +1615,23 @@ COMPONENTS = {
     "execution", "reconciliation", "notification", "evidence", "session",
 }
 STATUSES = {"started", "succeeded", "failed", "skipped"}
-WRAPPER_COMPONENTS = {"premarket", "intraday", "session", "eod", "replay", "unknown"}
+WRAPPER_COMPONENTS = {
+    "premarket", "intraday", "session", "eod", "replay", "unknown",
+    "portfolio-tick", "portfolio-safety", "portfolio-day-open", "portfolio-day-risk",
+    "portfolio-night-open", "portfolio-night-risk", "portfolio-day-close",
+    "portfolio-day-finalize", "portfolio-night-close", "portfolio-night-finalize",
+}
+NIGHT_STAGES = {"night_reconcile", "night_instrument", "night_session_evidence", "night_signal", "night_validation", "night_cash", "night_input_rehearsal"}
+NIGHT_ERROR_CODES = {
+    "secret_unavailable", "sdk_unavailable", "market_data_service_error", "invalid_context",
+    "day_session_not_closed", "day_session_incomplete", "day_session_timestamp_mapping_invalid",
+    "day_session_evidence_unavailable", "session_kbars_invalid", "session_evidence_date_not_current",
+    "contract_not_found", "contract_pair_invalid", "contract_pair_not_adjacent",
+    "operational_session_evidence_missing", "operational_session_evidence_invalid",
+    "operational_session_evidence_incomplete", "operational_session_evidence_hash_mismatch",
+    "operational_session_evidence_aggregate_mismatch", "market_data_missing",
+    "signal_date_outside_config", "signal_data_unavailable", "signal_date_unavailable",
+}
 
 
 def is_token(value):
@@ -1667,6 +1758,9 @@ def sqlite_events():
         "/srv/aiql/paper/runtime/operation-log.sqlite3",
     )
     try:
+        civil_day = datetime.date.fromisoformat(trading_date())
+        start = datetime.datetime.combine(civil_day, datetime.time(), tzinfo=ZoneInfo("Asia/Taipei"))
+        end = start + datetime.timedelta(days=1)
         uri = f"file:{Path(database).resolve().as_posix()}?mode=ro"
         connection = sqlite3.connect(uri, uri=True, timeout=2)
         connection.execute("PRAGMA query_only = ON")
@@ -1676,11 +1770,12 @@ def sqlite_events():
                    COALESCE(error_code,''),occurred_at,duration_ms,replay,
                    CASE WHEN length(details_json) <= ? THEN details_json ELSE '{}' END
             FROM operation_log_events
-            WHERE mode='paper' AND trading_date=?
+            WHERE mode='paper' AND (trading_date=? OR
+                (julianday(occurred_at)>=julianday(?) AND julianday(occurred_at)<julianday(?)))
             ORDER BY event_sequence DESC
             LIMIT ?
             """,
-            (MAX_DETAILS_BYTES, trading_date(), MAX_EVENTS - 1),
+            (MAX_DETAILS_BYTES, civil_day.isoformat(), start.isoformat(), end.isoformat(), MAX_EVENTS - 1),
         ).fetchall()
         connection.close()
     except (OSError, sqlite3.Error):
@@ -1876,6 +1971,39 @@ def capture(batch_id, component, raw_status):
     return with_spool_lock(write, 2)
 
 
+def record_stage(stage, status, exchange_date):
+    # Host diagnostics are a separate, bounded projection. Only Go Runtime
+    # writes canonical trading/decision evidence; this never changes SQLite.
+    if stage not in NIGHT_STAGES or status not in {"failed", "succeeded"} or not DATE.fullmatch(exchange_date):
+        return 0
+    try:
+        datetime.date.fromisoformat(exchange_date)
+    except ValueError:
+        return 0
+    raw = sys.stdin.read(MAX_DETAILS_BYTES + 1)
+    try:
+        payload = json.loads(raw) if len(raw) <= MAX_DETAILS_BYTES else {}
+    except (ValueError, TypeError):
+        payload = {}
+    error = payload.get("error") if isinstance(payload, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    if not isinstance(code, str) or code not in NIGHT_ERROR_CODES:
+        code = stage + "_failed"
+    batch_id = "agent-paper-stage-" + uuid.uuid4().hex
+    at = datetime.datetime.now(datetime.timezone.utc)
+    event = {"wrapper_log_schema_version": 1, "event_type": "agent_paper_stage_result",
+             "batch_id": batch_id, "component": "portfolio-tick", "stage": stage,
+             "status": status, "trading_date": exchange_date,
+             "occurred_at": at.replace(microsecond=0).isoformat().replace("+00:00", "Z")}
+    if status == "failed":
+        event["error_code"] = code
+    batch = json.dumps([{"timestamp": int(at.timestamp()*1000), "message": json.dumps(event, separators=(",", ":"))}], separators=(",", ":")).encode()
+    def write():
+        safe_spool_files()
+        return 0 if write_safe_spool(batch_id, batch) is not None else 1
+    return with_spool_lock(write, 0.2)
+
+
 def upload():
     def select_batches():
         selected = []
@@ -1935,6 +2063,8 @@ def main():
         return 0
     if sys.argv[1] == "capture" and len(sys.argv) == 5:
         return capture(*sys.argv[2:])
+    if sys.argv[1] == "stage" and len(sys.argv) == 5:
+        return record_stage(*sys.argv[2:])
     if sys.argv[1] == "upload" and len(sys.argv) == 2:
         return upload()
     return 0
@@ -2416,7 +2546,16 @@ case "$action" in
   decide-premarket|decide-intraday|trial-decide-premarket|trial-decide-intraday|prepare-input|select-strategy)
     require_healthy_paper
     ;;
-  rehearse|rehearse-input|prepare-release|portfolio-rehearse)
+  rehearse)
+    acquire_control_lock
+    if test "$#" -eq 1 && [[ "$1" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
+      require_night_input_rehearsal "${BASH_REMATCH[1]}"
+    else
+      require_agent_paper_runtime_safe_paused
+      require_healthy_paper
+    fi
+    ;;
+  rehearse-input|prepare-release|portfolio-rehearse)
     acquire_control_lock
     require_agent_paper_runtime_safe_paused
     require_healthy_paper
@@ -2568,6 +2707,10 @@ status)
     ;;
   rehearse)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper rehearse OBJECT_KEY" >&2; exit 2; }
+    if [[ "$1" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
+      portfolio_night_input_rehearsal "${BASH_REMATCH[1]}"
+      exit $?
+    fi
     trap cleanup_control EXIT
     load_rehearsal_command "$1"
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-control \

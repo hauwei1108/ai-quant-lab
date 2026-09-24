@@ -106,6 +106,17 @@ Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Em
 
 ## Recovery
 
+夜盤 Session Evidence 走既有 Host Gateway，不把 Shioaji 憑證交給 Paper 容器。
+合法 flat 訊號在驗證來源、日期及零交易權限後正常 cash；只有非 flat 進場才要求
+Bull 與凍結策略的 Regime 資格。Host 失敗階段及白名單錯誤碼寫入有界、去敏的
+CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQLite 為準。
+日誌鏡像包含當日實際發生的夜盤事件，保留其原交易所交易日。
+
+`agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 在當日、全 Paper／Trial timers
+暫停、服務閒置、Live stopped、exact image／活動 Program 可讀時，呼叫同一夜盤
+資料及訊號驗證路徑。它不呼叫 Portfolio open／reconcile、不建立正式訊號或授權；
+即使得到 long／short，也只回傳驗證結果。恢復排程另走既有零部位／零掛單切版流程。
+
 Owner 明確批准的當日暫停修復可透過 `paper-daily-migrate` 的
 `object_key=<release-id>/paused-repair-YYYY-MM-DD` 立即執行。日期必須是當日台北日期，
 且切版前所有 Paper timers 已 disabled／inactive、相關服務閒置、Paper healthy、Live stopped，
