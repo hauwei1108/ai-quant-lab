@@ -4,6 +4,7 @@ set -euo pipefail
 readonly REGION=ap-east-2
 readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
 readonly RUNTIME_DIR=/srv/aiql/paper/runtime
+readonly RUNTIME_DB_CONTAINER=/var/lib/aiql/runtime.sqlite3
 readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
 export AWS_PAGER=""
 
@@ -12,6 +13,16 @@ image=$(cat "$DASHBOARD_IMAGE_FILE")
 [[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || exit 1
 test -d "$RUNTIME_DIR" || exit 1
 test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
+
+# A read-only SQLite client can consume a live WAL only when its shared-memory
+# sidecar already exists.  The Paper container owns the writable Runtime mount;
+# establish that read structure there before the Dashboard receives the same
+# directory read-only.  This query cannot migrate or change trading evidence.
+paper_container=$(/usr/local/bin/aiql-host container-name paper)
+[[ "$paper_container" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || exit 1
+docker exec "$paper_container" /opt/venv/bin/python -c \
+  'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(); db.close()' \
+  "$RUNTIME_DB_CONTAINER"
 
 # Optional research summaries contain no account or execution capabilities.
 # The source remains in Development; do not copy it into the Paper database.
