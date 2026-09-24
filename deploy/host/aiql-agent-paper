@@ -1181,6 +1181,15 @@ run_safety() {
   printf '%s\n' "$safety_output"
 }
 
+record_agent_paper_profit_loss() {
+  local trading_date="$1"
+  [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 2
+  timeout --signal=TERM --kill-after=5s 30s \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day trade-report \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+      --task-context "$RUNTIME_CONTEXT" --trading-date "$trading_date"
+}
+
 run_trial_paper_session() {
   local trading_date session_output
   if trial_waiting_for_start; then return 0; fi
@@ -2259,6 +2268,9 @@ status)
     if test "$(TZ=Asia/Taipei date +%F)" = 2026-09-04; then
       systemctl disable --now "${RECOVERY_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || true
     fi
+    if test "${EXECUTION_CLEANUP_READY:-false}" = true; then
+      record_agent_paper_profit_loss "${EXECUTION_CLEANUP_TRADING_DATE:-}" || true
+    fi
     notify_agent_paper eod safe || true
     cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}"
     ;;
@@ -2270,6 +2282,9 @@ status)
       agent_paper_alert eod || true
       echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
       exit 1
+    fi
+    if test "${EXECUTION_CLEANUP_READY:-false}" = true; then
+      record_agent_paper_profit_loss "${EXECUTION_CLEANUP_TRADING_DATE:-}" || true
     fi
     cleanup_agent_paper_day "${EXECUTION_CLEANUP_READY:-false}" "${EXECUTION_CLEANUP_TRADING_DATE:-}" "$INBOX_ROOT" "$DECISION_ROOT" true
     ;;

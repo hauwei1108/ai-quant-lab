@@ -64,11 +64,43 @@ date() { printf '2026-09-11'; }
 trading_day_state() { printf 'open'; }
 notify_agent_paper() { :; }
 run_safety() { EXECUTION_CLEANUP_READY=true; EXECUTION_CLEANUP_TRADING_DATE=2026-09-11; }
+record_agent_paper_profit_loss() { printf 'report:%s\n' "$1"; return 1; }
 ''' + cleanup + '\naction=' + action + '\ncase "$action" in\n' + action_cases + '\nesac\n'
                 result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("report:2026-09-11", result.stdout)
+                self.assertLess(result.stdout.index("report:2026-09-11"), result.stdout.index("agent-paper-broker-context.json"))
                 self.assertEqual("/isolated/inbox/2026-09-11" in result.stdout, removed)
                 self.assertIn("agent-paper-broker-context.json", result.stdout)
+
+    def test_profit_loss_report_is_bounded_and_requires_cleanup_readiness(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper = source[source.index("record_agent_paper_profit_loss() {"):source.index("run_trial_paper_session() {")]
+        self.assertIn("timeout --signal=TERM --kill-after=5s 30s", helper)
+        self.assertIn("quant-cloud-runtime paper-day trade-report", helper)
+        self.assertIn("--environment paper", helper)
+        self.assertIn("--db /var/lib/aiql/runtime.sqlite3", helper)
+        self.assertIn('--task-context "$RUNTIME_CONTEXT"', helper)
+        start = source.index('  eod-safety)\n', source.index('case "$action" in', source.index('CONTROL_OBJECT_KEY=""')))
+        end = source.index('  trial-eod-safety)\n', start)
+        action_cases = source[start:end]
+        script = '''set -eu
+INBOX_ROOT=/isolated/inbox
+DECISION_ROOT=/isolated/decisions
+systemctl() { printf 'failed'; }
+rm() { :; }
+date() { printf '2026-09-11'; }
+trading_day_state() { printf 'open'; }
+notify_agent_paper() { :; }
+run_safety() { EXECUTION_CLEANUP_READY=false; EXECUTION_CLEANUP_TRADING_DATE=2026-09-11; }
+record_agent_paper_profit_loss() { printf 'unexpected-report\n'; }
+cleanup_agent_paper_day() { :; }
+action=eod-safety
+case "$action" in
+''' + action_cases + '\nesac\n'
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("unexpected-report", result.stdout)
 
     def test_intraday_restores_premarket_before_its_own_phase(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

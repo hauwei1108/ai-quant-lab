@@ -69,6 +69,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 正常平倉單若已由券商外部驗證為 `cancelled`、但 Simulation 部位仍存在，獨立安全流程最多可使用同週期唯一的 `recovery-exit` 冪等鍵再次送出一口平倉。原單仍是 submitted、已成交或狀態不明時不得建立補救單；補救單也不得再次衍生另一個委託 ID。
 
+每日 EOD 或 failure-safety 只有在歸零與對帳已成功、`execution_cleanup_ready=true` 後，才以最長 30 秒的唯讀 `trade-report` 查詢該交易日 Simulation 成交、費稅與損益並追加至 canonical SQLite。報告失敗或逾時不改變已完成的安全結果、不阻止 Context／暫存清理、不重送委託，也不改變隔日排程；Dashboard 對缺失報告維持 `UNKNOWN`。
+
 每日盤前 Selector 依 `tmf-daily-2.1.0`，只用前一完整 TX 日盤建立 TMF 的 Bull／Bear／Sideway 與 Low／Normal／High 狀態，再於原有 frozen roster 與各策略硬 Gate 內選一個策略或 cash。TX 資料缺漏、過期、衝突、不是精確前一交易日或沒有策略符合時一律 cash；盤中不得換策略，Risk、Broker、成本、停損與 Live 邊界不變。
 
 盤前選擇被正式接受後，獨立且可重試的 one-shot worker 以同一 `tmf-daily-2.1.0` 做 deterministic audit。Worker 先以已接受 proposal 的原始 bytes 綁定 canonical Runtime SQLite，再把 `market.regime-shadow` 鏡像至 Operation Log；重試只重用同一 canonical Evidence。原接受命令不等待 audit；沒有新增 timer 或排程。Audit 的 `observed`／`not_observed` 都不修改已接受決策、策略資格、Risk、Broker、委託、部位、歸零、對帳或 Live。
