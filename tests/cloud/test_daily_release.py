@@ -28,14 +28,15 @@ class MigrationRequestTests(unittest.TestCase):
             at = datetime(2026,9,24,hour,minute,tzinfo=daily.TAIPEI)
             with self.subTest(at=at):
                 if allowed:
-                    self.assertEqual(daily.migration_request("daily-test", at), ("daily-test",False))
+                    self.assertEqual(daily.migration_request("daily-test", at), ("daily-test",None,False))
                 else:
                     with self.assertRaisesRegex(ValueError,"maintenance window"):
                         daily.migration_request("daily-test",at)
 
     def test_paused_repair_is_explicit_and_expires_on_its_taipei_date(self):
         at = datetime(2026,9,24,1,30,tzinfo=timezone.utc)
-        self.assertEqual(daily.migration_request("daily-test/paused-repair-2026-09-24",at),("daily-test",True))
+        self.assertEqual(daily.migration_request("daily-test/paused-repair-2026-09-24",at),("daily-test","2026-09-24",False))
+        self.assertEqual(daily.migration_request("daily-test/paused-night-repair-2026-09-24",at),("daily-test","2026-09-24",True))
         for request in ("daily-test/paused-repair-2026-09-23","daily-test/paused-repair-2026-09-25","daily-test/paused-repair-2026-99-24","../daily-test/paused-repair-2026-09-24","daily-test/paused-repair"):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 daily.migration_request(request,at)
@@ -241,6 +242,29 @@ class DailyMigrationTests(unittest.TestCase):
         value = json.loads(active_selector_evidence().split(" ", 4)[4])
         value["proposal_sha256"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
+
+    def test_night_input_evidence_is_strict_and_redacted(self):
+        value = {
+            "status": "night_input_rehearsal_passed",
+            "image_digest": "example/runtime@sha256:" + "a" * 64,
+            "trading_date": "2026-09-29",
+            "signal_date": "2026-09-24",
+            "strategy_id": "tmf-day-price-shock-night-reversal",
+            "strategy_version": "0.2.0",
+            "signal": "flat",
+            "regime_direction": "Sideway",
+            "orders_submitted": 0,
+            "canonical_decision_changed": False,
+            "simulation": True,
+            "live_effect": "none",
+        }
+        result = daily.safe_night_input_rehearsal(json.dumps(value))
+        self.assertEqual(result["status"], "night_input_rehearsal_recorded")
+        self.assertEqual(result["orders_submitted"], 0)
+        value["private"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
+        self.assertNotIn("PRIVATE", json.dumps(daily.safe_night_input_rehearsal(json.dumps(value))))
+        value["orders_submitted"] = 1
+        self.assertIsNone(daily.safe_night_input_rehearsal(json.dumps(value)))
         value = json.loads(active_selector_evidence().split(" ", 4)[4])
         value["strategy_eligibility_verified"] = False
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
@@ -311,6 +335,8 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
         self.assertIsNone(self.host.pending())
         self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+        activation=next(command for command in self.calls if command[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
+        self.assertEqual(activation,("/usr/local/bin/aiql-agent-paper","activate-daily","daily-test"))
 
     def test_explicit_paused_repair_rejects_active_timers_without_changing_state(self):
         before = self.host.snapshot()
@@ -322,13 +348,38 @@ class DailyMigrationTests(unittest.TestCase):
 
     def test_explicit_paused_repair_uses_the_original_flat_probe_and_atomic_release(self):
         for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
-        result = daily.migrate(self.metadata,self.host,paused_repair=True)
+        result = daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
         self.assertFalse(result["paper_was_active"])
         self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot()))
         probe=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-agent-paper","recovery-status"))
         release=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-host","release"))
         self.assertLess(probe,release)
-        self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True)["idempotent_replay"])
+        activation=next(c for c in self.calls if c[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
+        self.assertEqual(activation[-1],"night-input-2026-09-24")
+        self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")["idempotent_replay"])
+
+    def test_required_night_input_failure_cannot_enable_timers(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        original=self.host.call
+        def fail_rehearsal(*command,input=None):
+            if command[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily") and len(command)==4:
+                self.calls.append(command)
+                raise RuntimeError("night input rehearsal failed")
+            return original(*command,input=input)
+        self.host.call=fail_rehearsal
+        with self.assertRaisesRegex(RuntimeError,"night input rehearsal failed"):
+            daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
+        self.assertTrue(all(state=={"UnitFileState":"disabled","ActiveState":"inactive"} for state in self.timers.values()))
+        self.assertIsNone(self.host.pending())
+
+    def test_night_repair_cannot_reuse_a_plain_repair_pending_target(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure,self.crash="release",True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNotNone(self.host.pending())
+        with self.assertRaisesRegex(switcher.UnsafeState,"another Paper operation"):
+            daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
 
     def test_paused_repair_never_bypasses_unknown_broker_or_live_isolation(self):
         for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")

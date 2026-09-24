@@ -174,6 +174,7 @@ def seed_prepared_market(release, host_root=Path("/srv/aiql"), lock_root=Path("/
 
 
 SHA256 = re.compile(r"[a-f0-9]{64}")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 REGIME_DIRECTIONS = {"Bull", "Bear", "Sideway"}
 REGIME_VOLATILITIES = {"Low", "Normal", "High"}
 REGIME_SHADOW_REASONS = {
@@ -192,7 +193,7 @@ REGIME_SPEC_SHA256 = "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456
 def safe_activation_failure(stdout, stderr):
     """Return step/code only; provider messages, account values and credentials stay private."""
     result = {"stage": "unknown", "error_code": "unavailable"}
-    stages = {"verify_paused", "verify_selector", "install_candidate_artifacts", "create_release", "control_rehearsal", "rehearsal_roots", "rehearsal_capture", "rehearsal_worker", "admit_release", "install_active_context", "enable_timers"}
+    stages = {"verify_paused", "verify_selector", "install_candidate_artifacts", "create_release", "control_rehearsal", "rehearsal_roots", "rehearsal_capture", "rehearsal_worker", "admit_release", "install_active_context", "night_input_rehearsal", "enable_timers"}
     for line in stderr.splitlines():
         if re.fullmatch(r"AIQL_PAPER_STAGE=[a-z][a-z0-9_]{0,63}", line):
             stage = line.split("=", 1)[1]
@@ -335,6 +336,44 @@ def safe_active_selector_rehearsal(stdout):
     return matches[0] if len(matches) == 1 else None
 
 
+def safe_night_input_rehearsal(stdout):
+    matches = []
+    for line in stdout.splitlines():
+        try:
+            value = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(value, dict) or value.get("status") != "night_input_rehearsal_passed":
+            continue
+        if (not re.fullmatch(r"[^@\s]+@sha256:[a-f0-9]{64}", str(value.get("image_digest", "")))
+                or not DATE.fullmatch(str(value.get("trading_date", "")))
+                or not DATE.fullmatch(str(value.get("signal_date", "")))
+                or value.get("strategy_id") != "tmf-day-price-shock-night-reversal"
+                or value.get("strategy_version") != "0.2.0"
+                or value.get("signal") not in {"flat", "long", "short"}
+                or value.get("regime_direction") not in REGIME_DIRECTIONS | {"uncertain"}
+                or value.get("orders_submitted") != 0
+                or value.get("canonical_decision_changed") is not False
+                or value.get("simulation") is not True
+                or value.get("live_effect") != "none"):
+            return None
+        matches.append({
+            "status": "night_input_rehearsal_recorded",
+            "image_digest": value["image_digest"],
+            "trading_date": value["trading_date"],
+            "signal_date": value["signal_date"],
+            "strategy_id": value["strategy_id"],
+            "strategy_version": value["strategy_version"],
+            "signal": value["signal"],
+            "regime_direction": value["regime_direction"],
+            "orders_submitted": 0,
+            "canonical_decision_changed": False,
+            "simulation": True,
+            "live_effect": "none",
+        })
+    return matches[0] if len(matches) == 1 else None
+
+
 class DailyHost(Host):
     def __init__(self):
         super().__init__()
@@ -410,10 +449,13 @@ class DailyHost(Host):
         if command[:2] == ("/usr/local/bin/aiql-agent-paper", "activate-daily"):
             selector_evidence = safe_active_selector_rehearsal(stdout)
             evidence = safe_regime_shadow_rehearsal(stdout)
-            if selector_evidence is None or evidence is None:
+            night_evidence = safe_night_input_rehearsal(stdout) if len(command) == 4 else None
+            if selector_evidence is None or evidence is None or len(command) == 4 and night_evidence is None:
                 raise RuntimeError("daily activation omitted validated active selector rehearsal evidence")
             print(json.dumps(selector_evidence, separators=(",", ":")), flush=True)
             print(json.dumps(evidence, separators=(",", ":")), flush=True)
+            if night_evidence is not None:
+                print(json.dumps(night_evidence, separators=(",", ":")), flush=True)
         return stdout
 
 
@@ -469,16 +511,21 @@ def require_paused_repair(state):
         raise UnsafeState("intraday repair requires every Paper timer already paused")
 
 
-def migrate(metadata, host, *, paused_repair=False):
+def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
     release = metadata["release_id"]
+    if night_input_date is not None and not paused_repair:
+        raise ValueError("night input rehearsal requires an explicit paused repair")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
         raise ValueError("invalid prepared daily release")
     host.selector_bytes(metadata)
     if host.gate.exists():
         raise UnsafeState("existing recovery gate requires reconciliation")
+    target = {"release_id": release, "image_digest": metadata["image_digest"]}
+    if night_input_date is not None:
+        target["night_input_date"] = night_input_date
     pending = host.pending()
     if pending:
-        if pending.get("daily_target") != {"release_id": release, "image_digest": metadata["image_digest"]}:
+        if pending.get("daily_target") != target:
             raise UnsafeState("another Paper operation requires its own recovery")
         before = {key: value for key, value in pending.items() if key != "daily_target"}
         try:
@@ -504,7 +551,7 @@ def migrate(metadata, host, *, paused_repair=False):
     if paused_repair:
         require_paused_repair(before)
     host.idle()
-    saved = dict(before, daily_target={"release_id": release, "image_digest": metadata["image_digest"]})
+    saved = dict(before, daily_target=target)
     host.save_pending(saved)
     try:
         host.pause()
@@ -513,7 +560,10 @@ def migrate(metadata, host, *, paused_repair=False):
         for path in before["contexts"]:
             Path(path).unlink(missing_ok=True)
         host.call("/usr/local/bin/aiql-host", "release", metadata["image_digest"])
-        host.call("/usr/local/bin/aiql-agent-paper", "activate-daily", release)
+        activation = ["/usr/local/bin/aiql-agent-paper", "activate-daily", release]
+        if night_input_date is not None:
+            activation.append("night-input-" + night_input_date)
+        host.call(*activation)
         if not matches(host, metadata, host.snapshot()):
             raise RuntimeError("daily Context/image/timers did not reach the intended state")
         host.clear_pending()
@@ -541,28 +591,33 @@ def result(metadata, before, replayed):
 
 
 def migration_request(value, now=None):
-    match = re.fullmatch(r"([A-Za-z0-9._-]{1,128})(?:/paused-repair-([0-9]{4}-[0-9]{2}-[0-9]{2}))?", value)
+    match = re.fullmatch(r"([A-Za-z0-9._-]{1,128})(?:/(paused-repair|paused-night-repair)-([0-9]{4}-[0-9]{2}-[0-9]{2}))?", value)
     if not match or match.group(1) in {".", ".."}:
         raise ValueError("invalid prepared daily release or paused repair request")
     at = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
-    release, repair_date = match.groups()
+    release, repair_kind, repair_date = match.groups()
     if repair_date:
         if date.fromisoformat(repair_date) != at.date():
             raise ValueError("paused repair request must name today's Taipei date")
-        return release, True
+        return release, repair_date, repair_kind == "paused-night-repair"
     clock = at.strftime("%H:%M")
     if not (clock < "08:15" or clock > "13:59"):
         raise ValueError("daily migration requires the maintenance window")
-    return release, False
+    return release, None, False
 
 
 def main(request):
-    release, paused_repair = migration_request(request)
+    release, repair_date, require_night_input = migration_request(request)
     directory = Path("/srv/aiql/daily-candidates") / release
     metadata = json.loads((directory / "prepared.json").read_bytes())
     if metadata["release_id"] != release:
         raise ValueError("prepared daily release differs")
-    print(json.dumps(migrate(metadata, DailyHost(), paused_repair=paused_repair)))
+    print(json.dumps(migrate(
+        metadata,
+        DailyHost(),
+        paused_repair=repair_date is not None,
+        night_input_date=repair_date if require_night_input else None,
+    )))
 
 
 if __name__ == "__main__":

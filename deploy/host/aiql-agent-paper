@@ -383,6 +383,13 @@ portfolio_night_input_rehearsal() {
      simulation:true,live_effect:"none"}'
 }
 
+activate_daily_night_rehearsal() {
+  local request="${1:-}"
+  test -n "$request" || return 0
+  [[ "$request" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 2
+  portfolio_night_input_rehearsal "${BASH_REMATCH[1]}"
+}
+
 portfolio_tick() {
   local clock
   clock=$(TZ=Asia/Taipei date +%H:%M)
@@ -1184,7 +1191,7 @@ run_decision_container() {
 }
 
 activate_daily_release() {
-  local release="$1" directory metadata path relative source target expected trading_date program status_output selector_expected selector_actual
+  local release="$1" night_input_request="${2:-}" directory metadata path relative source target expected trading_date program status_output selector_expected selector_actual
   [[ "$release" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 2
   directory="/srv/aiql/daily-candidates/$release"
   metadata="$directory/prepared.json"
@@ -1229,8 +1236,8 @@ activate_daily_release() {
   status_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio status \
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql --task-context "/opt/aiql/$program")
   printf '%s' "$status_output" | jq -e '.status=="observed" and .pending_order==false and .day_lane_flat==true and .multi_day_held==false and .simulation==true and .live_effect=="none"' >/dev/null
-  printf 'AIQL_PAPER_STAGE=night_input_rehearsal\n' >&2
-  portfolio_night_input_rehearsal "$trading_date"
+  if test -n "$night_input_request"; then printf 'AIQL_PAPER_STAGE=night_input_rehearsal\n' >&2; fi
+  activate_daily_night_rehearsal "$night_input_request"
   printf 'AIQL_PAPER_STAGE=enable_timers\n' >&2
   systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
   systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"
@@ -2617,8 +2624,9 @@ esac
 
 case "$action" in
   activate-daily)
-    test "$#" -eq 1 || exit 2
-    activate_daily_release "$1"
+    { test "$#" -eq 1 || test "$#" -eq 2; } || exit 2
+    if test "$#" -eq 2; then [[ "$2" =~ ^night-input-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2; fi
+    activate_daily_release "$@"
     ;;
   update-selector)
     test "$#" -eq 1 || exit 2

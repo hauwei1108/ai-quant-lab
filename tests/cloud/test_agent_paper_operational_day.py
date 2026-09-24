@@ -546,7 +546,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_daily_activation_rehearses_night_input_before_enabling_timers(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         activation = source[source.index("activate_daily_release() {"):source.index("update_paper_selector() {")]
-        rehearsal = 'portfolio_night_input_rehearsal "$trading_date"'
+        rehearsal = 'activate_daily_night_rehearsal "$night_input_request"'
         enable = 'systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"'
         self.assertIn(rehearsal, activation)
         self.assertIn(enable, activation)

@@ -352,6 +352,8 @@ Daily Paper 有界修復候選可提供 `paper-daily-prepare --replay-proposal <
 
 正式 `cloud-operations.yml action=paper-daily-migrate` 的 `object_key=<release-id>/paused-repair-YYYY-MM-DD` 表示 Owner 明確批准的當日已暫停修復。台北日期必須相符，所有 Paper timers 必須原已暫停，服務閒置與 Live stopped，並沿用零部位／零活動及未知委託、exact image、演練、原子切換及回滾檢查。普通 release-id 不享有盤中例外。
 
+`object_key=<release-id>/paused-night-repair-YYYY-MM-DD` 另外要求在啟用 timers 前，以新 exact image 通過同一夜盤資料／Signal零委託演練；普通維護切版與一般 `paused-repair` 不受當日日盤資料完成時間限制。中斷重試會把夜盤日期綁入 pending target，不能把較早的普通切版收據冒充成夜盤演練完成。
+
 同一控制面的 `action=agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 只做當日已暫停 Paper 的夜盤輸入驗證：既有 Host Gateway 查詢明確月份、完整日盤資料，再執行凍結夜盤 Signal。成功或 flat 都不授予 Order／Risk 權限；不呼叫 Portfolio open／reconcile，不寫正式訊號或 Authorization，所有交易排程保持暫停。失敗只保存白名單階段／錯誤碼，原始 Tool stderr 不傳出。
 Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可用、接收／計算拒絕、輸入不可用與截止時間；AI 輸出 Schema 不提供此 Runtime 欄位。
 

@@ -179,6 +179,25 @@ timeout() { cat >"$CAPTURE"; return 73; }
             self.assertEqual(result.stdout,"continued")
             self.assertEqual(json.loads(capture.read_text()),json.loads(payload))
 
+    def test_activation_helper_skips_normal_release_and_propagates_required_failure(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper=source[source.index("activate_daily_night_rehearsal() {"):source.index("portfolio_tick() {")]
+        helper=helper[:helper.index("portfolio_tick() {")] if "portfolio_tick() {" in helper else helper
+        # Trim following functions so the isolated shell parses only this helper.
+        helper=helper[:helper.index("\nportfolio_tick() {")] if "\nportfolio_tick() {" in helper else helper
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            marker=root/"calls"
+            prefix='portfolio_night_input_rehearsal() { printf \"%s\\n\" \"$1\" >>\"$MARKER\"; return \"$RESULT\"; }\n'
+            for request,result,allowed,calls in (("",0,True,0),("night-input-2026-09-24",0,True,1),("night-input-2026-09-24",9,False,1),("invalid",0,False,0)):
+                script=prefix+helper+'\nactivate_daily_night_rehearsal \"$REQUEST\"\n'
+                scenario=root/"activation.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+                marker.unlink(missing_ok=True)
+                completed=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,MARKER=str(marker),RESULT=str(result),REQUEST=request),capture_output=True,text=True,timeout=5)
+                self.assertEqual(completed.returncode==0,allowed,completed.stderr)
+                observed=marker.read_text().splitlines() if marker.exists() else []
+                self.assertEqual(len(observed),calls)
+
 
 class NightDiagnosticTests(unittest.TestCase):
     def setUp(self):

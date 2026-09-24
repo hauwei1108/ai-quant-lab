@@ -123,6 +123,11 @@ Owner 明確批准的當日暫停修復可透過 `paper-daily-migrate` 的
 再由原子流程驗證 Simulation 零部位、零活動／未知委託。一般 `<release-id>` 切版仍限
 08:15 前或 14:00 後。此選項不補送錯過的進場，不更改 Risk 或策略權限。
 
+需要以新映像修復夜盤資料／Signal接線時，使用
+`object_key=<release-id>/paused-night-repair-YYYY-MM-DD`。它保留上述安全條件，並把
+夜盤輸入演練固定放在 timers 啟用之前；演練失敗即進入原子回滾。一般切版與普通
+`paused-repair` 維持原流程，不要求在日盤尚未完成時取得夜盤輸入。
+
 Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context 查詢，Gateway 只接受
 其已檢查掛單的 Simulation snapshot，交易命令仍使用原 Portfolio Context。資料擷取
 只清理自身 Context 與精確暫存檔，不覆寫或刪除交易 Context、Authorization 或委託紀錄。
