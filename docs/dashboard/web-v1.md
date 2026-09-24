@@ -57,6 +57,10 @@ The Docker runner mounts Paper runtime/operation databases read-only. Operation
 Log writers retain SQLite WAL/SHM files using PERSIST_WAL so a read-only mount
 can query after the last writer closes. Checkpointing and append-only evidence
 remain unchanged; the reader does not mark a changing database immutable.
+Before the Dashboard starts, the runner performs one mode=ro schema probe inside
+the writable Paper container so SQLite can establish the live Runtime WAL shared
+memory sidecar. The Dashboard itself still receives only the read-only mount;
+the probe does not migrate or write trading evidence.
 
 When the existing Development research-trials.sqlite3 file is available,
 only that file is mounted read-only at /var/lib/aiql-research/. Its summaries
