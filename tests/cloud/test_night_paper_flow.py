@@ -86,7 +86,7 @@ require_night_input_rehearsal() { :; }
                 self.assertEqual(files,0)
 
     def test_invalid_or_ineligible_entries_never_reach_open(self):
-        for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown")):
+        for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown"),signal("PRIVATE_SECRET","flat")):
             result,trace,files=self.run_night(payload)
             self.assertNotEqual(result.returncode,0)
             self.assertNotIn("ORDER_ATTEMPT",trace)

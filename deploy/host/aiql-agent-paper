@@ -264,6 +264,8 @@ PY
   if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" '
     .status=="ok" and .data.strategy_id=="tmf-day-price-shock-night-reversal" and .data.strategy_version=="0.2.0" and
     .data.signal.as_of==$day and (.data.signal.raw_signal=="long" or .data.signal.raw_signal=="short" or .data.signal.raw_signal=="flat") and
+    (.data.signal.regime_direction_evidence=="Bull" or .data.signal.regime_direction_evidence=="Bear" or
+     .data.signal.regime_direction_evidence=="Sideway" or .data.signal.regime_direction_evidence=="uncertain") and
     .data.signal.execution_contract_rule=="same_explicit_near_contract_if_still_near_and_expiry_safe" and
     .data.signal.future_execution_prices_read==false and .data.risk_approved==false and .data.execution_authorized==false and
     (.data.signal.raw_signal=="flat" or
