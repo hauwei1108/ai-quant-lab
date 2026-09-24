@@ -7589,7 +7589,7 @@ def aggregate_complete_day_kbars(
         ).items():
             if not (
                 observed_at.date() == trading_date
-                and time(8, 46) <= observed_at.time() <= time(13, 45)
+                and time(8, 45) <= observed_at.time() <= time(13, 44)
             ):
                 continue
             if observed_at in candidate_rows[normalization]:
@@ -7608,7 +7608,7 @@ def aggregate_complete_day_kbars(
             }
 
     expected = [
-        datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI)
+        datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI)
         + timedelta(minutes=index)
         for index in range(300)
     ]
@@ -8280,9 +8280,9 @@ def load_session_evidence_artifact(
             or len(bars) != 300
             or item.get("bar_count") != 300
             or item.get("first_bar_at")
-            != f"{data['date']}T08:46:00+08:00"
+            != f"{data['date']}T08:45:00+08:00"
             or item.get("last_bar_at")
-            != f"{data['date']}T13:45:00+08:00"
+            != f"{data['date']}T13:44:00+08:00"
         ):
             raise CliError(4, "session_evidence_incomplete", "Session Evidence日盤K棒不完整")
         bars_hash = hashlib.sha256(

@@ -166,6 +166,7 @@ def complete_day_kbars(
     trading_date: date,
     *,
     close_offset: float = 0.0,
+    start_minute: int = 46,
 ) -> dict[str, list[float | int]]:
     timestamps = []
     opens = []
@@ -178,7 +179,7 @@ def complete_day_kbars(
         trading_date,
         datetime.min.time(),
         tzinfo=market_cli.TAIPEI,
-    ).replace(hour=8, minute=46)
+    ).replace(hour=8, minute=start_minute)
     for index in range(300):
         observed_at = start + timedelta(minutes=index)
         timestamps.append(
@@ -5722,18 +5723,18 @@ class MarketCliTest(unittest.TestCase):
         trading_date = date(2026, 7, 30)
 
         aggregate = market_cli.aggregate_complete_day_kbars(
-            complete_day_kbars(trading_date),
+            complete_day_kbars(trading_date, start_minute=45),
             trading_date=trading_date,
         )
 
         self.assertEqual(aggregate["bar_count"], 300)
         self.assertEqual(
             aggregate["first_bar_at"],
-            "2026-07-30T08:46:00+08:00",
+            "2026-07-30T08:45:00+08:00",
         )
         self.assertEqual(
             aggregate["last_bar_at"],
-            "2026-07-30T13:45:00+08:00",
+            "2026-07-30T13:44:00+08:00",
         )
         self.assertEqual(
             aggregate["timestamp_normalizations"],
@@ -5741,7 +5742,17 @@ class MarketCliTest(unittest.TestCase):
         )
         self.assertRegex(aggregate["bars_sha256"], r"^[a-f0-9]{64}$")
 
-        incomplete = complete_day_kbars(trading_date)
+        with self.assertRaises(market_cli.CliError) as shifted:
+            market_cli.aggregate_complete_day_kbars(
+                complete_day_kbars(trading_date),
+                trading_date=trading_date,
+            )
+        self.assertEqual(
+            shifted.exception.error_code,
+            "day_session_timestamp_mapping_invalid",
+        )
+
+        incomplete = complete_day_kbars(trading_date, start_minute=45)
         for values in incomplete.values():
             values.pop()
         with self.assertRaises(market_cli.CliError) as raised:
@@ -5888,9 +5899,9 @@ class MarketCliTest(unittest.TestCase):
             )
             group = SimpleNamespace(TMFH6=near, TMFI6=next_contract)
             kbars_calls = [
-                {key: values[:-1] for key, values in complete_day_kbars(date(2026, 7, 30)).items()},
-                complete_day_kbars(date(2026, 7, 30)),
-                complete_day_kbars(date(2026, 7, 30), close_offset=10),
+                {key: values[:-1] for key, values in complete_day_kbars(date(2026, 7, 30), start_minute=45).items()},
+                complete_day_kbars(date(2026, 7, 30), start_minute=45),
+                complete_day_kbars(date(2026, 7, 30), close_offset=10, start_minute=45),
             ]
             api = SimpleNamespace(
                 Contracts=SimpleNamespace(
@@ -5939,6 +5950,18 @@ class MarketCliTest(unittest.TestCase):
                             ),
                         )
                     )
+                    artifact = data_root / "session-evidence" / "test.json"
+                    artifact.parent.mkdir(parents=True, exist_ok=True)
+                    artifact.write_text(json.dumps(envelope), encoding="utf-8")
+                    loaded, loaded_path, loaded_hash = market_cli.load_session_evidence_artifact(
+                        str(artifact),
+                        product="TMF",
+                        trading_date="2026-07-30",
+                    )
+                    self.assertEqual(loaded["data"]["contracts"][0]["first_bar_at"], "2026-07-30T08:45:00+08:00")
+                    self.assertEqual(loaded["data"]["contracts"][0]["last_bar_at"], "2026-07-30T13:44:00+08:00")
+                    self.assertEqual(loaded_path, artifact.resolve())
+                    self.assertRegex(loaded_hash, r"^[a-f0-9]{64}$")
             finally:
                 (
                     market_cli.REPOSITORY_ROOT,

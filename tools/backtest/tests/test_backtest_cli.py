@@ -276,7 +276,7 @@ def operational_session_envelope(
         trading_date,
         datetime.min.time(),
         tzinfo=BACKTEST.TAIPEI,
-    ).replace(hour=8, minute=46)
+    ).replace(hour=8, minute=45)
     for code, delivery_month, offset in (
         ("TMFH6", "202608", 0),
         ("TMFI6", "202609", 10),
@@ -12886,6 +12886,33 @@ class PortfolioCompareTests(unittest.TestCase):
 
 
 class OperationalSessionEvidenceTests(unittest.TestCase):
+    def test_operational_session_loader_accepts_complete_exchange_session_grid(self):
+        trading_date = date(2026, 7, 30)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            evidence_root = root / "workspace" / "data" / "market" / "session-evidence"
+            evidence_root.mkdir(parents=True)
+            path = evidence_root / "valid.json"
+            envelope = operational_session_envelope(trading_date)
+            path.write_text(json.dumps(envelope, ensure_ascii=False), encoding="utf-8")
+            original_root = BACKTEST.ROOT
+            original_evidence_root = BACKTEST.SESSION_EVIDENCE_ROOT
+            BACKTEST.ROOT = root
+            BACKTEST.SESSION_EVIDENCE_ROOT = evidence_root
+            try:
+                loaded, loaded_path, loaded_hash = BACKTEST.load_operational_session_evidence(
+                    str(path),
+                    product="TMF",
+                    as_of=trading_date,
+                )
+            finally:
+                BACKTEST.ROOT = original_root
+                BACKTEST.SESSION_EVIDENCE_ROOT = original_evidence_root
+        self.assertEqual(loaded["data"]["contracts"][0]["first_bar_at"], "2026-07-30T08:45:00+08:00")
+        self.assertEqual(loaded["data"]["contracts"][0]["last_bar_at"], "2026-07-30T13:44:00+08:00")
+        self.assertEqual(loaded_path, path.resolve())
+        self.assertRegex(loaded_hash, r"^[a-f0-9]{64}$")
+
     def test_validated_operational_session_builds_eligible_day_observation(self):
         trading_date = date(2026, 7, 30)
         envelope = operational_session_envelope(trading_date)

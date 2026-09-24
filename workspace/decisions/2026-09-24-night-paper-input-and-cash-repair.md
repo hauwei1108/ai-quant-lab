@@ -3,11 +3,15 @@
 Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。沿用當日已批准的
 立即暫停修復與原 Portfolio Paper 範圍，不補送已錯過的 15:00 進場。
 
-本次只有 Host 控制程式改變，沿用活動 Runtime exact image、Program、五個策略與
-Risk 上限。夜盤仍是 `tmf-day-price-shock-night-reversal@0.2.0`，沒有改變訊號公式、
+本次維持活動 Program、五個策略與 Risk 上限；Runtime 只修正 Market／Backtest
+共用的 KBar 起始時間語義並重建 exact image。夜盤仍是
+`tmf-day-price-shock-night-reversal@0.2.0`，沒有改變訊號公式、
 參數、Regime 或退出規則，Live 保持關閉。
 
 - `market session-evidence` 使用既有 Host Gateway，保留秘密隔離。
+- Shioaji KBar timestamp 依官方契約為bar起始時間；完整日盤固定驗證08:45至13:44
+  共300根，最後一根於13:45完成。Market產生端與Backtest讀取端使用同一契約，
+  不降低完整根數、時間連續性、雜湊或OHLCV檢查。
 - 驗證後的 flat 正常 cash；非 flat 才檢查原凍結的進場資格，不能由 cash 取得交易權限。
 - Portfolio wrapper 接回日誌上傳；只保存固定階段／白名單錯誤碼及既有 SQLite 去敏鏡像。
   跨午夜／假日事件保留原 exchange trading date，不讓 Host 診斷冒充正式交易 Evidence。

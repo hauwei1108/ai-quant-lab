@@ -12370,7 +12370,7 @@ def load_operational_session_evidence(
     month_indices: list[int] = []
     expected_start = datetime.combine(as_of, datetime.min.time(), tzinfo=TAIPEI).replace(
         hour=8,
-        minute=46,
+        minute=45,
     )
     for contract in contracts:
         if not isinstance(contract, dict):
