@@ -28,3 +28,5 @@ Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。�
 
 修復跨日後，夜盤演練可在 timers 仍全數暫停時回看最近七日內的已完成日盤；歷史模式
 只驗證相同 image 的資料與 Signal 接線，不建立正式訊號、交易 Cycle、Risk 授權或委託。
+safe-close 已移除活動 Context 時，新候選只沿用請求明確指定且通過 release／path／SHA-256
+綁定驗證的前一候選 Context，不從候選歷史自動選擇，也不恢復 timers。
