@@ -41,6 +41,15 @@ class MigrationRequestTests(unittest.TestCase):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 daily.migration_request(request,at)
 
+    def test_paused_night_repair_can_rehearse_a_recent_completed_session(self):
+        at = datetime(2026,9,27,1,30,tzinfo=daily.TAIPEI)
+        self.assertEqual(
+            daily.migration_request("daily-test/paused-night-repair-2026-09-24",at),
+            ("daily-test","2026-09-24",True),
+        )
+        with self.assertRaisesRegex(ValueError,"last seven"):
+            daily.migration_request("daily-test/paused-night-repair-2026-09-19",at)
+
 
 
 class AuxiliaryMarketSeedTests(unittest.TestCase):

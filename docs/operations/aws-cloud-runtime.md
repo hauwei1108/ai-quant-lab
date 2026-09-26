@@ -112,10 +112,12 @@ Bull 與凍結策略的 Regime 資格。Host 失敗階段及白名單錯誤碼�
 CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQLite 為準。
 日誌鏡像包含當日實際發生的夜盤事件，保留其原交易所交易日。
 
-`agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 在當日、全 Paper／Trial timers
+`agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 在全 Paper／Trial timers
 暫停、服務閒置、Live stopped、exact image／活動 Program 可讀時，呼叫同一夜盤
 資料及訊號驗證路徑。它不呼叫 Portfolio open／reconcile、不建立正式訊號或授權；
 即使得到 long／short，也只回傳驗證結果。恢復排程另走既有零部位／零掛單切版流程。
+當日修復跨日後，唯讀演練可回看最近七日內的已完成日盤；這個明確模式只產生演練
+收據，不能由歷史資料建立正式訊號、交易 Cycle 或委託。
 
 Owner 明確批准的當日暫停修復可透過 `paper-daily-migrate` 的
 `object_key=<release-id>/paused-repair-YYYY-MM-DD` 立即執行。日期必須是當日台北日期，

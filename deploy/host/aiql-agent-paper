@@ -239,7 +239,8 @@ paper_host_tool_json() {
 }
 
 portfolio_night_signal() {
-  local signal_date="$1" trading_date="$2" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
+  local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
+  local -a evidence_args
   release=$(jq -er '.operational_release_id | select(test("^[A-Za-z0-9._:-]{1,128}$"))' "$RUNTIME_CONTEXT_HOST") || return 1
   if ! instrument=$(paper_host_tool_json broker simulation-instrument \
     --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json); then
@@ -281,9 +282,15 @@ portfolio_night_signal() {
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
   evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
   if ! test -s "$evidence_host"; then
-    if ! evidence=$(paper_host_tool_json market session-evidence \
+    evidence_args=(market session-evidence \
       --product TMF --near-contract "$near_contract" --next-contract "$next_contract" --date "$signal_date" \
-      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container"); then
+      --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container")
+    if test "$evidence_mode" = historical-rehearsal; then
+      evidence_args+=(--allow-historical-rehearsal)
+    elif test "$evidence_mode" != current; then
+      return 2
+    fi
+    if ! evidence=$(paper_host_tool_json "${evidence_args[@]}"); then
       paper_night_stage night_session_evidence failed "$trading_date" "$evidence"
       return 1
     fi
@@ -295,7 +302,7 @@ portfolio_night_signal() {
     paper_night_stage night_signal failed "$trading_date" "$raw"
     return 1
   fi
-  if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" '
+  if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" --arg delivery "$delivery" '
     .status=="ok" and .data.strategy_id=="tmf-day-price-shock-night-reversal" and .data.strategy_version=="0.2.0" and
     .data.signal.as_of==$day and (.data.signal.raw_signal=="long" or .data.signal.raw_signal=="short" or .data.signal.raw_signal=="flat") and
     (.data.signal.regime_direction_evidence=="Bull" or .data.signal.regime_direction_evidence=="Bear" or
@@ -304,7 +311,7 @@ portfolio_night_signal() {
     .data.signal.future_execution_prices_read==false and .data.risk_approved==false and .data.execution_authorized==false and
     (.data.signal.raw_signal=="flat" or
       (.data.signal.regime_direction_evidence=="Bull" and .data.signal.regime_applicable_evidence==true and
-       (.data.signal.signal_near_contract | type=="string" and test("^[0-9]{6}$"))))
+       .data.signal.signal_near_contract==$delivery))
   ' >/dev/null 2>&1; then
     paper_night_stage night_validation failed "$trading_date"
     return 1
@@ -346,8 +353,17 @@ portfolio_night_open() {
 }
 
 require_night_input_rehearsal() {
-  local day="$1" unit state image
-  [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && test "$day" = "$(TZ=Asia/Taipei date +%F)" || return 1
+  local day="$1" today unit state image
+  [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  today=$(TZ=Asia/Taipei date +%F) || return 1
+  python3 -B - "$day" "$today" <<'PY' || return 1
+import datetime
+import sys
+requested = datetime.date.fromisoformat(sys.argv[1])
+today = datetime.date.fromisoformat(sys.argv[2])
+age = (today - requested).days
+raise SystemExit(0 if 0 <= age <= 7 else 1)
+PY
   test ! -e "$RECOVERY_GATE" && test -s "$RUNTIME_CONTEXT_HOST" || return 1
   for unit in "${ALL_PAPER_TIMER_UNITS[@]}" "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
     test "$(systemctl is-enabled "$unit" 2>/dev/null || true)" = disabled || return 1
@@ -367,13 +383,44 @@ require_night_input_rehearsal() {
   portfolio_program_path >/dev/null
 }
 
+historical_night_exchange_date() {
+  docker exec -i "$PAPER_CONTAINER" /opt/venv/bin/python -B - "$1" /opt/aiql/rules/calendars <<'PY'
+import datetime
+import json
+import pathlib
+import sys
+
+signal_date = datetime.date.fromisoformat(sys.argv[1])
+calendar_root = pathlib.Path(sys.argv[2])
+for offset in range(1, 11):
+    candidate = signal_date + datetime.timedelta(days=offset)
+    path = calendar_root / f"taifex-{candidate.year}.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        document.get("calendar_id") != "taifex-futures-market-calendar"
+        or document.get("year") != candidate.year
+        or document.get("runtime_policy", {}).get("weekends_are_non_trading") is not True
+    ):
+        raise SystemExit(1)
+    holidays = set(document.get("scheduled_non_trading_dates", []))
+    holidays.update(
+        item.get("date")
+        for item in document.get("extraordinary_non_trading_dates", [])
+        if isinstance(item, dict)
+    )
+    if candidate.weekday() < 5 and candidate.isoformat() not in holidays:
+        print(candidate.isoformat())
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
 portfolio_night_input_rehearsal() {
   local signal_date="$1" trading_date raw image
   require_night_input_rehearsal "$signal_date" || return 1
   install_agent_paper_logging || true
-  trading_date=$(portfolio_exchange_date night) || return 1
-  test -n "$trading_date" || return 1
-  raw=$(portfolio_night_signal "$signal_date" "$trading_date") || return 1
+  trading_date=$(historical_night_exchange_date "$signal_date") || return 1
+  raw=$(portfolio_night_signal "$signal_date" "$trading_date" historical-rehearsal) || return 1
   image=$(cat /srv/aiql/deployments/paper.current) || return 1
   paper_night_stage night_input_rehearsal succeeded "$trading_date"
   printf '%s' "$raw" | jq -c --arg image "$image" --arg day "$trading_date" '
@@ -1671,6 +1718,7 @@ NIGHT_ERROR_CODES = {
     "secret_unavailable", "sdk_unavailable", "market_data_service_error", "invalid_context",
     "day_session_not_closed", "day_session_incomplete", "day_session_timestamp_mapping_invalid",
     "day_session_evidence_unavailable", "session_kbars_invalid", "session_evidence_date_not_current",
+    "session_evidence_rehearsal_date_invalid",
     "contract_not_found", "contracts_unavailable", "contract_pair_invalid", "contract_pair_not_adjacent",
     "operational_session_evidence_missing", "operational_session_evidence_invalid",
     "operational_session_evidence_incomplete", "operational_session_evidence_hash_mismatch",
@@ -2032,6 +2080,10 @@ def record_stage(stage, status, exchange_date):
         payload = {}
     error = payload.get("error") if isinstance(payload, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    nested = details.get("last_error_code") if isinstance(details, dict) else None
+    if code == "day_session_evidence_unavailable" and isinstance(nested, str) and nested in NIGHT_ERROR_CODES:
+        code = nested
     if not isinstance(code, str) or code not in NIGHT_ERROR_CODES:
         code = stage + "_failed"
     batch_id = "agent-paper-stage-" + uuid.uuid4().hex

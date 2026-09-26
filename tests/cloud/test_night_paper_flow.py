@@ -73,6 +73,7 @@ docker() {
 ''' + functions + r'''
 paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
 require_night_input_rehearsal() { :; }
+historical_night_exchange_date() { printf '2026-09-29'; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
             env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root))
             scenario=root/"scenario.sh"
@@ -118,6 +119,7 @@ require_night_input_rehearsal() { :; }
                 self.assertNotIn("runtime:reconcile",trace)
                 self.assertNotIn("ORDER_ATTEMPT",trace)
                 self.assertNotIn("authorization",trace.lower())
+                self.assertIn("--allow-historical-rehearsal",trace)
                 self.assertEqual(files,0)
 
     def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
@@ -142,6 +144,7 @@ ALL_PAPER_TIMER_UNITS=(legacy.timer portfolio.timer)
 TRIAL_PAPER_TIMER_UNITS=(trial.timer)
 PAPER_CONTAINER=isolated
 date() { printf '2026-09-24'; }
+python3() { command python "$@"; }
 systemctl() {
  case "$1" in
  is-enabled) if test "$FAILURE" = timer; then printf enabled; else printf disabled; fi;;
@@ -158,7 +161,7 @@ require_healthy_paper() { test "$FAILURE" != health; }
 portfolio_program_path() { printf 'fixture'; }
 ''' + function.replace("/srv/aiql/",root.as_posix()+"/") + '\nrequire_night_input_rehearsal "$REQUEST_DATE"\n'
             scenario=root/"guard.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-            for failure,day,allowed in (("","2026-09-24",True),("","2026-09-23",False),("timer","2026-09-24",False),("service","2026-09-24",False),("live","2026-09-24",False),("image","2026-09-24",False),("health","2026-09-24",False)):
+            for failure,day,allowed in (("","2026-09-24",True),("","2026-09-17",True),("","2026-09-16",False),("","2026-09-25",False),("timer","2026-09-24",False),("service","2026-09-24",False),("live","2026-09-24",False),("image","2026-09-24",False),("health","2026-09-24",False)):
                 env=dict(os.environ,FAILURE=failure,REQUEST_DATE=day,RECOVERY_GATE=str(root/"missing-gate"),RUNTIME_CONTEXT_HOST=str(root/"context.json"))
                 result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=5)
                 self.assertEqual(result.returncode==0,allowed,result.stderr)
@@ -178,6 +181,28 @@ timeout() { cat >"$CAPTURE"; return 73; }
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(result.stdout,"continued")
             self.assertEqual(json.loads(capture.read_text()),json.loads(payload))
+
+    def test_historical_night_exchange_date_uses_the_versioned_calendar(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function=source[source.index("historical_night_exchange_date() {"):source.index("portfolio_night_input_rehearsal() {")]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            calendar=root/"paper/rules/calendars"
+            calendar.mkdir(parents=True)
+            calendar.joinpath("taifex-2026.json").write_text(json.dumps({
+                "calendar_id":"taifex-futures-market-calendar","year":2026,
+                "scheduled_non_trading_dates":["2026-09-25","2026-09-28"],
+                "extraordinary_non_trading_dates":[],
+                "runtime_policy":{"weekends_are_non_trading":True},
+            }),encoding="utf-8")
+            script=('PAPER_CONTAINER=isolated\n'+
+                    'docker() { command python "${@:5}"; }\n'+
+                    function.replace("/opt/aiql/rules/calendars",calendar.as_posix())+
+                    '\nhistorical_night_exchange_date 2026-09-24\n')
+            scenario=root/"exchange-date.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+            completed=subprocess.run([BASH,scenario.as_posix()],capture_output=True,text=True,timeout=5)
+            self.assertEqual(completed.returncode,0,completed.stderr)
+            self.assertEqual(completed.stdout.strip(),"2026-09-29")
 
     def test_activation_helper_skips_normal_release_and_propagates_required_failure(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
@@ -218,7 +243,7 @@ class NightDiagnosticTests(unittest.TestCase):
         self.assertTrue(all(e["service_status"]==1 for e in events))
 
     def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
-        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
+        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","private":"PRIVATE_SECRET"}}},"day_session_timestamp_mapping_invalid"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":["PRIVATE_SECRET"]}}},"day_session_evidence_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
             with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
                 self.assertEqual(self.uploader.record_stage("night_signal","failed","2026-09-29"),0)
             path=max(self.uploader.SAFE_SPOOL_DIR.glob("*.json"),key=lambda p:p.stat().st_mtime_ns)

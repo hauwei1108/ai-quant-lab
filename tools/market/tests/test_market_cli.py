@@ -5475,6 +5475,30 @@ class MarketCliTest(unittest.TestCase):
         self.assertFalse(envelope["data"]["portfolio_decision"])
         self.assertRegex(envelope["evidence"][0]["sha256"], r"^[a-f0-9]{64}$")
 
+    def test_session_evidence_historical_rehearsal_is_bounded_to_seven_days(self) -> None:
+        now_value = datetime(2026,7,30,14,15,tzinfo=market_cli.TAIPEI)
+        self.assertTrue(
+            market_cli.session_evidence_historical_scope(
+                date(2026,7,23), now_value, True
+            )
+        )
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.session_evidence_historical_scope(
+                date(2026,7,22), now_value, True
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "session_evidence_rehearsal_date_invalid",
+        )
+        with self.assertRaises(market_cli.CliError) as current_only:
+            market_cli.session_evidence_historical_scope(
+                date(2026,7,29), now_value, False
+            )
+        self.assertEqual(
+            current_only.exception.error_code,
+            "session_evidence_date_not_current",
+        )
+
     def test_realtime_quote_returns_stale_artifact_status(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

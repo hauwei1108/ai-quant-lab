@@ -8050,6 +8050,29 @@ def fetch_complete_day_session(
     }
 
 
+def session_evidence_historical_scope(
+    trading_date: date,
+    now_value: datetime,
+    allow_historical_rehearsal: bool,
+) -> bool:
+    age_days = (now_value.date() - trading_date).days
+    if allow_historical_rehearsal:
+        if age_days < 0 or age_days > 7:
+            raise CliError(
+                2,
+                "session_evidence_rehearsal_date_invalid",
+                "歷史Session Evidence演練只接受最近七日內已完成的台北交易日",
+            )
+        return True
+    if trading_date != now_value.date():
+        raise CliError(
+            2,
+            "session_evidence_date_not_current",
+            "營運Session Evidence只接受當前台北交易日",
+        )
+    return False
+
+
 def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if not args.context:
         raise CliError(2, "context_required", "Session Evidence必須提供活動任務Context")
@@ -8062,12 +8085,11 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
     product = args.product.upper()
     trading_date = parse_date(args.date, "交易日期")
     now_value = current_time()
-    if trading_date != now_value.date():
-        raise CliError(
-            2,
-            "session_evidence_date_not_current",
-            "營運Session Evidence只接受當前台北交易日",
-        )
+    historical_rehearsal = session_evidence_historical_scope(
+        trading_date,
+        now_value,
+        bool(getattr(args, "allow_historical_rehearsal", False)),
+    )
     completed_at = session_completed_at(trading_date.isoformat(), "day")
     if now_value < completed_at:
         raise CliError(4, "day_session_not_closed", "日盤尚未完整收盤")
@@ -8198,6 +8220,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
             "session_start": f"{trading_date.isoformat()}T08:45:00+08:00",
             "session_end": completed_at.isoformat(),
             "session_complete": True,
+            "historical_rehearsal": historical_rehearsal,
             "timezone": "Asia/Taipei",
             "contract_pair_role": ["near", "next"],
             "contracts": contract_rows,
@@ -8908,6 +8931,11 @@ def build_parser() -> argparse.ArgumentParser:
     session_evidence.add_argument("--date", required=True)
     session_evidence.add_argument("--max-attempts", type=int, default=3)
     session_evidence.add_argument("--retry-interval-seconds", type=int, default=5)
+    session_evidence.add_argument(
+        "--allow-historical-rehearsal",
+        action="store_true",
+        help="只供安全暫停中的最近七日唯讀演練",
+    )
     session_evidence.add_argument("--context", required=True, help="活動任務Context路徑")
     session_evidence.add_argument("--format", choices=("json", "text"), default="json")
     session_evidence.add_argument("--output", required=True, help="不可變Session Evidence路徑")

@@ -597,7 +597,12 @@ def migration_request(value, now=None):
     at = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
     release, repair_kind, repair_date = match.groups()
     if repair_date:
-        if date.fromisoformat(repair_date) != at.date():
+        requested = date.fromisoformat(repair_date)
+        if repair_kind == "paused-night-repair":
+            age = (at.date() - requested).days
+            if age < 0 or age > 7:
+                raise ValueError("paused night repair must name a date in the last seven Taipei days")
+        elif requested != at.date():
             raise ValueError("paused repair request must name today's Taipei date")
         return release, repair_date, repair_kind == "paused-night-repair"
     clock = at.strftime("%H:%M")

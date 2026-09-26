@@ -49,7 +49,7 @@ market curve --product TX|TMF --session day|night [--date <date>]
 market curve-history --product TX|TMF --session day|night --start <date> --end <date>
 market contract-calendar --product TX|TMF --contract <YYYYMM> [--as-of <date>]
 market contracts --product TX|TMF --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
-market session-evidence --product TX|TMF --near-contract <明確代碼> --next-contract <明確代碼> --date <date> [--max-attempts 1-3] [--retry-interval-seconds 0-10] --context <task-context.yaml> --output <workspace/data/market/session-evidence/*.json>
+market session-evidence --product TX|TMF --near-contract <明確代碼> --next-contract <明確代碼> --date <date> [--max-attempts 1-3] [--retry-interval-seconds 0-10] [--allow-historical-rehearsal] --context <task-context.yaml> --output <workspace/data/market/session-evidence/*.json>
 market quote --product TX|TMF --contract <明確券商契約代碼> --max-age-seconds <1-300> --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
 market margin --product TMF --context <task-context.yaml> --output <workspace/data/market/taifex/margins/*.json>
 market news --market taiwan-futures
@@ -442,6 +442,8 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
   任一缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗即fail-closed。
 - `--max-attempts`最多3次，只重試可能恢復的資料依賴錯誤；契約、Context或權限錯誤不重試。
   這不等於Automation缺Start Ledger的排程重試。
+- `--allow-historical-rehearsal`只接受最近七日內已完整收盤的日期，供 Paper timers 全數暫停時
+  重現資料與 Signal 接線；正常營運仍只接受當前台北日期，歷史演練不建立交易權限。
 - Artifact只能寫入`workspace/data/market/session-evidence/`且不可覆寫，固定揭露
   `read_only: true`、`account_queries: false`、`subscribe_trade: false`及`order_effect: none`。
 - `summary`與`indicators`可用`--session-evidence`把同日完整日盤覆蓋在FinMind歷史序列末端；
