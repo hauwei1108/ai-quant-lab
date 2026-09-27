@@ -5831,6 +5831,12 @@ class MarketCliTest(unittest.TestCase):
             shifted.exception.error_code,
             "day_session_timestamp_mapping_invalid",
         )
+        shifted_coverage = shifted.exception.details["candidate_coverage"][
+            "taipei_wall_clock_epoch_repaired"
+        ]
+        self.assertEqual(shifted_coverage["missing_index"], 0)
+        self.assertFalse(shifted_coverage["before_window"])
+        self.assertTrue(shifted_coverage["after_window"])
 
         one_missing = complete_day_kbars(trading_date, start_minute=45)
         for values in one_missing.values():

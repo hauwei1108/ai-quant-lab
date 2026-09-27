@@ -7579,7 +7579,16 @@ def aggregate_complete_day_kbars(
     ):
         raise ValueError("maximum_missing_bars must be zero or one for complete-day evidence")
     raw = kbars_dict(value)
+    expected = [
+        datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI)
+        + timedelta(minutes=index)
+        for index in range(300)
+    ]
+    expected_set = set(expected)
     candidate_rows: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
+    adjacent_rows: dict[str, dict[str, bool]] = defaultdict(
+        lambda: {"before_window": False, "after_window": False}
+    )
     duplicate_modes: set[str] = set()
     for index, source_timestamp in enumerate(raw["ts"]):
         numeric_values = {
@@ -7596,6 +7605,10 @@ def aggregate_complete_day_kbars(
         ).items():
             if required_normalization is not None and normalization != required_normalization:
                 continue
+            if observed_at == expected[0] - timedelta(minutes=1):
+                adjacent_rows[normalization]["before_window"] = True
+            if observed_at == expected[-1] + timedelta(minutes=1):
+                adjacent_rows[normalization]["after_window"] = True
             if not (
                 observed_at.date() == trading_date
                 and time(8, 45) <= observed_at.time() <= time(13, 44)
@@ -7615,13 +7628,6 @@ def aggregate_complete_day_kbars(
                 "source_timestamp_raw": str(source_timestamp),
                 "timestamp_normalization": normalization,
             }
-
-    expected = [
-        datetime.combine(trading_date, time(8, 45), tzinfo=TAIPEI)
-        + timedelta(minutes=index)
-        for index in range(300)
-    ]
-    expected_set = set(expected)
     valid_modes = []
     for mode, rows in candidate_rows.items():
         if mode in duplicate_modes:
@@ -7645,6 +7651,12 @@ def aggregate_complete_day_kbars(
                 "missing_count": len(expected_set - set(rows)),
                 "unexpected_count": len(set(rows) - expected_set),
                 "duplicate": mode in duplicate_modes,
+                "missing_index": (
+                    [index for index, item in enumerate(expected) if item not in rows][0]
+                    if len(expected_set - set(rows)) == 1
+                    else None
+                ),
+                **adjacent_rows[mode],
             }
             for mode, rows in candidate_rows.items()
         }

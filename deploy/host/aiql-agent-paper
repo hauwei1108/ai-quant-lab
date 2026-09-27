@@ -2157,10 +2157,14 @@ def record_stage(stage, status, exchange_date):
                 if not isinstance(row, dict):
                     continue
                 values = {key: row.get(key) for key in ("bar_count", "missing_count", "unexpected_count")}
-                duplicate = row.get("duplicate")
+                flags = {key: row.get(key) for key in ("duplicate", "before_window", "after_window")}
+                missing_index = row.get("missing_index")
                 if (all(type(value) is int and 0 <= value <= 10000 for value in values.values())
-                        and type(duplicate) is bool):
-                    safe_coverage[mode] = {**values, "duplicate": duplicate}
+                        and all(type(value) is bool for value in flags.values())
+                        and (missing_index is None or type(missing_index) is int and 0 <= missing_index < 300)):
+                    safe_coverage[mode] = {**values, **flags}
+                    if missing_index is not None:
+                        safe_coverage[mode]["missing_index"] = missing_index
         if safe_coverage:
             event["details"] = {"candidate_coverage": safe_coverage}
     batch = json.dumps([{"timestamp": int(at.timestamp()*1000), "message": json.dumps(event, separators=(",", ":"))}], separators=(",", ":")).encode()
