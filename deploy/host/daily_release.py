@@ -354,26 +354,32 @@ def safe_offsession_selector_rehearsal(stdout):
         except (TypeError, ValueError):
             return None
         age = value.get("replay_age_days")
-        if (value.get("status") != "passed" or value.get("execution_scope") != "isolated_selection_and_acceptance"
-                or value.get("selector_version") != "2.0.0" or value.get("regime_binding_version") != "2.1.0"
-                or value.get("decision_action") not in {"cash", "enter"}
-                or value.get("strategy_eligibility_verified") is not True
+        status, reason = value.get("status"), value.get("reason", "")
+        if (status not in {"passed", "not_observed"} or value.get("execution_scope") != "isolated_selection_and_acceptance"
+                or status == "passed" and (reason != "" or value.get("selector_version") != "2.0.0"
+                    or value.get("regime_binding_version") != "2.1.0"
+                    or value.get("decision_action") not in {"cash", "enter"}
+                    or value.get("strategy_eligibility_verified") is not True
+                    or value.get("historical_regime_binding_verified") is not True
+                    or value.get("canonical_shadow_reused") is not False)
+                or status == "not_observed" and reason != "historical_control_incompatible"
                 or SHA256.fullmatch(str(value.get("proposal_sha256", ""))) is None
                 or type(age) is not int or not 0 <= age <= 7 or (anchor_date - replay_date).days != age
-                or value.get("historical_regime_binding_verified") is not True
-                or value.get("canonical_shadow_reused") is not False
                 or value.get("broker_access") is not False or value.get("orders_submitted") != 0
                 or value.get("canonical_decision_changed") is not False
                 or value.get("transaction_authority") is not False
                 or value.get("simulation") is not True or value.get("live_effect") != "none"):
             return None
-        matches.append({"status": "offsession_selector_replay_recorded",
-                        "replay_date": replay_date.isoformat(), "replay_anchor": anchor_date.isoformat(),
-                        "replay_age_days": age, "selector_version": "2.0.0",
-                        "regime_binding_version": "2.1.0", "decision_action": value["decision_action"],
-                        "proposal_sha256": value["proposal_sha256"], "broker_access": False,
-                        "orders_submitted": 0, "canonical_decision_changed": False,
-                        "transaction_authority": False, "simulation": True, "live_effect": "none"})
+        safe = {"status": ("offsession_selector_replay_recorded" if status == "passed" else "offsession_selector_replay_not_observed"),
+                "reason": reason, "replay_date": replay_date.isoformat(),
+                "replay_anchor": anchor_date.isoformat(), "replay_age_days": age,
+                "proposal_sha256": value["proposal_sha256"], "broker_access": False,
+                "orders_submitted": 0, "canonical_decision_changed": False,
+                "transaction_authority": False, "simulation": True, "live_effect": "none"}
+        if status == "passed":
+            safe.update({"selector_version": "2.0.0", "regime_binding_version": "2.1.0",
+                         "decision_action": value["decision_action"]})
+        matches.append(safe)
     return matches[0] if len(matches) == 1 else None
 
 

@@ -1116,6 +1116,15 @@ rehearse_offsession_daily_selection() {
   result=$(docker "${args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-offsession-selection \
     --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 \
     --task-context /run/aiql-context.json --trading-date "$trading_date") || return 1
+  if printf '%s' "$result" | jq -e --arg day "$trading_date" '.status=="not_observed" and
+    .reason=="historical_control_incompatible" and .execution_scope=="isolated_selection_and_acceptance" and
+    .replay_anchor==$day and (.replay_age_days | type=="number" and .>=0 and .<=7) and
+    (.proposal_sha256 | type=="string" and test("^[a-f0-9]{64}$")) and
+    .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and
+    .transaction_authority==false and .simulation==true and .live_effect=="none"' >/dev/null; then
+    printf 'Off-session selector replay evidence %s\n' "$result"
+    return 0
+  fi
   printf '%s' "$result" | jq -e --arg day "$trading_date" '.status=="passed" and .execution_scope=="isolated_selection_and_acceptance" and
     .selector_version=="2.0.0" and .regime_binding_version=="2.1.0" and
     .strategy_eligibility_verified==true and (.decision_action=="enter" or .decision_action=="cash") and

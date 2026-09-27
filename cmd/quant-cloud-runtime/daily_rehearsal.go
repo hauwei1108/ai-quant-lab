@@ -143,9 +143,13 @@ func rehearseOffsessionDailySelection(ctx context.Context, root, db, contextPath
 			return nil, fmt.Errorf("rehearsal must not have credentials")
 		}
 	}
-	accepted, replayDate, replayAgeDays, err := loadLatestOffsessionCanonicalSelection(ctx, db, tradingDate)
+	accepted, replayDate, replayAgeDays, compatible, err := loadLatestOffsessionCanonicalSelection(ctx, db, tradingDate)
 	if err != nil {
 		return nil, err
+	}
+	proposalHash := sha256.Sum256(accepted.ProposalBytes)
+	if !compatible {
+		return map[string]any{"status": "not_observed", "reason": "historical_control_incompatible", "execution_scope": "isolated_selection_and_acceptance", "trading_date": replayDate, "replay_anchor": tradingDate, "replay_age_days": replayAgeDays, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
 	}
 	directory, err := os.MkdirTemp("", "offsession-selection-")
 	if err != nil {
@@ -173,21 +177,21 @@ func rehearseOffsessionDailySelection(ctx context.Context, root, db, contextPath
 	return result, nil
 }
 
-func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate string) (opsruntime.AcceptedDailyDecision, string, int, error) {
+func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate string) (opsruntime.AcceptedDailyDecision, string, int, bool, error) {
 	anchor, err := time.ParseInLocation(time.DateOnly, anchorDate, paperday.Taipei())
 	if err != nil || anchor.Format(time.DateOnly) != anchorDate {
-		return opsruntime.AcceptedDailyDecision{}, "", 0, fmt.Errorf("canonical replay trading date is invalid")
+		return opsruntime.AcceptedDailyDecision{}, "", 0, false, fmt.Errorf("canonical replay trading date is invalid")
 	}
 	store, err := opsruntime.OpenReadOnly(ctx, db)
 	if err != nil {
-		return opsruntime.AcceptedDailyDecision{}, "", 0, err
+		return opsruntime.AcceptedDailyDecision{}, "", 0, false, err
 	}
 	defer store.Close()
 	for age := 0; age <= 7; age++ {
 		candidate := anchor.AddDate(0, 0, -age).Format(time.DateOnly)
 		accepted, found, readErr := store.AcceptedDailyDecision(ctx, candidate, agentpaper.PhasePremarket)
 		if readErr != nil {
-			return opsruntime.AcceptedDailyDecision{}, "", 0, readErr
+			return opsruntime.AcceptedDailyDecision{}, "", 0, false, readErr
 		}
 		if !found {
 			continue
@@ -196,9 +200,12 @@ func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate 
 		if len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.SchemaVersion != 1 || proposal.TradingDate != candidate || proposal.Phase != agentpaper.PhasePremarket || proposal.Action != "select" || proposal.FallbackReason != "" {
 			continue
 		}
-		return accepted, candidate, age, nil
+		var input agentpaper.InputSnapshot
+		inputHash := sha256.Sum256(accepted.InputBytes)
+		compatible := json.Unmarshal(accepted.InputBytes, &input) == nil && input.SchemaVersion == 3 && input.Position.Verified && input.Position.Contracts == 0 && proposal.Validate(input, hex.EncodeToString(inputHash[:])) == nil
+		return accepted, candidate, age, compatible, nil
 	}
-	return opsruntime.AcceptedDailyDecision{}, "", 0, fmt.Errorf("canonical accepted proposal is unavailable")
+	return opsruntime.AcceptedDailyDecision{}, "", 0, false, fmt.Errorf("canonical accepted proposal is unavailable")
 }
 
 // rehearseActiveDailySelection validates the freshly produced selector output

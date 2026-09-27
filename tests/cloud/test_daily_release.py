@@ -274,6 +274,13 @@ class DailyMigrationTests(unittest.TestCase):
         value = json.loads(offsession_selector_evidence().split(" ", 4)[4])
         value["replay_age_days"] = 2
         self.assertIsNone(daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(value)))
+        unavailable = json.loads(offsession_selector_evidence().split(" ", 4)[4])
+        unavailable["status"] = "not_observed"
+        unavailable["reason"] = "historical_control_incompatible"
+        for key in ("selector_version","regime_binding_version","decision_action","strategy_eligibility_verified","historical_regime_binding_verified","canonical_shadow_reused"):
+            unavailable.pop(key)
+        unavailable_result = daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(unavailable))
+        self.assertEqual(unavailable_result["status"], "offsession_selector_replay_not_observed")
         night = {
             "status":"night_input_rehearsal_passed","image_digest":"example/runtime@sha256:"+"a"*64,
             "trading_date":"2026-09-29","signal_date":"2026-09-24",

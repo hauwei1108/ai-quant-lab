@@ -31,5 +31,7 @@ Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。�
 若切版日為休市日，日盤 selector／receiver 驗證只在無網路、無秘密、無 Broker 的候選容器
 重播最近七日內最新的 canonical accepted input／proposal；原 Regime 維持與原 input 的不可變
 market-root 指紋綁定，但不冒充重新完成歷史 Regime shadow。不建立休市日決策或寫回 SQLite。
+最近 canonical proposal 若屬舊 Regime 契約，日盤重放明示 `not_observed`；這不取代後續同 image
+夜盤資料／Signal 零委託演練，且不授予任何新交易權限。
 safe-close 已移除活動 Context 時，新候選只沿用請求明確指定且通過 release／path／SHA-256
 綁定驗證的前一候選 Context，不從候選歷史自動選擇，也不恢復 timers。

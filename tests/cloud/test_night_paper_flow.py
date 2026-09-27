@@ -242,6 +242,12 @@ docker() { printf 'docker:%s\n' "$*" >>"$TRACE"; printf '%s' "$PAYLOAD"; }
             self.assertIn("rehearse-offsession-selection",trace)
             self.assertNotIn("quant-host-tool",trace)
             self.assertNotIn("order",trace.lower())
+            unavailable=dict(payload,status="not_observed",reason="historical_control_incompatible")
+            for key in ("selector_version","regime_binding_version","strategy_eligibility_verified","decision_action","historical_regime_binding_verified","canonical_shadow_reused"):
+                unavailable.pop(key)
+            retried=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,TRACE=str(root/"trace2"),PAYLOAD=json.dumps(unavailable),CONTEXT=str(context)),capture_output=True,text=True,timeout=5)
+            self.assertEqual(retried.returncode,0,retried.stderr)
+            self.assertIn("Off-session selector replay evidence",retried.stdout)
 
     def test_activation_helper_skips_normal_release_and_propagates_required_failure(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

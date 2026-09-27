@@ -95,9 +95,9 @@ func TestOffsessionDailyRehearsalRequiresIsolationBeforeReadingAnyData(t *testin
 
 func TestOffsessionCanonicalSelectionIsStrictAndReadOnly(t *testing.T) {
 	path, before := offsessionCanonicalFixture(t, "2026-09-23", nil)
-	accepted, replayDate, age, err := loadLatestOffsessionCanonicalSelection(context.Background(), path, "2026-09-24")
-	if err != nil || len(accepted.ProposalBytes) == 0 || replayDate != "2026-09-23" || age != 1 {
-		t.Fatalf("canonical replay evidence: accepted=%d date=%s age=%d err=%v", len(accepted.ProposalBytes), replayDate, age, err)
+	accepted, replayDate, age, compatible, err := loadLatestOffsessionCanonicalSelection(context.Background(), path, "2026-09-24")
+	if err != nil || len(accepted.ProposalBytes) == 0 || replayDate != "2026-09-23" || age != 1 || compatible {
+		t.Fatalf("canonical replay evidence: accepted=%d date=%s age=%d compatible=%v err=%v", len(accepted.ProposalBytes), replayDate, age, compatible, err)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || string(before) != string(after) {
@@ -110,7 +110,7 @@ func TestOffsessionCanonicalSelectionIsStrictAndReadOnly(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid, original := offsessionCanonicalFixture(t, "2026-09-23", mutate)
-			if _, _, _, replayErr := loadLatestOffsessionCanonicalSelection(context.Background(), invalid, "2026-09-24"); replayErr == nil {
+			if _, _, _, _, replayErr := loadLatestOffsessionCanonicalSelection(context.Background(), invalid, "2026-09-24"); replayErr == nil {
 				t.Fatal("invalid canonical replay evidence was accepted")
 			}
 			observed, readErr := os.ReadFile(invalid)
@@ -126,16 +126,24 @@ func TestOffsessionCanonicalSelectionIsStrictAndReadOnly(t *testing.T) {
 	}
 	_, _ = db.Exec("CREATE TABLE runtime_events(event_sequence INTEGER PRIMARY KEY,event_type TEXT,schedule_id TEXT,payload_json TEXT)")
 	_ = db.Close()
-	if _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), empty, "2026-09-24"); err == nil {
+	if _, _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), empty, "2026-09-24"); err == nil {
 		t.Fatal("missing accepted proposal was allowed")
 	}
 	stale, staleBefore := offsessionCanonicalFixture(t, "2026-09-15", nil)
-	if _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), stale, "2026-09-24"); err == nil {
+	if _, _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), stale, "2026-09-24"); err == nil {
 		t.Fatal("proposal older than seven days was allowed")
 	}
 	staleAfter, readErr := os.ReadFile(stale)
 	if readErr != nil || string(staleBefore) != string(staleAfter) {
 		t.Fatalf("stale replay changed canonical database: %v", readErr)
+	}
+	for _, key := range []string{"OPENAI_API_KEY", "FINMIND_TOKEN", "SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "1")
+	result, replayErr := rehearseOffsessionDailySelection(context.Background(), t.TempDir(), path, "missing", "2026-09-24")
+	if replayErr != nil || result["status"] != "not_observed" || result["reason"] != "historical_control_incompatible" || result["trading_date"] != "2026-09-23" || result["replay_age_days"] != 1 {
+		t.Fatalf("incompatible historical control receipt=%+v err=%v", result, replayErr)
 	}
 }
 

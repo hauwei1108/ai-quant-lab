@@ -120,7 +120,8 @@ CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQL
 收據，不能由歷史資料建立正式訊號、交易 Cycle 或委託。
 跨日切版的日盤 selector／receiver gate 會在無網路、無秘密、無 Broker 的候選容器重播最近七日內
 最新的 canonical accepted input／proposal；原 Regime 必須仍與原 input 的不可變 market-root 指紋綁定，
-但不宣稱重新完成歷史 Regime shadow。不把休市日偽裝成新的交易日，也不改寫 SQLite。
+但不宣稱重新完成歷史 Regime shadow。若最近 proposal 屬舊契約，收據明示 `not_observed`；只有
+夜盤 exact-image 演練仍成功時才繼續。不把休市日偽裝成新的交易日，也不改寫 SQLite。
 若 safe-close 已移除活動 Context，下一候選只能由請求明確指定的前一候選 Context 延續；
 Host 會驗證前一候選 metadata、release、唯一 context path 及 SHA-256，不能從歷史目錄猜測來源。
 
