@@ -165,6 +165,19 @@ def active_selector_evidence():
     })
 
 
+def offsession_selector_evidence():
+    return "Off-session selector replay evidence " + json.dumps({
+        "status": "passed", "execution_scope": "isolated_selection_and_acceptance",
+        "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1,
+        "selector_version": "2.0.0", "regime_binding_version": "2.1.0",
+        "historical_regime_binding_verified": True, "canonical_shadow_reused": False,
+        "strategy_eligibility_verified": True, "decision_action": "cash",
+        "proposal_sha256": "c" * 64, "broker_access": False, "orders_submitted": 0,
+        "canonical_decision_changed": False, "transaction_authority": False,
+        "simulation": True, "live_effect": "none", "private": "PRIVATE_ACCOUNT",
+    })
+
+
 
 class DailyMigrationTests(unittest.TestCase):
     def test_activation_failure_returns_only_known_step_and_safe_code(self):
@@ -252,6 +265,30 @@ class DailyMigrationTests(unittest.TestCase):
         value["proposal_sha256"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
 
+    def test_offsession_selector_evidence_is_strict_redacted_and_accepted_only_with_night_receipt(self):
+        projected = daily.safe_offsession_selector_rehearsal(offsession_selector_evidence())
+        self.assertEqual(projected["status"], "offsession_selector_replay_recorded")
+        self.assertEqual(projected["replay_date"], "2026-09-23")
+        self.assertEqual(projected["replay_anchor"], "2026-09-24")
+        self.assertNotIn("PRIVATE", json.dumps(projected))
+        value = json.loads(offsession_selector_evidence().split(" ", 4)[4])
+        value["replay_age_days"] = 2
+        self.assertIsNone(daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(value)))
+        night = {
+            "status":"night_input_rehearsal_passed","image_digest":"example/runtime@sha256:"+"a"*64,
+            "trading_date":"2026-09-29","signal_date":"2026-09-24",
+            "strategy_id":"tmf-day-price-shock-night-reversal","strategy_version":"0.2.0",
+            "signal":"flat","regime_direction":"Sideway","orders_submitted":0,
+            "canonical_decision_changed":False,"simulation":True,"live_effect":"none",
+        }
+        child = Mock(returncode=0)
+        child.communicate.return_value = (offsession_selector_evidence()+"\n"+json.dumps(night),"")
+        output=io.StringIO()
+        with patch.object(daily.subprocess,"Popen",return_value=child),contextlib.redirect_stdout(output):
+            daily.DailyHost.call(object(),"/usr/local/bin/aiql-agent-paper","activate-daily","candidate","night-input-2026-09-24")
+        evidence=[json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([item["status"] for item in evidence],["offsession_selector_replay_recorded","night_input_rehearsal_recorded"])
+
     def test_night_input_evidence_is_strict_and_redacted(self):
         value = {
             "status": "night_input_rehearsal_passed",
@@ -284,6 +321,7 @@ class DailyMigrationTests(unittest.TestCase):
             ('Duplicate mount point: /private/account', 'decision_mount_destination_duplicate'),
             ('Cannot connect to the Docker daemon at private-endpoint', 'docker_daemon_unavailable'),
             ('off-session daily selection rehearsal failed: selected strategy lacks canonical eligibility PRIVATE_ACCOUNT', 'offsession_strategy_ineligible'),
+            ('off-session daily selection rehearsal failed: historical deterministic Regime shadow did not validate the selector PRIVATE_ACCOUNT', 'offsession_shadow_recomputed_invalid'),
         ):
             with self.subTest(code=code):
                 result = daily.safe_activation_failure('', message)

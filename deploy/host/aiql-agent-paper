@@ -1088,7 +1088,7 @@ rehearse_agent_paper_decision() {
 }
 
 rehearse_offsession_daily_selection() {
-  local context_host_path="$1" release_id="$2" trading_date="$3" image result selector shadow configuration_lines configuration_source configuration_target market_root
+  local context_host_path="$1" release_id="$2" trading_date="$3" image result configuration_lines configuration_source configuration_target market_root
   local -a args
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   [[ "$trading_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 2
@@ -1116,27 +1116,14 @@ rehearse_offsession_daily_selection() {
   result=$(docker "${args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-offsession-selection \
     --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 \
     --task-context /run/aiql-context.json --trading-date "$trading_date") || return 1
-  printf '%s' "$result" | jq -e --arg day "$trading_date" '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance" and
-    .selector_version=="2.0.0" and .regime_spec_version=="2.1.0" and .active_regime_verified==true and
+  printf '%s' "$result" | jq -e --arg day "$trading_date" '.status=="passed" and .execution_scope=="isolated_selection_and_acceptance" and
+    .selector_version=="2.0.0" and .regime_binding_version=="2.1.0" and
     .strategy_eligibility_verified==true and (.decision_action=="enter" or .decision_action=="cash") and
     .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and
     .transaction_authority==false and .simulation==true and .live_effect=="none" and
-    .observation.regime_shadow_observation_schema_version==1 and .observation.status=="observed" and
-    .observation.trading_date==$day and .observation.source_product=="TX" and
-    (.observation.source_as_of | type=="string" and . < $day) and
-    .observation.spec_id=="tmf-daily-tx-source-two-dimensional" and .observation.spec_version=="2.1.0" and
-    .observation.spec_sha256=="4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa" and
-    (.observation.direction=="Bull" or .observation.direction=="Bear" or .observation.direction=="Sideway") and
-    (.observation.volatility=="Low" or .observation.volatility=="Normal" or .observation.volatility=="High") and
-    (.observation.evidence_sha256 | type=="string" and test("^[a-f0-9]{64}$")) and
-    .observation.active_regime_observed==true and .observation.active_direction==.observation.direction and
-    .observation.active_volatility==.observation.volatility and .observation.direction_match==true and
-    .observation.volatility_match==true and .observation.selector_effect=="none" and
-    .observation.paper_effect=="none" and .observation.live_effect=="none"' >/dev/null || return 1
-  selector=$(printf '%s' "$result" | jq -c 'del(.observation)') || return 1
-  shadow=$(printf '%s' "$result" | jq -c '{status:.observation.status,observation:.observation,transaction_authority:false,live_effect:"none"}') || return 1
-  printf 'Active selector rehearsal evidence %s\n' "$selector"
-  printf 'Regime shadow rehearsal evidence %s\n' "$shadow"
+    .replay_anchor==$day and (.replay_age_days | type=="number" and .>=0 and .<=7) and
+    .historical_regime_binding_verified==true and .canonical_shadow_reused==false' >/dev/null || return 1
+  printf 'Off-session selector replay evidence %s\n' "$result"
   echo "Daily selection zero-order off-session rehearsal passed release_id=$release_id trading_date=$trading_date"
 }
 

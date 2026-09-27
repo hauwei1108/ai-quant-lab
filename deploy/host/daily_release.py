@@ -209,7 +209,7 @@ def safe_activation_failure(stdout, stderr):
         error = envelope.get("error")
         if isinstance(error, dict) and re.fullmatch(r"(?:daily|experimental_paper|operational|release|paper|input|broker|context|sqlite|market|signal|strategy|schema|tool)_[a-z0-9_]{1,72}", str(error.get("code", ""))):
             result["error_code"] = error["code"]
-    known = {"Agent Paper control context is invalid": "control_context_invalid", "active Agent Paper context required": "capture_context_invalid", "Agent Paper SQLite is unavailable": "sqlite_unavailable", "market evidence unavailable": "market_evidence_unavailable", "bind source path does not exist": "decision_mount_source_missing", "Duplicate mount point": "decision_mount_destination_duplicate", "Cannot connect to the Docker daemon": "docker_daemon_unavailable", "canonical accepted proposal is unavailable": "offsession_proposal_unavailable", "canonical active Regime shadow is unavailable": "offsession_shadow_unavailable", "proposal does not match original input": "offsession_input_mismatch", "candidate daily Context is invalid": "offsession_context_invalid", "candidate roster differs from original day": "offsession_roster_mismatch", "selected strategy lacks canonical eligibility": "offsession_strategy_ineligible", "real Strategy evaluation failed": "offsession_strategy_failed", "real receiving gate failed": "offsession_receiver_failed"}
+    known = {"Agent Paper control context is invalid": "control_context_invalid", "active Agent Paper context required": "capture_context_invalid", "Agent Paper SQLite is unavailable": "sqlite_unavailable", "market evidence unavailable": "market_evidence_unavailable", "bind source path does not exist": "decision_mount_source_missing", "Duplicate mount point": "decision_mount_destination_duplicate", "Cannot connect to the Docker daemon": "docker_daemon_unavailable", "canonical accepted proposal is unavailable": "offsession_proposal_unavailable", "canonical active Regime shadow is unavailable": "offsession_shadow_unavailable", "historical deterministic Regime shadow did not validate the selector": "offsession_shadow_recomputed_invalid", "proposal does not match original input": "offsession_input_mismatch", "candidate daily Context is invalid": "offsession_context_invalid", "candidate roster differs from original day": "offsession_roster_mismatch", "selected strategy lacks canonical eligibility": "offsession_strategy_ineligible", "real Strategy evaluation failed": "offsession_strategy_failed", "real receiving gate failed": "offsession_receiver_failed"}
     for text, code in known.items():
         if text in stderr:
             result["error_code"] = code
@@ -336,6 +336,47 @@ def safe_active_selector_rehearsal(stdout):
     return matches[0] if len(matches) == 1 else None
 
 
+def safe_offsession_selector_rehearsal(stdout):
+    prefix = "Off-session selector replay evidence "
+    matches = []
+    for line in stdout.splitlines():
+        if not line.startswith(prefix):
+            continue
+        try:
+            value = json.loads(line[len(prefix):])
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(value, dict):
+            return None
+        try:
+            replay_date = date.fromisoformat(value.get("trading_date", ""))
+            anchor_date = date.fromisoformat(value.get("replay_anchor", ""))
+        except (TypeError, ValueError):
+            return None
+        age = value.get("replay_age_days")
+        if (value.get("status") != "passed" or value.get("execution_scope") != "isolated_selection_and_acceptance"
+                or value.get("selector_version") != "2.0.0" or value.get("regime_binding_version") != "2.1.0"
+                or value.get("decision_action") not in {"cash", "enter"}
+                or value.get("strategy_eligibility_verified") is not True
+                or SHA256.fullmatch(str(value.get("proposal_sha256", ""))) is None
+                or type(age) is not int or not 0 <= age <= 7 or (anchor_date - replay_date).days != age
+                or value.get("historical_regime_binding_verified") is not True
+                or value.get("canonical_shadow_reused") is not False
+                or value.get("broker_access") is not False or value.get("orders_submitted") != 0
+                or value.get("canonical_decision_changed") is not False
+                or value.get("transaction_authority") is not False
+                or value.get("simulation") is not True or value.get("live_effect") != "none"):
+            return None
+        matches.append({"status": "offsession_selector_replay_recorded",
+                        "replay_date": replay_date.isoformat(), "replay_anchor": anchor_date.isoformat(),
+                        "replay_age_days": age, "selector_version": "2.0.0",
+                        "regime_binding_version": "2.1.0", "decision_action": value["decision_action"],
+                        "proposal_sha256": value["proposal_sha256"], "broker_access": False,
+                        "orders_submitted": 0, "canonical_decision_changed": False,
+                        "transaction_authority": False, "simulation": True, "live_effect": "none"})
+    return matches[0] if len(matches) == 1 else None
+
+
 def safe_night_input_rehearsal(stdout):
     matches = []
     for line in stdout.splitlines():
@@ -449,11 +490,17 @@ class DailyHost(Host):
         if command[:2] == ("/usr/local/bin/aiql-agent-paper", "activate-daily"):
             selector_evidence = safe_active_selector_rehearsal(stdout)
             evidence = safe_regime_shadow_rehearsal(stdout)
+            offsession_evidence = safe_offsession_selector_rehearsal(stdout)
             night_evidence = safe_night_input_rehearsal(stdout) if len(command) == 4 else None
-            if selector_evidence is None or evidence is None or len(command) == 4 and night_evidence is None:
+            normal_valid = selector_evidence is not None and evidence is not None
+            offsession_valid = len(command) == 4 and offsession_evidence is not None
+            if (not normal_valid and not offsession_valid) or (len(command) == 4 and night_evidence is None):
                 raise RuntimeError("daily activation omitted validated active selector rehearsal evidence")
-            print(json.dumps(selector_evidence, separators=(",", ":")), flush=True)
-            print(json.dumps(evidence, separators=(",", ":")), flush=True)
+            if normal_valid:
+                print(json.dumps(selector_evidence, separators=(",", ":")), flush=True)
+                print(json.dumps(evidence, separators=(",", ":")), flush=True)
+            else:
+                print(json.dumps(offsession_evidence, separators=(",", ":")), flush=True)
             if night_evidence is not None:
                 print(json.dumps(night_evidence, separators=(",", ":")), flush=True)
         return stdout

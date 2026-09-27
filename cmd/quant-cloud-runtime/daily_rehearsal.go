@@ -15,8 +15,6 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
-const offsessionRegimeSpecSHA256 = "4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa"
-
 // Replay only selection -> actual Strategy Tool -> the real receiving gate.
 // Canonical SQLite is read-only. No Broker, Risk, order or live capability is used.
 func rehearseDailySelection(ctx context.Context, root, db, contextPath, proposalPath string) (map[string]any, error) {
@@ -145,7 +143,7 @@ func rehearseOffsessionDailySelection(ctx context.Context, root, db, contextPath
 			return nil, fmt.Errorf("rehearsal must not have credentials")
 		}
 	}
-	accepted, shadow, err := loadOffsessionCanonicalSelection(ctx, db, tradingDate)
+	accepted, replayDate, replayAgeDays, err := loadLatestOffsessionCanonicalSelection(ctx, db, tradingDate)
 	if err != nil {
 		return nil, err
 	}
@@ -162,42 +160,45 @@ func rehearseOffsessionDailySelection(ctx context.Context, root, db, contextPath
 	if err != nil {
 		return nil, err
 	}
-	result["execution_scope"] = "isolated_active_selection_and_acceptance"
+	if result["trading_date"] != replayDate {
+		return nil, fmt.Errorf("canonical replay trading date changed")
+	}
 	result["selector_version"] = "2.0.0"
-	result["regime_spec_version"] = "2.1.0"
-	result["active_regime_verified"] = true
-	result["observation"] = shadow
+	result["regime_binding_version"] = "2.1.0"
+	result["replay_anchor"] = tradingDate
+	result["replay_age_days"] = replayAgeDays
+	result["historical_regime_binding_verified"] = true
+	result["canonical_shadow_reused"] = false
 	result["transaction_authority"] = false
 	return result, nil
 }
 
-func loadOffsessionCanonicalSelection(ctx context.Context, db, tradingDate string) (opsruntime.AcceptedDailyDecision, opsruntime.DailyRegimeShadowObservation, error) {
-	day, err := time.ParseInLocation(time.DateOnly, tradingDate, paperday.Taipei())
-	if err != nil || day.Format(time.DateOnly) != tradingDate {
-		return opsruntime.AcceptedDailyDecision{}, opsruntime.DailyRegimeShadowObservation{}, fmt.Errorf("canonical replay trading date is invalid")
+func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate string) (opsruntime.AcceptedDailyDecision, string, int, error) {
+	anchor, err := time.ParseInLocation(time.DateOnly, anchorDate, paperday.Taipei())
+	if err != nil || anchor.Format(time.DateOnly) != anchorDate {
+		return opsruntime.AcceptedDailyDecision{}, "", 0, fmt.Errorf("canonical replay trading date is invalid")
 	}
 	store, err := opsruntime.OpenReadOnly(ctx, db)
 	if err != nil {
-		return opsruntime.AcceptedDailyDecision{}, opsruntime.DailyRegimeShadowObservation{}, err
+		return opsruntime.AcceptedDailyDecision{}, "", 0, err
 	}
 	defer store.Close()
-	accepted, found, err := store.AcceptedDailyDecision(ctx, tradingDate, agentpaper.PhasePremarket)
-	var proposal agentpaper.DailyProposal
-	if err != nil || !found || len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.SchemaVersion != 1 || proposal.TradingDate != tradingDate || proposal.Phase != agentpaper.PhasePremarket || proposal.Action != "select" || proposal.FallbackReason != "" {
-		return opsruntime.AcceptedDailyDecision{}, opsruntime.DailyRegimeShadowObservation{}, fmt.Errorf("canonical accepted proposal is unavailable")
+	for age := 0; age <= 7; age++ {
+		candidate := anchor.AddDate(0, 0, -age).Format(time.DateOnly)
+		accepted, found, readErr := store.AcceptedDailyDecision(ctx, candidate, agentpaper.PhasePremarket)
+		if readErr != nil {
+			return opsruntime.AcceptedDailyDecision{}, "", 0, readErr
+		}
+		if !found {
+			continue
+		}
+		var proposal agentpaper.DailyProposal
+		if len(accepted.ProposalBytes) == 0 || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil || proposal.SchemaVersion != 1 || proposal.TradingDate != candidate || proposal.Phase != agentpaper.PhasePremarket || proposal.Action != "select" || proposal.FallbackReason != "" {
+			continue
+		}
+		return accepted, candidate, age, nil
 	}
-	shadow, shadowFound, err := store.DailyRegimeShadow(ctx, tradingDate, accepted.ProposalBytes)
-	sourceDay, sourceErr := time.ParseInLocation(time.DateOnly, shadow.SourceAsOf, paperday.Taipei())
-	validSHA := func(value string) bool {
-		decoded, decodeErr := hex.DecodeString(value)
-		return decodeErr == nil && len(decoded) == sha256.Size
-	}
-	validDirection := shadow.Direction == "Bull" || shadow.Direction == "Bear" || shadow.Direction == "Sideway"
-	validVolatility := shadow.Volatility == "Low" || shadow.Volatility == "Normal" || shadow.Volatility == "High"
-	if err != nil || !shadowFound || shadow.SchemaVersion != 1 || shadow.Status != "observed" || shadow.TradingDate != tradingDate || shadow.SourceProduct != "TX" || sourceErr != nil || !sourceDay.Before(day) || shadow.SpecID != "tmf-daily-tx-source-two-dimensional" || shadow.SpecVersion != "2.1.0" || shadow.SpecSHA256 != offsessionRegimeSpecSHA256 || !validDirection || !validVolatility || !validSHA(shadow.EvidenceSHA256) || !shadow.ActiveRegimeObserved || shadow.ActiveDirection != shadow.Direction || shadow.ActiveVolatility != shadow.Volatility || shadow.DirectionMatch == nil || !*shadow.DirectionMatch || shadow.VolatilityMatch == nil || !*shadow.VolatilityMatch || shadow.SelectorEffect != "none" || shadow.PaperEffect != "none" || shadow.LiveEffect != "none" {
-		return opsruntime.AcceptedDailyDecision{}, opsruntime.DailyRegimeShadowObservation{}, fmt.Errorf("canonical active Regime shadow is unavailable")
-	}
-	return accepted, shadow, nil
+	return opsruntime.AcceptedDailyDecision{}, "", 0, fmt.Errorf("canonical accepted proposal is unavailable")
 }
 
 // rehearseActiveDailySelection validates the freshly produced selector output

@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,7 +13,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-func offsessionCanonicalFixture(t *testing.T, mutate func(map[string]any, *opsruntime.DailyRegimeShadowObservation)) (string, []byte) {
+func offsessionCanonicalFixture(t *testing.T, day string, mutate func(*agentpaper.DailyProposal)) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "runtime.sqlite3")
 	db, err := sql.Open("sqlite", path)
@@ -25,22 +23,13 @@ func offsessionCanonicalFixture(t *testing.T, mutate func(map[string]any, *opsru
 	if _, err = db.Exec("CREATE TABLE runtime_events(event_sequence INTEGER PRIMARY KEY,event_type TEXT,schedule_id TEXT,payload_json TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: "2026-09-24", Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: "A", StrategyVersion: "1.0.0", Rationale: "canonical fixture", InputSHA256: strings.Repeat("a", 64)}
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "select", StrategyID: "A", StrategyVersion: "1.0.0", Rationale: "canonical fixture", InputSHA256: strings.Repeat("a", 64)}
+	if mutate != nil {
+		mutate(&proposal)
+	}
 	proposalRaw, _ := json.Marshal(proposal)
 	acceptedRaw, _ := json.Marshal(opsruntime.AcceptedDailyDecision{InputBytes: []byte("{}"), DecisionBytes: []byte("{}"), ProposalBytes: proposalRaw})
-	match := true
-	shadow := opsruntime.DailyRegimeShadowObservation{SchemaVersion: 1, Status: "observed", TradingDate: "2026-09-24", SourceProduct: "TX", SourceAsOf: "2026-09-23", SpecID: "tmf-daily-tx-source-two-dimensional", SpecVersion: "2.1.0", SpecSHA256: offsessionRegimeSpecSHA256, Direction: "Bull", Volatility: "Normal", EvidenceSHA256: strings.Repeat("b", 64), ActiveRegimeObserved: true, ActiveDirection: "Bull", ActiveVolatility: "Normal", DirectionMatch: &match, VolatilityMatch: &match, SelectorEffect: "none", PaperEffect: "none", LiveEffect: "none"}
-	digest := sha256.Sum256(proposalRaw)
-	shadowPayload := map[string]any{"proposal_sha256": hex.EncodeToString(digest[:]), "observation": shadow}
-	if mutate != nil {
-		mutate(shadowPayload, &shadow)
-		shadowPayload["observation"] = shadow
-	}
-	shadowRaw, _ := json.Marshal(shadowPayload)
-	if _, err = db.Exec("INSERT INTO runtime_events VALUES(1,?,?,?)", "paper.daily_decision.accepted", "paper-decision-2026-09-24-premarket", string(acceptedRaw)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.Exec("INSERT INTO runtime_events VALUES(2,?,?,?)", "paper.regime_shadow.observed", "paper-regime-shadow-2026-09-24", string(shadowRaw)); err != nil {
+	if _, err = db.Exec("INSERT INTO runtime_events VALUES(1,?,?,?)", "paper.daily_decision.accepted", "paper-decision-"+day+"-premarket", string(acceptedRaw)); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -105,33 +94,23 @@ func TestOffsessionDailyRehearsalRequiresIsolationBeforeReadingAnyData(t *testin
 }
 
 func TestOffsessionCanonicalSelectionIsStrictAndReadOnly(t *testing.T) {
-	path, before := offsessionCanonicalFixture(t, nil)
-	accepted, shadow, err := loadOffsessionCanonicalSelection(context.Background(), path, "2026-09-24")
-	if err != nil || len(accepted.ProposalBytes) == 0 || shadow.SourceAsOf != "2026-09-23" || shadow.EvidenceSHA256 != strings.Repeat("b", 64) {
-		t.Fatalf("canonical replay evidence: accepted=%d shadow=%+v err=%v", len(accepted.ProposalBytes), shadow, err)
+	path, before := offsessionCanonicalFixture(t, "2026-09-23", nil)
+	accepted, replayDate, age, err := loadLatestOffsessionCanonicalSelection(context.Background(), path, "2026-09-24")
+	if err != nil || len(accepted.ProposalBytes) == 0 || replayDate != "2026-09-23" || age != 1 {
+		t.Fatalf("canonical replay evidence: accepted=%d date=%s age=%d err=%v", len(accepted.ProposalBytes), replayDate, age, err)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || string(before) != string(after) {
 		t.Fatalf("read-only canonical database changed: %v", err)
 	}
-	for name, mutate := range map[string]func(map[string]any, *opsruntime.DailyRegimeShadowObservation){
-		"proposal_hash": func(payload map[string]any, _ *opsruntime.DailyRegimeShadowObservation) {
-			payload["proposal_sha256"] = strings.Repeat("0", 64)
-		},
-		"not_observed": func(_ map[string]any, shadow *opsruntime.DailyRegimeShadowObservation) {
-			shadow.Status = "not_observed"
-			shadow.Reason = "fixture"
-		},
-		"regime_mismatch": func(_ map[string]any, shadow *opsruntime.DailyRegimeShadowObservation) {
-			shadow.ActiveDirection = "Bear"
-		},
-		"source_date": func(_ map[string]any, shadow *opsruntime.DailyRegimeShadowObservation) {
-			shadow.SourceAsOf = "2026-09-24"
-		},
+	for name, mutate := range map[string]func(*agentpaper.DailyProposal){
+		"direct_cash":   func(proposal *agentpaper.DailyProposal) { proposal.Action = "cash" },
+		"fallback":      func(proposal *agentpaper.DailyProposal) { proposal.FallbackReason = "input_unavailable" },
+		"date_mismatch": func(proposal *agentpaper.DailyProposal) { proposal.TradingDate = "2026-09-22" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			invalid, original := offsessionCanonicalFixture(t, mutate)
-			if _, _, replayErr := loadOffsessionCanonicalSelection(context.Background(), invalid, "2026-09-24"); replayErr == nil {
+			invalid, original := offsessionCanonicalFixture(t, "2026-09-23", mutate)
+			if _, _, _, replayErr := loadLatestOffsessionCanonicalSelection(context.Background(), invalid, "2026-09-24"); replayErr == nil {
 				t.Fatal("invalid canonical replay evidence was accepted")
 			}
 			observed, readErr := os.ReadFile(invalid)
@@ -147,8 +126,16 @@ func TestOffsessionCanonicalSelectionIsStrictAndReadOnly(t *testing.T) {
 	}
 	_, _ = db.Exec("CREATE TABLE runtime_events(event_sequence INTEGER PRIMARY KEY,event_type TEXT,schedule_id TEXT,payload_json TEXT)")
 	_ = db.Close()
-	if _, _, err = loadOffsessionCanonicalSelection(context.Background(), empty, "2026-09-24"); err == nil {
+	if _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), empty, "2026-09-24"); err == nil {
 		t.Fatal("missing accepted proposal was allowed")
+	}
+	stale, staleBefore := offsessionCanonicalFixture(t, "2026-09-15", nil)
+	if _, _, _, err = loadLatestOffsessionCanonicalSelection(context.Background(), stale, "2026-09-24"); err == nil {
+		t.Fatal("proposal older than seven days was allowed")
+	}
+	staleAfter, readErr := os.ReadFile(stale)
+	if readErr != nil || string(staleBefore) != string(staleAfter) {
+		t.Fatalf("stale replay changed canonical database: %v", readErr)
 	}
 }
 
