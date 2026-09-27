@@ -12372,16 +12372,32 @@ def load_operational_session_evidence(
         hour=8,
         minute=45,
     )
-    for contract in contracts:
+    expected_timestamps = {
+        (expected_start + timedelta(minutes=index)).isoformat()
+        for index in range(300)
+    }
+    for contract_index, contract in enumerate(contracts):
         if not isinstance(contract, dict):
             raise CliError(4, "operational_session_evidence_invalid", "營運契約證據無效")
         bars = contract.get("bars")
-        if not isinstance(bars, list) or len(bars) != 300 or contract.get("bar_count") != 300:
+        complete = contract_index == 0
+        if (not isinstance(bars, list) or not bars or contract.get("bar_count") != len(bars)
+                or contract.get("bar_coverage") != ("complete" if complete else "traded_bars")):
             raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒不完整")
+        observed_timestamps: list[str] = []
         for index, bar in enumerate(bars):
-            expected_timestamp = (expected_start + timedelta(minutes=index)).isoformat()
-            if not isinstance(bar, dict) or bar.get("timestamp") != expected_timestamp:
+            expected_timestamp = (expected_start + timedelta(minutes=index)).isoformat() if complete else None
+            if (not isinstance(bar, dict) or not isinstance(bar.get("timestamp"), str)
+                    or complete and bar.get("timestamp") != expected_timestamp):
                 raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒時間不連續")
+            observed_timestamps.append(bar["timestamp"])
+        if (len(observed_timestamps) != len(set(observed_timestamps))
+                or observed_timestamps != sorted(observed_timestamps)
+                or not set(observed_timestamps).issubset(expected_timestamps)
+                or complete and set(observed_timestamps) != expected_timestamps
+                or contract.get("first_bar_at") != observed_timestamps[0]
+                or contract.get("last_bar_at") != observed_timestamps[-1]):
+            raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒時間不連續")
         bars_hash = hashlib.sha256(
             json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -12411,6 +12427,7 @@ def load_operational_session_evidence(
                     "delivery_month",
                     "canonical_contract",
                     "bar_count",
+                    "bar_coverage",
                     "first_bar_at",
                     "last_bar_at",
                     "open",
@@ -12424,6 +12441,8 @@ def load_operational_session_evidence(
         )
     if month_indices[1] - month_indices[0] != 1:
         raise CliError(4, "operational_session_contract_pair_invalid", "營運契約月份不相鄰")
+    if int(contracts[1].get("bar_count", 0)) < 300 and float(contracts[0].get("volume", 0)) < float(contracts[1].get("volume", 0)):
+        raise CliError(4, "operational_session_front_contract_invalid", "營運明確近月成交量未高於次月")
     session_hash = hashlib.sha256(
         json.dumps(pair_material, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
     ).hexdigest()

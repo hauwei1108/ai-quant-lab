@@ -1773,6 +1773,7 @@ NIGHT_ERROR_CODES = {
     "day_session_evidence_unavailable", "session_kbars_invalid", "session_evidence_date_not_current",
     "session_evidence_rehearsal_date_invalid",
     "contract_not_found", "contracts_unavailable", "contract_pair_invalid", "contract_pair_not_adjacent",
+    "front_contract_volume_mismatch",
     "operational_session_evidence_missing", "operational_session_evidence_invalid",
     "operational_session_evidence_incomplete", "operational_session_evidence_hash_mismatch",
     "operational_session_evidence_aggregate_mismatch", "market_data_missing",

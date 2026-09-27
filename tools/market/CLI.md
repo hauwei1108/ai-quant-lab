@@ -437,8 +437,12 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 - `session-evidence`只在活動Context批准永豐正式行情唯讀登入時使用。它要求Agent先用
   `contracts`選定明確相鄰近月與次近月，不替Agent選約。
-- 每個契約必須唯一驗證恰好300根連續一分鐘K棒，bar 起始時間為08:45至13:44；
-  最後一根於13:45完成。Shioaji KBar timestamp依官方契約代表bar起始時間。
+- 明確近月必須唯一驗證恰好300根連續一分鐘K棒，bar 起始時間為08:45至13:44；
+  最後一根於13:45完成。次月只接受同一日盤範圍內、時間唯一且嚴格遞增的實際成交K棒，
+  並強制沿用近月完整grid已唯一確認的timestamp normalization；同批凌晨夜盤資料不能形成第二種映射。
+  因低流動性缺少未成交分鐘不冒充時間映射失敗。Shioaji KBar timestamp依官方契約代表bar起始時間。
+- 次月為稀疏成交K棒時，其日盤成交量不得高於明確R1近月；相等時沿用既有順序選近月，
+  完整次月維持原`front_series`語義。
   任一缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗即fail-closed。
 - `--max-attempts`最多3次，只重試可能恢復的資料依賴錯誤；契約、Context或權限錯誤不重試。
   這不等於Automation缺Start Ledger的排程重試。

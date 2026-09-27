@@ -7570,6 +7570,8 @@ def aggregate_complete_day_kbars(
     value: Any,
     *,
     trading_date: date,
+    require_complete: bool = True,
+    required_normalization: str | None = None,
 ) -> dict[str, Any]:
     raw = kbars_dict(value)
     candidate_rows: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
@@ -7587,6 +7589,8 @@ def aggregate_complete_day_kbars(
         for normalization, observed_at in historical_bar_time_candidates(
             source_timestamp
         ).items():
+            if required_normalization is not None and normalization != required_normalization:
+                continue
             if not (
                 observed_at.date() == trading_date
                 and time(8, 45) <= observed_at.time() <= time(13, 44)
@@ -7613,11 +7617,15 @@ def aggregate_complete_day_kbars(
         for index in range(300)
     ]
     expected_set = set(expected)
-    valid_modes = [
-        mode
-        for mode, rows in candidate_rows.items()
-        if mode not in duplicate_modes and set(rows) == expected_set
-    ]
+    valid_modes = []
+    for mode, rows in candidate_rows.items():
+        if mode in duplicate_modes:
+            continue
+        observed = set(rows)
+        if require_complete and observed == expected_set:
+            valid_modes.append(mode)
+        elif not require_complete and observed and observed.issubset(expected_set):
+            valid_modes.append(mode)
     if len(valid_modes) != 1:
         coverage = {
             mode: {
@@ -7642,7 +7650,7 @@ def aggregate_complete_day_kbars(
         for item in selected
         if item not in expected_set
     ]
-    if missing or unexpected or len(selected) != 300:
+    if require_complete and (missing or unexpected or len(selected) != 300):
         raise CliError(
             4,
             "day_session_incomplete",
@@ -7655,7 +7663,7 @@ def aggregate_complete_day_kbars(
                 "unexpected_count": len(unexpected),
             },
         )
-    bars = [selected[item] for item in expected]
+    bars = [selected[item] for item in expected if item in selected]
     bars_hash = hashlib.sha256(
         json.dumps(
             bars,
@@ -7666,6 +7674,7 @@ def aggregate_complete_day_kbars(
     ).hexdigest()
     return {
         "bar_count": len(bars),
+        "bar_coverage": "complete" if require_complete else "traded_bars",
         "first_bar_at": bars[0]["timestamp"],
         "last_bar_at": bars[-1]["timestamp"],
         "open": bars[0]["open"],
@@ -8021,6 +8030,8 @@ def fetch_complete_day_session(
     product: str,
     contract_code: str,
     trading_date: date,
+    require_complete: bool = True,
+    required_normalization: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     contract = resolve_futures_contract(api, product, contract_code)
     output = io.StringIO()
@@ -8035,6 +8046,8 @@ def fetch_complete_day_session(
     aggregate = aggregate_complete_day_kbars(
         kbars,
         trading_date=trading_date,
+        require_complete=require_complete,
+        required_normalization=required_normalization,
     )
     delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return contract, {
@@ -8121,6 +8134,8 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     product=product,
                     contract_code=next_code,
                     trading_date=trading_date,
+                    require_complete=False,
+                    required_normalization=near["timestamp_normalizations"][0],
                 )
                 near_index = contract_month_index(near["delivery_month"])
                 next_index = contract_month_index(next_contract["delivery_month"])
@@ -8133,6 +8148,12 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                         4,
                         "contract_pair_not_adjacent",
                         "Session Evidence近月與次近月不是相鄰月份",
+                    )
+                if int(next_contract["bar_count"]) < 300 and float(near["volume"]) < float(next_contract["volume"]):
+                    raise CliError(
+                        4,
+                        "front_contract_volume_mismatch",
+                        "Session Evidence明確近月成交量未高於次月",
                     )
                 contract_rows = [near, next_contract]
                 attempts.append(
@@ -8188,6 +8209,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 "delivery_month",
                 "canonical_contract",
                 "bar_count",
+                "bar_coverage",
                 "first_bar_at",
                 "last_bar_at",
                 "open",
@@ -8292,21 +8314,30 @@ def load_session_evidence_artifact(
         raise CliError(4, "session_evidence_invalid", "Session Evidence契約不完整")
     if trading_date is not None and data.get("date") != trading_date:
         raise CliError(4, "session_evidence_date_mismatch", "Session Evidence交易日不一致")
+    try:
+        evidence_day = date.fromisoformat(str(data.get("date", "")))
+    except ValueError as exc:
+        raise CliError(4, "session_evidence_date_invalid", "Session Evidence交易日無效") from exc
     pair_material: list[dict[str, Any]] = []
     month_indices: list[int] = []
-    for item in contracts:
+    expected_timestamps = {
+        (datetime.combine(evidence_day, time(8, 45), tzinfo=TAIPEI) + timedelta(minutes=index)).isoformat()
+        for index in range(300)
+    }
+    for contract_index, item in enumerate(contracts):
         if not isinstance(item, dict):
             raise CliError(4, "session_evidence_invalid", "Session Evidence契約資料無效")
         bars = item.get("bars")
-        if (
-            not isinstance(bars, list)
-            or len(bars) != 300
-            or item.get("bar_count") != 300
-            or item.get("first_bar_at")
-            != f"{data['date']}T08:45:00+08:00"
-            or item.get("last_bar_at")
-            != f"{data['date']}T13:44:00+08:00"
-        ):
+        complete = contract_index == 0
+        valid_bars = isinstance(bars, list) and all(isinstance(bar, dict) and isinstance(bar.get("timestamp"), str) for bar in bars)
+        timestamps = [bar["timestamp"] for bar in bars] if valid_bars else []
+        if (not isinstance(bars, list) or not bars or not valid_bars or not timestamps or item.get("bar_count") != len(bars)
+                or item.get("bar_coverage") != ("complete" if complete else "traded_bars")
+                or item.get("first_bar_at") != (timestamps[0] if timestamps else None)
+                or item.get("last_bar_at") != (timestamps[-1] if timestamps else None)
+                or len(timestamps) != len(set(timestamps)) or timestamps != sorted(timestamps)
+                or not set(timestamps).issubset(expected_timestamps)
+                or complete and (len(bars) != 300 or set(timestamps) != expected_timestamps)):
             raise CliError(4, "session_evidence_incomplete", "Session Evidence日盤K棒不完整")
         bars_hash = hashlib.sha256(
             json.dumps(
@@ -8330,6 +8361,7 @@ def load_session_evidence_artifact(
                     "delivery_month",
                     "canonical_contract",
                     "bar_count",
+                    "bar_coverage",
                     "first_bar_at",
                     "last_bar_at",
                     "open",
@@ -8343,6 +8375,8 @@ def load_session_evidence_artifact(
         )
     if month_indices[1] - month_indices[0] != 1:
         raise CliError(4, "session_evidence_contract_pair_invalid", "Session Evidence契約月份不相鄰")
+    if int(contracts[1].get("bar_count", 0)) < 300 and float(contracts[0].get("volume", 0)) < float(contracts[1].get("volume", 0)):
+        raise CliError(4, "session_evidence_front_contract_invalid", "Session Evidence明確近月成交量未高於次月")
     session_hash = hashlib.sha256(
         json.dumps(
             pair_material,

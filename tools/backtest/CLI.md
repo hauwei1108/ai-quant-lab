@@ -435,10 +435,12 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
 
 `--session-evidence`目前只允許`tx-day-price-shock-night-reversal`搭配
 `--allow-prospective-as-of`使用。Artifact必須位於受治理目錄，來源為永豐正式行情唯讀登入，
-近月與次近月月份相鄰，各有恰好300根bar起始時間08:45至13:44的連續一分鐘K棒
-（最後一根於13:45完成），且每層雜湊與OHLCV
+近月與次近月月份相鄰；近月有恰好300根bar起始時間08:45至13:44的連續一分鐘K棒
+（最後一根於13:45完成），次月只使用同範圍內唯一遞增的實際成交K棒，且每層雜湊與OHLCV
 彙總一致。這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
 績效回測。輸出會明示`operational_session_evidence_used`並綁定Artifact SHA-256。
+次月為稀疏成交K棒時，其成交量不得高於明確R1近月；相等時沿用既有順序選近月，
+完整次月維持原`front_series`語義。
 
 外資定位策略的 08:46 第一根 K 棒不是 `signal --session-evidence` 的輸入：Agent 在盤前先完成方向判斷，Go Runtime 再從 Paper manifest 的 `broker.entry_market` 取得已完成的一分鐘開盤觀察，套用 Signal 內的 `opening_gap_guard`。契約不同、觀察未完成、時間不是 08:46、資料過舊或跳空超標時都保持空手，Risk 與 Broker 不會收到新部位要求。歷史 `run` 則固定讀取 Market CLI 驗證的 immutable Shioaji TMFR1 分鐘 Snapshot：先依 Shioaji 官方結算日換月規則與已驗證歷史交易日解析 R1 當日交割月份，只有與策略選定月份相同時才可重播；月份不符或換月日無法唯一判定即保持現金。08:46 bar 的 open 只用於 gap guard，該 bar 完成後以 close 作為最早進場價，停損從 08:47 起依序重播，最晚以 13:45 close 歸零；缺少完整分鐘日亦保持現金。
 

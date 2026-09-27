@@ -1,5 +1,6 @@
 import importlib.util
 import base64
+import copy
 import gzip
 import hashlib
 import json
@@ -270,6 +271,7 @@ class TaifexClosingBidAskCoverageTests(unittest.TestCase):
 
 def operational_session_envelope(
     trading_date: date,
+    sparse_next: bool = False,
 ) -> dict:
     contracts = []
     start = datetime.combine(
@@ -283,6 +285,8 @@ def operational_session_envelope(
     ):
         bars = []
         for index in range(300):
+            if sparse_next and offset and index % 10:
+                continue
             open_value = 22000.0 + offset + index / 100
             bars.append(
                 {
@@ -291,7 +295,7 @@ def operational_session_envelope(
                     "high": open_value + 2,
                     "low": open_value - 2,
                     "close": open_value + 1,
-                    "volume": float(10 + index),
+                    "volume": float(10 + index) if offset == 0 else float(1 + index / 100),
                     "amount": float(1000 + index),
                     "source_timestamp_raw": str(index),
                     "timestamp_normalization": "taipei_wall_clock_epoch_repaired",
@@ -311,7 +315,8 @@ def operational_session_envelope(
                 "delivery_month": delivery_month,
                 "canonical_contract": f"TMF{delivery_month}",
                 "delivery_date": "",
-                "bar_count": 300,
+                "bar_count": len(bars),
+                "bar_coverage": "complete" if offset == 0 else "traded_bars",
                 "first_bar_at": bars[0]["timestamp"],
                 "last_bar_at": bars[-1]["timestamp"],
                 "open": bars[0]["open"],
@@ -335,6 +340,7 @@ def operational_session_envelope(
                 "delivery_month",
                 "canonical_contract",
                 "bar_count",
+                "bar_coverage",
                 "first_bar_at",
                 "last_bar_at",
                 "open",
@@ -374,6 +380,26 @@ def operational_session_envelope(
             "order_effect": "none",
         },
     }
+
+
+def refresh_operational_session_hashes(envelope: dict, *, refresh_aggregates: bool = True) -> None:
+    contracts = envelope["data"]["contracts"]
+    for contract in contracts:
+        bars = contract["bars"]
+        contract["bar_count"] = len(bars)
+        contract["first_bar_at"] = bars[0]["timestamp"] if bars else None
+        contract["last_bar_at"] = bars[-1]["timestamp"] if bars else None
+        contract["bars_sha256"] = hashlib.sha256(
+            json.dumps(bars,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()
+        ).hexdigest()
+        if bars and refresh_aggregates:
+            contract.update(open=bars[0]["open"],high=max(item["high"] for item in bars),
+                            low=min(item["low"] for item in bars),close=bars[-1]["close"],
+                            volume=sum(item["volume"] for item in bars))
+    pair = [{key:item[key] for key in ("code","delivery_month","canonical_contract","bar_count","bar_coverage","first_bar_at","last_bar_at","open","high","low","close","volume","bars_sha256")} for item in contracts]
+    envelope["data"]["session_sha256"] = hashlib.sha256(
+        json.dumps(pair,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()
+    ).hexdigest()
 
 
 class ProspectiveSignalWindowTests(unittest.TestCase):
@@ -12913,6 +12939,51 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
         self.assertEqual(loaded_path, path.resolve())
         self.assertRegex(loaded_hash, r"^[a-f0-9]{64}$")
 
+    def test_operational_session_loader_accepts_sparse_traded_bars_for_next_month(self):
+        trading_date = date(2026, 7, 30)
+        def load(value):
+            temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+            root=Path(temporary.name);evidence_root=root/"workspace/data/market/session-evidence";evidence_root.mkdir(parents=True)
+            path=evidence_root/"evidence.json";path.write_text(json.dumps(value,ensure_ascii=False),encoding="utf-8")
+            original_root,original_evidence_root=BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT
+            BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=root,evidence_root
+            try: return BACKTEST.load_operational_session_evidence(str(path),product="TMF",as_of=trading_date)[0]
+            finally: BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=original_root,original_evidence_root
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            evidence_root = root / "workspace" / "data" / "market" / "session-evidence"
+            evidence_root.mkdir(parents=True)
+            path = evidence_root / "sparse-next.json"
+            envelope = operational_session_envelope(trading_date, sparse_next=True)
+            path.write_text(json.dumps(envelope, ensure_ascii=False), encoding="utf-8")
+            original_root, original_evidence_root = BACKTEST.ROOT, BACKTEST.SESSION_EVIDENCE_ROOT
+            BACKTEST.ROOT, BACKTEST.SESSION_EVIDENCE_ROOT = root, evidence_root
+            try:
+                loaded, _, _ = BACKTEST.load_operational_session_evidence(str(path), product="TMF", as_of=trading_date)
+            finally:
+                BACKTEST.ROOT, BACKTEST.SESSION_EVIDENCE_ROOT = original_root, original_evidence_root
+        self.assertEqual(loaded["data"]["contracts"][0]["bar_count"], 300)
+        self.assertEqual(loaded["data"]["contracts"][1]["bar_count"], 30)
+        rows = BACKTEST.append_operational_day_session([], loaded)
+        self.assertTrue(BACKTEST.term_structure_series(rows, "day")[0]["complete"])
+        complete_front = BACKTEST.front_series(
+            BACKTEST.append_operational_day_session([], operational_session_envelope(trading_date)), "day"
+        )
+        sparse_front = BACKTEST.front_series(rows, "day")
+        self.assertEqual(sparse_front, complete_front)
+        self.assertEqual(sparse_front[0]["contract"], "202608")
+        tie=operational_session_envelope(trading_date,sparse_next=True)
+        near_volume=tie["data"]["contracts"][0]["volume"]
+        for bar in tie["data"]["contracts"][1]["bars"]: bar["volume"]=near_volume/len(tie["data"]["contracts"][1]["bars"])
+        refresh_operational_session_hashes(tie)
+        tie_front=BACKTEST.front_series(BACKTEST.append_operational_day_session([],load(tie)),"day")
+        self.assertEqual(tie_front[0]["contract"],"202608")
+        full_dominant=operational_session_envelope(trading_date)
+        for bar in full_dominant["data"]["contracts"][1]["bars"]: bar["volume"]=10000.0
+        refresh_operational_session_hashes(full_dominant)
+        dominant_front=BACKTEST.front_series(BACKTEST.append_operational_day_session([],load(full_dominant)),"day")
+        self.assertEqual(dominant_front[0]["contract"],"202609")
+
     def test_validated_operational_session_builds_eligible_day_observation(self):
         trading_date = date(2026, 7, 30)
         envelope = operational_session_envelope(trading_date)
@@ -12980,6 +13051,43 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
             raised.exception.error_code,
             "operational_session_evidence_incomplete",
         )
+
+    def test_operational_session_sparse_boundary_rejects_invalid_evidence(self):
+        trading_date=date(2026,7,30)
+        base=operational_session_envelope(trading_date,sparse_next=True)
+        def near_sparse(value): value["data"]["contracts"][0]["bars"].pop()
+        def next_empty(value): value["data"]["contracts"][1]["bars"].clear()
+        def next_duplicate(value): value["data"]["contracts"][1]["bars"][1]["timestamp"]=value["data"]["contracts"][1]["bars"][0]["timestamp"]
+        def next_reverse(value): value["data"]["contracts"][1]["bars"][0],value["data"]["contracts"][1]["bars"][1]=value["data"]["contracts"][1]["bars"][1],value["data"]["contracts"][1]["bars"][0]
+        def next_late(value): value["data"]["contracts"][1]["bars"][-1]["timestamp"]="2026-07-30T13:45:00+08:00"
+        def next_day(value): value["data"]["contracts"][1]["bars"][-1]["timestamp"]="2026-07-31T08:45:00+08:00"
+        def nonadjacent(value): value["data"]["contracts"][1].update(delivery_month="202610",canonical_contract="TMF202610")
+        def coverage(value): value["data"]["contracts"][1]["bar_coverage"]="complete"
+        def next_dominates(value):
+            for bar in value["data"]["contracts"][1]["bars"]: bar["volume"]=10000.0
+        for name,mutate in (("near_sparse",near_sparse),("next_empty",next_empty),("next_duplicate",next_duplicate),("next_reverse",next_reverse),("next_late",next_late),("next_day",next_day),("nonadjacent",nonadjacent),("coverage",coverage),("next_dominates",next_dominates)):
+            with self.subTest(name=name),tempfile.TemporaryDirectory() as temp_dir:
+                envelope=copy.deepcopy(base);mutate(envelope);refresh_operational_session_hashes(envelope)
+                root=Path(temp_dir);evidence_root=root/"workspace/data/market/session-evidence";evidence_root.mkdir(parents=True)
+                path=evidence_root/"invalid.json";path.write_text(json.dumps(envelope),encoding="utf-8")
+                original_root,original_evidence_root=BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT
+                BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=root,evidence_root
+                try:
+                    with self.assertRaises(BACKTEST.CliError): BACKTEST.load_operational_session_evidence(str(path),product="TMF",as_of=trading_date)
+                finally: BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=original_root,original_evidence_root
+        for name,mutate in (("hash",lambda value:value["data"]["contracts"][1].update(bars_sha256="0"*64)),("aggregate",lambda value:value["data"]["contracts"][1].update(close=1))):
+            with self.subTest(name=name),tempfile.TemporaryDirectory() as temp_dir:
+                envelope=copy.deepcopy(base);mutate(envelope)
+                # Bind the forged field into the outer pair hash so the inner validator must reject it.
+                pair=[{key:item[key] for key in ("code","delivery_month","canonical_contract","bar_count","bar_coverage","first_bar_at","last_bar_at","open","high","low","close","volume","bars_sha256")} for item in envelope["data"]["contracts"]]
+                envelope["data"]["session_sha256"]=hashlib.sha256(json.dumps(pair,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()).hexdigest()
+                root=Path(temp_dir);evidence_root=root/"workspace/data/market/session-evidence";evidence_root.mkdir(parents=True)
+                path=evidence_root/"invalid.json";path.write_text(json.dumps(envelope),encoding="utf-8")
+                original_root,original_evidence_root=BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT
+                BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=root,evidence_root
+                try:
+                    with self.assertRaises(BACKTEST.CliError): BACKTEST.load_operational_session_evidence(str(path),product="TMF",as_of=trading_date)
+                finally: BACKTEST.ROOT,BACKTEST.SESSION_EVIDENCE_ROOT=original_root,original_evidence_root
 
 
 class OfficialUsRiskLoaderTests(unittest.TestCase):

@@ -5752,6 +5752,7 @@ class MarketCliTest(unittest.TestCase):
         )
 
         self.assertEqual(aggregate["bar_count"], 300)
+        self.assertEqual(aggregate["bar_coverage"], "complete")
         self.assertEqual(
             aggregate["first_bar_at"],
             "2026-07-30T08:45:00+08:00",
@@ -5788,6 +5789,27 @@ class MarketCliTest(unittest.TestCase):
             raised.exception.error_code,
             "day_session_timestamp_mapping_invalid",
         )
+
+        sparse = complete_day_kbars(trading_date, start_minute=45)
+        sparse = {key: values[::10] for key, values in sparse.items()}
+        traded = market_cli.aggregate_complete_day_kbars(
+            sparse,
+            trading_date=trading_date,
+            require_complete=False,
+        )
+        self.assertEqual(traded["bar_count"], 30)
+        self.assertEqual(traded["bar_coverage"], "traded_bars")
+        self.assertEqual(traded["first_bar_at"], "2026-07-30T08:45:00+08:00")
+        self.assertEqual(traded["last_bar_at"], "2026-07-30T13:35:00+08:00")
+        night_at=datetime.combine(trading_date,datetime.min.time(),tzinfo=market_cli.TAIPEI).replace(hour=1)
+        night_raw={"ts":[int(night_at.replace(tzinfo=market_cli.UTC).timestamp()*1_000_000_000)],
+                   "Open":[21900.0],"High":[21902.0],"Low":[21898.0],"Close":[21901.0],"Volume":[1],"Amount":[1]}
+        mixed=combined_kbars(sparse,night_raw)
+        with self.assertRaises(market_cli.CliError):
+            market_cli.aggregate_complete_day_kbars(mixed,trading_date=trading_date,require_complete=False)
+        inherited=market_cli.aggregate_complete_day_kbars(mixed,trading_date=trading_date,require_complete=False,
+                                                          required_normalization="taipei_wall_clock_epoch_repaired")
+        self.assertEqual(inherited["bar_count"],30)
 
     def test_finmind_sync_preserves_same_range_snapshots_and_latest_wins(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -5922,10 +5944,15 @@ class MarketCliTest(unittest.TestCase):
                 delivery_date="2026/09/16",
             )
             group = SimpleNamespace(TMFH6=near, TMFI6=next_contract)
+            sparse_next = complete_day_kbars(date(2026, 7, 30), close_offset=10, start_minute=45)
+            sparse_next = {key: values[::10] for key, values in sparse_next.items()}
+            night_at=datetime(2026,7,30,1,0,tzinfo=market_cli.TAIPEI)
+            sparse_next=combined_kbars(sparse_next,{"ts":[int(night_at.replace(tzinfo=market_cli.UTC).timestamp()*1_000_000_000)],
+                "Open":[21900.0],"High":[21902.0],"Low":[21898.0],"Close":[21901.0],"Volume":[1],"Amount":[1]})
             kbars_calls = [
                 {key: values[:-1] for key, values in complete_day_kbars(date(2026, 7, 30), start_minute=45).items()},
                 complete_day_kbars(date(2026, 7, 30), start_minute=45),
-                complete_day_kbars(date(2026, 7, 30), close_offset=10, start_minute=45),
+                sparse_next,
             ]
             api = SimpleNamespace(
                 Contracts=SimpleNamespace(
@@ -5984,8 +6011,18 @@ class MarketCliTest(unittest.TestCase):
                     )
                     self.assertEqual(loaded["data"]["contracts"][0]["first_bar_at"], "2026-07-30T08:45:00+08:00")
                     self.assertEqual(loaded["data"]["contracts"][0]["last_bar_at"], "2026-07-30T13:44:00+08:00")
+                    self.assertEqual(loaded["data"]["contracts"][1]["bar_count"], 30)
+                    self.assertEqual(loaded["data"]["contracts"][1]["bar_coverage"], "traded_bars")
                     self.assertEqual(loaded_path, artifact.resolve())
                     self.assertRegex(loaded_hash, r"^[a-f0-9]{64}$")
+                    invalid=json.loads(json.dumps(envelope));next_item=invalid["data"]["contracts"][1]
+                    next_item.update(bars=[{}],bar_count=1,first_bar_at=None,last_bar_at=None)
+                    next_item["bars_sha256"]=hashlib.sha256(json.dumps(next_item["bars"],ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()).hexdigest()
+                    pair=[{key:item[key] for key in ("code","delivery_month","canonical_contract","bar_count","bar_coverage","first_bar_at","last_bar_at","open","high","low","close","volume","bars_sha256")} for item in invalid["data"]["contracts"]]
+                    invalid["data"]["session_sha256"]=hashlib.sha256(json.dumps(pair,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()).hexdigest()
+                    artifact.write_text(json.dumps(invalid),encoding="utf-8")
+                    with self.assertRaises(market_cli.CliError):
+                        market_cli.load_session_evidence_artifact(str(artifact),product="TMF",trading_date="2026-07-30")
             finally:
                 (
                     market_cli.REPOSITORY_ROOT,

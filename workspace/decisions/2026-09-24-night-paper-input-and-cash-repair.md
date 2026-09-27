@@ -11,7 +11,12 @@ Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。�
 - `market session-evidence` 使用既有 Host Gateway，保留秘密隔離。
 - Shioaji KBar timestamp 依官方契約為bar起始時間；完整日盤固定驗證08:45至13:44
   共300根，最後一根於13:45完成。Market產生端與Backtest讀取端使用同一契約，
-  不降低完整根數、時間連續性、雜湊或OHLCV檢查。
+  不降低明確近月的完整根數、時間連續性、雜湊或OHLCV檢查。
+- 明確近月仍須完整300根；相鄰次月只使用同一日盤grid內唯一遞增的實際成交K棒，
+  並沿用近月完整grid確認的timestamp normalization，排除同批凌晨夜盤形成的替代映射；
+  不把低流動性造成的未成交分鐘誤判為時間映射錯誤，也不允許次月取代明確近月。
+  因Regime的`front_series`仍依日成交量選約，稀疏次月只有成交量高於R1近月才拒絕；
+  相等與完整次月沿用既有語義，不修改凍結的選約、Regime、Signal或expiry規則。
 - 驗證後的 flat 正常 cash；非 flat 才檢查原凍結的進場資格，不能由 cash 取得交易權限。
 - Portfolio wrapper 接回日誌上傳；只保存固定階段／白名單錯誤碼及既有 SQLite 去敏鏡像。
   跨午夜／假日事件保留原 exchange trading date，不讓 Host 診斷冒充正式交易 Evidence。
