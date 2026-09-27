@@ -204,6 +204,52 @@ timeout() { cat >"$CAPTURE"; return 73; }
             self.assertEqual(completed.returncode,0,completed.stderr)
             self.assertEqual(completed.stdout.strip(),"2026-09-29")
 
+    def test_offsession_selector_rehearsal_has_no_network_broker_or_order_capability(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function=source[source.index("rehearse_offsession_daily_selection() {"):source.index("cleanup_agent_paper_day() {")]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/"deployments").mkdir()
+            (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
+            market_root=root/"paper/workspace/data/market/fixture";market_root.mkdir(parents=True)
+            context=root/"context.json";context.write_text("{}")
+            payload={
+                "status":"passed","execution_scope":"isolated_active_selection_and_acceptance",
+                "selector_version":"2.0.0","regime_spec_version":"2.1.0",
+                "active_regime_verified":True,"strategy_eligibility_verified":True,
+                "decision_action":"cash","proposal_sha256":"b"*64,"broker_access":False,
+                "orders_submitted":0,"canonical_decision_changed":False,
+                "transaction_authority":False,"simulation":True,"live_effect":"none",
+                "observation":{"regime_shadow_observation_schema_version":1,"status":"observed",
+                    "trading_date":"2026-09-24","source_product":"TX","source_as_of":"2026-09-23",
+                    "spec_id":"tmf-daily-tx-source-two-dimensional","spec_version":"2.1.0",
+                    "spec_sha256":"4ec3edd75f651af90de90c9ba859f20ff8a0a790346be84312e8b14456c78efa","direction":"Bull","volatility":"Normal",
+                    "evidence_sha256":"d"*64,"active_regime_observed":True,
+                    "active_direction":"Bull","active_volatility":"Normal",
+                    "direction_match":True,"volatility_match":True,
+                    "selector_effect":"none","paper_effect":"none","live_effect":"none"},
+            }
+            function=function.replace("/srv/aiql/",root.as_posix()+"/").replace("/usr/local/bin/aiql-host","aiql_host")
+            script=r'''set -euo pipefail
+PAPER_CONTAINER=isolated
+read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/fixture); }
+aiql_host() { :; }
+add_daily_roster_mount() { :; }
+docker() { printf 'docker:%s\n' "$*" >>"$TRACE"; printf '%s' "$PAYLOAD"; }
+''' + function + '\nrehearse_offsession_daily_selection "$CONTEXT" release-r5 2026-09-24\n'
+            scenario=root/"offsession.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+            completed=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,TRACE=str(root/"trace"),PAYLOAD=json.dumps(payload),CONTEXT=str(context)),capture_output=True,text=True,timeout=5)
+            trace=(root/"trace").read_text()
+            self.assertEqual(completed.returncode,0,completed.stderr+trace)
+            self.assertIn("Active selector rehearsal evidence",completed.stdout)
+            self.assertIn("Regime shadow rehearsal evidence",completed.stdout)
+            self.assertIn("--network none",trace)
+            self.assertIn("--tmpfs /opt/aiql/workspace/signals:",trace)
+            self.assertIn("--tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:",trace)
+            self.assertIn("dst=/opt/aiql/workspace/data/market/fixture,readonly",trace)
+            self.assertIn("rehearse-offsession-selection",trace)
+            self.assertNotIn("quant-host-tool",trace)
+            self.assertNotIn("order",trace.lower())
+
     def test_activation_helper_skips_normal_release_and_propagates_required_failure(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         helper=source[source.index("activate_daily_night_rehearsal() {"):source.index("portfolio_tick() {")]

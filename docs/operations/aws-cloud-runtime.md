@@ -118,6 +118,8 @@ CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQL
 即使得到 long／short，也只回傳驗證結果。恢復排程另走既有零部位／零掛單切版流程。
 當日修復跨日後，唯讀演練可回看最近七日內的已完成日盤；這個明確模式只產生演練
 收據，不能由歷史資料建立正式訊號、交易 Cycle 或委託。
+跨日切版的日盤 selector／receiver gate 會在無網路、無秘密、無 Broker 的候選容器重播同日
+canonical accepted input／proposal 及 Regime shadow；不把休市日偽裝成新的交易日，也不改寫 SQLite。
 若 safe-close 已移除活動 Context，下一候選只能由請求明確指定的前一候選 Context 延續；
 Host 會驗證前一候選 metadata、release、唯一 context path 及 SHA-256，不能從歷史目錄猜測來源。
 
