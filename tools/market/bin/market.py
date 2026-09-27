@@ -8198,6 +8198,12 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 "last_error_code": (
                     last_error.error_code if last_error is not None else "unknown"
                 ),
+                "last_error_details": (
+                    last_error.details
+                    if last_error is not None
+                    and last_error.error_code == "day_session_timestamp_mapping_invalid"
+                    else {}
+                ),
             },
         )
 

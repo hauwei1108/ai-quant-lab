@@ -288,7 +288,8 @@ class NightDiagnosticTests(unittest.TestCase):
         self.assertTrue(all(e["service_status"]==1 for e in events))
 
     def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
-        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","private":"PRIVATE_SECRET"}}},"day_session_timestamp_mapping_invalid"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":["PRIVATE_SECRET"]}}},"day_session_evidence_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
+        diagnostic={"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","last_error_details":{"candidate_coverage":{"unix_epoch":{"bar_count":299,"missing_count":1,"unexpected_count":0,"duplicate":False},"PRIVATE_SECRET":{"bar_count":300,"missing_count":0,"unexpected_count":0,"duplicate":False}}},"private":"PRIVATE_SECRET"}}}
+        for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),(diagnostic,"day_session_timestamp_mapping_invalid"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":["PRIVATE_SECRET"]}}},"day_session_evidence_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
             with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
                 self.assertEqual(self.uploader.record_stage("night_signal","failed","2026-09-29"),0)
             path=max(self.uploader.SAFE_SPOOL_DIR.glob("*.json"),key=lambda p:p.stat().st_mtime_ns)
@@ -298,6 +299,9 @@ class NightDiagnosticTests(unittest.TestCase):
             self.assertEqual(event["trading_date"],"2026-09-29")
             self.assertNotIn("PRIVATE_SECRET",raw)
             self.assertNotIn("operation_log_schema_version",raw)
+            if payload is diagnostic:
+                self.assertEqual(event["details"]["candidate_coverage"]["unix_epoch"]["bar_count"],299)
+                self.assertNotIn("PRIVATE_SECRET",event["details"]["candidate_coverage"])
         before=len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json")))
         self.uploader.record_stage("PRIVATE_SECRET","failed","2026-09-29")
         self.uploader.record_stage("night_signal","failed","2026-99-99")

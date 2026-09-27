@@ -2136,6 +2136,7 @@ def record_stage(stage, status, exchange_date):
     code = error.get("code") if isinstance(error, dict) else None
     details = error.get("details") if isinstance(error, dict) else None
     nested = details.get("last_error_code") if isinstance(details, dict) else None
+    nested_details = details.get("last_error_details") if isinstance(details, dict) else None
     if code == "day_session_evidence_unavailable" and isinstance(nested, str) and nested in NIGHT_ERROR_CODES:
         code = nested
     if not isinstance(code, str) or code not in NIGHT_ERROR_CODES:
@@ -2148,6 +2149,20 @@ def record_stage(stage, status, exchange_date):
              "occurred_at": at.replace(microsecond=0).isoformat().replace("+00:00", "Z")}
     if status == "failed":
         event["error_code"] = code
+        coverage = nested_details.get("candidate_coverage") if isinstance(nested_details, dict) else None
+        safe_coverage = {}
+        if isinstance(coverage, dict):
+            for mode in ("unix_epoch", "taipei_wall_clock_epoch_repaired", "iso_or_datetime"):
+                row = coverage.get(mode)
+                if not isinstance(row, dict):
+                    continue
+                values = {key: row.get(key) for key in ("bar_count", "missing_count", "unexpected_count")}
+                duplicate = row.get("duplicate")
+                if (all(type(value) is int and 0 <= value <= 10000 for value in values.values())
+                        and type(duplicate) is bool):
+                    safe_coverage[mode] = {**values, "duplicate": duplicate}
+        if safe_coverage:
+            event["details"] = {"candidate_coverage": safe_coverage}
     batch = json.dumps([{"timestamp": int(at.timestamp()*1000), "message": json.dumps(event, separators=(",", ":"))}], separators=(",", ":")).encode()
     def write():
         safe_spool_files()
