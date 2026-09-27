@@ -13052,10 +13052,57 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
             "operational_session_evidence_incomplete",
         )
 
+    def test_operational_session_loader_accepts_one_bounded_interior_gap(self):
+        trading_date = date(2026, 7, 30)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            evidence_root = root / "workspace" / "data" / "market" / "session-evidence"
+            evidence_root.mkdir(parents=True)
+            path = evidence_root / "bounded-sparse.json"
+            envelope = operational_session_envelope(trading_date)
+            envelope["data"]["contracts"][0]["bars"].pop(120)
+            envelope["data"]["contracts"][0]["bar_coverage"] = "bounded_sparse"
+            refresh_operational_session_hashes(envelope)
+            path.write_text(json.dumps(envelope, ensure_ascii=False), encoding="utf-8")
+            original_root = BACKTEST.ROOT
+            original_evidence_root = BACKTEST.SESSION_EVIDENCE_ROOT
+            BACKTEST.ROOT = root
+            BACKTEST.SESSION_EVIDENCE_ROOT = evidence_root
+            try:
+                loaded, loaded_path, _ = BACKTEST.load_operational_session_evidence(
+                    str(path),
+                    product="TMF",
+                    as_of=trading_date,
+                )
+            finally:
+                BACKTEST.ROOT = original_root
+                BACKTEST.SESSION_EVIDENCE_ROOT = original_evidence_root
+        self.assertEqual(loaded["data"]["contracts"][0]["bar_count"], 299)
+        self.assertEqual(loaded["data"]["contracts"][0]["bar_coverage"], "bounded_sparse")
+        self.assertEqual(loaded_path, path.resolve())
+
     def test_operational_session_sparse_boundary_rejects_invalid_evidence(self):
         trading_date=date(2026,7,30)
         base=operational_session_envelope(trading_date,sparse_next=True)
         def near_sparse(value): value["data"]["contracts"][0]["bars"].pop()
+        def near_two_gaps(value):
+            bars=value["data"]["contracts"][0]["bars"];bars.pop(121);bars.pop(120)
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
+        def near_missing_open(value):
+            value["data"]["contracts"][0]["bars"].pop(0)
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
+        def near_missing_close(value):
+            value["data"]["contracts"][0]["bars"].pop()
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
+        def near_duplicate(value):
+            bars=value["data"]["contracts"][0]["bars"];bars.pop(200);bars[121]["timestamp"]=bars[120]["timestamp"]
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
+        def near_reverse(value):
+            bars=value["data"]["contracts"][0]["bars"];bars.pop(200);bars[120],bars[121]=bars[121],bars[120]
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
+        def near_outside_grid(value):
+            bars=value["data"]["contracts"][0]["bars"];bars.pop(200);bars[120]["timestamp"]="2026-07-30T13:45:00+08:00"
+            value["data"]["contracts"][0]["bar_coverage"]="bounded_sparse"
         def next_empty(value): value["data"]["contracts"][1]["bars"].clear()
         def next_duplicate(value): value["data"]["contracts"][1]["bars"][1]["timestamp"]=value["data"]["contracts"][1]["bars"][0]["timestamp"]
         def next_reverse(value): value["data"]["contracts"][1]["bars"][0],value["data"]["contracts"][1]["bars"][1]=value["data"]["contracts"][1]["bars"][1],value["data"]["contracts"][1]["bars"][0]
@@ -13065,7 +13112,7 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
         def coverage(value): value["data"]["contracts"][1]["bar_coverage"]="complete"
         def next_dominates(value):
             for bar in value["data"]["contracts"][1]["bars"]: bar["volume"]=10000.0
-        for name,mutate in (("near_sparse",near_sparse),("next_empty",next_empty),("next_duplicate",next_duplicate),("next_reverse",next_reverse),("next_late",next_late),("next_day",next_day),("nonadjacent",nonadjacent),("coverage",coverage),("next_dominates",next_dominates)):
+        for name,mutate in (("near_sparse",near_sparse),("near_two_gaps",near_two_gaps),("near_missing_open",near_missing_open),("near_missing_close",near_missing_close),("near_duplicate",near_duplicate),("near_reverse",near_reverse),("near_outside_grid",near_outside_grid),("next_empty",next_empty),("next_duplicate",next_duplicate),("next_reverse",next_reverse),("next_late",next_late),("next_day",next_day),("nonadjacent",nonadjacent),("coverage",coverage),("next_dominates",next_dominates)):
             with self.subTest(name=name),tempfile.TemporaryDirectory() as temp_dir:
                 envelope=copy.deepcopy(base);mutate(envelope);refresh_operational_session_hashes(envelope)
                 root=Path(temp_dir);evidence_root=root/"workspace/data/market/session-evidence";evidence_root.mkdir(parents=True)

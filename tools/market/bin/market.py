@@ -7572,7 +7572,12 @@ def aggregate_complete_day_kbars(
     trading_date: date,
     require_complete: bool = True,
     required_normalization: str | None = None,
+    maximum_missing_bars: int = 0,
 ) -> dict[str, Any]:
+    if maximum_missing_bars not in {0, 1} or (
+        not require_complete and maximum_missing_bars != 0
+    ):
+        raise ValueError("maximum_missing_bars must be zero or one for complete-day evidence")
     raw = kbars_dict(value)
     candidate_rows: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
     duplicate_modes: set[str] = set()
@@ -7622,7 +7627,14 @@ def aggregate_complete_day_kbars(
         if mode in duplicate_modes:
             continue
         observed = set(rows)
-        if require_complete and observed == expected_set:
+        missing_count = len(expected_set - observed)
+        if (
+            require_complete
+            and observed.issubset(expected_set)
+            and missing_count <= maximum_missing_bars
+            and expected[0] in observed
+            and expected[-1] in observed
+        ):
             valid_modes.append(mode)
         elif not require_complete and observed and observed.issubset(expected_set):
             valid_modes.append(mode)
@@ -7650,7 +7662,12 @@ def aggregate_complete_day_kbars(
         for item in selected
         if item not in expected_set
     ]
-    if require_complete and (missing or unexpected or len(selected) != 300):
+    if require_complete and (
+        len(missing) > maximum_missing_bars
+        or unexpected
+        or expected[0] not in selected
+        or expected[-1] not in selected
+    ):
         raise CliError(
             4,
             "day_session_incomplete",
@@ -7674,7 +7691,13 @@ def aggregate_complete_day_kbars(
     ).hexdigest()
     return {
         "bar_count": len(bars),
-        "bar_coverage": "complete" if require_complete else "traded_bars",
+        "bar_coverage": (
+            "complete"
+            if require_complete and not missing
+            else "bounded_sparse"
+            if require_complete
+            else "traded_bars"
+        ),
         "first_bar_at": bars[0]["timestamp"],
         "last_bar_at": bars[-1]["timestamp"],
         "open": bars[0]["open"],
@@ -8032,6 +8055,7 @@ def fetch_complete_day_session(
     trading_date: date,
     require_complete: bool = True,
     required_normalization: str | None = None,
+    maximum_missing_bars: int = 0,
 ) -> tuple[Any, dict[str, Any]]:
     contract = resolve_futures_contract(api, product, contract_code)
     output = io.StringIO()
@@ -8048,6 +8072,7 @@ def fetch_complete_day_session(
         trading_date=trading_date,
         require_complete=require_complete,
         required_normalization=required_normalization,
+        maximum_missing_bars=maximum_missing_bars,
     )
     delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return contract, {
@@ -8128,6 +8153,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     product=product,
                     contract_code=near_code,
                     trading_date=trading_date,
+                    maximum_missing_bars=1,
                 )
                 _, next_contract = fetch_complete_day_session(
                     api,
@@ -8337,13 +8363,25 @@ def load_session_evidence_artifact(
         complete = contract_index == 0
         valid_bars = isinstance(bars, list) and all(isinstance(bar, dict) and isinstance(bar.get("timestamp"), str) for bar in bars)
         timestamps = [bar["timestamp"] for bar in bars] if valid_bars else []
+        near_coverage_valid = (
+            item.get("bar_coverage") == "complete"
+            and len(timestamps) == 300
+            and set(timestamps) == expected_timestamps
+        ) or (
+            item.get("bar_coverage") == "bounded_sparse"
+            and len(timestamps) == 299
+            and set(timestamps).issubset(expected_timestamps)
+            and timestamps[0] == min(expected_timestamps)
+            and timestamps[-1] == max(expected_timestamps)
+        )
         if (not isinstance(bars, list) or not bars or not valid_bars or not timestamps or item.get("bar_count") != len(bars)
-                or item.get("bar_coverage") != ("complete" if complete else "traded_bars")
+                or complete and not near_coverage_valid
+                or not complete and item.get("bar_coverage") != "traded_bars"
                 or item.get("first_bar_at") != (timestamps[0] if timestamps else None)
                 or item.get("last_bar_at") != (timestamps[-1] if timestamps else None)
                 or len(timestamps) != len(set(timestamps)) or timestamps != sorted(timestamps)
                 or not set(timestamps).issubset(expected_timestamps)
-                or complete and (len(bars) != 300 or set(timestamps) != expected_timestamps)):
+        ):
             raise CliError(4, "session_evidence_incomplete", "Session Evidence日盤K棒不完整")
         bars_hash = hashlib.sha256(
             json.dumps(

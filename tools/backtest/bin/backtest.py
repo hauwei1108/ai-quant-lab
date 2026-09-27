@@ -12381,20 +12381,33 @@ def load_operational_session_evidence(
             raise CliError(4, "operational_session_evidence_invalid", "營運契約證據無效")
         bars = contract.get("bars")
         complete = contract_index == 0
+        near_coverage_valid = isinstance(bars, list) and (
+            contract.get("bar_coverage") == "complete" and len(bars) == 300
+            or contract.get("bar_coverage") == "bounded_sparse" and len(bars) == 299
+        )
         if (not isinstance(bars, list) or not bars or contract.get("bar_count") != len(bars)
-                or contract.get("bar_coverage") != ("complete" if complete else "traded_bars")):
+                or complete and not near_coverage_valid
+                or not complete and contract.get("bar_coverage") != "traded_bars"):
             raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒不完整")
         observed_timestamps: list[str] = []
-        for index, bar in enumerate(bars):
-            expected_timestamp = (expected_start + timedelta(minutes=index)).isoformat() if complete else None
-            if (not isinstance(bar, dict) or not isinstance(bar.get("timestamp"), str)
-                    or complete and bar.get("timestamp") != expected_timestamp):
+        for bar in bars:
+            if not isinstance(bar, dict) or not isinstance(bar.get("timestamp"), str):
                 raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒時間不連續")
             observed_timestamps.append(bar["timestamp"])
+        near_timestamps_valid = (
+            contract.get("bar_coverage") == "complete"
+            and set(observed_timestamps) == expected_timestamps
+        ) or (
+            contract.get("bar_coverage") == "bounded_sparse"
+            and len(observed_timestamps) == 299
+            and set(observed_timestamps).issubset(expected_timestamps)
+            and observed_timestamps[0] == min(expected_timestamps)
+            and observed_timestamps[-1] == max(expected_timestamps)
+        )
         if (len(observed_timestamps) != len(set(observed_timestamps))
                 or observed_timestamps != sorted(observed_timestamps)
                 or not set(observed_timestamps).issubset(expected_timestamps)
-                or complete and set(observed_timestamps) != expected_timestamps
+                or complete and not near_timestamps_valid
                 or contract.get("first_bar_at") != observed_timestamps[0]
                 or contract.get("last_bar_at") != observed_timestamps[-1]):
             raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒時間不連續")
