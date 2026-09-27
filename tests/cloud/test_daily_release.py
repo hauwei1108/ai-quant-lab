@@ -283,6 +283,7 @@ class DailyMigrationTests(unittest.TestCase):
             ('bind source path does not exist: /private/account', 'decision_mount_source_missing'),
             ('Duplicate mount point: /private/account', 'decision_mount_destination_duplicate'),
             ('Cannot connect to the Docker daemon at private-endpoint', 'docker_daemon_unavailable'),
+            ('off-session daily selection rehearsal failed: selected strategy lacks canonical eligibility PRIVATE_ACCOUNT', 'offsession_strategy_ineligible'),
         ):
             with self.subTest(code=code):
                 result = daily.safe_activation_failure('', message)
