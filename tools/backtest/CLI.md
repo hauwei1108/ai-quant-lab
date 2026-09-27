@@ -435,9 +435,10 @@ Sideway Low／Normal、收盤價差達 prior-only 第 80 百分位且當日 TX o
 
 `--session-evidence`目前只允許`tx-day-price-shock-night-reversal`搭配
 `--allow-prospective-as-of`使用。Artifact必須位於受治理目錄，來源為永豐正式行情唯讀登入，
-近月與次近月月份相鄰；近月有恰好300根bar起始時間08:45至13:44的連續一分鐘K棒
-（最後一根於13:45完成），次月只使用同範圍內唯一遞增的實際成交K棒，且每層雜湊與OHLCV
-彙總一致。這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
+近月與次近月月份相鄰；上游 bar 起始或 bar 結束 timestamp 必須唯一還原為08:45至13:44
+的 canonical 起始時間。近月接受完整300根，或邊界仍存在且只缺一個盤中未成交分鐘的299根；
+次月只使用同範圍、相同正規化且唯一遞增的實際成交K棒，每層雜湊與OHLCV彙總必須一致。
+這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
 績效回測。輸出會明示`operational_session_evidence_used`並綁定Artifact SHA-256。
 次月為稀疏成交K棒時，其成交量不得高於明確R1近月；相等時沿用既有順序選近月，
 完整次月維持原`front_series`語義。

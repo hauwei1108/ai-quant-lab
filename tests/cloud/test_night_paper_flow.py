@@ -288,11 +288,14 @@ class NightDiagnosticTests(unittest.TestCase):
         self.assertTrue(all(e["service_status"]==1 for e in events))
 
     def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
-        diagnostic={"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","last_error_details":{"candidate_coverage":{"unix_epoch":{"bar_count":299,"missing_count":1,"unexpected_count":0,"duplicate":False,"missing_index":0,"before_window":False,"after_window":True},"PRIVATE_SECRET":{"bar_count":300,"missing_count":0,"unexpected_count":0,"duplicate":False}}},"private":"PRIVATE_SECRET"}}}
+        diagnostic={"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","last_error_details":{"candidate_coverage":{"taipei_wall_clock_epoch_repaired_bar_end":{"bar_count":299,"missing_count":1,"unexpected_count":0,"duplicate":False,"missing_index":0,"before_window":False,"after_window":True},"PRIVATE_SECRET":{"bar_count":300,"missing_count":0,"unexpected_count":0,"duplicate":False}}},"private":"PRIVATE_SECRET"}}}
         for payload,expected in (({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}},"secret_unavailable"),(diagnostic,"day_session_timestamp_mapping_invalid"),({"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":["PRIVATE_SECRET"]}}},"day_session_evidence_unavailable"),({"error":{"code":"PRIVATE_SECRET\nnext"}},"night_signal_failed"),({"error":{"code":"PRIVATE_SECRET"}},"night_signal_failed"),("PRIVATE_SECRET"*2000,"night_signal_failed")):
+            before_paths=set(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))
             with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
                 self.assertEqual(self.uploader.record_stage("night_signal","failed","2026-09-29"),0)
-            path=max(self.uploader.SAFE_SPOOL_DIR.glob("*.json"),key=lambda p:p.stat().st_mtime_ns)
+            created=set(self.uploader.SAFE_SPOOL_DIR.glob("*.json"))-before_paths
+            self.assertEqual(len(created),1)
+            path=created.pop()
             raw=path.read_text();event=json.loads(json.loads(raw)[0]["message"])
             self.assertEqual(event["error_code"],expected)
             self.assertEqual(event["event_type"],"agent_paper_stage_result")
@@ -300,9 +303,10 @@ class NightDiagnosticTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_SECRET",raw)
             self.assertNotIn("operation_log_schema_version",raw)
             if payload is diagnostic:
-                self.assertEqual(event["details"]["candidate_coverage"]["unix_epoch"]["bar_count"],299)
-                self.assertEqual(event["details"]["candidate_coverage"]["unix_epoch"]["missing_index"],0)
-                self.assertTrue(event["details"]["candidate_coverage"]["unix_epoch"]["after_window"])
+                coverage=event["details"]["candidate_coverage"]["taipei_wall_clock_epoch_repaired_bar_end"]
+                self.assertEqual(coverage["bar_count"],299)
+                self.assertEqual(coverage["missing_index"],0)
+                self.assertTrue(coverage["after_window"])
                 self.assertNotIn("PRIVATE_SECRET",event["details"]["candidate_coverage"])
         before=len(list(self.uploader.SAFE_SPOOL_DIR.glob("*.json")))
         self.uploader.record_stage("PRIVATE_SECRET","failed","2026-09-29")

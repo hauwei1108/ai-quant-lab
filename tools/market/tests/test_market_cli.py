@@ -5822,9 +5822,35 @@ class MarketCliTest(unittest.TestCase):
         )
         self.assertRegex(aggregate["bars_sha256"], r"^[a-f0-9]{64}$")
 
+        end_labeled = market_cli.aggregate_complete_day_kbars(
+            complete_day_kbars(trading_date),
+            trading_date=trading_date,
+        )
+        self.assertEqual(end_labeled["bar_count"], 300)
+        self.assertEqual(end_labeled["first_bar_at"], "2026-07-30T08:45:00+08:00")
+        self.assertEqual(end_labeled["last_bar_at"], "2026-07-30T13:44:00+08:00")
+        self.assertEqual(
+            end_labeled["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired_bar_end"],
+        )
+
+        ambiguous = complete_day_kbars(trading_date, start_minute=45)
+        end_tail = complete_day_kbars(trading_date)
+        for field in ambiguous:
+            ambiguous[field].append(end_tail[field][-1])
+        with self.assertRaises(market_cli.CliError) as ambiguous_error:
+            market_cli.aggregate_complete_day_kbars(
+                ambiguous,
+                trading_date=trading_date,
+            )
+        self.assertEqual(
+            ambiguous_error.exception.error_code,
+            "day_session_timestamp_mapping_invalid",
+        )
+
         with self.assertRaises(market_cli.CliError) as shifted:
             market_cli.aggregate_complete_day_kbars(
-                complete_day_kbars(trading_date),
+                complete_day_kbars(trading_date, start_minute=47),
                 trading_date=trading_date,
             )
         self.assertEqual(
@@ -5832,7 +5858,7 @@ class MarketCliTest(unittest.TestCase):
             "day_session_timestamp_mapping_invalid",
         )
         shifted_coverage = shifted.exception.details["candidate_coverage"][
-            "taipei_wall_clock_epoch_repaired"
+            "taipei_wall_clock_epoch_repaired_bar_end"
         ]
         self.assertEqual(shifted_coverage["missing_index"], 0)
         self.assertFalse(shifted_coverage["before_window"])
@@ -5850,6 +5876,21 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(bounded["bar_coverage"], "bounded_sparse")
         self.assertEqual(bounded["first_bar_at"], "2026-07-30T08:45:00+08:00")
         self.assertEqual(bounded["last_bar_at"], "2026-07-30T13:44:00+08:00")
+
+        end_one_missing = complete_day_kbars(trading_date)
+        for values in end_one_missing.values():
+            values.pop(120)
+        end_bounded = market_cli.aggregate_complete_day_kbars(
+            end_one_missing,
+            trading_date=trading_date,
+            maximum_missing_bars=1,
+        )
+        self.assertEqual(end_bounded["bar_count"], 299)
+        self.assertEqual(end_bounded["bar_coverage"], "bounded_sparse")
+        self.assertEqual(
+            end_bounded["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired_bar_end"],
+        )
 
         two_missing = complete_day_kbars(trading_date, start_minute=45)
         for values in two_missing.values():
@@ -5915,6 +5956,21 @@ class MarketCliTest(unittest.TestCase):
         inherited=market_cli.aggregate_complete_day_kbars(mixed,trading_date=trading_date,require_complete=False,
                                                           required_normalization="taipei_wall_clock_epoch_repaired")
         self.assertEqual(inherited["bar_count"],30)
+        self.assertEqual(inherited["first_bar_at"], "2026-07-30T08:45:00+08:00")
+        end_sparse = complete_day_kbars(trading_date)
+        end_sparse = {key: values[::10] for key, values in end_sparse.items()}
+        end_inherited = market_cli.aggregate_complete_day_kbars(
+            combined_kbars(end_sparse, night_raw),
+            trading_date=trading_date,
+            require_complete=False,
+            required_normalization="taipei_wall_clock_epoch_repaired_bar_end",
+        )
+        self.assertEqual(end_inherited["bar_count"], 30)
+        self.assertEqual(end_inherited["first_bar_at"], "2026-07-30T08:45:00+08:00")
+        self.assertEqual(
+            end_inherited["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired_bar_end"],
+        )
 
     def test_finmind_sync_preserves_same_range_snapshots_and_latest_wins(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -6049,17 +6105,14 @@ class MarketCliTest(unittest.TestCase):
                 delivery_date="2026/09/16",
             )
             group = SimpleNamespace(TMFH6=near, TMFI6=next_contract)
-            sparse_next = complete_day_kbars(date(2026, 7, 30), close_offset=10, start_minute=45)
+            sparse_next = complete_day_kbars(date(2026, 7, 30), close_offset=10)
             sparse_next = {key: values[::10] for key, values in sparse_next.items()}
             night_at=datetime(2026,7,30,1,0,tzinfo=market_cli.TAIPEI)
             sparse_next=combined_kbars(sparse_next,{"ts":[int(night_at.replace(tzinfo=market_cli.UTC).timestamp()*1_000_000_000)],
                 "Open":[21900.0],"High":[21902.0],"Low":[21898.0],"Close":[21901.0],"Volume":[1],"Amount":[1]})
-            bounded_near = complete_day_kbars(date(2026, 7, 30), start_minute=45)
-            for values in bounded_near.values():
-                values.pop(120)
             kbars_calls = [
                 {key: values[:-1] for key, values in complete_day_kbars(date(2026, 7, 30), start_minute=45).items()},
-                bounded_near,
+                complete_day_kbars(date(2026, 7, 30)),
                 sparse_next,
             ]
             api = SimpleNamespace(
@@ -6119,8 +6172,12 @@ class MarketCliTest(unittest.TestCase):
                     )
                     self.assertEqual(loaded["data"]["contracts"][0]["first_bar_at"], "2026-07-30T08:45:00+08:00")
                     self.assertEqual(loaded["data"]["contracts"][0]["last_bar_at"], "2026-07-30T13:44:00+08:00")
-                    self.assertEqual(loaded["data"]["contracts"][0]["bar_count"], 299)
-                    self.assertEqual(loaded["data"]["contracts"][0]["bar_coverage"], "bounded_sparse")
+                    self.assertEqual(loaded["data"]["contracts"][0]["bar_count"], 300)
+                    self.assertEqual(loaded["data"]["contracts"][0]["bar_coverage"], "complete")
+                    self.assertEqual(
+                        loaded["data"]["contracts"][0]["timestamp_normalizations"],
+                        ["taipei_wall_clock_epoch_repaired_bar_end"],
+                    )
                     self.assertEqual(loaded["data"]["contracts"][1]["bar_count"], 30)
                     self.assertEqual(loaded["data"]["contracts"][1]["bar_coverage"], "traded_bars")
                     self.assertEqual(loaded_path, artifact.resolve())

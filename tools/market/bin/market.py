@@ -7600,34 +7600,41 @@ def aggregate_complete_day_kbars(
             for field in ("open", "high", "low", "close")
         ) or numeric_values["volume"] is None or numeric_values["volume"] < 0:
             raise CliError(4, "session_bar_value_invalid", "完整日盤K棒含有無效OHLCV")
-        for normalization, observed_at in historical_bar_time_candidates(
+        for base_normalization, provider_at in historical_bar_time_candidates(
             source_timestamp
         ).items():
-            if required_normalization is not None and normalization != required_normalization:
-                continue
-            if observed_at == expected[0] - timedelta(minutes=1):
-                adjacent_rows[normalization]["before_window"] = True
-            if observed_at == expected[-1] + timedelta(minutes=1):
-                adjacent_rows[normalization]["after_window"] = True
-            if not (
-                observed_at.date() == trading_date
-                and time(8, 45) <= observed_at.time() <= time(13, 44)
-            ):
-                continue
-            if observed_at in candidate_rows[normalization]:
-                duplicate_modes.add(normalization)
-                continue
-            candidate_rows[normalization][observed_at] = {
-                "timestamp": observed_at.isoformat(),
-                "open": numeric_values["open"],
-                "high": numeric_values["high"],
-                "low": numeric_values["low"],
-                "close": numeric_values["close"],
-                "volume": numeric_values["volume"],
-                "amount": numeric_values["amount"],
-                "source_timestamp_raw": str(source_timestamp),
-                "timestamp_normalization": normalization,
-            }
+            variants = [(base_normalization, provider_at)]
+            bar_end_normalization = f"{base_normalization}_bar_end"
+            if require_complete or required_normalization == bar_end_normalization:
+                variants.append(
+                    (bar_end_normalization, provider_at - timedelta(minutes=1))
+                )
+            for normalization, observed_at in variants:
+                if required_normalization is not None and normalization != required_normalization:
+                    continue
+                if observed_at == expected[0] - timedelta(minutes=1):
+                    adjacent_rows[normalization]["before_window"] = True
+                if observed_at == expected[-1] + timedelta(minutes=1):
+                    adjacent_rows[normalization]["after_window"] = True
+                if not (
+                    observed_at.date() == trading_date
+                    and time(8, 45) <= observed_at.time() <= time(13, 44)
+                ):
+                    continue
+                if observed_at in candidate_rows[normalization]:
+                    duplicate_modes.add(normalization)
+                    continue
+                candidate_rows[normalization][observed_at] = {
+                    "timestamp": observed_at.isoformat(),
+                    "open": numeric_values["open"],
+                    "high": numeric_values["high"],
+                    "low": numeric_values["low"],
+                    "close": numeric_values["close"],
+                    "volume": numeric_values["volume"],
+                    "amount": numeric_values["amount"],
+                    "source_timestamp_raw": str(source_timestamp),
+                    "timestamp_normalization": normalization,
+                }
     valid_modes = []
     for mode, rows in candidate_rows.items():
         if mode in duplicate_modes:

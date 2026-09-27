@@ -2152,7 +2152,11 @@ def record_stage(stage, status, exchange_date):
         coverage = nested_details.get("candidate_coverage") if isinstance(nested_details, dict) else None
         safe_coverage = {}
         if isinstance(coverage, dict):
-            for mode in ("unix_epoch", "taipei_wall_clock_epoch_repaired", "iso_or_datetime"):
+            for mode in (
+                "unix_epoch", "taipei_wall_clock_epoch_repaired", "iso_or_datetime",
+                "unix_epoch_bar_end", "taipei_wall_clock_epoch_repaired_bar_end",
+                "iso_or_datetime_bar_end",
+            ):
                 row = coverage.get(mode)
                 if not isinstance(row, dict):
                     continue

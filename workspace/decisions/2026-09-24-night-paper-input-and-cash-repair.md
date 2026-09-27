@@ -4,16 +4,18 @@ Owner 在 2026-09-24 夜盤啟動失敗的追查後明確要求「修復」。�
 立即暫停修復與原 Portfolio Paper 範圍，不補送已錯過的 15:00 進場。
 
 本次維持活動 Program、五個策略與 Risk 上限；Runtime 只修正 Market／Backtest
-共用的 KBar 起始時間語義並重建 exact image。夜盤仍是
+共用的 KBar 時間正規化並重建 exact image。夜盤仍是
 `tmf-day-price-shock-night-reversal@0.2.0`，沒有改變訊號公式、
 參數、Regime 或退出規則，Live 保持關閉。
 
 - `market session-evidence` 使用既有 Host Gateway，保留秘密隔離。
-- Shioaji KBar timestamp 依官方契約為bar起始時間；完整日盤固定驗證08:45至13:44
-  共300根，最後一根於13:45完成。Market產生端與Backtest讀取端使用同一契約，
-  不降低明確近月的完整根數、時間連續性、雜湊或OHLCV檢查。
-- 明確近月仍須完整300根；相鄰次月只使用同一日盤grid內唯一遞增的實際成交K棒，
-  並沿用近月完整grid確認的timestamp normalization，排除同批凌晨夜盤形成的替代映射；
+- 2026-09-27 的正式 Runtime 診斷證明 Shioaji 本次歷史 KBar 回傳08:46至13:45，缺少
+  canonical 08:45 且在13:45多一根，屬 bar 結束 timestamp。Market 必須在 bar 起始與
+  bar 結束兩種固定模式中唯一還原成08:45至13:44的 canonical bar 起始時間，不能任意位移。
+- 明確近月接受完整300根，或邊界仍存在且只缺一個盤中未成交分鐘的299根；相鄰次月只使用
+  同一日盤grid內唯一遞增的實際成交K棒，並沿用近月已唯一確認的timestamp normalization，
+  排除同批凌晨夜盤形成的替代映射。重複、越界、兩個以上近月缺口、邊界缺失、雜湊或OHLCV
+  不一致仍拒絕；
   不把低流動性造成的未成交分鐘誤判為時間映射錯誤，也不允許次月取代明確近月。
   因Regime的`front_series`仍依日成交量選約，稀疏次月只有成交量高於R1近月才拒絕；
   相等與完整次月沿用既有語義，不修改凍結的選約、Regime、Signal或expiry規則。
