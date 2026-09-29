@@ -1,1 +1,1 @@
-"""Research-only Threads data source; no trading capability."""\n
+"""Research-only Threads data source; no trading capability."""
