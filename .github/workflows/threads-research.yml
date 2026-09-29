@@ -1,0 +1,74 @@
+name: Threads Research Collector
+
+on:
+  schedule:
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Lookback window in days
+        required: false
+        default: "14"
+        type: string
+      max_pages:
+        description: Pages per keyword (max 20)
+        required: false
+        default: "2"
+        type: string
+      candidate_limit:
+        description: Maximum records handed to later model analysis
+        required: false
+        default: "40"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: threads-research-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run collector unit tests
+        run: python -B -m unittest discover -s tests/threads_research -p 'test_*.py'
+
+      - name: Collect filtered public Threads posts
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          LOOKBACK_DAYS: ${{ inputs.days || '14' }}
+          MAX_PAGES: ${{ inputs.max_pages || '2' }}
+          CANDIDATE_LIMIT: ${{ inputs.candidate_limit || '40' }}
+        run: |
+          set -euo pipefail
+          test -n "$THREADS_ACCESS_TOKEN"
+          case "$LOOKBACK_DAYS" in ''|*[!0-9]*) echo "days must be an integer" >&2; exit 2;; esac
+          case "$MAX_PAGES" in ''|*[!0-9]*) echo "max_pages must be an integer" >&2; exit 2;; esac
+          case "$CANDIDATE_LIMIT" in ''|*[!0-9]*) echo "candidate_limit must be an integer" >&2; exit 2;; esac
+          if (( LOOKBACK_DAYS < 1 || LOOKBACK_DAYS > 90 )); then
+            echo "days must be between 1 and 90" >&2
+            exit 2
+          fi
+          if (( MAX_PAGES < 1 || MAX_PAGES > 20 )); then
+            echo "max_pages must be between 1 and 20" >&2
+            exit 2
+          fi
+          if (( CANDIDATE_LIMIT < 1 || CANDIDATE_LIMIT > 500 )); then
+            echo "candidate_limit must be between 1 and 500" >&2
+            exit 2
+          fi
+          umask 077
+          python -B tools/threads_research/collector.py collect             --days "$LOOKBACK_DAYS"             --max-pages "$MAX_PAGES"             --candidate-limit "$CANDIDATE_LIMIT"             --output "$RUNNER_TEMP/threads-research-output"
+
+      - name: Upload filtered research artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: threads-research-${{ github.run_id }}
+          path: ${{ runner.temp }}/threads-research-output
+          if-no-files-found: error
+          retention-days: 30
