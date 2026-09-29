@@ -49,6 +49,17 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertNotIn("release_paper_candidate()", command)
         self.assertEqual(template["Parameters"]["HostControlBundleSHA256"]["AllowedPattern"], "[a-f0-9]{64}")
 
+    def test_daily_review_is_an_independent_read_only_timer(self):
+        with tarfile.open(fileobj=io.BytesIO(bundle.build_bundle()), mode="r:gz") as archive:
+            self.assertIn("aiql-daily-review.service", archive.getnames())
+            self.assertIn("aiql-daily-review.timer", archive.getnames())
+            service = archive.extractfile("aiql-daily-review.service").read().decode()
+            timer = archive.extractfile("aiql-daily-review.timer").read().decode()
+        self.assertIn("aiql-agent-paper daily-review", service)
+        self.assertNotIn("failure-safety", service)
+        self.assertIn("Mon..Fri *-*-* 07:45:00 Asia/Taipei", timer)
+        self.assertIn("Persistent=false", timer)
+
 
 if __name__ == "__main__":
     unittest.main()

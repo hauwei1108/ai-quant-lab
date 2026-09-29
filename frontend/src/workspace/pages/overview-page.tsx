@@ -1,6 +1,6 @@
 import { EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, MetricTile, Panel, PanelHeading, PerformanceChart, StatusBadge } from "../../components";
 import { formatMoney, formatNumber, formatPercent, formatTime, humanize, pnlTone, statusTone, strategyName } from "../../format";
-import type { HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, SelectionSummary } from "../../types";
+import type { DailyResearchReview, HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, SelectionSummary } from "../../types";
 import type { AsyncState, Tab } from "../types";
 import { TabPanel } from "../page-primitives";
 import { TradingDetails } from "./trading-details";
@@ -32,6 +32,7 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
   const hasCurve = performance?.daily.some(point => point.cumulative_net_realized_pnl_twd !== null);
   const decision = today.decision;
   const observations = performance?.observations;
+  const review = day.review ?? day.latest_review;
   const positionLabel = position.contracts === null ? "未確認"
     : position.contracts === 0 ? "0 口 · 空手"
     : Math.abs(position.contracts) + " 口 · " + (position.direction === "short" ? "空單" : "多單");
@@ -44,6 +45,10 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
       </div>
       <button className="text-link" type="button" onClick={() => onGoTab("operations")}>查看執行原因 →</button>
     </section>
+    <Panel className="daily-review-panel">
+      <PanelHeading eyebrow="DAILY RESEARCH REVIEW" title="最近交易日覆盤" />
+      {review ? <DailyReviewSummary review={review} /> : <div className="evidence-empty"><strong>尚無已核對的每日覆盤</strong><span>只在前一交易日已有正式選擇與收盤證據後產生。</span></div>}
+    </Panel>
     <section className="desk-kpis" aria-label="交易與部位摘要">
       <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.evidence_message} tone={pnlTone(pnl.today_realized_pnl_twd)} />
       <MetricTile label="今日淨損益" value={formatMoney(pnl.today_net_pnl_twd)} detail="已實現 − 費用 + 目前未實現；缺一項就不估算" tone={pnlTone(pnl.today_net_pnl_twd)} />
@@ -93,6 +98,22 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
         <div className="compact-empty">今天尚無交易紀錄。{failed ? "當日流程未成功執行。" : "請與上方策略決策一起判讀。"}</div>}
     </Panel>
   </>;
+}
+
+function DailyReviewSummary({ review }: { review: DailyResearchReview }) {
+  return <div className="daily-review-body">
+    <div className="daily-review-head"><strong>{review.trading_date} · {review.strategy_id ? `${strategyName(review.strategy_id)}（選中；實際${review.decision_action === "cash" ? "空手" : "進場"}）` : "Cash／實際空手"}</strong><StatusBadge tone={review.status === "complete" ? "positive" : "warning"}>{review.status === "complete" ? "證據已核對" : "證據尚未齊全"}</StatusBadge></div>
+    <p className="panel-note">盤前選擇：{review.rationale}</p>
+    {review.cycle_net_pnl_twd !== null && <p className="panel-note">本次 Paper 委託週期淨損益：{formatMoney(review.cycle_net_pnl_twd)}。僅作跨日研究線索，不以單日結果判定策略。</p>}
+    <div className="daily-review-checks">{review.checks.map(check => <div key={check.code} className="daily-review-check">
+      <span className="selection-badges"><StatusBadge tone={check.outcome === "supported" ? "positive" : "warning"}>{check.outcome === "supported" ? "符合" : check.outcome === "questioned" ? "待研究" : "待補證據"}</StatusBadge></span>
+      <div><strong>{check.question}</strong><p>{check.observation}</p></div>
+    </div>)}</div>
+    {review.questions.length === 0 && review.missing_evidence.length === 0 ? <p className="daily-review-clear">今日條件已核對，暫無新疑點；單日結果不決定策略去留。</p> : null}
+    {review.questions.length > 0 && <div className="daily-review-questions"><strong>待驗證疑點</strong><ul>{review.questions.map(question => <li key={question.code}>{question.question}{question.repeated && <span className="repeat-note">最近五個已覆盤交易日出現 {question.occurrences} 次</span>}</li>)}</ul></div>}
+    {review.missing_evidence.length > 0 && <p className="daily-review-missing">缺少必要證據：{review.missing_evidence.join("、")}</p>}
+    <small className="data-footnote">第 {review.revision} 版 · {formatTime(review.reviewed_at)} · 覆盤只提供研究線索，不改變交易權限。</small>
+  </div>;
 }
 
 function SelectionFlow({ selection }: { selection: SelectionSummary }) {

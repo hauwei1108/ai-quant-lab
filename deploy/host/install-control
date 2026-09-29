@@ -7,14 +7,16 @@ install -d -m 0755 /var/lib/aiql-host /etc/aiql
 exec 9>/var/lib/aiql-host/install-control.lock
 flock -x 9
 work=$(mktemp -d /var/lib/aiql-host/control-install.XXXXXX)
-names=(host-control.conf aiql-host aiql-agent-paper paper_configuration.py paper_switch.py daily_release.py historical_market.py aiql-watchdog aiql-watchdog.service aiql-watchdog.timer)
-targets=(/etc/aiql/host-control.conf /usr/local/bin/aiql-host /usr/local/bin/aiql-agent-paper /usr/local/bin/paper_configuration.py /usr/local/bin/paper_switch.py /usr/local/bin/daily_release.py /usr/local/bin/historical_market.py /usr/local/bin/aiql-watchdog /etc/systemd/system/aiql-watchdog.service /etc/systemd/system/aiql-watchdog.timer)
+names=(host-control.conf aiql-host aiql-agent-paper paper_configuration.py paper_switch.py daily_release.py historical_market.py aiql-watchdog aiql-watchdog.service aiql-watchdog.timer aiql-daily-review.service aiql-daily-review.timer)
+targets=(/etc/aiql/host-control.conf /usr/local/bin/aiql-host /usr/local/bin/aiql-agent-paper /usr/local/bin/paper_configuration.py /usr/local/bin/paper_switch.py /usr/local/bin/daily_release.py /usr/local/bin/historical_market.py /usr/local/bin/aiql-watchdog /etc/systemd/system/aiql-watchdog.service /etc/systemd/system/aiql-watchdog.timer /etc/systemd/system/aiql-daily-review.service /etc/systemd/system/aiql-daily-review.timer)
 staged=()
 present=()
 changed=false
 complete=false
 was_enabled=false
 was_active=false
+review_was_enabled=false
+review_was_active=false
 before_state=""
 finish() {
   local code=$? i target restore rollback=true
@@ -50,6 +52,18 @@ finish() {
     fi
     restored_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState) || rollback=false
     test "$restored_state" = "$before_state" || rollback=false
+    if test "$review_was_enabled" = true; then
+      systemctl enable aiql-daily-review.timer >/dev/null && systemctl is-enabled --quiet aiql-daily-review.timer || rollback=false
+    else
+      systemctl disable aiql-daily-review.timer >/dev/null 2>&1 || true
+      if systemctl is-enabled --quiet aiql-daily-review.timer; then rollback=false; fi
+    fi
+    if test "$review_was_active" = true; then
+      systemctl start aiql-daily-review.timer && systemctl is-active --quiet aiql-daily-review.timer || rollback=false
+    else
+      systemctl stop aiql-daily-review.timer >/dev/null 2>&1 || true
+      if systemctl is-active --quiet aiql-daily-review.timer; then rollback=false; fi
+    fi
     printf 'host_control_install_failed rollback=%s\n' "$rollback" >&2
   fi
   for target in "${staged[@]}"; do rm -f "$target"; done
@@ -65,6 +79,8 @@ trap finish EXIT
 before_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState)
 case "$before_state" in *UnitFileState=enabled*) was_enabled=true ;; esac
 case "$before_state" in *ActiveState=active*) was_active=true ;; esac
+if systemctl is-enabled --quiet aiql-daily-review.timer; then review_was_enabled=true; fi
+if systemctl is-active --quiet aiql-daily-review.timer; then review_was_active=true; fi
 # Validate and stage every file before changing either program or its config.
 for i in "${!names[@]}"; do
   name="${names[$i]}"
@@ -95,4 +111,7 @@ systemctl daemon-reload
 systemctl enable --now aiql-watchdog.timer
 systemctl is-enabled --quiet aiql-watchdog.timer
 systemctl is-active --quiet aiql-watchdog.timer
+systemctl enable --now aiql-daily-review.timer
+systemctl is-enabled --quiet aiql-daily-review.timer
+systemctl is-active --quiet aiql-daily-review.timer
 complete=true

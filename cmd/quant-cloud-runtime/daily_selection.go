@@ -199,7 +199,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
-	replayed, err := store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: raw, InputBytes: inputRaw, ProposalBytes: proposalRaw}, now())
+	replayed, err := store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: raw, InputBytes: inputRaw, ProposalBytes: proposalRaw, ReviewPlan: agentpaper.BuildDailyReviewPlan(proposal, decision)}, now())
 	return receipt, replayed, err
 }
 

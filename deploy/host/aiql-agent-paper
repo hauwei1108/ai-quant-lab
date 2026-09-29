@@ -1001,8 +1001,8 @@ create_trial_paper_decision() {
 
 notify_agent_paper() {
   local component="$1" status="$2" trading_date lock message delivered
-  case "$component" in premarket|intraday|session|eod|market-closed) ;; *) echo "invalid Agent Paper notification component" >&2; exit 2;; esac
-  case "$status" in ready|codex|fallback|safe|failed|closed) ;; *) echo "invalid Agent Paper notification status" >&2; exit 2;; esac
+  case "$component" in premarket|intraday|session|eod|market-closed|review) ;; *) echo "invalid Agent Paper notification component" >&2; exit 2;; esac
+  case "$status" in ready|codex|fallback|safe|failed|closed|attention) ;; *) echo "invalid Agent Paper notification status" >&2; exit 2;; esac
   trading_date=$(TZ=Asia/Taipei date +%F)
   lock=/var/lib/aiql-host/agent-paper-notification.lock
   exec 8>"$lock"
@@ -1015,6 +1015,9 @@ notify_agent_paper() {
     --notification-status "$status" | jq -er '.delivered') || return 1
   test "$delivered" = false || return 0
   message="AI Quant Lab Agent Paper: date=$trading_date component=$component status=$status simulation=true live_effect=none"
+  if test "$component" = review; then
+    message="AI Quant Lab daily research review: available_at=$trading_date status=$status; inspect the latest Dashboard review. simulation=true live_effect=none"
+  fi
   if aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1; then
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day notification \
       --environment paper \
@@ -1188,6 +1191,20 @@ record_agent_paper_profit_loss() {
     docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day trade-report \
       --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
       --task-context "$RUNTIME_CONTEXT" --trading-date "$trading_date"
+}
+
+run_daily_research_review() {
+  local result
+  if ! result=$(timeout --signal=TERM --kill-after=5s 120s \
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day daily-review \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3); then
+    echo "Daily research review could not be recorded" >&2
+    return 1
+  fi
+  printf '%s\n' "$result"
+  if printf '%s' "$result" | jq -e '.status == "review_recorded" and .notification_due == true' >/dev/null 2>&1; then
+    notify_agent_paper review attention || echo "Daily research review attention notification failed" >&2
+  fi
 }
 
 run_trial_paper_session() {
@@ -2068,9 +2085,9 @@ case "$action" in
   deactivate)
     acquire_control_lock
     ;;
-  alert|status|timeline) ;;
+  alert|status|timeline|daily-review) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, regime-shadow, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, regime-shadow, daily-review, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2137,8 +2154,12 @@ status)
       --operation-log-db "/var/lib/aiql/replays/$replay_id.sqlite3" \
       --replay-id "$replay_id" --confirm-simulation
     ;;
+  daily-review)
+    test "$#" -eq 0 || exit 2
+    run_daily_research_review
+    ;;
   alert)
-    test "$#" -eq 1 || { echo "usage: aiql-agent-paper alert premarket|intraday|session|eod" >&2; exit 2; }
+    test "$#" -eq 1 || { echo "usage: aiql-agent-paper alert premarket|intraday|session|eod|review" >&2; exit 2; }
     agent_paper_alert "$1"
     ;;
   decide-premarket)

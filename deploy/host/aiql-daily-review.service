@@ -1,0 +1,13 @@
+[Unit]
+Description=Review the previous accepted AI Quant Lab Paper decision without trading authority
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aiql-agent-paper daily-review
+ExecStopPost=/bin/bash -c 'test "$SERVICE_RESULT" = success || /usr/local/bin/aiql-agent-paper alert review || true'
+TimeoutStartSec=3m
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

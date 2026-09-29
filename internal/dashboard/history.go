@@ -429,6 +429,8 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 		Timeline:     timeline,
 		System:       system,
 		Session:      session,
+		Review:       dailyReviewForDate(snapshot.runtimeEvents, date),
+		LatestReview: latestDailyReview(snapshot.runtimeEvents),
 	}, nil
 }
 

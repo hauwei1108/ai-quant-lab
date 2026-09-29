@@ -91,6 +91,30 @@ export interface SelectionSummary {
   accepted_at: string;
 }
 
+export interface DailyResearchReview {
+  daily_research_review_schema_version: 1;
+  review_id: string;
+  trading_date: string;
+  release_id: string;
+  strategy_id?: string;
+  strategy_version?: string;
+  selection_action: string;
+  decision_action: string;
+  rationale: string;
+  plan: { daily_review_plan_schema_version: 1; source: string; checks: { code: string; question: string }[] };
+  checks: { code: string; question: string; outcome: "supported" | "questioned" | "unknown"; observation: string }[];
+  questions: { code: string; question: string; outcome: "questioned" | "unknown"; occurrences: number; repeated: boolean }[];
+  missing_evidence: string[];
+  fill_count: Nullable<number>;
+  cycle_net_pnl_twd: Nullable<number>;
+  status: "complete" | "partial";
+  notification_due: boolean;
+  source_fingerprint: string;
+  revision: number;
+  supersedes_review_id?: string;
+  reviewed_at: string;
+}
+
 export interface SystemStatusView {
   status: SystemState;
   reasons: string[];
@@ -328,6 +352,8 @@ export interface HistoricalDayResponse extends ResponseMeta {
   timeline: TimelineResponse;
   system_status: { status: SystemState; reasons: string[] } & ResponseMeta;
   session: TradingSessionView;
+  review: Nullable<DailyResearchReview>;
+  latest_review: Nullable<DailyResearchReview>;
 }
 
 export type TradingSessionState =

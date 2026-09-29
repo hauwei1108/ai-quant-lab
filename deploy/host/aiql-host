@@ -642,6 +642,19 @@ verify_daily_rehearsal_cache() {
   fi
 }
 
+report_daily_review_status() {
+  local load_state unit_file_state active_state result exit_status inactive_enter
+  load_state=$(systemctl show aiql-daily-review.timer --property=LoadState --value 2>/dev/null || true)
+  unit_file_state=$(systemctl show aiql-daily-review.timer --property=UnitFileState --value 2>/dev/null || true)
+  active_state=$(systemctl show aiql-daily-review.timer --property=ActiveState --value 2>/dev/null || true)
+  printf 'daily-review-timer unit=aiql-daily-review.timer load_state=%s unit_file_state=%s active_state=%s\n' "${load_state:-unknown}" "${unit_file_state:-unknown}" "${active_state:-unknown}"
+  load_state=$(systemctl show aiql-daily-review.service --property=LoadState --value 2>/dev/null || true)
+  result=$(systemctl show aiql-daily-review.service --property=Result --value 2>/dev/null || true)
+  exit_status=$(systemctl show aiql-daily-review.service --property=ExecMainStatus --value 2>/dev/null || true)
+  inactive_enter=$(systemctl show aiql-daily-review.service --property=InactiveEnterTimestamp --value 2>/dev/null || true)
+  printf 'daily-review-service unit=aiql-daily-review.service load_state=%s service_result=%s exec_main_status=%s inactive_enter=%q\n' "${load_state:-unknown}" "${result:-unknown}" "${exit_status:-unknown}" "${inactive_enter:-unknown}"
+}
+
 verify_daily_selector_candidate() {
   local metadata="$1" directory expected path
   directory=$(dirname "$metadata")
@@ -1185,6 +1198,7 @@ case "$action" in
     report_agent_paper_service "aiql-agent-paper-session.service"
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
+    report_daily_review_status
     report_agent_paper_service "aiql-dashboard.service"
     report_dashboard_files
     report_dashboard_journal

@@ -40,6 +40,7 @@ func TestDailyDecisionAcceptanceIsOnceAcrossConcurrentRetries(t *testing.T) {
 	store, now := dailyStoreFixture(t)
 	ctx := context.Background()
 	decision, value := dailyAcceptedFixture(t, now)
+	value.ReviewPlan = agentpaper.DailyReviewPlan{SchemaVersion: 1, Source: "deterministic_fallback", Checks: []agentpaper.DailyReviewCheck{{Code: "cash_no_fill", Question: "當日是否維持零成交？"}}}
 	var group sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		group.Add(1)
@@ -52,7 +53,7 @@ func TestDailyDecisionAcceptanceIsOnceAcrossConcurrentRetries(t *testing.T) {
 	}
 	group.Wait()
 	read, found, err := store.AcceptedDailyDecision(ctx, decision.TradingDate, decision.Phase)
-	if err != nil || !found || !bytes.Equal(read.DecisionBytes, value.DecisionBytes) || !bytes.Equal(read.InputBytes, value.InputBytes) {
+	if err != nil || !found || !bytes.Equal(read.DecisionBytes, value.DecisionBytes) || !bytes.Equal(read.InputBytes, value.InputBytes) || read.ReviewPlan.Checks[0].Code != "cash_no_fill" {
 		t.Fatalf("exact byte recovery failed: %v", err)
 	}
 	var count int

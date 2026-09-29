@@ -255,8 +255,50 @@ function selectionSummary(value: unknown, location: string): void {
   }
 }
 
+function dailyResearchReview(value: unknown, location: string): void {
+  if (value === null) return;
+  const review = record(value, location);
+  if (required(review, "daily_research_review_schema_version", location) !== 1) fail(location, "review schema 1");
+  for (const key of ["review_id", "trading_date", "release_id", "selection_action", "decision_action", "rationale", "status", "source_fingerprint", "reviewed_at"]) {
+    stringValue(required(review, key, location), location + "." + key);
+  }
+  if ("strategy_id" in review) stringValue(review.strategy_id, location + ".strategy_id");
+  if ("strategy_version" in review) stringValue(review.strategy_version, location + ".strategy_version");
+  if ("supersedes_review_id" in review) stringValue(review.supersedes_review_id, location + ".supersedes_review_id");
+  if (typeof required(review, "revision", location) !== "number") fail(location + ".revision", "a number");
+  booleanValue(required(review, "notification_due", location), location + ".notification_due");
+  nullableNumber(required(review, "fill_count", location), location + ".fill_count");
+  nullableNumber(required(review, "cycle_net_pnl_twd", location), location + ".cycle_net_pnl_twd");
+  stringArray(required(review, "missing_evidence", location), location + ".missing_evidence");
+  const plan = record(required(review, "plan", location), location + ".plan");
+  if (required(plan, "daily_review_plan_schema_version", location + ".plan") !== 1) fail(location + ".plan", "plan schema 1");
+  stringValue(required(plan, "source", location + ".plan"), location + ".plan.source");
+  const planChecks = required(plan, "checks", location + ".plan");
+  if (!Array.isArray(planChecks)) fail(location + ".plan.checks", "an array");
+  planChecks.forEach((item, index) => {
+    const check = record(item, `${location}.plan.checks[${index}]`);
+    for (const key of ["code", "question"]) stringValue(required(check, key, location + ".plan.checks"), location + ".plan.checks." + key);
+  });
+  const checks = required(review, "checks", location);
+  if (!Array.isArray(checks)) fail(location + ".checks", "an array");
+  checks.forEach((item, index) => {
+    const check = record(item, `${location}.checks[${index}]`);
+    for (const key of ["code", "question", "outcome", "observation"]) stringValue(required(check, key, location + ".checks"), location + ".checks." + key);
+  });
+  const questions = required(review, "questions", location);
+  if (!Array.isArray(questions)) fail(location + ".questions", "an array");
+  questions.forEach((item, index) => {
+    const question = record(item, `${location}.questions[${index}]`);
+    for (const key of ["code", "question", "outcome"]) stringValue(required(question, key, location + ".questions"), location + ".questions." + key);
+    if (typeof required(question, "occurrences", location + ".questions") !== "number") fail(location + ".questions.occurrences", "a number");
+    booleanValue(required(question, "repeated", location + ".questions"), location + ".questions.repeated");
+  });
+}
+
 function day(value: unknown): void {
   const result = responseMeta(value, "historical_day");
+  dailyResearchReview(required(result, "review", "historical_day"), "historical_day.review");
+  dailyResearchReview(required(result, "latest_review", "historical_day"), "historical_day.latest_review");
   const status = required(result, "data_status", "historical_day");
   if (
     typeof status !== "string" ||

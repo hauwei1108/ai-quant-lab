@@ -69,7 +69,7 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 		t.Fatalf("history counts lost null-or-number contract")
 	}
 
-	assertJSONKeys(t, marshalContract(t, day), "historical_day", "schema_version", "mode", "trading_date", "unknown_fields", "data_status", "data_message", "today", "position", "pnl", "trades", "timeline", "system_status", "session")
+	assertJSONKeys(t, marshalContract(t, day), "historical_day", "schema_version", "mode", "trading_date", "unknown_fields", "data_status", "data_message", "today", "position", "pnl", "trades", "timeline", "system_status", "session", "review", "latest_review")
 	assertJSONKeys(t, marshalContract(t, day.Today), "historical_day.today", "selection", "decision", "execution")
 	assertJSONKeys(t, marshalContract(t, day.PNL), "historical_day.pnl", "today_realized_pnl_twd", "today_fees_twd", "evidence_status", "evidence_message", "source")
 	assertJSONKeys(t, marshalContract(t, performance), "historical_performance", "schema_version", "mode", "range", "data_status", "unknown_fields", "metrics", "daily")

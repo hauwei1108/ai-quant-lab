@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -48,7 +49,7 @@ func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string
 
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|daily-review|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
 		return 2
 	}
 	command := arguments[0]
@@ -60,7 +61,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
-			"validate-proposal": true, "accept-decision": true, "notification": true,
+			"validate-proposal": true, "accept-decision": true, "daily-review": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
 			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "regime-shadow": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
@@ -574,9 +575,57 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
+	case "daily-review":
+		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" {
+			fmt.Fprintln(stderr, "daily review requires Paper SQLite and repository root")
+			return 2
+		}
+		now := runtimeNow().In(paperday.Taipei())
+		today := now.Format(time.DateOnly)
+		calendar, calendarErr := tradingcalendar.Load(filepath.Join(*repositoryRoot, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
+		if calendarErr != nil {
+			fmt.Fprintln(stderr, "daily review trading calendar is unavailable")
+			return 1
+		}
+		open, calendarErr := calendar.IsTradingDate(now)
+		if calendarErr != nil {
+			fmt.Fprintln(stderr, "daily review trading date is unknown")
+			return 1
+		}
+		if !open && *tradingDateValue == "" {
+			return encode(stdout, stderr, map[string]any{"status": "skipped_non_trading_day", "live_effect": "none"})
+		}
+		prior, priorErr := paperday.PriorTradingDate(*repositoryRoot, now)
+		if priorErr != nil {
+			fmt.Fprintln(stderr, "daily review previous trading date is unavailable")
+			return 1
+		}
+		target := prior.Format(time.DateOnly)
+		if *tradingDateValue != "" {
+			target = *tradingDateValue
+		}
+		if day, dateErr := time.Parse(time.DateOnly, target); dateErr != nil || day.Format(time.DateOnly) != target || target >= today {
+			fmt.Fprintln(stderr, "daily review target date is invalid")
+			return 2
+		}
+		store, storeErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+		if storeErr != nil {
+			fmt.Fprintln(stderr, "daily review SQLite is unavailable")
+			return 1
+		}
+		defer store.Close()
+		review, reviewErr := store.RunDailyResearchReview(ctx, target, now)
+		if errors.Is(reviewErr, opsruntime.ErrDailyReviewNotApplicable) {
+			return encode(stdout, stderr, map[string]any{"status": "skipped_no_accepted_choice", "trading_date": target, "live_effect": "none"})
+		}
+		if reviewErr != nil {
+			fmt.Fprintln(stderr, "daily review could not verify or record canonical Evidence")
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "review_recorded", "trading_date": target, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue, "revision": review.Revision, "simulation": true, "live_effect": "none"})
 	case "notification":
-		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true}
-		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true}
+		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true, "review": true}
+		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true, "attention": true}
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !components[*notificationComponent] || !statuses[*notificationStatus] || *notificationOperation != "check" && *notificationOperation != "mark" {
 			fmt.Fprintln(stderr, "Paper day notification configuration is invalid")
 			return 2

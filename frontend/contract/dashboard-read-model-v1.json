@@ -7,6 +7,8 @@
     "unknown_fields": [],
     "data_status": "partial",
     "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "review": null,
+    "latest_review": null,
     "today": {
       "schema_version": 1,
       "mode": "paper",

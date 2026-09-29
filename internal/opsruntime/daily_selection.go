@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -23,9 +24,10 @@ var ErrPaperObservationRequired = errors.New("completed Paper observation is req
 // append-only journal. Restart can restore transport files without asking the
 // chooser again or altering the original hashes.
 type AcceptedDailyDecision struct {
-	DecisionBytes []byte `json:"decision_bytes"`
-	InputBytes    []byte `json:"input_bytes"`
-	ProposalBytes []byte `json:"proposal_bytes,omitempty"`
+	DecisionBytes []byte                     `json:"decision_bytes"`
+	InputBytes    []byte                     `json:"input_bytes"`
+	ProposalBytes []byte                     `json:"proposal_bytes,omitempty"`
+	ReviewPlan    agentpaper.DailyReviewPlan `json:"review_plan"`
 }
 
 type DailyRegimeShadowObservation struct {
@@ -193,7 +195,7 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	err = tx.QueryRowContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyDecisionEvent, key).Scan(&existing)
 	if err == nil {
 		var original AcceptedDailyDecision
-		if json.Unmarshal([]byte(existing), &original) != nil || !bytes.Equal(original.DecisionBytes, value.DecisionBytes) || !bytes.Equal(original.InputBytes, value.InputBytes) || !bytes.Equal(original.ProposalBytes, value.ProposalBytes) {
+		if json.Unmarshal([]byte(existing), &original) != nil || !bytes.Equal(original.DecisionBytes, value.DecisionBytes) || !bytes.Equal(original.InputBytes, value.InputBytes) || !bytes.Equal(original.ProposalBytes, value.ProposalBytes) || !reflect.DeepEqual(original.ReviewPlan, value.ReviewPlan) {
 			return false, ErrConflict
 		}
 		return true, tx.Commit()
@@ -201,7 +203,7 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	if err = s.recordEvent(ctx, tx, dailyDecisionEvent, releaseID, decision.CycleID, key, map[string]any{"decision_bytes": value.DecisionBytes, "input_bytes": value.InputBytes, "proposal_bytes": value.ProposalBytes}, at); err != nil {
+	if err = s.recordEvent(ctx, tx, dailyDecisionEvent, releaseID, decision.CycleID, key, map[string]any{"decision_bytes": value.DecisionBytes, "input_bytes": value.InputBytes, "proposal_bytes": value.ProposalBytes, "review_plan": value.ReviewPlan}, at); err != nil {
 		return false, err
 	}
 	return false, tx.Commit()
