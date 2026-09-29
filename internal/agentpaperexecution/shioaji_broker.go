@@ -28,6 +28,8 @@ type ShioajiBrokerConfig struct {
 	Now              func() time.Time
 	HostTool         HostToolRunner
 	RiskReducingOnly bool
+	RehearsalOnly    bool
+	ReadOnly         bool
 }
 
 type ShioajiBroker struct {
@@ -40,6 +42,10 @@ type ShioajiBroker struct {
 	taskID            string
 	now               func() time.Time
 	riskReducingOnly  bool
+	rehearsalOnly     bool
+	readOnly          bool
+	observationNonce  string
+	observationFiles  []string
 }
 
 func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
@@ -63,18 +69,36 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	}
 	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), marketContextPath: filepath.Join(workspace, "automation", "agent-paper-market-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	adapter.riskReducingOnly = config.RiskReducingOnly
-	if config.RiskReducingOnly {
+	adapter.rehearsalOnly = config.RehearsalOnly
+	adapter.readOnly = config.ReadOnly
+	if config.RiskReducingOnly && config.RehearsalOnly || config.ReadOnly && (config.RiskReducingOnly || config.RehearsalOnly) {
+		return nil, ErrInvalidRequest
+	}
+	if config.RiskReducingOnly || config.RehearsalOnly || config.ReadOnly {
 		var nonce [12]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return nil, err
 		}
-		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-safety-"+hex.EncodeToString(nonce[:])+".json")
+		kind := "safety"
+		if config.RehearsalOnly {
+			kind = "rehearsal"
+			adapter.marketContextPath = filepath.Join(workspace, "automation", "agent-paper-rehearsal-market-"+hex.EncodeToString(nonce[:])+".json")
+		}
+		if config.ReadOnly {
+			kind = "observation"
+			adapter.observationNonce = hex.EncodeToString(nonce[:])
+			adapter.marketContextPath = filepath.Join(workspace, "automation", "agent-paper-observation-market-"+adapter.observationNonce+".json")
+		}
+		adapter.contextPath = filepath.Join(workspace, "automation", "agent-paper-"+kind+"-"+hex.EncodeToString(nonce[:])+".json")
 	}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
 	}
 	if !config.RiskReducingOnly {
 		if err = adapter.ensureMarketContext(); err != nil {
+			if config.ReadOnly {
+				_ = adapter.Cleanup()
+			}
 			return nil, err
 		}
 	}
@@ -127,11 +151,23 @@ func (b *ShioajiBroker) ReferencePrice(ctx context.Context, contract string) (fl
 }
 
 func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSnapshot, error) {
+	return b.snapshot(ctx, cycleID, false)
+}
+
+func (b *ShioajiBroker) SnapshotForNewRisk(ctx context.Context, cycleID string) (AccountSnapshot, error) {
+	return b.snapshot(ctx, cycleID, true)
+}
+
+func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrders bool) (AccountSnapshot, error) {
 	if cycleID != b.cycleID {
 		return AccountSnapshot{}, ErrInvalidRequest
 	}
-	output := filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
-	result, err := b.run(ctx, "simulation-snapshot", "--context", b.contextPath, "--output", output, "--format", "json")
+	output := b.observationOutput("risk/snapshots", "-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
+	arguments := []string{"--context", b.contextPath, "--output", output, "--format", "json"}
+	if checkOrders {
+		arguments = append(arguments, "--check-orders")
+	}
+	result, err := b.run(ctx, "simulation-snapshot", arguments...)
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
@@ -147,30 +183,62 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	var snapshot simulationSnapshot
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&snapshot); err != nil || snapshot.SourceTool != "broker" || !snapshot.Verified || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture {
+	if err = decoder.Decode(&snapshot); err != nil || snapshot.SchemaVersion != 1 || snapshot.SnapshotID == "" || snapshot.SourceTool != "broker" || !snapshot.Verified || snapshot.Environment != "simulation" || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture || !snapshot.IdentifiersRedacted || snapshot.ActiveStopConditions == nil || snapshot.OrderCount < 0 || snapshot.ActiveOrderCount < 0 || snapshot.UnknownOrderCount < 0 || snapshot.ActiveOrderCount > snapshot.OrderCount || snapshot.UnknownOrderCount > snapshot.OrderCount || checkOrders && !snapshot.OrdersVerified {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact invalid", ErrBrokerStateUnknown)
 	}
 	asOf, err := time.Parse(time.RFC3339Nano, snapshot.AsOf)
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot timestamp invalid", ErrBrokerStateUnknown)
 	}
-	position, pnl, positionProduct, positionContract, entryPrice, markPrice, err := simulationTMFPosition(snapshot.Positions)
+	summary, err := simulationTMFAccount(snapshot.Positions)
 	if err != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position invalid", ErrBrokerStateUnknown)
 	}
-	if snapshot.CurrentTotalContracts != int(math.Abs(float64(position))) {
+	if snapshot.CurrentTotalContracts != summary.TotalContracts {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position total mismatch", ErrBrokerStateUnknown)
 	}
-	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + pnl
-	available := equity - math.Abs(float64(position))*31_800
-	if available < 0 {
+	brokerEquity, brokerAvailable, marginErr := simulationMarginFacts(snapshot)
+	if marginErr != nil {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
 	}
-	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl, PositionProduct: positionProduct, PositionContract: positionContract, AverageEntryPriceTWD: entryPrice, MarkPriceTWD: markPrice}, nil
+	// Existing day Paper remains bound to its approved TWD 200,000 mandate.
+	// The actual simulation account values are separate inputs for the future
+	// account-wide portfolio gate; callers cannot silently swap the two bases.
+	equity, available, err := simulationPaperAccountFacts(snapshot.DailyRealizedPNL, summary.PNL, summary.TotalContracts)
+	if err != nil {
+		return AccountSnapshot{}, fmt.Errorf("%w: Paper mandate margin invalid", ErrBrokerStateUnknown)
+	}
+	return AccountSnapshot{SnapshotID: snapshot.SnapshotID, Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, BrokerEquityTWD: brokerEquity, BrokerAvailableTWD: brokerAvailable, Position: summary.Position, CurrentTotalContracts: summary.TotalContracts, NetByContract: copyContractNet(summary.NetByContract), MarkByContract: copyContractMarks(summary.MarkByContract), OrdersVerified: snapshot.OrdersVerified, ActiveOrderCount: snapshot.ActiveOrderCount, UnknownOrderCount: snapshot.UnknownOrderCount, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: summary.PNL, ActiveStopConditions: append([]string{}, snapshot.ActiveStopConditions...), PositionProduct: summary.Product, PositionContract: summary.Contract, AverageEntryPriceTWD: summary.EntryPrice, MarkPriceTWD: summary.MarkPrice}, nil
+}
+
+func simulationPaperAccountFacts(dailyRealizedPNLTWD, unrealizedPNLTWD float64, totalContracts int) (float64, float64, error) {
+	if math.IsNaN(dailyRealizedPNLTWD) || math.IsInf(dailyRealizedPNLTWD, 0) || math.IsNaN(unrealizedPNLTWD) || math.IsInf(unrealizedPNLTWD, 0) || totalContracts < 0 || totalContracts > 2 {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	equity := paperriskCapitalTWD + dailyRealizedPNLTWD + unrealizedPNLTWD
+	available := equity - float64(totalContracts)*31_800
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || math.IsNaN(available) || math.IsInf(available, 0) {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	if available < 0 {
+		available = 0
+	}
+	return equity, available, nil
+}
+
+func simulationMarginFacts(snapshot simulationSnapshot) (float64, float64, error) {
+	// Shioaji simulation margin is observation-only. The approved Paper mandate
+	// below remains the sole capital authority; malformed negative/non-finite
+	// Broker values still fail closed.
+	equity, available := snapshot.EquityAmount, snapshot.AvailableMargin
+	if math.IsNaN(equity) || math.IsInf(equity, 0) || equity < 0 || math.IsNaN(available) || math.IsInf(available, 0) || available < 0 {
+		return 0, 0, ErrBrokerStateUnknown
+	}
+	return equity, available, nil
 }
 
 func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
-	output := filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-intraday-quote.json")
+	output := b.observationOutput("data/market/realtime", "-intraday-quote.json")
 	result, err := b.runTool(ctx, "market", "quote", "--product", "TMF", "--contract", "TMFR1", "--max-age-seconds", "300", "--context", b.marketContextPath, "--output", output, "--format", "json")
 	if err != nil {
 		return agentpaper.MarketQuote{}, err
@@ -213,18 +281,72 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 const paperriskCapitalTWD = 200_000.0
 
 func (b *ShioajiBroker) Submit(ctx context.Context, order AuthorizedOrder) (OrderStatus, error) {
-	if err := b.validateOrder(order); err != nil {
+	if b.rehearsalOnly || b.readOnly {
+		return OrderStatus{}, ErrInvalidRequest
+	}
+	prepared, err := b.PrepareOrder(order)
+	if err != nil {
 		return OrderStatus{}, err
+	}
+	return b.SubmitPrepared(ctx, prepared)
+}
+
+func (b *ShioajiBroker) PrepareOrder(order AuthorizedOrder) (PreparedOrder, error) {
+	if err := b.validateOrder(order); err != nil {
+		return PreparedOrder{}, err
 	}
 	authorizationPath := filepath.Join(b.workspaceRoot, "execution", "authorizations", order.ClientOrderID+".json")
 	if err := b.ensureAuthorization(authorizationPath, order); err != nil {
+		return PreparedOrder{}, err
+	}
+	raw, err := os.ReadFile(authorizationPath)
+	if err != nil {
+		return PreparedOrder{}, err
+	}
+	digest := sha256.Sum256(raw)
+	return PreparedOrder{ClientOrderID: order.ClientOrderID, AuthorizationSHA256: hex.EncodeToString(digest[:])}, nil
+}
+
+func (b *ShioajiBroker) SubmitPrepared(ctx context.Context, prepared PreparedOrder) (OrderStatus, error) {
+	if b.rehearsalOnly || b.readOnly {
+		return OrderStatus{}, ErrInvalidRequest
+	}
+	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) {
+		return OrderStatus{}, ErrInvalidRequest
+	}
+	authorizationPath := filepath.Join(b.workspaceRoot, "execution", "authorizations", prepared.ClientOrderID+".json")
+	raw, err := os.ReadFile(authorizationPath)
+	if err != nil {
 		return OrderStatus{}, err
 	}
-	result, err := b.run(ctx, "execution-submit", "--context", b.contextPath, "--authorization", authorizationPath, "--client-order-id", order.ClientOrderID, "--confirm-simulation", "--format", "json")
-	if err != nil {
-		return OrderStatus{ClientOrderID: order.ClientOrderID}, err
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != prepared.AuthorizationSHA256 {
+		return OrderStatus{}, ErrBrokerStateUnknown
 	}
-	return orderStatus(result.Data, order.ClientOrderID, false)
+	result, err := b.run(ctx, "execution-submit", "--context", b.contextPath, "--authorization", authorizationPath, "--client-order-id", prepared.ClientOrderID, "--confirm-simulation", "--format", "json")
+	if err != nil {
+		return OrderStatus{ClientOrderID: prepared.ClientOrderID}, err
+	}
+	return orderStatus(result.Data, prepared.ClientOrderID, false)
+}
+
+func (b *ShioajiBroker) DiscardPrepared(prepared PreparedOrder) error {
+	if b.readOnly {
+		return ErrInvalidRequest
+	}
+	if !validClientOrderID(prepared.ClientOrderID, b.cycleID) || !sha256Pattern.MatchString(prepared.AuthorizationSHA256) || b.KnownOrder(prepared.ClientOrderID) {
+		return ErrBrokerStateUnknown
+	}
+	path := filepath.Join(b.workspaceRoot, "execution", "authorizations", prepared.ClientOrderID+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != prepared.AuthorizationSHA256 {
+		return ErrBrokerStateUnknown
+	}
+	return os.Remove(path)
 }
 
 func (b *ShioajiBroker) Status(ctx context.Context, clientOrderID string) (OrderStatus, error) {
@@ -276,6 +398,33 @@ func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
 }
 
 func (b *ShioajiBroker) Cleanup() error {
+	if b.readOnly {
+		var result error
+		for _, path := range append([]string{b.contextPath, b.marketContextPath}, b.observationFiles...) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		}
+		return result
+	}
+	if b.rehearsalOnly {
+		var result error
+		targets := []string{b.contextPath, b.marketContextPath, filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")}
+		for _, suffix := range paperExecutionOrderSuffixes {
+			clientOrderID := b.cycleID + "-" + suffix
+			if b.KnownOrder(clientOrderID) {
+				result = errors.Join(result, ErrBrokerStateUnknown)
+				continue
+			}
+			targets = append(targets, filepath.Join(b.workspaceRoot, "execution", "authorizations", clientOrderID+".json"))
+		}
+		for _, path := range targets {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		}
+		return result
+	}
 	if b.riskReducingOnly {
 		// The independent safety process owns only its context. Removing the
 		// session's context or execution files races the primary close/reconcile.
@@ -289,12 +438,12 @@ func (b *ShioajiBroker) Cleanup() error {
 		b.contextPath,
 		filepath.Join(b.workspaceRoot, "automation", "agent-paper-market-context.json"),
 		filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
-		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-recovery-exit.json"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-exit"),
-		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-recovery-exit"),
+	}
+	for _, suffix := range paperExecutionOrderSuffixes {
+		targets = append(targets,
+			filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-"+suffix+".json"),
+			filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-"+suffix),
+		)
 	}
 	realtimeMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-*"))
 	if err != nil {
@@ -320,6 +469,9 @@ func (b *ShioajiBroker) Cleanup() error {
 }
 
 func (b *ShioajiBroker) validateOrder(order AuthorizedOrder) error {
+	if b.readOnly {
+		return ErrInvalidRequest
+	}
 	if b.riskReducingOnly && order.PositionEffect != Close {
 		return ErrInvalidRequest
 	}
@@ -337,7 +489,29 @@ func (b *ShioajiBroker) ensureContext() error {
 		payload["risk_reducing_only"] = true
 		payload["execution_cycle_id"] = b.cycleID
 	}
+	if b.rehearsalOnly {
+		payload["rehearsal_only"] = true
+		payload["trading"] = false
+		payload["execution_cycle_id"] = b.cycleID
+	}
+	if b.readOnly {
+		payload["trading"] = false
+	}
 	return writeImmutableOrEqual(b.contextPath, payload)
+}
+
+// Read-only capture owns only nonce-bound transport files, never the session's
+// Context, authorizations, requests, or another capture's artifacts.
+func (b *ShioajiBroker) observationOutput(directory, suffix string) string {
+	prefix := b.cycleID
+	if b.readOnly {
+		prefix += "-observation-" + b.observationNonce
+	}
+	path := filepath.Join(b.workspaceRoot, filepath.FromSlash(directory), prefix+suffix)
+	if b.readOnly {
+		b.observationFiles = append(b.observationFiles, path)
+	}
+	return path
 }
 
 // BindExecutionOwner obtains ownership from the Broker's verified request,
@@ -377,7 +551,7 @@ func (b *ShioajiBroker) executionEvidence(ctx context.Context) (map[string]any, 
 		return nil, ErrBrokerStateUnknown
 	}
 	records, ok := result.Data["records"].([]any)
-	if !ok || len(records) > 3 {
+	if !ok || len(records) > len(paperExecutionOrderSuffixes) {
 		return nil, ErrBrokerStateUnknown
 	}
 	owner, _ := stringValue(result.Data, "task_id")
@@ -441,6 +615,9 @@ func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...st
 }
 
 func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, arguments ...string) (brokerResult, error) {
+	if b.readOnly && !(tool == "broker" && command == "simulation-snapshot" || tool == "market" && command == "quote") {
+		return brokerResult{}, ErrInvalidRequest
+	}
 	result, err := b.hostTool.Run(ctx, tool, append([]string{command}, arguments...)...)
 	if err != nil {
 		return brokerResult{}, fmt.Errorf("host Broker Tool unavailable: %w", err)
@@ -531,9 +708,14 @@ type simulationSnapshot struct {
 	Environment           string               `json:"environment"`
 	AvailableMargin       float64              `json:"available_margin"`
 	Equity                float64              `json:"equity"`
+	EquityAmount          float64              `json:"equity_amount"`
 	PositionCount         int                  `json:"position_count"`
 	DailyUnrealizedPNL    float64              `json:"daily_unrealized_pnl"`
 	ActiveStopConditions  []string             `json:"active_stop_conditions"`
+	OrdersVerified        bool                 `json:"orders_verified"`
+	OrderCount            int                  `json:"order_count"`
+	ActiveOrderCount      int                  `json:"active_order_count"`
+	UnknownOrderCount     int                  `json:"unknown_order_count"`
 	ShioajiVersion        string               `json:"shioaji_version"`
 	IdentifiersRedacted   bool                 `json:"identifiers_redacted"`
 }
@@ -547,28 +729,65 @@ type simulationPosition struct {
 	PNL       float64 `json:"pnl"`
 }
 
-func simulationTMFPosition(positions []simulationPosition) (int, float64, string, string, float64, float64, error) {
-	position, pnl := 0, 0.0
-	var observed simulationPosition
+type simulationTMFAccountSummary struct {
+	Position       int
+	TotalContracts int
+	NetByContract  map[string]int
+	MarkByContract map[string]float64
+	PNL            float64
+	Product        string
+	Contract       string
+	EntryPrice     float64
+	MarkPrice      float64
+}
+
+func simulationTMFAccount(positions []simulationPosition) (simulationTMFAccountSummary, error) {
+	result := simulationTMFAccountSummary{NetByContract: map[string]int{}, MarkByContract: map[string]float64{}}
+	byContract := map[string]simulationPosition{}
 	for _, item := range positions {
-		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || item.Quantity != 1 || (item.Direction != "Buy" && item.Direction != "Sell") {
-			return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
+		quantity := int(item.Quantity)
+		month, monthErr := time.Parse("200601", strings.TrimPrefix(strings.ToUpper(item.Code), "TMF"))
+		if !strings.HasPrefix(strings.ToUpper(item.Code), "TMF") || len(item.Code) != 9 || monthErr != nil || month.Format("200601") != item.Code[3:] || item.Quantity != float64(quantity) || quantity < 1 || quantity > 2 || (item.Direction != "Buy" && item.Direction != "Sell") || math.IsNaN(item.PNL) || math.IsInf(item.PNL, 0) || item.Price <= 0 || item.LastPrice <= 0 || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || math.IsNaN(item.LastPrice) || math.IsInf(item.LastPrice, 0) {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
 		}
-		observed = item
+		delta := quantity
 		if item.Direction == "Buy" {
-			position++
+			result.Position += quantity
 		} else {
-			position--
+			result.Position -= quantity
+			delta = -quantity
 		}
-		pnl += item.PNL
+		result.TotalContracts += quantity
+		result.NetByContract[item.Code] += delta
+		if previous, exists := result.MarkByContract[item.Code]; exists && previous != item.LastPrice {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+		}
+		result.MarkByContract[item.Code] = item.LastPrice
+		result.PNL += item.PNL
+		byContract[item.Code] = item
 	}
-	if position < -1 || position > 1 {
+	if result.TotalContracts > 2 {
+		return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+	}
+	for contract, count := range result.NetByContract {
+		if count == 0 {
+			return simulationTMFAccountSummary{}, ErrBrokerStateUnknown
+		}
+		if len(result.NetByContract) == 1 {
+			observed := byContract[contract]
+			result.Product, result.Contract = "TMF", contract
+			result.EntryPrice, result.MarkPrice = observed.Price, observed.LastPrice
+		}
+	}
+	return result, nil
+}
+
+func simulationTMFPosition(positions []simulationPosition) (int, float64, string, string, float64, float64, error) {
+	result, err := simulationTMFAccount(positions)
+	if err != nil || result.TotalContracts > 1 {
 		return 0, 0, "", "", 0, 0, ErrBrokerStateUnknown
 	}
-	if len(positions) != 1 || position == 0 {
-		return position, pnl, "", "", 0, 0, nil
-	}
-	return position, pnl, "TMF", observed.Code, observed.Price, observed.LastPrice, nil
+	return result.Position, result.PNL, result.Product, result.Contract, result.EntryPrice, result.MarkPrice, nil
 }
 
 func matchesPaperArtifactPath(artifact, output, workspaceRoot string) bool {
@@ -608,6 +827,9 @@ func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, er
 		dealt, dealtOK := numberValue(external, "deal_quantity")
 		if priceOK && quantityOK && dealtOK && price > 0 && !math.IsNaN(price) && !math.IsInf(price, 0) && quantity == 1 && dealt == quantity {
 			result.FillPriceTWD, result.FilledQuantity = price, 1
+		}
+		if filledAt, present := stringValue(external, "filled_at"); present {
+			result.FilledAt, _ = time.Parse(time.RFC3339Nano, filledAt)
 		}
 	}
 	return result, nil
@@ -734,8 +956,16 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 		return 0, false
 	}
 }
+
+var paperExecutionOrderSuffixes = []string{"entry", "exit", "recovery-exit", "day-entry", "day-exit", "multi-day-entry", "multi-day-exit"}
+
 func validClientOrderID(value, cycleID string) bool {
-	return value == cycleID+"-entry" || value == cycleID+"-exit" || value == cycleID+"-recovery-exit"
+	for _, suffix := range paperExecutionOrderSuffixes {
+		if value == cycleID+"-"+suffix {
+			return true
+		}
+	}
+	return false
 }
 func digestText(value string) string {
 	sum := sha256.Sum256([]byte(value))

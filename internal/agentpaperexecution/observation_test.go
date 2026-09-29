@@ -3,8 +3,10 @@ package agentpaperexecution
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 	workspace := filepath.Join(root, "workspace")
 	nowValue := time.Date(2026, 8, 25, 8, 50, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 	var observedCycleID string
+	var observationHost *fakeHostTool
 	sessionBroker, err := NewShioajiBroker(ShioajiBrokerConfig{
 		RepositoryRoot: root,
 		WorkspaceRoot:  workspace,
@@ -45,6 +48,7 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 			Environment:          "simulation",
 			AvailableMargin:      paperriskCapitalTWD,
 			Equity:               paperriskCapitalTWD,
+			EquityAmount:         paperriskCapitalTWD,
 			IdentifiersRedacted:  true,
 			ActiveStopConditions: []string{},
 			Positions:            []simulationPosition{},
@@ -73,7 +77,8 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 		if err != nil {
 			return nil, err
 		}
-		config.HostTool = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		observationHost = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		config.HostTool = observationHost
 		return NewShioajiBroker(config)
 	}
 
@@ -87,6 +92,9 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 	if !observation.Verified || observation.Contracts != 0 || !observation.AsOf.Equal(nowValue) {
 		t.Fatalf("observation = %#v", observation)
 	}
+	if len(observationHost.calls) != 1 || slices.Contains(observationHost.calls[0].arguments, "--check-orders") {
+		t.Fatalf("position-only observation unexpectedly required order evidence: %#v", observationHost.calls)
+	}
 	for _, path := range []string{
 		filepath.Join(workspace, "automation", "agent-paper-broker-context.json"),
 		filepath.Join(workspace, "automation", "agent-paper-market-context.json"),
@@ -94,6 +102,140 @@ func TestPaperPositionObservationUsesDailyCycleAndPreservesActiveSessionContext(
 		if _, err = os.Stat(path); err != nil {
 			t.Fatalf("status observation removed active session context %s: %v", path, err)
 		}
+	}
+}
+
+func TestBrokerSnapshotPreservesVerifiedAccountEquityAcrossTradingDates(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	cycleID := "agent-paper-20260921"
+	output := filepath.Join(workspace, "risk", "snapshots", cycleID+"-simulation-"+at.Format("20060102T150405.000000000")+".json")
+	if err := os.MkdirAll(filepath.Dir(output), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	source := simulationSnapshot{
+		SourceTool: "broker", Verified: true, Simulation: true, AsOf: at.Format(time.RFC3339Nano),
+		SchemaVersion: 1, SnapshotID: "broker-account-across-days", Environment: "simulation",
+		Equity: 0, EquityAmount: 213_500, AvailableMargin: 181_700, CurrentTotalContracts: 1,
+		OrdersVerified: true, OrderCount: 1, ActiveOrderCount: 0, UnknownOrderCount: 0,
+		DailyRealizedPNL: 1_250, DailyUnrealizedPNL: 50, IdentifiersRedacted: true,
+		ActiveStopConditions: []string{}, Positions: []simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50}},
+	}
+	raw, err := json.Marshal(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(output, append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(workspace, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := json.Marshal(map[string]any{
+		"schema_version": "1", "tool": "broker", "command": "simulation-snapshot", "status": "ok",
+		"data": map[string]any{"production_accessed": false, "artifact": filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{
+		RepositoryRoot: root, WorkspaceRoot: workspace, CycleID: cycleID, TaskID: "multi-day-paper",
+		Now: func() time.Time { return at }, HostTool: &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = broker.Cleanup() })
+	snapshot, err := broker.Snapshot(context.Background(), cycleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SnapshotID != source.SnapshotID || snapshot.EquityTWD != 201_300 || snapshot.AvailableMarginTWD != 169_500 || snapshot.AccountHighWaterTWD != 201_300 || snapshot.BrokerEquityTWD != 213_500 || snapshot.BrokerAvailableTWD != 181_700 || snapshot.Position != 1 || snapshot.DailyRealizedPNLTWD != 1_250 || snapshot.DailyUnrealizedPNLTWD != 50 || snapshot.ActiveStopConditions == nil {
+		t.Fatalf("mandate and Broker account facts were mixed or lost: %+v", snapshot)
+	}
+}
+
+func TestSimulationMarginKeepsBrokerFactsObservationOnly(t *testing.T) {
+	valid := simulationSnapshot{Equity: 250_000, EquityAmount: 213_500, AvailableMargin: 181_700}
+	equity, available, err := simulationMarginFacts(valid)
+	if err != nil || equity != 213_500 || available != 181_700 {
+		t.Fatalf("margin facts equity=%v available=%v err=%v", equity, available, err)
+	}
+	zero := valid
+	zero.EquityAmount, zero.AvailableMargin = 0, 0
+	if equity, available, err = simulationMarginFacts(zero); err != nil || equity != 0 || available != 0 {
+		t.Fatalf("zero-valued simulation facts were treated as Paper capital: equity=%v available=%v err=%v", equity, available, err)
+	}
+	for name, value := range map[string]float64{"negative": -100, "nan": math.NaN(), "infinite": math.Inf(1)} {
+		t.Run(name, func(t *testing.T) {
+			invalid := valid
+			invalid.EquityAmount = value
+			if _, _, err = simulationMarginFacts(invalid); err == nil {
+				t.Fatal("malformed Broker total equity was accepted")
+			}
+		})
+	}
+}
+
+func TestSimulationPaperAccountFactsPreserveDepletedEquityForCloseOnly(t *testing.T) {
+	equity, available, err := simulationPaperAccountFacts(-210_000, 0, 0)
+	if err != nil || equity != -10_000 || available != 0 {
+		t.Fatalf("depleted simulation facts equity=%v available=%v err=%v", equity, available, err)
+	}
+}
+
+func TestBrokerSnapshotPreservesTwoContractAccountNetForPortfolioReconciliation(t *testing.T) {
+	summary, err := simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 2, Price: 1_000, LastPrice: 1_005, PNL: 100},
+	})
+	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || summary.NetByContract["TMF202609"] != 2 {
+		t.Fatalf("same-contract two-lane summary=%+v err=%v", summary, err)
+	}
+	summary, err = simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005, PNL: 50},
+		{Code: "TMF202610", Direction: "Buy", Quantity: 1, Price: 1_010, LastPrice: 1_015, PNL: 50},
+	})
+	if err != nil || summary.Position != 2 || summary.TotalContracts != 2 || len(summary.NetByContract) != 2 || summary.Contract != "" {
+		t.Fatalf("cross-contract two-lane summary=%+v err=%v", summary, err)
+	}
+	if _, err = simulationTMFAccount([]simulationPosition{{Code: "TMF202609", Direction: "Buy", Quantity: 3}}); err == nil {
+		t.Fatal("account snapshot accepted more than the approved two contracts")
+	}
+	if _, err = simulationTMFAccount([]simulationPosition{
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_000, LastPrice: 1_005},
+		{Code: "TMF202609", Direction: "Buy", Quantity: 1, Price: 1_100, LastPrice: 1_006},
+	}); err == nil {
+		t.Fatal("one contract received two incompatible current marks")
+	}
+}
+
+func TestPortfolioAccountSnapshotRequiresExplicitReconciliation(t *testing.T) {
+	at := time.Date(2026, 9, 21, 15, 1, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	source := AccountSnapshot{SnapshotID: "broker-account", Verified: true, AsOf: at, EquityTWD: 200_000.75, AvailableMarginTWD: 136_400, BrokerEquityTWD: 0, BrokerAvailableTWD: 0, Position: 2, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 2}, ActiveStopConditions: []string{}}
+	if _, err := portfolioAccountSnapshot(source, at); err == nil {
+		t.Fatal("an unreconciled Broker snapshot became portfolio authority")
+	}
+	source.OrdersVerified = true
+	converted, err := portfolioAccountSnapshot(source, at)
+	if err != nil || converted.VerifiedEquityTWD != 200000 || converted.NetByContract["TMF202609"] != 2 || !converted.Reconciled {
+		t.Fatalf("portfolio snapshot=%+v err=%v", converted, err)
+	}
+	source.Position = 0
+	if _, err = portfolioAccountSnapshot(source, at); err == nil {
+		t.Fatal("portfolio snapshot accepted a net direction that disagrees with the account position")
+	}
+}
+
+func TestLegacyDaySnapshotCannotMistakeTwoContractSpreadForFlat(t *testing.T) {
+	at := time.Date(2026, 9, 21, 8, 15, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	snapshot := AccountSnapshot{
+		Verified: true, AsOf: at, EquityTWD: 200000, AccountHighWaterTWD: 200000, AvailableMarginTWD: 136400,
+		Position: 0, CurrentTotalContracts: 2, NetByContract: map[string]int{"TMF202609": 1, "TMF202610": -1},
+	}
+	if validSnapshot(snapshot, at) {
+		t.Fatal("legacy day input treated a two-contract spread as a verified flat account")
 	}
 }
 

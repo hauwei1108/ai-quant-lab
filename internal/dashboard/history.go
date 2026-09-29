@@ -1386,6 +1386,10 @@ func runtimeEventDates(event runtimeEvent) []string {
 		if observed := dailySelectionEventDate(event); observed != "" {
 			return []string{observed}
 		}
+	case "paper.portfolio_ledger":
+		if value := portfolioCycleDate(event.cycleID); value != "" {
+			return []string{value}
+		}
 	}
 	if !event.createdAt.IsZero() {
 		dates = append(dates, event.createdAt.In(taipei).Format(time.DateOnly))

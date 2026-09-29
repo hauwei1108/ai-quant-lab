@@ -514,23 +514,30 @@ class HistoricalStore:
                         )
                         + "\n"
                     )
-            connection.execute(
-                """
-                CREATE TEMP TABLE incoming_securities_lending AS
-                SELECT
-                    CAST(dataset AS VARCHAR) AS dataset,
-                    CAST(product AS VARCHAR) AS product,
-                    CAST(observation_date AS DATE) AS observation_date,
-                    CAST(row_sha256 AS VARCHAR) AS row_sha256,
-                    CAST(occurrence_index AS INTEGER) AS occurrence_index,
-                    CAST(stock_id AS VARCHAR) AS stock_id,
-                    CAST(volume AS BIGINT) AS volume,
-                    CAST(fee_rate AS DOUBLE) AS fee_rate,
-                    CAST(row_json AS VARCHAR) AS row_json
-                FROM read_json_auto(?)
-                """,
-                [str(temporary_path)],
-            )
+            if rows:
+                connection.execute(
+                    """
+                    CREATE TEMP TABLE incoming_securities_lending AS
+                    SELECT
+                        CAST(dataset AS VARCHAR) AS dataset,
+                        CAST(product AS VARCHAR) AS product,
+                        CAST(observation_date AS DATE) AS observation_date,
+                        CAST(row_sha256 AS VARCHAR) AS row_sha256,
+                        CAST(occurrence_index AS INTEGER) AS occurrence_index,
+                        CAST(stock_id AS VARCHAR) AS stock_id,
+                        CAST(volume AS BIGINT) AS volume,
+                        CAST(fee_rate AS DOUBLE) AS fee_rate,
+                        CAST(row_json AS VARCHAR) AS row_json
+                    FROM read_json_auto(?)
+                    """,
+                    [str(temporary_path)],
+                )
+            else:
+                # A verified non-trading interval still closes calendar coverage.
+                connection.execute(
+                    "CREATE TEMP TABLE incoming_securities_lending AS "
+                    "SELECT * FROM securities_lending_observations WHERE FALSE"
+                )
             overlap_dates = connection.execute(
                 """
                 SELECT DISTINCT incoming.observation_date
@@ -1269,12 +1276,26 @@ class HistoricalStore:
                 """,
                 [dataset, product],
             ).fetchone()
+            ranges = connection.execute(
+                "SELECT requested_start, requested_end FROM historical_batches "
+                "WHERE dataset = ? AND product = ? ORDER BY requested_start, requested_end",
+                [dataset, product],
+            ).fetchall()
         finally:
             connection.close()
         if batch is None or int(batch[0]) == 0 or observations is None or int(observations[0]) == 0:
             raise HistoricalStoreError("historical dataset is unavailable")
+        continuous_end = ranges[0][1]
+        for start, end in ranges[1:]:
+            if start > continuous_end + timedelta(days=1):
+                break
+            continuous_end = max(continuous_end, end)
         return {
+            "continuous_start": ranges[0][0].isoformat(),
+            "continuous_end": continuous_end.isoformat(),
             "batch_count": int(batch[0]),
+            "requested_start": batch[1].isoformat(),
+            "requested_end": batch[2].isoformat(),
             "record_count": int(observations[0]),
             "observation_date_count": int(observations[1]),
             "data_start": observations[2].isoformat(),

@@ -194,6 +194,24 @@ def _complete_bars(day_text: str, minute_day: dict[str, Any] | None) -> list[dic
     return bars
 
 
+def opening_vwap_values(bars: list[dict[str, Any]]) -> tuple[float, float] | None:
+    """Use only the first 30 complete bars; no entry or later price is read."""
+    if len(bars) != 30:
+        return None
+    try:
+        rows = [[float(bar[field]) for field in ("open", "high", "low", "close", "volume")] for bar in bars]
+        if any(any(not math.isfinite(value) for value in row) or min(row[:4]) <= 0 or row[4] < 0 or row[1] < max(row[0], row[2], row[3]) or row[2] > min(row[0], row[1], row[3]) for row in rows):
+            raise ValueError("invalid OHLC or volume")
+        prices = [(float(bar["high"]) + float(bar["low"]) + float(bar["close"])) / 3 for bar in bars]
+        volumes = [float(bar["volume"]) for bar in bars]
+        closing = float(bars[-1]["close"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise OpeningVwapAcceptanceIntradayError("opening_vwap_bar_invalid", "Opening window requires finite positive consistent OHLC and nonnegative volume") from exc
+    if any(not math.isfinite(value) or value <= 0 for value in [*prices, closing]) or any(not math.isfinite(value) or value < 0 for value in volumes) or sum(volumes) <= 0:
+        return None
+    return sum(price * volume for price, volume in zip(prices, volumes)) / sum(volumes), closing
+
+
 def evaluate_opening_vwap_acceptance_bull_intraday(
     series: list[dict[str, Any]],
     minute_days: list[dict[str, Any]],
@@ -248,18 +266,12 @@ def evaluate_opening_vwap_acceptance_bull_intraday(
             incomplete_day_cash += 1
         else:
             opening_bars = bars[:30]
-            total_volume = sum(float(bar["volume"]) for bar in opening_bars)
-            if not math.isfinite(total_volume) or total_volume <= 0:
+            opening_values = opening_vwap_values(opening_bars)
+            if opening_values is None:
                 reason = "zero_or_invalid_opening_volume"
                 zero_volume_cash += 1
             else:
-                weighted_sum = sum(
-                    ((float(bar["high"]) + float(bar["low"]) + float(bar["close"])) / 3.0)
-                    * float(bar["volume"])
-                    for bar in opening_bars
-                )
-                opening_vwap = weighted_sum / total_volume
-                signal_close = float(bars[29]["close"])
+                opening_vwap, signal_close = opening_values
                 accepted = (
                     signal_close > opening_vwap
                     if configured_position > 0

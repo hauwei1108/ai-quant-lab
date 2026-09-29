@@ -126,6 +126,7 @@ type TMFOvernightStress struct {
 
 // TMFOrder contains only the order facts the fixed Policy 1.3 evaluator requires.
 type TMFOrder struct {
+	ContractID         string
 	Session            TMFTradingSession
 	Quantity           int
 	Side               OrderSide
@@ -155,6 +156,10 @@ type TMFPolicy13Request struct {
 // connects to a broker nor changes account state. A Close may pass while new risk is
 // blocked, but never bypasses identity, snapshot, active-stop, or exposure checks.
 func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decision, error) {
+	return evaluateTMFPolicy(ctx, request, TMFMaxContracts, 0)
+}
+
+func evaluateTMFPolicy(ctx context.Context, request TMFPolicy13Request, accountContractLimit int, portfolioLossLimit float64) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{reasonCode: ReasonRejected}, err
 	}
@@ -167,7 +172,7 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if !paperAllowedStrategyStatus(request.Proposal.StrategyStatus) {
 		return decision(ReasonInvalidStrategy, request.Evidence), nil
 	}
-	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt) {
+	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt, request.Order.PositionEffect == PositionEffectClose) {
 		return decision(ReasonSnapshotUnverified, request.Evidence), nil
 	}
 	if hasActiveStop(request.Snapshot.ActiveStopConditions) {
@@ -195,7 +200,7 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if (request.Order.Side == OrderSideBuy && request.Order.ProtectiveStopTWD >= request.Order.EntryPriceTWD) || (request.Order.Side == OrderSideSell && request.Order.ProtectiveStopTWD <= request.Order.EntryPriceTWD) {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
-	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > TMFMaxContracts {
+	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > accountContractLimit {
 		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
 	}
 	if request.Order.Session == TMFTradingSessionNight && !request.Order.OvernightPosition {
@@ -208,7 +213,11 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if maximumPlannedLoss == 0 {
 		maximumPlannedLoss = TMFMaxPlannedLossPerTradeTWD
 	}
-	if !validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss) {
+	validLoss := validMaximumPlannedLoss(request.Proposal, maximumPlannedLoss)
+	if portfolioLossLimit > 0 {
+		validLoss = finitePositive(maximumPlannedLoss) && maximumPlannedLoss <= portfolioLossLimit
+	}
+	if !validLoss {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + request.Order.CostsTWD
@@ -272,8 +281,12 @@ func paperAllowedStrategyStatus(status TMFStrategyStatus) bool {
 		return false
 	}
 }
-func validPolicySnapshot(snapshot TMFAccountSnapshot, evaluatedAt time.Time) bool {
-	return snapshot.SourceTool == "broker" && snapshot.Verified && !snapshot.Fixture && !snapshot.AsOf.IsZero() && !evaluatedAt.IsZero() && !snapshot.AsOf.After(evaluatedAt) && evaluatedAt.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.CurrentTotalContracts >= 0 && finitePositive(snapshot.EquityTWD) && snapshot.AccountHighWaterTWD >= TMFCapitalTWD && finiteNonNegative(snapshot.AvailableMarginTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
+func validPolicySnapshot(snapshot TMFAccountSnapshot, evaluatedAt time.Time, closeOnly bool) bool {
+	equityValid := finitePositive(snapshot.EquityTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD
+	if closeOnly {
+		equityValid = finite(snapshot.EquityTWD) && (snapshot.EquityTWD > 0 && snapshot.AvailableMarginTWD <= snapshot.EquityTWD || snapshot.EquityTWD <= 0 && snapshot.AvailableMarginTWD == 0)
+	}
+	return snapshot.SourceTool == "broker" && snapshot.Verified && !snapshot.Fixture && !snapshot.AsOf.IsZero() && !evaluatedAt.IsZero() && !snapshot.AsOf.After(evaluatedAt) && evaluatedAt.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.CurrentTotalContracts >= 0 && equityValid && snapshot.AccountHighWaterTWD >= TMFCapitalTWD && finiteNonNegative(snapshot.AvailableMarginTWD) && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
 }
 func hasActiveStop(conditions []string) bool {
 	for _, condition := range conditions {

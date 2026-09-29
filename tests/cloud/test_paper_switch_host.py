@@ -59,7 +59,7 @@ class HostAdapterTests(unittest.TestCase):
         for folder in ("finalize-results", "finalize-decisions"):
             (self.candidate / folder).mkdir()
             (self.candidate / folder / "test.json").write_bytes(b'{}')
-        self.timers = {name: {"UnitFileState": "enabled" if name in switcher.FIXED else "disabled", "ActiveState": "active" if name in switcher.FIXED else "inactive"} for name in (*switcher.FIXED, *switcher.TRIAL)}
+        self.timers = {name: {"UnitFileState": "enabled" if name in switcher.FIXED else "disabled", "ActiveState": "active" if name in switcher.FIXED else "inactive"} for name in (*switcher.ALL_FIXED, *switcher.TRIAL)}
         self.finmind = {"Source": "/run/aiql-secrets/FINMIND_TOKEN", "Destination": "/run/secrets/FINMIND_TOKEN", "RW": False}
         self.container = {"Config": {"Image": IMAGE}, "State": {"Status": "running", "Health": {"Status": "healthy"}}, "Mounts": [self.finmind]}
         self.live = {"State": {"Status": "exited"}}

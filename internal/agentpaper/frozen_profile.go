@@ -70,14 +70,18 @@ func ResolveDailyStrategy(root string, binding StrategyBinding, proof PaperObser
 			return DailyStrategy{}, readErr
 		}
 		var contract struct {
-			Schema  int      `yaml:"paper_signal_contract_schema_version"`
-			ID      string   `yaml:"strategy_id"`
-			Version string   `yaml:"version"`
-			Status  string   `yaml:"status"`
-			Product string   `yaml:"product"`
-			Session string   `yaml:"session"`
-			Roots   []string `yaml:"market_evidence_roots"`
-			Risk    struct {
+			Schema     int               `yaml:"paper_signal_contract_schema_version"`
+			ID         string            `yaml:"strategy_id"`
+			Version    string            `yaml:"version"`
+			Status     string            `yaml:"status"`
+			Product    string            `yaml:"product"`
+			Session    string            `yaml:"session"`
+			Roots      []string          `yaml:"market_evidence_roots"`
+			Hypothesis EvidenceReference `yaml:"execution_hypothesis_reference"`
+			Signal     struct {
+				GapFilter string `yaml:"opening_gap_filter"`
+			} `yaml:"signal"`
+			Risk struct {
 				Contracts  int     `yaml:"maximum_contracts"`
 				Stop       float64 `yaml:"protective_stop_points"`
 				Costs      float64 `yaml:"stress_cost_buffer_twd"`
@@ -87,7 +91,7 @@ func ResolveDailyStrategy(root string, binding StrategyBinding, proof PaperObser
 				Live       string  `yaml:"live_effect"`
 			} `yaml:"risk"`
 		}
-		if yaml.Unmarshal(contractRaw, &contract) != nil || contract.Schema != 1 || contract.ID != binding.ID || contract.Version != binding.Version || contract.Status != "frozen" || contract.Product != "TMF" || contract.Session != "day" || contract.Risk.Contracts != 1 || contract.Risk.Cap != 4000 || !contract.Risk.Simulation || contract.Risk.Live != "none" || !finitePositive(contract.Risk.Stop) || contract.Risk.Stop*10+contract.Risk.Costs != contract.Risk.Loss || contract.Risk.Loss != admission.Assessment.MaximumLoss {
+		if yaml.Unmarshal(contractRaw, &contract) != nil || contract.Schema != 1 && contract.Schema != 2 || contract.ID != binding.ID || contract.Version != binding.Version || contract.Status != "frozen" || contract.Product != "TMF" || contract.Session != "day" || contract.Risk.Contracts != 1 || contract.Risk.Cap != 4000 || !contract.Risk.Simulation || contract.Risk.Live != "none" || !finitePositive(contract.Risk.Stop) || contract.Risk.Stop*10+contract.Risk.Costs != contract.Risk.Loss || contract.Risk.Loss != admission.Assessment.MaximumLoss {
 			return DailyStrategy{}, ErrSessionInvalid
 		}
 		signalRaw, readErr := readFrozenReference(root, admission.Assessment.Signal)
@@ -97,8 +101,16 @@ func ResolveDailyStrategy(root string, binding StrategyBinding, proof PaperObser
 		var signal struct {
 			Stop float64 `yaml:"protective_stop_points"`
 		}
-		if yaml.Unmarshal(signalRaw, &signal) != nil || signal.Stop != contract.Risk.Stop {
-			return DailyStrategy{}, ErrSessionInvalid
+		if contract.Schema == 1 {
+			if contract.Signal.GapFilter != "" || yaml.Unmarshal(signalRaw, &signal) != nil || signal.Stop != contract.Risk.Stop {
+				return DailyStrategy{}, ErrSessionInvalid
+			}
+		} else {
+			stop, costs, loss, readErr := resolveScheduledResearchExecution(root, binding, contract.Hypothesis, signalRaw)
+			if readErr != nil || contract.Signal.GapFilter != "none" || stop != contract.Risk.Stop || costs != contract.Risk.Costs || loss != contract.Risk.Loss {
+				return DailyStrategy{}, ErrSessionInvalid
+			}
+			profile.OpeningGapFilter = "none"
 		}
 		profile.SignalConfig, profile.MarketRoots, profile.MaximumPlannedLossTWD, profile.RoundTripCostsTWD = admission.Assessment.Signal, contract.Roots, contract.Risk.Loss, contract.Risk.Costs
 	} else if state.Execution.Path != "" {
@@ -175,8 +187,61 @@ func validateDailyFrozenProfile(root string, profile DailyStrategy) error {
 	if err != nil {
 		return err
 	}
-	if profile.SignalConfig != expected.SignalConfig || profile.MaximumPlannedLossTWD != expected.MaximumPlannedLossTWD || profile.RoundTripCostsTWD != expected.RoundTripCostsTWD || !slices.Equal(profile.MarketRoots, expected.MarketRoots) {
+	if profile.SignalConfig != expected.SignalConfig || profile.MaximumPlannedLossTWD != expected.MaximumPlannedLossTWD || profile.RoundTripCostsTWD != expected.RoundTripCostsTWD || profile.OpeningGapFilter != expected.OpeningGapFilter || !slices.Equal(profile.MarketRoots, expected.MarketRoots) {
 		return fmt.Errorf("roster differs from the frozen Paper execution contract")
 	}
 	return nil
+}
+
+// The execution rules come from the same frozen research subject as the
+// registered strategy. A roster cannot remove an existing strategy's filter.
+func resolveScheduledResearchExecution(root string, binding StrategyBinding, ref EvidenceReference, configRaw []byte) (float64, float64, float64, error) {
+	raw, err := readFrozenReference(root, ref)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	var hypothesis struct {
+		ID         string         `yaml:"hypothesis_id"`
+		Version    string         `yaml:"version"`
+		Status     string         `yaml:"status"`
+		Engine     string         `yaml:"engine_id"`
+		Parameters map[string]any `yaml:"parameters"`
+		Execution  struct {
+			Product   string  `yaml:"product"`
+			Session   string  `yaml:"session"`
+			Contracts int     `yaml:"maximum_contracts"`
+			Stop      float64 `yaml:"protective_stop_points"`
+			Costs     float64 `yaml:"stress_round_trip_cost_twd"`
+			Loss      float64 `yaml:"maximum_planned_loss_twd"`
+			Entry     string  `yaml:"entry_at"`
+			Exit      string  `yaml:"exit_at"`
+		} `yaml:"execution_contract"`
+	}
+	var definition struct {
+		Candidate struct {
+			Engine  string `yaml:"engine_id"`
+			Lineage struct {
+				ID  string `yaml:"hypothesis_id"`
+				SHA string `yaml:"hypothesis_fingerprint"`
+			} `yaml:"research_lineage"`
+		} `yaml:"candidate"`
+	}
+	definitionRaw, err := os.ReadFile(filepath.Join(root, "strategies", "library", binding.ID, binding.Version+".yaml"))
+	var config struct {
+		Engine  string  `yaml:"engine_id"`
+		Status  string  `yaml:"status"`
+		Product string  `yaml:"product"`
+		Session string  `yaml:"session"`
+		Cost    float64 `yaml:"cost_points_per_side"`
+	}
+	if err != nil || digest(definitionRaw) != binding.DefinitionSHA256 || yaml.Unmarshal(definitionRaw, &definition) != nil || yaml.Unmarshal(raw, &hypothesis) != nil || yaml.Unmarshal(configRaw, &config) != nil {
+		return 0, 0, 0, ErrSessionInvalid
+	}
+	x := hypothesis.Execution
+	_, fixedGap := hypothesis.Parameters["maximum_directional_gap_return"]
+	_, adaptiveGap := hypothesis.Parameters["maximum_directional_gap_percentile"]
+	if hypothesis.ID == "" || hypothesis.Engine == "" || hypothesis.Version != binding.Version || hypothesis.Status != "frozen" || definition.Candidate.Engine != hypothesis.Engine || definition.Candidate.Lineage.ID != hypothesis.ID || definition.Candidate.Lineage.SHA != ref.SHA256 || config.Engine != hypothesis.Engine || config.Status != "frozen" || config.Product != "TMF" || config.Session != "day" || config.Cost != 6 || x.Product != "TMF" || x.Session != "day" || x.Contracts != 1 || x.Entry != "08:47" || x.Exit != "13:43" || fixedGap || adaptiveGap {
+		return 0, 0, 0, ErrSessionInvalid
+	}
+	return x.Stop, x.Costs, x.Loss, nil
 }

@@ -19,14 +19,28 @@ class FuturePaperContractsTest(unittest.TestCase):
         contract = load("workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml")
 
         self.assertEqual(policy["status"], "active_for_candidate_admission_runtime_release_pending")
-        self.assertEqual(policy["historical_entry"]["minimum_complete_round_trips"], 8)
+        self.assertEqual(
+            policy["historical_entry"]["complete_round_trips"],
+            "nonnegative_observation_count_required",
+        )
         self.assertEqual(policy["absolute_maximum_planned_loss_twd"], 4000)
-        self.assertEqual(policy["historical_entry"]["maximum_evidence_gaps"], 1)
         self.assertEqual(policy["historical_entry"]["formal_evidence_environment"], "aws_development")
-        self.assertTrue(policy["historical_entry"]["stress_cost_net_positive"])
-        self.assertTrue(policy["historical_entry"]["net_without_largest_winner_positive"])
+        self.assertEqual(
+            policy["historical_entry"]["stress_cost_net_effect"],
+            "disclose_nonpositive_research_limitation_only",
+        )
+        self.assertEqual(
+            set(policy["historical_entry"]["allowed_evidence_gaps"]),
+            {
+                "complete_round_trips_8_to_11",
+                "recent_window_duration_insufficient",
+                "fewer_than_8_complete_round_trips",
+                "no_qualifying_historical_trades",
+            },
+        )
         self.assertEqual(policy["paper_observation"]["cash_effect"], "record_and_automatic_fifo_requeue")
-        self.assertEqual(policy["roster"]["maximum_strategies"], 5)
+        self.assertEqual(policy["roster"]["maximum_strategies"], 7)
+        self.assertEqual(contract["roster"]["maximum_strategies"], 7)
         self.assertEqual(policy["roster"]["revalidation_complete_trades"], 10)
         self.assertEqual(policy["roster"]["revalidation_calendar_days"], 90)
         self.assertFalse(policy["live_transition"]["automatic_live_activation"])
@@ -37,13 +51,21 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(contract["implementation"], "tools/ops/lib/provisional_paper.py")
         self.assertEqual(contract["cli_binding"], "ops_provisional_paper_assess")
         self.assertFalse(contract["authority"]["automatic_activation"])
+        rehearsal = contract["portfolio_runtime_rehearsal"]
+        self.assertEqual(rehearsal["status"], "completed_no_order")
+        self.assertEqual(rehearsal["context"], "workspace/context/tmf-sector-relative-portfolio-runtime-rehearsal-0.1.0.json")
+        self.assertEqual(rehearsal["command"], "quant-cloud-runtime paper-portfolio rehearse-open")
+        self.assertEqual(rehearsal["cloud_operation"], "paper-portfolio-rehearse")
+        self.assertFalse(rehearsal["broker_orders"])
+        self.assertEqual(rehearsal["automation_initial_state"], "PAUSED")
+        self.assertEqual(rehearsal["current_paper_effect"], "none_until_operational_release")
 
-    def test_multi_day_contract_is_disabled_and_uses_aggregate_risk(self):
+    def test_multi_day_contract_is_implemented_and_uses_aggregate_risk(self):
         policy = load("rules/tmf-multi-day-paper-1.0.0.yaml")
         contract = load("workspace/automation/contracts/tmf-multi-day-paper-1.0.0.yaml")
         scope = load("workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml")
 
-        self.assertEqual(policy["status"], "disabled_pending_phased_implementation")
+        self.assertEqual(policy["status"], "implementation_complete_operational_release_pending")
         self.assertEqual(policy["lanes"]["maximum_account_contracts"], 2)
         self.assertEqual(policy["aggregate_risk"]["equity_fraction"], 0.05)
         self.assertEqual(policy["aggregate_risk"]["absolute_cap_twd"], 12000)
@@ -51,11 +73,11 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(policy["monitoring"]["open_session_interval_seconds"], 60)
         self.assertEqual(policy["cross_horizon_hedge"]["restore_not_before"], "night_open_15_00")
         self.assertFalse(policy["cross_horizon_hedge"]["agent_may_change_direction_or_size"])
-        self.assertEqual(contract["runtime"]["initial_state"], "PAUSED")
-        self.assertEqual(contract["runtime"]["schedule_effect"], "none")
+        self.assertEqual(contract["runtime"]["initial_state"], "exact_program_controlled")
+        self.assertEqual(contract["runtime"]["schedule_effect"], "single_portfolio_tick_after_release")
         self.assertEqual(contract["portfolio_risk_implementation"], "internal/multidaypaper")
         self.assertEqual(contract["advanced_holding_implementation"], "internal/multidaypaper/advanced.go")
-        self.assertEqual(contract["runtime_binding"], "deferred_until_new_release_after_current_fixed_paper")
+        self.assertEqual(contract["runtime_binding"], "quant-cloud-runtime paper-portfolio")
         self.assertFalse(contract["authority"]["automatic_activation"])
         self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_5_percent_and_twd_12000")
         self.assertTrue(scope["authority"]["human_live_approval_required"])

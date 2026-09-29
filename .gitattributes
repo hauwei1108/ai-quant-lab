@@ -277,3 +277,26 @@ workspace/research/cycles/research-20260909-sector-paper-exit/strategy-candidate
 workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.1.json -text
 strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.1.yaml -text
 strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.1.json -text
+
+# Frozen candidate studies use the same bytes on Windows and AWS.
+workspace/research/cycles/research-20260916-tmf-paper-day-candidates/**/*.yaml -text
+workspace/research/cycles/research-20260915-bull-trend-paper-stop/*.yaml -text
+workspace/context/tmf-paper-candidate-preparation-20260916.yaml -text
+
+# Active Regime selector specification is SHA-bound by the Go Runtime.
+rules/market-regime/tmf-daily-2.1.0.yaml -text
+
+# Provisional sector portfolio rehearsal binds these exact bytes across Windows and Linux.
+strategies/state/tmf-sector-relative-sideway-reversal-provisional/0.1.0.json -text
+strategies/library/tmf-sector-relative-sideway-reversal-provisional/0.1.0.yaml -text
+workspace/validation/provisional-paper/tmf-sector-relative-sideway-reversal-provisional-0.1.0.json -text
+workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/paper/tmf-sector-relative-sideway-reversal-contract-0.1.0.yaml -text
+workspace/research/cycles/research-20260901-provisional-paper-tmf-transfer/configs/sector-baseline.yaml -text
+workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md -text
+
+workspace/validation/provisional-paper/tmf-government-bank-support-sideway-rebound-provisional-0.1.0.json -text
+strategies/library/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.yaml -text
+strategies/state/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.json -text
+workspace/validation/provisional-paper/tmf-securities-lending-fee-sideway-rebound-provisional-0.1.0.json -text
+strategies/library/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.yaml -text
+strategies/state/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.json -text

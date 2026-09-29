@@ -16,6 +16,28 @@ SPEC.loader.exec_module(gateway_module)
 
 
 class HostBrokerGatewayTest(unittest.TestCase):
+    def test_observation_context_only_reads_its_own_order_checked_snapshot(self):
+        nonce = "a" * 24
+        context = f"/opt/aiql/workspace/automation/agent-paper-observation-{nonce}.json"
+        output = f"/opt/aiql/workspace/risk/snapshots/agent-paper-20260924-observation-{nonce}-simulation-20260924T081651.json"
+        arguments = ["simulation-snapshot", "--context", context, "--output", output, "--check-orders", "--format", "json"]
+        result = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": arguments})
+        self.assertEqual(result["exit_code"], 0, result)
+        denied = [
+            [arg for arg in arguments if arg != "--check-orders"],
+            arguments + ["--context", context],
+            arguments + ["--confirm-simulation"],
+            [arg.replace(nonce, "b" * 24) if arg == output else arg for arg in arguments],
+            [arg.replace("agent-paper-observation-", "../automation/agent-paper-observation-") if arg == context else arg for arg in arguments],
+        ]
+        for command in gateway_module.AGENT_PAPER_COMMANDS - {"simulation-snapshot"}:
+            denied.append([command, "--context", context, "--client-order-id", "agent-paper-20260924-day-entry", "--confirm-simulation", "--format", "json"])
+        for request in denied:
+            with self.subTest(arguments=request):
+                result = self.gateway.execute({"schema_version": 1, "tool": "broker", "arguments": request})
+                self.assertEqual(result["exit_code"], 2, result)
+        self.assertEqual(len(self.calls), 1)
+
     def test_profit_loss_query_accepts_only_read_only_date_options(self):
         arguments=["simulation-profit-loss","--context","/opt/aiql/workspace/automation/agent-paper-safety-aaaaaaaaaaaaaaaaaaaaaaaa.json","--trading-date","2026-09-09","--format","json"]
         response=self.gateway.execute({"schema_version":1,"tool":"broker","arguments":arguments})
@@ -42,6 +64,15 @@ class HostBrokerGatewayTest(unittest.TestCase):
             client_order_id = f"agent-paper-20260907-{suffix}"
             response = self.gateway.execute({"schema_version":1, "tool":"broker", "arguments":["execution-submit", "--context", context, "--authorization", f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json", "--client-order-id", client_order_id, "--confirm-simulation", "--format", "json"]})
             self.assertEqual(response["exit_code"], expected, response)
+
+    def test_rehearsal_context_can_snapshot_but_never_submit(self) -> None:
+        context = "/opt/aiql/workspace/automation/agent-paper-rehearsal-aaaaaaaaaaaaaaaaaaaaaaaa.json"
+        snapshot = self.gateway.execute({"schema_version":1,"tool":"broker","arguments":["simulation-snapshot","--context",context,"--output","/opt/aiql/workspace/risk/snapshots/agent-paper-20260923-simulation-20260923T084700.json","--check-orders","--format","json"]})
+        self.assertEqual(snapshot["exit_code"], 0, snapshot)
+        client_order_id = "agent-paper-20260923-day-entry"
+        submit = self.gateway.execute({"schema_version":1,"tool":"broker","arguments":["execution-submit","--context",context,"--authorization",f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json","--client-order-id",client_order_id,"--confirm-simulation","--format","json"]})
+        self.assertEqual(submit["exit_code"], 2, submit)
+        self.assertEqual(len(self.calls), 1)
 
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

@@ -73,6 +73,8 @@ ops paper-trial qa-finalize --release-id <id> --receipt <native-receipt.json> --
 ops provisional-paper assess --candidate <workspace/...yaml> --output <workspace/validation/provisional-paper/...json>
 ```
 
+`provisional-paper assess` 依 Experimental Paper 規則檢查凍結契約、AWS 資料完整性及既有風險邊界；歷史交易筆數與報酬只作研究限制揭露，不要求八筆或正報酬。缺失或非有限的指標不得當成零，資料錯誤仍拒絕。准入結果不啟動交易，也不授予正式 Qualification 或 Live 資格。
+
 `paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇寫成 Runner 內的不可變 JSON；它不選策略、不批准 Risk、不執行 Broker，也不自行觸發 GitHub 或 AWS。正式 Workflow 另由 fresh runner 核對 Input Snapshot 後才可用 OIDC 發布。`enter` 必須提供正式 Signal Artifact；`hold` 必須提供 SHA-256 相符的同日盤前 enter 決策並原樣繼承策略、方向與 Signal 綁定。盤中禁止 switch。AWS Runtime 會再次核對活動 Context、策略、訊號、模擬隔離與硬上限。這條 CLI 不呼叫 AWS／SSO，不讀 Git credential，也不建立長期 AWS Access Key。
 
 paper-trial preview 與 preview-context 不安裝 Context。完整候選 QA 使用正式 paper-candidate-verify 操作：固定 container 的 /run/aiql-candidate/request.json 接收既有 trial_prepare envelope，qa-candidate 由凍結檔案建立 Plan、驗證 bindings，以私有 SQLite 做真正控制生命週期及既有六情境測試。它不讀正式 Paper SQLite、不要求 Paper 暫停，也不建立候選 Release 狀態機。固定測試只保留一份內部實作。
@@ -83,7 +85,7 @@ prepare 在目標 executable 的 AWS Development 環境，從指定的 provision
 
 日常選擇使用 Cloud Runtime Operations 的 paper-strategy-switch：selection_mode=manual 時提供 strategy=id@version 與 trial_date；selection_mode=ai 時指定日期即可。它只追加當日選擇來源到 SQLite，不部署、不停 timer、不重建容器；08:15 後不可改變當日來源。人工与 AI 都輸出 DailyProposal，固定 Runtime 再以凍結配置計算 Signal。Root 的 accept-selection 寫入一次性的 canonical Decision/Input/Proposal；Session 在開 Broker 前核對同一份 accepted bytes。傳輸檔可從 SQLite 恢復，不是第二個決策來源。
 
-paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的名單及一次平台 Entry；不修改正式 Paper。paper-daily-migrate 接續既有 exact-image release、同 Runtime control smoke、Roster 准入與四個 timer 恢復；失敗恢復原 image／Context／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇或 Selector 設定。無真實成交的層仍為 not_observed。
+paper-daily-prepare 只在隔離候選中唯讀查 canonical SQLite，建立有完整 Paper 觀察的日盤名單、夜盤策略 Context 與單一 Portfolio Program；不修改正式 Paper。paper-daily-migrate 接續既有 exact-image release、同 Runtime control smoke、Roster／Program 准入與該 Release 完整 timer set 恢復；失敗恢復原 image／Context／Program／timers。Release 固定程式、運作計畫與安全政策，不綁每日選擇或 Selector 設定。無真實成交的層仍為 not_observed。
 
 首次安裝未完成 Paper 觀察的候選使用 paper-trial-install，保留原候選 verify/finalize/admit 與單日限制；它不等於日常選擇。prepare 的五個 frozen data files 仍只能唯讀掛載，禁止覆蓋程式、規則或秘密。
 
@@ -347,6 +349,12 @@ Evidence漂移、跨Release或回填都以Exit Code 4或5失敗關閉。
 Daily Paper 的人工 cash 使用相同 `paper-day selection-source --selection-mode manual --strategy-id cash --strategy-version "" --trading-date YYYY-MM-DD` 入口；只限盤前且不得覆寫已接受的當日決策。
 
 Daily Paper 有界修復候選可提供 `paper-daily-prepare --replay-proposal <原 AI proposal JSON>`。隔離候選以唯讀 canonical SQLite 取得同日原始輸入，核對 proposal 的 input SHA，再以候選 image／Context 重算實際 Strategy Tool 並執行 Handoff 接收驗證。此重放不呼叫 Broker、不接受正式每日決策、不建立交易 Cycle，不寫回正式輸入；結果包含原輸入及 proposal 指紋。既有候選快取只有已完成相同 proposal 的演練才可沿用。
+
+正式 `cloud-operations.yml action=paper-daily-migrate` 的 `object_key=<release-id>/paused-repair-YYYY-MM-DD` 表示 Owner 明確批准的當日已暫停修復。台北日期必須相符，所有 Paper timers 必須原已暫停，服務閒置與 Live stopped，並沿用零部位／零活動及未知委託、exact image、演練、原子切換及回滾檢查。普通 release-id 不享有盤中例外。
+
+`object_key=<release-id>/paused-night-repair-YYYY-MM-DD` 另外要求在啟用 timers 前，以新 exact image 通過同一夜盤資料／Signal零委託演練；普通維護切版與一般 `paused-repair` 不受當日日盤資料完成時間限制。中斷重試會把夜盤日期綁入 pending target，不能把較早的普通切版收據冒充成夜盤演練完成。
+
+同一控制面的 `action=agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 只做當日已暫停 Paper 的夜盤輸入驗證：既有 Host Gateway 查詢明確月份、完整日盤資料，再執行凍結夜盤 Signal。成功或 flat 都不授予 Order／Risk 權限；不呼叫 Portfolio open／reconcile，不寫正式訊號或 Authorization，所有交易排程保持暫停。失敗只保存白名單階段／錯誤碼，原始 Tool stderr 不傳出。
 Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可用、接收／計算拒絕、輸入不可用與截止時間；AI 輸出 Schema 不提供此 Runtime 欄位。
 
 Paper 的部位輪詢只對 timeout、EOF／unexpected EOF、連線中斷／拒絕或 broken pipe 類型額外唯讀重查一次，額外請求最多 3 秒；取消、權限錯誤與無效快照不得因此放行，仍失敗則沿用安全停止。合法錯誤 envelope 的 `data:null` 保留安全錯誤代碼；快照格式、時間與數值驗證失敗分開記錄到既有 Operation Log。

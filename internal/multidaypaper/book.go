@@ -71,12 +71,13 @@ type Book struct {
 }
 
 type AccountSnapshot struct {
-	SnapshotID        string
-	CapturedAt        time.Time
-	VerifiedEquityTWD int64
-	EquityVerified    bool
-	Reconciled        bool
-	NetByContract     map[string]int
+	SnapshotID           string
+	CapturedAt           time.Time
+	VerifiedEquityTWD    int64
+	EquityVerified       bool
+	Reconciled           bool
+	NetByContract        map[string]int
+	ActiveStopConditions []string
 }
 
 type OpenRequest struct {
@@ -257,6 +258,9 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	if snapshot.SnapshotID == "" || snapshot.CapturedAt.IsZero() || !snapshot.Reconciled {
 		addReason("account_state_unknown_or_unreconciled")
 	}
+	if len(snapshot.ActiveStopConditions) != 0 {
+		addReason("account_stop_active")
+	}
 	if !snapshot.CapturedAt.IsZero() && !request.OpenedAt.IsZero() && (snapshot.CapturedAt.After(request.OpenedAt) || request.OpenedAt.Sub(snapshot.CapturedAt) > RiskPollInterval) {
 		addReason("account_snapshot_not_current_for_open")
 	}
@@ -268,6 +272,11 @@ func GateNewRisk(book Book, snapshot AccountSnapshot, request OpenRequest) GateR
 	}
 	if (request.Lane == DayLane && book.Day != nil) || (request.Lane == MultiDayLane && book.MultiDay != nil) {
 		addReason("lane_already_occupied")
+	}
+	// The existing joint plan only covers an intraday hedge of an already-held
+	// multi-day position. Reversing that order is not the same validated plan.
+	if request.Lane == MultiDayLane && book.Day != nil && request.ContractID == book.Day.ContractID && request.Side != book.Day.Side {
+		addReason("multi_day_entry_would_net_existing_intraday_position")
 	}
 	if request.PositionID == "" || request.StrategyID == "" || request.StrategyVersion == "" || request.ContractID == "" {
 		addReason("request_identity_incomplete")

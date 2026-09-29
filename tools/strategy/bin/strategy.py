@@ -49,6 +49,8 @@ IDENTIFIER = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
 SUPPORTED_ENGINE_IDS = {
+    "tmf-government-bank-support-paper",
+    "tmf-securities-lending-fee-paper",
     "tx-trend-following",
     "tx-sideway-mean-reversion",
     "tx-sideway-confirmed-reversion",
@@ -1555,6 +1557,14 @@ def command_evaluate(args: argparse.Namespace):
     if raw_signal not in ("long", "short", "flat"):
         raise CliError(4, "signal_engine_invalid_output", "原始訊號分類無效")
     opening_gap_guard = raw.get("opening_gap_guard")
+    execution_binding = raw.get("execution_binding")
+    if execution_binding is not None:
+        if not isinstance(execution_binding,dict) or set(execution_binding)!={"execution_date","contract"} or execution_binding.get("execution_date")!=parsed_as_of or not isinstance(execution_binding.get("contract"),str) or not re.fullmatch(r"[0-9]{6}",execution_binding["contract"]):
+            raise CliError(4,"signal_engine_invalid_output","執行日期或契約身分無效")
+        try: datetime.strptime(execution_binding["contract"],"%Y%m")
+        except ValueError as exc: raise CliError(4,"signal_engine_invalid_output","執行契約月份無效") from exc
+        if opening_gap_guard is not None and (not isinstance(opening_gap_guard,dict) or any(opening_gap_guard.get(key)!=execution_binding[key] for key in ("execution_date","contract"))):
+            raise CliError(4,"signal_engine_invalid_output","開盤濾網與執行契約不一致")
     protective_stop_distance_points = raw.get("protective_stop_distance_points")
     if opening_gap_guard is not None:
         if not isinstance(opening_gap_guard, dict):
@@ -1713,6 +1723,7 @@ def command_evaluate(args: argparse.Namespace):
             "raw_signal": raw_signal,
             "effective_signal": effective_signal,
             "opening_gap_guard": opening_gap_guard,
+            **({"execution_binding":execution_binding} if execution_binding is not None else {}),
             "protective_stop_distance_points": protective_stop_distance_points,
             "signal_runtime_window": signal_window,
             "portfolio_eligible": state.get("portfolio_eligible") is True,
@@ -1793,15 +1804,14 @@ def command_register(args: argparse.Namespace):
             },
             "candidate": candidate,
         }
-        target.write_text(
-            yaml.safe_dump(registration, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
+        target.write_bytes(
+            yaml.safe_dump(registration, allow_unicode=True, sort_keys=False).encode("utf-8")
         )
     lifecycle_path = state_path(strategy_id, version)
     if not lifecycle_path.exists():
         lifecycle_path.parent.mkdir(parents=True, exist_ok=True)
-        lifecycle_path.write_text(
-            json.dumps(
+        lifecycle_path.write_bytes(
+            (json.dumps(
                 {
                     "strategy_id": strategy_id,
                     "version": version,
@@ -1818,8 +1828,7 @@ def command_register(args: argparse.Namespace):
                 ensure_ascii=False,
                 indent=2,
             )
-            + "\n",
-            encoding="utf-8",
+            + "\n").encode("utf-8")
         )
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     return wrap(
@@ -2104,30 +2113,62 @@ def command_admit_provisional(args: argparse.Namespace):
     subject=evidence.get("frozen_subject",{})
     hypothesis=bound({"path":subject.get("hypothesis"),"sha256":subject.get("hypothesis_sha256")},"Frozen hypothesis")
     engine=candidate.get("engine_id");parameters=candidate.get("parameters",{});costs=candidate.get("cost_assumption",{})
+    schema=contract.get("paper_signal_contract_schema_version")
+    if schema==2:
+        frozen=hypothesis.get("execution_contract",{})
+        stop=frozen.get("protective_stop_points")
+        if (contract.get("execution_hypothesis_reference")!={"path":subject.get("hypothesis"),"sha256":subject.get("hypothesis_sha256")}
+            or candidate.get("execution_contract")!=frozen or contract.get("signal",{}).get("opening_gap_filter")!="none"
+            or any(key in hypothesis.get("parameters",{}) or key in parameters for key in ("maximum_directional_gap_return","maximum_directional_gap_percentile"))
+            or frozen.get("product")!="TMF" or frozen.get("session")!="day" or frozen.get("maximum_contracts")!=1
+            or frozen.get("entry_at")!="08:47" or frozen.get("exit_at")!="13:43"
+            or frozen.get("stress_round_trip_cost_twd")!=contract.get("risk",{}).get("stress_cost_buffer_twd")
+            or frozen.get("maximum_planned_loss_twd")!=expected["frozen_planned_loss_twd"]):
+            raise CliError(5,"provisional_signal_contract_mismatch","Paper 執行規則未綁定凍結研究")
+    elif schema==1:
+        stop=parameters.get("protective_stop_points")
+        if (parameters.get("maximum_directional_gap_return")!=contract.get("signal",{}).get("maximum_directional_gap_return") or parameters.get("maximum_directional_gap_return")!=0.1
+            or hypothesis.get("parameters",{}).get("protective_stop_points")!=stop or signal.get("protective_stop_points")!=stop
+            or hypothesis.get("parameters",{}).get("force_flat_at")!=parameters.get("force_flat_at") or parameters.get("force_flat_at")!="13:43" or signal.get("earlier_exit_at")!="13:43"):
+            raise CliError(5,"provisional_signal_contract_mismatch","既有策略的開盤與退出規則不同")
+    else:
+        raise CliError(5,"provisional_signal_contract_mismatch","未知的 Paper 執行契約")
     if (not engine or hypothesis.get("engine_id")!=engine or signal.get("engine_id")!=engine
         or hypothesis.get("hypothesis_id")!=candidate.get("research_lineage",{}).get("hypothesis_id") or not hypothesis.get("hypothesis_id")
         or any(parameters.get(key)!=value for key,value in hypothesis.get("parameters",{}).items())
         or any(candidate.get("regime_eligibility",{}).get(key)!=value for key,value in hypothesis.get("regime_eligibility",{}).items())
-        or parameters.get("maximum_directional_gap_return")!=contract.get("signal",{}).get("maximum_directional_gap_return") or parameters.get("maximum_directional_gap_return")!=0.1
         or candidate.get("regime_eligibility",{}).get("minimum_live_market_agent_confidence")!=0.7
         or hypothesis.get("version")!=args.version or hypothesis.get("status")!="frozen" or signal.get("status")!="frozen"
         or hypothesis.get("market",{}).get("product")!="TMF" or hypothesis.get("market",{}).get("session")!="day" or signal.get("product")!="TMF" or signal.get("session")!="day"
-        or hypothesis.get("parameters",{}).get("protective_stop_points")!=parameters.get("protective_stop_points")
-        or hypothesis.get("parameters",{}).get("force_flat_at")!=parameters.get("force_flat_at") or parameters.get("force_flat_at")!="13:43"
-        or signal.get("earlier_exit_at")!=parameters["force_flat_at"] or contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"}
+        or contract.get("exit_schedule")!={"primary_flatten_at":"13:43","independent_safety_at":"13:44"}
         or signal.get("cost_points_per_side")!=costs.get("points_per_side") or evidence.get("baseline",{}).get("cost_points_per_side")!=costs.get("points_per_side")
         or evidence.get("stress",{}).get("cost_points_per_side")!=costs.get("stress_points_per_side") or contract.get("risk",{}).get("stress_cost_buffer_twd")!=costs.get("stress_points_per_side",0)*20):
         raise CliError(5,"provisional_signal_contract_mismatch","實際 Hypothesis、Signal、成本或退出規則未綁定")
     baseline=evidence.get("baseline",{}).get("metrics",{});stress=evidence.get("stress",{}).get("metrics",{})
+    for metrics in (baseline,stress):
+        count=metrics.get("round_trips")
+        if not isinstance(count,int) or isinstance(count,bool) or count<0:
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 交易次數須為非負整數")
+    def result_twd(metrics,key,allow_empty=False):
+        if key not in metrics:
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果缺少指標，不得視為零")
+        value=metrics[key]
+        if value is None and allow_empty: return None
+        if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value):
+            raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果指標無效")
+        return value*10
+    baseline_net=result_twd(baseline,"net_pnl_points")
+    stress_net=result_twd(stress,"net_pnl_points")
+    without_winner=result_twd(stress,"net_without_largest_winner_points",expected["complete_round_trips"]==0)
     risk=contract.get("risk",{})
     if (evidence.get("environment")!="aws_development" or evidence.get("integrity",{}).get("data_integrity_passed") is not True
         or evidence.get("frozen_subject",{}).get("hypothesis_sha256")!=candidate.get("research_lineage",{}).get("hypothesis_fingerprint")
         or baseline.get("round_trips")!=expected["complete_round_trips"] or stress.get("round_trips")!=expected["complete_round_trips"]
-        or baseline.get("net_pnl_points",0)*10!=expected["normal_cost_net_twd"] or stress.get("net_pnl_points",0)*10!=expected["stress_cost_net_twd"]
-        or stress.get("net_without_largest_winner_points",0)*10!=expected["net_without_largest_winner_twd"]
+        or baseline_net!=expected["normal_cost_net_twd"] or stress_net!=expected["stress_cost_net_twd"]
+        or without_winner!=expected["net_without_largest_winner_twd"]
         or contract.get("strategy_id")!=args.id or contract.get("version")!=args.version or contract.get("status")!="frozen"
         or contract.get("product")!="TMF" or contract.get("session")!="day" or risk.get("maximum_contracts")!=1
-        or risk.get("protective_stop_points")!=signal.get("protective_stop_points") or risk.get("protective_stop_points")!=candidate.get("parameters",{}).get("protective_stop_points")
+        or risk.get("protective_stop_points")!=stop
         or risk.get("stress_cost_buffer_twd",0)<80 or risk.get("protective_stop_points",0)*10+risk.get("stress_cost_buffer_twd",0)!=expected["frozen_planned_loss_twd"]
         or risk.get("maximum_planned_loss_twd")!=expected["frozen_planned_loss_twd"] or risk.get("absolute_paper_cap_twd")!=4000 or risk.get("simulation") is not True or risk.get("live_effect")!="none"):
         raise CliError(5,"provisional_frozen_evidence_mismatch","AWS 結果、策略版本或凍結風險不一致")

@@ -57,6 +57,7 @@ type DailyStrategy struct {
 	MaximumPlannedLossTWD float64           `json:"maximum_planned_loss_twd"`
 	RoundTripCostsTWD     float64           `json:"round_trip_costs_twd"`
 	PaperObservation      PaperObservation  `json:"paper_observation"`
+	OpeningGapFilter      string            `json:"opening_gap_filter,omitempty"`
 }
 
 type DailyRoster struct {
@@ -204,7 +205,7 @@ func loadDailyContext(path, root, image string, now time.Time, controlOnly bool)
 	if decodeDailyJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "paper-daily-selection" || !identifierPattern.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD != 4000 || !value.Simulation || value.LiveEffect != "none" || !identifierPattern.MatchString(value.OperationalReleaseID) || !imageDigestPattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != image || value.NotBefore.IsZero() || !value.NotBefore.Before(value.ExpiresAt) || !now.Before(value.ExpiresAt) || !controlOnly && now.Before(value.NotBefore) {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
-	if !matchesRepositoryBinding(root, value.DecisionSHA256, []string{"workspace/decisions/2026-09-10-independent-component-releases.md", "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md"}) {
+	if !matchesRepositoryBinding(root, value.DecisionSHA256, []string{"workspace/decisions/2026-09-10-independent-component-releases.md", "workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md", "workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md"}) {
 		return ExecutionContext{}, "", ErrSessionInvalid
 	}
 	read := func(ref EvidenceReference) ([]byte, error) {
@@ -317,5 +318,12 @@ func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decis
 		return ErrInvalidDecision
 	}
 	loss, costs := selected.MaximumPlannedLossTWD(), selected.RoundTripCostsTWD()
-	return validateDecision(root, decision, now, loss, (loss-costs)/10)
+	return validateDecision(root, decision, now, loss, (loss-costs)/10, selected.OpeningGapFilter() == "none")
+}
+
+func (c ExecutionContext) OpeningGapFilter() string {
+	if c.selected != nil && c.selected.OpeningGapFilter == "none" {
+		return "none"
+	}
+	return "required"
 }

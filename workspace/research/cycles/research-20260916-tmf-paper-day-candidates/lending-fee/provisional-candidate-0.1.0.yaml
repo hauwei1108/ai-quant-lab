@@ -1,0 +1,50 @@
+provisional_paper_candidate_schema_version: 1
+strategy_id: tmf-securities-lending-fee-sideway-rebound-provisional
+version: 0.1.0
+admitted_at: '2026-09-22T23:33:25.566687+08:00'
+product: TMF
+session: day
+simulation: true
+live_effect: none
+maximum_contracts: 1
+end_of_day_flat_required: true
+frozen_planned_loss_twd: 3960
+complete_round_trips: 24
+normal_cost_net_twd: -320
+stress_cost_net_twd: -1280
+net_without_largest_winner_twd: -4410
+data_integrity_passed: true
+evidence_environment: aws_development
+aws_development_evidence_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/lending-fee/aws-development-evidence.yaml
+  sha256: 4d983e7768e96bea339d901073a8db533cc9574055daa2ae690acdd762cf25fe
+data_contract_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/lending-fee/paper-contract-0.1.0.yaml
+  sha256: 0d6bfc88f7418e1af2a4a5c4c5c55cd3ce29b0879b87f7e540c408341c80f8a5
+paper_signal_config_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/lending-fee/baseline-0.1.0.yaml
+  sha256: 06d9aada403200b56da3f42ee2700b10b2474ab8258d4ed490b289cb7fd16db2
+evidence_gaps:
+- recent_window_duration_insufficient
+failure_classes: []
+frozen_contract:
+  hypothesis: Securities-lending fee rebound
+  direction: long or cash
+  regime: Frozen prior TX Sideway Low/Normal; bounded daily selector retains its existing
+    confidence policy.
+  signal: Exact hash-bound hypothesis parameters; no post-result parameter search.
+  entry: One TMF at 08:47 after contract identity observation; no added opening-gap
+    filter.
+  exit: 380-point stop or 13:43 primary flatten, independent 13:44 safety.
+  holding: Same day only, maximum one round trip.
+  cost: 6 points per side baseline, 8 stress.
+  risk: TWD 3960 planned loss including stress costs, under unchanged TWD 4000 cap.
+frozen_contract_sha256: 0d6bfc88f7418e1af2a4a5c4c5c55cd3ce29b0879b87f7e540c408341c80f8a5
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING
+qualification_authority: false
+paper_activated: false
+risk_approved: false
+broker_authorized: false

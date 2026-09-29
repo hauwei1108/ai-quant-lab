@@ -1,0 +1,97 @@
+from datetime import date
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from tools.market.bin import market
+from tools.market.lib import fee_projection
+from tools.market.tests import test_historical_store as fixtures
+
+
+class FeeProjectionTests(unittest.TestCase):
+    def setUp(self):
+        fixture=fixtures.SecuritiesLendingHistoricalStoreTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        self.root=Path(fixture.temporary.name)
+        self.store=fixture.store
+        self.contract=fixture.contract
+        self.stored=self.store.ingest_securities_lending(batch_id="projection-source",source="finmind",dataset="TaiwanStockSecuritiesLending",product="TAIWAN-SECURITIES-LENDING-ALL",requested_start=date(2025,1,2),requested_end=date(2025,1,3),fetched_at="2025-01-03T16:00:00+08:00",rows=[*fixture.rows("2025-01-02"),*fixture.rows("2025-01-03",second_fee=3.5)],safety_contract=fixture.contract)
+
+    def publish(self):
+        with patch.object(market,"DATA_ROOT",self.root):
+            value,code=market.command_data_project(SimpleNamespace(dataset="securities-lending-fee-crowding",start="2025-01-02",end="2025-01-03",context=None))
+            self.assertEqual(code,0)
+            return market.product_root(fee_projection.PRODUCT),value["data"]
+
+    def test_public_projection_preserves_the_research_sql_and_source_hashes(self):
+        root,data=self.publish()
+        projected,evidence=fee_projection.load(root,cutoff=date(2025,1,3),required_date=date(2025,1,3),history_start=date(2025,1,2))
+        original,_=self.store.load_securities_lending_fee_crowding(dataset="TaiwanStockSecuritiesLending",product="TAIWAN-SECURITIES-LENDING-ALL",start=date(2025,1,2),end=date(2025,1,3),stock_id_pattern="^[1-9][0-9]{3}$")
+        self.assertEqual(projected,original)
+        self.assertEqual(projected[0]["median_stock_fee_rate"],1.5)
+        manifest=json.loads(Path(data["manifest"]).read_bytes())
+        self.assertEqual(manifest["source_batches"][0]["sha256"],self.stored.data_sha256)
+        self.assertEqual(evidence[0]["data_sha256"],data["sha256"])
+
+    def test_shorter_later_projection_cannot_replace_the_frozen_history(self):
+        root, _ = self.publish()
+        with patch.object(market, "DATA_ROOT", self.root):
+            market.command_data_project(SimpleNamespace(
+                dataset="securities-lending-fee-crowding", start="2025-01-03",
+                end="2025-01-03", context=None,
+            ))
+        rows, _ = fee_projection.load(root, cutoff=date(2025, 1, 3), required_date=date(2025, 1, 3), history_start=date(2025, 1, 2))
+        self.assertEqual(len(rows), 2)
+
+    def test_weekend_sync_advances_requested_coverage_without_inventing_rows(self):
+        args = SimpleNamespace(source="finmind", dataset="securities-lending-all",
+                               product="TAIWAN-SECURITIES-LENDING-ALL",
+                               start="2025-01-04", end="2025-01-05", dry_run=False, context=None)
+        with patch.object(market, "DATA_ROOT", self.root), \
+             patch.object(market, "taiwan_research_request_dates", return_value=[]), \
+             patch.dict(os.environ, {"FINMIND_TOKEN": "fixture-only"}), \
+             patch.object(market, "request_finmind_securities_lending_all") as provider:
+            response, code = market.command_data_sync(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(response["data"]["record_count"], 0)
+        self.assertIsNone(response["data"]["fee_rate_min"])
+        provider.assert_not_called()
+        status = self.store.securities_lending_status(dataset="TaiwanStockSecuritiesLending",
+                                                     product="TAIWAN-SECURITIES-LENDING-ALL")
+        self.assertEqual(status["requested_end"], "2025-01-05")
+        self.assertEqual(status["data_end"], "2025-01-03")
+
+    def test_resume_watermark_stops_at_the_first_calendar_gap(self):
+        self.store.ingest_securities_lending(
+            batch_id="later-source", source="finmind", dataset="TaiwanStockSecuritiesLending",
+            product="TAIWAN-SECURITIES-LENDING-ALL", requested_start=date(2025, 1, 10),
+            requested_end=date(2025, 1, 10), fetched_at="2025-01-10T16:00:00+08:00",
+            rows=fixtures.SecuritiesLendingHistoricalStoreTests.rows("2025-01-10"),
+            safety_contract=self.contract,
+        )
+        status = self.store.securities_lending_status(dataset="TaiwanStockSecuritiesLending",
+                                                     product="TAIWAN-SECURITIES-LENDING-ALL")
+        self.assertEqual(status["requested_end"], "2025-01-10")
+        self.assertEqual(status["continuous_end"], "2025-01-03")
+        self.assertEqual(status["continuous_start"], "2025-01-02")
+
+
+    def test_reader_ignores_future_snapshots_and_rejects_changed_feature_values(self):
+        root,data=self.publish()
+        path=root/"latest-index.json"
+        index=json.loads(path.read_bytes())
+        index["snapshots"].append({"requested_start":"2025-01-02","requested_end":"2025-01-04","manifest_path":"must-not-open","data_path":"must-not-open"})
+        path.write_text(json.dumps(index),encoding="utf-8")
+        rows,_=fee_projection.load(root,cutoff=date(2025,1,3),required_date=date(2025,1,3),history_start=date(2025,1,2))
+        self.assertEqual(len(rows),2)
+        Path(data["artifact"]).write_text('{"date":"2025-01-03","median_stock_fee_rate":999}\n',encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"hash differs"):
+            fee_projection.load(root,cutoff=date(2025,1,3),required_date=date(2025,1,3),history_start=date(2025,1,2))
+
+
+if __name__ == "__main__":
+    unittest.main()

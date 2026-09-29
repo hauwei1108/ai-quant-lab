@@ -13,6 +13,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
 type AgentSessionConfig struct {
@@ -87,6 +88,18 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
+	var calendar *tradingcalendar.Calendar
+	if profile.ExecutionSession() == "night" {
+		loaded, calendarErr := tradingcalendar.Load(filepath.Join(config.RepositoryRoot, "rules", "calendars", "taifex-"+premarket.TradingDate[0:4]+".json"))
+		if calendarErr != nil {
+			return AgentSessionResult{}, calendarErr
+		}
+		calendar = &loaded
+	}
+	schedule, err := profile.SessionSchedule(premarket.TradingDate, calendar)
+	if err != nil {
+		return AgentSessionResult{}, err
+	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 	if err != nil {
 		return AgentSessionResult{}, err
@@ -115,7 +128,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage()})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter()})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -125,12 +138,10 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	openAt := plan.Phases.Session.EarliestEntryAt.On(now, agentTaipei())
-	reviewAt := plan.Phases.IntradayDecision.ApplyAt.On(now, agentTaipei())
-	closeAt := plan.Phases.Close.PrimaryFlattenAt.On(now, agentTaipei())
+	openAt, reviewAt, closeAt := schedule.OpenAt, schedule.ReviewAt, schedule.CloseAt
 	pollInterval := time.Duration(plan.Phases.Session.ProtectiveStopPollSeconds) * time.Second
 	recordAgentSessionSchedule(config, premarket, openAt, reviewAt, closeAt, now)
-	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval, IntradayAdviceOnly: plan.Phases.IntradayDecision.AdviceOnly})
+	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt, PollInterval: pollInterval, IntradayAdviceOnly: plan.Phases.IntradayDecision.AdviceOnly, ExecutionSession: schedule.Session, Calendar: calendar})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
 	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
 		if archiveErr := broker.ArchiveExecutionEvidence(ctx, journal); archiveErr != nil && runErr == nil {

@@ -1,27 +1,27 @@
 automation_validation_contract_schema_version: 1
 contract_id: tmf-multi-day-paper
 version: 1.0.0
-status: disabled_pending_phased_implementation
-decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.md
+status: implementation_complete_operational_release_pending
+decision: workspace/decisions/2026-09-23-portfolio-runtime-paper-activation.md
 policy: rules/tmf-multi-day-paper-1.0.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-multi-day-paper-1.0.0.yaml
 portfolio_risk_implementation: internal/multidaypaper
 advanced_holding_implementation: internal/multidaypaper/advanced.go
-runtime_binding: deferred_until_new_release_after_current_fixed_paper
+runtime_binding: quant-cloud-runtime paper-portfolio
 timezone: Asia/Taipei
 runtime:
-  initial_state: PAUSED
+  initial_state: exact_program_controlled
   sessions: [day, night, cross_midnight]
   maximum_holding_trading_days: 20
   open_session_risk_poll_seconds: 60
-  portfolio_state: disabled_no_context
-  schedule_effect: none
+  portfolio_state: active_only_after_exact_program_release
+  schedule_effect: single_portfolio_tick_after_release
 authority:
   simulation: true
   live: forbidden
   automatic_context: false
   automatic_activation: false
-  broker: false_until_separate_release
-  risk: false_until_separate_release
-  current_fixed_paper_effect: none
-terminal: {development: contract_only, paper: disabled, live: forbidden}
+  broker: active_context_and_deterministic_risk_only
+  risk: fixed_policy_non_overridable
+  current_fixed_paper_effect: none_until_operational_release
+terminal: {development: verified, paper: release_pending, live: forbidden}

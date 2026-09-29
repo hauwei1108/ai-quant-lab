@@ -158,6 +158,27 @@ func validStrategyDecision(t *testing.T, root string, now time.Time, phase Phase
 	}
 }
 
+func TestExecutionIdentityDoesNotInventAnOpeningGapFilter(t *testing.T) {
+	decision := Decision{TradingDate: "2026-08-14", Side: SideBuy, Limits: Limits{MaximumPlannedLossTWD: 4000}, Signal: SignalBinding{SignalID: "sig-test", ArtifactSHA256: testSHA, RawSignal: "long", EffectiveSignal: "long", Execution: &SignalExecutionBinding{ExecutionDate: "2026-08-14", Contract: "202608"}, StrategyStopDistancePoints: 380, ProtectiveStopDistancePoints: 380}}
+	if err := validateSignalBinding(decision, 392, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSignalBinding(decision, 392); err == nil {
+		t.Fatal("existing strategies lost their required gap filter")
+	}
+	decision.Signal.OpeningGapGuard = OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202609", PriorClose: 45000, MaximumDirectionalGapReturn: 0.1}
+	if err := validateSignalBinding(decision, 392); err == nil {
+		t.Fatal("filter and execution contract identities differed")
+	}
+	decision.Signal.OpeningGapGuard.Contract = "202608"
+	if err := validateSignalBinding(decision, 392); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSignalBinding(decision, 392, true); err == nil {
+		t.Fatal("an undeclared extra gap filter changed the strategy")
+	}
+}
+
 func fileDigest(t *testing.T, path string) string {
 	t.Helper()
 	raw, err := os.ReadFile(path)

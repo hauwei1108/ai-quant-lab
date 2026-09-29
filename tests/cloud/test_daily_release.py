@@ -6,8 +6,11 @@ import io
 import json
 import subprocess
 import sys
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from datetime import datetime, timezone
 
 from tests.cloud import test_paper_switch_host as host_fixture
 from tests.cloud.test_paper_switch import ROOT, IMAGE, switcher
@@ -19,6 +22,139 @@ spec.loader.exec_module(daily)
 NEW_IMAGE = IMAGE[:-64] + "b" * 64
 
 
+class MigrationRequestTests(unittest.TestCase):
+    def test_normal_migration_keeps_the_taipei_maintenance_window(self):
+        for hour, minute, allowed in ((8,14,True),(8,15,False),(9,30,False),(13,59,False),(14,0,True)):
+            at = datetime(2026,9,24,hour,minute,tzinfo=daily.TAIPEI)
+            with self.subTest(at=at):
+                if allowed:
+                    self.assertEqual(daily.migration_request("daily-test", at), ("daily-test",None,False))
+                else:
+                    with self.assertRaisesRegex(ValueError,"maintenance window"):
+                        daily.migration_request("daily-test",at)
+
+    def test_paused_repair_is_explicit_and_expires_on_its_taipei_date(self):
+        at = datetime(2026,9,24,1,30,tzinfo=timezone.utc)
+        self.assertEqual(daily.migration_request("daily-test/paused-repair-2026-09-24",at),("daily-test","2026-09-24",False))
+        self.assertEqual(daily.migration_request("daily-test/paused-night-repair-2026-09-24",at),("daily-test","2026-09-24",True))
+        for request in ("daily-test/paused-repair-2026-09-23","daily-test/paused-repair-2026-09-25","daily-test/paused-repair-2026-99-24","../daily-test/paused-repair-2026-09-24","daily-test/paused-repair"):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                daily.migration_request(request,at)
+
+    def test_paused_night_repair_can_rehearse_a_recent_completed_session(self):
+        at = datetime(2026,9,27,1,30,tzinfo=daily.TAIPEI)
+        self.assertEqual(
+            daily.migration_request("daily-test/paused-night-repair-2026-09-24",at),
+            ("daily-test","2026-09-24",True),
+        )
+        with self.assertRaisesRegex(ValueError,"last seven"):
+            daily.migration_request("daily-test/paused-night-repair-2026-09-19",at)
+
+
+
+class AuxiliaryMarketSeedTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.source = Path(temporary.name) / "development"
+        self.target = Path(temporary.name) / "paper"
+        self.source.mkdir()
+        self.target.mkdir()
+        self.fee = daily.AUXILIARY_ROOTS[1]
+        root = self.source / self.fee
+        root.mkdir(parents=True)
+        (root / "latest-index.json").write_bytes(b'{"snapshots":[]}')
+        (root / "facts.jsonl").write_bytes(b'{"date":"2026-09-22"}\n')
+        (self.source / "research-history.duckdb").write_bytes(b"market-research-fixture")
+        self.metadata = {"roster": {"strategies": [{"market_roots": ["workspace/data/market/" + self.fee]}]}}
+
+    def test_seed_is_bounded_atomic_and_does_not_overwrite_paper_data(self):
+        (self.source / "runtime.sqlite3").write_bytes(b"must-not-copy")
+        result = daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(result["seeded_datasets"], 2)
+        self.assertFalse((self.target / "runtime.sqlite3").exists())
+        database = self.target / "research-history.duckdb"
+        database.write_bytes(b"existing-paper-cache")
+        repeated = daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(repeated["seeded_datasets"], 0)
+        self.assertEqual(database.read_bytes(), b"existing-paper-cache")
+        self.assertFalse(list(self.target.rglob(".market-seed-*")))
+
+    def test_missing_projection_stops_before_any_target_is_published(self):
+        (self.source / self.fee / "latest-index.json").unlink()
+        with self.assertRaisesRegex(ValueError, "indexed market facts"):
+            daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_a_changing_source_cannot_publish_a_partial_database(self):
+        original = daily.shutil.copyfile
+        def changing_copy(source, target):
+            original(source, target)
+            if source.name == "research-history.duckdb":
+                source.write_bytes(b"changed-source")
+        with patch.object(daily.shutil, "copyfile", changing_copy):
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertFalse((self.target / "research-history.duckdb").exists())
+        self.assertFalse(list(self.target.rglob(".market-seed-*")))
+
+    def test_uncheckpointed_source_is_rejected_without_discarding_wal(self):
+        wal = self.source / "research-history.duckdb.wal"
+        wal.write_bytes(b"committed-data-not-in-base-file")
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            daily.seed_market_inputs(self.metadata, self.source, self.target)
+        self.assertTrue(wal.exists())
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    @unittest.skipIf(sys.platform == "win32", "Production lock and symlink layout is Linux")
+    def test_formal_alias_and_actual_writer_locks_guard_the_initial_seed(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            operational = host / "operational"
+            target = operational / "workspace/data/market"
+            target.mkdir(parents=True)
+            (host / "paper").symlink_to(operational, target_is_directory=True)
+            source = host / "development/workspace/data/market"
+            daily.shutil.copytree(self.source, source)
+            control = operational / "runtime"
+            control.mkdir()
+            (control / "agent-paper-runtime-context.json").write_text(json.dumps({
+                "context_schema_version": 3, "mode": "paper", "status": "active"
+            }))
+            prepared = host / "daily-candidates/test"
+            prepared.mkdir(parents=True)
+            (prepared / "prepared.json").write_text(json.dumps({"release_id": "test", **self.metadata}))
+            locks = host / "locks"
+            locks.mkdir()
+            for name in ("development-control.lock", "control.lock"):
+                with (locks / name).open("a+b") as held:
+                    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    with self.assertRaisesRegex(ValueError, "runtime operation busy"):
+                        daily.seed_prepared_market("test", host, locks)
+            with patch.object(daily.subprocess, "check_output", return_value="false\n"):
+                result = daily.seed_prepared_market("test", host, locks)
+            self.assertEqual(result["seeded_datasets"], 2)
+            self.assertTrue((target / self.fee / "latest-index.json").is_file())
+
+    def test_canonical_active_roster_binding_cannot_hide_auxiliary_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            host = Path(directory)
+            runtime = host / "operational/runtime"
+            runtime.mkdir(parents=True)
+            relative = "workspace/automation/runtime-control/rosters/active.json"
+            path = host / "operational" / relative
+            path.parent.mkdir(parents=True)
+            raw = json.dumps(self.metadata["roster"]).encode()
+            path.write_bytes(raw)
+            context = {"mode": "paper", "status": "active", "daily_context_schema_version": 1,
+                       "roster_reference": {"path": relative, "sha256": daily.hashlib.sha256(raw).hexdigest()}}
+            (runtime / "agent-paper-runtime-context.json").write_text(json.dumps(context))
+            self.assertIn("workspace/data/market/" + self.fee, daily.active_market_roots(host))
+            path.write_bytes(b'{"strategies":[]}')
+            with self.assertRaisesRegex(ValueError, "binding differs"):
+                daily.active_market_roots(host)
+
 def active_selector_evidence():
     return "Active selector rehearsal evidence " + json.dumps({
         "status": "passed", "execution_scope": "isolated_active_selection_and_acceptance",
@@ -27,6 +163,20 @@ def active_selector_evidence():
         "proposal_sha256": "b" * 64, "broker_access": False, "orders_submitted": 0,
         "canonical_decision_changed": False, "simulation": True, "live_effect": "none",
     })
+
+
+def offsession_selector_evidence():
+    return "Off-session selector replay evidence " + json.dumps({
+        "status": "passed", "execution_scope": "isolated_selection_and_acceptance",
+        "trading_date": "2026-09-23", "replay_anchor": "2026-09-24", "replay_age_days": 1,
+        "selector_version": "2.0.0", "regime_binding_version": "2.1.0",
+        "historical_regime_binding_verified": True, "canonical_shadow_reused": False,
+        "strategy_eligibility_verified": True, "decision_action": "cash",
+        "proposal_sha256": "c" * 64, "broker_access": False, "orders_submitted": 0,
+        "canonical_decision_changed": False, "transaction_authority": False,
+        "simulation": True, "live_effect": "none", "private": "PRIVATE_ACCOUNT",
+    })
+
 
 
 class DailyMigrationTests(unittest.TestCase):
@@ -114,6 +264,60 @@ class DailyMigrationTests(unittest.TestCase):
         value = json.loads(active_selector_evidence().split(" ", 4)[4])
         value["proposal_sha256"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
+
+    def test_offsession_selector_evidence_is_strict_redacted_and_accepted_only_with_night_receipt(self):
+        projected = daily.safe_offsession_selector_rehearsal(offsession_selector_evidence())
+        self.assertEqual(projected["status"], "offsession_selector_replay_recorded")
+        self.assertEqual(projected["replay_date"], "2026-09-23")
+        self.assertEqual(projected["replay_anchor"], "2026-09-24")
+        self.assertNotIn("PRIVATE", json.dumps(projected))
+        value = json.loads(offsession_selector_evidence().split(" ", 4)[4])
+        value["replay_age_days"] = 2
+        self.assertIsNone(daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(value)))
+        unavailable = json.loads(offsession_selector_evidence().split(" ", 4)[4])
+        unavailable["status"] = "not_observed"
+        unavailable["reason"] = "historical_control_incompatible"
+        for key in ("selector_version","regime_binding_version","decision_action","strategy_eligibility_verified","historical_regime_binding_verified","canonical_shadow_reused"):
+            unavailable.pop(key)
+        unavailable_result = daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(unavailable))
+        self.assertEqual(unavailable_result["status"], "offsession_selector_replay_not_observed")
+        night = {
+            "status":"night_input_rehearsal_passed","image_digest":"example/runtime@sha256:"+"a"*64,
+            "trading_date":"2026-09-29","signal_date":"2026-09-24",
+            "strategy_id":"tmf-day-price-shock-night-reversal","strategy_version":"0.2.0",
+            "signal":"flat","regime_direction":"Sideway","orders_submitted":0,
+            "canonical_decision_changed":False,"simulation":True,"live_effect":"none",
+        }
+        child = Mock(returncode=0)
+        child.communicate.return_value = (offsession_selector_evidence()+"\n"+json.dumps(night),"")
+        output=io.StringIO()
+        with patch.object(daily.subprocess,"Popen",return_value=child),contextlib.redirect_stdout(output):
+            daily.DailyHost.call(object(),"/usr/local/bin/aiql-agent-paper","activate-daily","candidate","night-input-2026-09-24")
+        evidence=[json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([item["status"] for item in evidence],["offsession_selector_replay_recorded","night_input_rehearsal_recorded"])
+
+    def test_night_input_evidence_is_strict_and_redacted(self):
+        value = {
+            "status": "night_input_rehearsal_passed",
+            "image_digest": "example/runtime@sha256:" + "a" * 64,
+            "trading_date": "2026-09-29",
+            "signal_date": "2026-09-24",
+            "strategy_id": "tmf-day-price-shock-night-reversal",
+            "strategy_version": "0.2.0",
+            "signal": "flat",
+            "regime_direction": "Sideway",
+            "orders_submitted": 0,
+            "canonical_decision_changed": False,
+            "simulation": True,
+            "live_effect": "none",
+        }
+        result = daily.safe_night_input_rehearsal(json.dumps(value))
+        self.assertEqual(result["status"], "night_input_rehearsal_recorded")
+        self.assertEqual(result["orders_submitted"], 0)
+        value["private"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
+        self.assertNotIn("PRIVATE", json.dumps(daily.safe_night_input_rehearsal(json.dumps(value))))
+        value["orders_submitted"] = 1
+        self.assertIsNone(daily.safe_night_input_rehearsal(json.dumps(value)))
         value = json.loads(active_selector_evidence().split(" ", 4)[4])
         value["strategy_eligibility_verified"] = False
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
@@ -123,6 +327,8 @@ class DailyMigrationTests(unittest.TestCase):
             ('bind source path does not exist: /private/account', 'decision_mount_source_missing'),
             ('Duplicate mount point: /private/account', 'decision_mount_destination_duplicate'),
             ('Cannot connect to the Docker daemon at private-endpoint', 'docker_daemon_unavailable'),
+            ('off-session daily selection rehearsal failed: selected strategy lacks canonical eligibility PRIVATE_ACCOUNT', 'offsession_strategy_ineligible'),
+            ('off-session daily selection rehearsal failed: historical deterministic Regime shadow did not validate the selector PRIVATE_ACCOUNT', 'offsession_shadow_recomputed_invalid'),
         ):
             with self.subTest(code=code):
                 result = daily.safe_activation_failure('', message)
@@ -141,7 +347,12 @@ class DailyMigrationTests(unittest.TestCase):
         selector_path = self.host.daily_candidates / "daily-test/selector.json"
         selector_path.parent.mkdir(parents=True)
         selector_path.write_bytes(selector)
-        self.metadata = {"daily_candidate_schema_version": 2, "release_id": "daily-test", "image_digest": NEW_IMAGE, "selector": {"path": "selector.json", "sha256": hashlib.sha256(selector).hexdigest()}, "roster": {"strategies": [{}]}}
+        program_path = "workspace/automation/runtime-control/contexts/daily-test-portfolio-program.json"
+        program_raw = json.dumps({"operational_release_id": "daily-test", "exact_image_digest": NEW_IMAGE}).encode()
+        target = self.host.paper / program_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(program_raw)
+        self.metadata = {"portfolio_candidate_schema_version": 2, "release_id": "daily-test", "image_digest": NEW_IMAGE, "selector": {"path": "selector.json", "sha256": hashlib.sha256(selector).hexdigest()}, "roster": {"strategies": [{}]}, "portfolio_program": {"strategy_contexts": [{}, {}]}, "portfolio_program_reference": {"path": program_path, "sha256": daily.hashlib.sha256(program_raw).hexdigest()}}
         self.migration_failure = None
         self.crash = False
 
@@ -156,7 +367,7 @@ class DailyMigrationTests(unittest.TestCase):
             self.calls.append(command)
             raw = json.dumps({"daily_context_schema_version": 1, "operational_release_id": command[2]}).encode()
             (self.host.runtime / switcher.CONTEXTS[0]).write_bytes(raw)
-            for unit in switcher.FIXED:
+            for unit in switcher.PORTFOLIO:
                 self.timers[unit] = {"UnitFileState": "enabled", "ActiveState": "active"}
                 self.fail("activate")
             self.fail("all_timers")
@@ -179,6 +390,111 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
         self.assertIsNone(self.host.pending())
         self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
+        activation=next(command for command in self.calls if command[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
+        self.assertEqual(activation,("/usr/local/bin/aiql-agent-paper","activate-daily","daily-test"))
+
+    def test_explicit_paused_repair_rejects_active_timers_without_changing_state(self):
+        before = self.host.snapshot()
+        with self.assertRaisesRegex(switcher.UnsafeState, "already paused"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertEqual(self.host.snapshot(),before)
+        self.assertIsNone(self.host.pending())
+        self.assertFalse(any(command[:2]==("systemctl","disable") or command[:2]==("/usr/local/bin/aiql-host","release") for command in self.calls))
+
+    def test_explicit_paused_repair_uses_the_original_flat_probe_and_atomic_release(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        result = daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
+        self.assertFalse(result["paper_was_active"])
+        self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot()))
+        probe=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-agent-paper","recovery-status"))
+        release=next(i for i,c in enumerate(self.calls) if c[:2]==("/usr/local/bin/aiql-host","release"))
+        self.assertLess(probe,release)
+        activation=next(c for c in self.calls if c[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
+        self.assertEqual(activation[-1],"night-input-2026-09-24")
+        self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")["idempotent_replay"])
+
+    def test_required_night_input_failure_cannot_enable_timers(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        original=self.host.call
+        def fail_rehearsal(*command,input=None):
+            if command[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily") and len(command)==4:
+                self.calls.append(command)
+                raise RuntimeError("night input rehearsal failed")
+            return original(*command,input=input)
+        self.host.call=fail_rehearsal
+        with self.assertRaisesRegex(RuntimeError,"night input rehearsal failed"):
+            daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
+        self.assertTrue(all(state=={"UnitFileState":"disabled","ActiveState":"inactive"} for state in self.timers.values()))
+        self.assertIsNone(self.host.pending())
+
+    def test_night_repair_cannot_reuse_a_plain_repair_pending_target(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure,self.crash="release",True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNotNone(self.host.pending())
+        with self.assertRaisesRegex(switcher.UnsafeState,"another Paper operation"):
+            daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")
+
+    def test_paused_repair_never_bypasses_unknown_broker_or_live_isolation(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.live["State"]["Status"]="running"
+        with self.assertRaises(switcher.UnsafeState): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.live["State"]["Status"]="exited"
+        self.flat=False
+        with self.assertRaises(switcher.UnsafeState): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertTrue(self.host.gate.exists())
+        self.assertFalse(any(c[:2]==("/usr/local/bin/aiql-host","release") for c in self.calls))
+
+    def test_paused_repair_rejects_a_running_service_before_recording_a_migration(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        original=self.host.unit
+        def unit(name,*properties):
+            if name=="aiql-portfolio-paper-tick.service": return {"ActiveState":"active"}
+            return original(name,*properties)
+        self.host.unit=unit
+        with self.assertRaisesRegex(switcher.UnsafeState,"still running"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNone(self.host.pending())
+
+    def test_paused_repair_cannot_restore_an_active_normal_migration_baseline(self):
+        self.migration_failure, self.crash = "release", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host)
+        self.calls.clear()
+        with self.assertRaisesRegex(switcher.UnsafeState,"already paused"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertIsNotNone(self.host.pending())
+        self.assertTrue(self.host.gate.exists())
+        self.assertFalse(any(s["ActiveState"]=="active" for s in self.timers.values()))
+        self.assertFalse(any(c[:2]==("systemctl","enable") or c[:2]==("/usr/local/bin/aiql-host","release") for c in self.calls))
+
+    def test_interrupted_paused_repair_restores_only_its_paused_baseline(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure, self.crash = "activate", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertFalse(daily.migrate(self.metadata,self.host,paused_repair=True)["idempotent_replay"])
+        self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot()))
+        self.assertIsNone(self.host.pending())
+
+    def test_interrupted_paused_repair_checks_live_before_any_image_recovery(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure, self.crash = "release", True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.live["State"]["Status"]="running"
+        self.calls.clear()
+        with self.assertRaisesRegex(switcher.UnsafeState,"Live isolation"):
+            daily.migrate(self.metadata,self.host,paused_repair=True)
+        self.assertTrue(self.host.gate.exists())
+        self.assertIsNotNone(self.host.pending())
+        self.assertFalse(any(c[:2]==("/usr/local/bin/aiql-host","release") or c[:2]==("systemctl","enable") for c in self.calls))
+
+    def test_invalid_selector_is_rejected_before_paper_pause(self):
+        before = self.host.snapshot()
+        self.metadata["selector"]["sha256"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "selector differs"):
+            daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.host.snapshot(), before)
+        self.assertFalse(any(command[:2] == ("systemctl", "disable") for command in self.calls))
 
     def test_invalid_selector_is_rejected_before_paper_pause(self):
         before = self.host.snapshot()

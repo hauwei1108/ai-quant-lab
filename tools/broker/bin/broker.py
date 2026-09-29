@@ -1017,6 +1017,7 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
         return result
     amount = 0.0
     observed_quantity = 0
+    timestamps = []
     for deal in deals:
         price = getattr(deal, "price", None)
         count = getattr(deal, "quantity", None)
@@ -1026,9 +1027,17 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
             return result
         amount += price * count
         observed_quantity += count
+        raw_timestamp = getattr(deal, "ts", None)
+        if isinstance(raw_timestamp, (int, float)) and not isinstance(raw_timestamp, bool) and math.isfinite(raw_timestamp):
+            try:
+                timestamps.append(datetime.fromtimestamp(raw_timestamp, TAIPEI))
+            except (ValueError, OverflowError, OSError):
+                timestamps = []
     if observed_quantity == quantity and math.isfinite(amount):
         result["fill_price"] = amount / quantity
         result["filled_quantity"] = quantity
+        if len(timestamps) == len(deals):
+            result["filled_at"] = max(timestamps).isoformat()
     return result
 
 
@@ -1957,6 +1966,12 @@ def command_execution_submit(args: argparse.Namespace) -> tuple[dict[str, Any], 
     )
 
 
+PAPER_EXECUTION_EVIDENCE_SUFFIXES = (
+    "entry", "exit", "recovery-exit", "day-entry", "day-exit",
+    "multi-day-entry", "multi-day-exit",
+)
+
+
 def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     context_data, evidence = validate_context(args.context, required=True)
     require_simulation_context(context_data)
@@ -1968,7 +1983,7 @@ def command_execution_evidence(args: argparse.Namespace) -> tuple[dict[str, Any]
         raise CliError(5,"execution_cycle_mismatch","安全 Context 不屬於本 Cycle")
     records=[]
     owners=set()
-    for suffix in ("entry","exit","recovery-exit"):
+    for suffix in PAPER_EXECUTION_EVIDENCE_SUFFIXES:
         client_id=cycle+"-"+suffix
         _, path=execution_paths(args.context,client_id)
         if not path.exists(): continue
@@ -3889,6 +3904,7 @@ def command_simulation_snapshot(
             getattr(margin, "available_margin", None)
         ),
         "equity": numeric_or_zero(getattr(margin, "equity", None)),
+        "equity_amount": numeric_or_zero(getattr(margin, "equity_amount", None)),
         "current_total_contracts": int(
             sum(
                 abs(numeric_or_zero(getattr(position, "quantity", None)))
@@ -3924,6 +3940,7 @@ def command_simulation_snapshot(
                 "as_of": snapshot["as_of"],
                 "available_margin": snapshot["available_margin"],
                 "equity": snapshot["equity"],
+                "equity_amount": snapshot["equity_amount"],
                 "current_total_contracts": snapshot["current_total_contracts"],
                 "position_count": snapshot["position_count"],
                 "simulation": True,

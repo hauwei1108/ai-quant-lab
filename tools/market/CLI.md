@@ -11,6 +11,7 @@ market data sync --source finmind --dataset futures-daily --product TX|TMF --sta
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
+market data project --dataset securities-lending-fee-crowding --start <date> --end <date>
 market data sync --source finmind --dataset tx-txo-dealer-volume --product TX-TXO-DEALER-VOLUME --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
@@ -29,7 +30,7 @@ market data sync --source finmind --dataset sbl-short-pressure-four-digit --prod
 market data sync --source finmind --dataset margin-short-covering-breadth-four-digit --product TAIWAN-MARGIN-SHORT-COVERING-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset leveraged-inverse-etf-attention --product TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset large-holder-share-four-digit --product TAIWAN-FOUR-DIGIT-LARGE-HOLDER-SHARE --start <date> --end <same-date> [--dry-run]
-market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
+market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--session day|night] [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL|TX-DEALER-HEDGING --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
@@ -48,7 +49,7 @@ market curve --product TX|TMF --session day|night [--date <date>]
 market curve-history --product TX|TMF --session day|night --start <date> --end <date>
 market contract-calendar --product TX|TMF --contract <YYYYMM> [--as-of <date>]
 market contracts --product TX|TMF --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
-market session-evidence --product TX|TMF --near-contract <明確代碼> --next-contract <明確代碼> --date <date> [--max-attempts 1-3] [--retry-interval-seconds 0-10] --context <task-context.yaml> --output <workspace/data/market/session-evidence/*.json>
+market session-evidence --product TX|TMF --near-contract <明確代碼> --next-contract <明確代碼> --date <date> [--max-attempts 1-3] [--retry-interval-seconds 0-10] [--allow-historical-rehearsal] --context <task-context.yaml> --output <workspace/data/market/session-evidence/*.json>
 market quote --product TX|TMF --contract <明確券商契約代碼> --max-age-seconds <1-300> --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
 market margin --product TMF --context <task-context.yaml> --output <workspace/data/market/taifex/margins/*.json>
 market news --market taiwan-futures
@@ -274,6 +275,15 @@ Shioaji 歷史分鐘資料保存於：
 
 `workspace/data/market/shioaji/FuturesKbars1m/<TX|TMF>/`
 
+夜盤使用同一入口的 `--session night`，保存在
+`workspace/data/market/shioaji/FuturesKbars1m/night/<TX|TMF>/`。
+此入口的夜盤日期是 15:00 開始的曆日，Manifest 明示
+`date_kind=session_open_calendar_date`；它不是 FinMind 的交易所歸屬日期。
+每次最多 29 個起始日期，行情請求包含最後日期的次日早上。
+R1 必須具有 840 根 15:01 至次日 05:00 的完整連續分鐘標記；不補造缺根，
+R2 只記錄換月觀察，失敗不冒充可用資料，也不阻塞完整 R1。
+歷史成交模型須另行聲明分鐘標記與送單時間的對應假設，不能把標記直接當成交保證。
+
 官方美國日收盤資料保存於：
 
 `workspace/data/market/official/GlobalDailyClose/US-RISK/`
@@ -427,10 +437,19 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 
 - `session-evidence`只在活動Context批准永豐正式行情唯讀登入時使用。它要求Agent先用
   `contracts`選定明確相鄰近月與次近月，不替Agent選約。
-- 每個契約必須唯一驗證恰好300根連續一分鐘K棒，第一根08:46、最後一根13:45；
-  任一缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗即fail-closed。
+- 明確近月必須把 Shioaji 的 bar 起始或 bar 結束 timestamp 唯一正規化為08:45至13:44
+  的 canonical bar 起始時間；接受完整300根，或邊界仍存在且只缺一個盤中未成交分鐘的299根。
+  次月只接受同一 canonical 日盤範圍、相同正規化、時間唯一且嚴格遞增的實際成交K棒；
+  同批凌晨夜盤資料不能形成第二種映射。重複、越界、兩個以上近月缺口或無法唯一判定
+  起始／結束標記時仍拒絕。
+- 次月為稀疏成交K棒時，其日盤成交量不得高於明確R1近月；相等時沿用既有順序選近月，
+  完整次月維持原`front_series`語義。
+  任一超出上述範圍的缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗
+  即fail-closed。
 - `--max-attempts`最多3次，只重試可能恢復的資料依賴錯誤；契約、Context或權限錯誤不重試。
   這不等於Automation缺Start Ledger的排程重試。
+- `--allow-historical-rehearsal`只接受最近七日內已完整收盤的日期，供 Paper timers 全數暫停時
+  重現資料與 Signal 接線；正常營運仍只接受當前台北日期，歷史演練不建立交易權限。
 - Artifact只能寫入`workspace/data/market/session-evidence/`且不可覆寫，固定揭露
   `read_only: true`、`account_queries: false`、`subscribe_trade: false`及`order_effect: none`。
 - `summary`與`indicators`可用`--session-evidence`把同日完整日盤覆蓋在FinMind歷史序列末端；
@@ -514,3 +533,21 @@ FinMind `TaiwanStockSecuritiesLending` 的全市場模式，把每筆借券成�
 日夜盤唯一性，保存原始日盤／夜盤列，並只對日盤正成交量計算券商家數、總量與 HHI；缺日固定空手。
 資料沒有買賣方向，CLI 固定輸出
 `directional_information=none`；不得由成交量猜多空，也不得授予 Signal、Paper、Risk、Broker 或 Live。
+
+### Borrowing fee daily projection
+
+`data project --dataset securities-lending-fee-crowding` reads verified, bounded
+securities-lending batches from the existing historical store. It uses the same
+volume-weighted per-stock fee and cross-sectional median SQL as the backtest,
+then writes immutable daily JSONL facts with source batch hashes. It makes no
+provider or account request. The decision reader only receives these facts,
+not the raw transaction database. Observations are usable from the next trading
+day; missing completed-date facts or insufficient prior observations cannot
+produce an entry signal. This command does not grant Paper or Live authority.
+
+For securities-lending raw data, `data status` distinguishes `requested_end`
+(the greatest batch end) from `continuous_start` / `continuous_end` (the first
+unbroken calendar range). Daily refresh resumes from continuous coverage and
+keeps empty non-trading batches, so a later batch cannot hide an earlier gap.
+The projection reader requires the frozen auxiliary start, not merely the last
+observation date; publishing a shorter snapshot cannot shorten its threshold history.

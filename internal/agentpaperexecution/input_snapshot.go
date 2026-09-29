@@ -92,19 +92,21 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	cycleID := "agent-paper-" + now.Format("20060102")
 	stage = "broker_context"
-	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now})
+	readOnly := contextValue.IsDailySelection()
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: contextValue.TaskID(), Now: config.Now, ReadOnly: readOnly})
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
-	if !config.PreserveBrokerContext {
+	if readOnly || !config.PreserveBrokerContext {
 		defer broker.Cleanup()
 	}
 	stage = "broker_snapshot"
-	position, err := broker.Snapshot(ctx, cycleID)
+	position, err := broker.SnapshotForNewRisk(ctx, cycleID)
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
 	}
-	if !position.Verified {
+	now = config.Now().In(agentTaipei())
+	if !validSnapshot(position, now) || !position.OrdersVerified || position.ActiveOrderCount != 0 || position.UnknownOrderCount != 0 {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	stage = "market_evidence"

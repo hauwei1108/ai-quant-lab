@@ -3120,18 +3120,56 @@ def validate_release_semantic_cross_bindings(
         )
 
     if manifest.get("control_plane") == {"kind": "daily_paper_roster"}:
-        from tools.ops.lib.daily_release import BINDINGS
+        from tools.ops.lib.daily_release import DAILY_BINDINGS
         rows = {row["binding_name"]: dict(row) for row in connection.execute("SELECT * FROM release_bindings WHERE release_id=?", (release_id,))}
-        if set(rows) != set(BINDINGS):
+        if set(rows) != set(DAILY_BINDINGS):
             raise CliError(4,"daily_release_bindings_invalid","Daily platform release must bind only its fixed execution policies")
-        for name,path in BINDINGS.items():
+        for name,path in DAILY_BINDINGS.items():
             if rows[name]["path"]!=path or digest(ROOT/path)!=rows[name]["sha256"]:
                 raise CliError(4,"daily_release_bindings_invalid","Daily platform binding drift")
         runtime=manifest.get("runtime",{})
-        plan=load_document(ROOT/BINDINGS["day_plan"],"Daily plan")
+        plan=load_document(ROOT/DAILY_BINDINGS["day_plan"],"Daily plan")
         if runtime.get("simulation") is not True or runtime.get("live_effect")!="none" or plan.get("paper_day_plan_schema_version")!=2 or plan.get("limits",{}).get("maximum_total_contracts")!=1 or plan.get("limits",{}).get("maximum_planned_loss_twd")!=4000:
             raise CliError(4,"daily_release_scope_invalid","Daily platform exceeds its frozen scope")
         return {"passed":True,"required":True,"schema_version":1,"control_plane":"daily_paper_roster","checks":[{"rule":"fixed_platform_bindings","passed":True}]}
+
+    if manifest.get("control_plane") == {"kind": "portfolio_paper"}:
+        from tools.ops.lib.daily_release import BINDINGS
+        rows = {row["binding_name"]: dict(row) for row in connection.execute("SELECT * FROM release_bindings WHERE release_id=?", (release_id,))}
+        if set(rows) != set(BINDINGS):
+            raise CliError(4,"portfolio_release_bindings_invalid","Portfolio Paper release differs from its fixed policies")
+        for name,path in BINDINGS.items():
+            if rows[name]["path"]!=path or digest(ROOT/path)!=rows[name]["sha256"]:
+                raise CliError(4,"portfolio_release_bindings_invalid","Portfolio Paper binding drift")
+        runtime=manifest.get("runtime",{})
+        plan=load_document(ROOT/BINDINGS["day_plan"],"Portfolio day plan")
+        portfolio=manifest.get("portfolio") if isinstance(manifest.get("portfolio"),dict) else {}
+        if runtime.get("simulation") is not True or runtime.get("live_effect")!="none" or plan.get("paper_day_plan_schema_version")!=2 or plan.get("limits",{}).get("maximum_total_contracts")!=1 or plan.get("limits",{}).get("maximum_planned_loss_twd")!=4000 or set(portfolio)!={"program_context","daily_context","strategy_contexts"}:
+            raise CliError(4,"portfolio_release_scope_invalid","Portfolio Paper release exceeds or omits its frozen scope")
+        program_ref=parse_artifact_reference(portfolio["program_context"])
+        program_path=repository_path(program_ref.path,"Portfolio program Context")
+        if digest(program_path)!=program_ref.sha256:
+            raise CliError(4,"portfolio_release_scope_invalid","Portfolio program Context drift")
+        program=load_document(program_path,"Portfolio program Context")
+        daily_ref=parse_artifact_reference(portfolio["daily_context"])
+        daily_path=repository_path(daily_ref.path,"Portfolio daily selection Context")
+        daily_context=load_document(daily_path,"Portfolio daily selection Context")
+        if digest(daily_path)!=daily_ref.sha256 or not isinstance(daily_context,dict) or daily_context.get("daily_context_schema_version")!=1 or daily_context.get("operational_release_id")!=release_id or daily_context.get("exact_image_digest")!=runtime.get("exact_image_digest"):
+            raise CliError(4,"portfolio_release_scope_invalid","Portfolio daily selection Context is invalid")
+        strategy_refs=portfolio["strategy_contexts"]
+        if (not isinstance(program,dict) or program.get("portfolio_program_context_schema_version")!=1
+                or program.get("operational_release_id")!=release_id or program.get("exact_image_digest")!=runtime.get("exact_image_digest")
+                or program.get("mode")!="paper" or program.get("status")!="active" or program.get("broker_orders") is not True
+                or program.get("automation_initial_state")!="ACTIVE" or program.get("live_effect")!="none"
+                or not isinstance(strategy_refs,list) or not 1<=len(strategy_refs)<=7 or program.get("strategy_contexts")!=strategy_refs):
+            raise CliError(4,"portfolio_release_scope_invalid","Portfolio program Context is invalid")
+        for reference in strategy_refs:
+            parsed=parse_artifact_reference(reference)
+            path=repository_path(parsed.path,"Portfolio strategy Context")
+            value=load_document(path,"Portfolio strategy Context")
+            if digest(path)!=parsed.sha256 or not isinstance(value,dict) or value.get("portfolio_runtime_context_schema_version")!=1 or value.get("operational_release_id")!=release_id or value.get("mode")!="paper" or value.get("status")!="active" or value.get("broker_orders") is not True or value.get("live_effect")!="none":
+                raise CliError(4,"portfolio_release_scope_invalid","Portfolio strategy Context is invalid")
+        return {"passed":True,"required":True,"schema_version":1,"control_plane":"portfolio_paper","checks":[{"rule":"fixed_platform_bindings","passed":True},{"rule":"active_portfolio_program","passed":True}]}
 
     if manifest.get("control_plane") == {"kind": "windows_service"}:
         rows = {
@@ -4756,6 +4794,7 @@ def validate_experimental_paper_entry(
         raise CliError(4, "experimental_paper_entry_invalid", "Experimental Paper Entry格式無效")
 
     daily_roster = entry.get("experimental_paper_entry_schema_version") == 3
+    portfolio_paper = entry.get("experimental_paper_entry_schema_version") == 4
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
         "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
@@ -4764,6 +4803,9 @@ def validate_experimental_paper_entry(
         "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
     }
     if daily_roster:
+        from tools.ops.lib.daily_release import DAILY_BINDINGS
+        expected_references = DAILY_BINDINGS
+    elif portfolio_paper:
         from tools.ops.lib.daily_release import BINDINGS
         expected_references = BINDINGS
     references = entry.get("references") if isinstance(entry.get("references"), dict) else {}
@@ -4811,6 +4853,9 @@ def validate_experimental_paper_entry(
     if daily_roster:
         required_safety.remove("active_context_and_exact_strategy_verified")
         required_safety.add("active_context_and_roster_verified")
+    elif portfolio_paper:
+        required_safety.remove("active_context_and_exact_strategy_verified")
+        required_safety.add("active_context_and_portfolio_verified")
     expected_operation = {
         "agent_decision_times": ["08:15", "11:00"],
         "continuous_agent_market_redecision": False,
@@ -4818,14 +4863,43 @@ def validate_experimental_paper_entry(
         "normal_flat_time": "13:43",
         "independent_safety_time": "13:44",
     }
-    performance_eligibility_valid = entry.get("performance_eligible", True) is (False if daily_roster else True)
+    if portfolio_paper:
+        expected_operation = {
+            "agent_decision_times": ["08:15", "11:00"],
+            "continuous_agent_market_redecision": False,
+            "aws_protective_poll_seconds": 60,
+            "day_primary_flat_time": "13:43",
+            "day_independent_safety_time": "13:44",
+            "night_primary_flat_time": "04:50",
+            "night_independent_safety_time": "04:55",
+        }
+    performance_eligibility_valid = entry.get("performance_eligible", True) is (False if daily_roster or portfolio_paper else True)
     strategy_valid = strategy == {"id":"tmf-foreign-options-agreement-only","version":"0.1.0","stage":"experimental_paper"}
     if daily_roster:
         strategy_valid = set(strategy)=={"selection_mode","roster_reference"} and strategy.get("selection_mode")=="daily_roster"
         if strategy_valid:
             qa_reference(strategy["roster_reference"],"Daily roster")
+    elif portfolio_paper:
+        strategy_valid = set(strategy)=={"selection_mode","roster_reference","portfolio_program_reference"} and strategy.get("selection_mode")=="daily_roster_plus_night_signal"
+        if strategy_valid:
+            qa_reference(strategy["roster_reference"],"Portfolio daily roster")
+            qa_reference(strategy["portfolio_program_reference"],"Portfolio program Context")
+    expected_authority = {
+        "simulation": True,
+        "live_effect": "none",
+        "maximum_contracts": 1,
+        "maximum_planned_loss_twd": 4000,
+        "maximum_switches_per_day": 0,
+    }
+    if portfolio_paper:
+        expected_authority = {
+            "simulation": True, "live_effect": "none", "maximum_total_contracts": 2,
+            "day_lane_maximum_contracts": 1, "day_lane_maximum_planned_loss_twd": 4000,
+            "multi_day_lane_maximum_contracts": 1, "multi_day_lane_maximum_planned_loss_twd": 6000,
+            "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,12000)", "maximum_switches_per_day": 0,
+        }
     valid = (
-        entry.get("experimental_paper_entry_schema_version") in (2, 3)
+        entry.get("experimental_paper_entry_schema_version") in (2, 3, 4)
         and isinstance(entry.get("entry_id"), str)
         and bool(entry["entry_id"].strip())
         and release.get("release_id") == expected_release_id
@@ -4833,13 +4907,7 @@ def validate_experimental_paper_entry(
         and isinstance(release.get("manifest_sha256"), str)
         and bool(SHA256_RE.fullmatch(release["manifest_sha256"]))
         and strategy_valid
-        and authority == {
-            "simulation": True,
-            "live_effect": "none",
-            "maximum_contracts": 1,
-            "maximum_planned_loss_twd": 4000,
-            "maximum_switches_per_day": 0,
-        }
+        and authority == expected_authority
         and set(safety) == required_safety
         and all(safety.get(name) is True for name in required_safety)
         and operation == expected_operation
@@ -4927,13 +4995,21 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
     ):
         raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper日常授權尚未生效或已過期")
 
-    if entry.get("experimental_paper_entry_schema_version")==3:
+    if entry.get("experimental_paper_entry_schema_version") in (3,4):
         context_value=load_document(context_path,"Daily runtime Context")
         if context_value.get("daily_context_schema_version")!=1 or context_value.get("operational_release_id")!=release_id or context_value.get("roster_reference")!=entry["strategy"]["roster_reference"] or context_value.get("exact_image_digest")!=os.environ.get("AIQL_IMAGE_DIGEST"):
             raise CliError(5,"daily_context_mismatch","Daily entry differs from installed Context/image")
         checked=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-day","roster-check","--repository-root",str(ROOT),"--db",str(db_path(args)),"--task-context",str(context_path),"--trading-date",entry["starts_on"]],capture_output=True,text=True,encoding="utf-8",timeout=30)
         if checked.returncode!=0:
             raise CliError(5,"daily_roster_admission_invalid","Daily roster does not have valid frozen Paper admission or completed observation")
+        if entry.get("experimental_paper_entry_schema_version")==4:
+            program_ref=parse_artifact_reference(entry["strategy"]["portfolio_program_reference"])
+            program_path=repository_path(program_ref.path,"Portfolio program Context")
+            if digest(program_path)!=program_ref.sha256:
+                raise CliError(5,"portfolio_context_mismatch","Portfolio program Context differs")
+            checked=subprocess.run([str(ROOT/"bin/quant-cloud-runtime"),"paper-portfolio","status","--environment","paper","--repository-root",str(ROOT),"--db",str(db_path(args)),"--task-context",str(program_path)],capture_output=True,text=True,encoding="utf-8",timeout=30)
+            if checked.returncode!=0:
+                raise CliError(5,"portfolio_context_mismatch","Portfolio program Context failed exact image or strategy validation")
     with connect(db_path(args)) as connection, immediate(connection):
         release = get_release(connection, release_id)
         if (
@@ -9082,8 +9158,9 @@ def command_paper_daily_prepare(args):
         raise CliError(5,"daily_candidate_not_isolated","Candidate preparation requires no Broker or credentials")
     # Exercise the changed execution and safety path in the candidate's exact
     # ARM64 Runtime. All Broker responses and trading days are isolated fixtures.
-    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^(TestDaily|TestSnapshotErrorEnvelope|TestPositionPoll)"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
-    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite","TestSnapshotErrorEnvelopePreservesSafeFailureCode","TestPositionPollRetriesOnlyOneTransportRead","TestPositionPollNeverRetriesCancellationOrFutureEvidence"}
+    native=subprocess.run([str(ROOT/"bin/qa-agentpaperexecution.test"),"-test.v","-test.run","^(TestDaily|TestObservation|TestIntradayQuote|TestSnapshotErrorEnvelope|TestPositionPoll|TestActivePortfolio|TestPortfolioRuntime)"],cwd=ROOT/"tools/ops",capture_output=True,text=True,encoding="utf-8",timeout=90)
+    required={"TestDailyManualSelectionRunsACashBThroughOneExecutionPath","TestDailyAIWorkerUsesTheSameProposalAndIndependentSelectorData","TestDailySessionRejectsValidButUnacceptedTransportBeforeBroker","TestDailySafetyResolvesBrokerOwnerWithoutDecisionOrSQLite","TestDailySelectionConvertsWithoutChangingStrategySideOrRegime","TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts","TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane","TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane","TestPortfolioRuntimeProtectivePollClosesOnlyTriggeredLane","TestPortfolioRuntimePollAcceptsSnapshotCapturedAfterBrokerDelay","TestPortfolioRuntimeRehearsalStopsBeforeBrokerOrderAndCleansIntent","TestSnapshotErrorEnvelopePreservesSafeFailureCode","TestPositionPollRetriesOnlyOneTransportRead","TestPositionPollNeverRetriesCancellationOrFutureEvidence"}
+    required.update({"TestDailyInputCapturePreservesPortfolioContext", "TestObservationBrokerCannotMutateExecution", "TestObservationContextsAndArtifactsAreOwnedPerInvocation", "TestIntradayQuoteReadsTheRegisteredMarketEnvelope"})
     if native.returncode or set(re.findall(r"(?m)^--- PASS: ([A-Za-z0-9_]+) ",native.stdout)) != required:
         raise CliError(5,"daily_native_rehearsal_failed","Candidate daily execution/safety rehearsal failed")
     original=json.loads(Path(args.original_context).read_bytes())
@@ -9118,7 +9195,7 @@ def command_paper_daily_prepare(args):
         replay=json.loads(replayed.stdout)
         if replay.get("status")!="passed" or replay.get("orders_submitted")!=0 or replay.get("canonical_decision_changed") is not False:
             raise CliError(5,"daily_real_tool_rehearsal_invalid","Isolated replay did not prove its required result")
-    result={"daily_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"selector":{"path":"selector.json","sha256":selector_published.sha256},"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
+    result={"portfolio_candidate_schema_version":2,"release_id":release_id,"image_digest":args.image_digest,"starts_on":starts.isoformat(),"context_reference":envelope["context_reference"],"portfolio_program_reference":envelope["portfolio_program_reference"],"portfolio_program":envelope["portfolio_program"],"strategy_context_references":envelope["strategy_context_references"],"manifest_path":envelope["manifest_path"],"entry_path":envelope["entry_path"],"artifacts":references,"selector":{"path":"selector.json","sha256":selector_published.sha256},"roster":observed["roster"],"rejected":observed["rejected"],"paper_changed":False,"live_effect":"none"}
     result["selection_rehearsal"] = replay
     common_publish_immutable_bytes(output,(canonical(result)+"\n").encode("utf-8"))
     return result

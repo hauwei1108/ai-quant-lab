@@ -1,0 +1,50 @@
+provisional_paper_candidate_schema_version: 1
+strategy_id: tmf-government-bank-support-sideway-rebound-provisional
+version: 0.1.0
+admitted_at: '2026-09-22T23:33:25.566687+08:00'
+product: TMF
+session: day
+simulation: true
+live_effect: none
+maximum_contracts: 1
+end_of_day_flat_required: true
+frozen_planned_loss_twd: 3960
+complete_round_trips: 23
+normal_cost_net_twd: -1580
+stress_cost_net_twd: -2500
+net_without_largest_winner_twd: -6550
+data_integrity_passed: true
+evidence_environment: aws_development
+aws_development_evidence_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/government-bank/aws-development-evidence.yaml
+  sha256: 3efeb2fb11af60fe4ba0def361ca16012344479a5fc0a29a7b43fbce081c95f8
+data_contract_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/government-bank/paper-contract-0.1.0.yaml
+  sha256: 727f479929518fd73ffb9a1b71bb806f146c93c84e50db493461938eb71ccf8d
+paper_signal_config_reference:
+  path: workspace/research/cycles/research-20260916-tmf-paper-day-candidates/government-bank/baseline-0.1.0.yaml
+  sha256: 293655d33242a751b3d6fd515da3d6a29f530fb2d09d724a6ec432a68720c4af
+evidence_gaps:
+- recent_window_duration_insufficient
+failure_classes: []
+frozen_contract:
+  hypothesis: Government-bank support rebound
+  direction: long or cash
+  regime: Frozen prior TX Sideway Low/Normal; bounded daily selector retains its existing
+    confidence policy.
+  signal: Exact hash-bound hypothesis parameters; no post-result parameter search.
+  entry: One TMF at 08:47 after contract identity observation; no added opening-gap
+    filter.
+  exit: 380-point stop or 13:43 primary flatten, independent 13:44 safety.
+  holding: Same day only, maximum one round trip.
+  cost: 6 points per side baseline, 8 stress.
+  risk: TWD 3960 planned loss including stress costs, under unchanged TWD 4000 cap.
+frozen_contract_sha256: 727f479929518fd73ffb9a1b71bb806f146c93c84e50db493461938eb71ccf8d
+market_evidence_roots:
+- workspace/data/market/finmind/TaiwanFuturesDaily/TMF
+- workspace/data/market/finmind/TaiwanFuturesDaily/TX
+- workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+qualification_authority: false
+paper_activated: false
+risk_approved: false
+broker_authorized: false

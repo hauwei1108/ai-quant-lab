@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +77,7 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var inputHost *fakeHostTool
 	newBroker := func(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 		output := filepath.Join(workspaceRoot, "risk", "snapshots", config.CycleID+"-simulation-"+nowValue.Format("20060102T150405.000000000")+".json")
 		if err = os.MkdirAll(filepath.Dir(output), 0o750); err != nil {
@@ -83,8 +85,8 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		}
 		snapshot := simulationSnapshot{
 			SourceTool: "broker", Verified: true, Simulation: true, AsOf: nowValue.Format(time.RFC3339Nano), SchemaVersion: 1,
-			SnapshotID: "input-context-test", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD,
-			IdentifiersRedacted: true, ActiveStopConditions: []string{}, Positions: []simulationPosition{},
+			SnapshotID: "input-context-test", Environment: "simulation", AvailableMargin: paperriskCapitalTWD, Equity: paperriskCapitalTWD, EquityAmount: paperriskCapitalTWD,
+			IdentifiersRedacted: true, ActiveStopConditions: []string{}, OrdersVerified: true, Positions: []simulationPosition{},
 		}
 		raw, marshalErr := json.Marshal(snapshot)
 		if marshalErr != nil {
@@ -104,7 +106,8 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 		if marshalErr != nil {
 			return nil, marshalErr
 		}
-		config.HostTool = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		inputHost = &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: envelope}}}
+		config.HostTool = inputHost
 		return NewShioajiBroker(config)
 	}
 
@@ -121,6 +124,9 @@ func TestCaptureAgentPaperInputPreservesSessionBrokerContext(t *testing.T) {
 	}
 	if snapshot.SchemaVersion != 2 || len(snapshot.MarketRoots) != 2 || snapshot.MarketRoots[0].FileCount != 131 {
 		t.Fatalf("unexpected compact evidence: %+v", snapshot.MarketRoots)
+	}
+	if len(inputHost.calls) != 1 || !slices.Contains(inputHost.calls[0].arguments, "--check-orders") {
+		t.Fatalf("new-risk input did not require order evidence: %#v", inputHost.calls)
 	}
 	if last := trace.events[len(trace.events)-1]; last.Details["market_file_count"] != 132 || last.Status != "succeeded" {
 		t.Fatalf("capture trace=%+v", last)

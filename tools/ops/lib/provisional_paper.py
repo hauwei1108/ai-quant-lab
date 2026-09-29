@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timedelta
+import math
 import re
 from typing import Any
 
@@ -31,6 +32,8 @@ REQUIRED_FROZEN_FIELDS = (
 ALLOWED_EVIDENCE_GAPS = {
     "complete_round_trips_8_to_11",
     "recent_window_duration_insufficient",
+    "fewer_than_8_complete_round_trips",
+    "no_qualifying_historical_trades",
 }
 ELIGIBLE_DECISIONS = {"eligible_for_provisional_paper_observation"}
 
@@ -57,8 +60,8 @@ def _identity(record: dict[str, Any]) -> tuple[str, str]:
     return strategy_id, version
 
 
-def _positive_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _artifact_reference(value: Any) -> bool:
@@ -111,17 +114,22 @@ def assess_provisional_admission(
     if (
         not isinstance(complete_round_trips, int)
         or isinstance(complete_round_trips, bool)
-        or complete_round_trips < 8
+        or complete_round_trips < 0
     ):
-        reasons.append("fewer_than_8_complete_round_trips")
+        reasons.append("complete_round_trips_invalid")
 
     for field in (
         "normal_cost_net_twd",
         "stress_cost_net_twd",
         "net_without_largest_winner_twd",
     ):
-        if not _positive_number(candidate.get(field)):
-            reasons.append(f"{field}_not_positive")
+        value = candidate.get(field)
+        if field in candidate and field == "net_without_largest_winner_twd" and complete_round_trips == 0 and value is None:
+            continue
+        if not _finite_number(value):
+            reasons.append(f"{field}_invalid")
+        elif complete_round_trips == 0 and value != 0:
+            reasons.append("zero_trade_result_has_pnl")
 
     if candidate.get("data_integrity_passed") is not True:
         reasons.append("data_integrity_failed")
@@ -150,17 +158,17 @@ def assess_provisional_admission(
         evidence_gaps = []
     elif len(evidence_gaps) != len(set(evidence_gaps)):
         reasons.append("duplicate_evidence_gap")
-    elif len(evidence_gaps) > 1:
-        reasons.append("more_than_one_evidence_gap")
     elif any(item not in ALLOWED_EVIDENCE_GAPS for item in evidence_gaps):
         reasons.append("forbidden_evidence_gap")
 
     if isinstance(complete_round_trips, int) and not isinstance(complete_round_trips, bool):
         has_low_trade_gap = "complete_round_trips_8_to_11" in evidence_gaps
-        if 8 <= complete_round_trips <= 11 and not has_low_trade_gap:
-            reasons.append("low_trade_count_gap_not_declared")
-        if complete_round_trips >= 12 and has_low_trade_gap:
+        if has_low_trade_gap and not 8 <= complete_round_trips <= 11:
             reasons.append("low_trade_count_gap_inconsistent")
+        if "fewer_than_8_complete_round_trips" in evidence_gaps and not 0 <= complete_round_trips < 8:
+            reasons.append("low_trade_count_gap_inconsistent")
+        if "no_qualifying_historical_trades" in evidence_gaps and complete_round_trips != 0:
+            reasons.append("zero_trade_gap_inconsistent")
 
     failures = candidate.get("failure_classes", [])
     if not isinstance(failures, list) or any(not isinstance(item, str) for item in failures):
@@ -179,6 +187,14 @@ def assess_provisional_admission(
         }
 
     normalized = deepcopy(candidate)
+    limitations = []
+    if complete_round_trips < 8:
+        limitations.append("historical_trade_sample_insufficient")
+    if complete_round_trips == 0:
+        limitations.append("historical_trade_execution_not_observed")
+    for field in ("normal_cost_net_twd", "stress_cost_net_twd", "net_without_largest_winner_twd"):
+        if candidate.get(field) is not None and candidate[field] <= 0:
+            limitations.append(f"{field}_not_positive")
     normalized.update(
         {
             "status": "pending",
@@ -191,6 +207,8 @@ def assess_provisional_admission(
             "live_effect": "none",
         }
     )
+    if limitations:
+        normalized["research_limitations"] = limitations
     return normalized
 
 

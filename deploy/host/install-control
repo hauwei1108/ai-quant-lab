@@ -111,7 +111,18 @@ systemctl daemon-reload
 systemctl enable --now aiql-watchdog.timer
 systemctl is-enabled --quiet aiql-watchdog.timer
 systemctl is-active --quiet aiql-watchdog.timer
-systemctl enable --now aiql-daily-review.timer
-systemctl is-enabled --quiet aiql-daily-review.timer
-systemctl is-active --quiet aiql-daily-review.timer
+if test "$review_was_enabled" = true; then
+  systemctl enable aiql-daily-review.timer >/dev/null
+  systemctl is-enabled --quiet aiql-daily-review.timer
+else
+  systemctl disable aiql-daily-review.timer >/dev/null 2>&1 || true
+  ! systemctl is-enabled --quiet aiql-daily-review.timer
+fi
+if test "$review_was_active" = true; then
+  systemctl start aiql-daily-review.timer
+  systemctl is-active --quiet aiql-daily-review.timer
+else
+  systemctl stop aiql-daily-review.timer >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet aiql-daily-review.timer
+fi
 complete=true

@@ -49,7 +49,7 @@ func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string
 
 func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <plan|propose|capture-input|validate-input|validate-proposal|accept-decision|daily-review|notification|status|timeline|rehearse-control|activate|session|eod-safety>")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio <action>")
 		return 2
 	}
 	command := arguments[0]
@@ -63,7 +63,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
 			"validate-proposal": true, "accept-decision": true, "daily-review": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
-			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "regime-shadow": true,
+			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true, "regime-shadow": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
 		}
 		dispatchCommand = arguments[1]
@@ -72,8 +72,19 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			return 2
 		}
 		arguments = append([]string{command}, arguments[2:]...)
+	} else if command == "paper-portfolio" {
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true}
+		if len(arguments) < 2 || !actions[arguments[1]] {
+			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
+			return 2
+		}
+		dispatchCommand = arguments[1]
+		if dispatchCommand == "status" {
+			dispatchCommand = "portfolio-status"
+		}
+		arguments = append([]string{command}, arguments[2:]...)
 	} else if command != "serve" && command != "check" {
-		fmt.Fprintln(stderr, "command must be serve, check, or paper-day")
+		fmt.Fprintln(stderr, "command must be serve, check, paper-day, or paper-portfolio")
 		return 2
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -114,6 +125,10 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	pageOffset := flags.Int("page-offset", 0, "append-only timeline event offset from the previous page")
 	replayID := flags.String("replay-id", "", "isolated Agent Paper Simulation replay ID")
 	confirmSimulation := flags.Bool("confirm-simulation", false, "confirm Simulation-only replay with forced reconciliation")
+	portfolioSignalPath := flags.String("portfolio-signal", "", "versioned portfolio strategy signal JSON")
+	portfolioSelectionContext := flags.String("selection-context", "", "active daily strategy selection Context JSON")
+	portfolioSession := flags.String("session", "", "portfolio trading session: day or night")
+	portfolioCloseReason := flags.String("close-reason", "", "strategy_exit, session_end, or safety_flatten")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -121,7 +136,8 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	defer stop()
 	var operationSQLite *operationlog.SQLiteRecorder
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	if command == "paper-day" && dispatchCommand != "timeline" && *environment == cloudruntime.EnvironmentPaper {
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open"
+	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
 			path = os.Getenv("AIQL_OPERATION_LOG_DB")
@@ -132,15 +148,35 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		operationSQLite = operationlog.OpenBestEffort(path)
 		operationRecorder = operationlog.Fanout(operationRecorder, operationSQLite)
 		at := runtimeNow().In(paperday.Taipei())
+		operationTradingDate := at.Format(time.DateOnly)
 		logMode := "paper"
 		if dispatchCommand == "replay-entry" {
 			logMode = "replay"
 		}
 		cycleID := "paper-day-" + at.Format("20060102")
+		stagePrefix := "paper-day."
+		if logPortfolio {
+			stagePrefix = "paper-portfolio."
+			day := *tradingDateValue
+			if day == "" && *portfolioSignalPath != "" {
+				if raw, readErr := os.ReadFile(*portfolioSignalPath); readErr == nil {
+					var identity struct {
+						TradingDate string `json:"trading_date"`
+					}
+					if json.Unmarshal(raw, &identity) == nil {
+						day = identity.TradingDate
+					}
+				}
+			}
+			if parsed, parseErr := time.Parse(time.DateOnly, day); parseErr == nil && parsed.Format(time.DateOnly) == day {
+				cycleID = "agent-paper-" + strings.ReplaceAll(day, "-", "")
+				operationTradingDate = day
+			}
+		}
 		if logMode == "replay" && *replayID != "" {
 			cycleID = *replayID
 		}
-		operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: at.Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: "started", OccurredAt: at, Replay: logMode == "replay"})
+		operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: "started", OccurredAt: at, Replay: logMode == "replay"})
 		if operationSQLite != nil {
 			defer func() {
 				closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -153,11 +189,12 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			if exitCode != 0 {
 				status, code = "failed", "action_failed"
 			}
-			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: runtimeNow().In(paperday.Taipei()).Format(time.DateOnly), CycleID: cycleID, Component: "runtime", Stage: "paper-day." + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
+			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
 		}()
 	}
 
 	switch dispatchCommand {
+
 	case "regime-shadow":
 		if *repositoryRoot == "" || *tradingDateValue == "" || *environment != cloudruntime.EnvironmentDevelopment && *environment != cloudruntime.EnvironmentPaper || *environment == cloudruntime.EnvironmentPaper && *dbPath == "" {
 			fmt.Fprintln(stderr, "Regime shadow rehearsal configuration is incomplete")
@@ -223,6 +260,79 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			cancelShadow()
 		}
 		return encode(stdout, stderr, map[string]any{"status": shadow.Status, "observation": shadow, "canonical_replay": canonicalReplay, "transaction_authority": false, "live_effect": "none"})
+
+	case "exchange-date":
+		if command != "paper-portfolio" || *repositoryRoot == "" || *portfolioSession == "" {
+			fmt.Fprintln(stderr, "portfolio exchange-date configuration is incomplete")
+			return 2
+		}
+		result, err := portfolioExchangeDate(*repositoryRoot, *portfolioSession, runtimeNow())
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio exchange-date failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "rehearse-open":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSignalPath == "" {
+			fmt.Fprintln(stderr, "portfolio rehearsal configuration is incomplete")
+			return 2
+		}
+		result, err := rehearsePortfolioOpen(ctx, portfolioRehearsalConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, InitializeIfMissing: *initializeIfMissing, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio rehearsal failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "open":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSignalPath == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active portfolio open configuration is incomplete")
+			return 2
+		}
+		result, err := openPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio open failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "open-daily":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *portfolioSelectionContext == "" || *tradingDateValue == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active daily portfolio open configuration is incomplete")
+			return 2
+		}
+		result, err := openDailyPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SelectionContextPath: *portfolioSelectionContext, TradingDate: *tradingDateValue, Now: runtimeNow})
+		if err != nil {
+			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "recover", "reconcile", "poll-risk", "close-day", "close-session", "portfolio-status":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
+			return 2
+		}
+		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, CloseReason: *portfolioCloseReason, Now: runtimeNow}
+		var result map[string]any
+		var err error
+		switch dispatchCommand {
+		case "recover":
+			result, err = recoverPortfolio(ctx, config)
+		case "reconcile":
+			result, err = reconcilePortfolio(ctx, config)
+		case "poll-risk":
+			result, err = pollPortfolioRisk(ctx, config)
+		case "close-day":
+			result, err = closePortfolioDay(ctx, config)
+		case "close-session":
+			result, err = closePortfolioSession(ctx, config)
+		case "portfolio-status":
+			result, err = portfolioStatus(ctx, config)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "portfolio "+dispatchCommand+" failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+
 	case "rehearse-selection":
 		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *proposalPath == "" {
 			fmt.Fprintln(stderr, "isolated daily selection rehearsal configuration is incomplete")
@@ -242,6 +352,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		result, err := rehearseActiveDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "active daily selection rehearsal failed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "rehearse-offsession-selection":
+		if *environment != cloudruntime.EnvironmentDevelopment || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *tradingDateValue == "" {
+			fmt.Fprintln(stderr, "isolated off-session daily selection rehearsal configuration is incomplete")
+			return 2
+		}
+		result, err := rehearseOffsessionDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *tradingDateValue)
+		if err != nil {
+			fmt.Fprintln(stderr, "off-session daily selection rehearsal failed:", err)
 			return 1
 		}
 		return encode(stdout, stderr, result)

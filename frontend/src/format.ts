@@ -85,6 +85,7 @@ export const labels: Record<string, string> = {
   audit_pending: "核對尚未完成",
   regime_not_applicable: "市場狀態不適用",
   broker_profit_loss_report: "券商損益報告",
+  portfolio_ledger: "Portfolio 帳本",
   completed_cash: "完整空手日",
 };
 

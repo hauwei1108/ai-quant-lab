@@ -452,6 +452,22 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    securities_lending_fee_projection:
+      command: data project
+      dataset: securities-lending-fee-crowding
+      source: verified_securities_lending_historical_batches
+      output_dataset: TaiwanSecuritiesLendingFeeCrowding
+      output_product: TAIWAN-SECURITIES-LENDING-FEE-CROWDING
+      aggregation: shared_backtest_sql_volume_weighted_stock_fee_then_market_median
+      input_history: frozen_auxiliary_start_through_completed_signal_date
+      sync_resume: first_calendar_gap_not_maximum_batch_date
+      immutable_artifact: true
+      source_batch_hashes: required
+      decision_usable_from: next_trading_day_only
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     external_validation: passed_2026-07-23
     history_start: 2010-01-04
     regime_evidence:

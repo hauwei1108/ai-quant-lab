@@ -1,0 +1,28 @@
+backtest_config_schema_version: 1
+config_id: tmf-bull-paper-stop-stress-0.3.0
+status: frozen
+mode: research
+engine_id: tmf-bull-slow-trend-paper-multiday
+product: TMF
+session: full_session_multi_day
+start_date: '2024-07-29'
+end_date: '2025-08-19'
+evaluation_start_date: '2025-01-20'
+evaluation_end_date: '2025-08-19'
+fixed_stop_points: 584
+planned_loss_twd_per_contract: 6000
+cost_points_per_side: 8
+recent_oos_windows:
+- name: pre_holdout
+  start: '2025-01-20'
+  end: '2025-08-19'
+final_unseen_history:
+  start: '2025-08-20'
+  end: '2026-08-19'
+  access: sealed_not_opened_by_this_experiment
+parameter_search: forbidden
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+point_value_twd: 10

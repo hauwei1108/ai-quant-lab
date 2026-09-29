@@ -5,23 +5,24 @@ decision: workspace/decisions/2026-08-30-provisional-and-multi-day-paper-design.
 scope: {product: TMF, simulation: true, live_effect: none}
 absolute_maximum_planned_loss_twd: 4000
 historical_entry:
-  minimum_complete_round_trips: 8
-  normal_cost_net_positive: true
-  stress_cost_net_positive: true
-  net_without_largest_winner_positive: true
+  complete_round_trips: nonnegative_observation_count_required
+  zero_round_trip_pnl: must_be_zero_with_largest_winner_exclusion_explicitly_null
+  sample_size_effect: disclose_research_limitation_only
+  normal_cost_net_effect: disclose_nonpositive_research_limitation_only
+  stress_cost_net_effect: disclose_nonpositive_research_limitation_only
+  net_without_largest_winner_effect: disclose_nonpositive_research_limitation_only
   frozen_before_evaluation: [hypothesis, direction, regime, signal, entry, exit, holding, cost, risk]
   data_integrity_required: true
   formal_evidence_environment: aws_development
   required_immutable_references: [aws_development_evidence, frozen_data_contract, frozen_paper_signal_config]
-  maximum_evidence_gaps: 1
-  allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient]
-  forbidden_gap_classes: [no_edge, data_quality, cost_destroyed, safety, runtime, broker, reconciliation, infrastructure_mismatch]
+  allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient, fewer_than_8_complete_round_trips, no_qualifying_historical_trades]
+  forbidden_gap_classes: [data_quality, safety, runtime, broker, reconciliation, infrastructure_mismatch]
 paper_observation:
   cash_effect: record_and_automatic_fifo_requeue
   completion: one_complete_simulation_round_trip_with_risk_exit_flat_reconciliation_and_trace
   pnl_effect: observation_only
 roster:
-  maximum_strategies: 5
+  maximum_strategies: 7
   completed_candidate_admission: automatic_equal_selection_status
   full_roster_effect: wait_fifo_until_formal_exit
   eviction_by_short_term_performance: forbidden

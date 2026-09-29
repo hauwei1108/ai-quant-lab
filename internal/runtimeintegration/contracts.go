@@ -69,6 +69,12 @@ type EvaluatedSignal struct {
 	Raw                          string
 	Effective                    string
 	OpeningGapGuard              *runtime.OpeningGapGuard
+	Execution                    *SignalExecutionBinding
+}
+
+type SignalExecutionBinding struct {
+	ExecutionDate string `json:"execution_date"`
+	Contract      string `json:"contract"`
 }
 
 // EvaluationAuthority 必須保持 evaluate 結果沒有 Portfolio、Risk 或 Execution 授權。

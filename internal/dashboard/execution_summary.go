@@ -17,6 +17,9 @@ func (d dashboardData) evidenceAsOf() *time.Time {
 			latest = event.at
 		}
 	}
+	if d.agent.portfolioPNL != nil && d.agent.portfolioPNL.asOf != nil && d.agent.portfolioPNL.asOf.After(latest) {
+		latest = *d.agent.portfolioPNL.asOf
+	}
 	if latest.IsZero() {
 		return nil
 	}
@@ -44,7 +47,7 @@ func (d dashboardData) executionFailure() *operationEvent {
 				captureSuccess[key] = event.at
 			}
 		}
-		if stage != "paper-day.capture-input" && stage != "paper-day.session" && stage != "paper-day.eod-safety" && stage != "agent.decision" && !strings.HasPrefix(stage, "input.capture.") && !strings.HasPrefix(stage, "broker.") {
+		if stage != "paper-day.capture-input" && stage != "paper-day.session" && stage != "paper-day.eod-safety" && stage != "agent.decision" && !strings.HasPrefix(stage, "paper-portfolio.") && !strings.HasPrefix(stage, "input.capture.") && !strings.HasPrefix(stage, "broker.") {
 			continue
 		}
 		key := event.cycleID + ":" + stage

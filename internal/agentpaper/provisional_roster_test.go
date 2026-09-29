@@ -36,12 +36,75 @@ func TestFrozenProvisionalCandidateDoesNotRequireAPreviousPaperFill(t *testing.T
 		func(p *DailyStrategy) { p.RoundTripCostsTWD = 80 },
 		func(p *DailyStrategy) { p.SignalConfig.SHA256 = testSHA },
 		func(p *DailyStrategy) { p.Strategy.Stage = "backtested" },
+		func(p *DailyStrategy) { p.OpeningGapFilter = "none" },
 	} {
 		changed := profile
 		mutate(&changed)
 		if ValidateProvisionalDailyAdmission(root, changed) == nil {
 			t.Fatal("candidate admission accepted a different frozen contract")
 		}
+	}
+}
+
+func TestScheduledResearchExecutionIsBoundWithoutBorrowingTheBGapFilter(t *testing.T) {
+	root := t.TempDir()
+	write := func(path string, value any) EvidenceReference {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, raw, 0640); err != nil {
+			t.Fatal(err)
+		}
+		return EvidenceReference{Path: path, SHA256: digest(raw)}
+	}
+	id, version := "government-test", "0.1.0"
+	hypothesis := map[string]any{"hypothesis_id": id, "version": version, "status": "frozen", "engine_id": "tmf-government-bank-support-paper", "market": map[string]any{"product": "TMF", "session": "day"}, "parameters": map[string]any{"source_product": "TX"}, "execution_contract": map[string]any{"product": "TMF", "session": "day", "maximum_contracts": 1, "protective_stop_points": 380, "stress_round_trip_cost_twd": 160, "maximum_planned_loss_twd": 3960, "entry_at": "08:47", "exit_at": "13:43"}}
+	hypRef := write("workspace/research/hypothesis.yaml", hypothesis)
+	signalRef := write("workspace/research/config.yaml", map[string]any{"engine_id": "tmf-government-bank-support-paper", "status": "frozen", "product": "TMF", "session": "day", "cost_points_per_side": 6})
+	contract := map[string]any{"paper_signal_contract_schema_version": 2, "strategy_id": id, "version": version, "status": "frozen", "product": "TMF", "session": "day", "execution_hypothesis_reference": hypRef, "market_evidence_roots": []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, "signal": map[string]any{"opening_gap_filter": "none"}, "risk": map[string]any{"maximum_contracts": 1, "protective_stop_points": 380, "stress_cost_buffer_twd": 160, "maximum_planned_loss_twd": 3960, "absolute_paper_cap_twd": 4000, "simulation": true, "live_effect": "none"}}
+	contractRef := write("workspace/research/contract.yaml", contract)
+	definition := map[string]any{"candidate": map[string]any{"engine_id": "tmf-government-bank-support-paper", "market": map[string]any{"product": "TMF", "session": "day"}, "research_lineage": map[string]any{"hypothesis_id": id, "hypothesis_fingerprint": hypRef.SHA256}}}
+	definitionRef := write("strategies/library/"+id+"/"+version+".yaml", definition)
+	evidenceRef := write("workspace/research/evidence.yaml", map[string]any{"environment": "aws_development", "frozen_subject": map[string]any{"version": version, "product": "TMF", "hypothesis": hypRef.Path, "hypothesis_sha256": hypRef.SHA256}, "baseline": map[string]any{"run_id": "test-baseline", "artifact_sha256": testSHA, "ssm_status": "Success", "ssm_response_code": 0}, "stress": map[string]any{"run_id": "test-stress", "artifact_sha256": testSHA, "ssm_status": "Success", "ssm_response_code": 0}})
+	assessment := map[string]any{"strategy_id": id, "version": version, "qualification_decision": "eligible_for_provisional_paper_observation", "qualification_authority": false, "frozen_planned_loss_twd": 3960, "data_contract_reference": contractRef, "paper_signal_config_reference": signalRef, "evidence_environment": "aws_development", "data_integrity_passed": true, "complete_round_trips": 0, "aws_development_evidence_reference": evidenceRef}
+	admission := map[string]any{"provisional_paper_admission_schema_version": 1, "risk_approved": false, "broker_authorized": false, "live_effect": "none", "assessment": assessment}
+	admissionPath := "workspace/validation/provisional-paper/" + id + "-" + version + ".json"
+	state := map[string]any{"strategy_id": id, "version": version, "stage": "provisional_paper", "provisional_paper_admission": write(admissionPath, admission)}
+	statePath := "strategies/state/" + id + "/" + version + ".json"
+	binding := StrategyBinding{ID: id, Version: version, Stage: "provisional_paper", DefinitionSHA256: definitionRef.SHA256, StateSHA256: write(statePath, state).SHA256}
+	profile, err := ResolveDailyStrategy(root, binding, PaperObservation{})
+	if err != nil || profile.OpeningGapFilter != "none" || profile.MaximumPlannedLossTWD != 3960 || profile.RoundTripCostsTWD != 160 {
+		t.Fatal("frozen execution contract was not resolved", profile, err)
+	}
+	if err := ValidateProvisionalDailyAdmission(root, profile); err != nil {
+		t.Fatal("zero historical events were treated as an entry prerequisite", err)
+	}
+	delete(assessment, "complete_round_trips")
+	state["provisional_paper_admission"] = write(admissionPath, admission)
+	binding.StateSHA256 = write(statePath, state).SHA256
+	profile, err = ResolveDailyStrategy(root, binding, PaperObservation{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ValidateProvisionalDailyAdmission(root, profile) == nil {
+		t.Fatal("missing count was treated as observed zero")
+	}
+	// An already-declared filter cannot be discarded by republishing references.
+	hypothesis["parameters"].(map[string]any)["maximum_directional_gap_return"] = 0.1
+	hypRef = write(hypRef.Path, hypothesis)
+	contract["execution_hypothesis_reference"] = hypRef
+	definition["candidate"].(map[string]any)["research_lineage"].(map[string]any)["hypothesis_fingerprint"] = hypRef.SHA256
+	assessment["data_contract_reference"] = write(contractRef.Path, contract)
+	state["provisional_paper_admission"] = write(admissionPath, admission)
+	binding.DefinitionSHA256 = write(definitionRef.Path, definition).SHA256
+	binding.StateSHA256 = write(statePath, state).SHA256
+	if _, err := ResolveDailyStrategy(root, binding, PaperObservation{}); err == nil {
+		t.Fatal("declared gap filter was removed")
 	}
 }
 

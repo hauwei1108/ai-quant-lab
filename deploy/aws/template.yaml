@@ -934,6 +934,7 @@ Resources:
               - agent-paper-recovery-status
               - agent-paper-recovery-order
               - agent-paper-rehearse
+              - paper-portfolio-rehearse
               - paper-daily-prepare
               - paper-daily-migrate
               - paper-strategy-switch
@@ -1000,6 +1001,7 @@ Resources:
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
+                      paper-portfolio-rehearse) sudo /usr/local/bin/aiql-agent-paper portfolio-rehearse "$SSM_Request" ;;
                       paper-candidate-finalize) sudo /usr/local/bin/aiql-host finalize-trial-candidate "$SSM_ObjectKey" ;;
                       paper-selector-update) sudo /usr/local/bin/aiql-agent-paper update-selector "$SSM_Request" ;;
                       paper-daily-prepare) sudo /usr/local/bin/aiql-host prepare-daily "$SSM_Request" ;;

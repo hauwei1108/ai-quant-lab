@@ -22,6 +22,17 @@ def _day(value: Any) -> date:
         raise GovernmentBankSupportError("government_bank_date_invalid", "Government-bank date is invalid") from exc
 
 
+def government_support_signal(signal: dict[str, Any], support: dict[str, Any] | None, prior_regime: dict[str, Any]) -> bool:
+    """The original signal-day rule, independent of fills and sample-count gates."""
+    if support is None:
+        return False
+    try:
+        net, opening, closing = float(support["net_buy_amount_twd"]), float(signal["open"]), float(signal["close"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    return all(math.isfinite(value) for value in (net, opening, closing)) and net > 0 and opening > 0 and 0 < closing < opening and prior_regime.get("direction") == "Sideway" and prior_regime.get("volatility") in {"Low", "Normal"}
+
+
 def evaluate_government_bank_support_intraday(
     series: list[dict[str, Any]],
     support_rows: list[dict[str, Any]],
@@ -76,10 +87,8 @@ def evaluate_government_bank_support_intraday(
         signal_date = _day(signal.get("date")); execution = series[index + 1]; execution_date = _day(execution.get("date"))
         if not evaluation_start <= signal_date or execution_date > evaluation_end: continue
         row = rows.get(signal_date.isoformat())
-        if row is None or float(row["net_buy_amount_twd"]) <= 0: continue
-        if float(signal["close"]) >= float(signal["open"]): continue
         tag = regime_tags[index - 1] if index > 0 else {"direction": "uncertain", "volatility": "uncertain"}
-        if tag.get("direction") != "Sideway" or tag.get("volatility") not in {"Low", "Normal"}: continue
+        if not government_support_signal(signal, row, tag): continue
         if execution_date <= signal_date or (execution_date - signal_date).days > 4: continue
         contract = str(signal.get("contract") or "")
         if not contract or contract != str(execution.get("contract") or ""): continue

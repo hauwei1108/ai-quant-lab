@@ -1,0 +1,77 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-securities-lending-fee-sideway-rebound-provisional
+version: 0.1.0
+created_on: '2026-09-16'
+status: frozen
+mode: research
+engine_id: tmf-securities-lending-fee-paper
+market:
+  product: TMF
+  session: day
+  signal_product: TX
+parameters:
+  source_product: TX
+  auxiliary_product: TAIWAN-SECURITIES-LENDING-ALL
+  regime_lag_trading_days: 2
+  minimum_unique_security_count: 100
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.7
+  percentile_method: nearest_rank
+  regime_direction: Sideway
+  regime_volatility:
+  - Low
+  - Normal
+execution_contract:
+  product: TMF
+  session: day
+  maximum_contracts: 1
+  protective_stop_points: 380
+  stress_round_trip_cost_twd: 160
+  maximum_planned_loss_twd: 3960
+  exit_at: '13:43'
+  exit_price_proxy: 13:42_bar_close_or_prior_causal_stop
+  minute_timestamp_assumption: source_minute_end_label
+  maximum_execution_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  entry_at: 08:47
+  entry_price_bar_label: 08:48
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+sample_plan:
+  data_start: '2024-07-29'
+  signal_data_start: '2021-01-04'
+  auxiliary_start: '2021-01-04'
+  evaluation_start: '2024-07-30'
+  evaluation_end: '2025-07-23'
+  window_basis: Existing complete TMF minute snapshots wholly before the original
+    sealed boundary; chosen before calculating this version, not by performance.
+  original_final_unseen_history:
+    start: '2025-08-20'
+    end: '2026-08-19'
+    access: not_opened_by_this_study
+parent_hypothesis:
+  path: workspace/research/cycles/research-20260826-finmind-securities-lending-fee-crowding/hypotheses/taiwan-securities-lending-fee-crowding-sideway-rebound-0.1.0.yaml
+  sha256: f157e6f9482b5a6929e41d78dfdb2175ef3cd61ce6eaf002e676a3ed05218b58
+  hash_basis: canonical_git_bytes
+data_reuse_policy:
+  parent_results_seen: true
+  historical_validation_allowed: false
+  evaluation_use: exploratory_transfer_and_execution_verification
+scope_decision: workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md
+parameter_search: forbidden
+qualification_authority: false
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+task_context_reference:
+  path: workspace/context/tmf-paper-candidate-preparation-20260916.yaml
+  sha256: 2a80392f7e9d16f41935cb091aba59d2b8b3a77f004bbe2fc45fe8150421d4d3

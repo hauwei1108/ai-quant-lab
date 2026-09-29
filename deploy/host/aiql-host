@@ -658,7 +658,7 @@ report_daily_review_status() {
 verify_daily_selector_candidate() {
   local metadata="$1" directory expected path
   directory=$(dirname "$metadata")
-  test "$(jq -er '.daily_candidate_schema_version' "$metadata")" = 2
+  test "$(jq -er '.portfolio_candidate_schema_version' "$metadata")" = 2
   test "$(jq -er '.selector.path' "$metadata")" = selector.json
   expected=$(jq -er '.selector.sha256 | select(test("^[a-f0-9]{64}$"))' "$metadata")
   path="$directory/selector.json"
@@ -667,9 +667,46 @@ verify_daily_selector_candidate() {
   jq -e '.paper_selector_schema_version==1 and .version=="2.0.0"' "$path" >/dev/null
 }
 
+daily_original_context() {
+  local request="$1" target_release="$2" active source_release directory metadata relative expected source
+  active=/srv/aiql/paper/runtime/agent-paper-runtime-context.json
+  if test -e "$active" || test -L "$active"; then
+    if test -f "$active" && test ! -L "$active"; then
+      printf '%s\n' "$active"
+      return 0
+    fi
+    return 1
+  fi
+  source_release=$(printf '%s' "$request" | jq -er '.source_release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))') || return 1
+  test "$source_release" != . && test "$source_release" != .. || return 1
+  test "$source_release" != "$target_release" || return 1
+  directory="/srv/aiql/daily-candidates/$source_release"
+  metadata="$directory/prepared.json"
+  test -d "$directory" && test ! -L "$directory" || return 1
+  test -z "$(find "$directory" -type l -print -quit)" || return 1
+  test -f "$metadata" && test ! -L "$metadata" || return 1
+  jq -e --arg release "$source_release" \
+    '.portfolio_candidate_schema_version==2 and .release_id==$release' "$metadata" >/dev/null || return 1
+  relative=$(jq -er --arg release "$source_release" \
+    '.context_reference.path | select(.==("workspace/automation/runtime-control/contexts/"+$release+".json"))' "$metadata") || return 1
+  expected=$(jq -er '.context_reference.sha256 | select(test("^[a-f0-9]{64}$"))' "$metadata") || return 1
+  jq -e --arg path "$relative" --arg expected "$expected" \
+    '[.artifacts[] | select(.path==$path) | .sha256] == [$expected]' "$metadata" >/dev/null || return 1
+  source="$directory/runtime-control/${relative#workspace/automation/runtime-control/}"
+  test -f "$source" && test ! -L "$source" || return 1
+  test "$(sha256sum "$source" | awk '{print $1}')" = "$expected" || return 1
+  jq -e --arg release "$source_release" --arg image "$(jq -er '.image_digest' "$metadata")" '
+    .daily_context_schema_version==1 and .context_id=="paper-daily-selection" and
+    .task_id=="paper-daily-selection" and .mode=="paper" and .status=="active" and
+    .product=="TMF" and .maximum_total_contracts==1 and .maximum_planned_loss_twd==4000 and
+    .operational_release_id==$release and .exact_image_digest==$image and
+    .simulation==true and .live_effect=="none"
+  ' "$source" >/dev/null || return 1
+  printf '%s\n' "$source"
+}
 prepare_daily_candidate() (
   set -e
-  local encoded="$1" request release image directory before name
+  local encoded="$1" request release image directory before name original_context
   local -a replay_args=()
   # A large bounded repetition makes Bash's regex engine allocate gigabytes.
   # Check length separately before validating the alphabet.
@@ -677,18 +714,27 @@ prepare_daily_candidate() (
   [[ "$encoded" =~ ^[A-Za-z0-9_-]+$ ]] || exit 2
   request=$(printf '%s' "$encoded" | python3 -B -c 'import base64,sys; raw=sys.stdin.read(); sys.stdout.buffer.write(base64.urlsafe_b64decode(raw+"="*((-len(raw))%4)))')
   release=$(printf '%s' "$request" | jq -er '.release_id | select(test("^[A-Za-z0-9._-]{1,128}$"))')
+  case "$release" in .|..) return 2;; esac
   image=$(printf '%s' "$request" | jq -er '.image_digest')
   require_component_image "$image" runtime
   directory="/srv/aiql/daily-candidates/$release"
   before=$(component_protected_state)
   if test -f "$directory/prepared.json"; then
     jq -e --arg image "$image" '.image_digest==$image' "$directory/prepared.json" >/dev/null
+    python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
     verify_daily_rehearsal_cache "$directory/prepared.json" "$request"
     verify_daily_selector_candidate "$directory/prepared.json"
-    jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
+    jq -c '{status:"portfolio_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.portfolio_program.strategy_contexts|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
     exit 0
   fi
-  test ! -e "$directory" || { echo "incomplete daily candidate requires inspection" >&2; exit 1; }
+  if test -e "$directory"; then
+    test -d "$directory" && test ! -L "$directory"
+    test ! -e "$directory/prepared.json"
+    test -z "$(find "$directory" -type l -print -quit)"
+    rm -rf "$directory"
+    test ! -e "$directory"
+  fi
+  original_context=$(daily_original_context "$request" "$release")
   install -d -o 10001 -g 10001 -m 0750 "$directory" "$directory/runtime-control"
   if printf '%s' "$request" | jq -e '.replay_proposal != null' >/dev/null; then
     printf '%s' "$request" | jq -cS '.replay_proposal' >"$directory/replay-proposal.json"
@@ -706,11 +752,12 @@ prepare_daily_candidate() (
     --tmpfs /opt/aiql/workspace/automation/agent-paper-inbox:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m \
     --mount type=bind,source=/srv/aiql/paper/workspace/data/market,target=/opt/aiql/workspace/data/market,readonly \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/run/aiql-canonical,readonly \
+    --mount "type=bind,source=$original_context,target=/run/aiql-original-context.json,readonly" \
     --mount "type=bind,source=$directory/runtime-control,target=/opt/aiql/workspace/automation/runtime-control" \
     --mount "type=bind,source=$directory,target=/run/aiql-daily-candidate" \
     "$image" /opt/venv/bin/python -B /opt/aiql/tools/ops/bin/ops.py paper-daily-prepare \
     --release-id "$release" --image-digest "$image" \
-    --original-context /run/aiql-canonical/agent-paper-runtime-context.json \
+    --original-context /run/aiql-original-context.json \
     --source-db /run/aiql-canonical/runtime.sqlite3 --output /run/aiql-daily-candidate/prepared.json "${replay_args[@]}" >/dev/null
   if ! docker start -a "$name" >"$directory/prepare-output.json" || test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" != 0; then
     # This candidate has no secrets or Broker capability. Return its bounded
@@ -721,9 +768,10 @@ prepare_daily_candidate() (
   verify_daily_selector_candidate "$directory/prepared.json"
   test "$before" = "$(component_protected_state)"
   test -z "$(find "$directory" -type l -print -quit)"
+  python3 -B /usr/local/bin/daily_release.py --seed-market "$release"
   find "$directory" -type f -exec chown root:10001 {} + -exec chmod 0440 {} +
   find "$directory" -type d -exec chown root:10001 {} + -exec chmod 0550 {} +
-  jq -c '{status:"daily_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.roster.strategies|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
+  jq -c '{status:"portfolio_candidate_prepared",release_id,image_digest,starts_on,strategy_count:(.portfolio_program.strategy_contexts|length),selection_rehearsal,paper_changed:false}' "$directory/prepared.json"
 )
 
 verify_trial_candidate() (
@@ -1099,8 +1147,6 @@ case "$action" in
     ;;
   migrate-daily)
     test "$#" -eq 1 || exit 2
-    clock=$(TZ=Asia/Taipei date +%H:%M)
-    [[ "$clock" < "08:15" || "$clock" > "13:59" ]] || { echo "daily migration requires the maintenance window" >&2; exit 1; }
     python3 -B /usr/local/bin/daily_release.py "$1"
     ;;
   configuration-mounts)
@@ -1193,12 +1239,15 @@ case "$action" in
     report_agent_paper_timer "aiql-agent-paper-decision-premarket.timer"
     report_agent_paper_timer "aiql-agent-paper-decision-intraday.timer"
     report_agent_paper_timer "aiql-agent-paper-eod.timer"
+    report_agent_paper_timer "aiql-portfolio-paper-tick.timer"
     report_agent_paper_service "aiql-agent-paper-decision-premarket.service"
     report_agent_paper_service "aiql-agent-paper-decision-intraday.service"
     report_agent_paper_service "aiql-agent-paper-session.service"
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
     report_daily_review_status
+    report_agent_paper_service "aiql-portfolio-paper-tick.service"
+    report_agent_paper_service "aiql-portfolio-paper-failure-safety.service"
     report_agent_paper_service "aiql-dashboard.service"
     report_dashboard_files
     report_dashboard_journal

@@ -92,15 +92,18 @@ class SimulationFillEvidenceTests(unittest.TestCase):
         self.assertNotIn("PRIVATE",json.dumps(payload))
 
     def test_status_keeps_actual_deals_without_broker_identifiers(self):
+        first_fill = datetime(2026, 9, 23, 15, 1, 1, tzinfo=ZoneInfo("Asia/Taipei"))
+        last_fill = first_fill + timedelta(seconds=1)
         trade = SimpleNamespace(status=SimpleNamespace(
             status="Filled", status_code="00", order_quantity=3,
             deal_quantity=3, cancel_quantity=0,
-            deals=[SimpleNamespace(price=47550, quantity=1, seq="PRIVATE"),
-                   SimpleNamespace(price=47553, quantity=2, seq="PRIVATE")],
+            deals=[SimpleNamespace(price=47550, quantity=1, ts=first_fill.timestamp(), seq="PRIVATE"),
+                   SimpleNamespace(price=47553, quantity=2, ts=last_fill.timestamp(), seq="PRIVATE")],
         ))
         actual = broker_cli.simulation_order_status(trade)
         self.assertEqual(actual.get("fill_price"), 47552)
         self.assertEqual(actual.get("filled_quantity"), 3)
+        self.assertEqual(actual.get("filled_at"), last_fill.isoformat())
         self.assertNotIn("PRIVATE", json.dumps(actual))
 
     def test_missing_or_incomplete_deals_do_not_invent_a_fill_price(self):
@@ -261,6 +264,7 @@ class FakeSimulationApi:
     def margin(self, *, account: object, timeout: int) -> SimpleNamespace:
         return SimpleNamespace(
             equity=1000000.0,
+            equity_amount=1000000.0,
             available_margin=800000.0,
             future_settle_profitloss=0.0,
         )
@@ -619,13 +623,18 @@ class BrokerCliTest(unittest.TestCase):
             request={"client_order_id":client_id,"task_id":"broker-test","mode":"simulation","authorization_path":str(authorization_path),"authorization_id":authorization["authorization_id"],"authorization_sha256":hashlib.sha256(authorization_path.read_bytes()).hexdigest(),"order":authorization["order"]}
             request_sha=broker_cli.write_json_artifact(request_path,request)
             broker_cli.append_execution_event(execution_dir,request_sha,[],[],event_type="submitted",state="submitted")
+            lane_client_id=cycle+"-multi-day-exit"
+            lane_execution_dir,lane_request_path=broker_cli.execution_paths(str(normal),lane_client_id)
+            lane_request={**request,"client_order_id":lane_client_id}
+            lane_request_sha=broker_cli.write_json_artifact(lane_request_path,lane_request)
+            broker_cli.append_execution_event(lane_execution_dir,lane_request_sha,[],[],event_type="submitted",state="submitted")
             safety=normal.parent/"safety.yaml"
             safety.write_text("task_id: recovery-only\nmode: simulation\nstatus: active\ntest_only: true\ntrading: true\nrisk_reducing_only: true\nexecution_cycle_id: "+cycle+"\n",encoding="utf-8")
             with patch.object(broker_cli,"simulation_session") as session:
                 payload,code=broker_cli.command_execution_evidence(SimpleNamespace(context=str(safety),cycle_id=cycle))
             self.assertEqual(code,0)
             self.assertEqual(payload["data"]["task_id"],"broker-test")
-            self.assertEqual(len(payload["data"]["records"]),1)
+            self.assertEqual(len(payload["data"]["records"]),2)
             session.assert_not_called()
             safety.write_text(safety.read_text().replace("recovery-only","broker-test"),encoding="utf-8")
             status,code=broker_cli.command_execution_status(SimpleNamespace(context=str(safety),client_order_id=client_id,refresh=False))
@@ -1407,6 +1416,7 @@ class BrokerCliTest(unittest.TestCase):
         self.assertFalse(snapshot["test_fixture"])
         self.assertEqual(snapshot["available_margin"], 800000.0)
         self.assertEqual(snapshot["equity"], 1000000.0)
+        self.assertEqual(snapshot["equity_amount"], 1000000.0)
         self.assertEqual(envelope["data"]["position_count"], 0)
         self.assertNotIn("orders_verified", snapshot)
 

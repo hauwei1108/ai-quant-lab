@@ -28,7 +28,8 @@ concurrency:
 
 jobs:
   build-verify-image:
-    runs-on: ubuntu-latest
+    # Verify native ARM64 dependencies without QEMU.
+    runs-on: ${{ inputs.component == 'runtime' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     environment: runtime-release
     outputs:
       image: ${{ steps.verified.outputs.image }}
@@ -57,6 +58,11 @@ jobs:
         if: inputs.component == 'host-control'
         run: python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
 
+      - name: Verify candidate signals and session chronology before ARM64 build
+        if: inputs.component == 'runtime'
+        run: |
+          python -B -m unittest tools.backtest.tests.test_night_minute_loader tools.backtest.tests.test_tmf_paper_candidates tools.backtest.tests.test_full_session_trend_stop tools.backtest.tests.test_backtest_cli.TermStructureCarryTests tools.market.tests.test_night_kbars tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_skips_current_incomplete_session tools.market.tests.test_market_cli.MarketCliTest.test_night_summary_accepts_monday_exchange_date_on_saturday_morning
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         if: inputs.component != 'host-control'
         with:
@@ -71,6 +77,26 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: inputs.component != 'host-control'
+
+      - name: Build the native research dependency test image
+        if: inputs.component == 'runtime'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/container/Dockerfile
+          platforms: linux/arm64
+          target: python-deps
+          load: true
+          tags: aiql-research-dependency-check:local
+          cache-from: type=gha,scope=research-python
+          cache-to: type=gha,mode=max,scope=research-python
+
+      - name: Verify the actual research store before building the Runtime
+        if: inputs.component == 'runtime'
+        run: |
+          docker run --rm --network none --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_historical_store tools.market.tests.test_fee_projection
 
       - name: Build and push immutable ARM64 image
         if: inputs.component != 'host-control'

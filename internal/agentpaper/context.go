@@ -280,6 +280,18 @@ func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
 	}
 	return ExecutionProfileFixed
 }
+func (c ExecutionContext) ExecutionSession() string {
+	if c.daily != nil {
+		return c.daily.ExecutionSession
+	}
+	if c.trial != nil {
+		return c.trial.ExecutionSession
+	}
+	if c.fixed != nil {
+		return c.fixed.ExecutionSession
+	}
+	return ""
+}
 func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, now time.Time) error {
 	if c.rehearsal {
 		return ErrSessionInvalid
@@ -442,10 +454,12 @@ func validMarketEvidenceRoots(roots []string) bool {
 		return false
 	}
 	supported := map[string]bool{
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                                    true,
-		"workspace/data/market/finmind/TaiwanFuturesDaily/TX":                                     true,
-		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                 true,
-		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN": true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TMF":                                                          true,
+		"workspace/data/market/finmind/TaiwanFuturesDaily/TX":                                                           true,
+		"workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT": true,
+		"workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING":       true,
+		"workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL":                                       true,
+		"workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN":                       true,
 	}
 	seen := map[string]bool{}
 	for _, root := range roots {

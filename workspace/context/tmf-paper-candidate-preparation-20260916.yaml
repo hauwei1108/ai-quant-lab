@@ -1,0 +1,19 @@
+task_id: tmf-paper-candidate-preparation-20260916
+mode: research
+status: active
+decision: workspace/decisions/2026-09-15-experimental-paper-candidate-expansion.md
+purpose: Reproduce the frozen TMF candidate execution versions in AWS Development before Paper admission.
+products: [TX, TMF]
+scope:
+  - Bear opening VWAP short
+  - Government-bank support rebound
+  - Securities-lending fee rebound
+  - Day-price-shock night reversal
+  - Bull slow multi-day trend with the approved fixed stop
+parameter_search: forbidden
+preserve_original_signal_information_order: true
+local_results_grant_admission: false
+paper: false
+risk: false
+broker: false
+live_effect: none

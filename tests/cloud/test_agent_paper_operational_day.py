@@ -114,6 +114,42 @@ class AgentPaperCleanupTest(unittest.TestCase):
                     self.assertIn("--dataset sector-total-return",result.stderr)
                     self.assertIn("--product TX --start 2021-01-04",result.stderr)
 
+    def test_auxiliary_sync_preserves_completed_day_and_incremental_calendar_coverage(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq is required for the native Host parser")
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        helper = source[source.index("read_agent_market_roots() {"):source.index("prepare_input() {")]
+        bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
+        harness = r'''set -euo pipefail
+jq() { command jq "$@" | tr -d '\r'; }
+PAPER_CONTAINER=fixture
+AGENT_MARKET_ROOTS=(
+ workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT
+ workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING
+ workspace/data/market/finmind/TaiwanFuturesDaily/TX
+)
+docker() {
+  printf 'CALL:%s\n' "$*" >&2
+  case "$*" in
+    *" summary "*) printf '{"data":{"date":"2026-09-18"}}' ;;
+    *" data status "*) printf '{"data":{"continuous_start":"2021-01-04","continuous_end":"%s","requested_end":"2026-09-20"}}' "$PREVIOUS_END" ;;
+    *) printf '{"status":"success"}' ;;
+  esac
+}
+'''
+        for previous_end, raw_sync_count in [("2026-09-18", 1), ("2026-09-20", 0)]:
+            with self.subTest(previous_end=previous_end):
+                script = harness + helper + "\nPREVIOUS_END=" + previous_end + "\nsync_agent_market_roots 2026-09-20\n"
+                result = subprocess.run([bash, "-s"], input=script, text=True, capture_output=True, cwd=ROOT, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                lines = result.stderr.splitlines()
+                self.assertIn("--product TX --start 2021-01-04", lines[0])
+                self.assertIn("--start 2026-09-18 --end 2026-09-18", lines[2])
+                self.assertEqual(result.stderr.count("--dataset securities-lending-all"), raw_sync_count)
+                if raw_sync_count:
+                    self.assertIn("--start 2026-09-19 --end 2026-09-20", result.stderr)
+                self.assertIn("data project --dataset securities-lending-fee-crowding --start 2021-01-04 --end 2026-09-20", lines[-1])
+
     def test_trial_prestage_guard_does_not_get_swallowed_by_if_negation(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         functions=source[source.index("require_trial_activation_window() {"):source.index("agent_paper_runtime_fully_active() {")]
@@ -507,6 +543,15 @@ exit "$wrapper_status"
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
 
+    def test_daily_activation_rehearses_night_input_before_enabling_timers(self):
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        activation = source[source.index("activate_daily_release() {"):source.index("update_paper_selector() {")]
+        rehearsal = 'activate_daily_night_rehearsal "$night_input_request"'
+        enable = 'systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"'
+        self.assertIn(rehearsal, activation)
+        self.assertIn(enable, activation)
+        self.assertLess(activation.index(rehearsal), activation.index(enable))
+
     def test_retired_delayed_recovery_units_are_removed_and_normal_activation_is_fail_closed(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         retired = source[source.index("remove_retired_recovery_schedule() {"):source.index("agent_paper_runtime_fully_active() {")]
@@ -520,8 +565,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("OnCalendar=Fri 2026-09-04", source)
         self.assertNotIn("paper-controls/r24/activate.json", source)
         preparation_gate = source[source.index('case "$action" in'):source.index('case "$action" in', source.index('case "$action" in') + 1)]
-        self.assertIn("rehearse|rehearse-input|prepare-release)", preparation_gate)
-        activation_gate = preparation_gate.split("rehearse|rehearse-input|prepare-release)", 1)[1]
+        self.assertIn("rehearse-input|prepare-release|portfolio-rehearse)", preparation_gate)
+        rehearsal_gate = preparation_gate.split("  rehearse)\n", 1)[1].split("  rehearse-input|", 1)[0]
+        self.assertIn("require_night_input_rehearsal", rehearsal_gate)
+        self.assertIn("require_agent_paper_runtime_safe_paused", rehearsal_gate)
+        activation_gate = preparation_gate.split("rehearse-input|prepare-release|portfolio-rehearse)", 1)[1]
         self.assertIn("activate|activate-daily|replay-entry", activation_gate)
         self.assertIn('test ! -e "$RECOVERY_GATE"', activation_gate)
         self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', source)
@@ -597,7 +645,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             "Live 與真實資金保持關閉",
             "硬口數與損失上限可強制執行",
             "停止新委託、歸零與對帳可執行",
-            "活動 Context 與唯一策略可驗證",
+            "活動 Context 與其唯一策略或有界 Strategy Program 可驗證",
             "SQLite 與 Runtime log 可事後追查",
         ):
             self.assertIn(boundary, rule)

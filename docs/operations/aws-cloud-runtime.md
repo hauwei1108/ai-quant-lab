@@ -71,8 +71,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 每日 EOD 或 failure-safety 只有在歸零與對帳已成功、`execution_cleanup_ready=true` 後，才以最長 30 秒的唯讀 `trade-report` 查詢該交易日 Simulation 成交、費稅與損益並追加至 canonical SQLite。報告失敗或逾時不改變已完成的安全結果、不阻止 Context／暫存清理、不重送委託，也不改變隔日排程；Dashboard 對缺失報告維持 `UNKNOWN`。
 
-獨立 `aiql-daily-review.timer` 於台北時間平日 07:45 執行 `aiql-agent-paper daily-review`，以 TAIFEX 日曆覆盤上一個交易日已接受的策略或 cash 決定。它只讀已保存的市場狀態核對、日盤結果與 Simulation 損益，將簡短結論追加到 canonical SQLite；Dashboard 顯示每日結果。必要證據缺失或同一策略版本的同類疑點在最近五個已覆盤日出現至少兩次時，沿用 SNS 傳送去識別提醒。沒有已接受選擇時安全略過；覆盤與通知均不修改四個交易 timers、交易終態或 Live 狀態。
-
+`aiql-daily-review.timer` 的原始碼已版本化，預定台北時間平日 07:45 獨立執行研究覆盤。現行命令仍只核對舊 Agent Paper 日盤結果；Portfolio 日盤、夜盤與跨日持倉接線完成並通過獨立 QA 前，Host 安裝器維持 review timer 原有狀態，不自動啟用新 timer。已安全完成的交易終態與活動 Portfolio timer set 不受覆盤或通知影響。
 每日盤前 Selector 依 `tmf-daily-2.1.0`，只用前一完整 TX 日盤建立 TMF 的 Bull／Bear／Sideway 與 Low／Normal／High 狀態，再於原有 frozen roster 與各策略硬 Gate 內選一個策略或 cash。TX 資料缺漏、過期、衝突、不是精確前一交易日或沒有策略符合時一律 cash；盤中不得換策略，Risk、Broker、成本、停損與 Live 邊界不變。
 
 盤前選擇被正式接受後，獨立且可重試的 one-shot worker 以同一 `tmf-daily-2.1.0` 做 deterministic audit。Worker 先以已接受 proposal 的原始 bytes 綁定 canonical Runtime SQLite，再把 `market.regime-shadow` 鏡像至 Operation Log；重試只重用同一 canonical Evidence。原接受命令不等待 audit；沒有新增 timer 或排程。Audit 的 `observed`／`not_observed` 都不修改已接受決策、策略資格、Risk、Broker、委託、部位、歸零、對帳或 Live。
@@ -107,6 +106,40 @@ Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／B
 Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。OpenAI key 必須以純文字 SecretString（不是 JSON key/value）寫入 `/ai-quant-lab/paper-decision/OPENAI_API_KEY`，只可在 AWS Console 或經短期 SSO 的 Secrets Manager 寫入，不得經 GitHub input 傳遞。
 
 ## Recovery
+
+夜盤 Session Evidence 走既有 Host Gateway，不把 Shioaji 憑證交給 Paper 容器。
+合法 flat 訊號在驗證來源、日期及零交易權限後正常 cash；只有非 flat 進場才要求
+Bull 與凍結策略的 Regime 資格。Host 失敗階段及白名單錯誤碼寫入有界、去敏的
+CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQLite 為準。
+日誌鏡像包含當日實際發生的夜盤事件，保留其原交易所交易日。
+
+`agent-paper-rehearse object_key=night-input-YYYY-MM-DD` 在全 Paper／Trial timers
+暫停、服務閒置、Live stopped、exact image／活動 Program 可讀時，呼叫同一夜盤
+資料及訊號驗證路徑。它不呼叫 Portfolio open／reconcile、不建立正式訊號或授權；
+即使得到 long／short，也只回傳驗證結果。恢復排程另走既有零部位／零掛單切版流程。
+當日修復跨日後，唯讀演練可回看最近七日內的已完成日盤；這個明確模式只產生演練
+收據，不能由歷史資料建立正式訊號、交易 Cycle 或委託。
+跨日切版的日盤 selector／receiver gate 會在無網路、無秘密、無 Broker 的候選容器重播最近七日內
+最新的 canonical accepted input／proposal；原 Regime 必須仍與原 input 的不可變 market-root 指紋綁定，
+但不宣稱重新完成歷史 Regime shadow。若最近 proposal 屬舊契約，收據明示 `not_observed`；只有
+夜盤 exact-image 演練仍成功時才繼續。不把休市日偽裝成新的交易日，也不改寫 SQLite。
+若 safe-close 已移除活動 Context，下一候選只能由請求明確指定的前一候選 Context 延續；
+Host 會驗證前一候選 metadata、release、唯一 context path 及 SHA-256，不能從歷史目錄猜測來源。
+
+Owner 明確批准的當日暫停修復可透過 `paper-daily-migrate` 的
+`object_key=<release-id>/paused-repair-YYYY-MM-DD` 立即執行。日期必須是當日台北日期，
+且切版前所有 Paper timers 已 disabled／inactive、相關服務閒置、Paper healthy、Live stopped，
+再由原子流程驗證 Simulation 零部位、零活動／未知委託。一般 `<release-id>` 切版仍限
+08:15 前或 14:00 後。此選項不補送錯過的進場，不更改 Risk 或策略權限。
+
+需要以新映像修復夜盤資料／Signal接線時，使用
+`object_key=<release-id>/paused-night-repair-YYYY-MM-DD`。它保留上述安全條件，並把
+夜盤輸入演練固定放在 timers 啟用之前；演練失敗即進入原子回滾。一般切版與普通
+`paused-repair` 維持原流程，不要求在日盤尚未完成時取得夜盤輸入。
+
+Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context 查詢，Gateway 只接受
+其已檢查掛單的 Simulation snapshot，交易命令仍使用原 Portfolio Context。資料擷取
+只清理自身 Context 與精確暫存檔，不覆寫或刪除交易 Context、Authorization 或委託紀錄。
 
 - 一般程式發布由同一次 AWS release 自動回復。
 - Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有四個日常 timers 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。

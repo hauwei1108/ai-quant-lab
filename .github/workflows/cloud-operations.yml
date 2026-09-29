@@ -22,6 +22,7 @@ on:
           - agent-paper-recovery-status
           - agent-paper-recovery-order
           - agent-paper-rehearse
+          - paper-portfolio-rehearse
           - paper-daily-prepare
           - paper-daily-migrate
           - paper-strategy-switch

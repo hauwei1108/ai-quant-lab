@@ -59,6 +59,9 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertNotIn("failure-safety", service)
         self.assertIn("Mon..Fri *-*-* 07:45:00 Asia/Taipei", timer)
         self.assertIn("Persistent=false", timer)
+        installer = (ROOT / "deploy/host/install-control").read_text(encoding="utf-8")
+        self.assertNotIn("systemctl enable --now aiql-daily-review.timer", installer)
+        self.assertIn('if test "$review_was_enabled" = true', installer)
 
 
 if __name__ == "__main__":
