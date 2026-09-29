@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Quant Lab Threads Research 隱私政策</title>
+  <style>
+    body { max-width: 860px; margin: 40px auto; padding: 0 20px; font: 16px/1.7 system-ui, -apple-system, "Noto Sans TC", sans-serif; color: #17202a; }
+    h1 { line-height: 1.25; } h2 { margin-top: 2rem; } .updated { color: #5b6770; }
+  </style>
+</head>
+<body>
+  <h1>AI Quant Lab Threads Research 隱私政策</h1>
+  <p class="updated">生效日期：2026 年 9 月 29 日</p>
+
+  <p>本隱私政策說明 AI Quant Lab Threads Research（以下稱「本工具」）如何使用 Meta Threads API 取得公開貼文，作為量化交易研究資料來源。本工具不是交易下單服務，也不會替使用者發布貼文或回覆。</p>
+
+  <h2>1. 取得的資料</h2>
+  <p>本工具只處理 Threads API 回傳且符合搜尋條件的公開貼文欄位：</p>
+  <ul>
+    <li>貼文 ID</li>
+    <li>公開使用者名稱</li>
+    <li>貼文文字</li>
+    <li>發文時間</li>
+    <li>公開貼文連結</li>
+    <li>是否有回覆</li>
+  </ul>
+  <p>本工具不要求或保存 Threads 密碼，不讀取私訊、非公開貼文或不必要的帳號資料。</p>
+
+  <h2>2. 使用目的</h2>
+  <p>資料僅用於研究量化交易、回測方法、交易成本、風控與自動交易工程問題。本工具會先執行日期篩選、去重、關鍵字篩選、空內容排除及低價值內容初步排除，再保留少量候選資料供後續研究。</p>
+  <p>研究結果僅作為待驗證假設，不是投資建議，也不會直接觸發交易下單。</p>
+
+  <h2>3. OAuth 權杖與安全</h2>
+  <p>Threads OAuth access token 只存放在 GitHub Actions 的加密 Secret，不寫入 Git repository、程式輸出或研究資料。登入憑證不會傳給本工具或公開展示。</p>
+
+  <h2>4. 保存期限與刪除</h2>
+  <p>研究輸出以 GitHub Actions artifact 保存，設定的保存期限為 30 天；到期後由 GitHub 自動刪除。程式不會把完整 API JSON 提交到 Git repository。</p>
+  <p>如需刪除特定研究輸出或提出資料問題，請透過本專案的 GitHub repository 管理者聯絡。</p>
+
+  <h2>5. 第三方服務</h2>
+  <p>本工具使用 Meta Threads API 取得公開內容，並使用 GitHub Actions 執行排程工作。各服務依其自身隱私政策及服務條款處理資料。</p>
+
+  <h2>6. 政策變更</h2>
+  <p>若資料處理方式有重大變更，會更新本頁的生效日期與內容。</p>
+</body>
+</html>
