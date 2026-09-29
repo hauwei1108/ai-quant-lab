@@ -337,6 +337,7 @@ class DailyMigrationTests(unittest.TestCase):
 
     def setUp(self):
         host_fixture.HostAdapterTests.setUp(self)
+        self.timers["aiql-daily-review"] = {"UnitFileState": "disabled", "ActiveState": "inactive"}
         self.host.__class__ = daily.DailyHost
         self.host.selector = self.root / "paper-selector/current.json"
         self.host.daily_candidates = self.root / "daily-candidates"
@@ -392,6 +393,32 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertTrue(daily.matches(self.host, self.metadata, self.host.snapshot()))
         activation=next(command for command in self.calls if command[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
         self.assertEqual(activation,("/usr/local/bin/aiql-agent-paper","activate-daily","daily-test"))
+
+    def test_review_timer_is_paused_for_image_switch_and_restored_on_rollback(self):
+        self.timers["aiql-daily-review"] = {"UnitFileState": "enabled", "ActiveState": "active"}
+        self.migration_failure = "activate"
+        with self.assertRaises(RuntimeError):
+            daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.timers["aiql-daily-review"], {"UnitFileState": "enabled", "ActiveState": "active"})
+        self.assertEqual((self.host.deployments / "paper.current").read_text(), IMAGE)
+        self.assertIsNone(self.host.pending())
+
+    def test_successful_new_image_waits_for_explicit_review_enable(self):
+        self.timers["aiql-daily-review"] = {"UnitFileState": "enabled", "ActiveState": "active"}
+        daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.timers["aiql-daily-review"], {"UnitFileState": "disabled", "ActiveState": "inactive"})
+
+    def test_failed_review_timer_restore_is_paused_by_recovery_hold(self):
+        self.timers["aiql-daily-review"] = {"UnitFileState": "enabled", "ActiveState": "active"}
+        self.migration_failure = "activate"
+        def partial_restore(_state):
+            self.timers["aiql-daily-review"] = {"UnitFileState": "enabled", "ActiveState": "active"}
+            raise RuntimeError("injected review timer restore failure")
+        self.host.restore_review_timer = partial_restore
+        with self.assertRaises(RuntimeError):
+            daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.timers["aiql-daily-review"], {"UnitFileState": "disabled", "ActiveState": "inactive"})
+        self.assertTrue(self.host.gate.exists())
 
     def test_explicit_paused_repair_rejects_active_timers_without_changing_state(self):
         before = self.host.snapshot()
@@ -538,6 +565,17 @@ class DailyMigrationTests(unittest.TestCase):
         self.assertTrue(daily.migrate(self.metadata, self.host)["idempotent_replay"])
         self.assertEqual(sum(command[1] == "release" for command in self.calls), 1)
         self.assertIsNone(self.host.pending())
+
+    def test_pending_migration_rejects_early_review_timer_enable(self):
+        self.migration_failure, self.crash = "all_timers", True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata, self.host)
+        self.timers["aiql-daily-review"] = {"UnitFileState": "enabled", "ActiveState": "active"}
+        with self.assertRaisesRegex(switcher.UnsafeState, "review timer was enabled"):
+            daily.migrate(self.metadata, self.host)
+        self.assertEqual(self.timers["aiql-daily-review"], {"UnitFileState": "disabled", "ActiveState": "inactive"})
+        self.assertTrue(self.host.gate.exists())
+        self.assertIsNotNone(self.host.pending())
 
     def test_unknown_broker_never_restores_even_if_next_probe_would_be_flat(self):
         original = self.old_context

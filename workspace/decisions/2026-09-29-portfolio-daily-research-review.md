@@ -36,7 +36,10 @@ exchange trading date 與實際完成時間。當晚夜盤於 04:55 完成後，
   Signal、Portfolio、Risk、Broker、Execution、取消、停損、歸零、對帳、既有 timer set 或 Live。
 - 發布：先把活動 Portfolio 原始碼整合到 `main`，以活動 exact source 為基準接線與驗證。
   舊單一策略 Review 命令在 Portfolio 接線與獨立 QA 完成前不得自動啟用；Host 安裝維持
-  review timer 原狀。來源同步及 Image 建置都不等於 Runtime 啟動或完整交易週期觀察。
+  review timer 原狀。新 Runtime 與精確綁定的 Portfolio Program 一起切換並核對成功後，
+  由固定 `paper-review-enable` 控制入口核對活動 Release、Paper health、無待處理委託與
+  Live stopped，才啟用獨立 timer；不得在 Host 包安裝時自行啟用。來源同步及 Image 建置
+  都不等於 Runtime 啟動或完整交易週期觀察。
 - 驗證：現金、日盤成交、跨午夜夜盤、跨日持有／平倉、矛盾證據、冪等更正、通知與
   Dashboard 都須有目標測試。正式上線後核對 review timer/service 最終結果與 exit code、
   SQLite、Dashboard、SNS、活動 Portfolio Context／image／timer set 與 Live stopped。

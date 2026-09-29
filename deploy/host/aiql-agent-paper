@@ -1731,6 +1731,52 @@ run_daily_research_review() {
     notify_agent_paper review attention || echo "Daily research review attention notification failed" >&2
   fi
 }
+
+rollback_failed_review_enable() {
+  local enabled_state active_state
+  systemctl disable --now aiql-daily-review.timer >/dev/null 2>&1 || true
+  enabled_state=$(systemctl is-enabled aiql-daily-review.timer 2>/dev/null || true)
+  active_state=$(systemctl is-active aiql-daily-review.timer 2>/dev/null || true)
+  if test "$enabled_state" != disabled || test "$active_state" != inactive; then
+    echo 'review_timer_enable_failed rollback=false recovery_required=true' >&2
+    return 1
+  fi
+  echo 'review_timer_enable_failed rollback=true' >&2
+  return 1
+}
+
+enable_portfolio_daily_review() {
+  local expected_release="$1" release program image status_output live_state
+  [[ "$expected_release" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 2
+  test ! -e "$RECOVERY_GATE" || return 1
+  test ! -e /var/lib/aiql-host/paper-switch.pending.json && test ! -L /var/lib/aiql-host/paper-switch.pending.json || return 1
+  portfolio_paper_runtime_fully_active || return 1
+  require_healthy_paper || return 1
+  release=$(jq -er '.operational_release_id' "$RUNTIME_CONTEXT_HOST") || return 1
+  test "$release" = "$expected_release" || return 1
+  program=$(portfolio_program_path) || return 1
+  image=$(cat /srv/aiql/deployments/paper.current) || return 1
+  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$image" || return 1
+  live_state=$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null) || return 1
+  case "$live_state" in created|exited) ;; *) return 1;; esac
+  status_output=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio status \
+    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    --task-context "$program") || return 1
+  printf '%s' "$status_output" | jq -e --arg release "$release" \
+    '.status=="observed" and .release_id==$release and .pending_order==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
+  if ! systemctl is-enabled --quiet aiql-daily-review.timer || ! systemctl is-active --quiet aiql-daily-review.timer; then
+    if ! systemctl enable --now aiql-daily-review.timer; then
+      rollback_failed_review_enable || true
+      return 1
+    fi
+  fi
+  if ! systemctl is-enabled --quiet aiql-daily-review.timer || ! systemctl is-active --quiet aiql-daily-review.timer; then
+    rollback_failed_review_enable || true
+    return 1
+  fi
+  jq -nc --arg release "$release" --arg image "$image" \
+    '{status:"review_timer_enabled",release_id:$release,image_digest:$image,enabled:true,active:true,transaction_authority:false,live_effect:"none"}'
+}
 run_trial_paper_session() {
   local trading_date session_output
   if trial_waiting_for_start; then return 0; fi
@@ -2769,7 +2815,7 @@ case "$action" in
     require_agent_paper_runtime_safe_paused
     require_healthy_paper
     ;;
-  install-trial-context|activate|activate-daily|replay-entry)
+  install-trial-context|activate|activate-daily|replay-entry|review-enable)
     acquire_control_lock
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
@@ -2779,7 +2825,7 @@ case "$action" in
     ;;
   alert|status|timeline|daily-review) ;;
   *)
-  echo "action must be install, decide-premarket, decide-intraday, regime-shadow, daily-review, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, portfolio-tick, portfolio-day-open, portfolio-night-open, portfolio-poll, portfolio-close, portfolio-finalize, portfolio-safety, eod-safety, failure-safety, trial-eod-safety, trial-failure-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
+  echo "action must be install, decide-premarket, decide-intraday, regime-shadow, daily-review, review-enable, trial-decide-premarket, trial-decide-intraday, prepare-input, run-session, trial-run-session, portfolio-tick, portfolio-day-open, portfolio-night-open, portfolio-poll, portfolio-close, portfolio-finalize, portfolio-safety, eod-safety, failure-safety, trial-eod-safety, install-trial-context, trial-deactivate, safe-close, recovery-status, recovery-order, status, timeline, replay-entry, rehearse, rehearse-input, portfolio-rehearse, prepare-release, activate, alert, or deactivate" >&2
     exit 2
     ;;
 esac
@@ -2888,6 +2934,10 @@ status)
   daily-review)
     test "$#" -eq 0 || exit 2
     run_daily_research_review
+    ;;
+  review-enable)
+    test "$#" -eq 1 || exit 2
+    enable_portfolio_daily_review "$1"
     ;;
   alert)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper alert premarket|intraday|session|eod|review" >&2; exit 2; }

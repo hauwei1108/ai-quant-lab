@@ -432,6 +432,41 @@ class DailyHost(Host):
         state["selector"] = base64.b64encode(regular_file(self.selector, maximum=32768)).decode() if self.selector.exists() else None
         return state
 
+    def review_timer_state(self):
+        state = self.unit("aiql-daily-review.timer", "UnitFileState", "ActiveState")
+        if state not in ({"UnitFileState": "enabled", "ActiveState": "active"},
+                         {"UnitFileState": "disabled", "ActiveState": "inactive"}):
+            raise UnsafeState("daily review timer state is partial or unknown")
+        return state
+
+    def pause_review_timer(self):
+        self.call("systemctl", "disable", "--now", "aiql-daily-review.timer")
+        if self.review_timer_state() != {"UnitFileState": "disabled", "ActiveState": "inactive"}:
+            raise UnsafeState("daily review timer could not be safely paused")
+
+    def restore_review_timer(self, state):
+        if state == {"UnitFileState": "enabled", "ActiveState": "active"}:
+            self.call("systemctl", "enable", "--now", "aiql-daily-review.timer")
+        elif state == {"UnitFileState": "disabled", "ActiveState": "inactive"}:
+            self.call("systemctl", "disable", "--now", "aiql-daily-review.timer")
+        else:
+            raise UnsafeState("saved daily review timer state is invalid")
+        if self.review_timer_state() != state:
+            raise UnsafeState("daily review timer rollback did not reach its original state")
+
+    def hold_for_recovery(self):
+        failures = []
+        try:
+            super().hold_for_recovery()
+        except Exception as error:
+            failures.append(error)
+        try:
+            self.pause_review_timer()
+        except Exception as error:
+            failures.append(error)
+        if failures:
+            raise UnsafeState("recovery hold could not safely pause all Paper and review timers") from failures[0]
+
     def selector_bytes(self, metadata):
         reference = metadata.get("selector")
         if (metadata.get("portfolio_candidate_schema_version") != 2 or not isinstance(reference, dict)
@@ -547,13 +582,15 @@ def restore(host, before):
     live = json.loads(host.call("docker", "inspect", "aiql-live"))[0]
     if live["State"]["Status"] not in ("created", "exited"):
         raise UnsafeState("Live isolation is unknown before image recovery")
+    host.pause_review_timer()
     host.pause()
     host.verify_flat()
     if (host.deployments / "paper.current").read_text().strip() != before["image"]:
         for path in before["contexts"]:
             Path(path).unlink(missing_ok=True)
         host.call("/usr/local/bin/aiql-host", "release", before["image"])
-    host.restore(before)
+    host.restore({key: value for key, value in before.items() if key != "review_timer"})
+    host.restore_review_timer(before.get("review_timer", {"UnitFileState": "disabled", "ActiveState": "inactive"}))
     host.clear_pending()
 
 
@@ -590,6 +627,8 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
             except (RuntimeError, OSError):
                 current = None
             if current is not None and matches(host, metadata, current):
+                if host.review_timer_state() != {"UnitFileState": "disabled", "ActiveState": "inactive"}:
+                    raise UnsafeState("review timer was enabled before migration finalized")
                 host.clear_pending()
                 return result(metadata, before, replayed=True)
             if paused_repair:
@@ -599,6 +638,7 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
             host.hold_for_recovery()
             raise
     before = host.snapshot()
+    before["review_timer"] = host.review_timer_state()
     if matches(host, metadata, before):
         return result(metadata, before, replayed=True)
     if paused_repair:
@@ -607,6 +647,7 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
     saved = dict(before, daily_target=target)
     host.save_pending(saved)
     try:
+        host.pause_review_timer()
         host.pause()
         host.verify_flat()
         host.install_selector(metadata)

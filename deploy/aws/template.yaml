@@ -929,6 +929,7 @@ Resources:
               - upload-artifact
               - agent-paper-status
               - agent-paper-timeline
+              - paper-review-enable
               - agent-paper-recovery-cleanup-context
               - agent-paper-replay-entry
               - agent-paper-recovery-status
@@ -996,6 +997,7 @@ Resources:
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
                       agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
                       agent-paper-timeline) sudo /usr/local/bin/aiql-agent-paper timeline "$SSM_RelativePath" ;;
+                      paper-review-enable) sudo /usr/local/bin/aiql-agent-paper review-enable "$SSM_ObjectKey" ;;
                       agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context ;;
                       agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper-service replay replay-entry "$SSM_ObjectKey" ;;
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;

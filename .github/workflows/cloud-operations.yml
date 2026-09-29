@@ -17,6 +17,7 @@ on:
           - upload-artifact
           - agent-paper-status
           - agent-paper-timeline
+          - paper-review-enable
           - agent-paper-recovery-cleanup-context
           - agent-paper-replay-entry
           - agent-paper-recovery-status
