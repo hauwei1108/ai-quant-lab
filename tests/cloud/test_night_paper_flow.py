@@ -44,6 +44,15 @@ python3() { printf '202611'; }
 portfolio_exchange_date() { printf '%s' "$EXCHANGE_DATE"; }
 portfolio_program_path() { printf 'workspace/automation/runtime-control/contexts/fixture.json'; }
 portfolio_runtime_call() { printf 'runtime:%s\n' "$*" >>"$TRACE"; }
+timeout() {
+ case "$*" in
+  *'paper-portfolio observe-night-signal'*)
+    printf 'review-observation:%s\n' "$*" >>"$TRACE"
+    if test "$FAILURE" = observation_timeout; then return 124; fi
+    return 0;;
+ esac
+ command timeout "$@"
+}
 install_agent_paper_logging() { :; }
 install() { mkdir -p "${@: -1}"; }
 chown() { :; }
@@ -140,6 +149,36 @@ historical_night_exchange_date() { printf '2026-09-29'; }
             self.assertNotIn("PRIVATE_STDERR",result.stdout+result.stderr)
             self.assertIn("stage:night_",trace)
             self.assertEqual(files,0)
+
+    def test_research_observation_timeout_cannot_prevent_a_valid_night_entry(self):
+        result,trace,files=self.run_night(signal("Bull","long"),failure="observation_timeout")
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertIn("review-observation:",trace)
+        self.assertIn("stage:night_review_observation failed",trace)
+        self.assertIn("ORDER_ATTEMPT",trace)
+        self.assertEqual(files,1)
+
+    def test_research_observation_timeout_cannot_replace_night_close_result(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        function=source[source.index("portfolio_finalize_session() {"):source.index("\n}",source.index("portfolio_finalize_session() {"))+2]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            script=r'''set -euo pipefail
+PAPER_CONTAINER=isolated
+portfolio_exchange_date() { printf '2026-09-29'; }
+portfolio_runtime_call() { printf '{"status":"session_closed","day_lane_flat":true,"pending_order":false}\n'; }
+portfolio_program_path() { printf 'fixture-program'; }
+timeout() { printf 'review-session-timeout\n' >>"$TRACE"; return 124; }
+paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
+rm() { :; }
+''' + function + '\nportfolio_finalize_session night\n'
+            scenario=root/"finalize.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
+            result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,TRACE=str(root/"trace")),capture_output=True,text=True,timeout=5)
+            trace=(root/"trace").read_text() if (root/"trace").exists() else ""
+            self.assertEqual(result.returncode,0,result.stderr+trace)
+            self.assertIn('"status":"session_closed"',result.stdout)
+            self.assertIn("review-session-timeout",trace)
+            self.assertIn("stage:night_review_observation failed",trace)
 
     def test_rehearsal_guard_rejects_stale_date_active_timers_services_and_live(self):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

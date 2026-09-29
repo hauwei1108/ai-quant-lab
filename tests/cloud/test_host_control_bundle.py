@@ -63,6 +63,18 @@ class HostControlBundleTests(unittest.TestCase):
         self.assertNotIn("systemctl enable --now aiql-daily-review.timer", installer)
         self.assertIn('if test "$review_was_enabled" = true', installer)
 
+    def test_night_review_observations_are_bounded_and_cannot_gate_trading(self):
+        host = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        signal = host.split("portfolio_night_open() {", 1)[1].split("\n}", 1)[0]
+        finalize = host.split("portfolio_finalize_session() {", 1)[1].split("\n}", 1)[0]
+        for body, action in ((signal, "observe-night-signal"), (finalize, "observe-night-session")):
+            command = next(line for line in body.splitlines() if "paper-portfolio " + action in line)
+            self.assertIn("timeout --signal=TERM --kill-after=1s 3s docker exec", command)
+            self.assertIn('paper_night_stage night_review_observation failed "$trading_date"', body)
+        self.assertLess(signal.index("observe-night-signal"), signal.index('if test "$signal_side" = flat'))
+        self.assertIn('return 0', signal.split('if test "$signal_side" = flat', 1)[1])
+        self.assertLess(finalize.index("observe-night-session"), finalize.index('printf \'%s\\n\' "$output"'))
+
 
 if __name__ == "__main__":
     unittest.main()

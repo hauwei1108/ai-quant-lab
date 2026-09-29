@@ -27,7 +27,9 @@ test("completed cash stays flat and carries no invented trade", async ({ page })
   await expect(page.locator(".pnl-evidence-banner")).toContainText("本日沒有成交");
   await expect(page.locator(".selection-flow")).toContainText("Cash／沒有選定策略");
   await expect(page.locator(".observation-strip")).toContainText("1 完整空手日");
-  await expect(page.locator(".daily-review-panel")).toContainText("Cash／實際空手");
+  await expect(page.locator(".daily-review-panel")).toContainText("日盤");
+  await expect(page.locator(".daily-review-panel")).toContainText("夜盤");
+  await expect(page.locator(".daily-review-panel")).toContainText("空手");
   await page.getByRole("tab", { name: /交易紀錄/ }).click();
   await expect(page.locator("#panel-trades")).toContainText("完整 0 · 部分 0");
 });
@@ -37,7 +39,7 @@ test("completed trade shows net PnL, supports navigation and trade details", asy
   await expect(page.locator(".desk-pnl-value")).toHaveText("+2,320 TWD");
   await expect(page.locator(".pnl-evidence-banner")).toContainText("成交與費稅報告");
   await expect(page.locator(".selection-flow")).toContainText("Sideway");
-  await expect(page.locator(".daily-review-panel")).toContainText("本次 Paper 委託週期淨損益");
+  await expect(page.locator(".daily-review-panel")).toContainText("已平倉 +2,320 TWD");
   await expect(page.locator(".daily-review-panel")).toContainText("條件已核對，暫無新疑點");
   await page.getByRole("tab", { name: /交易紀錄/ }).click();
   await expect(page.locator("#panel-trades")).toContainText("完整 1 · 部分 0");

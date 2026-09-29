@@ -27,16 +27,17 @@ export function scenarioData(scenario: Scenario): Dataset {
   const fees = cash ? 0 : 80;
   const net = gross - fees;
   const reviewChecks = cash
-    ? [{ code: "cash_no_fill", question: "選擇 cash 後，當日是否確實沒有成交？" }]
-    : [{ code: "market_regime_verified", question: "盤前市場狀態是否通過相同資料的確定性核對？" }, { code: "net_pnl_nonnegative", question: "同一精確委託週期的成本後結果是否為非負，負結果是否需要跨日研究？" }];
+    ? [{ code: "cash_no_fill", question: "選擇 cash 後，當日是否確實沒有成交？", outcome: "supported" as const, observation: "Portfolio ledger 已核對零成交" }]
+    : [{ code: "net_pnl_nonnegative", question: "精確部位成本後結果是否非負？", outcome: "supported" as const, observation: "確認平倉與成本已核對" }];
   const review: DailyResearchReview = {
-    daily_research_review_schema_version: 1, review_id: "daily-review-fixture", trading_date: day.trading_date,
-    release_id: "fixture-release", ...(cash ? {} : { strategy_id: "fixture-strategy", strategy_version: "1.0.0" }),
-    selection_action: cash ? "cash" : "select", decision_action: cash ? "cash" : "enter",
-    rationale: cash ? "合成情境：市場狀態未通過入選條件。" : "合成情境：盤前市場狀態符合已凍結的策略條件。",
-    plan: { daily_review_plan_schema_version: 1, source: "accepted_decision", checks: reviewChecks },
-    checks: reviewChecks.map(check => ({ ...check, outcome: "supported", observation: cash ? "券商模擬帳本已核對零成交" : "固定重算及精確週期帳本已核對" })),
-    questions: [], missing_evidence: [], fill_count: cash ? 0 : 2, cycle_net_pnl_twd: net,
+    daily_research_review_schema_version: 2, review_id: "daily-review-fixture", trading_date: day.trading_date,
+    day_trading_date: "2026-08-26", night_trading_date: day.trading_date,
+    release_id: "fixture-release", program_sha256: "a".repeat(64),
+    subjects: [
+      { kind: "day_choice", session: "day", exchange_trading_date: "2026-08-26", ...(cash ? {} : { strategy_id: "fixture-strategy", strategy_version: "1.0.0", position_id: "fixture-day-lot" }), action: cash ? "cash" : "enter", result: cash ? "cash" : "realized", realized_net_pnl_twd: cash ? null : net, checks: reviewChecks },
+      { kind: "night_choice", session: "night", exchange_trading_date: day.trading_date, strategy_id: "fixture-night", strategy_version: "1.0.0", action: "flat", result: "cash", realized_net_pnl_twd: null, checks: [{ code: "night_signal_respected", question: "夜盤訊號與實際成交是否一致？", outcome: "supported", observation: "夜盤空手且無成交" }] },
+    ],
+    questions: [], missing_evidence: [],
     status: "complete", notification_due: false, source_fingerprint: "a".repeat(64), revision: 1,
     reviewed_at: "2026-08-27T07:45:00+08:00",
   };

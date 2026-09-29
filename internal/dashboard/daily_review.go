@@ -15,7 +15,7 @@ func decodedDailyReview(event runtimeEvent) (*opsruntime.DailyResearchReview, bo
 	var payload struct {
 		Review opsruntime.DailyResearchReview `json:"review"`
 	}
-	if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Review.SchemaVersion != 1 || !validDate(payload.Review.TradingDate) || payload.Review.ReviewID == "" || payload.Review.Revision < 1 {
+	if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Review.SchemaVersion != 2 || !validDate(payload.Review.TradingDate) || payload.Review.ReviewID == "" || payload.Review.Revision < 1 || len(payload.Review.Subjects) < 2 {
 		return nil, false
 	}
 	return &payload.Review, true

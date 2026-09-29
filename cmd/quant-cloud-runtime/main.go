@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -61,7 +60,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		actions := map[string]bool{
 			"plan": true, "propose": true, "capture-input": true, "validate-input": true,
-			"validate-proposal": true, "accept-decision": true, "daily-review": true, "notification": true,
+			"validate-proposal": true, "accept-decision": true, "notification": true,
 			"selection-source": true, "restore-decision": true, "market-roots": true, "accept-selection": true, "ensure-decision": true, "selector-config": true,
 			"roster-preview": true, "roster-check": true, "rehearse-selection": true, "rehearse-active-selection": true, "rehearse-offsession-selection": true, "regime-shadow": true,
 			"status": true, "timeline": true, "trade-report": true, "replay-entry": true, "rehearse-control": true, "activate": true, "session": true, "eod-safety": true,
@@ -73,7 +72,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true, "observe-night-signal": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -129,6 +128,12 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	portfolioSelectionContext := flags.String("selection-context", "", "active daily strategy selection Context JSON")
 	portfolioSession := flags.String("session", "", "portfolio trading session: day or night")
 	portfolioCloseReason := flags.String("close-reason", "", "strategy_exit, session_end, or safety_flatten")
+	portfolioSignalSide := flags.String("signal-side", "", "validated night signal: flat, long, or short")
+	portfolioSignalDate := flags.String("signal-date", "", "physical date of the night signal")
+	portfolioSourceSHA := flags.String("source-sha256", "", "SHA-256 of the validated night signal")
+	portfolioResultSHA := flags.String("result-sha256", "", "SHA-256 of a successful session result")
+	portfolioSourceEventHash := flags.String("source-event-hash", "", "canonical event hash to invalidate for research review")
+	portfolioCorrectionReason := flags.String("correction-reason", "", "bounded research source correction reason")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -696,54 +701,17 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-	case "daily-review":
-		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" {
-			fmt.Fprintln(stderr, "daily review requires Paper SQLite and repository root")
+	case "observe-night-signal", "observe-night-session", "invalidate-review-source", "daily-review":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" {
+			fmt.Fprintln(stderr, "Portfolio review observation requires active Paper Program and SQLite")
 			return 2
 		}
-		now := runtimeNow().In(paperday.Taipei())
-		today := now.Format(time.DateOnly)
-		calendar, calendarErr := tradingcalendar.Load(filepath.Join(*repositoryRoot, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
-		if calendarErr != nil {
-			fmt.Fprintln(stderr, "daily review trading calendar is unavailable")
-			return 1
-		}
-		open, calendarErr := calendar.IsTradingDate(now)
-		if calendarErr != nil {
-			fmt.Fprintln(stderr, "daily review trading date is unknown")
-			return 1
-		}
-		if !open && *tradingDateValue == "" {
-			return encode(stdout, stderr, map[string]any{"status": "skipped_non_trading_day", "live_effect": "none"})
-		}
-		prior, priorErr := paperday.PriorTradingDate(*repositoryRoot, now)
-		if priorErr != nil {
-			fmt.Fprintln(stderr, "daily review previous trading date is unavailable")
-			return 1
-		}
-		target := prior.Format(time.DateOnly)
-		if *tradingDateValue != "" {
-			target = *tradingDateValue
-		}
-		if day, dateErr := time.Parse(time.DateOnly, target); dateErr != nil || day.Format(time.DateOnly) != target || target >= today {
-			fmt.Fprintln(stderr, "daily review target date is invalid")
-			return 2
-		}
-		store, storeErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
-		if storeErr != nil {
-			fmt.Fprintln(stderr, "daily review SQLite is unavailable")
-			return 1
-		}
-		defer store.Close()
-		review, reviewErr := store.RunDailyResearchReview(ctx, target, now)
-		if errors.Is(reviewErr, opsruntime.ErrDailyReviewNotApplicable) {
-			return encode(stdout, stderr, map[string]any{"status": "skipped_no_accepted_choice", "trading_date": target, "live_effect": "none"})
-		}
+		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, SignalDate: *portfolioSignalDate, SignalSide: *portfolioSignalSide, SignalSHA: *portfolioSourceSHA, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion, Now: runtimeNow})
 		if reviewErr != nil {
-			fmt.Fprintln(stderr, "daily review could not verify or record canonical Evidence")
+			fmt.Fprintln(stderr, "Portfolio review observation failed:", reviewErr)
 			return 1
 		}
-		return encode(stdout, stderr, map[string]any{"status": "review_recorded", "trading_date": target, "review_id": review.ReviewID, "review_status": review.Status, "notification_due": review.NotificationDue, "revision": review.Revision, "simulation": true, "live_effect": "none"})
+		return encode(stdout, stderr, result)
 	case "notification":
 		components := map[string]bool{"premarket": true, "intraday": true, "session": true, "eod": true, "market-closed": true, "review": true}
 		statuses := map[string]bool{"ready": true, "codex": true, "fallback": true, "safe": true, "failed": true, "closed": true, "attention": true}

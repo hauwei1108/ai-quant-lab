@@ -47,7 +47,7 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
     </section>
     <Panel className="daily-review-panel">
       <PanelHeading eyebrow="DAILY RESEARCH REVIEW" title="最近交易日覆盤" />
-      {review ? <DailyReviewSummary review={review} /> : <div className="evidence-empty"><strong>尚無已核對的每日覆盤</strong><span>只在前一交易日已有正式選擇與收盤證據後產生。</span></div>}
+      {review ? <DailyReviewSummary review={review} /> : <div className="evidence-empty"><strong>尚無 Portfolio 每日覆盤</strong><span>日盤、夜盤及跨日持倉證據接入後，在次日盤前產生。</span></div>}
     </Panel>
     <section className="desk-kpis" aria-label="交易與部位摘要">
       <MetricTile label="今日已實現損益" value={formatMoney(pnl.today_realized_pnl_twd)} detail={pnl.evidence_message} tone={pnlTone(pnl.today_realized_pnl_twd)} />
@@ -102,15 +102,17 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
 
 function DailyReviewSummary({ review }: { review: DailyResearchReview }) {
   return <div className="daily-review-body">
-    <div className="daily-review-head"><strong>{review.trading_date} · {review.strategy_id ? `${strategyName(review.strategy_id)}（選中；實際${review.decision_action === "cash" ? "空手" : "進場"}）` : "Cash／實際空手"}</strong><StatusBadge tone={review.status === "complete" ? "positive" : "warning"}>{review.status === "complete" ? "證據已核對" : "證據尚未齊全"}</StatusBadge></div>
-    <p className="panel-note">盤前選擇：{review.rationale}</p>
-    {review.cycle_net_pnl_twd !== null && <p className="panel-note">本次 Paper 委託週期淨損益：{formatMoney(review.cycle_net_pnl_twd)}。僅作跨日研究線索，不以單日結果判定策略。</p>}
-    <div className="daily-review-checks">{review.checks.map(check => <div key={check.code} className="daily-review-check">
-      <span className="selection-badges"><StatusBadge tone={check.outcome === "supported" ? "positive" : "warning"}>{check.outcome === "supported" ? "符合" : check.outcome === "questioned" ? "待研究" : "待補證據"}</StatusBadge></span>
-      <div><strong>{check.question}</strong><p>{check.observation}</p></div>
-    </div>)}</div>
+    <div className="daily-review-head"><strong>{review.trading_date} · Portfolio 覆盤</strong><StatusBadge tone={review.status === "complete" ? "positive" : "warning"}>{review.status === "complete" ? "證據已核對" : "證據尚未齊全"}</StatusBadge></div>
+    {review.subjects.map((subject, index) => <section key={`${subject.kind}-${subject.position_id ?? index}`} className="daily-review-checks" aria-label={subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"}>
+      <div className="daily-review-head"><strong>{subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"} · {subject.exchange_trading_date} · {subject.strategy_id ? `${strategyName(subject.strategy_id)} ${subject.strategy_version ?? ""}` : subject.result === "cash" ? "Cash／未選策略" : "選擇未知"}</strong><span>{subject.result === "cash" ? "空手" : subject.result === "realized" ? `已平倉 ${formatMoney(subject.realized_net_pnl_twd)}` : subject.result === "not_observed" ? "退出尚未觀察" : "結果待核對"}</span></div>
+      {subject.position_id && <p className="panel-note">部位：{subject.position_id}</p>}
+      {subject.checks.map(check => <div key={check.code} className="daily-review-check">
+        <span className="selection-badges"><StatusBadge tone={check.outcome === "supported" ? "positive" : "warning"}>{check.outcome === "supported" ? "符合" : check.outcome === "questioned" ? "待研究" : check.outcome === "not_observed" ? "尚未觀察" : "待補證據"}</StatusBadge></span>
+        <div><strong>{check.question}</strong><p>{check.observation}</p></div>
+      </div>)}
+    </section>)}
     {review.questions.length === 0 && review.missing_evidence.length === 0 ? <p className="daily-review-clear">今日條件已核對，暫無新疑點；單日結果不決定策略去留。</p> : null}
-    {review.questions.length > 0 && <div className="daily-review-questions"><strong>待驗證疑點</strong><ul>{review.questions.map(question => <li key={question.code}>{question.question}{question.repeated && <span className="repeat-note">最近五個已覆盤交易日出現 {question.occurrences} 次</span>}</li>)}</ul></div>}
+    {review.questions.length > 0 && <div className="daily-review-questions"><strong>待驗證疑點</strong><ul>{review.questions.map((question, index) => <li key={`${question.lane}-${question.code}-${index}`}>{question.strategy_id ? `${strategyName(question.strategy_id)} · ` : ""}{question.question}{question.repeated && <span className="repeat-note">最近五份覆盤出現 {question.occurrences} 次</span>}</li>)}</ul></div>}
     {review.missing_evidence.length > 0 && <p className="daily-review-missing">缺少必要證據：{review.missing_evidence.join("、")}</p>}
     <small className="data-footnote">第 {review.revision} 版 · {formatTime(review.reviewed_at)} · 覆盤只提供研究線索，不改變交易權限。</small>
   </div>;

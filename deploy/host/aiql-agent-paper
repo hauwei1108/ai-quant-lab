@@ -202,10 +202,21 @@ portfolio_close_day() {
 }
 
 portfolio_finalize_session() {
-  local session="$1" trading_date output
+  local session="$1" trading_date output program result_sha
   trading_date=$(portfolio_exchange_date "$session")
   test -n "$trading_date" || { echo '{"status":"market_closed","simulation":true,"live_effect":"none"}'; return 0; }
   output=$(portfolio_runtime_call close-session "$session" "$trading_date") || return 1
+  if test "$session" = night && printf '%s' "$output" | jq -e '.status == "session_closed" and .day_lane_flat == true and .pending_order == false' >/dev/null 2>&1; then
+    if program=$(portfolio_program_path); then
+      result_sha=$(printf '%s' "$output" | sha256sum | awk '{print $1}')
+      timeout --signal=TERM --kill-after=1s 3s docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio observe-night-session \
+        --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+        --task-context "$program" --trading-date "$trading_date" --result-sha256 "$result_sha" >/dev/null || \
+        paper_night_stage night_review_observation failed "$trading_date"
+    else
+      paper_night_stage night_review_observation failed "$trading_date"
+    fi
+  fi
   if test "$session" = day; then
     rm -rf "$INBOX_ROOT/$trading_date" "$DECISION_ROOT/$trading_date"
   else
@@ -320,7 +331,7 @@ portfolio_night_signal() {
 }
 
 portfolio_night_open() {
-  local signal_date trading_date program signal_host signal_container raw signal_side observed temporary
+  local signal_date trading_date program signal_host signal_container raw signal_side observed temporary signal_sha
   signal_date=$(TZ=Asia/Taipei date +%F)
   trading_date=$(portfolio_exchange_date night)
   test -n "$trading_date" || { echo '{"status":"market_closed","simulation":true,"live_effect":"none"}'; return 0; }
@@ -330,6 +341,13 @@ portfolio_night_open() {
   portfolio_runtime_call reconcile night "$trading_date" >/dev/null || return 1
   raw=$(portfolio_night_signal "$signal_date" "$trading_date") || return 1
   signal_side=$(printf '%s' "$raw" | jq -er '.data.signal.raw_signal | select(.=="long" or .=="short" or .=="flat")') || return 1
+  signal_sha=$(printf '%s' "$raw" | sha256sum | awk '{print $1}')
+  timeout --signal=TERM --kill-after=1s 3s docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio observe-night-signal \
+    --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+    --task-context "$program" --trading-date "$trading_date" --signal-date "$signal_date" \
+    --signal-side "$signal_side" --source-sha256 "$signal_sha" \
+    --strategy-id tmf-day-price-shock-night-reversal --strategy-version 0.2.0 >/dev/null || \
+    paper_night_stage night_review_observation failed "$trading_date"
   if test "$signal_side" = flat; then
     paper_night_stage night_cash succeeded "$trading_date"
     printf '{"status":"cash","strategy_id":"tmf-day-price-shock-night-reversal","trading_date":"%s","broker_order_created":false,"transaction_authority":false,"simulation":true,"live_effect":"none"}\n' "$trading_date"
@@ -1698,10 +1716,13 @@ record_agent_paper_profit_loss() {
 }
 
 run_daily_research_review() {
-  local result
+  local result program
+  local -a review_context=()
+  if program=$(portfolio_program_path); then review_context=(--task-context "$program"); fi
   if ! result=$(timeout --signal=TERM --kill-after=5s 120s \
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day daily-review \
-      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3); then
+    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio daily-review \
+      --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+      "${review_context[@]}"); then
     echo "Daily research review could not be recorded" >&2
     return 1
   fi
@@ -1782,7 +1803,7 @@ WRAPPER_COMPONENTS = {
     "portfolio-night-open", "portfolio-night-risk", "portfolio-day-close",
     "portfolio-day-finalize", "portfolio-night-close", "portfolio-night-finalize",
 }
-NIGHT_STAGES = {"night_reconcile", "night_instrument", "night_contracts", "night_session_evidence", "night_signal", "night_validation", "night_cash", "night_input_rehearsal"}
+NIGHT_STAGES = {"night_reconcile", "night_instrument", "night_contracts", "night_session_evidence", "night_signal", "night_validation", "night_cash", "night_input_rehearsal", "night_review_observation"}
 NIGHT_ERROR_CODES = {
     "secret_unavailable", "sdk_unavailable", "market_data_service_error", "invalid_context",
     "day_session_not_closed", "day_session_incomplete", "day_session_timestamp_mapping_invalid",

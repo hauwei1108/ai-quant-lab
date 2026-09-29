@@ -92,21 +92,28 @@ export interface SelectionSummary {
 }
 
 export interface DailyResearchReview {
-  daily_research_review_schema_version: 1;
+  daily_research_review_schema_version: 2;
   review_id: string;
   trading_date: string;
+  day_trading_date: string;
+  night_trading_date: string;
   release_id: string;
-  strategy_id?: string;
-  strategy_version?: string;
-  selection_action: string;
-  decision_action: string;
-  rationale: string;
-  plan: { daily_review_plan_schema_version: 1; source: string; checks: { code: string; question: string }[] };
-  checks: { code: string; question: string; outcome: "supported" | "questioned" | "unknown"; observation: string }[];
-  questions: { code: string; question: string; outcome: "questioned" | "unknown"; occurrences: number; repeated: boolean }[];
+  program_sha256: string;
+  strategy_keys?: string[];
+  subjects: {
+    kind: "day_choice" | "night_choice" | "multiday_position";
+    session: "day" | "night" | "multiday";
+    exchange_trading_date: string;
+    strategy_id?: string;
+    strategy_version?: string;
+    position_id?: string;
+    action: string;
+    result: "cash" | "realized" | "not_observed" | "unknown";
+    realized_net_pnl_twd: Nullable<number>;
+    checks: { code: string; question: string; outcome: "supported" | "questioned" | "unknown" | "not_observed"; observation: string }[];
+  }[];
+  questions: { strategy_id: string; strategy_version: string; lane: string; code: string; question: string; outcome: "questioned" | "unknown"; occurrences: number; repeated: boolean }[];
   missing_evidence: string[];
-  fill_count: Nullable<number>;
-  cycle_net_pnl_twd: Nullable<number>;
   status: "complete" | "partial";
   notification_due: boolean;
   source_fingerprint: string;

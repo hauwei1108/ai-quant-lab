@@ -39,6 +39,14 @@ type PortfolioProgramContext struct {
 
 func (c PortfolioProgramContext) SHA256() string { return c.sha256 }
 
+func (c PortfolioProgramContext) StrategyKeys() map[string]bool {
+	keys := make(map[string]bool, len(c.strategies))
+	for key := range c.strategies {
+		keys[key] = true
+	}
+	return keys
+}
+
 func (c PortfolioProgramContext) Strategy(strategyID, version string) (PortfolioRuntimeContext, bool) {
 	value, ok := c.strategies[strategyID+"@"+version]
 	return value, ok

@@ -71,7 +71,9 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 每日 EOD 或 failure-safety 只有在歸零與對帳已成功、`execution_cleanup_ready=true` 後，才以最長 30 秒的唯讀 `trade-report` 查詢該交易日 Simulation 成交、費稅與損益並追加至 canonical SQLite。報告失敗或逾時不改變已完成的安全結果、不阻止 Context／暫存清理、不重送委託，也不改變隔日排程；Dashboard 對缺失報告維持 `UNKNOWN`。
 
-`aiql-daily-review.timer` 的原始碼已版本化，預定台北時間平日 07:45 獨立執行研究覆盤。現行命令仍只核對舊 Agent Paper 日盤結果；Portfolio 日盤、夜盤與跨日持倉接線完成並通過獨立 QA 前，Host 安裝器維持 review timer 原有狀態，不自動啟用新 timer。已安全完成的交易終態與活動 Portfolio timer set 不受覆盤或通知影響。
+`aiql-daily-review.timer` 預定台北時間平日 07:45 獨立執行 Portfolio 研究覆盤。命令讀取前一交易日日盤、當次跨午夜夜盤及跨日部位的 append-only SQLite 證據；持有中的退出結果標為 `not_observed`，缺少來源或 Paper 已安全停用時產生 partial 覆盤。夜盤訊號與 session 完成觀察不參與交易授權；已知錯誤來源只能追加失效紀錄並重算受影響覆盤。Host 安裝器維持 review timer 原有狀態，正式發布與獨立 QA 完成前不自動啟用。已安全完成的交易終態與活動 Portfolio timer set 不受覆盤或通知影響。
+
+手動 `paper-portfolio invalidate-review-source` 會返回原覆盤及後續最多四份覆盤的修訂 ID、缺證與 `notification_due`；執行者須檢查並向 Owner 回報這份輸出。這項手動更正不自行寄送 SNS；例行 07:45 覆盤的缺證與重複疑點仍由 Host 的既有 SNS 通知處理。沒有活動選擇、夜盤觀察、時窗內 ledger 變動或持倉的安全停用日會略過，不每天製造缺證告警。
 每日盤前 Selector 依 `tmf-daily-2.1.0`，只用前一完整 TX 日盤建立 TMF 的 Bull／Bear／Sideway 與 Low／Normal／High 狀態，再於原有 frozen roster 與各策略硬 Gate 內選一個策略或 cash。TX 資料缺漏、過期、衝突、不是精確前一交易日或沒有策略符合時一律 cash；盤中不得換策略，Risk、Broker、成本、停損與 Live 邊界不變。
 
 盤前選擇被正式接受後，獨立且可重試的 one-shot worker 以同一 `tmf-daily-2.1.0` 做 deterministic audit。Worker 先以已接受 proposal 的原始 bytes 綁定 canonical Runtime SQLite，再把 `market.regime-shadow` 鏡像至 Operation Log；重試只重用同一 canonical Evidence。原接受命令不等待 audit；沒有新增 timer 或排程。Audit 的 `observed`／`not_observed` 都不修改已接受決策、策略資格、Risk、Broker、委託、部位、歸零、對帳或 Live。
