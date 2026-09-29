@@ -57,7 +57,15 @@ func (c Calendar) ExchangeTradingDateAt(value time.Time, session string) (time.T
 		} else if local.Hour() < 15 {
 			return time.Time{}, errors.New("night session is closed")
 		}
-		return c.NextTradingDate(physical)
+		tradingDate, err := c.NextTradingDate(physical)
+		if err != nil {
+			return time.Time{}, err
+		}
+		window, err := c.Window(tradingDate, "night")
+		if err != nil || !window.Contains(local) {
+			return time.Time{}, errors.New("night session is closed")
+		}
+		return tradingDate, nil
 	default:
 		return time.Time{}, errors.New("unsupported trading session")
 	}

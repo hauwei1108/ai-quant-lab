@@ -47,3 +47,32 @@ func TestSessionWindowRejectsUnknownYearAndClosedDay(t *testing.T) {
 		}
 	}
 }
+
+func TestNightExchangeDateRejectsHolidayEveOutsideTheVerifiedWindow(t *testing.T) {
+	calendar, err := Load("../../rules/calendars/taifex-2026.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := time.FixedZone("Asia/Taipei", 8*60*60)
+	for _, at := range []time.Time{
+		time.Date(2026, 9, 24, 15, 0, 0, 0, zone),
+		time.Date(2026, 9, 25, 4, 59, 59, 0, zone),
+		time.Date(2026, 9, 24, 7, 0, 0, 0, time.UTC),
+		time.Date(2026, 9, 24, 20, 59, 59, 0, time.UTC),
+	} {
+		resolved, resolveErr := calendar.ExchangeTradingDateAt(at, "night")
+		if resolveErr != nil || resolved.Format(time.DateOnly) != "2026-09-29" {
+			t.Fatalf("verified long-holiday night window rejected: at=%s date=%s err=%v", at, resolved, resolveErr)
+		}
+	}
+	for _, at := range []time.Time{
+		time.Date(2026, 9, 24, 14, 59, 59, 0, zone),
+		time.Date(2026, 9, 25, 5, 0, 0, 0, zone),
+		time.Date(2026, 9, 28, 15, 0, 0, 0, zone),
+		time.Date(2026, 12, 31, 15, 0, 0, 0, zone),
+	} {
+		if resolved, resolveErr := calendar.ExchangeTradingDateAt(at, "night"); resolveErr == nil {
+			t.Fatalf("instant outside the verified window resolved: at=%s date=%s", at, resolved)
+		}
+	}
+}

@@ -25,7 +25,7 @@ def signal(regime="Bull", side="flat"):
 
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class NightPaperFlowTests(unittest.TestCase):
-    def run_night(self, payload, action="portfolio_night_open", failure=""):
+    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29"):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         start=source.index("paper_night_stage() {") if "paper_night_stage() {" in source else source.index("portfolio_night_open() {")
         functions=source[start:source.index("\nportfolio_tick() {",start)]
@@ -41,7 +41,7 @@ RUNTIME_CONTEXT_HOST="$TEST_ROOT/runtime-context.json"
 jq() { command jq "$@" | tr -d '\r'; }
 date() { case "$*" in *iso-8601*) printf '2026-09-24T15:00:02+08:00';; *) printf '2026-09-24';; esac; }
 python3() { printf '202611'; }
-portfolio_exchange_date() { printf '2026-09-29'; }
+portfolio_exchange_date() { printf '%s' "$EXCHANGE_DATE"; }
 portfolio_program_path() { printf 'workspace/automation/runtime-control/contexts/fixture.json'; }
 portfolio_runtime_call() { printf 'runtime:%s\n' "$*" >>"$TRACE"; }
 install_agent_paper_logging() { :; }
@@ -75,7 +75,7 @@ paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
 require_night_input_rehearsal() { :; }
 historical_night_exchange_date() { printf '2026-09-29'; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
-            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root))
+            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date)
             scenario=root/"scenario.sh"
             scenario.write_text(script,encoding="utf-8",newline="\n")
             result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=10)
@@ -101,6 +101,15 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         result,trace,files=self.run_night(signal("Bull","flat"))
         self.assertEqual(result.returncode,0,result.stderr+trace)
         self.assertNotIn("SDK PRIVATE CONNECTION EVENT",result.stdout+result.stderr)
+        self.assertEqual(files,0)
+
+    def test_closed_holiday_night_is_a_noop_before_reconcile_or_market_data(self):
+        result,trace,files=self.run_night(signal("Bull","long"),exchange_date="")
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertIn('"status":"market_closed"',result.stdout)
+        self.assertNotIn("runtime:reconcile",trace)
+        self.assertNotIn("quant-host-tool market",trace)
+        self.assertNotIn("ORDER_ATTEMPT",trace)
         self.assertEqual(files,0)
 
     def test_invalid_or_ineligible_entries_never_reach_open(self):

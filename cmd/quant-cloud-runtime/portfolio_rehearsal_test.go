@@ -272,6 +272,25 @@ func TestPortfolioExchangeDateUsesExchangeCalendarAcrossFridayNight(t *testing.T
 	}
 }
 
+func TestPortfolioExchangeDateReturnsClosedOutsideLongHolidayNightWindow(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := time.FixedZone("Asia/Taipei", 8*60*60)
+	result, resolveErr := portfolioExchangeDate(
+		root,
+		"night",
+		time.Date(2026, 9, 28, 15, 0, 0, 0, zone),
+	)
+	if resolveErr != nil || result["status"] != "closed_session" || result["session"] != "night" {
+		t.Fatalf("result=%+v err=%v", result, resolveErr)
+	}
+	if _, exists := result["trading_date"]; exists {
+		t.Fatalf("closed session exposed a trading date: %+v", result)
+	}
+}
+
 func sha256Sum(raw []byte) []byte {
 	digest := sha256.Sum256(raw)
 	return digest[:]
