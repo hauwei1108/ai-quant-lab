@@ -24,6 +24,8 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 驗證範圍依實際相依決定：Dashboard 使用獨立 target；純研究變更只部署 Development；若研究變更也修改正式 Signal 共用實作，仍屬交易 Runtime 相依。只修改 Selector 資料時使用既有 `paper-selector-update`，只修改 Host control 時發布該程式包；只有交易 Runtime Source 或其依賴改變才重建對應 image。交易策略、Risk、Broker、Execution、委託或平倉行為改變時，依既有分流執行對應安全與營運驗證。
 
+在準備建置前，可用 `python -B scripts/release-scope.py --base <原始commit>` 列出目前已追蹤變更的 Runtime、Host、Dashboard、Selector、基礎設施與不明範圍；比較兩個已提交版本時另給 `--head <目標commit>`。輸出只供本次直接 Caller／Binding／測試盤點，不觸發建置或發布、不新增准入 Gate；`needs_scope_review` 不代表需要重問已獲批准的 Owner 決定。未追蹤的 Runtime Evidence 不參與分類。
+
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
 
 若部署、切版或計畫性維護前 Paper 原本已啟用，執行者必須記錄 `paper_was_active=true`。成功或回滾後都要在同一任務內恢復原 Release 的 Context／Program 與完整交易 timer set，並驗證 `enabled`／`active`、Paper healthy、Live stopped；只有真正的 Broker／Risk／委託／部位／歸零／對帳安全終態不明，才保持暫停並先走 Recovery。Legacy 固定日盤是四個交易 timers；Portfolio 是兩個 Decision timers 加一個 Portfolio tick timer。獨立的 daily-review timer 另記其原狀與啟用結果。
