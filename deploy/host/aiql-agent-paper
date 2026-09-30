@@ -1080,7 +1080,10 @@ rehearse_agent_paper_decision() {
       acceptance=$(docker "${acceptance_args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-active-selection \
         --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 \
         --task-context /run/aiql-context.json --input-snapshot /run/aiql-input.json --proposal /run/aiql-proposal.json) || return 1
-      printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance" and .selector_version=="2.0.0" and .regime_spec_version=="2.1.0" and .active_regime_verified==true and .strategy_eligibility_verified==true and (.decision_action=="enter" or .decision_action=="cash") and .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
+      printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance" and .selector_version=="2.0.0" and .regime_spec_version=="2.1.0" and
+        ((.proposal_action=="select" and .active_regime_verified==true and .strategy_eligibility_verified==true and .cash_path_verified==false and (.decision_action=="enter" or .decision_action=="cash")) or
+         (.proposal_action=="cash" and .active_regime_verified==false and .strategy_eligibility_verified==false and .cash_path_verified==true and .decision_action=="cash")) and
+        .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
       printf 'Active selector rehearsal evidence %s\n' "$acceptance"
       shadow=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow \
         --environment development --repository-root /opt/aiql --trading-date "$trading_date" \

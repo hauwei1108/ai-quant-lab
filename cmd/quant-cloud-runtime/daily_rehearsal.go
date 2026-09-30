@@ -211,6 +211,20 @@ func loadLatestOffsessionCanonicalSelection(ctx context.Context, db, anchorDate 
 // rehearseActiveDailySelection validates the freshly produced selector output
 // through the same proposal, deterministic Regime, Strategy and receiving
 // gates in a no-network, no-secret, no-Broker candidate container.
+func validActiveRehearsalProposal(proposal agentpaper.DailyProposal) bool {
+	if proposal.Phase != agentpaper.PhasePremarket {
+		return false
+	}
+	switch proposal.Action {
+	case "select":
+		return proposal.FallbackReason == ""
+	case "cash":
+		return proposal.FallbackReason == "" || agentpaper.ValidFallbackReason(proposal.FallbackReason)
+	default:
+		return false
+	}
+}
+
 func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, inputPath, proposalPath string) (map[string]any, error) {
 	if os.Getenv("AIQL_DAILY_REHEARSAL_ISOLATED") != "1" {
 		return nil, fmt.Errorf("isolated candidate is required")
@@ -224,8 +238,8 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 		}
 	}
 	proposal, proposalRaw, err := agentpaper.LoadDailyProposal(proposalPath)
-	if err != nil || proposal.Phase != agentpaper.PhasePremarket || proposal.FallbackReason != "" || proposal.Action != "select" {
-		return nil, fmt.Errorf("fresh selected premarket proposal is required")
+	if err != nil || !validActiveRehearsalProposal(proposal) {
+		return nil, fmt.Errorf("fresh bounded premarket proposal is required")
 	}
 	input, _, err := agentpaper.LoadInputSnapshot(inputPath)
 	if err != nil || input.SchemaVersion != 3 || input.Phase != agentpaper.PhasePremarket || input.TradingDate != proposal.TradingDate || !input.Position.Verified || input.Position.Contracts != 0 {
@@ -253,9 +267,13 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 	if err = proposal.Validate(input, inputSHA); err != nil {
 		return nil, fmt.Errorf("fresh selector proposal is invalid: %w", err)
 	}
-	observation := paperday.ObserveRegimeShadow(ctx, root, input.TradingDate, proposal.Regime, nil)
-	if !observation.ValidatesActiveSelector() {
-		return nil, fmt.Errorf("fresh selector proposal differs from deterministic v2.1 Regime")
+	regimeVerified := false
+	if proposal.Action == "select" {
+		observation := paperday.ObserveRegimeShadow(ctx, root, input.TradingDate, proposal.Regime, nil)
+		if !observation.ValidatesActiveSelector() {
+			return nil, fmt.Errorf("fresh selector proposal differs from deterministic v2.1 Regime")
+		}
+		regimeVerified = true
 	}
 	selector, err := paperday.NewDailySelection(root, clock)
 	if err != nil {
@@ -276,7 +294,7 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 			eligible = true
 		}
 	}
-	if !eligible {
+	if proposal.Action == "select" && !eligible {
 		return nil, fmt.Errorf("fresh selector strategy lacks canonical eligibility")
 	}
 	profile, err := paperday.LoadExecutionProfile(root, execution)
@@ -307,6 +325,10 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 	if err != nil {
 		return nil, fmt.Errorf("fresh selector receiving gate failed: %w", err)
 	}
+	cashPathVerified := proposal.Action == "cash" && decision.Action == agentpaper.ActionCash && receipt.Action == agentpaper.ActionCash
+	if proposal.Action == "cash" && !cashPathVerified {
+		return nil, fmt.Errorf("cash rehearsal did not remain cash through the receiver")
+	}
 	proposalHash := sha256.Sum256(proposalRaw)
-	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "active_regime_verified": true, "strategy_eligibility_verified": true, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
 }

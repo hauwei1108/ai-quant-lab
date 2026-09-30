@@ -318,18 +318,23 @@ def safe_active_selector_rehearsal(stdout):
             return None
         action = value.get("decision_action")
         active = value.get("active_regime_verified")
+        proposal_action = value.get("proposal_action")
+        strategy_verified = value.get("strategy_eligibility_verified")
+        cash_verified = value.get("cash_path_verified")
+        selected = proposal_action == "select" and action in {"cash", "enter"} and active is True and strategy_verified is True and cash_verified is False
+        cash = proposal_action == "cash" and action == "cash" and active is False and strategy_verified is False and cash_verified is True
         if (value.get("status") != "passed" or value.get("execution_scope") != "isolated_active_selection_and_acceptance"
                 or value.get("selector_version") != "2.0.0" or value.get("regime_spec_version") != "2.1.0"
-                or action not in {"cash", "enter"} or active is not True
-                or value.get("strategy_eligibility_verified") is not True
+                or not (selected or cash)
                 or SHA256.fullmatch(str(value.get("proposal_sha256", ""))) is None
                 or value.get("broker_access") is not False or type(value.get("orders_submitted")) is not int or value.get("orders_submitted") != 0
                 or value.get("canonical_decision_changed") is not False or value.get("simulation") is not True
                 or value.get("live_effect") != "none"):
             return None
         matches.append({"status": "active_selector_rehearsal_recorded", "selector_version": "2.0.0",
-                        "regime_spec_version": "2.1.0", "active_regime_verified": True,
-                        "strategy_eligibility_verified": True,
+                        "regime_spec_version": "2.1.0", "proposal_action": proposal_action,
+                        "active_regime_verified": active, "strategy_eligibility_verified": strategy_verified,
+                        "cash_path_verified": cash_verified,
                         "decision_action": action, "proposal_sha256": value["proposal_sha256"],
                         "broker_access": False, "orders_submitted": 0,
                         "canonical_decision_changed": False, "simulation": True, "live_effect": "none"})

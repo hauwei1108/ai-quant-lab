@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -159,8 +160,21 @@ def active_selector_evidence():
     return "Active selector rehearsal evidence " + json.dumps({
         "status": "passed", "execution_scope": "isolated_active_selection_and_acceptance",
         "selector_version": "2.0.0", "regime_spec_version": "2.1.0",
-        "active_regime_verified": True, "strategy_eligibility_verified": True, "decision_action": "enter",
+        "proposal_action": "select", "active_regime_verified": True, "strategy_eligibility_verified": True,
+        "cash_path_verified": False, "decision_action": "enter",
         "proposal_sha256": "b" * 64, "broker_access": False, "orders_submitted": 0,
+        "canonical_decision_changed": False, "simulation": True, "live_effect": "none",
+    })
+
+
+def cash_selector_evidence():
+    return "Active selector rehearsal evidence " + json.dumps({
+        "status": "passed", "execution_scope": "isolated_active_selection_and_acceptance",
+        "selector_version": "2.0.0", "regime_spec_version": "2.1.0",
+        "proposal_action": "cash", "decision_action": "cash",
+        "active_regime_verified": False, "strategy_eligibility_verified": False,
+        "cash_path_verified": True, "proposal_sha256": "c" * 64,
+        "broker_access": False, "orders_submitted": 0,
         "canonical_decision_changed": False, "simulation": True, "live_effect": "none",
     })
 
@@ -264,6 +278,32 @@ class DailyMigrationTests(unittest.TestCase):
         value = json.loads(active_selector_evidence().split(" ", 4)[4])
         value["proposal_sha256"] = "PRIVATE_ACCOUNT_AND_CREDENTIAL"
         self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
+
+    def test_verified_cash_is_a_distinct_zero_order_release_rehearsal(self):
+        result = daily.safe_active_selector_rehearsal(cash_selector_evidence())
+        self.assertIsNotNone(result)
+        self.assertEqual(result["proposal_action"], "cash")
+        self.assertEqual(result["decision_action"], "cash")
+        self.assertFalse(result["active_regime_verified"])
+        self.assertFalse(result["strategy_eligibility_verified"])
+        self.assertTrue(result["cash_path_verified"])
+        for wrong in ({"cash_path_verified": False}, {"orders_submitted": 1}, {"active_regime_verified": True}, {"strategy_eligibility_verified": True}):
+            value = json.loads(cash_selector_evidence().split(" ", 4)[4])
+            value.update(wrong)
+            self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence " + json.dumps(value)))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq required")
+    def test_host_accepts_only_the_verified_cash_receipt(self):
+        host = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        marker = "printf '%s' \"$acceptance\" | jq -e '"
+        start = host.index(marker) + len(marker)
+        expression = host[start:host.index("' >/dev/null || return 1", start)]
+        value = json.loads(cash_selector_evidence().split(" ", 4)[4])
+        result = subprocess.run(["jq", "-e", expression], input=json.dumps(value), text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        value["orders_submitted"] = 1
+        rejected = subprocess.run(["jq", "-e", expression], input=json.dumps(value), text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(rejected.returncode, 0)
 
     def test_offsession_selector_evidence_is_strict_redacted_and_accepted_only_with_night_receipt(self):
         projected = daily.safe_offsession_selector_rehearsal(offsession_selector_evidence())

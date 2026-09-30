@@ -2,16 +2,135 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
+
+func activeCashRehearsalFixture(t *testing.T, fallback string) (root, dbPath, contextPath, inputPath, proposalPath string) {
+	t.Helper()
+	root = t.TempDir()
+	day := "2026-09-30"
+	replayAt := time.Date(2026, 9, 30, 8, 20, 0, 0, paperday.Taipei())
+	image := "example/runtime@sha256:" + strings.Repeat("a", 64)
+	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "1")
+	t.Setenv("AIQL_IMAGE_DIGEST", image)
+	for _, key := range []string{"OPENAI_API_KEY", "FINMIND_TOKEN", "SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {
+		t.Setenv(key, "")
+	}
+	write := func(relative string, raw []byte) agentpaper.EvidenceReference {
+		target := filepath.Join(root, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, raw, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		sha := sha256.Sum256(raw)
+		return agentpaper.EvidenceReference{Path: relative, SHA256: hex.EncodeToString(sha[:])}
+	}
+	writeJSON := func(relative string, value any) agentpaper.EvidenceReference {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return write(relative, raw)
+	}
+	decisionRef := writeJSON("workspace/decisions/2026-09-10-independent-component-releases.md", map[string]any{"approved": true})
+	planRaw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(paperday.DailyPlanPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planRef := write(paperday.DailyPlanPath, planRaw)
+	configRef := writeJSON("workspace/research/cycles/fixture/config.json", map[string]any{"frozen": true})
+	contractRef := writeJSON("workspace/research/cycles/fixture/execution.json", map[string]any{"paper_execution_contract_schema_version": 1, "strategy_id": "A", "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "signal_config_reference": configRef, "market_evidence_roots": []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": 4000, "round_trip_costs_twd": 80, "simulation": true, "live_effect": "none"}})
+	definition := writeJSON("strategies/library/A/1.0.0.yaml", map[string]any{"strategy_id": "A", "version": "1.0.0"})
+	state := writeJSON("strategies/state/A/1.0.0.json", map[string]any{"strategy_id": "A", "version": "1.0.0", "stage": "experimental_paper", "paper_execution_reference": contractRef})
+	strategy := agentpaper.StrategyBinding{ID: "A", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: definition.SHA256, StateSHA256: state.SHA256}
+	profile, err := agentpaper.ResolveDailyStrategy(root, strategy, agentpaper.PaperObservation{ReleaseID: "proof", CycleID: "agent-paper-20260929", TradingDate: "2026-09-29"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rosterRef := writeJSON("workspace/automation/runtime-control/rosters/cash-fixture.json", agentpaper.DailyRoster{SchemaVersion: 1, Strategies: []agentpaper.DailyStrategy{profile}})
+	contextRef := writeJSON("runtime/context.json", agentpaper.DailyRuntimeContext{SchemaVersion: 1, ContextID: "paper-daily-selection", TaskID: "daily", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000, NotBefore: replayAt.Add(-time.Hour), ExpiresAt: replayAt.Add(24 * time.Hour), OperationalReleaseID: "daily-release", ExactImageDigest: image, DecisionSHA256: decisionRef.SHA256, RosterReference: rosterRef, PlanReference: planRef, Simulation: true, LiveEffect: "none"})
+	contextPath = filepath.Join(root, filepath.FromSlash(contextRef.Path))
+	if _, _, err := agentpaper.LoadExecutionContext(contextPath, root, image, replayAt); err != nil {
+		t.Fatalf("fixture daily Context: %v", err)
+	}
+	marketRoot := "workspace/data/market/finmind/TaiwanFuturesDaily/TMF"
+	writeJSON(marketRoot+"/fixture.json", map[string]any{"date": "2026-09-29"})
+	market, err := agentpaper.FingerprintMarketRoot(root, marketRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: day, Phase: agentpaper.PhasePremarket, IssuedAt: replayAt.Add(-time.Minute), ExpiresAt: replayAt.Add(15 * time.Minute), OperationalReleaseID: "daily-release", ExactImageDigest: image, TaskContextSHA256: contextRef.SHA256, Candidates: []agentpaper.DailyCandidate{{DailyStrategy: profile, Eligible: true}}, Selection: agentpaper.DailySelectionSource{Mode: "ai"}, MarketRoots: []agentpaper.MarketEvidenceRoot{market}, MarketBundleSHA256: strings.Repeat("b", 64), Position: agentpaper.PaperPosition{Verified: true, IdentifiersRedacted: true, AsOf: replayAt.Add(-time.Minute)}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none"}
+	inputRef := writeJSON("fixture/input.json", input)
+	inputPath = filepath.Join(root, filepath.FromSlash(inputRef.Path))
+	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "No eligible strategy; remain cash.", InputSHA256: strings.Repeat("c", 64), FallbackReason: fallback}
+	proposalRef := writeJSON("fixture/proposal.json", proposal)
+	proposalPath = filepath.Join(root, filepath.FromSlash(proposalRef.Path))
+	for _, relative := range []string{"tools/strategy/bin/strategy.py", "tools/market/bin/market.py"} {
+		write(relative, []byte("pass\n"))
+	}
+	dbPath = filepath.Join(root, "runtime.sqlite3")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return root, dbPath, contextPath, inputPath, proposalPath
+}
+
+func TestActiveReleaseRehearsalCashRunsThroughSelectorAndReceiver(t *testing.T) {
+	for _, fallback := range []string{"", "input_unavailable"} {
+		t.Run("fallback_"+fallback, func(t *testing.T) {
+			root, dbPath, contextPath, inputPath, proposalPath := activeCashRehearsalFixture(t, fallback)
+			result, err := rehearseActiveDailySelection(context.Background(), root, dbPath, contextPath, inputPath, proposalPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result["status"] != "passed" || result["proposal_action"] != "cash" || result["decision_action"] != agentpaper.ActionCash || result["cash_path_verified"] != true || result["active_regime_verified"] != false || result["strategy_eligibility_verified"] != false || result["orders_submitted"] != 0 || result["broker_access"] != false || result["canonical_decision_changed"] != false {
+				t.Fatalf("cash rehearsal claim differs from the actual selector/receiver: %+v", result)
+			}
+			shadow := paperday.ObserveRegimeShadow(context.Background(), root, "2026-09-30", nil, nil)
+			if shadow.Status != "not_observed" || shadow.ActiveRegimeObserved || shadow.SelectorEffect != "none" || shadow.PaperEffect != "none" || shadow.LiveEffect != "none" {
+				t.Fatalf("cash shadow invented an active market judgment: %+v", shadow)
+			}
+		})
+	}
+}
+
+func TestActiveReleaseRehearsalRejectsCashWithInventedStrategy(t *testing.T) {
+	root, dbPath, contextPath, inputPath, proposalPath := activeCashRehearsalFixture(t, "")
+	raw, err := os.ReadFile(proposalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proposal agentpaper.DailyProposal
+	if err := json.Unmarshal(raw, &proposal); err != nil {
+		t.Fatal(err)
+	}
+	proposal.StrategyID, proposal.StrategyVersion = "A", "1.0.0"
+	raw, _ = json.Marshal(proposal)
+	if err := os.WriteFile(proposalPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rehearseActiveDailySelection(context.Background(), root, dbPath, contextPath, inputPath, proposalPath); err == nil {
+		t.Fatal("cash with an invented strategy passed the release rehearsal")
+	}
+}
 
 func offsessionCanonicalFixture(t *testing.T, day string, mutate func(*agentpaper.DailyProposal)) (string, []byte) {
 	t.Helper()
@@ -73,6 +192,29 @@ func TestActiveDailyRehearsalRequiresIsolationBeforeReadingAnyData(t *testing.T)
 	}
 	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
 		t.Fatal("active selector rehearsal created a database before isolation checks")
+	}
+}
+
+func TestActiveReleaseRehearsalAdmitsOnlyBoundedPremarketChoices(t *testing.T) {
+	for _, item := range []struct {
+		name, action, fallback string
+		phase                  agentpaper.Phase
+		allowed                bool
+	}{
+		{"selected", "select", "", agentpaper.PhasePremarket, true},
+		{"selected_fallback", "select", "chooser_unavailable", agentpaper.PhasePremarket, false},
+		{"chosen_cash", "cash", "", agentpaper.PhasePremarket, true},
+		{"safe_fallback_cash", "cash", "chooser_unavailable", agentpaper.PhasePremarket, true},
+		{"unknown_fallback", "cash", "unbounded_reason", agentpaper.PhasePremarket, false},
+		{"intraday_cash", "cash", "", agentpaper.PhaseIntraday, false},
+		{"hold", "hold", "", agentpaper.PhasePremarket, false},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			proposal := agentpaper.DailyProposal{Phase: item.phase, Action: item.action, FallbackReason: item.fallback}
+			if got := validActiveRehearsalProposal(proposal); got != item.allowed {
+				t.Fatalf("proposal allowed=%v want=%v", got, item.allowed)
+			}
+		})
 	}
 }
 
