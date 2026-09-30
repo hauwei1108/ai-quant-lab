@@ -1,6 +1,47 @@
 name: Cloud Runtime Operations
 
 on:
+  workflow_call:
+    inputs:
+      action:
+        required: true
+        type: string
+      request:
+        required: false
+        default: _
+        type: string
+      selection_mode:
+        required: false
+        default: manual
+        type: string
+      strategy:
+        required: false
+        default: ''
+        type: string
+      trial_date:
+        required: false
+        default: ''
+        type: string
+      environment:
+        required: false
+        default: development
+        type: string
+      lines:
+        required: false
+        default: '200'
+        type: string
+      relative_path:
+        required: false
+        default: result.json
+        type: string
+      object_key:
+        required: false
+        default: result.json
+        type: string
+      expected_host_bundle_sha256:
+        required: false
+        default: ''
+        type: string
   workflow_dispatch:
     inputs:
       action:
@@ -83,6 +124,11 @@ on:
         required: false
         default: result.json
         type: string
+      expected_host_bundle_sha256:
+        description: Optional exact Host control bundle SHA for status preflight
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -113,6 +159,7 @@ jobs:
           LINES: ${{ inputs.lines }}
           RELATIVE_PATH: ${{ inputs.relative_path }}
           OBJECT_KEY: ${{ inputs.object_key }}
+          EXPECTED_HOST_BUNDLE_SHA256: ${{ inputs.expected_host_bundle_sha256 }}
           INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
           DOCUMENT_NAME: ${{ vars.AWS_OPERATIONS_DOCUMENT_NAME }}
         run: |
@@ -151,3 +198,35 @@ jobs:
           result=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,response_code:ResponseCode,stdout:StandardOutputContent,stderr:StandardErrorContent}')
           printf '%s\n' "$result"
           jq -e '.status == "Success" and .response_code == 0' <<<"$result" >/dev/null
+          if test "$ACTION" = paper-daily-prepare; then
+            jq -e '
+              .stdout | split("\n") | map(select(length > 0)) | last | fromjson
+              | .status == "portfolio_candidate_prepared" and .paper_changed == false
+            ' <<<"$result" >/dev/null
+            jq -r '
+              .stdout | split("\n") | map(select(length > 0)) | last | fromjson
+              | "Candidate prepared: release=\(.release_id) image=\(.image_digest) paper_changed=\(.paper_changed)"
+            ' <<<"$result" >> "$GITHUB_STEP_SUMMARY"
+          elif test "$ACTION" = paper-daily-migrate; then
+            jq -e --arg release "$OBJECT_KEY" '
+              .stdout | split("\n") | map(select(length > 0)) | last | fromjson
+              | .status == "portfolio_paper_configured" and .release_id == $release
+                and .timers_enabled_active == true and .runtime_started == "not_observed"
+                and .full_cycle_completed == "not_observed" and .live_effect == "none"
+            ' <<<"$result" >/dev/null
+            jq -r '
+              .stdout | split("\n") | map(select(length > 0)) | last | fromjson
+              | "Portfolio Paper configured: release=\(.release_id) image=\(.image_digest) "
+                + "timers_enabled_active=\(.timers_enabled_active) "
+                + "runtime_started=\(.runtime_started) full_cycle_completed=\(.full_cycle_completed)"
+            ' <<<"$result" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if test -n "${EXPECTED_HOST_BUNDLE_SHA256:-}"; then
+            test "$ACTION" = status
+            [[ "$EXPECTED_HOST_BUNDLE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+            jq -e --arg expected "$EXPECTED_HOST_BUNDLE_SHA256" '
+              .stdout | capture("(?m)^host-control bundle_sha256=(?<bundle>[a-f0-9]{64}) script_sha256=[a-f0-9]{64}$")
+              | .bundle == $expected
+            ' <<<"$result" >/dev/null
+            printf 'host_control_exact_bundle_verified=%s\n' "$EXPECTED_HOST_BUNDLE_SHA256"
+          fi

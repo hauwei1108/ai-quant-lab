@@ -20,11 +20,13 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 4. Paper 更新先以獨立、無網路／Broker／秘密的候選 container 驗證 Runtime 初始化與健康，再進入原本 Paper 發布鎖、Shioaji 唯讀驗證、exact digest 替換與回復。候選健康檢查不等於完整策略 Trial QA；指定策略的安全驗證仍須依適用分流完成。
 5. Paper 新版失敗時自動回復前一個 exact digest；回復也失敗時移除 Paper container、停止 Host Broker、建立 Reconciliation Gate 並告警。Paper 發布不再替換 Development。
 
-驗證範圍依實際相依決定：Dashboard 使用獨立 target；纯研究變更只部署 Development；若研究變更也修改正式 Signal 共用實作，仍屬交易 Runtime 相依。交易策略、Risk、Broker、Execution、委託或平倉行為改變時，依既有分流執行對應安全與營運驗證。
+同一既有 Portfolio Program 的 Runtime 更新使用 `.github/workflows/paper-release.yml` 明確觸發，提供目前 Git SHA、新 Release ID，以及僅在活動 Context 已安全移除時使用的前一候選 Release ID。此入口先執行 Paper Day Check、核對正式 Host control bundle SHA，接著建置並掃描 ARM64 image，以新 digest 呼叫 `paper-daily-prepare`。候選準備不暫停 Paper；成功後才由 `paper-daily-migrate` 在正式維護時窗執行既有零掛單／零部位檢查、切版、同 Runtime 演練、完整 timer set 恢復及失敗回滾。準備完成後無論切版成功或失敗，都再取得一次正式唯讀狀態供核對；未知或矛盾結果先查委託／部位與 Recovery Gate，不盲目重送。Host bundle 不符會在建置前停止；Host 發布仍按下方 change set 流程。Workflow 成功只證明指定 Portfolio Release 已配置，不代表未來正式觸發或交易週期完成。`paper-review-enable` 依其獨立驗證後另外啟用。其他元件與有界修復仍使用各自既有入口。
+
+驗證範圍依實際相依決定：Dashboard 使用獨立 target；純研究變更只部署 Development；若研究變更也修改正式 Signal 共用實作，仍屬交易 Runtime 相依。只修改 Selector 資料時使用既有 `paper-selector-update`，只修改 Host control 時發布該程式包；只有交易 Runtime Source 或其依賴改變才重建對應 image。交易策略、Risk、Broker、Execution、委託或平倉行為改變時，依既有分流執行對應安全與營運驗證。
 
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
 
-若部署、切版或計畫性維護前 Paper 原本已啟用，執行者必須記錄 `paper_was_active=true`。成功或回滾後都要在同一任務內恢復原固定策略 Context 與四個 timers，並驗證 `enabled`／`active`、Paper healthy、Live stopped；只有真正的 Broker／Risk／委託／部位／歸零／對帳安全終態不明，才保持暫停並先走 Recovery。
+若部署、切版或計畫性維護前 Paper 原本已啟用，執行者必須記錄 `paper_was_active=true`。成功或回滾後都要在同一任務內恢復原 Release 的 Context／Program 與完整交易 timer set，並驗證 `enabled`／`active`、Paper healthy、Live stopped；只有真正的 Broker／Risk／委託／部位／歸零／對帳安全終態不明，才保持暫停並先走 Recovery。Legacy 固定日盤是四個交易 timers；Portfolio 是兩個 Decision timers 加一個 Portfolio tick timer。獨立的 daily-review timer 另記其原狀與啟用結果。
 
 Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建置 Image，只能把目前 Paper 使用的 exact digest 建立成停止的 Live Container，並要求 `live-release` Environment、`main` branch policy、原始 actor 與重新執行 actor 都是 Repository Owner，以及固定人工確認字串同時成立。這個骨架沒有 Broker socket、交易 Secret、Live Context、排程或啟動介面。
 
@@ -32,19 +34,19 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Paper Host Broker、Paper／Live／Development Container、四個 Agent Paper timer，以及兩個 Codex decision、session、failure-safety、eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `status`：回報 Host control bundle SHA、Paper Host Broker、Paper／Live／Development Container、Legacy 與 Portfolio 交易 timer，以及 Decision、Session、Portfolio tick、安全、EOD 與 Review service 的最後結果與進出時間。只有活動 Release 的完整 timer set 全部 `disabled` 加 `inactive` 才視為安全暫停；缺失、混用或讀取失敗回報 `unknown`。
 - `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Paper／Live 不會因此啟動。
 - `logs`
 - `sync-data`
 - `run-tool`
 - `run-host-tool`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取使用獨立短期 worker，寫入 AWS Development 的 Shioaji 資料目錄，不占日盤控制鎖、不連 Broker socket、不安裝或重啟 Broker。完整請求只分類一次；不合法歷史請求直接拒絕。其餘 Host Tool 沿用 Paper 控制鎖，忙碌時立即回報。歷史 worker 綁定目前已安裝的 exact Paper payload，單批日盤最多30個日曆日、夜盤最多29個起始日；該版本尚未支援的能力不得冒稱可用。
 - `upload-artifact`
-- `agent-paper-recovery-status`：只有在四個 Paper timer 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
-- `agent-paper-recovery-cleanup-context`：只在四個 Paper timer 均安全暫停、活動 Runtime Context 已移除，且以既有 Simulation Broker Context 即時確認零部位後，移除該次失敗殘留的 Broker／Market Context；不送委託、不啟用排程、不清除 Recovery Gate，無法證明零部位時保留 Context 並失敗關閉。
-- `agent-paper-recovery-order`：只有在四個 Paper timer 均為安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託的外部狀態；仍掛單時只取消該單，已成交時回報失敗並改走既有安全平倉，不得送出新風險或清除 Recovery Gate。
-- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
+- `agent-paper-recovery-status`：只有在所有 Paper 交易 timers 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
+- `agent-paper-recovery-cleanup-context`：只在所有 Paper 交易 timers 均安全暫停、活動 Runtime Context 已移除，且以既有 Simulation Broker Context 即時確認零部位後，移除該次失敗殘留的 Broker／Market Context；不送委託、不啟用排程、不清除 Recovery Gate，無法證明零部位時保留 Context 並失敗關閉。
+- `agent-paper-recovery-order`：只有在所有 Paper 交易 timers 均為安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託的外部狀態；仍掛單時只取消該單，已成交時回報失敗並改走既有安全平倉，不得送出新風險或清除 Recovery Gate。
+- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用所有 Paper 交易 timers 並移除活動 Context；只會降低風險。
 - `agent-paper-timeline`：`relative_path=YYYY-MM-DD` 讀取第一頁去敏時間線；依 `next_offset` 使用 `YYYY-MM-DD/OFFSET` 續讀，直到其為 null。`event_count` 是完整事件數，不能以單頁冒充整日。單筆事件超過12KB時保留事件身分、階段與結果，details明示 `omitted_due_to_size` 及完整事件的canonical JSON雜湊／大小；原文保留SQLite，不阻斷後續事件，也不能稱該筆細節已完整讀取。`YYYY-MM-DD/report` 透過目前有效的 Paper Context 讀取券商該日 Simulation 已實現損益，將去識別結果追加至 SQLite，並回傳價格、費稅、已知損益與資料缺口。這些查詢不送單、不變更交易狀態或排程。
-- `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、四個 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。
+- `agent-paper-replay-entry`：在正式 Runtime 已 safe-close、所有 Paper 交易 timers 安全暫停、活動 Context 移除且正式部位為零時，以 S3 短期控制物件提供一份已接受的 Simulation enter 決策，使用獨立 Replay Cycle／SQLite／委託 ID 重跑進場 seam，最後強制確認零部位與對帳；不依賴固定時鐘，不得取得 Live 權限或寫入正式 Paper Evidence。
 - paper-candidate-verify：接收既有 trial_prepare 控制物件，在 /srv/aiql/candidates/<release>/<attempt> 以候選 exact image、私有 SQLite 與凍結配置執行完整六情境。Paper 保持原版本／Context／timers／Broker，候選只有無網路、無秘密與無 Broker 的資料掛載；Host 於程序結束後附加實測 image、隔離與原始 SSM invocation 身分。
 - paper-candidate-finalize：接收 candidate reference、觀察 SHA、原 SSM terminal S3 key／SHA 與凍結 QA owner，產生獨立 QA Decision。輸入唯讀，候選結果輸出與 Host 收據分開；同 receipt 可重試，不啟用 Paper 或 Canary。
 - paper-strategy-switch：以 manual／ai 和日期記錄每日選擇來源；manual 指定 strategy=id@version。只寫 SQLite，不走部署或停用排程。
@@ -65,7 +67,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash；Plan 為 advice_only 時盤中只記錄建議缺失。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 在 11:20 執行資料與部位檢查；advice_only 時盤中 AI 意見不改變原定退出；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用四個 timers、移除活動 Context並建立 Recovery Gate。
+既有固定單一策略日常 Paper 在啟用前，必須確認該 Release 的四個交易 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash；Plan 為 advice_only 時盤中只記錄建議缺失。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 在 11:20 執行資料與部位檢查；advice_only 時盤中 AI 意見不改變原定退出；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用該 Release 的完整交易 timer set、移除活動 Context 並建立 Recovery Gate。
 
 正常平倉單若已由券商外部驗證為 `cancelled`、但 Simulation 部位仍存在，獨立安全流程最多可使用同週期唯一的 `recovery-exit` 冪等鍵再次送出一口平倉。原單仍是 submitted、已成交或狀態不明時不得建立補救單；補救單也不得再次衍生另一個委託 ID。
 
@@ -83,7 +85,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broker socket、Shioaji／FinMind secrets、SQLite 或 AWS credentials。專用 `OPENAI_API_KEY` 只在啟動時從 Secrets Manager 經 stdin 交給同版本官方 Responses proxy companion；Codex container 只和 proxy 共用當次 network namespace，本身拿不到 key。Codex 子程序環境排除所有秘密，兩個 container 結束即移除。EC2 Metadata hop limit 固定為 1。詳細 container 與去敏 Operation Log 送 CloudWatch 並保留 90 天；決策與交易重要 Evidence 仍以 append-only SQLite 為準。Operation Log 使用獨立 SQLite 與無錯誤回傳的旁路 Interface，寫入或 CloudWatch 傳送失敗不得改變 Agent、Risk、Broker、Execution、取消、停損、歸零或對帳結果。
 
-Agent 選策略、多策略、商品／Session 擴大、Qualification、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。
+固定單一策略與 `rules/experimental-paper-fast-path.md` 限定的 TMF 日盤策略名單，依五條安全線、受影響核心測試及同 Runtime 無委託演練進場。增加商品／Session、提高硬上限、盤中或無界選策略、實質改變 Risk／Broker／Execution 行為、Qualification 與 Live，仍走受影響範圍的完整 Operational Release 與獨立 QA。Portfolio 夜盤與跨日能力只依其已批准 Program 及實際 Exposure 驗證，不由日盤快速通道擴權。
 
 ## GitHub Environment variables
 
@@ -147,7 +149,7 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 只清理自身 Context 與精確暫存檔，不覆寫或刪除交易 Context、Authorization 或委託紀錄。
 
 - 一般程式發布由同一次 AWS release 自動回復。
-- Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有四個日常 timers 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。
+- Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有活動 Release 的完整交易 timer set 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。
 - `PaperContainerHealthy` 只表示 Paper container 與需要的 Host Broker 是否真的健康；Recovery Gate 或安全暫停本身不再把健康值壓成 0。Gate 存在時 Watchdog 不自動重啟 Paper，但仍會檢查實際服務，真正不健康時照常告警。
 - Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
@@ -165,6 +167,6 @@ Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約�
 
 Host 控制程式以 deploy/host/aiql-host、aiql-watchdog 與 install-control 為唯一 Source。建置的 host-control target 只驗證並產生可重現壓縮包，不建立交易映像；prepare-host-control.py 計算包的 SHA。正式更新仍走 CloudFormation change set，提供 HostControlBundleSHA256，並先上傳同 SHA 的 infrastructure/host-control/<sha>.tar.gz。SSM 參數只傳下載與 checksum 校驗的短 bootstrap，驗證及暫存所有檔案後才原子替換；它不重建 EC2、不暫停 Paper 或重裝 Broker。
 
-Host-control workflow 用於 Linux 驗證與包指紋核對；正式發布包由同一 Source 的 prepare-host-control.py 建立、上傳並傳入 Owner change set，不從 workflow 暫存目錄取得。Installer 將設定與四個程式／unit 檔視為同一批，失敗恢復原 bytes 及 Watchdog timer 狀態；無法完成回復時回報 false 並保留可復原備份。
+Host-control workflow 用於 Linux 驗證與包指紋核對；正式發布包由同一 Source 的 prepare-host-control.py 建立、上傳並傳入 Owner change set，不從 workflow 暫存目錄取得。Installer 將設定、控制程式與 unit 檔視為同一批，失敗恢復原 bytes 及 Watchdog／Review timer 狀態；無法完成回復時回報 false 並保留可復原備份。
 
 人工指定單日不交易：`paper-strategy-switch` 使用 `selection_mode=manual`、`strategy=cash` 與目標 `trial_date`，08:15 前寫入 SQLite；當日跳過 AI 與 Signal 計算，翌日恢復預設 AI 選擇。

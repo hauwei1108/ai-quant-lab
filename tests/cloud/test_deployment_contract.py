@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -307,6 +308,47 @@ sleep() { return 0; }
                 self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
                 self.assertEqual((path / "dispatches").read_text().splitlines(), ["dispatch"])
                 self.assertEqual(int((path / "polls").read_text()), min(pending + 1, 120))
+
+    def test_portfolio_operations_require_exact_host_and_terminal_receipts(self) -> None:
+        workflow = yaml.safe_load((ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8"))
+        script = next(step["run"] for step in workflow["jobs"]["run-bounded-operation"]["steps"] if step.get("name") == "Run fixed SSM operation")
+        bash = str(pathlib.Path(r"C:\Program Files\Git\bin\bash.exe")) if os.name == "nt" else shutil.which("bash")
+        if not bash or not pathlib.Path(bash).exists():
+            self.skipTest("bash is required for the bounded operation receipt contract")
+        host_sha = "a" * 64
+        image = "example.test/runtime@sha256:" + "b" * 64
+        prepared = {"status":"portfolio_candidate_prepared","release_id":"release-1","image_digest":image,"paper_changed":False}
+        migrated = {"status":"portfolio_paper_configured","release_id":"release-1","image_digest":image,
+                    "timers_enabled_active":True,"runtime_started":"not_observed","full_cycle_completed":"not_observed","live_effect":"none"}
+        cases = (
+            ("status",f"host-control bundle_sha256={host_sha} script_sha256={'c'*64}\n",host_sha,True),
+            ("status",f"host-control bundle_sha256={'d'*64} script_sha256={'c'*64}\n",host_sha,False),
+            ("status","host-control unavailable\n",host_sha,False),
+            ("paper-daily-prepare",json.dumps(prepared)+"\n","",True),
+            ("paper-daily-prepare",json.dumps(dict(prepared,paper_changed=True))+"\n","",False),
+            ("paper-daily-migrate",json.dumps(migrated)+"\n","",True),
+            ("paper-daily-migrate",json.dumps(dict(migrated,release_id="another"))+"\n","",False),
+            ("paper-daily-migrate",json.dumps(dict(migrated,runtime_started=True))+"\n","",False),
+        )
+        harness = r'''
+set -euo pipefail
+aws() {
+  if test "$2" = send-command; then echo test-command-id
+  elif [[ "$*" == *"--query Status"* ]]; then echo Success
+  else printf '%s\n' "$FAKE_SSM_RESULT"
+  fi
+}
+sleep() { return 0; }
+''' + script
+        for action, stdout, expected_host, accepted in cases:
+            with self.subTest(action=action,stdout=stdout[:70],accepted=accepted), tempfile.TemporaryDirectory() as directory:
+                result_value={"status":"Success","response_code":0,"stdout":stdout,"stderr":""}
+                env=dict(os.environ, ACTION=action, REQUEST="_", RUNTIME_ENVIRONMENT="development", LINES="200",
+                         RELATIVE_PATH="result.json", OBJECT_KEY="release-1", INSTANCE_ID="test", DOCUMENT_NAME="test",
+                         EXPECTED_HOST_BUNDLE_SHA256=expected_host, FAKE_SSM_RESULT=json.dumps(result_value),
+                         GITHUB_STEP_SUMMARY=str(pathlib.Path(directory)/"summary.md"))
+                result=subprocess.run([bash,"-s"],input=harness,text=True,capture_output=True,cwd=directory,env=env,timeout=20)
+                self.assertEqual(result.returncode==0,accepted,result.stdout+result.stderr)
 
     def test_release_reclaims_only_unused_docker_images_before_candidate_pull(self) -> None:
         script = self.host_control_script

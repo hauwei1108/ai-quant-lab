@@ -12,6 +12,44 @@ from tests.cloud.test_deployment_contract import CloudFormationLoader
 ROOT=Path(__file__).resolve().parents[2]
 
 class ComponentReleaseContracts(unittest.TestCase):
+    def test_portfolio_release_checks_host_before_build_and_prepares_before_migration(self):
+        raw=(ROOT/'.github/workflows/paper-release.yml').read_text(encoding='utf-8')
+        workflow=yaml.load(raw,Loader=CloudFormationLoader)
+        triggers=workflow.get('on',workflow.get(True))
+        self.assertEqual(set(triggers),{'workflow_dispatch'})
+        jobs=workflow['jobs']
+        self.assertIn('test "$GITHUB_SHA" = "$EXPECTED_SHA"',str(jobs['source']['steps']))
+        self.assertIn('prepare-host-control.py',str(jobs['source']['steps']))
+        self.assertEqual(jobs['host']['with']['action'],'status')
+        self.assertEqual(jobs['host']['with']['expected_host_bundle_sha256'],'${{ needs.source.outputs.host_bundle_sha256 }}')
+        self.assertEqual(set(jobs['build']['needs']),{'check','host'})
+        self.assertEqual(jobs['build']['with'],{'component':'runtime'})
+        self.assertEqual(jobs['prepare']['with']['action'],'paper-daily-prepare')
+        self.assertEqual(jobs['prepare']['with']['request'],'${{ needs.request.outputs.encoded }}')
+        self.assertEqual(jobs['migrate']['needs'],'prepare')
+        self.assertEqual(jobs['migrate']['with'],{'action':'paper-daily-migrate','object_key':'${{ inputs.release_id }}'})
+        self.assertEqual(set(jobs['observe']['needs']),{'source','prepare','migrate'})
+        self.assertIn('always()',jobs['observe']['if'])
+        self.assertEqual(jobs['observe']['with']['action'],'status')
+        self.assertNotIn('cloud-deploy.yml',raw)
+        self.assertNotIn('ssm send-command',raw)
+
+    def test_reused_operations_preserve_ssm_defaults_and_validate_daily_receipts(self):
+        raw=(ROOT/'.github/workflows/cloud-operations.yml').read_text(encoding='utf-8')
+        workflow=yaml.load(raw,Loader=CloudFormationLoader)
+        triggers=workflow.get('on',workflow.get(True))
+        call=triggers['workflow_call']['inputs']
+        dispatch=triggers['workflow_dispatch']['inputs']
+        for name in ('request','selection_mode','strategy','trial_date','environment','lines','relative_path','object_key'):
+            self.assertEqual(call[name]['default'],dispatch[name].get('default',''),name)
+        self.assertIn('paper-daily-prepare',dispatch['action']['options'])
+        self.assertIn('paper-daily-migrate',dispatch['action']['options'])
+        operation=raw.split('- name: Run fixed SSM operation',1)[1]
+        for evidence in ('host-control bundle_sha256=','portfolio_candidate_prepared','portfolio_paper_configured',
+                         '.timers_enabled_active == true','.runtime_started == "not_observed"',
+                         '.full_cycle_completed == "not_observed"','.live_effect == "none"'):
+            self.assertIn(evidence,operation)
+
     def test_build_does_not_deploy_and_selects_one_component(self):
         raw=(ROOT/'.github/workflows/cloud-runtime.yml').read_text(encoding='utf-8')
         workflow=yaml.load(raw,Loader=CloudFormationLoader)

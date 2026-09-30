@@ -2,6 +2,8 @@
 
 Ops CLI 是AI Quant Lab唯一的SQLite營運協調介面。Agent不得直接下SQL。
 
+目前正式 Paper Runtime 在 AWS Linux；從 Source 到現有 Portfolio Paper 配置的入口見 `docs/operations/aws-cloud-runtime.md` 與 `.github/workflows/paper-release.yml`。下方 Windows Service／Automation QA 命令與範例是歷史 schema 和舊控制面相容契約，不能當作目前 AWS Paper 部署或啟用步驟。現行部署仍須以活動 Release、Context／Program、精確映像、正式 timer／service 及 SQLite 實測核對。
+
 `paper-decision submit` 使用 Input schema 2。輸入的 `market_roots` 綁定 Context 指定資料目錄的完整 JSON／JSONL 路徑、內容指紋與檔案數；不接受舊版 `market_files` 清單。Runtime 在決策接收時重新核對完整目錄，新增、刪除或修改資料都會使原輸入失效。
 
 ## 權限
