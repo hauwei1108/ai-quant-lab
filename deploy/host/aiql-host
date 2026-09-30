@@ -704,6 +704,19 @@ daily_original_context() {
   ' "$source" >/dev/null || return 1
   printf '%s\n' "$source"
 }
+
+report_night_diagnostic_status() {
+  local version unit_file_state active_state queued
+  version=$(cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)
+  case "$version" in sqlite-v1|sqlite-v2) ;; *) version=unknown;; esac
+  unit_file_state=$(systemctl show aiql-agent-paper-log-uploader.path --property=UnitFileState --value 2>/dev/null || true)
+  active_state=$(systemctl show aiql-agent-paper-log-uploader.path --property=ActiveState --value 2>/dev/null || true)
+  queued=0
+  if test -d /var/lib/aiql-host/agent-paper-diagnostic-spool; then
+    queued=$(find /var/lib/aiql-host/agent-paper-diagnostic-spool -maxdepth 1 -type f \( -name '*.json' -o -name '*.pending' \) -printf '.' 2>/dev/null | wc -c) || queued=unknown
+  fi
+  printf 'night-diagnostic-uploader version=%s unit_file_state=%s active_state=%s queued=%s\n' "$version" "${unit_file_state:-unknown}" "${active_state:-unknown}" "${queued:-unknown}"
+}
 prepare_daily_candidate() (
   set -e
   local encoded="$1" request release image directory before name original_context
@@ -1246,6 +1259,7 @@ case "$action" in
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
     report_daily_review_status
+    report_night_diagnostic_status
     report_agent_paper_service "aiql-portfolio-paper-tick.service"
     report_agent_paper_service "aiql-portfolio-paper-failure-safety.service"
     report_agent_paper_service "aiql-dashboard.service"

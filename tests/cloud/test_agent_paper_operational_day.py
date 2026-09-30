@@ -1013,7 +1013,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("sqlite-v1", source)
         self.assertLess(
             source.index("systemctl is-active --quiet aiql-agent-paper-log-uploader.path"),
-            source.index("printf '%s\\n' sqlite-v1"),
+            source.index("printf '%s\\n' sqlite-v2"),
         )
 
     def test_spool_lock_contention_is_retryable(self):
@@ -1056,7 +1056,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         )
         self.assertEqual(draining.returncode, 0, msg=draining.stdout + draining.stderr)
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        self.assertIn("return 1 if remaining is True or remaining == 1 else 0", source)
+        self.assertIn("return 1 if diagnostics_pending or remaining is True or remaining == 1 else 0", source)
 
 
     def test_cloudwatch_diagnostic_retention_is_ninety_days(self):

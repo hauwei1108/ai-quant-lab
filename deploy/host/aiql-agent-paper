@@ -228,11 +228,21 @@ portfolio_finalize_session() {
 paper_night_stage() {
   # Diagnostics are best-effort and contain no raw Tool output. The uploader
   # admits only fixed stages and known error codes before writing its spool.
-  local payload="${4:-}"
+  local payload="${4:-}" uploader_version source_mode="${6:-current}"
   test -n "$payload" || payload='{}'
   test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
-  printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
-    stage "$1" "$2" "$3" >/dev/null 2>&1 || true
+  uploader_version=""
+  if test -n "${5:-}" || test "$source_mode" = historical-rehearsal; then
+    uploader_version=$(timeout --signal=KILL 0.2s cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)
+  fi
+  if test "$uploader_version" = sqlite-v2; then
+    printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
+      stage "$1" "$2" "$3" "${5:-}" "$source_mode" >/dev/null 2>&1 || true
+  else
+    # The previously installed uploader accepts only three stage arguments.
+    printf '%s' "$payload" | timeout --signal=KILL 2s /usr/local/bin/aiql-agent-paper-log-uploader \
+      stage "$1" "$2" "$3" >/dev/null 2>&1 || true
+  fi
 }
 
 paper_host_tool_json() {
@@ -244,32 +254,48 @@ paper_host_tool_json() {
   # Shioaji/Solace may write connection events to stdout before the bounded
   # Tool envelope. Accept only the final non-empty line and require JSON.
   output=$(printf '%s\n' "$output" | awk 'NF {line=$0} END {print line}')
-  printf '%s' "$output" | jq -e 'type=="object"' >/dev/null 2>&1 || return 1
+  if test -z "$output"; then
+    printf '%s\n' '{"status":"error","error":{"code":"host_tool_response_missing"}}'
+    return 1
+  fi
+  if ! printf '%s' "$output" | jq -e 'type=="object"' >/dev/null 2>&1; then
+    printf '%s\n' '{"status":"error","error":{"code":"host_tool_response_invalid"}}'
+    return 1
+  fi
+  if test "$status" -eq 0 && printf '%s' "$output" | jq -e '.status=="error"' >/dev/null 2>&1; then
+    status=1
+  fi
   printf '%s\n' "$output"
   return "$status"
 }
 
 portfolio_night_signal() {
-  local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw
+  local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw tool_exit_code
   local -a evidence_args
   release=$(jq -er '.operational_release_id | select(test("^[A-Za-z0-9._:-]{1,128}$"))' "$RUNTIME_CONTEXT_HOST") || return 1
-  if ! instrument=$(paper_host_tool_json broker simulation-instrument \
+  if instrument=$(paper_host_tool_json broker simulation-instrument \
     --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json); then
-    paper_night_stage night_instrument failed "$trading_date" "$instrument"
+    :
+  else
+    tool_exit_code=$?
+    paper_night_stage night_instrument failed "$trading_date" "$instrument" "$tool_exit_code" "$evidence_mode"
     return 1
   fi
   delivery=$(printf '%s' "$instrument" | jq -er '.data.instrument.delivery_month | select(test("^[0-9]{6}$"))') || {
-    paper_night_stage night_instrument failed "$trading_date"
+    paper_night_stage night_instrument failed "$trading_date" '' '' "$evidence_mode"
     return 1
   }
   contracts_host="/srv/aiql/paper/workspace/data/market/realtime/tmf-contracts-$signal_date.json"
   contracts_container="/opt/aiql/workspace/data/market/realtime/tmf-contracts-$signal_date.json"
   if test -s "$contracts_host"; then
     contracts=$(docker exec "$PAPER_CONTAINER" cat "$contracts_container") || return 1
-  elif ! contracts=$(paper_host_tool_json market contracts --product TMF \
+  elif contracts=$(paper_host_tool_json market contracts --product TMF \
       --context /opt/aiql/workspace/automation/agent-paper-market-context.json \
       --format json --output "$contracts_container"); then
-    paper_night_stage night_contracts failed "$trading_date" "$contracts"
+    :
+  else
+    tool_exit_code=$?
+    paper_night_stage night_contracts failed "$trading_date" "$contracts" "$tool_exit_code" "$evidence_mode"
     return 1
   fi
   if ! printf '%s' "$contracts" | jq -e '
@@ -280,14 +306,14 @@ portfolio_night_signal() {
           (.code | type=="string" and test("^TMF[A-Z0-9]+$")) and
           .canonical_contract==("TMF"+.delivery_month))
     ' >/dev/null 2>&1; then
-    paper_night_stage night_contracts failed "$trading_date"
+    paper_night_stage night_contracts failed "$trading_date" '' '' "$evidence_mode"
     return 1
   fi
   near_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
     '[.data.contracts[] | select(.delivery_month==$delivery) | .code] | unique | if length==1 then .[0] else error("near contract") end') || return 1
   next_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
     '[.data.contracts[] | select(.delivery_month>$delivery)] | sort_by(.delivery_month,.code) | if length>0 then .[0].code else error("next contract") end') || {
-      paper_night_stage night_contracts failed "$trading_date"
+      paper_night_stage night_contracts failed "$trading_date" '' '' "$evidence_mode"
       return 1
     }
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
@@ -301,16 +327,22 @@ portfolio_night_signal() {
     elif test "$evidence_mode" != current; then
       return 2
     fi
-    if ! evidence=$(paper_host_tool_json "${evidence_args[@]}"); then
-      paper_night_stage night_session_evidence failed "$trading_date" "$evidence"
+    if evidence=$(paper_host_tool_json "${evidence_args[@]}"); then
+      :
+    else
+      tool_exit_code=$?
+      paper_night_stage night_session_evidence failed "$trading_date" "$evidence" "$tool_exit_code" "$evidence_mode"
       return 1
     fi
   fi
-  if ! raw=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python /opt/aiql/tools/backtest/bin/backtest.py signal \
+  if raw=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint /opt/venv/bin/python /opt/aiql/tools/backtest/bin/backtest.py signal \
     --strategy tmf-day-price-shock-night-reversal --version 0.2.0 --data TMF \
     --config /opt/aiql/workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/configs/baseline.yaml \
     --as-of "$signal_date" --allow-prospective-as-of --session-evidence "$evidence_container" 2>/dev/null); then
-    paper_night_stage night_signal failed "$trading_date" "$raw"
+    :
+  else
+    tool_exit_code=$?
+    paper_night_stage night_signal failed "$trading_date" "$raw" "$tool_exit_code" "$evidence_mode"
     return 1
   fi
   if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" --arg delivery "$delivery" '
@@ -324,7 +356,7 @@ portfolio_night_signal() {
       (.data.signal.regime_direction_evidence=="Bull" and .data.signal.regime_applicable_evidence==true and
        .data.signal.signal_near_contract==$delivery))
   ' >/dev/null 2>&1; then
-    paper_night_stage night_validation failed "$trading_date"
+    paper_night_stage night_validation failed "$trading_date" '' '' "$evidence_mode"
     return 1
   fi
   printf '%s\n' "$raw"
@@ -1827,12 +1859,15 @@ from zoneinfo import ZoneInfo
 
 OPERATION_PREFIX = "AIQL_OPERATION_LOG "
 SAFE_SPOOL_DIR = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
+DIAGNOSTIC_SPOOL_DIR = Path(os.environ.get("AIQL_AGENT_PAPER_DIAGNOSTIC_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-diagnostic-spool"))
 MAX_EVENTS = 256
 MAX_BATCH_BYTES = 900_000
 MAX_SPOOL_FILES = 16
 MAX_SPOOL_BYTES = 4 * 1024 * 1024
 MAX_DETAILS_BYTES = 16 * 1024
 MAX_FILES_PER_RUN = 4
+MAX_DIAGNOSTIC_FILES = 1024
+MAX_DIAGNOSTIC_BYTES = 4 * 1024 * 1024
 SPOOL_TTL_SECONDS = 7 * 24 * 60 * 60
 PENDING_TTL_SECONDS = 10 * 60
 TOKEN = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,127}$")
@@ -1864,6 +1899,11 @@ NIGHT_ERROR_CODES = {
     "operational_session_evidence_incomplete", "operational_session_evidence_hash_mismatch",
     "operational_session_evidence_aggregate_mismatch", "market_data_missing",
     "signal_date_outside_config", "signal_data_unavailable", "signal_date_unavailable",
+    "internal_error", "invalid_input", "context_required", "max_attempts_invalid",
+    "retry_interval_invalid", "session_evidence_output_not_allowed",
+    "session_evidence_output_format_invalid", "session_evidence_output_exists",
+    "session_bar_value_invalid", "product_contracts_not_found",
+    "host_tool_response_missing", "host_tool_response_invalid",
 }
 
 
@@ -2204,22 +2244,63 @@ def capture(batch_id, component, raw_status):
     return with_spool_lock(write, 2)
 
 
-def record_stage(stage, status, exchange_date):
-    # Host diagnostics are a separate, bounded projection. Only Go Runtime
-    # writes canonical trading/decision evidence; this never changes SQLite.
-    if stage not in NIGHT_STAGES or status not in {"failed", "succeeded"} or not DATE.fullmatch(exchange_date):
+def write_diagnostic_spool(batch_id, event):
+    # A separate queue preserves failed stages while CloudWatch is unavailable.
+    # Go Runtime is the only writer to the append-only SQLite operation log.
+    pending = None
+    ready = False
+    try:
+        DIAGNOSTIC_SPOOL_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if DIAGNOSTIC_SPOOL_DIR.is_symlink() or not DIAGNOSTIC_SPOOL_DIR.is_dir():
+            return False
+        os.chmod(DIAGNOSTIC_SPOOL_DIR, 0o700)
+        files = list(DIAGNOSTIC_SPOOL_DIR.glob("*.json")) + list(DIAGNOSTIC_SPOOL_DIR.glob("*.pending"))
+        if len(files) >= MAX_DIAGNOSTIC_FILES or sum(path.stat().st_size for path in files) >= MAX_DIAGNOSTIC_BYTES:
+            return False
+        raw = json.dumps(event, separators=(",", ":")).encode("utf-8")
+        if len(raw) > 8192:
+            return False
+        target = DIAGNOSTIC_SPOOL_DIR / (batch_id + ".json")
+        pending = DIAGNOSTIC_SPOOL_DIR / (batch_id + ".pending")
+        with pending.open("xb") as handle:
+            os.chmod(pending, 0o600)
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        ready = True
+        os.replace(pending, target)
+        return True
+    except OSError:
+        if not ready and pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
+
+
+def record_stage(stage, status, exchange_date, tool_exit_code="", source_mode="current"):
+    # The payload is reduced to fixed fields before either durable sink sees it.
+    if stage not in NIGHT_STAGES or status not in {"failed", "succeeded"} or not DATE.fullmatch(exchange_date) or source_mode not in {"current", "historical-rehearsal"}:
         return 0
     try:
         datetime.date.fromisoformat(exchange_date)
     except ValueError:
         return 0
     raw = sys.stdin.read(MAX_DETAILS_BYTES + 1)
-    try:
-        payload = json.loads(raw) if len(raw) <= MAX_DETAILS_BYTES else {}
-    except (ValueError, TypeError):
-        payload = {}
+    if len(raw) > MAX_DETAILS_BYTES:
+        payload, response_kind = {}, "oversized_envelope"
+    else:
+        try:
+            payload = json.loads(raw)
+            response_kind = "not_applicable" if payload == {} else "structured_success"
+        except (ValueError, TypeError):
+            payload = {}
+            response_kind = "missing_envelope" if not raw.strip() else "invalid_envelope"
     error = payload.get("error") if isinstance(payload, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
+    if isinstance(error, dict):
+        response_kind = "structured_error" if isinstance(code, str) and code in NIGHT_ERROR_CODES else "unrecognized_error_code"
     details = error.get("details") if isinstance(error, dict) else None
     nested = details.get("last_error_code") if isinstance(details, dict) else None
     nested_details = details.get("last_error_details") if isinstance(details, dict) else None
@@ -2233,8 +2314,13 @@ def record_stage(stage, status, exchange_date):
              "batch_id": batch_id, "component": "portfolio-tick", "stage": stage,
              "status": status, "trading_date": exchange_date,
              "occurred_at": at.replace(microsecond=0).isoformat().replace("+00:00", "Z")}
+    if source_mode == "historical-rehearsal":
+        event["mode"], event["replay"] = "replay", True
     if status == "failed":
         event["error_code"] = code
+        safe_details = {"response_kind": response_kind}
+        if isinstance(tool_exit_code, str) and tool_exit_code.isdecimal() and 0 <= int(tool_exit_code) <= 255:
+            safe_details["tool_exit_code"] = int(tool_exit_code)
         coverage = nested_details.get("candidate_coverage") if isinstance(nested_details, dict) else None
         safe_coverage = {}
         if isinstance(coverage, dict):
@@ -2256,15 +2342,95 @@ def record_stage(stage, status, exchange_date):
                     if missing_index is not None:
                         safe_coverage[mode]["missing_index"] = missing_index
         if safe_coverage:
-            event["details"] = {"candidate_coverage": safe_coverage}
-    batch = json.dumps([{"timestamp": int(at.timestamp()*1000), "message": json.dumps(event, separators=(",", ":"))}], separators=(",", ":")).encode()
+            safe_details["candidate_coverage"] = safe_coverage
+        event["details"] = safe_details
     def write():
         safe_spool_files()
-        return 0 if write_safe_spool(batch_id, batch) is not None else 1
+        durable = status != "failed" or source_mode == "historical-rehearsal" or write_diagnostic_spool(batch_id, event)
+        if not durable:
+            event["details"]["sqlite_queue_state"] = "unavailable"
+        batch = json.dumps([{"timestamp": int(at.timestamp()*1000), "message": json.dumps(event, separators=(",", ":"))}], separators=(",", ":")).encode()
+        cloudwatch = write_safe_spool(batch_id, batch) is not None
+        return 0 if durable and cloudwatch else 1
     return with_spool_lock(write, 0.2)
 
 
+def recover_diagnostic_pending():
+    failed = False
+    try:
+        files = list(DIAGNOSTIC_SPOOL_DIR.glob("*.pending"))
+    except OSError:
+        return 1
+    for path in files:
+        try:
+            # The stage command is killed after two seconds. Never inspect an
+            # in-progress writer; a later uploader attempt can finish it.
+            if time.time() - path.stat().st_mtime < 10:
+                failed = True
+                continue
+            if path.is_symlink() or path.stat().st_size > 8192:
+                failed = True
+                continue
+            raw = path.read_bytes()
+            event = json.loads(raw)
+            if not isinstance(event, dict) or event.get("batch_id") != path.stem:
+                failed = True
+                continue
+            target = path.with_suffix(".json")
+            if target.exists():
+                if target.read_bytes() != raw:
+                    failed = True
+                    continue
+                path.unlink()
+            else:
+                os.replace(path, target)
+        except (OSError, ValueError):
+            failed = True
+    return 1 if failed else 0
+
+
+def persist_diagnostics():
+    recovery_pending = recover_diagnostic_pending()
+    try:
+        if DIAGNOSTIC_SPOOL_DIR.is_symlink():
+            return 1
+        files = sorted(DIAGNOSTIC_SPOOL_DIR.glob("*.json"), key=lambda path: path.stat().st_mtime)
+    except OSError:
+        return 1
+    failed = False
+    for path in files[:MAX_FILES_PER_RUN]:
+        try:
+            if path.is_symlink() or path.stat().st_size > 8192:
+                failed = True
+                continue
+            raw = path.read_bytes()
+            event = json.loads(raw)
+            if not isinstance(event, dict) or event.get("batch_id") != path.stem:
+                failed = True
+                continue
+            completed = subprocess.run([
+                "docker", "exec", "-i", "aiql-operational", "/opt/aiql/bin/entrypoint",
+                "quant-cloud-runtime", "paper-portfolio", "record-night-diagnostic",
+                "--environment", "paper", "--operation-log-db", "/var/lib/aiql/operation-log.sqlite3",
+            ], input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+            if completed.returncode != 0:
+                failed = True
+                continue
+            receipt = json.loads(completed.stdout)
+            if receipt.get("status") != "diagnostic_recorded" or receipt.get("event_id") != path.stem:
+                failed = True
+                continue
+            path.unlink()
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            failed = True
+    try:
+        return 1 if recovery_pending or failed or any(DIAGNOSTIC_SPOOL_DIR.glob("*.json")) else 0
+    except OSError:
+        return 1
+
+
 def upload():
+    diagnostics_pending = persist_diagnostics()
     def select_batches():
         selected = []
         for _, _, path in safe_spool_files()[:MAX_FILES_PER_RUN]:
@@ -2282,7 +2448,7 @@ def upload():
     if not isinstance(selected, list):
         return 1
     if not selected:
-        return 0
+        return diagnostics_pending
     region = os.environ.get("REGION", "")
     log_group = os.environ.get("LOG_GROUP", "")
     if not region or not log_group:
@@ -2316,14 +2482,14 @@ def upload():
             return 1
 
     remaining = with_spool_lock(lambda: bool(safe_spool_files()), 0)
-    return 1 if remaining is True or remaining == 1 else 0
+    return 1 if diagnostics_pending or remaining is True or remaining == 1 else 0
 
 def main():
     if len(sys.argv) < 2:
         return 0
     if sys.argv[1] == "capture" and len(sys.argv) == 5:
         return capture(*sys.argv[2:])
-    if sys.argv[1] == "stage" and len(sys.argv) == 5:
+    if sys.argv[1] == "stage" and len(sys.argv) in (5, 6, 7):
         return record_stage(*sys.argv[2:])
     if sys.argv[1] == "upload" and len(sys.argv) == 2:
         return upload()
@@ -2364,6 +2530,8 @@ Description=Watch sanitized AI Quant Lab Agent Paper log spool
 [Path]
 PathChanged=/var/lib/aiql-host/agent-paper-log-spool
 PathExistsGlob=/var/lib/aiql-host/agent-paper-log-spool/*.json
+PathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.json
+PathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.pending
 Unit=aiql-agent-paper-log-uploader.service
 [Install]
 WantedBy=multi-user.target
@@ -2374,7 +2542,7 @@ AGENT_PAPER_GLOBAL_LOG_PATH
     timeout --signal=KILL 2s systemctl enable --now aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
     timeout --signal=KILL 2s systemctl is-enabled --quiet aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
     timeout --signal=KILL 2s systemctl is-active --quiet aiql-agent-paper-log-uploader.path >/dev/null 2>&1 || return 0
-    printf '%s\n' sqlite-v1 >/var/lib/aiql-host/agent-paper-log-version.pending 2>/dev/null || return 0
+    printf '%s\n' sqlite-v2 >/var/lib/aiql-host/agent-paper-log-version.pending 2>/dev/null || return 0
     mv -f /var/lib/aiql-host/agent-paper-log-version.pending /var/lib/aiql-host/agent-paper-log-version >/dev/null 2>&1 || return 0
     return 0
 }
@@ -2404,7 +2572,7 @@ dispatch_service_log_capture() {
   local invocation_id batch_id unit_name
   test -x /usr/local/bin/aiql-agent-paper-log-uploader || return 0
   test -r /var/lib/aiql-host/agent-paper-log-version || return 0
-  test "$(cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)" = sqlite-v1 || return 0
+  case "$(cat /var/lib/aiql-host/agent-paper-log-version 2>/dev/null || true)" in sqlite-v1|sqlite-v2) ;; *) return 0;; esac
   invocation_id="${INVOCATION_ID:-}"
   if [[ "$invocation_id" =~ ^[a-f0-9]{32}$ ]]; then
     batch_id="agent-paper-log-$invocation_id"
