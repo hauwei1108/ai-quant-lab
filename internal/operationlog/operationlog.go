@@ -211,6 +211,52 @@ func (r *SQLiteRecorder) Record(event Event) {
 	}
 }
 
+// RecordOnce durably acknowledges a fixed diagnostic event. A retry with the
+// same identity and payload is harmless; a different payload cannot replace it.
+func (r *SQLiteRecorder) RecordOnce(ctx context.Context, event Event) error {
+	if r == nil || !tokenPattern.MatchString(event.EventID) {
+		return fmt.Errorf("operation log diagnostic identity is invalid")
+	}
+	var err error
+	event, err = Normalize(event)
+	if err != nil {
+		return err
+	}
+	details, err := json.Marshal(event.Details)
+	if err != nil {
+		return err
+	}
+	occurred := event.OccurredAt.Format(time.RFC3339)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING`,
+		event.EventID, event.Mode, event.TradingDate, event.CycleID, event.Component, event.Stage, event.Status, nullable(event.ErrorCode), occurred, event.DurationMS, boolInt(event.Replay), string(details))
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted == 0 {
+		var mode, tradingDate, cycleID, component, stage, status, errorCode, storedAt, storedDetails string
+		var duration int64
+		var replay int
+		err = tx.QueryRowContext(ctx, `SELECT mode,trading_date,cycle_id,component,stage,status,COALESCE(error_code,''),occurred_at,duration_ms,replay,details_json FROM operation_log_events WHERE event_id=?`, event.EventID).
+			Scan(&mode, &tradingDate, &cycleID, &component, &stage, &status, &errorCode, &storedAt, &duration, &replay, &storedDetails)
+		if err != nil {
+			return err
+		}
+		if mode != event.Mode || tradingDate != event.TradingDate || cycleID != event.CycleID || component != event.Component || stage != event.Stage || status != event.Status || errorCode != event.ErrorCode || storedAt != occurred || duration != event.DurationMS || replay != boolInt(event.Replay) || storedDetails != string(details) {
+			return fmt.Errorf("operation log diagnostic identity conflicts with existing evidence")
+		}
+	}
+	return tx.Commit()
+}
+
 func (r *SQLiteRecorder) Close(ctx context.Context) error {
 	if r == nil {
 		return nil

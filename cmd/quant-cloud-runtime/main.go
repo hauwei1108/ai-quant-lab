@@ -46,7 +46,11 @@ func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string
 	return profile.Plan(), profile.PlanSHA256(), err
 }
 
-func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
+func run(arguments []string, stdout, stderr io.Writer) int {
+	return runWithInput(arguments, os.Stdin, stdout, stderr)
+}
+
+func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer) (exitCode int) {
 	if len(arguments) == 0 {
 		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio <action>")
 		return 2
@@ -72,7 +76,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true, "observe-night-signal": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true, "observe-night-signal": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -141,7 +145,7 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	defer stop()
 	var operationSQLite *operationlog.SQLiteRecorder
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -199,6 +203,18 @@ func run(arguments []string, stdout, stderr io.Writer) (exitCode int) {
 	}
 
 	switch dispatchCommand {
+
+	case "record-night-diagnostic":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *operationLogPath == "" || *dbPath != "" || *initializeIfMissing {
+			fmt.Fprintln(stderr, "Paper night diagnostic configuration is invalid")
+			return 2
+		}
+		result, err := recordNightDiagnostic(ctx, stdin, *operationLogPath)
+		if err != nil {
+			fmt.Fprintln(stderr, "Paper night diagnostic could not be recorded")
+			return 1
+		}
+		return encode(stdout, stderr, result)
 
 	case "regime-shadow":
 		if *repositoryRoot == "" || *tradingDateValue == "" || *environment != cloudruntime.EnvironmentDevelopment && *environment != cloudruntime.EnvironmentPaper || *environment == cloudruntime.EnvironmentPaper && *dbPath == "" {
