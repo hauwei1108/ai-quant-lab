@@ -1,0 +1,169 @@
+#!/usr/bin/python3
+"""Queue bounded market-input diagnostics for the existing CloudWatch uploader.
+
+Trading and accepted Decision evidence remain in canonical Runtime SQLite.
+This passive Host projection never stores raw Tool output or changes a result.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import uuid
+
+MAX_INPUT_BYTES = 16 * 1024
+MAX_SPOOL_BYTES = 4 * 1024 * 1024
+MAX_SPOOL_FILES = 16
+PRODUCTS = {
+    "TX", "TMF", "TX-INSTITUTIONAL", "TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN",
+    "TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT", "TAIWAN-SECURITIES-LENDING-ALL",
+    "TAIWAN-SECURITIES-LENDING-FEE-CROWDING", "market-bundle",
+}
+STAGES = {"sync", "summary", "status", "projection", "archive", "capture", "validation"}
+ERROR_CODES = {
+    "secret_unavailable", "finmind_http_error", "finmind_unavailable",
+    "finmind_invalid_response", "finmind_data_unavailable", "empty_dataset",
+    "invalid_dataset", "schema_mismatch", "institutional_data_unavailable", "data_unavailable",
+    "institutional_dataset_empty", "institutional_dataset_ambiguous",
+    "institutional_dataset_incomplete", "institutional_dataset_invalid", "institutional_schema_mismatch",
+    "invalid_date_range", "internal_error", "snapshot_index_invalid",
+    "snapshot_index_write_failed", "twse_market_breadth_http_error", "twse_market_breadth_unavailable",
+    "twse_market_breadth_invalid_response", "twse_market_breadth_schema_mismatch",
+    "twse_sector_total_return_empty", "twse_sector_total_return_schema_mismatch",
+    "twse_sector_total_return_duplicate", "twse_sector_total_return_invalid",
+    "finmind_government_bank_provider_error", "finmind_government_bank_row_invalid",
+    "finmind_government_bank_duplicate", "finmind_government_bank_schema_mismatch",
+    "securities_lending_store_invalid", "securities_lending_data_unavailable",
+    "securities_lending_projection_invalid", "market_evidence_unusable",
+    "market_summary_date_invalid", "market_status_coverage_invalid",
+}
+CASH_REASONS = {
+    "manual_cash", "selector_unavailable", "market_data_unavailable",
+    "no_proven_strategy", "manual_strategy_unavailable",
+}
+
+
+def valid_date(value: str) -> bool:
+    try:
+        return datetime.date.fromisoformat(value).isoformat() == value
+    except (ValueError, TypeError):
+        return False
+
+
+def make_event(*, phase: str, stage: str, product: str, trading_date: str,
+               requested_start: str, requested_end: str, status: str, exit_code: int,
+               raw: str, source_mode: str = "current") -> dict | None:
+    if (phase not in {"premarket", "intraday"} or stage not in STAGES or product not in PRODUCTS
+            or not valid_date(trading_date) or not valid_date(requested_start)
+            or not valid_date(requested_end) or requested_start > requested_end
+            or status not in {"failed", "succeeded"} or type(exit_code) is not int
+            or not 0 <= exit_code <= 255 or source_mode not in {"current", "historical-rehearsal"}):
+        return None
+    payload = {}
+    if len(raw) > MAX_INPUT_BYTES:
+        response_kind = "oversized_envelope"
+    else:
+        try:
+            decoded = json.loads(raw)
+            payload = decoded if isinstance(decoded, dict) else {}
+            response_kind = "structured_success" if payload else "invalid_envelope"
+        except (ValueError, TypeError):
+            response_kind = "missing_envelope" if not raw.strip() else "invalid_envelope"
+    error = payload.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    if isinstance(error, dict):
+        response_kind = "structured_error" if isinstance(code, str) and code in ERROR_CODES else "unrecognized_error_code"
+    details = {
+        "product": product, "requested_start": requested_start, "requested_end": requested_end,
+        "tool_exit_code": exit_code, "response_kind": response_kind,
+    }
+    provider_details = error.get("details") if isinstance(error, dict) else None
+    http_status = provider_details.get("http_status") if isinstance(provider_details, dict) else None
+    if type(http_status) is int and 100 <= http_status <= 599:
+        details["http_status"] = http_status
+    for key in ("market_root_count", "market_file_count"):
+        value = payload.get(key)
+        if type(value) is int and 0 <= value <= 1_000_000:
+            details[key] = value
+    reason = payload.get("cash_only_reason")
+    if isinstance(reason, str) and reason in CASH_REASONS:
+        details["cash_only_reason"] = reason
+    event = {
+        "wrapper_log_schema_version": 1, "event_type": "agent_paper_market_input_stage",
+        "batch_id": "agent-paper-market-" + uuid.uuid4().hex,
+        "component": phase, "stage": "market_input." + stage, "status": status,
+        "trading_date": trading_date, "occurred_at": datetime.datetime.now(datetime.timezone.utc)
+            .replace(microsecond=0).isoformat().replace("+00:00", "Z"), "details": details,
+    }
+    if status == "failed":
+        event["error_code"] = code if isinstance(code, str) and code in ERROR_CODES else "market_input_" + stage + "_failed"
+    if source_mode == "historical-rehearsal":
+        event["mode"], event["replay"] = "replay", True
+    return event
+
+
+def queue_event(event: dict, spool: Path) -> bool:
+    # Use the uploader's existing lock and atomic batch format. A full or
+    # unavailable diagnostic sink must never stop Market, Risk or Broker work.
+    import fcntl
+    pending = None
+    try:
+        if spool.is_symlink():
+            return False
+        spool.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (spool / "upload.lock").open("a+") as lock:
+            deadline = time.monotonic() + 0.2
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        return False
+                    time.sleep(0.01)
+            files = list(spool.glob("*.json")) + list(spool.glob("*.pending"))
+            if len(files) >= MAX_SPOOL_FILES or sum(path.stat().st_size for path in files) >= MAX_SPOOL_BYTES:
+                return False
+            batch = [{"timestamp": int(time.time() * 1000),
+                      "message": json.dumps(event, separators=(",", ":"))}]
+            raw = json.dumps(batch, separators=(",", ":")).encode("utf-8")
+            target = spool / (event["batch_id"] + ".json")
+            pending = spool / (event["batch_id"] + ".pending")
+            with pending.open("xb") as output:
+                os.chmod(pending, 0o600)
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(pending, target)
+            return True
+    except OSError:
+        if pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
+
+
+def main() -> int:
+    if len(sys.argv) != 10:
+        return 1
+    phase, stage, product, day, start, end, status, code, source_mode = sys.argv[1:]
+    try:
+        exit_code = int(code)
+    except ValueError:
+        return 1
+    event = make_event(phase=phase, stage=stage, product=product, trading_date=day,
+                       requested_start=start, requested_end=end, status=status, exit_code=exit_code,
+                       source_mode=source_mode, raw=sys.stdin.read(MAX_INPUT_BYTES + 1))
+    if event is None:
+        return 1
+    spool = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
+    return 0 if queue_event(event, spool) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -184,8 +184,9 @@ class ComponentHostIntegration(unittest.TestCase):
                 state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
                 bundle=root/'bundle';bundle.mkdir()
                 originals={}
-                for name in ('aiql-host','aiql-agent-paper','paper_configuration.py','paper_switch.py','daily_release.py','historical_market.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer','aiql-daily-review.service','aiql-daily-review.timer'):
+                for name in ('aiql-host','aiql-agent-paper','market_input_diagnostics.py','paper_configuration.py','paper_switch.py','daily_release.py','historical_market.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer','aiql-daily-review.service','aiql-daily-review.timer'):
                     shutil.copyfile(ROOT / ('tools/ops/lib/paper_configuration.py' if name == 'paper_configuration.py' else 'deploy/host/' + name), bundle/name)
+                    if name == 'market_input_diagnostics.py': continue  # First Host installation of this recorder.
                     installed=(units if name.endswith(('.service','.timer')) else target)/name
                     installed.write_text('original-'+name);originals[installed]='original-'+name
                 old_config=config_dir/'host-control.conf';old_config.write_text('REGION=original\n');originals[old_config]='REGION=original\n'
@@ -213,6 +214,7 @@ class ComponentHostIntegration(unittest.TestCase):
                 result=subprocess.run([bash,str(installer),str(new_config)],text=True,capture_output=True,cwd=root,timeout=20)
                 self.assertNotEqual(result.returncode,0)
                 for path,original in originals.items():self.assertEqual(path.read_text(),original,result.stdout+result.stderr)
+                self.assertFalse((target/'market_input_diagnostics.py').exists())
                 if failure in ('second_controller','reload'):self.assertIn('rollback=true',result.stderr)
                 if failure=='write':self.assertIn('injected_write_failure',result.stderr)
                 if failure=='syntax':self.assertIn('syntax',result.stderr)

@@ -655,6 +655,15 @@ report_daily_review_status() {
   printf 'daily-review-service unit=aiql-daily-review.service load_state=%s service_result=%s exec_main_status=%s inactive_enter=%q\n' "${load_state:-unknown}" "${result:-unknown}" "${exit_status:-unknown}" "${inactive_enter:-unknown}"
 }
 
+report_market_input_diagnostics() {
+  local recorder=/usr/local/bin/market_input_diagnostics.py
+  if test -f "$recorder" && test ! -L "$recorder"; then
+    printf 'market-input-diagnostics recorder=present sha256=%s destination=cloudwatch\n' "$(sha256sum "$recorder" | awk '{print $1}')"
+  else
+    echo 'market-input-diagnostics recorder=missing'
+  fi
+}
+
 verify_daily_selector_candidate() {
   local metadata="$1" directory expected path
   directory=$(dirname "$metadata")
@@ -1259,6 +1268,7 @@ case "$action" in
     report_agent_paper_service "aiql-agent-paper-failure-safety.service"
     report_agent_paper_service "aiql-agent-paper-eod.service"
     report_daily_review_status
+    report_market_input_diagnostics
     report_night_diagnostic_status
     report_agent_paper_service "aiql-portfolio-paper-tick.service"
     report_agent_paper_service "aiql-portfolio-paper-failure-safety.service"

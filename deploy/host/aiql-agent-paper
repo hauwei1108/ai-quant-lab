@@ -910,6 +910,26 @@ read_agent_market_roots() {
   done
 }
 
+paper_market_stage() {
+  local payload="${7:-}" state="$5"
+  test -f /usr/local/bin/market_input_diagnostics.py || return 0
+  printf '%s' "$payload" | timeout --signal=KILL 2s python3 -B /usr/local/bin/market_input_diagnostics.py \
+    "${market_input_phase:-premarket}" "$1" "$2" "${market_input_day:-$(TZ=Asia/Taipei date +%F)}" \
+    "$3" "$4" "$state" "$6" "${market_input_source_mode:-current}" >/dev/null 2>&1 || true
+  return 0
+}
+
+paper_market_command() {
+  local stage="$1" product="$2" start="$3" end="$4" output status
+  shift 4
+  if output=$("$@"); then status=0; else status=$?; fi
+  # Only a failing Tool envelope goes to the strict diagnostic allowlist.
+  # Preserve the Tool JSON result and its exit code for the caller.
+  if test "$status" -ne 0; then paper_market_stage "$stage" "$product" "$start" "$end" failed "$status" "$output"; fi
+  printf '%s' "$output"
+  return "$status"
+}
+
 sync_agent_market_roots() {
   local end_date="$1" root source dataset product start_date completed_date status chunk_end coverage_start
   for root in "${AGENT_MARKET_ROOTS[@]}"; do
@@ -922,23 +942,32 @@ sync_agent_market_roots() {
       workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT|workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING) continue ;;
       *) return 1 ;;
     esac
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+    paper_market_command sync "$product" "$start_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
       --source "$source" --dataset "$dataset" --product "$product" --start "$start_date" --end "$end_date" >/dev/null || return 1
   done
   # Auxiliary facts depend on the completed TX date, regardless of root ordering.
   for root in "${AGENT_MARKET_ROOTS[@]}"; do
     case "$root" in
       workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT)
-        completed_date=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py summary --product TX --session day | jq -er '.data.date') || return 1
-        [[ "$completed_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$completed_date" > "$end_date" ]] || return 1
-        docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start "$completed_date" --end "$completed_date" >/dev/null || return 1
+        completed_date=$(paper_market_command summary TX "$end_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py summary --product TX --session day | jq -er '.data.date') || {
+          paper_market_stage summary TX "$end_date" "$end_date" failed 1 '{"error":{"code":"market_summary_date_invalid"}}'
+          return 1
+        }
+        [[ "$completed_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$completed_date" > "$end_date" ]] || {
+          paper_market_stage summary TX "$end_date" "$end_date" failed 1 '{"error":{"code":"market_summary_date_invalid"}}'
+          return 1
+        }
+        paper_market_command sync TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT "$completed_date" "$completed_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync --source finmind --dataset government-bank-buy-sell-support --product TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT --start "$completed_date" --end "$completed_date" >/dev/null || return 1
         ;;
       workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING)
         start_date=2021-01-04
-        if status=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data status --product TAIWAN-SECURITIES-LENDING-ALL); then
-          completed_date=$(jq -er '.data.continuous_end' <<<"$status") || return 1
-          coverage_start=$(jq -er '.data.continuous_start' <<<"$status") || return 1
-          [[ "$completed_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$coverage_start" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$completed_date" > "$end_date" ]] || return 1
+        if status=$(paper_market_command status TAIWAN-SECURITIES-LENDING-ALL "$start_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data status --product TAIWAN-SECURITIES-LENDING-ALL); then
+          if completed_date=$(jq -er '.data.continuous_end' <<<"$status") && \
+            coverage_start=$(jq -er '.data.continuous_start' <<<"$status") && \
+            [[ "$completed_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$coverage_start" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$completed_date" > "$end_date" ]]; then :; else
+            paper_market_stage status TAIWAN-SECURITIES-LENDING-ALL "$start_date" "$end_date" failed 1 '{"error":{"code":"market_status_coverage_invalid"}}'
+            return 1
+          fi
           if [[ ! "$coverage_start" > "$start_date" && ! "$completed_date" < "$start_date" ]]; then
             start_date=$(date -d "$completed_date +1 day" +%F) || return 1
           fi
@@ -949,10 +978,10 @@ sync_agent_market_roots() {
         while [[ ! "$start_date" > "$end_date" ]]; do
           chunk_end=$(date -d "$start_date +30 days" +%F) || return 1
           if [[ "$chunk_end" > "$end_date" ]]; then chunk_end="$end_date"; fi
-          docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start "$start_date" --end "$chunk_end" >/dev/null || return 1
+          paper_market_command sync TAIWAN-SECURITIES-LENDING-ALL "$start_date" "$chunk_end" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start "$start_date" --end "$chunk_end" >/dev/null || return 1
           start_date=$(date -d "$chunk_end +1 day" +%F) || return 1
         done
-        docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data project --dataset securities-lending-fee-crowding --start 2021-01-04 --end "$end_date" >/dev/null || return 1
+        paper_market_command projection TAIWAN-SECURITIES-LENDING-FEE-CROWDING 2021-01-04 "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data project --dataset securities-lending-fee-crowding --start 2021-01-04 --end "$end_date" >/dev/null || return 1
         ;;
     esac
   done
@@ -961,6 +990,7 @@ sync_agent_market_roots() {
 prepare_input() {
   local phase="$1" context_path="${2:-$RUNTIME_CONTEXT}" inbox_root="${3:-$INBOX_ROOT}"
   local trading_date previous_date export_root bundle snapshot input_target bundle_sha premarket_decision_container="" cash_reason="" daily=false
+  local market_input_phase="$phase" market_input_day market_input_source_mode=current command_status input_summary
   case "$phase" in premarket|intraday) ;; *) echo "invalid Agent Paper input phase" >&2; exit 2;; esac
   case "$context_path" in
     "$RUNTIME_CONTEXT") read_agent_market_roots "$RUNTIME_CONTEXT_HOST" || return 1 ;;
@@ -969,17 +999,18 @@ prepare_input() {
   esac
   if test "$context_path" = "$RUNTIME_CONTEXT" && jq -e ' .daily_context_schema_version==1' "$RUNTIME_CONTEXT_HOST" >/dev/null; then daily=true; fi
   trading_date=$(TZ=Asia/Taipei date +%F)
+  market_input_day="$trading_date"
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
   export_root=/srv/aiql/paper/exports/agent-paper-inputs
   input_target="$inbox_root/$trading_date/$phase.input.json"
   install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$input_target")"
   if test -s "$input_target"; then
     if test "$inbox_root" = "$INBOX_ROOT"; then
-      docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+      paper_market_command validation market-bundle "$previous_date" "$previous_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
         --repository-root /opt/aiql \
         --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json" --task-context "$context_path" >/dev/null
     else
-      docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+      paper_market_command validation market-bundle "$previous_date" "$previous_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
         --repository-root /opt/aiql \
         --input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/$phase.input.json" --task-context "$context_path" >/dev/null
     fi
@@ -1002,10 +1033,14 @@ prepare_input() {
   trap 'rm -f "$bundle" "$snapshot"; trap - RETURN' RETURN
   if tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_ROOTS[@]}"; then
     bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
-  elif test "$daily" = true; then
-    cash_reason=market_data_unavailable
-    bundle_sha=$(printf '' | sha256sum | awk '{print $1}')
-  else return 1; fi
+  else
+    command_status=$?
+    paper_market_stage archive market-bundle "$previous_date" "$previous_date" failed "$command_status"
+    if test "$daily" = true; then
+      cash_reason=market_data_unavailable
+      bundle_sha=$(printf '' | sha256sum | awk '{print $1}')
+    else return 1; fi
+  fi
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
     --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql
@@ -1018,15 +1053,26 @@ prepare_input() {
     capture_args+=(--preserve-broker-context)
     capture_args+=(--decision "$premarket_decision_container")
   fi
-  docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
+  if docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null; then :; else
+    command_status=$?
+    paper_market_stage capture market-bundle "$previous_date" "$previous_date" failed "$command_status"
+    return "$command_status"
+  fi
+  input_summary=$(jq -c '{cash_only_reason,market_root_count:(.market_roots|length),market_file_count:([.market_roots[]?.file_count]|add // 0)}' "$snapshot" 2>/dev/null || true)
+  if test -z "$cash_reason" && jq -e '.cash_only_reason=="market_data_unavailable"' "$snapshot" >/dev/null 2>&1; then
+    input_summary=$(printf '%s' "$input_summary" | jq -c '. + {error:{code:"market_evidence_unusable"}}' 2>/dev/null || printf '%s' '{"error":{"code":"market_evidence_unusable"}}')
+    paper_market_stage validation market-bundle "$previous_date" "$previous_date" failed 1 "$input_summary"
+  else
+    paper_market_stage capture market-bundle "$previous_date" "$previous_date" succeeded 0 "$input_summary"
+  fi
   chown 10001:aiql-runtime "$snapshot"
   chmod 0440 "$snapshot"
   if test "$inbox_root" = "$INBOX_ROOT"; then
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+    paper_market_command validation market-bundle "$previous_date" "$previous_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
       --repository-root /opt/aiql \
       --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending" --task-context "$context_path" >/dev/null
   else
-    docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
+    paper_market_command validation market-bundle "$previous_date" "$previous_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day validate-input \
       --repository-root /opt/aiql \
       --input-snapshot "/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/$phase.input.json.pending" --task-context "$context_path" >/dev/null
   fi
@@ -1037,11 +1083,13 @@ prepare_input() {
 rehearse_agent_paper_decision() {
   local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow acceptance image configuration_lines configuration_source configuration_target market_root
   local -a capture_args handoff_args acceptance_args
+  local market_input_phase="$phase" market_input_day market_input_source_mode=historical-rehearsal
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   printf 'AIQL_PAPER_STAGE=rehearsal_roots\n' >&2
   read_agent_market_roots "$context_host_path" || return 1
   trading_date=$(TZ=Asia/Taipei date +%F)
+  market_input_day="$trading_date"
   previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
   qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"
   input_host="$qa_root/$phase.input.json"
