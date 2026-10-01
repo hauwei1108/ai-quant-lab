@@ -37,6 +37,8 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
 - `status`：回報 Host control bundle SHA、Paper Host Broker、Paper／Live／Development Container、Legacy 與 Portfolio 交易 timer，以及 Decision、Session、Portfolio tick、安全、EOD 與 Review service 的最後結果與進出時間。只有活動 Release 的完整 timer set 全部 `disabled` 加 `inactive` 才視為安全暫停；缺失、混用或讀取失敗回報 `unknown`。
+
+盤前行情診斷以 `agent_paper_market_input_stage` 寫入既有 CloudWatch `agent-paper-operation-log` stream，記錄資料種類、請求起迄日、同步／摘要／資料覆蓋／投影／打包／輸入驗證階段、Tool exit code、白名單錯誤碼及可驗證的 HTTP status。輸入快照使用 cash 時另記其原因與實際收錄檔案數；0 個檔案只表示決策未收錄行情，不代表 Host 資料目錄為空。原始 Tool 回應、stderr、秘密與帳戶資訊不存入診斷。這是 Host 的旁路觀察，沿用 CloudWatch 90 天保留與有界暫存上傳；正式 Decision、Risk、交易與對帳仍以 append-only SQLite 為準。記錄或上傳失敗不改變命令 exit code、cash、安全動作或排程。Host 包更新後 `status` 回報 recorder SHA；實際盤前紀錄僅於正式流程發生後觀察。
 - `runtime-complete-recovery`：只在完成 Broker 安全確認且取得 Owner 明確批准後清除 Recovery Gate；Paper／Live 不會因此啟動。
 - `logs`
 - `sync-data`
