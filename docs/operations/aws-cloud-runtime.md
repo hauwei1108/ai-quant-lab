@@ -45,7 +45,8 @@ Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建�
 - `run-tool`
 - `run-host-tool`：Shioaji `market data sync --dataset futures-kbars` 的 TX／TMF 歷史讀取使用獨立短期 worker，寫入 AWS Development 的 Shioaji 資料目錄，不占日盤控制鎖、不連 Broker socket、不安裝或重啟 Broker。完整請求只分類一次；不合法歷史請求直接拒絕。其餘 Host Tool 沿用 Paper 控制鎖，忙碌時立即回報。歷史 worker 綁定目前已安裝的 exact Paper payload，單批日盤最多30個日曆日、夜盤最多29個起始日；該版本尚未支援的能力不得冒稱可用。
 - `upload-artifact`
-- `agent-paper-recovery-status`：只有在所有 Paper 交易 timers 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。
+- `agent-paper-recovery-status`：只有在所有 Paper 交易 timers 均為安全暫停時，短暫建立唯讀 Simulation Context，讀取已去識別的部位總數後立即移除 Context 與 Snapshot；不送委託、不清除 Recovery Gate。Portfolio 安全暫停可保留原活動 Context，查核使用完整 96 隨機 bits 的獨立 observation Context，不改寫原 Broker Context；仍要求 Trial timers／服務安全暫停且 Trial Context 不存在。
+- `paper-portfolio-recover`：Owner 的 main Workflow 接收有界 base64url JSON 請求。固定欄位為 `portfolio_recovery_schema_version=1`、`mode=verify|resume`、現行 `release_id`、`context_sha256`、`program_sha256`、immutable `image_digest`、帶時區的 `issued_at`／`expires_at`，效期最多 10 分鐘。`verify` 重新查真實 Simulation 零部位、零活動／未知委託及 canonical SQLite reconcile，不啟用 timers；`resume` 只在同一批准範圍與完整安全證據成立時啟用原三條 Portfolio timers。原 Context／Program／Broker Context／image 不得漂移，其他 Paper 排程及 queued service 不得混用，Live 必須停止。不延長原 Context、不补跑錯過的進場、不送新委託。未知安全 Gate 不可移除；本入口中斷留下的同綁定、未被安全動作碰觸的恢復意圖，僅可先停原 timers 並重做全部安全查核後回收。失敗碼走既有去敏 CloudWatch 旁路，不保存原始 stderr；成功 stdout 與 stderr 維持分離。
 - `agent-paper-recovery-cleanup-context`：只在所有 Paper 交易 timers 均安全暫停、活動 Runtime Context 已移除，且以既有 Simulation Broker Context 即時確認零部位後，移除該次失敗殘留的 Broker／Market Context；不送委託、不啟用排程、不清除 Recovery Gate，無法證明零部位時保留 Context 並失敗關閉。
 - `agent-paper-recovery-order`：只有在所有 Paper 交易 timers 均為安全暫停時，確認一筆精確 `agent-paper-replay-*` 模擬委託的外部狀態；仍掛單時只取消該單，已成交時回報失敗並改走既有安全平倉，不得送出新風險或清除 Recovery Gate。
 - `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用所有 Paper 交易 timers 並移除活動 Context；只會降低風險。
@@ -156,7 +157,7 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 - 一般程式發布由同一次 AWS release 自動回復。
 - Simulation Recovery Gate 只阻止 Paper 啟動、timers 與新風險，不阻止修復程式部署。只有活動 Release 的完整交易 timer set 都是 disabled／inactive、Paper services idle、Live stopped 時，exact-image release 才可在保留 Recovery Gate 的情況下切版；切版不會清除 Gate 或恢復交易。
 - `PaperContainerHealthy` 只表示 Paper container 與需要的 Host Broker 是否真的健康；Recovery Gate 或安全暫停本身不再把健康值壓成 0。Gate 存在時 Watchdog 不自動重啟 Paper，但仍會檢查實際服務，真正不健康時照常告警。
-- Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除 Gate。
+- Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除安全 Gate。Portfolio 恢復入口只可在原綁定與全新安全證據全過時回收自身未被觸碰的中斷意圖，不能清除未知或其他安全動作留下的 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
 - Watchdog 每五分鐘檢查 Paper Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。Live skeleton 不受 Watchdog 啟動。
 

@@ -164,6 +164,10 @@ portfolio_runtime_call() {
   local action="$1" session="$2" trading_date="$3" program
   shift 3
   program=$(portfolio_program_path) || return 1
+  if test -f /usr/local/bin/portfolio_recovery.py; then
+    python3 -B /usr/local/bin/portfolio_recovery.py runtime-call "$action" "$session" "$trading_date" "$program" "$@"
+    return $?
+  fi
   docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio "$action" \
     --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
     --task-context "$program" --session "$session" --trading-date "$trading_date" "$@"
@@ -1670,6 +1674,12 @@ write_agent_paper_host_snapshot() {
 
 recovery_status() (
   local trading_date stamp recovery_context snapshot request encoded output
+  if test -s "$RUNTIME_CONTEXT_HOST" && portfolio_program_path >/dev/null 2>&1; then
+    python3 -B /usr/local/bin/portfolio_recovery.py inspect
+    exit $?
+  fi
+  exec 7>"$SAFETY_LOCK"
+  flock -x 7
   require_agent_paper_runtime_safe_paused
   ensure_agent_paper_host_broker
   trading_date=$(TZ=Asia/Taipei date +%Y%m%d)
@@ -2988,12 +2998,15 @@ case "$action" in
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
     ;;
-  eod-safety|failure-safety|safe-close|trial-eod-safety|trial-failure-safety|trial-deactivate|recovery-status|recovery-order)
+  eod-safety|failure-safety|safe-close|trial-eod-safety|trial-failure-safety|trial-deactivate|recovery-order)
     # The independent flatten must never queue behind a hung
     # continuous session or a reconciliation-control lock. Both
     # safety triggers share only this risk-reduction mutex.
     exec 7>"$SAFETY_LOCK"
     flock -x 7
+    require_healthy_paper
+    ;;
+  recovery-status|portfolio-recover)
     require_healthy_paper
     ;;
   update-selector)
@@ -3050,6 +3063,10 @@ case "$action" in
 esac
 
 case "$action" in
+  portfolio-recover)
+    test "$#" -eq 1 || exit 2
+    python3 -B /usr/local/bin/portfolio_recovery.py request "$1"
+    ;;
   activate-daily)
     { test "$#" -eq 1 || test "$#" -eq 2; } || exit 2
     if test "$#" -eq 2; then [[ "$2" =~ ^night-input-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2; fi

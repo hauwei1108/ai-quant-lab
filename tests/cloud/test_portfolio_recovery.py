@@ -1,0 +1,300 @@
+"""Exercise recovery guards and the real nonce-only Broker command surface."""
+import base64
+import contextlib
+import datetime as dt
+import hashlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import os
+import subprocess
+import sys
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+NOW = dt.datetime(2026, 10, 1, 19, 20, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+IMAGE = "681311246911.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + "a" * 64
+
+
+class PortfolioRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("portfolio_recovery", ROOT / "deploy/host/portfolio_recovery.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.paper = self.root / "paper"
+        (self.paper / "runtime").mkdir(parents=True)
+        (self.paper / "workspace/automation/runtime-control/contexts").mkdir(parents=True)
+        (self.root / "deployments").mkdir()
+        (self.root / "deployments/paper.current").write_text(IMAGE)
+        self.context = self.paper / "runtime/agent-paper-runtime-context.json"
+        self.context.write_text(json.dumps({"daily_context_schema_version": 1, "mode": "paper", "status": "active", "operational_release_id": "fixture-release", "exact_image_digest": IMAGE,
+            "not_before": (NOW-dt.timedelta(days=1)).isoformat(), "expires_at": (NOW+dt.timedelta(days=1)).isoformat()}))
+        self.program = self.paper / "workspace/automation/runtime-control/contexts/fixture-release-portfolio-program.json"
+        self.program.write_text('{"task_id":"fixture-portfolio"}')
+        self.broker_context = self.paper / "workspace/automation/agent-paper-broker-context.json"
+        self.broker_context.write_text('{"task_id":"fixture-portfolio","trading":true}')
+        self.calls = []
+        self.live = "created"
+        self.positions = 0
+        self.unknown_orders = 0
+        self.reconcile_failure = False
+        self.enable_failure = False
+        self.invocation_changed = False
+        self.mode = "paused"
+        self.snapshot_failure = False
+        self.change_during_snapshot = False
+        self.touch_gate_during_enable = False
+        self.change_during_enable = False
+        self.trial_active = False
+        self.trial_queued = False
+        self.controller = self.module.PortfolioRecovery(
+            self.root, runner=self.run_command, now=lambda: NOW,
+            locks=lambda *args: contextlib.nullcontext(), share_file=lambda p: None,
+            emit=lambda *args: None,
+        )
+
+    def run_command(self, command, **kwargs):
+        self.calls.append(command)
+        text = " ".join(command)
+        code, output = 0, ""
+        if command[:2] == ["systemctl", "show"]:
+            blocks = []
+            for unit in command[2:-1]:
+                if unit.endswith(".timer"):
+                    active = (self.mode == "active" and unit in self.module.PORTFOLIO_TIMERS) or (self.trial_active and unit in self.module.TRIAL_TIMERS)
+                    state = "LoadState=loaded\nUnitFileState=" + ("enabled" if active else "disabled") + "\nActiveState=" + ("active" if active else "inactive")
+                else:
+                    job = "123/start" if self.trial_queued and "qualified-paper-trial" in unit else "0"
+                    state = "LoadState=loaded\nActiveState=inactive\nJob=" + job + "\nInvocationID=" + ("changed" if self.invocation_changed else "original")
+                blocks.append("Id=" + unit + "\n" + state)
+            output = "\n\n".join(blocks)
+        elif command[:2] == ["systemctl", "is-active"]:
+            output = "active"
+        elif command[:2] == ["systemctl", "enable"]:
+            self.mode = "active"
+            if self.change_during_enable: self.invocation_changed = True
+            if self.touch_gate_during_enable:
+                gate = self.root / "host/RECOVERY_REQUIRES_RECONCILIATION"
+                stamp = gate.stat().st_mtime_ns + 1_000_000_000
+                os.utime(gate, ns=(stamp, stamp))
+            code = 1 if self.enable_failure else 0
+        elif command[:2] == ["systemctl", "disable"]:
+            self.mode = "paused"
+        elif "inspect" in command:
+            output = self.live if command[-1] == "aiql-live" else "running|healthy|" + IMAGE
+        elif "readlink" in command:
+            output = "/opt/aiql/host-broker/releases/" + "a" * 64
+        elif "test" in command:
+            pass
+        elif "paper-portfolio status" in text:
+            output = json.dumps({"status": "observed", "release_id": "fixture-release", "program_sha256": "b" * 64,
+                "day_lane_flat": True, "multi_day_held": False, "pending_order": False, "simulation": True, "live_effect": "none"})
+        elif "simulation-snapshot" in text:
+            if self.snapshot_failure:
+                code, output = 6, '{"status":"error","error":{"code":"sdk_unavailable","message":"PRIVATE_SECRET"}}'
+            else:
+                output_path = command[command.index("--output") + 1]
+                host_path = self.paper / output_path.removeprefix("/opt/aiql/")
+                snapshot = {"schema_version": 1, "snapshot_id": "snapshot-fixture", "source_tool": "broker", "verified": True,
+                    "environment": "simulation", "simulation": True, "production_accessed": False, "test_fixture": False,
+                    "identifiers_redacted": True, "as_of": NOW.isoformat(), "current_total_contracts": self.positions,
+                    "positions": [] if self.positions == 0 else [{"quantity": self.positions}],
+                    "position_count": self.positions, "orders_verified": True, "order_count": self.unknown_orders,
+                    "active_order_count": 0, "unknown_order_count": self.unknown_orders}
+                raw = json.dumps(snapshot).encode()
+                host_path.parent.mkdir(parents=True, exist_ok=True)
+                host_path.write_bytes(raw)
+                output = json.dumps({"schema_version": "1", "tool": "broker", "command": "simulation-snapshot", "status": "ok",
+                    "data": {**snapshot, "artifact": str(host_path), "sha256": hashlib.sha256(raw).hexdigest()}})
+                if self.change_during_snapshot: self.invocation_changed = True
+        elif "paper-portfolio exchange-date" in text:
+            output = '{"status":"resolved","trading_date":"2026-10-02"}'
+        elif "paper-portfolio reconcile" in text:
+            code = 1 if self.reconcile_failure else 0
+            output = '{"status":"reconciled","day_lane_flat":true,"multi_day_held":false,"pending_order":false,"simulation":true,"live_effect":"none"}'
+        else:
+            self.fail("Unexpected command: " + text)
+        return types.SimpleNamespace(returncode=code, stdout=output, stderr="PRIVATE_SECRET" if code else "")
+
+    def request(self, mode="verify", **changes):
+        body = {"portfolio_recovery_schema_version": 1, "mode": mode, "release_id": "fixture-release",
+            "context_sha256": hashlib.sha256(self.context.read_bytes()).hexdigest(), "program_sha256": "b" * 64,
+            "image_digest": IMAGE, "issued_at": (NOW - dt.timedelta(seconds=10)).isoformat(),
+            "expires_at": (NOW + dt.timedelta(minutes=5)).isoformat()}
+        body.update(changes)
+        return base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
+
+    def test_paused_portfolio_with_retained_context_can_query_without_overwriting_it(self):
+        before = self.context.read_bytes(), self.broker_context.read_bytes()
+        result = self.controller.execute("inspect")
+        self.assertEqual(result["status"], "verified")
+        self.assertTrue(result["safe_for_resume"])
+        self.assertEqual(before, (self.context.read_bytes(), self.broker_context.read_bytes()))
+        snapshot_call = next(c for c in self.calls if "simulation-snapshot" in c)
+        self.assertIn("--check-orders", snapshot_call)
+        self.assertIn("agent-paper-observation-", snapshot_call[snapshot_call.index("--context") + 1])
+        self.assertFalse(list((self.paper / "workspace/automation").glob("agent-paper-observation-*.json")))
+        self.assertFalse(list((self.paper / "workspace/risk/snapshots").glob("*.json")))
+        self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_verify_reconciles_without_enabling_timers(self):
+        result = self.controller.execute("verify", self.request())
+        self.assertEqual(result["status"], "verified_not_resumed")
+        self.assertTrue(any("reconcile" in c for c in self.calls))
+        self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_resume_enables_only_original_timers_after_real_snapshot_and_reconcile(self):
+        result = self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(result["status"], "portfolio_resumed")
+        enables = [c for c in self.calls if c[:2] == ["systemctl", "enable"]]
+        self.assertEqual(enables, [["systemctl", "enable", "--now", *self.module.PORTFOLIO_TIMERS]])
+        self.assertFalse(any("execution-submit" in c or " open " in " ".join(c) for c in self.calls))
+        self.assertFalse((self.root / "host/RECOVERY_REQUIRES_RECONCILIATION").exists())
+
+    def test_unknown_orders_positions_bad_live_or_drift_cannot_resume(self):
+        scenarios = (("positions", 1), ("unknown_orders", 1), ("live", "running"), ("reconcile_failure", True))
+        for key, value in scenarios:
+            with self.subTest(key=key):
+                original = getattr(self, key)
+                setattr(self, key, value)
+                self.calls.clear()
+                with self.assertRaises(self.module.RecoveryError): self.controller.execute("resume", self.request("resume"))
+                self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+                setattr(self, key, original)
+        with self.assertRaises(self.module.RecoveryError): self.controller.execute("resume", self.request("resume", context_sha256="c" * 64))
+
+    def test_preexisting_safety_gate_is_never_cleared(self):
+        gate = self.root / "host/RECOVERY_REQUIRES_RECONCILIATION"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text("existing-safety-gate")
+        with self.assertRaises(self.module.RecoveryError): self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(gate.read_text(), "existing-safety-gate")
+
+    def test_partial_enable_failure_returns_to_paused(self):
+        self.enable_failure = True
+        with self.assertRaises(self.module.RecoveryError): self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(self.mode, "paused")
+        self.assertTrue(any(c[:2] == ["systemctl", "disable"] for c in self.calls))
+
+    def test_trial_timer_job_or_context_blocks_portfolio_recovery(self):
+        for flag in ("trial_active", "trial_queued"):
+            setattr(self, flag, True)
+            with self.assertRaises(self.module.RecoveryError): self.controller.execute("resume", self.request("resume"))
+            setattr(self, flag, False)
+        trial = self.paper / "runtime/qualified-single-day-paper-trial-runtime-context.json"
+        trial.write_text("{}")
+        with self.assertRaisesRegex(self.module.RecoveryError, "trial_context_present"):
+            self.controller.execute("resume", self.request("resume"))
+        self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_service_queued_after_enable_preserves_gate_and_rolls_back(self):
+        self.change_during_enable = True
+        with self.assertRaisesRegex(self.module.RecoveryError, "portfolio_service_changed"):
+            self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(self.mode, "paused")
+        self.assertTrue((self.root / "host/RECOVERY_REQUIRES_RECONCILIATION").exists())
+
+    def test_expiry_and_entry_minute_are_rechecked_at_commit(self):
+        original = self.controller.enabled
+        for time, code in ((NOW+dt.timedelta(days=2), "portfolio_context_expired"),
+                           (NOW.replace(hour=8, minute=47), "entry_minute_restore_forbidden")):
+            self.controller.now = lambda: NOW
+            self.controller.enabled = lambda: (original(), setattr(self.controller, "now", lambda: time))
+            with self.assertRaisesRegex(self.module.RecoveryError, code):
+                self.controller.execute("resume", self.request("resume"))
+            self.assertEqual(self.mode, "paused")
+            self.controller.now = lambda: NOW
+        self.controller.enabled = original
+
+    def test_runtime_diagnostic_keeps_success_json_separate_from_warning(self):
+        arguments = ["close-session", "night", "2026-10-02", "/opt/aiql/workspace/automation/runtime-control/contexts/fixture-release-portfolio-program.json"]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            result = self.module.runtime_call(arguments, runner=lambda *a, **k: types.SimpleNamespace(returncode=0, stdout='{"status":"session_closed"}\n', stderr="warning\n"))
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "session_closed")
+        self.assertEqual(stderr.getvalue(), "warning\n")
+        emitted = []
+        self.module.emit = lambda *a: emitted.append(a)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            result = self.module.runtime_call(arguments, runner=lambda *a, **k: types.SimpleNamespace(returncode=6, stdout="PRIVATE_SECRET", stderr="broker simulation-snapshot failed: sdk_unavailable PRIVATE_SECRET"))
+        self.assertEqual(result, 6)
+        self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
+        self.assertEqual(emitted, [("portfolio.runtime.close-session", "sdk_unavailable", 6)])
+
+    def test_error_output_contains_only_safe_code_and_no_original_secret(self):
+        self.snapshot_failure = True
+        try: self.controller.execute("inspect")
+        except self.module.RecoveryError as error:
+            self.assertEqual(error.code, "sdk_unavailable")
+            self.assertNotIn("PRIVATE_SECRET", str(error))
+        else: self.fail("Failed Broker envelope was accepted")
+
+    def test_expired_request_and_new_safety_invocation_abort_before_enable(self):
+        with self.assertRaises(self.module.RecoveryError):
+            self.controller.execute("resume", self.request("resume", expires_at=(NOW-dt.timedelta(seconds=1)).isoformat()))
+        self.change_during_snapshot = True
+        with self.assertRaisesRegex(self.module.RecoveryError, "portfolio_service_changed"):
+            self.controller.execute("resume", self.request("resume"))
+        self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_safety_touch_of_owned_gate_is_preserved_and_timers_are_rolled_back(self):
+        self.touch_gate_during_enable = True
+        with self.assertRaisesRegex(self.module.RecoveryError, "safety_gate_changed"):
+            self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(self.mode, "paused")
+        self.assertTrue((self.root / "host/RECOVERY_REQUIRES_RECONCILIATION").exists())
+
+    def test_untouched_owned_interruption_can_only_be_recovered_with_new_real_proof(self):
+        binding, _ = self.controller.bindings()
+        self.controller.create_gate(binding)
+        self.controller.owned_gate = None
+        self.mode = "active"  # An interrupted partial/all enable remains protected by the Gate.
+        result = self.controller.execute("verify", self.request())
+        self.assertEqual(result["status"], "verified_not_resumed")
+        self.assertEqual(self.mode, "paused")
+        self.assertFalse((self.root / "host/RECOVERY_REQUIRES_RECONCILIATION").exists())
+        self.assertTrue(any("simulation-snapshot" in c for c in self.calls))
+        self.assertTrue(any("reconcile" in c for c in self.calls))
+
+    def test_process_kill_leaves_owned_gate_and_does_not_make_future_tick_eligible(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "kill-test.py"
+            script.write_text('''import importlib.util,json,pathlib,sys,time
+s=importlib.util.spec_from_file_location("recovery",sys.argv[1]); m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+c=m.PortfolioRecovery(pathlib.Path(sys.argv[2]),runner=lambda *a,**k:None)
+c.create_gate({"release_id":"fixture-release","context_sha256":"c"*64,"program_sha256":"b"*64,"image_digest":sys.argv[3]})
+print("gate-created",flush=True)
+time.sleep(30)
+''')
+            child = subprocess.Popen([sys.executable, "-B", str(script), str(ROOT / "deploy/host/portfolio_recovery.py"), folder, IMAGE], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(child.stdout.readline().strip(), "gate-created")
+                child.kill()
+                child.wait(timeout=5)
+                gate = Path(folder) / "host/RECOVERY_REQUIRES_RECONCILIATION"
+                self.assertTrue(gate.exists())
+                self.assertEqual(json.loads(gate.read_text())["purpose"], "portfolio_resume_intent")
+                source = (ROOT / "deploy/host/aiql-agent-paper").read_text()
+                self.assertIn('test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation"', source)
+            finally:
+                if child.poll() is None: child.kill(); child.wait(timeout=5)
+                child.stdout.close()
+
+    def test_formal_control_requires_owner_main_and_preserves_legacy_guard(self):
+        workflow = (ROOT / ".github/workflows/cloud-operations.yml").read_text()
+        for expected in ('test "$ORIGINAL_ACTOR" = "$REPOSITORY_OWNER"', 'test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"', 'test "$WORKFLOW_REF" = refs/heads/main'):
+            self.assertIn(expected, workflow)
+        source = (ROOT / "deploy/host/aiql-agent-paper").read_text()
+        guard = source[source.index("require_agent_paper_runtime_safe_paused() {"):source.index("require_trial_paper_runtime_safe_paused() {")]
+        self.assertIn('test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"', guard)
+
+
+if __name__ == "__main__": unittest.main()
