@@ -65,6 +65,7 @@ on:
           - agent-paper-recovery-order
           - agent-paper-rehearse
           - paper-portfolio-rehearse
+          - paper-portfolio-recover
           - paper-daily-prepare
           - paper-daily-migrate
           - paper-strategy-switch
@@ -160,10 +161,19 @@ jobs:
           RELATIVE_PATH: ${{ inputs.relative_path }}
           OBJECT_KEY: ${{ inputs.object_key }}
           EXPECTED_HOST_BUNDLE_SHA256: ${{ inputs.expected_host_bundle_sha256 }}
+          ORIGINAL_ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          WORKFLOW_REF: ${{ github.ref }}
           INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
           DOCUMENT_NAME: ${{ vars.AWS_OPERATIONS_DOCUMENT_NAME }}
         run: |
           set -euo pipefail
+          if test "$ACTION" = paper-portfolio-recover; then
+            test "$ORIGINAL_ACTOR" = "$REPOSITORY_OWNER"
+            test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"
+            test "$WORKFLOW_REF" = refs/heads/main
+          fi
           if test "$ACTION" = paper-strategy-switch || test "$ACTION" = paper-trial-install; then
             [[ "$TRIAL_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
             if test "$ACTION" = paper-strategy-switch && test "$SELECTION_MODE" = ai; then

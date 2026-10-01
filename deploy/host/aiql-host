@@ -656,11 +656,16 @@ report_daily_review_status() {
 }
 
 report_market_input_diagnostics() {
-  local recorder=/usr/local/bin/market_input_diagnostics.py
+  local recorder=/usr/local/bin/market_input_diagnostics.py recovery=/usr/local/bin/portfolio_recovery.py
   if test -f "$recorder" && test ! -L "$recorder"; then
     printf 'market-input-diagnostics recorder=present sha256=%s destination=cloudwatch\n' "$(sha256sum "$recorder" | awk '{print $1}')"
   else
     echo 'market-input-diagnostics recorder=missing'
+  fi
+  if test -f "$recovery" && test ! -L "$recovery"; then
+    printf 'portfolio-recovery helper=present sha256=%s\n' "$(sha256sum "$recovery" | awk '{print $1}')"
+  else
+    echo 'portfolio-recovery helper=missing'
   fi
 }
 

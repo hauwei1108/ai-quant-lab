@@ -10,7 +10,7 @@ from pathlib import Path
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ("aiql-host", "aiql-agent-paper", "market_input_diagnostics.py", "paper_configuration.py", "paper_switch.py", "daily_release.py", "historical_market.py", "aiql-watchdog", "aiql-watchdog.service", "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "install-control")
+FILES = ("aiql-host", "aiql-agent-paper", "market_input_diagnostics.py", "portfolio_recovery.py", "paper_configuration.py", "paper_switch.py", "daily_release.py", "historical_market.py", "aiql-watchdog", "aiql-watchdog.service", "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "install-control")
 
 
 def source_path(root: Path, name: str) -> Path:
