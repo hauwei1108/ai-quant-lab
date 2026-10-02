@@ -770,6 +770,47 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("notify_agent_paper eod safe || true", eod_source)
         self.assertLess(eod_source.index("notify_agent_paper eod safe || true"), eod_source.index("cleanup_agent_paper_day"))
 
+    def test_notification_receipt_false_sends_once_and_only_success_marks_delivered(self):
+        source = paper_runtime_source()
+        notify = source[source.index("notify_agent_paper() {"):source.index("agent_paper_alert() {")]
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            notify = notify.replace("/var/lib/aiql-host/agent-paper-notification.lock", (root / "notify.lock").as_posix())
+            script = r'''set -euo pipefail
+PAPER_CONTAINER=isolated
+REGION=ap-east-2
+ALERT_TOPIC=arn:aws:sns:ap-east-2:681311246911:fixture
+date() { printf '2026-10-02\n'; }
+flock() { :; }
+docker() {
+  printf 'docker:%s\n' "$*" >>"$TRACE"
+  case "$*" in
+    *'--notification-operation check'*) printf '%s\n' "$RECEIPT";;
+    *'--notification-operation mark'*) printf '{"status":"observed"}\n';;
+    *) return 99;;
+  esac
+}
+aws() { printf 'aws:%s\n' "$*" >>"$TRACE"; return "$PUBLISH_RESULT"; }
+''' + notify + '\nnotify_agent_paper review attention\n'
+            scenario = root / "notification.sh"
+            scenario.write_text(script, encoding="utf-8", newline="\n")
+            bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
+            for receipt, publish_result, succeeds, publishes, marks in (
+                ('{"delivered":false}', 0, True, 1, 1),
+                ('{"delivered":true}', 0, True, 0, 0),
+                ('{"delivered":false}', 1, False, 1, 0),
+                ('{"delivered":"false"}', 0, False, 0, 0),
+                ('{"delivered":null}', 0, False, 0, 0),
+                ('{"delivered":false}\n{"delivered":false}', 0, False, 0, 0),
+            ):
+                trace = root / "trace"
+                trace.unlink(missing_ok=True)
+                result = subprocess.run([bash, scenario.as_posix()], env=dict(os.environ, RECEIPT=receipt, PUBLISH_RESULT=str(publish_result), TRACE=str(trace)), capture_output=True, text=True, timeout=5)
+                calls = trace.read_text().splitlines() if trace.exists() else []
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr + str(calls))
+                self.assertEqual(sum(call.startswith("aws:sns publish") for call in calls), publishes, calls)
+                self.assertEqual(sum("--notification-operation mark" in call for call in calls), marks, calls)
+
     def test_structured_operation_log_is_uploaded_out_of_band(self):
         wrapper = agent_paper_service_wrapper_source()
         uploader = agent_paper_log_uploader_source()
