@@ -1620,7 +1620,7 @@ notify_agent_paper() {
     --db /var/lib/aiql/runtime.sqlite3 \
     --notification-operation check \
     --notification-component "$component" \
-    --notification-status "$status" | jq -er '.delivered') || return 1
+    --notification-status "$status" | jq -ers 'if length == 1 and (.[0].delivered | type) == "boolean" then (.[0].delivered | tostring) else error("invalid notification receipt") end') || return 1
   test "$delivered" = false || return 0
   message="AI Quant Lab Agent Paper: date=$trading_date component=$component status=$status simulation=true live_effect=none"
   if test "$component" = review; then
