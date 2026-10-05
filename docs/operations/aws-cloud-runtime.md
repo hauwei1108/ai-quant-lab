@@ -132,6 +132,13 @@ CloudWatch spool；交易、委託及對帳仍以 Go Runtime 的 append-only SQL
 即使得到 long／short，也只回傳驗證結果。恢復排程另走既有零部位／零掛單切版流程。
 當日修復跨日後，唯讀演練可回看最近七日內的已完成日盤；這個明確模式只產生演練
 收據，不能由歷史資料建立正式訊號、交易 Cycle 或委託。
+
+夜盤資料快取必須是成功且來源、日期、商品、隔離與 current／rehearsal 模式相符的
+Session Evidence；錯誤 JSON 或半成品不能因檔案存在而重用。Backtest 完整 reader
+判定損壞的快取最多刷新一次。尚未建立 Signal／Authorization／委託的資料準備失敗，
+在全新 checked-orders Snapshot、canonical reconcile、零曝險 ledger、原 binding 與
+服務／Gate／Live 查核全部通過後，當次維持現金並保留後續 timers；不能拖停隔日。
+證據不明或 open／Risk／Broker 交易失敗仍走原 failure-safety，不能因跨日自動恢復。
 跨日切版的日盤 selector／receiver gate 會在無網路、無秘密、無 Broker 的候選容器重播最近七日內
 最新的 canonical accepted input／proposal；原 Regime 必須仍與原 input 的不可變 market-root 指紋綁定，
 但不宣稱重新完成歷史 Regime shadow。若最近 proposal 屬舊契約，收據明示 `not_observed`；只有

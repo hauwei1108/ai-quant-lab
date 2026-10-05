@@ -360,6 +360,67 @@ class PortfolioRecovery:
         if self.now().strftime("%H:%M") in {"08:46", "08:47", "08:48", "14:59", "15:00", "15:01"}:
             raise RecoveryError("entry_minute_restore_forbidden")
 
+    def night_input_cash(self, trading_date):
+        """Skip only the unsubmitted night entry; never restore or pause timers."""
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", trading_date):
+            raise RecoveryError("cash_trading_date_invalid")
+        # The production caller must already own the tick mutex. Do not let an
+        # unrelated invocation acquire it and declare an in-flight entry cash.
+        if self.runner is subprocess.run:
+            try:
+                inherited, actual = os.fstat(6), (self.host / "portfolio-runtime.lock").stat()
+                if (inherited.st_dev, inherited.st_ino) != (actual.st_dev, actual.st_ino): raise OSError()
+            except OSError: raise RecoveryError("cash_runtime_lock_missing") from None
+        with contextlib.ExitStack() as locks:
+            for name, inherited in (("portfolio-runtime.lock", 6), ("control.lock", 9)):
+                fd = locks.enter_context(self.locks(self.host / name, inherited))
+                if type(fd) is int: self.inherited_fds.append(fd)
+            if self.gate.exists() or self.gate.is_symlink(): raise RecoveryError("recovery_gate_present")
+            before, status = self.bindings()
+            self.flat(status)
+            self.enabled()
+            timers = self.units(PORTFOLIO_TIMERS + LEGACY_TIMERS + TRIAL_TIMERS)
+            services = self.cash_service_state()
+            date = self.command(["docker", "exec", PAPER, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio",
+                "exchange-date", "--repository-root", "/opt/aiql", "--session", "night"], json_result=True)
+            if date.get("status") != "resolved" or date.get("trading_date") != trading_date:
+                raise RecoveryError("cash_session_not_current")
+            reconciled = self.runtime("reconcile", "--session", "night", "--trading-date", trading_date, code="canonical_reconcile_failed")
+            if reconciled.get("status") != "reconciled" or reconciled.get("simulation") is not True or reconciled.get("live_effect") != "none":
+                raise RecoveryError("canonical_reconcile_failed")
+            self.flat(reconciled)
+            snapshot = self.snapshot()
+            if not snapshot["safe_for_resume"]: raise RecoveryError("broker_not_flat_or_orders_unknown")
+            after, status = self.bindings()
+            self.same(before, after)
+            self.flat(status)
+            # Network reads never hold the risk-reduction mutex. The short
+            # final check serializes with safety and rejects any intervening run.
+            with self.locks(self.host / "agent-paper-safety.lock", 7):
+                if self.gate.exists() or self.gate.is_symlink(): raise RecoveryError("recovery_gate_present")
+                self.static_same(before)
+                if self.cash_service_state() != services or self.units(PORTFOLIO_TIMERS + LEGACY_TIMERS + TRIAL_TIMERS) != timers:
+                    raise RecoveryError("portfolio_service_changed")
+                if not dt.timedelta(seconds=-2) <= self.now()-dt.datetime.fromisoformat(snapshot["as_of"]) <= dt.timedelta(seconds=90):
+                    raise RecoveryError("broker_snapshot_not_fresh")
+                if self.gate.exists() or self.gate.is_symlink(): raise RecoveryError("recovery_gate_present")
+                return {"status": "cash", "cash_only_reason": "night_market_input_unavailable", "trading_date": trading_date,
+                    "release_id": before["release_id"], "program_sha256": before["program_sha256"],
+                    "broker_order_created": False, "transaction_authority": False, "future_timers_preserved": True,
+                    "simulation": True, "live_effect": "none"}
+
+    def cash_service_state(self):
+        self.trial_absent()
+        states = self.units(SERVICES)
+        for unit, state in states.items():
+            if state.get("LoadState") != "loaded": raise RecoveryError("portfolio_service_not_idle")
+            if unit == "aiql-portfolio-paper-tick.service":
+                if state.get("ActiveState") not in {"active", "activating", "inactive", "failed"}:
+                    raise RecoveryError("portfolio_service_not_idle")
+            elif state.get("ActiveState") not in {"inactive", "failed"} or state.get("Job", "") not in {"", "0"}:
+                raise RecoveryError("portfolio_service_not_idle")
+        return states
+
     def execute(self, mode, encoded=""):
         if mode not in {"inspect", "verify", "resume"}: raise RecoveryError("recovery_mode_invalid")
         with contextlib.ExitStack() as locks:
@@ -455,7 +516,8 @@ def main():
         except (ValueError, AttributeError, TypeError): mode = "invalid"
     controller = PortfolioRecovery()
     try:
-        print(json.dumps(controller.execute(mode, request), separators=(",", ":")))
+        result = controller.night_input_cash(request) if mode == "input-cash" else controller.execute(mode, request)
+        print(json.dumps(result, separators=(",", ":")))
         return 0
     except RecoveryError as error:
         controller.emit("portfolio.recovery." + mode, error.code)

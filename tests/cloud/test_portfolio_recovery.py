@@ -43,6 +43,10 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.live = "created"
         self.positions = 0
         self.unknown_orders = 0
+        self.active_orders = 0
+        self.pending = False
+        self.day_held = False
+        self.multi_day_held = False
         self.reconcile_failure = False
         self.enable_failure = False
         self.invocation_changed = False
@@ -94,7 +98,7 @@ class PortfolioRecoveryTests(unittest.TestCase):
             pass
         elif "paper-portfolio status" in text:
             output = json.dumps({"status": "observed", "release_id": "fixture-release", "program_sha256": "b" * 64,
-                "day_lane_flat": True, "multi_day_held": False, "pending_order": False, "simulation": True, "live_effect": "none"})
+                "day_lane_flat": not self.day_held, "multi_day_held": self.multi_day_held, "pending_order": self.pending, "simulation": True, "live_effect": "none"})
         elif "simulation-snapshot" in text:
             if self.snapshot_failure:
                 code, output = 6, '{"status":"error","error":{"code":"sdk_unavailable","message":"PRIVATE_SECRET"}}'
@@ -106,7 +110,7 @@ class PortfolioRecoveryTests(unittest.TestCase):
                     "identifiers_redacted": True, "as_of": NOW.isoformat(), "current_total_contracts": self.positions,
                     "positions": [] if self.positions == 0 else [{"quantity": self.positions}],
                     "position_count": self.positions, "orders_verified": True, "order_count": self.unknown_orders,
-                    "active_order_count": 0, "unknown_order_count": self.unknown_orders}
+                    "active_order_count": self.active_orders, "unknown_order_count": self.unknown_orders}
                 raw = json.dumps(snapshot).encode()
                 host_path.parent.mkdir(parents=True, exist_ok=True)
                 host_path.write_bytes(raw)
@@ -148,6 +152,72 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified_not_resumed")
         self.assertTrue(any("reconcile" in c for c in self.calls))
         self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_failed_night_input_is_cash_without_stopping_future_timers(self):
+        self.mode = "active"
+        before = self.context.read_bytes(), self.broker_context.read_bytes()
+        result = self.controller.night_input_cash("2026-10-02")
+        self.assertEqual(result["status"], "cash")
+        self.assertEqual(result["cash_only_reason"], "night_market_input_unavailable")
+        self.assertEqual(before, (self.context.read_bytes(), self.broker_context.read_bytes()))
+        self.assertTrue(any("paper-portfolio reconcile" in " ".join(c) for c in self.calls))
+        self.assertTrue(any("--check-orders" in c for c in self.calls))
+        self.assertFalse(any(c[:2] in (["systemctl", "enable"], ["systemctl", "disable"]) for c in self.calls))
+        self.assertFalse(any("open" in c or "execution-submit" in c for c in self.calls))
+
+    def test_data_cash_rejects_unsafe_accounts_and_stale_bindings(self):
+        self.mode = "active"
+        for key,value in (("positions",1),("active_orders",1),("unknown_orders",1),("pending",True),("day_held",True),("multi_day_held",True),("live","running"),("reconcile_failure",True),("snapshot_failure",True),("change_during_snapshot",True),("trial_active",True),("trial_queued",True)):
+            with self.subTest(key=key):
+                original=getattr(self,key)
+                setattr(self,key,value)
+                with self.assertRaises(self.module.RecoveryError): self.controller.night_input_cash("2026-10-02")
+                setattr(self,key,original)
+                self.invocation_changed=False
+        gate=self.root/"host/RECOVERY_REQUIRES_RECONCILIATION"
+        gate.parent.mkdir(exist_ok=True)
+        gate.write_text("safety")
+        with self.assertRaises(self.module.RecoveryError): self.controller.night_input_cash("2026-10-02")
+        self.assertEqual(gate.read_text(),"safety")
+        gate.unlink()
+        with self.assertRaises(self.module.RecoveryError): self.controller.night_input_cash("2026-10-03")
+
+    def test_cash_network_and_runtime_reads_do_not_hold_safety_mutex(self):
+        self.mode="active"
+        held=[]
+        @contextlib.contextmanager
+        def lock(path,inherited=None):
+            held.append(path.name)
+            try: yield None
+            finally: held.remove(path.name)
+        def run(command,**kwargs):
+            if "simulation-snapshot" in command or "paper-portfolio status" in " ".join(command) or "reconcile" in command:
+                self.assertNotIn("agent-paper-safety.lock",held)
+            return self.run_command(command,**kwargs)
+        self.controller.locks=lock
+        self.controller.runner=run
+        result=self.controller.night_input_cash("2026-10-02")
+        self.assertEqual(result["status"],"cash")
+        self.assertEqual(held,[])
+
+    def test_cash_binding_or_gate_changes_during_snapshot_cannot_succeed(self):
+        self.mode="active"
+        original_runner=self.controller.runner
+        original_context=self.context.read_bytes()
+        for mutation in ("context","gate"):
+            def run(command,**kwargs):
+                result=original_runner(command,**kwargs)
+                if "simulation-snapshot" in command:
+                    if mutation=="context": self.context.write_text(original_context.decode()+"\n")
+                    else:
+                        self.controller.gate.parent.mkdir(exist_ok=True)
+                        self.controller.gate.write_text("safety")
+                return result
+            self.controller.runner=run
+            with self.assertRaises(self.module.RecoveryError): self.controller.night_input_cash("2026-10-02")
+            self.context.write_bytes(original_context)
+            self.controller.gate.unlink(missing_ok=True)
+        self.controller.runner=original_runner
 
     def test_resume_enables_only_original_timers_after_real_snapshot_and_reconcile(self):
         result = self.controller.execute("resume", self.request("resume"))
