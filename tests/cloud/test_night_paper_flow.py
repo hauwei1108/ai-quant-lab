@@ -96,6 +96,7 @@ portfolio_night_input_cash() {
  printf '{"status":"cash","cash_only_reason":"night_market_input_unavailable","broker_order_created":false,"transaction_authority":false,"simulation":true,"live_effect":"none"}'
 }
 require_night_input_rehearsal() { :; }
+acquire_portfolio_input_lock() { :; }
 historical_night_exchange_date() { printf '2026-09-29'; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
             env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date)
@@ -178,6 +179,25 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         self.assertNotEqual(result.returncode,0)
         self.assertIn("ORDER_ATTEMPT",trace)
         self.assertNotIn("cash-proof:",trace)
+
+    @unittest.skipIf(os.name=="nt", "Native Linux flock semantics")
+    def test_rehearsal_cannot_delete_another_night_cache_writer(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text()
+        start=source.index("acquire_portfolio_input_lock() {")
+        function=source[start:source.index("\nportfolio_night_input_rehearsal() {",start)]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            cache=root/"evidence.json"
+            cache.write_text("successful-first-request")
+            prefix='set -euo pipefail\nPORTFOLIO_RUNTIME_LOCK="'+str(root/"portfolio.lock")+'"\n'+function+'\nacquire_portfolio_input_lock\n'
+            writer=subprocess.Popen([BASH,"-c",prefix+'printf "locked\\n"; read -r release'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            try:
+                self.assertEqual(writer.stdout.readline().strip(),"locked")
+                contender=subprocess.run([BASH,"-c",prefix+'rm -f "'+str(cache)+'"'],capture_output=True,text=True,timeout=3)
+                self.assertNotEqual(contender.returncode,0)
+                self.assertEqual(cache.read_text(),"successful-first-request")
+            finally:
+                writer.communicate("release\n",timeout=3)
 
     def test_data_failure_with_unknown_safety_still_fails(self):
         result,trace,files=self.run_night(signal("Bull","long"),failure="unsafe_cash")

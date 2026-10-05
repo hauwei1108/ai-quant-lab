@@ -3,6 +3,7 @@ set -euo pipefail
 RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 CONTROL_LOCK=/var/lib/aiql-host/control.lock
 SAFETY_LOCK=/var/lib/aiql-host/agent-paper-safety.lock
+PORTFOLIO_RUNTIME_LOCK=/var/lib/aiql-host/portfolio-runtime.lock
 test -r /etc/aiql/agent-paper.env || { echo "Agent Paper Host configuration is unavailable" >&2; exit 1; }
 set -a
 # Static CloudFormation identifiers only; this file never contains credentials.
@@ -516,8 +517,20 @@ raise SystemExit(1)
 PY
 }
 
+acquire_portfolio_input_lock() {
+  # All readers/writers of the shared night cache use the tick mutex. Reuse an
+  # inherited descriptor without unlocking it; rehearsal never waits on a tick.
+  if test -e /proc/$$/fd/6 && test /proc/$$/fd/6 -ef "$PORTFOLIO_RUNTIME_LOCK"; then
+    flock -x -n 6
+  else
+    exec 6>"$PORTFOLIO_RUNTIME_LOCK"
+    flock -x -n 6
+  fi
+}
+
 portfolio_night_input_rehearsal() {
   local signal_date="$1" trading_date raw image
+  acquire_portfolio_input_lock || return 1
   require_night_input_rehearsal "$signal_date" || return 1
   install_agent_paper_logging || true
   trading_date=$(historical_night_exchange_date "$signal_date") || return 1
@@ -3067,7 +3080,7 @@ case "$action" in
     require_healthy_paper
     ;;
   portfolio-tick|portfolio-day-open|portfolio-night-open|portfolio-poll|portfolio-close|portfolio-finalize)
-    exec 6>/var/lib/aiql-host/portfolio-runtime.lock
+    exec 6>"$PORTFOLIO_RUNTIME_LOCK"
     flock -x 6
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
