@@ -25,7 +25,7 @@ def signal(regime="Bull", side="flat"):
 
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class NightPaperFlowTests(unittest.TestCase):
-    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29"):
+    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29", cache=None):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         start=source.index("paper_night_stage() {") if "paper_night_stage() {" in source else source.index("portfolio_night_open() {")
         functions=source[start:source.index("\nportfolio_tick() {",start)]
@@ -35,6 +35,10 @@ class NightPaperFlowTests(unittest.TestCase):
             (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
             (root/"runtime-context.json").write_text('{"operational_release_id":"fixture-release"}')
             functions=functions.replace("/srv/aiql/",root.as_posix()+"/")
+            if cache is not None:
+                evidence=root/"paper/workspace/data/market/session-evidence/tmf-2026-09-24-fixture-release.json"
+                evidence.parent.mkdir(parents=True)
+                evidence.write_text(json.dumps(cache))
             script=r'''set -euo pipefail
 PAPER_CONTAINER=isolated
 RUNTIME_CONTEXT_HOST="$TEST_ROOT/runtime-context.json"
@@ -68,21 +72,31 @@ docker() {
       printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok","data":{"source":"sinopac_shioaji","source_environment":"production_market_data","product":"TMF","read_only":true,"account_queries":false,"order_effect":"none","contracts":[{"code":"TMFJ6","delivery_month":"202610","canonical_contract":"TMF202610"},{"code":"TMFK6","delivery_month":"202611","canonical_contract":"TMF202611"}]}}\n'
     fi;;
   *'quant-host-tool market session-evidence'*)
-    if test "$FAILURE" = market; then printf 'PRIVATE_STDERR' >&2; printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 4; fi
+    if test "$FAILURE" = market || test "$FAILURE" = unsafe_cash; then printf 'PRIVATE_STDERR' >&2; printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 4; fi
     if test "$FAILURE" = market_zero_exit; then printf '{"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}'; return 0; fi
     if test "$FAILURE" = gapped_contracts; then printf '{"status":"error","error":{"code":"contract_pair_not_adjacent","message":"PRIVATE_SECRET"}}'; return 4; fi
     printf 'SDK PRIVATE CONNECTION EVENT\n{"status":"ok"}\n';;
   *'/market.py session-evidence'*) printf '{"status":"error","error":{"code":"secret_unavailable"}}'; return 3;;
   *'/backtest.py signal'*)
+    if test "$FAILURE" = corrupt_cache && test ! -f "$TEST_ROOT/refreshed"; then
+      touch "$TEST_ROOT/refreshed"
+      printf '{"status":"error","error":{"code":"operational_session_evidence_hash_mismatch"}}'; return 4
+    fi
     if test "$FAILURE" = signal; then printf '{"status":"error","error":{"code":"operational_session_evidence_invalid","message":"PRIVATE_SECRET"}}'; return 4; fi
     printf '%s' "$RAW";;
-  *'paper-portfolio open '*) printf 'ORDER_ATTEMPT\n' >>"$TRACE";;
+  *'paper-portfolio open '*) printf 'ORDER_ATTEMPT\n' >>"$TRACE"; test "$FAILURE" != open;;
   *) printf 'UNEXPECTED\n' >>"$TRACE"; return 99;;
  esac
 }
 ''' + functions + r'''
 paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
+portfolio_night_input_cash() {
+ printf 'cash-proof:%s\n' "$*" >>"$TRACE"
+ test "$FAILURE" != unsafe_cash || return 1
+ printf '{"status":"cash","cash_only_reason":"night_market_input_unavailable","broker_order_created":false,"transaction_authority":false,"simulation":true,"live_effect":"none"}'
+}
 require_night_input_rehearsal() { :; }
+acquire_portfolio_input_lock() { :; }
 historical_night_exchange_date() { printf '2026-09-29'; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
             env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date)
@@ -125,9 +139,71 @@ historical_night_exchange_date() { printf '2026-09-29'; }
     def test_invalid_or_ineligible_entries_never_reach_open(self):
         for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown"),signal("PRIVATE_SECRET","flat")):
             result,trace,files=self.run_night(payload)
-            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.returncode,0,result.stderr+trace)
+            self.assertIn('"cash_only_reason":"night_market_input_unavailable"',result.stdout)
+            self.assertIn("cash-proof:",trace)
             self.assertNotIn("ORDER_ATTEMPT",trace)
             self.assertEqual(files,0)
+
+    def test_failed_evidence_cache_is_refetched_before_signal(self):
+        for cache in ({"status":"error","error":{"code":"internal_error"}}, {}, {"status":"ok","data":{"date":"2026-09-23"}}):
+            result,trace,files=self.run_night(signal("Bull","flat"),cache=cache)
+            self.assertEqual(result.returncode,0,result.stderr+trace)
+            self.assertIn("quant-host-tool market session-evidence",trace)
+            self.assertNotIn("ORDER_ATTEMPT",trace)
+
+    def valid_cache(self, historical=False):
+        return {"tool":"market","command":"session-evidence","status":"ok","data":{
+            "date":"2026-09-24","product":"TMF","session":"day","source":"sinopac_shioaji",
+            "source_environment":"production_market_data","session_complete":True,"read_only":True,
+            "account_queries":False,"subscribe_trade":False,"order_effect":"none",
+            "historical_rehearsal":historical,"contracts":[{},{}]}}
+
+    def test_good_current_cache_is_reused_and_replay_cache_cannot_enter(self):
+        result,trace,_=self.run_night(signal("Bull","flat"),cache=self.valid_cache())
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertNotIn("quant-host-tool market session-evidence",trace)
+        result,trace,_=self.run_night(signal("Bull","flat"),cache=self.valid_cache(True))
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertIn("quant-host-tool market session-evidence",trace)
+
+    def test_corrupt_header_valid_cache_gets_only_one_refresh(self):
+        result,trace,_=self.run_night(signal("Bull","flat"),failure="corrupt_cache",cache=self.valid_cache())
+        self.assertEqual(result.returncode,0,result.stderr+trace)
+        self.assertEqual(trace.count("quant-host-tool market session-evidence"),1)
+        self.assertEqual(trace.count("/backtest.py signal"),2)
+        self.assertNotIn("cash-proof:",trace)
+
+    def test_order_failure_still_fails_without_data_cash(self):
+        result,trace,_=self.run_night(signal("Bull","long"),failure="open")
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("ORDER_ATTEMPT",trace)
+        self.assertNotIn("cash-proof:",trace)
+
+    @unittest.skipIf(os.name=="nt", "Native Linux flock semantics")
+    def test_rehearsal_cannot_delete_another_night_cache_writer(self):
+        source=(ROOT/"deploy/host/aiql-agent-paper").read_text()
+        start=source.index("acquire_portfolio_input_lock() {")
+        function=source[start:source.index("\nportfolio_night_input_rehearsal() {",start)]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            cache=root/"evidence.json"
+            cache.write_text("successful-first-request")
+            prefix='set -euo pipefail\nPORTFOLIO_RUNTIME_LOCK="'+str(root/"portfolio.lock")+'"\n'+function+'\nacquire_portfolio_input_lock\n'
+            writer=subprocess.Popen([BASH,"-c",prefix+'printf "locked\\n"; read -r release'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            try:
+                self.assertEqual(writer.stdout.readline().strip(),"locked")
+                contender=subprocess.run([BASH,"-c",prefix+'rm -f "'+str(cache)+'"'],capture_output=True,text=True,timeout=3)
+                self.assertNotEqual(contender.returncode,0)
+                self.assertEqual(cache.read_text(),"successful-first-request")
+            finally:
+                writer.communicate("release\n",timeout=3)
+
+    def test_data_failure_with_unknown_safety_still_fails(self):
+        result,trace,files=self.run_night(signal("Bull","long"),failure="unsafe_cash")
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("cash-proof:",trace)
+        self.assertNotIn("ORDER_ATTEMPT",trace)
 
     def test_night_input_rehearsal_never_reconciles_or_opens_even_with_entry_signal(self):
         for side in ("flat","long","short"):
@@ -144,7 +220,8 @@ historical_night_exchange_date() { printf '2026-09-29'; }
     def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
         for failure in ("contracts","gapped_contracts","market","market_zero_exit","signal"):
             result,trace,files=self.run_night(signal("Bull","long"),failure=failure)
-            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.returncode,0,result.stderr+trace)
+            self.assertIn('"cash_only_reason":"night_market_input_unavailable"',result.stdout)
             self.assertNotIn("ORDER_ATTEMPT",trace)
             self.assertNotIn("PRIVATE_SECRET",result.stdout+result.stderr)
             self.assertNotIn("PRIVATE_STDERR",result.stdout+result.stderr)

@@ -3,6 +3,7 @@ set -euo pipefail
 RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 CONTROL_LOCK=/var/lib/aiql-host/control.lock
 SAFETY_LOCK=/var/lib/aiql-host/agent-paper-safety.lock
+PORTFOLIO_RUNTIME_LOCK=/var/lib/aiql-host/portfolio-runtime.lock
 test -r /etc/aiql/agent-paper.env || { echo "Agent Paper Host configuration is unavailable" >&2; exit 1; }
 set -a
 # Static CloudFormation identifiers only; this file never contains credentials.
@@ -274,7 +275,7 @@ paper_host_tool_json() {
 }
 
 portfolio_night_signal() {
-  local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw tool_exit_code
+  local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw tool_exit_code cached=false refresh=0
   local -a evidence_args
   release=$(jq -er '.operational_release_id | select(test("^[A-Za-z0-9._:-]{1,128}$"))' "$RUNTIME_CONTEXT_HOST") || return 1
   if instrument=$(paper_host_tool_json broker simulation-instrument \
@@ -322,7 +323,26 @@ portfolio_night_signal() {
     }
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
   evidence_container="/opt/aiql/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
-  if ! test -s "$evidence_host"; then
+  # Failed CLI requests also write --output. Existence alone is not evidence.
+  # Replay may consume completed current evidence, but current entry must never
+  # consume a historical-rehearsal artifact.
+  if test -s "$evidence_host" && test ! -L "$evidence_host" && jq -e --arg day "$signal_date" --arg mode "$evidence_mode" '
+      .tool=="market" and .command=="session-evidence" and .status=="ok" and
+      .data.date==$day and .data.product=="TMF" and .data.session=="day" and
+      .data.source=="sinopac_shioaji" and .data.source_environment=="production_market_data" and
+      .data.session_complete==true and .data.read_only==true and .data.account_queries==false and
+      .data.subscribe_trade==false and .data.order_effect=="none" and
+      (.data.historical_rehearsal | type)=="boolean" and
+      ($mode=="historical-rehearsal" or .data.historical_rehearsal==false) and
+      (.data.contracts | type=="array" and length==2)
+    ' "$evidence_host" >/dev/null 2>&1; then
+    cached=true
+  else
+    test ! -L "$evidence_host" || return 1
+    rm -f "$evidence_host" || return 1
+  fi
+  while :; do
+  if test "$cached" != true; then
     evidence_args=(market session-evidence \
       --product TMF --near-contract "$near_contract" --next-contract "$next_contract" --date "$signal_date" \
       --context /opt/aiql/workspace/automation/agent-paper-market-context.json --output "$evidence_container")
@@ -336,6 +356,8 @@ portfolio_night_signal() {
     else
       tool_exit_code=$?
       paper_night_stage night_session_evidence failed "$trading_date" "$evidence" "$tool_exit_code" "$evidence_mode"
+      # Only this request owns the newly written failure/partial artifact.
+      rm -f "$evidence_host"
       return 1
     fi
   fi
@@ -347,8 +369,20 @@ portfolio_night_signal() {
   else
     tool_exit_code=$?
     paper_night_stage night_signal failed "$trading_date" "$raw" "$tool_exit_code" "$evidence_mode"
+    if test "$cached" = true && test "$refresh" -eq 0 && printf '%s' "$raw" | jq -e '
+        .status=="error" and (.error.code=="operational_session_evidence_invalid" or
+        .error.code=="operational_session_evidence_incomplete" or
+        .error.code=="operational_session_evidence_hash_mismatch" or
+        .error.code=="operational_session_evidence_aggregate_mismatch")' >/dev/null 2>&1; then
+      rm -f "$evidence_host" || return 1
+      cached=false
+      refresh=1
+      continue
+    fi
     return 1
   fi
+  break
+  done
   if ! printf '%s' "$raw" | jq -e --arg day "$signal_date" --arg delivery "$delivery" '
     .status=="ok" and .data.strategy_id=="tmf-day-price-shock-night-reversal" and .data.strategy_version=="0.2.0" and
     .data.signal.as_of==$day and (.data.signal.raw_signal=="long" or .data.signal.raw_signal=="short" or .data.signal.raw_signal=="flat") and
@@ -366,6 +400,11 @@ portfolio_night_signal() {
   printf '%s\n' "$raw"
 }
 
+portfolio_night_input_cash() {
+  test -f /usr/local/bin/portfolio_recovery.py || return 1
+  python3 -B /usr/local/bin/portfolio_recovery.py input-cash "$1"
+}
+
 portfolio_night_open() {
   local signal_date trading_date program signal_host signal_container raw signal_side observed temporary signal_sha
   signal_date=$(TZ=Asia/Taipei date +%F)
@@ -375,7 +414,16 @@ portfolio_night_open() {
   # Reconciliation already has canonical failure evidence. Do not delay the
   # independent safety handler to produce an additional Host diagnostic.
   portfolio_runtime_call reconcile night "$trading_date" >/dev/null || return 1
-  raw=$(portfolio_night_signal "$signal_date" "$trading_date") || return 1
+  if raw=$(portfolio_night_signal "$signal_date" "$trading_date"); then
+    :
+  else
+    # This branch precedes every signal write, Risk authorization and open.
+    # A new account/ledger proof is mandatory; generic safety is unchanged.
+    raw=$(portfolio_night_input_cash "$trading_date") || return 1
+    paper_night_stage night_cash succeeded "$trading_date"
+    printf '%s\n' "$raw"
+    return 0
+  fi
   signal_side=$(printf '%s' "$raw" | jq -er '.data.signal.raw_signal | select(.=="long" or .=="short" or .=="flat")') || return 1
   signal_sha=$(printf '%s' "$raw" | sha256sum | awk '{print $1}')
   timeout --signal=TERM --kill-after=1s 3s docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-portfolio observe-night-signal \
@@ -469,8 +517,20 @@ raise SystemExit(1)
 PY
 }
 
+acquire_portfolio_input_lock() {
+  # All readers/writers of the shared night cache use the tick mutex. Reuse an
+  # inherited descriptor without unlocking it; rehearsal never waits on a tick.
+  if test -e /proc/$$/fd/6 && test /proc/$$/fd/6 -ef "$PORTFOLIO_RUNTIME_LOCK"; then
+    flock -x -n 6
+  else
+    exec 6>"$PORTFOLIO_RUNTIME_LOCK"
+    flock -x -n 6
+  fi
+}
+
 portfolio_night_input_rehearsal() {
   local signal_date="$1" trading_date raw image
+  acquire_portfolio_input_lock || return 1
   require_night_input_rehearsal "$signal_date" || return 1
   install_agent_paper_logging || true
   trading_date=$(historical_night_exchange_date "$signal_date") || return 1
@@ -3020,7 +3080,7 @@ case "$action" in
     require_healthy_paper
     ;;
   portfolio-tick|portfolio-day-open|portfolio-night-open|portfolio-poll|portfolio-close|portfolio-finalize)
-    exec 6>/var/lib/aiql-host/portfolio-runtime.lock
+    exec 6>"$PORTFOLIO_RUNTIME_LOCK"
     flock -x 6
     test ! -e "$RECOVERY_GATE" || { echo "Paper recovery requires Broker reconciliation" >&2; exit 1; }
     require_healthy_paper
