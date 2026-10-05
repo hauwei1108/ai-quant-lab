@@ -228,6 +228,8 @@ type dashboardData struct {
 // implementation so the same persisted Evidence cannot acquire divergent
 // meaning through separate loading paths.
 type evidenceSnapshot struct {
+	ctx                context.Context
+	cache              *projectionCache
 	mode               Mode
 	repositoryRoot     string
 	runtimeEvents      []runtimeEvent
@@ -253,7 +255,8 @@ func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, e
 	if err != nil {
 		return dashboardData{}, err
 	}
-	return snapshot.forDate(date), nil
+	data := snapshot.forDate(date)
+	return data, ctx.Err()
 }
 
 // loadEvidence is the one SQLite acquisition implementation for the
@@ -309,9 +312,20 @@ func (r *Reader) loadEvidence(ctx context.Context, tradingDate string) (evidence
 	if !configured {
 		warnings = appendUnique(warnings, "operation_log_not_configured")
 	}
-	audits, auditWarnings := extractAudits(events)
+	for index := range events {
+		if err := ctx.Err(); err != nil {
+			return evidenceSnapshot{}, err
+		}
+		events[index].projection = prepareEventProjection(events[index])
+	}
+	audits, auditWarnings := extractAudits(ctx, events)
+	if err := ctx.Err(); err != nil {
+		return evidenceSnapshot{}, err
+	}
 	warnings = append(warnings, auditWarnings...)
 	return evidenceSnapshot{
+		ctx:                ctx,
+		cache:              &projectionCache{days: map[string]dashboardData{}},
 		mode:               r.mode,
 		repositoryRoot:     r.repositoryRoot,
 		runtimeEvents:      events,
@@ -868,6 +882,7 @@ func pnlUnknownFields(p pnlData) []string {
 }
 
 type runtimeEvent struct {
+	projection        *eventProjection
 	sequence          int64
 	eventID           string
 	eventType         string
@@ -968,16 +983,22 @@ func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, [
 	if err = rows.Err(); err != nil {
 		return nil, false, warnings, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
 	}
-	valid := verifyRuntimeEventChain(events)
+	valid := verifyRuntimeEventChain(ctx, events)
+	if err := ctx.Err(); err != nil {
+		return nil, false, nil, err
+	}
 	if !valid {
 		warnings = appendUnique(warnings, "runtime_event_chain_invalid")
 	}
 	return events, valid, warnings, nil
 }
 
-func verifyRuntimeEventChain(events []runtimeEvent) bool {
+func verifyRuntimeEventChain(ctx context.Context, events []runtimeEvent) bool {
 	previous := ""
 	for index, event := range events {
+		if ctx.Err() != nil {
+			return false
+		}
 		if event.sequence <= 0 || index > 0 && event.sequence <= events[index-1].sequence || event.createdAt.IsZero() || event.previousEventHash != previous {
 			return false
 		}
@@ -1193,12 +1214,15 @@ type auditCycle struct {
 	realized, fees              float64
 }
 
-func extractAudits(events []runtimeEvent) (auditData, []string) {
+func extractAudits(ctx context.Context, events []runtimeEvent) (auditData, []string) {
 	result := auditData{completedIDs: map[string]bool{}}
 	tmfGrouped := map[string][]auditRecordEntry{}
 	fallbackGrouped := map[string][]auditRecordEntry{}
 	warnings := []string{}
 	for _, event := range events {
+		if ctx.Err() != nil {
+			break
+		}
 		switch event.eventType {
 		case "tmf.audit":
 			result.hasAny = true
@@ -1252,6 +1276,9 @@ func extractAudits(events []runtimeEvent) (auditData, []string) {
 		cycleIDs[cycleID] = true
 	}
 	for cycleID := range cycleIDs {
+		if ctx.Err() != nil {
+			break
+		}
 		entries := tmfGrouped[cycleID]
 		if len(entries) == 0 {
 			entries = fallbackGrouped[cycleID]
@@ -1428,13 +1455,19 @@ type agentEvent struct {
 	sequence                          int64
 }
 
-func extractAgentData(events []runtimeEvent, operations []operationEvent, date string) agentData {
+func extractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
+		if ctx.Err() != nil {
+			return data
+		}
 		agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, stage: event.stage, status: event.status, at: event.at, source: "operation_log", details: event.details, sequence: event.sequence})
 	}
 	for _, event := range events {
+		if ctx.Err() != nil {
+			return data
+		}
 		if !runtimeEventBelongsToDate(event, date) {
 			continue
 		}
@@ -1494,7 +1527,7 @@ func extractAgentData(events []runtimeEvent, operations []operationEvent, date s
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.collectPortfolio(events, date)
+	data.collectPortfolio(ctx, events, date)
 	return data
 }
 
@@ -1971,6 +2004,9 @@ func stateTimelineStage(state string) (TimelineStage, time.Time, string, string,
 }
 
 func runtimeEventBelongsToDate(event runtimeEvent, date string) bool {
+	if event.projection != nil {
+		return event.projection.belongsDate != "" && event.projection.belongsDate == date
+	}
 	if observation, ok := brokerProfitLossFromEvent(event); ok {
 		return observation.tradingDate == date
 	}

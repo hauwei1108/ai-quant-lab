@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestPortfolioProjectionUsesExchangeCycleDateAndKeepsNetPNL(t *testing.T) {
 		portfolioDashboardEvent(t, 2, closed, "confirmed_close", closedLedger, opsruntime.PortfolioLedgerUpdate{CycleID: "agent-paper-20260921", Close: &close}),
 		portfolioDashboardEvent(t, 3, time.Date(2026, 9, 21, 13, 45, 0, 0, zone), "completed_trading_date", opsruntime.PortfolioLedger{Revision: 4, State: closedLedger.State}, opsruntime.PortfolioLedgerUpdate{CycleID: "agent-paper-20260921", TradingDate: "2026-09-21"}),
 	}
-	agent := extractAgentData(events, nil, "2026-09-21")
+	agent := extractAgentData(context.Background(), events, nil, "2026-09-21")
 	data := dashboardData{tradingDate: "2026-09-21", runtimeEvents: events, runtimeChainValid: true, agent: agent}
 	data.position = data.choosePosition()
 	pnl := data.pnl()
@@ -43,13 +44,13 @@ func TestPortfolioProjectionUsesExchangeCycleDateAndKeepsNetPNL(t *testing.T) {
 	legacyDetails := map[string]any{"trading_date": "2026-09-21", "ledger_available": true, "ambiguous_cycle_tags": false, "simulation": true, "production_accessed": false, "read_only": true, "source_operation": "list_profit_loss_and_list_trades", "strategy_attribution": "not_inferred", "fills": []any{}, "records": []any{}, "round_trip": nil}
 	legacyPayload, _ := json.Marshal(map[string]any{"agent_paper_state_schema_version": 1, "state": "broker_profit_loss_observed", "details": legacyDetails})
 	mixed := append(append([]runtimeEvent{}, events...), runtimeEvent{sequence: 4, eventType: "paper.agent_session.state", payload: string(legacyPayload), createdAt: closed})
-	mixedData := dashboardData{tradingDate: "2026-09-21", runtimeEvents: mixed, runtimeChainValid: true, agent: extractAgentData(mixed, nil, "2026-09-21")}
+	mixedData := dashboardData{tradingDate: "2026-09-21", runtimeEvents: mixed, runtimeChainValid: true, agent: extractAgentData(context.Background(), mixed, nil, "2026-09-21")}
 	mixedData.position = mixedData.choosePosition()
 	mixedPNL := mixedData.pnl()
 	if mixedPNL.source != "portfolio_ledger" || mixedPNL.evidenceStatus != "observed" || mixedPNL.todayNet == nil || *mixedPNL.todayNet != 840 {
 		t.Fatalf("legacy broker metadata obscured Portfolio evidence: %+v", mixedPNL)
 	}
-	older := dashboardData{tradingDate: "2026-09-22", runtimeEvents: events, runtimeChainValid: true, agent: extractAgentData(events, nil, "2026-09-22")}
+	older := dashboardData{tradingDate: "2026-09-22", runtimeEvents: events, runtimeChainValid: true, agent: extractAgentData(context.Background(), events, nil, "2026-09-22")}
 	older.position = older.choosePosition()
 	olderPNL := older.pnl()
 	if olderPNL.todayRealized != nil || olderPNL.todayFees != nil || olderPNL.todayNet != nil || olderPNL.evidenceStatus != "unavailable" || olderPNL.source != "portfolio_ledger" {
@@ -58,7 +59,7 @@ func TestPortfolioProjectionUsesExchangeCycleDateAndKeepsNetPNL(t *testing.T) {
 	legacyNextDetails := map[string]any{"trading_date": "2026-09-22", "ledger_available": true, "ambiguous_cycle_tags": false, "simulation": true, "production_accessed": false, "read_only": true, "source_operation": "list_profit_loss_and_list_trades", "strategy_attribution": "not_inferred", "fills": []any{}, "records": []any{}, "round_trip": nil}
 	legacyNextPayload, _ := json.Marshal(map[string]any{"agent_paper_state_schema_version": 1, "state": "broker_profit_loss_observed", "details": legacyNextDetails})
 	legacyNextEvents := append(append([]runtimeEvent{}, events...), runtimeEvent{sequence: 4, eventType: "paper.agent_session.state", payload: string(legacyNextPayload), createdAt: time.Date(2026, 9, 22, 13, 45, 0, 0, zone)})
-	legacyNext := dashboardData{tradingDate: "2026-09-22", runtimeEvents: legacyNextEvents, runtimeChainValid: true, agent: extractAgentData(legacyNextEvents, nil, "2026-09-22")}
+	legacyNext := dashboardData{tradingDate: "2026-09-22", runtimeEvents: legacyNextEvents, runtimeChainValid: true, agent: extractAgentData(context.Background(), legacyNextEvents, nil, "2026-09-22")}
 	legacyNext.position = legacyNext.choosePosition()
 	legacyNextPNL := legacyNext.pnl()
 	if legacyNextPNL.source != "broker_profit_loss_report" || legacyNextPNL.evidenceStatus != "observed" || legacyNextPNL.todayRealized == nil || *legacyNextPNL.todayRealized != 0 {
@@ -67,7 +68,7 @@ func TestPortfolioProjectionUsesExchangeCycleDateAndKeepsNetPNL(t *testing.T) {
 	partialDetails := map[string]any{"trading_date": "2026-09-22", "ledger_available": true, "ambiguous_cycle_tags": false, "simulation": true, "production_accessed": false, "read_only": true, "source_operation": "list_profit_loss_and_list_trades", "strategy_attribution": "not_inferred", "fills": []map[string]any{{"client_order_id": "agent-paper-20260922-entry"}}, "records": []any{}, "round_trip": nil}
 	partialPayload, _ := json.Marshal(map[string]any{"agent_paper_state_schema_version": 1, "state": "broker_profit_loss_observed", "details": partialDetails})
 	partialEvents := append(append([]runtimeEvent{}, events...), runtimeEvent{sequence: 4, eventType: "paper.agent_session.state", payload: string(partialPayload), createdAt: time.Date(2026, 9, 22, 13, 45, 0, 0, zone)})
-	partialDay := dashboardData{tradingDate: "2026-09-22", runtimeEvents: partialEvents, runtimeChainValid: true, agent: extractAgentData(partialEvents, nil, "2026-09-22")}
+	partialDay := dashboardData{tradingDate: "2026-09-22", runtimeEvents: partialEvents, runtimeChainValid: true, agent: extractAgentData(context.Background(), partialEvents, nil, "2026-09-22")}
 	partialDay.position = partialDay.choosePosition()
 	partialPNL := partialDay.pnl()
 	if partialPNL.source != "broker_profit_loss_report" || partialPNL.evidenceStatus != "partial" || partialPNL.todayRealized != nil {

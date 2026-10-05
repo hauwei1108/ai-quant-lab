@@ -25,10 +25,14 @@ function requestErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message === "authentication_required") {
     return "需要重新登入";
   }
+  if (error instanceof Error && ["request_timeout", "request_504"].includes(error.message)) {
+    return "讀取逾時，請重新整理再試";
+  }
   return "目前無法讀取資料，請稍後再試";
 }
 
 export function useOverviewData(
+  enabled: boolean,
   tradingDate: string,
   refreshNonce: number,
 ): AsyncState<{
@@ -42,6 +46,7 @@ export function useOverviewData(
     }>
   >(emptyState);
   useEffect(() => {
+    if (!enabled) return undefined;
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     Promise.allSettled([
@@ -74,7 +79,7 @@ export function useOverviewData(
       });
     });
     return () => controller.abort();
-  }, [tradingDate, refreshNonce]);
+  }, [enabled, tradingDate, refreshNonce]);
   return state;
 }
 
@@ -97,7 +102,11 @@ export function usePerformanceData(
       range === "custom" ? to : undefined,
       controller.signal,
     )
-      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
@@ -126,7 +135,11 @@ export function useTradesData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadTrades(range, undefined, undefined, strategyID, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
@@ -154,7 +167,11 @@ export function useStrategiesData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadStrategies(range, undefined, undefined, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({
@@ -182,7 +199,11 @@ export function useOperationsData(
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, error: null }));
     loadOperations(range, undefined, undefined, controller.signal)
-      .then((data) => setState({ data, loading: false, error: null, fetchedAt: Date.now() }))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({

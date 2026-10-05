@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ type portfolioLedgerPayload struct {
 	Transition opsruntime.PortfolioLedgerUpdate `json:"transition"`
 }
 
-func (d *agentData) collectPortfolio(events []runtimeEvent, requestedDate string) {
+func (d *agentData) collectPortfolio(ctx context.Context, events []runtimeEvent, requestedDate string) {
 	var latest opsruntime.PortfolioLedger
 	var previous opsruntime.PortfolioLedger
 	var latestAccount *multidaypaper.AccountSnapshot
@@ -37,6 +38,9 @@ func (d *agentData) collectPortfolio(events []runtimeEvent, requestedDate string
 	pnl := &portfolioPNL{}
 	found := false
 	for _, event := range events {
+		if ctx.Err() != nil {
+			return
+		}
 		if event.eventType != "paper.portfolio_ledger" {
 			continue
 		}
