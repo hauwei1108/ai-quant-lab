@@ -61,7 +61,7 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 		HistoryMeta:     meta,
 		ObservedDates:   append([]string(nil), dates...),
 		EvidenceSources: snapshot.evidenceSources(),
-	}, nil
+	}, ctx.Err()
 }
 
 // HistoricalPerformance returns date-granular realized P&L evidence and
@@ -88,6 +88,9 @@ func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryReque
 	observations := ObservationSummary{}
 	cumulative := 0.0
 	for _, date := range dates {
+		if snapshot.canceled() {
+			break
+		}
 		dayRows := filterHistoricalTrades(rows, date, request)
 		projection := snapshot.projectDay(date, dayRows)
 		if projection.status != HistoryDataEmpty {
@@ -153,7 +156,7 @@ func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryReque
 	}
 	unknown := performanceUnknownFields(metrics)
 	meta := snapshot.historyMeta(window, dates, totalPartial > 0 || partialDays, unknown...)
-	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points, Observations: observations}, nil
+	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points, Observations: observations}, ctx.Err()
 }
 
 func performanceUnknownFields(metrics PerformanceMetrics) []string {
@@ -217,6 +220,9 @@ func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (
 	}
 	partialDays := partial > 0
 	for _, date := range window.dates() {
+		if snapshot.canceled() {
+			break
+		}
 		if snapshot.projectDay(date, filterHistoricalTrades(rows, date, request)).status == HistoryDataPartial {
 			partialDays = true
 		}
@@ -226,7 +232,7 @@ func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (
 	if len(window.dates()) > 0 && meta.DataStatus != HistoryDataEmpty {
 		totalPtr, verifiedPtr, partialPtr = intPtr(total), intPtr(verified), intPtr(partial)
 	}
-	return HistoricalTradesResponse{HistoryMeta: meta, Trades: visible, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}, nil
+	return HistoricalTradesResponse{HistoryMeta: meta, Trades: visible, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}, ctx.Err()
 }
 
 // HistoricalStrategies aggregates strategy usage and only verified trade
@@ -241,7 +247,8 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
-	rows := filterHistoricalTradesInWindow(snapshot.historicalTrades(), window, request)
+	allRows := snapshot.historicalTrades()
+	rows := filterHistoricalTradesInWindow(allRows, window, request)
 	identities := snapshot.strategyIdentities()
 	uses := snapshot.strategyUses(identities, window, request)
 	type aggregate struct {
@@ -334,7 +341,10 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 	_, partialRows := countTradeCompleteness(rows)
 	partialDays := partialRows > 0 || unknownStrategy > 0
 	for _, date := range window.dates() {
-		if snapshot.projectDay(date, filterHistoricalTrades(snapshot.historicalTrades(), date, request)).status == HistoryDataPartial {
+		if snapshot.canceled() {
+			break
+		}
+		if snapshot.projectDay(date, filterHistoricalTrades(allRows, date, request)).status == HistoryDataPartial {
 			partialDays = true
 		}
 	}
@@ -343,7 +353,11 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 	if meta.DataStatus == HistoryDataEmpty {
 		unknownPtr = nil
 	}
-	return HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}, nil
+	if err := ctx.Err(); err != nil {
+		return HistoricalStrategiesResponse{}, err
+	}
+	result := HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}
+	return result, ctx.Err()
 }
 
 // HistoricalOperations exposes the technical drill-down only.  It is kept
@@ -360,6 +374,9 @@ func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryReques
 	}
 	events := make([]HistoricalOperation, 0)
 	for _, date := range window.dates() {
+		if snapshot.canceled() {
+			break
+		}
 		data := snapshot.forDate(date)
 		for _, event := range data.timeline() {
 			events = append(events, HistoricalOperation{ID: event.ID, TradingDate: date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source})
@@ -378,7 +395,7 @@ func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryReques
 	if meta.DataStatus != HistoryDataEmpty && len(window.dates()) > 0 {
 		totalPtr = intPtr(len(events))
 	}
-	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, nil
+	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()
 }
 
 // HistoricalDay composes the existing daily views with the historical trade
@@ -431,7 +448,7 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 		Session:      session,
 		Review:       dailyReviewForDate(snapshot.runtimeEvents, date),
 		LatestReview: latestDailyReview(snapshot.runtimeEvents),
-	}, nil
+	}, ctx.Err()
 }
 
 func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNLResponse, TimelineResponse, SystemStatusResponse) {
@@ -466,6 +483,14 @@ func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNL
 }
 
 func (s evidenceSnapshot) forDate(date string) dashboardData {
+	if s.canceled() {
+		return dashboardData{}
+	}
+	if s.cache != nil {
+		if data, found := s.cache.days[date]; found {
+			return data
+		}
+	}
 	cycles := make([]cycleRow, 0)
 	cycleIDs := map[string]bool{}
 	for _, cycle := range s.cycles {
@@ -487,14 +512,30 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 		}
 	}
 	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
-	data.agent = extractAgentData(s.runtimeEvents, operations, date)
-	data.selection = dailySelection(s.runtimeEvents, date, s.repositoryRoot)
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	data.agent = extractAgentData(ctx, s.runtimeEvents, operations, date)
+	if s.canceled() {
+		return dashboardData{}
+	}
+	data.selection = dailySelection(ctx, s.runtimeEvents, date, s.repositoryRoot)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
+	if s.cache != nil && !s.canceled() {
+		s.cache.days[date] = data
+	}
 	return data
 }
 
 func (s evidenceSnapshot) observedDates() []string {
+	if s.canceled() {
+		return nil
+	}
+	if s.cache != nil && s.cache.dates != nil {
+		return s.cache.dates
+	}
 	seen := map[string]bool{}
 	for _, cycle := range s.cycles {
 		addHistoryDate(seen, cycle.tradingDate)
@@ -515,6 +556,9 @@ func (s evidenceSnapshot) observedDates() []string {
 		result = append(result, date)
 	}
 	sort.Strings(result)
+	if s.cache != nil {
+		s.cache.dates = result
+	}
 	return result
 }
 
@@ -569,6 +613,9 @@ func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
 }
 
 func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
+	if s.canceled() {
+		return HistoryMeta{}
+	}
 	observed := map[string]bool{}
 	for _, date := range s.observedDates() {
 		observed[date] = true
@@ -711,6 +758,9 @@ func parseHistoryDate(value string) (time.Time, error) {
 }
 
 func (s evidenceSnapshot) historicalTrades() []HistoricalTrade {
+	if s.canceled() {
+		return nil
+	}
 	identities := s.strategyIdentities()
 	result := make([]HistoricalTrade, 0)
 	auditIDs := map[string]bool{}
@@ -802,13 +852,10 @@ func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyId
 	byCycle := map[string][]TradeView{}
 	dateSet := s.observedDates()
 	for _, date := range dateSet {
-		operations := make([]operationEvent, 0)
-		for _, event := range s.operationEvents {
-			if operationEventDate(event) == date {
-				operations = append(operations, event)
-			}
+		if s.canceled() {
+			return nil
 		}
-		agent := extractAgentData(s.runtimeEvents, operations, date)
+		agent := s.forDate(date).agent
 		for _, trade := range agent.trades {
 			if trade.CycleID != "" {
 				byCycle[trade.CycleID] = append(byCycle[trade.CycleID], trade)
@@ -922,6 +969,9 @@ func (s evidenceSnapshot) strategyIdentities() map[string]strategyIdentity {
 		add(event.cycleID, stringValue(event.details, "strategy_id"), stringValue(event.details, "strategy_version"), event.at)
 	}
 	for _, event := range s.runtimeEvents {
+		if s.canceled() {
+			return nil
+		}
 		switch event.eventType {
 		case "paper.agent_decision":
 			var payload struct {
@@ -1360,6 +1410,9 @@ func operationEventDate(event operationEvent) string {
 }
 
 func runtimeEventDates(event runtimeEvent) []string {
+	if event.projection != nil {
+		return event.projection.historyDates
+	}
 	dates := []string{}
 	switch event.eventType {
 	case "tmf.audit":

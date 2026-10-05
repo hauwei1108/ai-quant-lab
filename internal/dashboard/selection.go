@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,9 +18,15 @@ const (
 	dailyRegimeAuditEvent      = "paper.regime_shadow.observed"
 )
 
-func dailySelection(events []runtimeEvent, tradingDate, repositoryRoot string) *SelectionSummary {
+func dailySelection(ctx context.Context, events []runtimeEvent, tradingDate, repositoryRoot string) *SelectionSummary {
 	for _, event := range events {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if event.eventType != dailyDecisionAcceptedEvent || event.createdAt.IsZero() {
+			continue
+		}
+		if event.projection != nil && event.projection.selectionDate != tradingDate {
 			continue
 		}
 		var accepted opsruntime.AcceptedDailyDecision
@@ -68,14 +75,17 @@ func dailySelection(events []runtimeEvent, tradingDate, repositoryRoot string) *
 			result.Regime = &RegimeSummary{ID: proposal.Regime.RegimeID, AsOf: proposal.Regime.AsOf, Direction: proposal.Regime.Direction, Volatility: proposal.Regime.Volatility, Confidence: proposal.Regime.Confidence, FinalDecider: proposal.Regime.FinalDecider}
 		}
 		proposalDigest := sha256.Sum256(accepted.ProposalBytes)
-		result.Audit = dailyRegimeAudit(events, tradingDate, hex.EncodeToString(proposalDigest[:]))
+		result.Audit = dailyRegimeAudit(ctx, events, tradingDate, hex.EncodeToString(proposalDigest[:]))
 		return result
 	}
 	return nil
 }
 
-func dailyRegimeAudit(events []runtimeEvent, tradingDate, proposalSHA string) *RegimeAuditSummary {
+func dailyRegimeAudit(ctx context.Context, events []runtimeEvent, tradingDate, proposalSHA string) *RegimeAuditSummary {
 	for _, event := range events {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if event.eventType != dailyRegimeAuditEvent || event.createdAt.IsZero() {
 			continue
 		}
@@ -109,6 +119,9 @@ func dailyRegimeAudit(events []runtimeEvent, tradingDate, proposalSHA string) *R
 }
 
 func dailySelectionEventDate(event runtimeEvent) string {
+	if event.projection != nil {
+		return event.projection.selectionDate
+	}
 	switch event.eventType {
 	case dailyDecisionAcceptedEvent:
 		var accepted opsruntime.AcceptedDailyDecision

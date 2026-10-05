@@ -29,24 +29,41 @@ export async function fetchJSON<T>(
   signal?: AbortSignal,
   validate?: (value: unknown) => void,
 ): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-    headers: { Accept: "application/json" },
-  });
-  if (response.status === 401) {
-    window.location.href = "/auth/google";
-    throw new DashboardRequestError("authentication_required", response.status);
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 12_000);
+  try {
+    const response = await fetch(`/api${path}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 401) {
+      window.location.href = "/auth/google";
+      throw new DashboardRequestError("authentication_required", response.status);
+    }
+    if (!response.ok)
+      throw new DashboardRequestError(
+        `request_${response.status}`,
+        response.status,
+      );
+    const value: unknown = await response.json();
+    validate?.(value);
+    return value as T;
+  } catch (error) {
+    if (timedOut) throw new DashboardRequestError("request_timeout");
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
   }
-  if (!response.ok)
-    throw new DashboardRequestError(
-      `request_${response.status}`,
-      response.status,
-    );
-  const value: unknown = await response.json();
-  validate?.(value);
-  return value as T;
 }
 
 export function queryForRange(

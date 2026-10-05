@@ -149,7 +149,7 @@ func TestAgentAdviceDoesNotReplaceTheExecutedPremarketDecision(t *testing.T) {
 		{cycleID: "day", stage: "agent.decision", status: "succeeded", at: at, details: map[string]any{"phase": "premarket", "action": "enter", "side": "Buy"}},
 		{cycleID: "day", stage: "agent.decision", status: "succeeded", at: at.Add(3 * time.Hour), details: map[string]any{"phase": "intraday", "action": "flatten"}},
 	}
-	data := extractAgentData(nil, events, "2026-09-08")
+	data := extractAgentData(context.Background(), nil, events, "2026-09-08")
 	if data.decision == nil || data.decision.Action != "enter" {
 		t.Fatalf("AI proposal changed executed decision: %+v", data.decision)
 	}
@@ -160,7 +160,7 @@ func TestAgentAdviceDoesNotReplaceTheExecutedPremarketDecision(t *testing.T) {
 }
 
 func TestLaterFillDetailsEnrichTheSameObservedTrade(t *testing.T) {
-	data := extractAgentData(nil, nil, "2026-09-08")
+	data := extractAgentData(context.Background(), nil, nil, "2026-09-08")
 	at := time.Date(2026, 9, 8, 8, 47, 0, 0, taipei)
 	data.collectObservation(agentEvent{cycleID: "day", state: "agent_entry_fill_observed", at: at, source: "runtime_evidence", details: map[string]any{"client_order_id": "entry", "state": "filled"}})
 	data.collectObservation(agentEvent{cycleID: "day", stage: "entry.result", status: "succeeded", at: at.Add(time.Second), source: "operation_log", details: map[string]any{"client_order_id": "entry", "state": "filled", "product": "TMF", "contract": "TMFR1", "quantity": 1, "entry_price_twd": 45000.0}})

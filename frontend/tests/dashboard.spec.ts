@@ -10,6 +10,47 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async ({ page }) => { expect(pageErrors.get(page)).toEqual([]); });
 
+test("history tabs request only their own data", async ({ page }) => {
+  const paths: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) paths.push(path);
+  });
+  for (const tab of ["performance", "trades", "strategies", "operations"]) {
+    paths.length = 0;
+    await page.goto(`/?scenario=completed#${tab}`);
+    await expect(page.locator("#notice")).toContainText("頁面讀取");
+    // React StrictMode may abort and replay the initial effect in preview.
+    expect([...new Set(paths)]).toEqual([`/api/history/${tab}`]);
+  }
+});
+
+test("leaving a stalled overview cancels its requests and clears loading", async ({ page }) => {
+  let canceled = false;
+  page.on("requestfailed", request => {
+    if (request.url().includes("/api/history/day?")) canceled = true;
+  });
+  await page.route("**/api/history/day?*", () => {});
+  const started = page.waitForRequest("**/api/history/day?*");
+  await page.goto("/?scenario=completed");
+  await started;
+  await page.getByRole("tab", { name: /交易紀錄/ }).click();
+  await expect(page.locator("#panel-trades")).toContainText("完整 1 · 部分 0");
+  await expect(page.locator("#notice")).toContainText("頁面讀取");
+  await expect.poll(() => canceled).toBe(true);
+});
+
+test("a stalled response ends with a retryable timeout", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/history/performance?*", () => {});
+  const started = page.waitForRequest("**/api/history/performance?*");
+  await page.goto("/?scenario=completed#performance");
+  await started;
+  await page.clock.fastForward(16_000);
+  await expect(page.locator("#panel-performance")).toContainText("讀取逾時");
+  await expect(page.locator("#notice")).toContainText("本次讀取失敗");
+});
+
 test("incomplete data does not become a completed day or zero profit", async ({ page }) => {
   await page.goto("/?scenario=incomplete");
   await expect(page.locator("#fixture-preview")).toContainText("合成資料");

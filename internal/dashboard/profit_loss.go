@@ -27,6 +27,12 @@ type brokerRoundTrip struct {
 }
 
 func brokerProfitLossFromEvent(event runtimeEvent) (brokerProfitLossObservation, bool) {
+	if event.projection != nil {
+		if event.projection.profitLoss != nil {
+			return *event.projection.profitLoss, true
+		}
+		return brokerProfitLossObservation{}, false
+	}
 	if event.eventType != "paper.agent_session.state" || event.createdAt.IsZero() {
 		return brokerProfitLossObservation{}, false
 	}

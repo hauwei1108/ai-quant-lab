@@ -1,11 +1,13 @@
 package dashboard
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type httpHandler struct {
@@ -24,6 +26,10 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusServiceUnavailable, "dashboard_unavailable")
 		return
 	}
+	// End CPU projections before the HTTP server's 15-second write deadline.
+	ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
+	defer cancel()
+	request = request.WithContext(ctx)
 	if strings.HasPrefix(request.URL.Path, "/history/") {
 		h.handleHistorical(writer, request, h.query)
 		return
@@ -107,6 +113,9 @@ func (h *httpHandler) writeResult(writer http.ResponseWriter, value any, err err
 	if err != nil {
 		status := http.StatusServiceUnavailable
 		code := "dashboard_unavailable"
+		if errors.Is(err, context.DeadlineExceeded) {
+			status, code = http.StatusGatewayTimeout, "request_timeout"
+		}
 		if errors.Is(err, ErrInvalidTradingDate) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrInvalidHistoryRequest) {
 			status, code = http.StatusBadRequest, "invalid_request"
 		}

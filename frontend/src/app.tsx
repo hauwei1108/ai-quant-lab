@@ -87,7 +87,7 @@ function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  const overview = useOverviewData(selectedDate, refreshNonce);
+  const overview = useOverviewData(activeTab === "overview", selectedDate, refreshNonce);
   const performance = usePerformanceData(
     activeTab === "performance",
     performanceRange,
@@ -112,14 +112,8 @@ function App() {
     refreshNonce,
   );
 
-  const anyLoading =
-    overview.loading ||
-    (activeTab === "performance" && performance.loading) ||
-    (activeTab === "trades" && trades.loading) ||
-    (activeTab === "strategies" && strategies.loading) ||
-    (activeTab === "operations" && operations.loading);
   const activeState = { overview, performance, trades, strategies, operations }[activeTab];
-  const notice = anyLoading
+  const notice = activeState.loading
     ? "正在讀取最新資料…"
     : activeState.error ? "本次讀取失敗，請重新整理"
     : activeState.fetchedAt === null ? "尚未取得資料"
