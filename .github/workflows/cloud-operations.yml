@@ -218,7 +218,7 @@ jobs:
               | "Candidate prepared: release=\(.release_id) image=\(.image_digest) paper_changed=\(.paper_changed)"
             ' <<<"$result" >> "$GITHUB_STEP_SUMMARY"
           elif test "$ACTION" = paper-daily-migrate; then
-            jq -e --arg release "$OBJECT_KEY" '
+            jq -e --arg release "${OBJECT_KEY%%/*}" '
               .stdout | split("\n") | map(select(length > 0)) | last | fromjson
               | .status == "portfolio_paper_configured" and .release_id == $release
                 and .timers_enabled_active == true and .runtime_started == "not_observed"
