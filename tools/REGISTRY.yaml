@@ -468,6 +468,22 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    securities_lending_fee_projection_comparison:
+      command: data compare-projections
+      dataset: securities-lending-fee-crowding
+      input: two_data_sha256_values_in_fixed_projection_index
+      verification: manifest_and_data_hashes_equal_date_range_equal_source_batches
+      comparison: exact_rows_and_existing_frozen_fee_threshold_function
+      maximum_artifact_bytes: 8388608
+      maximum_difference_examples: 20
+      full_difference_counts: true
+      full_entry_signal_compared: false
+      provider_requests: false
+      account_queries: false
+      sqlite_access: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     external_validation: passed_2026-07-23
     history_start: 2010-01-04
     regime_evidence:

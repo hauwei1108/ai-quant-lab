@@ -12,6 +12,7 @@ market data sync --source finmind --dataset option-daily --product TXO-OPTION-DA
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data sync --source finmind --dataset securities-lending-all --product TAIWAN-SECURITIES-LENDING-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data project --dataset securities-lending-fee-crowding --start <date> --end <date>
+market data compare-projections --dataset securities-lending-fee-crowding --left-sha256 <data-sha256> --right-sha256 <data-sha256>
 market data sync --source finmind --dataset tx-txo-dealer-volume --product TX-TXO-DEALER-VOLUME --start <date> --end <date-within-367-calendar-days> [--dry-run]
 market data migrate --product TXO-OPTION-DAILY --delete-legacy [--legacy-root <path>]
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
@@ -551,3 +552,20 @@ unbroken calendar range). Daily refresh resumes from continuous coverage and
 keeps empty non-trading batches, so a later batch cannot hide an earlier gap.
 The projection reader requires the frozen auxiliary start, not merely the last
 observation date; publishing a shorter snapshot cannot shorten its threshold history.
+
+`data compare-projections` is an Owner-approved, read-only diagnostic for two
+existing fee projections. It accepts data SHA-256 values, never arbitrary file
+paths, and resolves them only through the fixed product index. It rechecks the
+manifest/data hashes, feature contract, equal requested dates and equal source
+batch provenance; it does not reread the raw transaction database. If a content
+hash was published more than once, the latest indexed manifest is verified and
+returned as evidence. Each index/manifest/data read is capped at 8 MiB, and
+symlinks are rejected.
+
+The output counts every differing row and reports at most 20 examples with an
+explicit truncation flag. It also invokes the same frozen fee-threshold function
+and parameters as the Paper reader, without an epsilon or rounded comparison.
+`fee_threshold_changed_count` covers that fee gate only: Regime, execution,
+portfolio selection and trade outcomes are not recomputed. The command neither
+publishes projections nor grants trading/Qualification authority, and makes no
+provider, account, Broker or SQLite call.
