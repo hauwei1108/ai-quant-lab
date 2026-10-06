@@ -93,6 +93,29 @@ func TestNightDiagnosticIsPermanentIdempotentAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestNightDiagnosticKeepsOnlyFixedExceptionClassifications(t *testing.T) {
+	path := diagnosticDatabase(t)
+	fixture := nightDiagnosticFixture()
+	details := fixture["details"].(map[string]any)
+	details["failure_stage"] = "kbars_request"
+	details["exception_type"] = "TimeoutError"
+	if code, output := runDiagnostic(t, path, fixture, "paper"); code != 0 {
+		t.Fatalf("safe exception details rejected: %s", output)
+	}
+	events, err := operationlog.Timeline(context.Background(), path, "paper", "2026-10-01")
+	if err != nil || len(events) != 1 || events[0].Details["failure_stage"] != "kbars_request" || events[0].Details["exception_type"] != "TimeoutError" {
+		t.Fatalf("diagnostic lost: events=%+v err=%v", events, err)
+	}
+	for _, key := range []string{"failure_stage", "exception_type"} {
+		original := details[key]
+		details[key] = "PRIVATE_SECRET"
+		if code, output := runDiagnostic(t, path, fixture, "paper"); code == 0 || strings.Contains(output, "PRIVATE_SECRET") {
+			t.Fatalf("untrusted classification accepted or echoed: %s", output)
+		}
+		details[key] = original
+	}
+}
+
 func TestNightDiagnosticRejectsRawAndConflictingEvidence(t *testing.T) {
 	path := diagnosticDatabase(t)
 	fixture := nightDiagnosticFixture()

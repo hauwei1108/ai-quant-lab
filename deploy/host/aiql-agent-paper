@@ -276,6 +276,7 @@ paper_host_tool_json() {
 
 portfolio_night_signal() {
   local signal_date="$1" trading_date="$2" evidence_mode="${3:-current}" release instrument delivery contracts_host contracts_container contracts near_contract next_contract evidence_host evidence_container evidence raw tool_exit_code cached=false refresh=0
+  local diagnostic_mode="${4:-$evidence_mode}"
   local -a evidence_args
   release=$(jq -er '.operational_release_id | select(test("^[A-Za-z0-9._:-]{1,128}$"))' "$RUNTIME_CONTEXT_HOST") || return 1
   if instrument=$(paper_host_tool_json broker simulation-instrument \
@@ -283,11 +284,11 @@ portfolio_night_signal() {
     :
   else
     tool_exit_code=$?
-    paper_night_stage night_instrument failed "$trading_date" "$instrument" "$tool_exit_code" "$evidence_mode"
+    paper_night_stage night_instrument failed "$trading_date" "$instrument" "$tool_exit_code" "$diagnostic_mode"
     return 1
   fi
   delivery=$(printf '%s' "$instrument" | jq -er '.data.instrument.delivery_month | select(test("^[0-9]{6}$"))') || {
-    paper_night_stage night_instrument failed "$trading_date" '' '' "$evidence_mode"
+    paper_night_stage night_instrument failed "$trading_date" '' '' "$diagnostic_mode"
     return 1
   }
   contracts_host="/srv/aiql/paper/workspace/data/market/realtime/tmf-contracts-$signal_date.json"
@@ -300,7 +301,7 @@ portfolio_night_signal() {
     :
   else
     tool_exit_code=$?
-    paper_night_stage night_contracts failed "$trading_date" "$contracts" "$tool_exit_code" "$evidence_mode"
+    paper_night_stage night_contracts failed "$trading_date" "$contracts" "$tool_exit_code" "$diagnostic_mode"
     return 1
   fi
   if ! printf '%s' "$contracts" | jq -e '
@@ -311,14 +312,14 @@ portfolio_night_signal() {
           (.code | type=="string" and test("^TMF[A-Z0-9]+$")) and
           .canonical_contract==("TMF"+.delivery_month))
     ' >/dev/null 2>&1; then
-    paper_night_stage night_contracts failed "$trading_date" '' '' "$evidence_mode"
+    paper_night_stage night_contracts failed "$trading_date" '' '' "$diagnostic_mode"
     return 1
   fi
   near_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
     '[.data.contracts[] | select(.delivery_month==$delivery) | .code] | unique | if length==1 then .[0] else error("near contract") end') || return 1
   next_contract=$(printf '%s' "$contracts" | jq -er --arg delivery "$delivery" \
     '[.data.contracts[] | select(.delivery_month>$delivery)] | sort_by(.delivery_month,.code) | if length>0 then .[0].code else error("next contract") end') || {
-      paper_night_stage night_contracts failed "$trading_date" '' '' "$evidence_mode"
+      paper_night_stage night_contracts failed "$trading_date" '' '' "$diagnostic_mode"
       return 1
     }
   evidence_host="/srv/aiql/paper/workspace/data/market/session-evidence/tmf-$signal_date-$release.json"
@@ -355,7 +356,7 @@ portfolio_night_signal() {
       :
     else
       tool_exit_code=$?
-      paper_night_stage night_session_evidence failed "$trading_date" "$evidence" "$tool_exit_code" "$evidence_mode"
+      paper_night_stage night_session_evidence failed "$trading_date" "$evidence" "$tool_exit_code" "$diagnostic_mode"
       # Only this request owns the newly written failure/partial artifact.
       rm -f "$evidence_host"
       return 1
@@ -368,7 +369,7 @@ portfolio_night_signal() {
     :
   else
     tool_exit_code=$?
-    paper_night_stage night_signal failed "$trading_date" "$raw" "$tool_exit_code" "$evidence_mode"
+    paper_night_stage night_signal failed "$trading_date" "$raw" "$tool_exit_code" "$diagnostic_mode"
     if test "$cached" = true && test "$refresh" -eq 0 && printf '%s' "$raw" | jq -e '
         .status=="error" and (.error.code=="operational_session_evidence_invalid" or
         .error.code=="operational_session_evidence_incomplete" or
@@ -394,7 +395,7 @@ portfolio_night_signal() {
       (.data.signal.regime_direction_evidence=="Bull" and .data.signal.regime_applicable_evidence==true and
        .data.signal.signal_near_contract==$delivery))
   ' >/dev/null 2>&1; then
-    paper_night_stage night_validation failed "$trading_date" '' '' "$evidence_mode"
+    paper_night_stage night_validation failed "$trading_date" '' '' "$diagnostic_mode"
     return 1
   fi
   printf '%s\n' "$raw"
@@ -529,16 +530,19 @@ acquire_portfolio_input_lock() {
 }
 
 portfolio_night_input_rehearsal() {
-  local signal_date="$1" trading_date raw image
+  local signal_date="$1" trading_date raw image evidence_mode=historical-rehearsal
   acquire_portfolio_input_lock || return 1
   require_night_input_rehearsal "$signal_date" || return 1
   install_agent_paper_logging || true
   trading_date=$(historical_night_exchange_date "$signal_date") || return 1
-  raw=$(portfolio_night_signal "$signal_date" "$trading_date" historical-rehearsal) || return 1
+  if test "$signal_date" = "$(TZ=Asia/Taipei date +%F)"; then evidence_mode=current; fi
+  # Current data acquisition must not turn a rehearsal into a formal incident.
+  raw=$(portfolio_night_signal "$signal_date" "$trading_date" "$evidence_mode" historical-rehearsal) || return 1
   image=$(cat /srv/aiql/deployments/paper.current) || return 1
-  paper_night_stage night_input_rehearsal succeeded "$trading_date"
-  printf '%s' "$raw" | jq -c --arg image "$image" --arg day "$trading_date" '
+  paper_night_stage night_input_rehearsal succeeded "$trading_date" '' '' historical-rehearsal
+  printf '%s' "$raw" | jq -c --arg image "$image" --arg day "$trading_date" --arg mode "$evidence_mode" '
     {status:"night_input_rehearsal_passed",image_digest:$image,trading_date:$day,signal_date:.data.signal.as_of,
+     evidence_mode:$mode,
      strategy_id:.data.strategy_id,strategy_version:.data.strategy_version,signal:.data.signal.raw_signal,
      regime_direction:.data.signal.regime_direction_evidence,orders_submitted:0,canonical_decision_changed:false,
      simulation:true,live_effect:"none"}'
@@ -1161,18 +1165,15 @@ rehearse_agent_paper_decision() {
   premarket_host="$qa_root/premarket-output/paper-decision.json"
   install -d -o 10001 -g aiql-runtime -m 0770 "$qa_root" "$output_root"
   if test "$phase" = premarket; then
-    if ! jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then
-      sync_agent_market_roots "$previous_date" || return 1
-    fi
+    # Exercise the same producer before this isolated capture. Historical
+    # accepted-input replay uses rehearse_offsession_daily_selection instead.
+    sync_agent_market_roots "$previous_date" || return 1
   else
     test -s "$premarket_host"
     premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/premarket-output/paper-decision.json"
   fi
   bundle="$qa_root/market-data-$phase.tar.gz"
-  if ! tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_ROOTS[@]}"; then
-    jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null || return 1
-    tar -czf "$bundle" --files-from /dev/null
-  fi
+  tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_ROOTS[@]}" || return 1
   bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
@@ -1186,6 +1187,7 @@ rehearse_agent_paper_decision() {
   rm -f "$input_host.pending"
   printf 'AIQL_PAPER_STAGE=rehearsal_capture\n' >&2
   docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
+  jq -e '.cash_only_reason != "market_data_unavailable" and (.market_roots | type=="array" and length>0)' "$input_host.pending" >/dev/null || return 1
   chown 10001:aiql-runtime "$input_host.pending"
   chmod 0440 "$input_host.pending"
   mv "$input_host.pending" "$input_host"
@@ -2439,6 +2441,16 @@ def record_stage(stage, status, exchange_date, tool_exit_code="", source_mode="c
         safe_details = {"response_kind": response_kind}
         if isinstance(tool_exit_code, str) and tool_exit_code.isdecimal() and 0 <= int(tool_exit_code) <= 255:
             safe_details["tool_exit_code"] = int(tool_exit_code)
+        diagnostic = nested_details if isinstance(error, dict) and code != error.get("code") and isinstance(nested_details, dict) else details
+        if isinstance(diagnostic, dict):
+            failure_stage = diagnostic.get("failure_stage")
+            exception_type = diagnostic.get("exception_type")
+            if (isinstance(failure_stage, str) and failure_stage in {
+                    "contract_lookup", "contract_metadata", "kbars_request", "kbars_validation", "session_deadline"}
+                    and isinstance(exception_type, str) and exception_type in {
+                    "TimeoutError", "ConnectionError", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError",
+                    "OSError", "TypeError", "ValueError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "OverflowError", "OtherError"}):
+                safe_details.update(failure_stage=failure_stage, exception_type=exception_type)
         coverage = nested_details.get("candidate_coverage") if isinstance(nested_details, dict) else None
         safe_coverage = {}
         if isinstance(coverage, dict):

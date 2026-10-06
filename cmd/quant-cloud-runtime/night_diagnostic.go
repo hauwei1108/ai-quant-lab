@@ -60,6 +60,18 @@ var nightCoverageModes = map[string]bool{
 	"iso_or_datetime_bar_end": true,
 }
 
+var nightFailureStages = map[string]bool{
+	"contract_lookup": true, "contract_metadata": true, "kbars_request": true,
+	"kbars_validation": true, "session_deadline": true,
+}
+
+var nightExceptionTypes = map[string]bool{
+	"TimeoutError": true, "ConnectionError": true, "ConnectionResetError": true,
+	"ConnectionAbortedError": true, "BrokenPipeError": true, "OSError": true,
+	"TypeError": true, "ValueError": true, "KeyError": true, "IndexError": true,
+	"AttributeError": true, "RuntimeError": true, "OverflowError": true, "OtherError": true,
+}
+
 type nightCoverage struct {
 	BarCount        int  `json:"bar_count"`
 	MissingCount    int  `json:"missing_count"`
@@ -83,6 +95,8 @@ type nightDiagnostic struct {
 	Details       struct {
 		ResponseKind      string                   `json:"response_kind"`
 		ToolExitCode      *int                     `json:"tool_exit_code,omitempty"`
+		FailureStage      string                   `json:"failure_stage,omitempty"`
+		ExceptionType     string                   `json:"exception_type,omitempty"`
 		CandidateCoverage map[string]nightCoverage `json:"candidate_coverage,omitempty"`
 	} `json:"details"`
 }
@@ -138,6 +152,13 @@ func recordNightDiagnostic(ctx context.Context, input io.Reader, path string) (m
 		return nil, fmt.Errorf("diagnostic tool exit code is invalid")
 	}
 	details := map[string]any{"response_kind": diagnostic.Details.ResponseKind}
+	if diagnostic.Details.FailureStage != "" || diagnostic.Details.ExceptionType != "" {
+		if !nightFailureStages[diagnostic.Details.FailureStage] || !nightExceptionTypes[diagnostic.Details.ExceptionType] {
+			return nil, fmt.Errorf("diagnostic exception classification is invalid")
+		}
+		details["failure_stage"] = diagnostic.Details.FailureStage
+		details["exception_type"] = diagnostic.Details.ExceptionType
+	}
 	if diagnostic.Details.ToolExitCode != nil {
 		details["tool_exit_code"] = *diagnostic.Details.ToolExitCode
 	}

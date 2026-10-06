@@ -403,6 +403,7 @@ def safe_night_input_rehearsal(stdout):
                 or value.get("strategy_id") != "tmf-day-price-shock-night-reversal"
                 or value.get("strategy_version") != "0.2.0"
                 or value.get("signal") not in {"flat", "long", "short"}
+                or value.get("evidence_mode") not in {"current", "historical-rehearsal"}
                 or value.get("regime_direction") not in REGIME_DIRECTIONS | {"uncertain"}
                 or value.get("orders_submitted") != 0
                 or value.get("canonical_decision_changed") is not False
@@ -414,6 +415,7 @@ def safe_night_input_rehearsal(stdout):
             "image_digest": value["image_digest"],
             "trading_date": value["trading_date"],
             "signal_date": value["signal_date"],
+            "evidence_mode": value["evidence_mode"],
             "strategy_id": value["strategy_id"],
             "strategy_version": value["strategy_version"],
             "signal": value["signal"],

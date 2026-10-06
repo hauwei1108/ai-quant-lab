@@ -25,7 +25,7 @@ def signal(regime="Bull", side="flat"):
 
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class NightPaperFlowTests(unittest.TestCase):
-    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29", cache=None):
+    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29", cache=None, today="2026-09-24"):
         source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         start=source.index("paper_night_stage() {") if "paper_night_stage() {" in source else source.index("portfolio_night_open() {")
         functions=source[start:source.index("\nportfolio_tick() {",start)]
@@ -43,7 +43,7 @@ class NightPaperFlowTests(unittest.TestCase):
 PAPER_CONTAINER=isolated
 RUNTIME_CONTEXT_HOST="$TEST_ROOT/runtime-context.json"
 jq() { command jq "$@" | tr -d '\r'; }
-date() { case "$*" in *iso-8601*) printf '2026-09-24T15:00:02+08:00';; *) printf '2026-09-24';; esac; }
+date() { case "$*" in *iso-8601*) printf '2026-09-24T15:00:02+08:00';; *) printf '%s' "$TODAY";; esac; }
 python3() { printf '202611'; }
 portfolio_exchange_date() { printf '%s' "$EXCHANGE_DATE"; }
 portfolio_program_path() { printf 'workspace/automation/runtime-control/contexts/fixture.json'; }
@@ -99,7 +99,7 @@ require_night_input_rehearsal() { :; }
 acquire_portfolio_input_lock() { :; }
 historical_night_exchange_date() { printf '2026-09-29'; }
 ''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
-            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date)
+            env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date,TODAY=today)
             scenario=root/"scenario.sh"
             scenario.write_text(script,encoding="utf-8",newline="\n")
             result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=10)
@@ -214,7 +214,8 @@ historical_night_exchange_date() { printf '2026-09-29'; }
                 self.assertNotIn("runtime:reconcile",trace)
                 self.assertNotIn("ORDER_ATTEMPT",trace)
                 self.assertNotIn("authorization",trace.lower())
-                self.assertIn("--allow-historical-rehearsal",trace)
+                self.assertNotIn("--allow-historical-rehearsal",trace)
+                self.assertIn('"evidence_mode":"current"',result.stdout)
                 self.assertEqual(files,0)
 
     def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
@@ -237,6 +238,18 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         self.assertIn("historical-rehearsal",trace)
         self.assertNotIn("ORDER_ATTEMPT",trace)
         self.assertEqual(files,0)
+
+    def test_same_day_rehearsal_uses_current_data_but_keeps_failures_replay_only(self):
+        result,trace,_=self.run_night(signal(),action="portfolio_night_input_rehearsal",failure="market")
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn("--allow-historical-rehearsal",trace)
+        self.assertIn("historical-rehearsal",trace)
+
+    def test_prior_day_rehearsal_retains_explicit_historical_scope(self):
+        result,trace,_=self.run_night(signal(),action="portfolio_night_input_rehearsal",today="2026-09-25")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("--allow-historical-rehearsal",trace)
+        self.assertIn('"evidence_mode":"historical-rehearsal"',result.stdout)
 
     def test_research_observation_timeout_cannot_prevent_a_valid_night_entry(self):
         result,trace,files=self.run_night(signal("Bull","long"),failure="observation_timeout")
@@ -441,6 +454,25 @@ class NightDiagnosticTests(unittest.TestCase):
         events=[json.loads(json.loads(p.read_text())[0]["message"]) for p in self.uploader.SAFE_SPOOL_DIR.glob("*.json")]
         self.assertEqual({e["component"] for e in events},{"portfolio-tick","portfolio-safety"})
         self.assertTrue(all(e["service_status"]==1 for e in events))
+
+    def test_transport_failure_classification_survives_retry_wrapper(self):
+        payload={"error":{"code":"day_session_evidence_unavailable","details":{
+            "last_error_code":"market_data_service_error","last_error_details":{
+                "failure_stage":"kbars_request","exception_type":"TimeoutError","message":"PRIVATE_SECRET"}}}}
+        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
+            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-07","6"),0)
+        event=json.loads(next(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")).read_text())
+        self.assertEqual(event["details"]["failure_stage"],"kbars_request")
+        self.assertEqual(event["details"]["exception_type"],"TimeoutError")
+        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
+
+    def test_unknown_exception_detail_is_discarded(self):
+        payload={"error":{"code":"internal_error","details":{"failure_stage":"PRIVATE_SECRET","exception_type":"PRIVATE_SECRET"}}}
+        with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):
+            self.assertEqual(self.uploader.record_stage("night_session_evidence","failed","2026-10-07","6"),0)
+        event=json.loads(next(self.uploader.DIAGNOSTIC_SPOOL_DIR.glob("*.json")).read_text())
+        self.assertNotIn("exception_type",event["details"])
+        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
 
     def test_stage_errors_allow_only_fixed_codes_and_never_store_raw_secrets(self):
         diagnostic={"error":{"code":"day_session_evidence_unavailable","details":{"last_error_code":"day_session_timestamp_mapping_invalid","last_error_details":{"candidate_coverage":{"taipei_wall_clock_epoch_repaired_bar_end":{"bar_count":299,"missing_count":1,"unexpected_count":0,"duplicate":False,"missing_index":0,"before_window":False,"after_window":True},"PRIVATE_SECRET":{"bar_count":300,"missing_count":0,"unexpected_count":0,"duplicate":False}}},"private":"PRIVATE_SECRET"}}}
