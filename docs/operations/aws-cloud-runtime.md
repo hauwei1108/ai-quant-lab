@@ -66,12 +66,25 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 ## 日常 Experimental Paper
 
 資料修復的盤前演練會在新 input capture 前執行與正式盤前相同的 sync／projection；
-同步、打包或 capture 的資料不可用會使該演練失敗，合法策略 cash 仍可通過。
+共用 Regime 資料不可用或打包／capture 失敗會使該演練失敗，合法策略 cash 仍可通過。
+日常名單的專用來源失敗只停用依賴該來源的候選；其他來源繼續同步。
+Input schema 3 的可選 `failed_market_roots` 綁入原 input SHA；可用與失敗 roots
+必須精確分割 frozen Context 的依賴集合。候選 `eligible/reason` 由 Runtime 檢查，
+TX 共用根失敗仍全局 cash，選到失敗候選或偽造資格仍拒絕。
+`paper-day capture-input --failed-market-roots <逗號分隔的精確root>` 只接受日常盤前；
+盤中從同日 canonical accepted input／decision bytes 核對 SHA 後繼承限制。
+`paper-day market-roots --input-snapshot <path>` 回傳經驗證的 `available_market_roots`；
+盤中打包用 `--environment paper --db <canonical DB> --phase intraday --decision <premarket>`
+取得已接受的盤前範圍，不將舊 input 的時間當作新授權。失敗來源的磁碟殘留資料不打包，
+在 worker 與隔離 receiver 中以唯讀空目錄遮蔽。正常演練回執包含可用候選、
+資料失敗候選及失敗 roots 的數量，這些數量不授予交易權限。
 Intraday 與歷史 accepted-input replay 不重新同步，避免破壞既有資料指紋。
 夜盤當日演練使用 current 取數與正式相同的快取規則，較早日期才用 historical-rehearsal；
 兩者的診斷皆保留 replay 身分，不建立正式交易事故、訊號或委託。
 夜盤失敗的固定取數階段與例外類型會經 Host 去敏後寫入既有 append-only SQLite。
-部署時先更新支援新欄位的 Runtime，再更新 Host；回滾期間無法接收的診斷保留在原佇列。
+部署時先更新支援新欄位的 Runtime，再更新 Host；回滾需配對恢復 Host／image，
+無法接收的診斷保留在原佇列。舊 image 會拒絕含新欄位的 input；不得刪欄位、改 hash
+或覆寫已接受決策以恢復交易，須驗證當日格式相容與既有安全回復路徑。
 演練回報實際 signal date 與 evidence mode，不以當日演練替代隔日截止資料及正式排程結果。
 
 同一已批准 Canary 計畫暫停後，以完全相同、仍有效的 Entry 與 Context 呼叫既有 `agent-paper-activate` 恢復。恢復前重驗原雜湊及 Release Binding；不延長期限。恢復失敗維持暫停並保留原批准，只有當次從 Draft 新啟用的 Canary 才在啟用回滾時退役。已退役版本不可恢復。

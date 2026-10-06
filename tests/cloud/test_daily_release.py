@@ -194,6 +194,16 @@ def offsession_selector_evidence():
 
 
 class DailyMigrationTests(unittest.TestCase):
+    def test_candidate_data_counts_survive_bounded_rehearsal_projection(self):
+        value=json.loads(active_selector_evidence().split(" ",4)[4])
+        value.update(available_candidate_count=3,data_unavailable_candidate_count=1,failed_market_root_count=1)
+        projected=daily.safe_active_selector_rehearsal("Active selector rehearsal evidence "+json.dumps(value))
+        self.assertEqual(projected["available_candidate_count"],3)
+        self.assertEqual(projected["data_unavailable_candidate_count"],1)
+        for invalid in (True,33,"PRIVATE_SECRET"):
+            value["failed_market_root_count"]=invalid
+            self.assertIsNone(daily.safe_active_selector_rehearsal("Active selector rehearsal evidence "+json.dumps(value)))
+
     def test_activation_failure_returns_only_known_step_and_safe_code(self):
         stdout = json.dumps({"tool":"ops","error":{"code":"daily_roster_admission_invalid","message":"PRIVATE_ACCOUNT_AND_CREDENTIAL"},"data":{"account":"PRIVATE_ACCOUNT_AND_CREDENTIAL"}})
         stderr = "PRIVATE_ACCOUNT_AND_CREDENTIAL\nAIQL_PAPER_STAGE=control_rehearsal\nAIQL_PAPER_STAGE=admit_release\nAIQL_PAPER_STAGE=private_credential\n"

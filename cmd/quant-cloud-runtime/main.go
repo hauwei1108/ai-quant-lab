@@ -112,6 +112,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
 	preserveBrokerContext := flags.Bool("preserve-broker-context", false, "preserve the active daily Broker context for the running Paper session")
 	cashOnlyReason := flags.String("cash-only-reason", "", "market_data_unavailable for a bounded no-entry daily input")
+	failedMarketRoots := flags.String("failed-market-roots", "", "comma-separated failed frozen market roots; daily premarket capture only")
 	proposalMode := flags.String("proposal-mode", "", "codex or fallback")
 	fallbackReason := flags.String("fallback-reason", "", "bounded reason for a deterministic fallback")
 	selectionMode := flags.String("selection-mode", "", "manual or ai daily strategy selection")
@@ -453,7 +454,41 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			return 1
 		}
 		if dispatchCommand == "market-roots" {
-			return encode(stdout, stderr, map[string]any{"market_roots": execution.MarketEvidenceRoots(), "daily_selection": execution.IsDailySelection()})
+			available := execution.MarketEvidenceRoots()
+			if *inputSnapshotPath != "" {
+				snapshot, _, loadErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
+				if loadErr != nil || snapshot.TaskContextSHA256 != contextSHA || snapshot.OperationalReleaseID != execution.ReleaseID() ||
+					agentpaper.ValidateInputRuntime(snapshot, os.Getenv("AIQL_IMAGE_DIGEST")) != nil ||
+					agentpaper.ValidateInputSnapshotForContext(*repositoryRoot, snapshot, execution, runtimeNow()) != nil {
+					fmt.Fprintln(stderr, "market input binding is invalid")
+					return 1
+				}
+				available = []string{}
+				for _, root := range snapshot.MarketRoots {
+					available = append(available, root.Path)
+				}
+			} else if agentpaper.Phase(*phaseValue) == agentpaper.PhaseIntraday {
+				if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || !execution.IsDailySelection() {
+					fmt.Fprintln(stderr, "canonical intraday input source is required")
+					return 2
+				}
+				store, openErr := opsruntime.OpenReadOnly(ctx, *dbPath)
+				if openErr != nil {
+					fmt.Fprintln(stderr, "canonical intraday input source is unavailable")
+					return 1
+				}
+				defer store.Close()
+				snapshot, loadErr := agentpaperexecution.AcceptedPremarketInput(ctx, store, agentpaperexecution.AgentInputConfig{PremarketDecision: *decisionPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST")}, runtimeNow().In(paperday.Taipei()).Format(time.DateOnly), contextSHA)
+				if loadErr != nil || snapshot.OperationalReleaseID != execution.ReleaseID() || agentpaper.ValidateInputSnapshotForContext(*repositoryRoot, snapshot, execution, snapshot.IssuedAt) != nil {
+					fmt.Fprintln(stderr, "canonical premarket data binding is invalid")
+					return 1
+				}
+				available = []string{}
+				for _, root := range snapshot.MarketRoots {
+					available = append(available, root.Path)
+				}
+			}
+			return encode(stdout, stderr, map[string]any{"market_roots": execution.MarketEvidenceRoots(), "available_market_roots": available, "daily_selection": execution.IsDailySelection()})
 		}
 		if *environment != cloudruntime.EnvironmentPaper || *dbPath == "" {
 			fmt.Fprintln(stderr, "canonical Paper environment and database are required")
@@ -571,10 +606,14 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "Agent Paper input capture configuration is incomplete")
 			return 2
 		}
+		var failedRoots []string
+		if *failedMarketRoots != "" {
+			failedRoots = strings.Split(*failedMarketRoots, ",")
+		}
 		snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(ctx, agentpaperexecution.AgentInputConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), TaskContextPath: *taskContextPath,
 			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, PreserveBrokerContext: *preserveBrokerContext, Now: runtimeNow, OperationLog: operationRecorder,
-			DBPath: *dbPath, CashOnlyReason: *cashOnlyReason,
+			DBPath: *dbPath, CashOnlyReason: *cashOnlyReason, FailedMarketRoots: failedRoots,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper input capture failed closed:", err)

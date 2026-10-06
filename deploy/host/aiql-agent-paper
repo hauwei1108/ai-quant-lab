@@ -953,7 +953,10 @@ stage_decision() {
 }
 
 read_agent_market_roots() {
-  local context_host="$1" roots root
+  local context_host="$1" input_host="${2:-}" premarket_decision="${3:-}" roots root response input_container
+  local -a root_args
+  AGENT_MARKET_FAILED_ROOTS=()
+  AGENT_MARKET_ISOLATED=false
   if jq -e '.daily_context_schema_version==1' "$context_host" >/dev/null; then
     local container_context
     case "$context_host" in
@@ -961,7 +964,19 @@ read_agent_market_roots() {
       /srv/aiql/paper/workspace/*) container_context="/opt/aiql/workspace/${context_host#/srv/aiql/paper/workspace/}" ;;
       *) return 1 ;;
     esac
-    roots=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day market-roots --repository-root /opt/aiql --task-context "$container_context" | jq -er '.market_roots[]') || return 1
+    root_args=(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day market-roots --repository-root /opt/aiql --task-context "$container_context")
+    if test -n "$input_host"; then
+      case "$input_host" in
+        /srv/aiql/paper/exports/*) input_container="/opt/aiql/workspace/exports/${input_host#/srv/aiql/paper/exports/}" ;;
+        /srv/aiql/paper/workspace/*) input_container="/opt/aiql/workspace/${input_host#/srv/aiql/paper/workspace/}" ;;
+        *) return 1 ;;
+      esac
+      root_args+=(--input-snapshot "$input_container")
+    elif test -n "$premarket_decision"; then
+      root_args+=(--environment paper --db /var/lib/aiql/runtime.sqlite3 --phase intraday --decision "$premarket_decision")
+    fi
+    response=$("${root_args[@]}") || return 1
+    roots=$(jq -er '.market_roots[]' <<<"$response") || return 1
   else
   roots=$(jq -er 'if .context_schema_version == 3 then
     ["workspace/data/market/finmind/TaiwanFuturesDaily/TMF", "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL"]
@@ -970,6 +985,11 @@ read_agent_market_roots() {
     if type == "array" and length > 0 and length <= 8 and length == (unique | length) then .[] else error("invalid data roots") end' "$context_host") || return 1
   fi
   mapfile -t AGENT_MARKET_ROOTS <<<"$roots"
+  AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}")
+  if { test -n "$input_host" || test -n "$premarket_decision"; } && test -n "${response:-}"; then
+    jq -e '(.available_market_roots | type)=="array"' <<<"$response" >/dev/null || return 1
+    mapfile -t AGENT_MARKET_AVAILABLE_ROOTS < <(jq -r '.available_market_roots[]' <<<"$response")
+  fi
   for root in "${AGENT_MARKET_ROOTS[@]}"; do
     case "$root" in
       workspace/data/market/finmind/TaiwanFuturesDaily/TMF|workspace/data/market/finmind/TaiwanFuturesDaily/TX|workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL|workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN|workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT|workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING) ;;
@@ -999,8 +1019,36 @@ paper_market_command() {
 }
 
 sync_agent_market_roots() {
-  local end_date="$1" root source dataset product start_date completed_date status chunk_end coverage_start
+  local end_date="$1" mode="${2:-strict}" root tx_failed=false
+  local -a primary=() auxiliary=()
+  AGENT_MARKET_FAILED_ROOTS=()
+  AGENT_MARKET_AVAILABLE_ROOTS=()
+  AGENT_MARKET_ISOLATED=false
+  case "$mode" in strict|candidate-isolated) ;; *) return 2;; esac
+  if test "$mode" = candidate-isolated; then AGENT_MARKET_ISOLATED=true; fi
   for root in "${AGENT_MARKET_ROOTS[@]}"; do
+    case "$root" in
+      workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/*|workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/*) auxiliary+=("$root") ;;
+      *) primary+=("$root") ;;
+    esac
+  done
+  for root in "${primary[@]}" "${auxiliary[@]}"; do
+    # Auxiliary producers use TX's completed date; never use an old TX index
+    # after that common source failed to refresh.
+    if { test "$tx_failed" != true || [[ "$root" != */TaiwanStockGovernmentBankBuySellSupport/* && "$root" != */TaiwanSecuritiesLendingFeeCrowding/* ]]; } &&
+        sync_agent_market_root "$root" "$end_date"; then
+      AGENT_MARKET_AVAILABLE_ROOTS+=("$root")
+    else
+      AGENT_MARKET_FAILED_ROOTS+=("$root")
+      if test "$root" = workspace/data/market/finmind/TaiwanFuturesDaily/TX; then tx_failed=true; fi
+      test "$mode" = candidate-isolated || return 1
+    fi
+  done
+}
+
+sync_agent_market_root() {
+  local root_to_sync="$1" end_date="$2" root source dataset product start_date completed_date status chunk_end coverage_start
+  for root in "$root_to_sync"; do
     source=finmind; start_date=2024-07-29
     case "$root" in
       workspace/data/market/finmind/TaiwanFuturesDaily/TMF) dataset=futures-daily; product=TMF ;;
@@ -1014,7 +1062,7 @@ sync_agent_market_roots() {
       --source "$source" --dataset "$dataset" --product "$product" --start "$start_date" --end "$end_date" >/dev/null || return 1
   done
   # Auxiliary facts depend on the completed TX date, regardless of root ordering.
-  for root in "${AGENT_MARKET_ROOTS[@]}"; do
+  for root in "$root_to_sync"; do
     case "$root" in
       workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT)
         completed_date=$(paper_market_command summary TX "$end_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py summary --product TX --session day | jq -er '.data.date') || {
@@ -1055,9 +1103,37 @@ sync_agent_market_roots() {
   done
 }
 
+archive_agent_market_roots() {
+  local bundle="$1" root
+  local -a present=()
+  if test "${AGENT_MARKET_ISOLATED:-false}" = true; then
+    for root in "${AGENT_MARKET_AVAILABLE_ROOTS[@]}"; do
+      if test -d "/srv/aiql/paper/$root" && test ! -L "/srv/aiql/paper/$root"; then
+        present+=("$root")
+      else
+        AGENT_MARKET_FAILED_ROOTS+=("$root")
+      fi
+    done
+    AGENT_MARKET_AVAILABLE_ROOTS=("${present[@]}")
+  fi
+  if test "${#AGENT_MARKET_AVAILABLE_ROOTS[@]}" -eq 0; then
+    tar -czf "$bundle" --files-from /dev/null
+  else
+    tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_AVAILABLE_ROOTS[@]}"
+  fi
+}
+
+agent_market_root_available() {
+  local expected="$1" root
+  for root in "${AGENT_MARKET_AVAILABLE_ROOTS[@]}"; do
+    test "$root" != "$expected" || return 0
+  done
+  return 1
+}
+
 prepare_input() {
   local phase="$1" context_path="${2:-$RUNTIME_CONTEXT}" inbox_root="${3:-$INBOX_ROOT}"
-  local trading_date previous_date export_root bundle snapshot input_target bundle_sha premarket_decision_container="" cash_reason="" daily=false
+  local trading_date previous_date export_root bundle snapshot input_target bundle_sha premarket_decision_container="" cash_reason="" daily=false sync_mode=strict
   local market_input_phase="$phase" market_input_day market_input_source_mode=current command_status input_summary
   case "$phase" in premarket|intraday) ;; *) echo "invalid Agent Paper input phase" >&2; exit 2;; esac
   case "$context_path" in
@@ -1086,7 +1162,8 @@ prepare_input() {
   fi
   install -d -o 10001 -g aiql-runtime -m 0770 "$export_root"
   if test "$phase" = premarket; then
-    if ! sync_agent_market_roots "$previous_date"; then
+    if test "$daily" = true; then sync_mode=candidate-isolated; fi
+    if ! sync_agent_market_roots "$previous_date" "$sync_mode"; then
       if test "$daily" = true; then cash_reason=market_data_unavailable; else return 1; fi
     fi
   else
@@ -1095,11 +1172,14 @@ prepare_input() {
     else
       premarket_decision_container="/opt/aiql/workspace/automation/qualified-paper-trial-inbox/$trading_date/premarket.json"
     fi
+    if test "$daily" = true; then
+      read_agent_market_roots "$RUNTIME_CONTEXT_HOST" "" "$premarket_decision_container" || return 1
+    fi
   fi
   bundle="$export_root/market-data-$phase-$$.tar.gz"
   snapshot="$input_target.pending"
   trap 'rm -f "$bundle" "$snapshot"; trap - RETURN' RETURN
-  if tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_ROOTS[@]}"; then
+  if archive_agent_market_roots "$bundle"; then
     bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
   else
     command_status=$?
@@ -1117,6 +1197,9 @@ prepare_input() {
     --output "/opt/aiql/workspace/automation/$(basename "$inbox_root")/$trading_date/$phase.input.json.pending"
   )
   if test -n "$cash_reason"; then capture_args+=(--cash-only-reason "$cash_reason"); fi
+  if test "$daily" = true && test "$phase" = premarket && test "${#AGENT_MARKET_FAILED_ROOTS[@]}" -gt 0; then
+    capture_args+=(--failed-market-roots "$(IFS=,; printf '%s' "${AGENT_MARKET_FAILED_ROOTS[*]}")")
+  fi
   if test "$phase" = intraday; then
     capture_args+=(--preserve-broker-context)
     capture_args+=(--decision "$premarket_decision_container")
@@ -1149,7 +1232,7 @@ prepare_input() {
 }
 
 rehearse_agent_paper_decision() {
-  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow acceptance image configuration_lines configuration_source configuration_target market_root
+  local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow acceptance image configuration_lines configuration_source configuration_target market_root sync_mode=strict
   local -a capture_args handoff_args acceptance_args
   local market_input_phase="$phase" market_input_day market_input_source_mode=historical-rehearsal
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
@@ -1167,13 +1250,14 @@ rehearse_agent_paper_decision() {
   if test "$phase" = premarket; then
     # Exercise the same producer before this isolated capture. Historical
     # accepted-input replay uses rehearse_offsession_daily_selection instead.
-    sync_agent_market_roots "$previous_date" || return 1
+    if jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then sync_mode=candidate-isolated; fi
+    sync_agent_market_roots "$previous_date" "$sync_mode" || return 1
   else
     test -s "$premarket_host"
     premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/premarket-output/paper-decision.json"
   fi
   bundle="$qa_root/market-data-$phase.tar.gz"
-  tar -C /srv/aiql/paper -czf "$bundle" "${AGENT_MARKET_ROOTS[@]}" || return 1
+  archive_agent_market_roots "$bundle" || return 1
   bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
@@ -1184,6 +1268,9 @@ rehearse_agent_paper_decision() {
     --output "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then capture_args+=(--decision "$premarket_container"); fi
+  if test "$phase" = premarket && test "$sync_mode" = candidate-isolated && test "${#AGENT_MARKET_FAILED_ROOTS[@]}" -gt 0; then
+    capture_args+=(--failed-market-roots "$(IFS=,; printf '%s' "${AGENT_MARKET_FAILED_ROOTS[*]}")")
+  fi
   rm -f "$input_host.pending"
   printf 'AIQL_PAPER_STAGE=rehearsal_capture\n' >&2
   docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
@@ -1218,9 +1305,14 @@ rehearse_agent_paper_decision() {
         test -n "$configuration_source" || continue
         acceptance_args+=(--mount "type=bind,src=$configuration_source,dst=$configuration_target,readonly")
       done <<<"$configuration_lines"
+      read_agent_market_roots "$context_host_path" "$input_host" || return 1
       for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
-        test -d "/srv/aiql/paper/$market_root" || return 1
-        acceptance_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
+        if agent_market_root_available "$market_root"; then
+          test -d "/srv/aiql/paper/$market_root" || return 1
+          acceptance_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
+        else
+          acceptance_args+=(--tmpfs "/opt/aiql/$market_root:ro,noexec,nosuid,nodev,size=1m")
+        fi
       done
       add_daily_roster_mount "$context_host_path" acceptance_args || return 1
       acceptance=$(docker "${acceptance_args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-active-selection \
@@ -1366,7 +1458,7 @@ run_decision_container() {
   output_root="${4:-$work_root/output}"
   premarket_host="${5:-$INBOX_ROOT/$trading_date/premarket.json}"
   runtime_context_host="${6:-}"
-  read_agent_market_roots "$runtime_context_host" || return 1
+  read_agent_market_roots "$runtime_context_host" "$input_host" || return 1
   container_name="aiql-agent-paper-decision-$phase-$$"
   proxy_name="aiql-agent-paper-openai-proxy-$phase-$$"
   trap 'docker rm -f "$proxy_name" >/dev/null 2>&1 || true; if test -n "$proxy_pid"; then wait "$proxy_pid" 2>/dev/null || true; fi; trap - RETURN' RETURN
@@ -1390,9 +1482,9 @@ run_decision_container() {
     docker_args+=(--mount type=bind,source=/srv/aiql/paper-selector,target=/opt/aiql/.paper-selector,readonly)
   fi
   for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
-    if test -d "/srv/aiql/paper/$market_root"; then
+    if agent_market_root_available "$market_root" && test -d "/srv/aiql/paper/$market_root"; then
       docker_args+=(--mount "type=bind,src=/srv/aiql/paper/$market_root,dst=/opt/aiql/$market_root,readonly")
-    elif test ! -e "/srv/aiql/paper/$market_root" && jq -e '.daily_context_schema_version==1' "$runtime_context_host" >/dev/null; then
+    elif { ! agent_market_root_available "$market_root" || test ! -e "/srv/aiql/paper/$market_root"; } && jq -e '.daily_context_schema_version==1' "$runtime_context_host" >/dev/null; then
       # Daily capture explicitly permits incomplete data and cash. Mount an
       # empty read-only directory so Docker can start that decision; never
       # expose image-bundled data or fabricate a persisted market snapshot.

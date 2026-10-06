@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -32,6 +33,7 @@ type AgentInputConfig struct {
 	OperationLog          operationlog.Recorder
 	DBPath                string
 	CashOnlyReason        string
+	FailedMarketRoots     []string
 }
 
 type inputSnapshotBrokerFactory func(ShioajiBrokerConfig) (*ShioajiBroker, error)
@@ -80,6 +82,9 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	if err != nil {
 		return agentpaper.InputSnapshot{}, "", fmt.Errorf("active Agent Paper context required")
 	}
+	if !contextValue.IsDailySelection() && len(config.FailedMarketRoots) != 0 {
+		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
+	}
 	if contextValue.IsDailySelection() && config.Phase == agentpaper.PhaseIntraday {
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
 		if loadErr != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
@@ -110,14 +115,61 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	stage = "market_evidence"
-	marketRoots, err := agentInputMarketRoots(config.RepositoryRoot, contextValue.MarketEvidenceRoots())
-	if err != nil && !contextValue.IsDailySelection() {
+	var store *opsruntime.Store
+	failedRoots := append([]string(nil), config.FailedMarketRoots...)
+	if contextValue.IsDailySelection() {
+		if config.DBPath == "" {
+			return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
+		}
+		store, err = opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
+		if err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
+		defer store.Close()
+		if config.Phase == agentpaper.PhaseIntraday {
+			if len(config.FailedMarketRoots) != 0 {
+				return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
+			}
+			var original agentpaper.InputSnapshot
+			original, err = AcceptedPremarketInput(ctx, store, config, now.Format(time.DateOnly), contextSHA)
+			if err != nil {
+				return agentpaper.InputSnapshot{}, "", err
+			}
+			failedRoots = append([]string(nil), original.FailedMarketRoots...)
+			if original.CashOnlyReason == "market_data_unavailable" && len(failedRoots) == 0 {
+				failedRoots = contextValue.MarketEvidenceRoots()
+			}
+		}
+	}
+	failed, err := agentpaper.FailedMarketRootSet(contextValue.MarketEvidenceRoots(), failedRoots)
+	if err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
+	marketRoots := []agentpaper.MarketEvidenceRoot{}
+	for _, root := range contextValue.MarketEvidenceRoots() {
+		if failed[root] {
+			continue
+		}
+		evidence, readErr := agentpaper.FingerprintMarketRoot(config.RepositoryRoot, root)
+		if readErr != nil {
+			if !contextValue.IsDailySelection() {
+				return agentpaper.InputSnapshot{}, "", readErr
+			}
+			failed[root] = true
+			failedRoots = append(failedRoots, root)
+			continue
+		}
+		marketRoots = append(marketRoots, evidence)
+	}
+	sort.Strings(failedRoots)
 	cashReason := ""
-	if contextValue.IsDailySelection() && (err != nil || config.CashOnlyReason == "market_data_unavailable") && config.Phase == agentpaper.PhasePremarket {
+	if contextValue.IsDailySelection() && config.Phase == agentpaper.PhasePremarket && failed[agentpaper.ActiveDailyRegimeMarketRoot] {
+		cashReason = "market_data_unavailable"
+	}
+	if contextValue.IsDailySelection() && config.CashOnlyReason == "market_data_unavailable" && config.Phase == agentpaper.PhasePremarket {
 		cashReason = "market_data_unavailable"
 		marketRoots = nil
+		failedRoots, failed = nil, map[string]bool{}
 	}
 	stage = "strategy_binding"
 	var strategy agentpaper.StrategyBinding
@@ -132,20 +184,13 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		IssuedAt: now, ExpiresAt: now.Add(25 * time.Minute), OperationalReleaseID: contextValue.ReleaseID(),
 		ExactImageDigest: config.RunningImageDigest, TaskContextSHA256: contextSHA, Strategy: strategy,
 		MarketRoots:        marketRoots,
+		FailedMarketRoots:  failedRoots,
 		MarketBundleSHA256: config.MarketBundleSHA256,
 		Position:           agentpaper.PaperPosition{Verified: true, AsOf: position.AsOf, Contracts: position.Position, DailyRealizedPNLTWD: position.DailyRealizedPNLTWD, DailyUnrealizedPNLTWD: position.DailyUnrealizedPNLTWD, IdentifiersRedacted: true},
 		NewRiskPermitted:   config.Phase == agentpaper.PhasePremarket && position.Position == 0,
 		Simulation:         true, LiveEffect: "none",
 	}
 	if contextValue.IsDailySelection() {
-		if config.DBPath == "" {
-			return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
-		}
-		store, openErr := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
-		if openErr != nil {
-			return agentpaper.InputSnapshot{}, "", openErr
-		}
-		defer store.Close()
 		snapshot.SchemaVersion = 3
 		_, snapshot.SelectorSHA256, err = paperday.LoadSelectorConfig(config.RepositoryRoot)
 		if err != nil {
@@ -165,13 +210,20 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 					return agentpaper.InputSnapshot{}, "", proofErr
 				}
 				candidate.Eligible, candidate.Reason = false, "paper_observation_missing"
-			} else if snapshot.Selection.Mode == "ai" || snapshot.Selection.StrategyID == profile.Strategy.ID && snapshot.Selection.StrategyVersion == profile.Strategy.Version {
+			}
+			if !agentpaper.CandidateMarketDataAvailable(profile, failed) {
+				candidate.Eligible, candidate.Reason = false, "market_data_unavailable"
+			}
+			if candidate.Eligible && (snapshot.Selection.Mode == "ai" || snapshot.Selection.StrategyID == profile.Strategy.ID && snapshot.Selection.StrategyVersion == profile.Strategy.Version) {
 				eligible++
 			}
 			snapshot.Candidates = append(snapshot.Candidates, candidate)
 		}
 		if eligible == 0 && cashReason == "" {
 			cashReason = "no_proven_strategy"
+			if len(failedRoots) > 0 {
+				cashReason = "market_data_unavailable"
+			}
 			if snapshot.Selection.Mode == "manual" {
 				cashReason = "manual_strategy_unavailable"
 			}
@@ -227,16 +279,28 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	return snapshot, hex.EncodeToString(value[:]), nil
 }
 
-func agentInputMarketRoots(root string, allowed []string) ([]agentpaper.MarketEvidenceRoot, error) {
-	result := []agentpaper.MarketEvidenceRoot{}
-	for _, relativeRoot := range allowed {
-		evidence, err := agentpaper.FingerprintMarketRoot(root, relativeRoot)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, evidence)
+// AcceptedPremarketInput reads only the immutable accepted bytes. The original
+// timestamp is evidence of that capture, never a fresh trading authorization.
+func AcceptedPremarketInput(ctx context.Context, store *opsruntime.Store, config AgentInputConfig, day, contextSHA string) (agentpaper.InputSnapshot, error) {
+	accepted, found, err := store.AcceptedDailyDecision(ctx, day, agentpaper.PhasePremarket)
+	if err != nil || !found {
+		return agentpaper.InputSnapshot{}, fmt.Errorf("canonical premarket input required")
 	}
-	return result, nil
+	decision, err := agentpaper.LoadDecision(config.PremarketDecision)
+	if err != nil {
+		return agentpaper.InputSnapshot{}, err
+	}
+	inputHash := sha256.Sum256(accepted.InputBytes)
+	decisionHash := sha256.Sum256(accepted.DecisionBytes)
+	actualDecisionHash, err := fileSHA(config.PremarketDecision)
+	var original agentpaper.InputSnapshot
+	if err != nil || actualDecisionHash != hex.EncodeToString(decisionHash[:]) ||
+		decision.Binding.InputSnapshotSHA256 != hex.EncodeToString(inputHash[:]) || json.Unmarshal(accepted.InputBytes, &original) != nil ||
+		original.SchemaVersion != 3 || original.Phase != agentpaper.PhasePremarket || original.TradingDate != day ||
+		original.TaskContextSHA256 != contextSHA || original.ExactImageDigest != config.RunningImageDigest {
+		return agentpaper.InputSnapshot{}, fmt.Errorf("canonical premarket input binding differs")
+	}
+	return original, nil
 }
 
 func agentInputStrategy(root string, contextValue agentpaper.ExecutionContext) (agentpaper.StrategyBinding, error) {

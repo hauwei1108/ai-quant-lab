@@ -53,7 +53,7 @@ func (e *dailySignalFixture) EvaluatePaper(ctx context.Context, request runtimei
 	return runtimeintegration.EvaluationResult{Identity: request.Identity, Product: "TMF", Session: "day", AsOf: request.AsOf, PortfolioEligible: true, Authority: runtimeintegration.PaperReadOnlyAuthority(), Signal: runtimeintegration.EvaluatedSignal{ID: "sig-daily", ArtifactSHA256: agentTestSHA, Raw: side, Effective: side, ProtectiveStopDistancePoints: stop, OpeningGapGuard: &traderuntime.OpeningGapGuard{ExecutionDate: request.AsOf, Contract: "202609", PriorClose: 45000, MaximumDirectionalGapReturn: 0.1}}}, nil
 }
 
-func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.DailyStrategy) {
+func dailyRuntimeFixture(t *testing.T, candidateOnlyRoots ...string) (string, string, string, []agentpaper.DailyStrategy) {
 	t.Helper()
 	root := t.TempDir()
 	write := func(relative string, raw []byte) agentpaper.EvidenceReference {
@@ -86,6 +86,9 @@ func dailyRuntimeFixture(t *testing.T) (string, string, string, []agentpaper.Dai
 		state := write("strategies/state/"+id+"/1.0.0.json", []byte(fmt.Sprintf(`{"strategy_id":%q,"version":"1.0.0","stage":%q}`, id, stage)))
 		config := write("workspace/research/cycles/fixture/"+id+".yaml", []byte("protective_stop_points: 380\n"))
 		profile := agentpaper.DailyStrategy{Strategy: agentpaper.StrategyBinding{ID: id, Version: "1.0.0", Stage: stage, DefinitionSHA256: definition.SHA256, StateSHA256: state.SHA256}, SignalConfig: config, MarketRoots: []string{agentpaper.ActiveDailyRegimeMarketRoot}, MaximumPlannedLossTWD: 4000 - float64(index)*40, RoundTripCostsTWD: 80 + float64(index)*80, PaperObservation: agentpaper.PaperObservation{ReleaseID: "proof-" + id, CycleID: "agent-paper-20260909", TradingDate: "2026-09-09"}}
+		if index == 1 {
+			profile.MarketRoots = append(profile.MarketRoots, candidateOnlyRoots...)
+		}
 		stateValue := map[string]any{"strategy_id": id, "version": "1.0.0", "stage": stage}
 		if stage == "provisional_paper" {
 			contractRaw, _ := json.Marshal(map[string]any{"paper_signal_contract_schema_version": 1, "strategy_id": id, "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "market_evidence_roots": profile.MarketRoots, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": 3960, "stress_cost_buffer_twd": 160, "protective_stop_points": 380, "absolute_paper_cap_twd": 4000, "simulation": true, "live_effect": "none"}})

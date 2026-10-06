@@ -338,6 +338,11 @@ def safe_active_selector_rehearsal(stdout):
                         "decision_action": action, "proposal_sha256": value["proposal_sha256"],
                         "broker_access": False, "orders_submitted": 0,
                         "canonical_decision_changed": False, "simulation": True, "live_effect": "none"})
+        for field in ("available_candidate_count", "data_unavailable_candidate_count", "failed_market_root_count"):
+            if field in value:
+                if type(value[field]) is not int or not 0 <= value[field] <= 32:
+                    return None
+                matches[-1][field] = value[field]
     return matches[0] if len(matches) == 1 else None
 
 

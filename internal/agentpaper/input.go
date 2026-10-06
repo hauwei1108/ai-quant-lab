@@ -32,6 +32,7 @@ type InputSnapshot struct {
 	CashOnlyReason          string               `json:"cash_only_reason,omitempty"`
 	SelectorSHA256          string               `json:"selector_sha256,omitempty"`
 	MarketRoots             []MarketEvidenceRoot `json:"market_roots"`
+	FailedMarketRoots       []string             `json:"failed_market_roots,omitempty"`
 	MarketBundleSHA256      string               `json:"market_bundle_sha256"`
 	PremarketDecisionSHA256 string               `json:"premarket_decision_sha256,omitempty"`
 	Position                PaperPosition        `json:"paper_position"`
@@ -116,13 +117,35 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 		return fmt.Errorf("%w: Paper position", ErrInvalidDecision)
 	}
 	if schema == 3 {
+		failed, err := FailedMarketRootSet(roots, snapshot.FailedMarketRoots)
+		if err != nil {
+			return err
+		}
 		if len(snapshot.Candidates) != len(profiles) || snapshot.Selection.Validate(profiles) != nil {
 			return fmt.Errorf("%w: daily candidates or selection source", ErrInvalidDecision)
 		}
 		for index, candidate := range snapshot.Candidates {
-			if !reflect.DeepEqual(candidate.DailyStrategy, profiles[index]) || candidate.Eligible && candidate.Reason != "" || !candidate.Eligible && candidate.Reason != "paper_observation_missing" {
+			dataAvailable := CandidateMarketDataAvailable(profiles[index], failed)
+			availabilityValid := candidate.Eligible && candidate.Reason == "" || !candidate.Eligible && candidate.Reason == "paper_observation_missing"
+			if !dataAvailable {
+				availabilityValid = !candidate.Eligible && candidate.Reason == "market_data_unavailable"
+			}
+			if !reflect.DeepEqual(candidate.DailyStrategy, profiles[index]) || !availabilityValid {
 				return fmt.Errorf("%w: candidate availability", ErrInvalidDecision)
 			}
+		}
+		if snapshot.Phase == PhasePremarket && snapshot.NewRiskPermitted {
+			usable := false
+			for _, candidate := range snapshot.Candidates {
+				usable = usable || candidate.Eligible && (snapshot.Selection.Mode == "ai" ||
+					snapshot.Selection.StrategyID == candidate.Strategy.ID && snapshot.Selection.StrategyVersion == candidate.Strategy.Version)
+			}
+			if !usable {
+				return fmt.Errorf("%w: no available selected candidate", ErrInvalidDecision)
+			}
+		}
+		if snapshot.Phase == PhasePremarket && failed[ActiveDailyRegimeMarketRoot] && (snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "market_data_unavailable") {
+			return fmt.Errorf("%w: common Regime data unavailable", ErrInvalidDecision)
 		}
 		if snapshot.CashOnlyReason != "" && (snapshot.Phase != PhasePremarket || snapshot.NewRiskPermitted || snapshot.CashOnlyReason != "manual_cash" && snapshot.CashOnlyReason != "selector_unavailable" && snapshot.CashOnlyReason != "market_data_unavailable" && snapshot.CashOnlyReason != "no_proven_strategy" && snapshot.CashOnlyReason != "manual_strategy_unavailable") {
 			return fmt.Errorf("%w: cash-only input", ErrInvalidDecision)
@@ -140,18 +163,21 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 			}
 		}
 	} else {
-		if len(snapshot.Candidates) != 0 || snapshot.Selection != (DailySelectionSource{}) || snapshot.CashOnlyReason != "" || snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
+		if len(snapshot.FailedMarketRoots) != 0 || len(snapshot.Candidates) != 0 || snapshot.Selection != (DailySelectionSource{}) || snapshot.CashOnlyReason != "" || snapshot.Strategy.ID != strategyID || snapshot.Strategy.Version != strategyVersion || snapshot.Strategy.Stage != "experimental_paper" && snapshot.Strategy.Stage != "provisional_paper" {
 			return fmt.Errorf("%w: exact strategy", ErrInvalidDecision)
 		}
 		if err := validateStrategyBinding(repositoryRoot, snapshot.Strategy); err != nil {
 			return err
 		}
 	}
-	marketUnavailable := schema == 3 && snapshot.CashOnlyReason == "market_data_unavailable"
-	if len(roots) == 0 || !marketUnavailable && len(snapshot.MarketRoots) != len(roots) || marketUnavailable && len(snapshot.MarketRoots) != 0 || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
+	marketUnavailable := schema == 3 && snapshot.CashOnlyReason == "market_data_unavailable" && len(snapshot.FailedMarketRoots) == 0
+	if len(roots) == 0 || !marketUnavailable && len(snapshot.MarketRoots)+len(snapshot.FailedMarketRoots) != len(roots) || marketUnavailable && len(snapshot.MarketRoots) != 0 || !hashPattern.MatchString(snapshot.MarketBundleSHA256) {
 		return fmt.Errorf("%w: market evidence", ErrInvalidDecision)
 	}
 	seen := map[string]bool{}
+	for _, root := range snapshot.FailedMarketRoots {
+		seen[root] = true
+	}
 	for _, evidence := range snapshot.MarketRoots {
 		clean := filepath.ToSlash(filepath.Clean(evidence.Path))
 		allowed := false
