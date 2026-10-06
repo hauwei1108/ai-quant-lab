@@ -16,6 +16,7 @@ class RehearsalDataPreparationTests(unittest.TestCase):
     def run_rehearsal(self, failure="", phase="premarket"):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         helper = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")]
+        archive = source[source.index("archive_agent_market_roots() {"):source.index("agent_market_root_available() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "context.json").write_text('{"daily_context_schema_version":1}')
@@ -25,7 +26,7 @@ class RehearsalDataPreparationTests(unittest.TestCase):
             script = r'''set -euo pipefail
 PAPER_CONTAINER=isolated
 jq() { command jq "$@" | tr -d '\r'; }
-read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/fixture); }
+read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/fixture); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); AGENT_MARKET_FAILED_ROOTS=(); }
 install() { mkdir -p "${@: -1}"; }
 chown() { :; }
 chmod() { :; }
@@ -43,7 +44,7 @@ docker() {
   printf '%s' "$SNAPSHOT" >"$target"
 }
 run_decision_container() { printf 'worker\n' >>"$TRACE"; return 23; }
-''' + helper.replace("/srv/aiql/", root.as_posix() + "/")
+''' + (archive + helper).replace("/srv/aiql/", root.as_posix() + "/")
             script += '\nrehearse_agent_paper_decision "$PHASE" context "$TEST_ROOT/context.json" probe\n'
             snapshot = {"market_roots": [{"path": "fixture"}]}
             if failure == "capture":
@@ -59,7 +60,7 @@ run_decision_container() { printf 'worker\n' >>"$TRACE"; return 23; }
 
     def test_daily_rehearsal_runs_producer_before_capture_and_worker(self):
         _, trace = self.run_rehearsal()
-        self.assertEqual(trace[:4], ["sync:2026-10-05", "archive", "capture", "worker"])
+        self.assertEqual(trace[:4], ["sync:2026-10-05 candidate-isolated", "archive", "capture", "worker"])
 
     def test_data_failures_never_reach_worker_or_success_receipt(self):
         for failure in ("sync", "archive", "capture"):

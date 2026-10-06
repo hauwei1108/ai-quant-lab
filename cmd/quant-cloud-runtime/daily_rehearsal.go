@@ -330,5 +330,14 @@ func rehearseActiveDailySelection(ctx context.Context, root, db, contextPath, in
 		return nil, fmt.Errorf("cash rehearsal did not remain cash through the receiver")
 	}
 	proposalHash := sha256.Sum256(proposalRaw)
-	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
+	availableCandidates, unavailableCandidates := 0, 0
+	for _, candidate := range input.Candidates {
+		if candidate.Eligible {
+			availableCandidates++
+		}
+		if candidate.Reason == "market_data_unavailable" {
+			unavailableCandidates++
+		}
+	}
+	return map[string]any{"status": "passed", "execution_scope": "isolated_active_selection_and_acceptance", "selector_version": "2.0.0", "regime_spec_version": "2.1.0", "proposal_action": proposal.Action, "active_regime_verified": regimeVerified, "strategy_eligibility_verified": eligible, "cash_path_verified": cashPathVerified, "decision_action": decision.Action, "proposal_sha256": hex.EncodeToString(proposalHash[:]), "receipt": receipt, "available_candidate_count": availableCandidates, "data_unavailable_candidate_count": unavailableCandidates, "failed_market_root_count": len(input.FailedMarketRoots), "broker_access": false, "orders_submitted": 0, "canonical_decision_changed": false, "simulation": true, "live_effect": "none"}, nil
 }

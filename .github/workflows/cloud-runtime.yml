@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify current session recovery and rehearsal data production
         if: inputs.component == 'runtime'
-        run: python -B -m unittest tools.market.tests.test_session_evidence_recovery tests.cloud.test_rehearsal_data_preparation
+        run: python -B -m unittest tools.market.tests.test_session_evidence_recovery tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation
 
       - name: Verify candidate signals and session chronology before ARM64 build
         if: inputs.component == 'runtime'

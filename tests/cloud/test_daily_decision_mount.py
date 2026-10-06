@@ -23,9 +23,13 @@ class DecisionWorkerMountTests(unittest.TestCase):
     def test_legacy_context_cannot_use_daily_missing_data_behavior(self):
         self.check_worker(market_present=False, daily=False)
 
-    def check_worker(self, *, market_present, daily):
+    def test_failed_source_with_stale_directory_is_hidden_from_worker(self):
+        self.check_worker(market_present=True, daily=True, failed=True)
+
+    def check_worker(self, *, market_present, daily, failed=False):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         helper = source[source.index("add_daily_roster_mount() {"):source.index("activate_daily_release() {")]
+        availability = source[source.index("agent_market_root_available() {"):source.index("prepare_input() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             paper = root / "paper"
@@ -45,7 +49,7 @@ class DecisionWorkerMountTests(unittest.TestCase):
 ROOT="$1"
 DECISION_ROOT="$ROOT/decisions"; INBOX_ROOT="$ROOT/inbox"
 REGION=test; LOG_GROUP=test
-read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); }
+read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); }
 host_configuration() { :; }
 install() { mkdir -p "$ROOT/output"; }
 timeout() { shift; "$@"; }
@@ -68,7 +72,9 @@ docker() {
 '''
             if os.name == "nt":
                 script += 'jq() { command jq "$@" | tr -d "\\r"; }\n'
-            script += helper.replace("/srv/aiql/", root.as_posix() + "/").replace("/usr/local/bin/aiql-host configuration-mounts", "host_configuration")
+            if failed:
+                script += 'read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); AGENT_MARKET_AVAILABLE_ROOTS=(); }\n'
+            script += (availability + helper).replace("/srv/aiql/", root.as_posix() + "/").replace("/usr/local/bin/aiql-host configuration-mounts", "host_configuration")
             script += '\nrun_decision_container premarket fallback "$ROOT/input.json" "$ROOT/output" "$ROOT/unused.json" "$ROOT/context.json"\n'
             result = subprocess.run([BASH, "-c", script, "test", root.as_posix()], capture_output=True, text=True, timeout=10)
             if not daily and not market_present:
@@ -78,11 +84,11 @@ docker() {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads((root / "output/paper-decision.json").read_bytes())["action"], "cash")
             arguments = (root / "docker-args.txt").read_text()
-            if market_present:
+            if market_present and not failed:
                 self.assertIn(f"type=bind,src={market.as_posix()},dst=/opt/aiql/{market.relative_to(paper).as_posix()},readonly", arguments)
             else:
                 self.assertIn(f"--tmpfs\n/opt/aiql/{market.relative_to(paper).as_posix()}:ro,noexec,nosuid,nodev,size=1m", arguments)
-                self.assertFalse(market.exists(), "A missing source must not be fabricated or populated during a decision")
+                self.assertEqual(market.exists(), market_present, "Source files must not be fabricated or removed during a decision")
 
 
 @unittest.skipIf(os.name == "nt", "the production Host uses Linux Bash and jq")

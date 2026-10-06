@@ -145,13 +145,14 @@ printf 'original-command-exit=%s\n' "$result"
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
         prepare = source[source.index("prepare_input() {"):source.index("rehearse_agent_paper_decision() {")]
+        archive = source[source.index("archive_agent_market_roots() {"):source.index("agent_market_root_available() {")]
         for archive_failure, missing_roots, validate_code in ((True, False, 0), (False, True, 0), (False, False, 5)):
             with self.subTest(archive_failure=archive_failure, missing_roots=missing_roots, validate_code=validate_code), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 (root / "context.json").write_text('{"daily_context_schema_version":1}')
                 if os.name == "nt":
                     (root / "fcntl.py").write_text("LOCK_EX=1\nLOCK_NB=2\ndef flock(*args): pass\n")
-                functions = (helpers + prepare).replace(
+                functions = (helpers + archive + prepare).replace(
                     "/usr/local/bin/market_input_diagnostics.py", shlex.quote((ROOT / "deploy/host/market_input_diagnostics.py").as_posix())
                 ).replace("export_root=/srv/aiql/paper/exports/agent-paper-inputs", "export_root=" + shlex.quote((root / "exports").as_posix()))
                 fixture = dict(cash_only_reason="market_data_unavailable" if missing_roots or archive_failure else "",
@@ -169,7 +170,7 @@ date() { if [[ "$*" = *yesterday* ]]; then printf 2026-09-30; else printf 2026-1
 install() { mkdir -p "${!#}"; }
 chown() { :; }
 chmod() { :; }
-read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/finmind/TaiwanFuturesDaily/TX); }
+read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/finmind/TaiwanFuturesDaily/TX); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); AGENT_MARKET_FAILED_ROOTS=(); }
 sync_agent_market_roots() { return 0; }
 tar() { if test "$ARCHIVE_FAILURE" = true; then return 2; fi; printf data >"$4"; }
 docker() {
