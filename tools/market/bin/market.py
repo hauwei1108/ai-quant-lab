@@ -8078,6 +8078,35 @@ def aggregate_historical_session_kbars(
     return aggregates, excluded_dates
 
 
+def session_evidence_boundary(stage: str, call: Callable[[], Any]) -> Any:
+    """Keep transport retries and safe diagnostics separate from data rejection."""
+    try:
+        return call()
+    except CliError:
+        raise
+    except Exception as exc:
+        # Never expose the SDK message, request, account, locals or traceback.
+        kinds = {kind: kind.__name__ for kind in (
+            TimeoutError, ConnectionError, ConnectionResetError, ConnectionAbortedError,
+            BrokenPipeError, OSError, TypeError, ValueError, KeyError, IndexError,
+            AttributeError, RuntimeError, OverflowError,
+        )}
+        retryable = stage == "kbars_request" and isinstance(exc, (TimeoutError, ConnectionError))
+        raise CliError(
+            6, "market_data_service_error" if retryable else "internal_error",
+            "唯讀日盤資料呼叫失敗",
+            {"failure_stage": stage, "exception_type": kinds.get(type(exc), "OtherError")},
+        ) from exc
+
+
+def session_request_timeout(deadline: float) -> int:
+    remaining_ms = int((deadline - time_module.monotonic()) * 1000)
+    if remaining_ms <= 0:
+        raise CliError(6, "market_data_service_error", "日盤資料查核已達總時間上限",
+                       {"failure_stage": "session_deadline", "exception_type": "TimeoutError"})
+    return min(30000, remaining_ms)
+
+
 def fetch_complete_day_session(
     api: Any,
     *,
@@ -8087,24 +8116,25 @@ def fetch_complete_day_session(
     require_complete: bool = True,
     required_normalization: str | None = None,
     maximum_missing_bars: int = 0,
+    timeout_ms: int = 30000,
 ) -> tuple[Any, dict[str, Any]]:
-    contract = resolve_futures_contract(api, product, contract_code)
+    contract = session_evidence_boundary("contract_lookup", lambda: resolve_futures_contract(api, product, contract_code))
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-        kbars = api.kbars(
+        kbars = session_evidence_boundary("kbars_request", lambda: api.kbars(
             contract,
             start=trading_date.isoformat(),
             end=trading_date.isoformat(),
-            timeout=30000,
-        )
-    contract_info = futures_contract_info(api, contract)
-    aggregate = aggregate_complete_day_kbars(
+            timeout=timeout_ms,
+        ))
+    contract_info = session_evidence_boundary("contract_metadata", lambda: futures_contract_info(api, contract))
+    aggregate = session_evidence_boundary("kbars_validation", lambda: aggregate_complete_day_kbars(
         kbars,
         trading_date=trading_date,
         require_complete=require_complete,
         required_normalization=required_normalization,
         maximum_missing_bars=maximum_missing_bars,
-    )
+    ))
     delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return contract, {
         "code": contract_code,
@@ -8175,6 +8205,9 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
     contract_rows: list[dict[str, Any]] | None = None
     sdk_version = "unknown"
     last_error: CliError | None = None
+    # The Host Gateway has a 150s outer timeout. Leave room for login/logout and
+    # serialization; near + next calls and every retry share this one budget.
+    deadline = time_module.monotonic() + 100.0
     with realtime_market_session() as (api, sdk_version):
         for attempt in range(1, args.max_attempts + 1):
             attempted_at = now_iso()
@@ -8185,6 +8218,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     contract_code=near_code,
                     trading_date=trading_date,
                     maximum_missing_bars=1,
+                    timeout_ms=session_request_timeout(deadline),
                 )
                 _, next_contract = fetch_complete_day_session(
                     api,
@@ -8193,6 +8227,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                     trading_date=trading_date,
                     require_complete=False,
                     required_normalization=near["timestamp_normalizations"][0],
+                    timeout_ms=session_request_timeout(deadline),
                 )
                 near_index = contract_month_index(near["delivery_month"])
                 next_index = contract_month_index(next_contract["delivery_month"])
@@ -8243,8 +8278,10 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 )
                 if not retryable:
                     raise
+                if time_module.monotonic() >= deadline:
+                    break
                 if attempt < args.max_attempts and args.retry_interval_seconds:
-                    time_module.sleep(args.retry_interval_seconds)
+                    time_module.sleep(min(args.retry_interval_seconds, max(0.0, deadline - time_module.monotonic())))
     if contract_rows is None:
         raise CliError(
             last_error.exit_code if last_error is not None else 4,
@@ -8258,7 +8295,7 @@ def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], 
                 "last_error_details": (
                     last_error.details
                     if last_error is not None
-                    and last_error.error_code == "day_session_timestamp_mapping_invalid"
+                    and last_error.error_code in {"day_session_timestamp_mapping_invalid", "market_data_service_error"}
                     else {}
                 ),
             },

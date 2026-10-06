@@ -65,6 +65,15 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 ## 日常 Experimental Paper
 
+資料修復的盤前演練會在新 input capture 前執行與正式盤前相同的 sync／projection；
+同步、打包或 capture 的資料不可用會使該演練失敗，合法策略 cash 仍可通過。
+Intraday 與歷史 accepted-input replay 不重新同步，避免破壞既有資料指紋。
+夜盤當日演練使用 current 取數與正式相同的快取規則，較早日期才用 historical-rehearsal；
+兩者的診斷皆保留 replay 身分，不建立正式交易事故、訊號或委託。
+夜盤失敗的固定取數階段與例外類型會經 Host 去敏後寫入既有 append-only SQLite。
+部署時先更新支援新欄位的 Runtime，再更新 Host；回滾期間無法接收的診斷保留在原佇列。
+演練回報實際 signal date 與 evidence mode，不以當日演練替代隔日截止資料及正式排程結果。
+
 同一已批准 Canary 計畫暫停後，以完全相同、仍有效的 Entry 與 Context 呼叫既有 `agent-paper-activate` 恢復。恢復前重驗原雜湊及 Release Binding；不延長期限。恢復失敗維持暫停並保留原批准，只有當次從 Draft 新啟用的 Canary 才在啟用回滾時退役。已退役版本不可恢復。
 
 有界安全修復依 `rules/experimental-paper-fast-path.md` 完成受影響回歸與獨立檢視。現行 `agent-paper-rehearse` 在同 image／Context 的程序內，以同資料磁碟上的隔離 SQLite 執行控制生命週期與拒絕情境，結果追加至正式 SQLite 後移除暫存；這是控制演練，不是完整交易週期。`agent-paper-recovery-status` 同時查核零部位、零活動掛單與零未知委託狀態，任一不成立都保持暫停。

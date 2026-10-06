@@ -322,7 +322,7 @@ class DailyMigrationTests(unittest.TestCase):
         unavailable_result = daily.safe_offsession_selector_rehearsal("Off-session selector replay evidence " + json.dumps(unavailable))
         self.assertEqual(unavailable_result["status"], "offsession_selector_replay_not_observed")
         night = {
-            "status":"night_input_rehearsal_passed","image_digest":"example/runtime@sha256:"+"a"*64,
+            "status":"night_input_rehearsal_passed","evidence_mode":"historical-rehearsal","image_digest":"example/runtime@sha256:"+"a"*64,
             "trading_date":"2026-09-29","signal_date":"2026-09-24",
             "strategy_id":"tmf-day-price-shock-night-reversal","strategy_version":"0.2.0",
             "signal":"flat","regime_direction":"Sideway","orders_submitted":0,
@@ -339,6 +339,7 @@ class DailyMigrationTests(unittest.TestCase):
     def test_night_input_evidence_is_strict_and_redacted(self):
         value = {
             "status": "night_input_rehearsal_passed",
+            "evidence_mode": "current",
             "image_digest": "example/runtime@sha256:" + "a" * 64,
             "trading_date": "2026-09-29",
             "signal_date": "2026-09-24",

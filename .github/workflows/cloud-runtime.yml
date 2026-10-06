@@ -58,6 +58,10 @@ jobs:
         if: inputs.component == 'host-control'
         run: python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
 
+      - name: Verify current session recovery and rehearsal data production
+        if: inputs.component == 'runtime'
+        run: python -B -m unittest tools.market.tests.test_session_evidence_recovery tests.cloud.test_rehearsal_data_preparation
+
       - name: Verify candidate signals and session chronology before ARM64 build
         if: inputs.component == 'runtime'
         run: |

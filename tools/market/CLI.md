@@ -448,6 +448,10 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
   任一超出上述範圍的缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗
   即fail-closed。
 - `--max-attempts`最多3次，只重試可能恢復的資料依賴錯誤；契約、Context或權限錯誤不重試。
+  KBar 取數的 TimeoutError／ConnectionError 使用既有資料服務失敗碼進入重試；程式或
+  未知例外仍拒絕。近月、次月、重試與等待共用100秒上限，單次取數最多30秒。
+  失敗只保留固定 `failure_stage`／`exception_type`，不保存原始例外、帳號或堆疊；
+  重試耗盡仍保留最後一筆去敏細節，未完整取得兩個契約不產生成功證據。
   這不等於Automation缺Start Ledger的排程重試。
 - `--allow-historical-rehearsal`只接受最近七日內已完整收盤的日期，供 Paper timers 全數暫停時
   重現資料與 Signal 接線；正常營運仍只接受當前台北日期，歷史演練不建立交易權限。
