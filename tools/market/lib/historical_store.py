@@ -1365,7 +1365,7 @@ class HistoricalStore:
         expected_count: int,
         expected_digest: str,
     ) -> None:
-        raw_rows = connection.execute(
+        cursor = connection.execute(
             """
             SELECT observations.row_json
             FROM securities_lending_batch_membership AS membership
@@ -1373,13 +1373,28 @@ class HistoricalStore:
                 dataset, product, observation_date, row_sha256, occurrence_index
             )
             WHERE membership.batch_id = ?
+            ORDER BY observations.observation_date,
+                     observations.stock_id,
+                     json_extract_string(observations.row_json, '$.transaction_type'),
+                     CAST(json_extract_string(observations.row_json, '$.fee_rate') AS DOUBLE),
+                     CAST(json_extract_string(observations.row_json, '$.volume') AS BIGINT),
+                     json_extract_string(observations.row_json, '$.original_return_date'),
+                     CAST(json_extract_string(observations.row_json, '$.original_lending_period') AS BIGINT),
+                     CAST(json_extract_string(observations.row_json, '$.close') AS DOUBLE),
+                     observations.occurrence_index
             """,
             [batch_id],
-        ).fetchall()
-        decoded = [json.loads(row[0]) for row in raw_rows]
-        if len(decoded) != expected_count:
+        )
+        count = 0
+        digest = hashlib.sha256()
+        while rows := cursor.fetchmany(512):
+            for (raw,) in rows:
+                canonical = json.dumps(json.loads(raw), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                digest.update((canonical + "\n").encode("utf-8"))
+                count += 1
+        if count != expected_count:
             raise HistoricalStoreError(f"historical batch row count is invalid: {batch_id}")
-        if hashlib.sha256(canonical_securities_lending_rows(decoded)).hexdigest() != expected_digest:
+        if digest.hexdigest() != expected_digest:
             raise HistoricalStoreError(f"historical batch hash check failed: {batch_id}")
 
     def load_securities_lending_fee_crowding(
@@ -1394,7 +1409,14 @@ class HistoricalStore:
         if stock_id_pattern != "^[1-9][0-9]{3}$":
             raise HistoricalStoreError("securities-lending fee contract is invalid")
         connection = self._connect(read_only=True)
+        spill = None
         try:
+            # Paper shares its 512 MiB container with the Go runtime. Keep both
+            # DuckDB working memory and Python batch decoding bounded; sorting
+            # may spill, and per-call files are removed on normal/exception exits.
+            spill = tempfile.TemporaryDirectory(prefix=".fee-projection-", dir=self.path.parent)
+            connection.execute("SET memory_limit = '256MB'")
+            connection.execute("SET temp_directory = ?", [spill.name])
             batches = self._select_securities_lending_batches(
                 connection, dataset=dataset, product=product, start=start, end=end
             )
@@ -1456,6 +1478,8 @@ class HistoricalStore:
             ).fetchall()
         finally:
             connection.close()
+            if spill is not None:
+                spill.cleanup()
         rows = [
             {
                 "date": observation_date.isoformat(),

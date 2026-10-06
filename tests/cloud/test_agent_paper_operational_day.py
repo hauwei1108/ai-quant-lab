@@ -793,7 +793,8 @@ docker() {
 aws() { printf 'aws:%s\n' "$*" >>"$TRACE"; return "$PUBLISH_RESULT"; }
 ''' + notify + '\nnotify_agent_paper review attention\n'
             scenario = root / "notification.sh"
-            scenario.write_text(script, encoding="utf-8", newline="\n")
+            with scenario.open("w", encoding="utf-8", newline="\n") as stream:
+                stream.write(script)
             bash = str(pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe") if os.name == "nt" else (shutil.which("bash") or "bash")
             for receipt, publish_result, succeeds, publishes, marks in (
                 ('{"delivered":false}', 0, True, 1, 1),

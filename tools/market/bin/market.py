@@ -2527,6 +2527,18 @@ def command_data_project(args: argparse.Namespace) -> tuple[dict[str, Any], int]
     return make_envelope("data project",run_id=run_id,data=data,evidence=evidence),0
 
 
+def command_data_compare_projections(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    evidence = validate_context(args.context)
+    if args.dataset != "securities-lending-fee-crowding":
+        raise CliError(2, "fee_projection_comparison_invalid", "unsupported projection comparison dataset")
+    try:
+        data, sources = fee_projection.compare(product_root(fee_projection.PRODUCT),
+                                               left_sha256=args.left_sha256, right_sha256=args.right_sha256)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise CliError(4, "fee_projection_comparison_invalid", str(exc)) from exc
+    return make_envelope("data compare-projections", data=data, evidence=[*evidence, *sources]), 0
+
+
 def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
     token_available = bool(os.environ.get("FINMIND_TOKEN"))
@@ -8909,6 +8921,13 @@ def build_parser() -> argparse.ArgumentParser:
     project.add_argument("--end",required=True)
     add_common_options(project)
     project.set_defaults(handler=command_data_project,command_label="data project")
+
+    compare = data_commands.add_parser("compare-projections", help="唯讀比對兩份已驗證借券投影與原費率門檻")
+    compare.add_argument("--dataset", choices=("securities-lending-fee-crowding",), required=True)
+    compare.add_argument("--left-sha256", required=True)
+    compare.add_argument("--right-sha256", required=True)
+    add_common_options(compare)
+    compare.set_defaults(handler=command_data_compare_projections, command_label="data compare-projections")
 
     status = data_commands.add_parser("status", help="檢查本地資料狀態")
     status.add_argument("--product", required=True)
