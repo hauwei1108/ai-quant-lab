@@ -1416,8 +1416,6 @@ class HistoricalStore:
             # may spill, and per-call files are removed on normal/exception exits.
             spill = tempfile.TemporaryDirectory(prefix=".fee-projection-", dir=self.path.parent)
             connection.execute("SET memory_limit = '256MB'")
-            connection.execute("SET threads = 1")
-            connection.execute("SET preserve_insertion_order = false")
             connection.execute("SET temp_directory = ?", [spill.name])
             batches = self._select_securities_lending_batches(
                 connection, dataset=dataset, product=product, start=start, end=end
@@ -1447,44 +1445,37 @@ class HistoricalStore:
                     }
                 )
             placeholders = ",".join("?" for _ in batch_ids)
-            grouped = []
-            window_start = start
-            while window_start <= end:
-                window_end = min(window_start + timedelta(days=30), end)
-                grouped.extend(
-                    connection.execute(
-                        f"""
-                        WITH selected AS (
-                            SELECT DISTINCT observations.observation_date,
-                                   observations.row_sha256,
-                                   observations.occurrence_index,
-                                   observations.stock_id,
-                                   observations.volume,
-                                   observations.fee_rate
-                            FROM securities_lending_batch_membership AS membership
-                            JOIN securities_lending_observations AS observations USING (
-                                dataset, product, observation_date, row_sha256, occurrence_index
-                            )
-                            WHERE membership.batch_id IN ({placeholders})
-                              AND observations.observation_date BETWEEN ? AND ?
-                              AND regexp_full_match(observations.stock_id, ?)
-                        ), per_stock AS (
-                            SELECT observation_date, stock_id,
-                                   SUM(volume * fee_rate) / SUM(volume) AS stock_fee_rate
-                            FROM selected
-                            GROUP BY observation_date, stock_id
-                        )
-                        SELECT observation_date,
-                               COUNT(*) AS unique_security_count,
-                               MEDIAN(stock_fee_rate) AS median_stock_fee_rate
-                        FROM per_stock
-                        GROUP BY observation_date
-                        ORDER BY observation_date
-                        """,
-                        [*batch_ids, window_start.isoformat(), window_end.isoformat(), stock_id_pattern],
-                    ).fetchall()
+            grouped = connection.execute(
+                f"""
+                WITH selected AS (
+                    SELECT DISTINCT observations.observation_date,
+                           observations.row_sha256,
+                           observations.occurrence_index,
+                           observations.stock_id,
+                           observations.volume,
+                           observations.fee_rate
+                    FROM securities_lending_batch_membership AS membership
+                    JOIN securities_lending_observations AS observations USING (
+                        dataset, product, observation_date, row_sha256, occurrence_index
+                    )
+                    WHERE membership.batch_id IN ({placeholders})
+                      AND observations.observation_date BETWEEN ? AND ?
+                      AND regexp_full_match(observations.stock_id, ?)
+                ), per_stock AS (
+                    SELECT observation_date, stock_id,
+                           SUM(volume * fee_rate) / SUM(volume) AS stock_fee_rate
+                    FROM selected
+                    GROUP BY observation_date, stock_id
                 )
-                window_start = window_end + timedelta(days=1)
+                SELECT observation_date,
+                       COUNT(*) AS unique_security_count,
+                       MEDIAN(stock_fee_rate) AS median_stock_fee_rate
+                FROM per_stock
+                GROUP BY observation_date
+                ORDER BY observation_date
+                """,
+                [*batch_ids, start.isoformat(), end.isoformat(), stock_id_pattern],
+            ).fetchall()
         finally:
             connection.close()
             if spill is not None:

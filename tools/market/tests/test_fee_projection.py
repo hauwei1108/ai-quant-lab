@@ -92,7 +92,7 @@ class FeeProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"hash differs"):
             fee_projection.load(root,cutoff=date(2025,1,3),required_date=date(2025,1,3),history_start=date(2025,1,2))
 
-    def test_projection_windows_preserve_daily_weighting_and_all_source_hashes(self):
+    def test_projection_preserves_daily_weighting_across_months_and_all_source_hashes(self):
         start, end = date(2025, 1, 4), date(2025, 3, 10)
         raw = []
         expected = []
