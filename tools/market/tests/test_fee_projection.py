@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
@@ -91,6 +91,50 @@ class FeeProjectionTests(unittest.TestCase):
         Path(data["artifact"]).write_text('{"date":"2025-01-03","median_stock_fee_rate":999}\n',encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"hash differs"):
             fee_projection.load(root,cutoff=date(2025,1,3),required_date=date(2025,1,3),history_start=date(2025,1,2))
+
+    def test_projection_windows_preserve_daily_weighting_and_all_source_hashes(self):
+        start, end = date(2025, 1, 4), date(2025, 3, 10)
+        raw = []
+        expected = []
+        day = start
+        while day <= end:
+            fee = 0.5 + (day - start).days / 8
+            rows = fixtures.SecuritiesLendingHistoricalStoreTests.rows(day.isoformat(), second_fee=fee)
+            # Separate identical transactions must retain their volume weight.
+            rows.append(dict(rows[0]))
+            raw.extend(rows)
+            expected.append({
+                "date": day.isoformat(), "unique_security_count": 2,
+                "median_stock_fee_rate": ((1 + fee) / 3 + 2) / 2,
+                "observation_status": "complete", "decision_usable_from": "next_trading_day_only",
+            })
+            day += timedelta(days=1)
+        stored = self.store.ingest_securities_lending(
+            batch_id="cross-window-source", source="finmind", dataset="TaiwanStockSecuritiesLending",
+            product="TAIWAN-SECURITIES-LENDING-ALL", requested_start=start, requested_end=end,
+            fetched_at="2025-03-10T16:00:00+08:00", rows=list(reversed(raw)), safety_contract=self.contract,
+        )
+        projected, evidence = self.store.load_securities_lending_fee_crowding(
+            dataset="TaiwanStockSecuritiesLending", product="TAIWAN-SECURITIES-LENDING-ALL",
+            start=date(2025, 1, 2), end=end, stock_id_pattern="^[1-9][0-9]{3}$",
+        )
+        self.assertEqual(projected[2:], expected)
+        self.assertEqual([item["sha256"] for item in evidence], [self.stored.data_sha256, stored.data_sha256])
+        self.assertEqual(list(self.root.glob(".fee-projection-*")), [])
+
+    def test_streamed_verification_rejects_changed_rows_and_cleans_spill_files(self):
+        connection = self.store._connect()
+        try:
+            connection.execute("""
+                UPDATE securities_lending_observations
+                SET row_json = replace(row_json, '"fee_rate":0.5', '"fee_rate":9.5')
+                WHERE fee_rate = 0.5
+            """)
+        finally:
+            connection.close()
+        with self.assertRaisesRegex(market.CliError, "hash check failed"):
+            self.publish()
+        self.assertEqual(list(self.root.glob(".fee-projection-*")), [])
 
 
 if __name__ == "__main__":

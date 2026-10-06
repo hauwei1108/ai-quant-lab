@@ -98,6 +98,14 @@ jobs:
             --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
             -B -m unittest tools.market.tests.test_historical_store tools.market.tests.test_fee_projection
 
+      - name: Verify the public fee projection within Paper's memory limit
+        if: inputs.component == 'runtime'
+        run: |
+          docker run --rm --network none --memory 512m --memory-swap 512m --cpus 1.5 \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_fee_projection_resources
+
       - name: Build and push immutable ARM64 image
         if: inputs.component != 'host-control'
         id: build

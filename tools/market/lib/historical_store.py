@@ -1365,7 +1365,7 @@ class HistoricalStore:
         expected_count: int,
         expected_digest: str,
     ) -> None:
-        raw_rows = connection.execute(
+        cursor = connection.execute(
             """
             SELECT observations.row_json
             FROM securities_lending_batch_membership AS membership
@@ -1373,13 +1373,28 @@ class HistoricalStore:
                 dataset, product, observation_date, row_sha256, occurrence_index
             )
             WHERE membership.batch_id = ?
+            ORDER BY observations.observation_date,
+                     observations.stock_id,
+                     json_extract_string(observations.row_json, '$.transaction_type'),
+                     CAST(json_extract_string(observations.row_json, '$.fee_rate') AS DOUBLE),
+                     CAST(json_extract_string(observations.row_json, '$.volume') AS BIGINT),
+                     json_extract_string(observations.row_json, '$.original_return_date'),
+                     CAST(json_extract_string(observations.row_json, '$.original_lending_period') AS BIGINT),
+                     CAST(json_extract_string(observations.row_json, '$.close') AS DOUBLE),
+                     observations.occurrence_index
             """,
             [batch_id],
-        ).fetchall()
-        decoded = [json.loads(row[0]) for row in raw_rows]
-        if len(decoded) != expected_count:
+        )
+        count = 0
+        digest = hashlib.sha256()
+        while rows := cursor.fetchmany(512):
+            for (raw,) in rows:
+                canonical = json.dumps(json.loads(raw), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                digest.update((canonical + "\n").encode("utf-8"))
+                count += 1
+        if count != expected_count:
             raise HistoricalStoreError(f"historical batch row count is invalid: {batch_id}")
-        if hashlib.sha256(canonical_securities_lending_rows(decoded)).hexdigest() != expected_digest:
+        if digest.hexdigest() != expected_digest:
             raise HistoricalStoreError(f"historical batch hash check failed: {batch_id}")
 
     def load_securities_lending_fee_crowding(
@@ -1394,7 +1409,16 @@ class HistoricalStore:
         if stock_id_pattern != "^[1-9][0-9]{3}$":
             raise HistoricalStoreError("securities-lending fee contract is invalid")
         connection = self._connect(read_only=True)
+        spill = None
         try:
+            # Paper shares its 512 MiB container with the Go runtime. Keep both
+            # DuckDB working memory and Python batch decoding bounded; sorting
+            # may spill, and per-call files are removed on normal/exception exits.
+            spill = tempfile.TemporaryDirectory(prefix=".fee-projection-", dir=self.path.parent)
+            connection.execute("SET memory_limit = '256MB'")
+            connection.execute("SET threads = 1")
+            connection.execute("SET preserve_insertion_order = false")
+            connection.execute("SET temp_directory = ?", [spill.name])
             batches = self._select_securities_lending_batches(
                 connection, dataset=dataset, product=product, start=start, end=end
             )
@@ -1423,39 +1447,48 @@ class HistoricalStore:
                     }
                 )
             placeholders = ",".join("?" for _ in batch_ids)
-            grouped = connection.execute(
-                f"""
-                WITH selected AS (
-                    SELECT DISTINCT observations.observation_date,
-                           observations.row_sha256,
-                           observations.occurrence_index,
-                           observations.stock_id,
-                           observations.volume,
-                           observations.fee_rate
-                    FROM securities_lending_batch_membership AS membership
-                    JOIN securities_lending_observations AS observations USING (
-                        dataset, product, observation_date, row_sha256, occurrence_index
-                    )
-                    WHERE membership.batch_id IN ({placeholders})
-                      AND observations.observation_date BETWEEN ? AND ?
-                      AND regexp_full_match(observations.stock_id, ?)
-                ), per_stock AS (
-                    SELECT observation_date, stock_id,
-                           SUM(volume * fee_rate) / SUM(volume) AS stock_fee_rate
-                    FROM selected
-                    GROUP BY observation_date, stock_id
+            grouped = []
+            window_start = start
+            while window_start <= end:
+                window_end = min(window_start + timedelta(days=30), end)
+                grouped.extend(
+                    connection.execute(
+                        f"""
+                        WITH selected AS (
+                            SELECT DISTINCT observations.observation_date,
+                                   observations.row_sha256,
+                                   observations.occurrence_index,
+                                   observations.stock_id,
+                                   observations.volume,
+                                   observations.fee_rate
+                            FROM securities_lending_batch_membership AS membership
+                            JOIN securities_lending_observations AS observations USING (
+                                dataset, product, observation_date, row_sha256, occurrence_index
+                            )
+                            WHERE membership.batch_id IN ({placeholders})
+                              AND observations.observation_date BETWEEN ? AND ?
+                              AND regexp_full_match(observations.stock_id, ?)
+                        ), per_stock AS (
+                            SELECT observation_date, stock_id,
+                                   SUM(volume * fee_rate) / SUM(volume) AS stock_fee_rate
+                            FROM selected
+                            GROUP BY observation_date, stock_id
+                        )
+                        SELECT observation_date,
+                               COUNT(*) AS unique_security_count,
+                               MEDIAN(stock_fee_rate) AS median_stock_fee_rate
+                        FROM per_stock
+                        GROUP BY observation_date
+                        ORDER BY observation_date
+                        """,
+                        [*batch_ids, window_start.isoformat(), window_end.isoformat(), stock_id_pattern],
+                    ).fetchall()
                 )
-                SELECT observation_date,
-                       COUNT(*) AS unique_security_count,
-                       MEDIAN(stock_fee_rate) AS median_stock_fee_rate
-                FROM per_stock
-                GROUP BY observation_date
-                ORDER BY observation_date
-                """,
-                [*batch_ids, start.isoformat(), end.isoformat(), stock_id_pattern],
-            ).fetchall()
+                window_start = window_end + timedelta(days=1)
         finally:
             connection.close()
+            if spill is not None:
+                spill.cleanup()
         rows = [
             {
                 "date": observation_date.isoformat(),
