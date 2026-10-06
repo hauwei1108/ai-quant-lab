@@ -62,6 +62,33 @@ class ComponentReleaseContracts(unittest.TestCase):
         build=published[0]
         self.assertEqual(build['with']['target'],'${{ inputs.component }}')
 
+    def test_paused_migration_receipt_keeps_release_and_terminal_guards(self):
+        workflow = yaml.load((ROOT / '.github/workflows/cloud-operations.yml').read_text(encoding='utf-8'), Loader=CloudFormationLoader)
+        operation = next(step['run'] for step in workflow['jobs']['run-bounded-operation']['steps']
+                         if step.get('name') == 'Run fixed SSM operation')
+        validation = operation[operation.index('elif test "$ACTION" = paper-daily-migrate; then'):
+                               operation.index('if test -n "${EXPECTED_HOST_BUNDLE_SHA256:-}"')]
+        bash = str(Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Git/bin/bash.exe') if os.name == 'nt' else (shutil.which('bash') or 'bash')
+        receipt = {'status': 'portfolio_paper_configured', 'release_id': 'fixture-release',
+                   'image_digest': 'fixture@sha256:' + 'a' * 64, 'timers_enabled_active': True,
+                   'runtime_started': 'not_observed', 'full_cycle_completed': 'not_observed', 'live_effect': 'none'}
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / 'receipt.sh'
+            with script.open('w', encoding='utf-8', newline='\n') as stream:
+                stream.write('set -euo pipefail\nif false; then :;\n' + validation)
+            for suffix in ('', '/paused-repair-2026-10-06', '/paused-night-repair-2026-10-06'):
+                for changed, succeeds in (({}, True), ({'release_id': 'different-release'}, False),
+                                          ({'timers_enabled_active': False}, False), ({'live_effect': 'unknown'}, False)):
+                    with self.subTest(suffix=suffix, changed=changed):
+                        environment = {key: value for key, value in os.environ.items()
+                                       if key.upper() in ('PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP')}
+                        environment.update(ACTION='paper-daily-migrate', OBJECT_KEY='fixture-release' + suffix,
+                                           GITHUB_STEP_SUMMARY=(Path(folder) / 'summary').as_posix(),
+                                           result=json.dumps({'stdout': json.dumps({**receipt, **changed}) + '\n'}))
+                        checked = subprocess.run([bash, script.as_posix()], env=environment,
+                                                 capture_output=True, text=True, timeout=10)
+                        self.assertEqual(checked.returncode == 0, succeeds, checked.stderr)
+
     def test_deploy_accepts_an_existing_digest_and_has_no_build(self):
         raw=(ROOT/'.github/workflows/cloud-deploy.yml').read_text(encoding='utf-8')
         workflow=yaml.load(raw,Loader=CloudFormationLoader)
