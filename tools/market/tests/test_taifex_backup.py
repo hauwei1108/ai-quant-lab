@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 from tools.market.lib import taifex_backup as backup
 from tools.market.lib.sources import MarketSourceError
 
@@ -41,15 +42,32 @@ class TaifexBackupTests(unittest.TestCase):
         rows=backup.futures_rows([self.future()],"TX","2026-10-06")
         result=backup.compare(rows,rows,"futures-daily","TX","2026-10-06")
         self.assertTrue(result["matched"]);self.assertFalse(result["source_activation"])
-        changed=copy.deepcopy(rows);changed[0]["close"]+=1
+        changed=copy.deepcopy(rows);changed[0]["close"]="50061"
         self.assertFalse(backup.compare(rows,changed,"futures-daily","TX","2026-10-06")["matched"])
         changed=copy.deepcopy(rows);changed[0]["contract_date"]="202611"
         result=backup.compare(rows,changed,"futures-daily","TX","2026-10-06")
         self.assertEqual(result["missing_identity_count"],1);self.assertEqual(result["extra_identity_count"],1)
 
     def test_nan_and_negative_values_are_rejected(self):
-        for value in ("NaN","Infinity","-1","12.5"):
+        for value in ("NaN","Infinity","-1","12.5","1e9999"):
             with self.assertRaises(MarketSourceError):backup.futures_rows([self.future(Volume=value)],"TX","2026-10-06")
+
+    def test_compare_does_not_hide_precision_or_accept_nonfinite_values(self):
+        rows=backup.futures_rows([self.future()],"TX","2026-10-06")
+        left=copy.deepcopy(rows); right=copy.deepcopy(rows)
+        left[0]["volume"]=10**30+1;right[0]["volume"]=10**30+2
+        self.assertFalse(backup.compare(left,right,"futures-daily","TX","2026-10-06")["matched"])
+        for invalid in ("NaN","Infinity","-1","1e9999"):
+            changed=copy.deepcopy(rows);changed[0]["close"]=invalid
+            with self.assertRaises(MarketSourceError):backup.compare(changed,changed,"futures-daily","TX","2026-10-06")
+
+    def test_html_response_has_bounded_diagnostics_without_body(self):
+        response=MagicMock();response.__enter__.return_value=response
+        response.headers={"Content-Type":"text/html"};response.read.return_value=b"<html>provider maintenance</html>"
+        with patch.object(backup.urllib.request,"urlopen",return_value=response):
+            with self.assertRaises(MarketSourceError) as caught:backup.fetch_document(backup.FUTURES)
+        self.assertEqual(caught.exception.details["response_kind"],"html")
+        self.assertNotIn("provider maintenance",str(caught.exception.details))
 
 
 if __name__=="__main__":unittest.main()

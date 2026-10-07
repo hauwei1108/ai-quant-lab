@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import math
 import re
 import urllib.error
 import urllib.request
@@ -21,17 +22,20 @@ POSITIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBythe
 OPTIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate"
 
 
-def _error(code, message):
-    return MarketSourceError(4, code, message)
+def _error(code, message, details=None):
+    return MarketSourceError(4, code, message, details)
 
 
 def fetch_document(endpoint):
     if endpoint not in {FUTURES, POSITIONS, OPTIONS}:
         raise _error("taifex_endpoint_invalid", "Unregistered TAIFEX endpoint")
     req = urllib.request.Request(BASE + endpoint, headers={"Accept":"application/json", "User-Agent":"AI-Quant-Lab-Market-Tool/1"})
+    response_details = {}
     try:
         with urllib.request.urlopen(req, timeout=15) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
+            response_details = {"content_type":str(response.headers.get("Content-Type", ""))[:128],
+                                "response_bytes":len(raw),"response_kind":"html" if raw.lstrip().startswith(b"<") else "non_json"}
         if len(raw) > 8 * 1024 * 1024:
             raise _error("taifex_response_too_large", "TAIFEX response exceeded its bound")
         rows = json.loads(raw.decode("utf-8-sig"))
@@ -40,7 +44,7 @@ def fetch_document(endpoint):
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         raise MarketSourceError(6,"taifex_unavailable","TAIFEX is unavailable") from exc
     except (UnicodeError, json.JSONDecodeError) as exc:
-        raise _error("taifex_response_invalid","TAIFEX did not return valid JSON") from exc
+        raise _error("taifex_response_invalid","TAIFEX did not return valid JSON",response_details) from exc
     if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):
         raise _error("taifex_response_invalid","TAIFEX response is not a nonempty row list")
     return rows
@@ -54,14 +58,30 @@ def _day(value):
     raise _error("taifex_date_invalid","TAIFEX date is invalid")
 
 
-def _number(value, *, integer=False, missing=None):
+def _decimal(value, *, integer=False, missing=None):
     text=str(value).strip().replace(",", "")
-    if text in {"", "-", "--", "None"} and missing is not None: return missing
+    if text in {"", "-", "--", "None"} and missing is not None: return Decimal(missing)
+    if len(text)>512: raise _error("taifex_value_invalid","Numeric field exceeds its bound")
     try: number=Decimal(text)
     except InvalidOperation as exc: raise _error("taifex_value_invalid","TAIFEX numeric field is invalid") from exc
-    if not number.is_finite() or number < 0 or integer and number != number.to_integral_value():
+    if not number.is_finite() or number < 0 or integer and number != number.to_integral_value() or number.adjusted()>308 or number.as_tuple().exponent < -308:
         raise _error("taifex_value_invalid","TAIFEX numeric field is outside its contract")
-    return int(number) if integer else float(number)
+    return number
+
+
+def _number(value, *, integer=False, missing=None):
+    number=_decimal(value,integer=integer,missing=missing)
+    result=int(number) if integer else float(number)
+    if not integer and not math.isfinite(result):
+        raise _error("taifex_value_invalid","Numeric conversion overflow")
+    return result
+
+
+def _decimal_text(number):
+    # Decimal.normalize applies the ambient precision and can hide differences.
+    text=format(number,"f")
+    if "." in text: text=text.rstrip("0").rstrip(".")
+    return text if number else "0"
 
 
 def futures_rows(rows, product, trading_date):
@@ -84,10 +104,10 @@ def futures_rows(rows, product, trading_date):
         key=(day,product,contract,session)
         if key in seen: raise _error("taifex_duplicate_identity","Duplicate futures identity")
         seen.add(key)
-        prices={dest:_number(row.get(src)) for dest,src in (("open","Open"),("max","High"),("min","Low"),("close","Last"))}
+        prices={dest:_decimal(row.get(src)) for dest,src in (("open","Open"),("max","High"),("min","Low"),("close","Last"))}
         if min(prices.values())<=0 or prices["max"]<max(prices["open"],prices["close"]) or prices["min"]>min(prices["open"],prices["close"]):
             raise _error("taifex_ohlc_invalid","OHLC integrity failed")
-        output.append({"date":day,"futures_id":product,"contract_date":contract,"trading_session":session,**prices,"volume":volume,"settlement_price":_number(row.get("SettlementPrice"),missing=0),"open_interest":_number(row.get("OpenInterest"),integer=True,missing=0)})
+        output.append({"date":day,"futures_id":product,"contract_date":contract,"trading_session":session,**{k:_decimal_text(v) for k,v in prices.items()},"volume":volume,"settlement_price":_decimal_text(_decimal(row.get("SettlementPrice"),missing=0)),"open_interest":_number(row.get("OpenInterest"),integer=True,missing=0)})
     if not output: raise _error("taifex_requested_date_unavailable","No complete outright futures rows for the requested date")
     return sorted(output,key=lambda r:(r["contract_date"],r["trading_session"]))
 
@@ -137,7 +157,10 @@ def compare(primary, backup, dataset, product, trading_date):
         for r in rows:
             key=tuple(r.get(k) for k in keys)
             if key in result: raise _error("source_duplicate_identity","Source comparison has duplicate keys")
-            result[key]={field:str(Decimal(str(r[field])).normalize()) for field in values}
+            try:
+                result[key]={field:_decimal_text(_decimal(r[field],integer=field not in {"open","max","min","close","settlement_price"})) for field in values}
+            except KeyError as exc:
+                raise _error("source_comparison_field_missing","A required comparison field is missing") from exc
         return result
     left,right=index(primary),index(backup)
     if not left or not right: raise _error("source_comparison_empty","Both sources must provide complete requested-date observations")
