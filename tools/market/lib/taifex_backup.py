@@ -7,12 +7,16 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+import csv
+import gzip
 import hashlib
+import io
 import json
 import math
 import re
 import urllib.error
 import urllib.request
+import zipfile
 
 from tools.market.lib.sources import MarketSourceError
 
@@ -20,10 +24,43 @@ BASE = "https://openapi.taifex.com.tw/v1/"
 FUTURES = "DailyMarketReportFut"
 POSITIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
 OPTIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate"
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
 def _error(code, message, details=None):
     return MarketSourceError(4, code, message, details)
+
+
+def _decode_document(raw, endpoint, details):
+    """Honor bounded standard download encodings; never execute provider content."""
+    if raw.startswith(b"\x1f\x8b"):
+        details["response_kind"]="gzip"
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as zipped:
+            raw=zipped.read(MAX_RESPONSE_BYTES+1)
+    elif raw.startswith(b"PK\x03\x04"):
+        details["response_kind"]="zip"
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            members=[m for m in archive.infolist() if not m.is_dir()]
+            if len(members)!=1 or members[0].flag_bits & 1 or members[0].file_size>MAX_RESPONSE_BYTES:
+                raise _error("taifex_archive_invalid","Expected one bounded unencrypted data file",details)
+            # No archive path is extracted to the filesystem.
+            with archive.open(members[0]) as member: raw=member.read(MAX_RESPONSE_BYTES+1)
+    if len(raw)>MAX_RESPONSE_BYTES:
+        raise _error("taifex_response_too_large","Decoded response exceeded its bound",details)
+    encoding="utf-16" if raw.startswith((b"\xff\xfe",b"\xfe\xff")) else "utf-8-sig"
+    text=raw.decode(encoding)
+    stripped=text.lstrip()
+    if stripped.startswith(("[","{")):
+        return json.loads(text)
+    # Swagger explicitly offers text/csv as well as JSON. Accept only its
+    # endpoint-specific named header, never an arbitrary tabular/HTML response.
+    reader=csv.DictReader(io.StringIO(text))
+    required={"Date","Contract","TradingSession","ContractMonth(Week)"} if endpoint==FUTURES else {"Date","ContractCode","Item","OpenInterest(Long)","OpenInterest(Short)"}
+    if reader.fieldnames and required <= set(reader.fieldnames):
+        details["response_kind"]="csv"
+        return list(reader)
+    if stripped.startswith("<"): details["response_kind"]="html"
+    raise _error("taifex_response_invalid","TAIFEX response is not a recognized data document",details)
 
 
 def fetch_document(endpoint):
@@ -33,17 +70,18 @@ def fetch_document(endpoint):
     response_details = {}
     try:
         with urllib.request.urlopen(req, timeout=15) as response:
-            raw = response.read(8 * 1024 * 1024 + 1)
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
             response_details = {"content_type":str(response.headers.get("Content-Type", ""))[:128],
+                                "content_encoding":str(response.headers.get("Content-Encoding", ""))[:64],
                                 "response_bytes":len(raw),"response_kind":"html" if raw.lstrip().startswith(b"<") else "non_json"}
-        if len(raw) > 8 * 1024 * 1024:
+        if len(raw) > MAX_RESPONSE_BYTES:
             raise _error("taifex_response_too_large", "TAIFEX response exceeded its bound")
-        rows = json.loads(raw.decode("utf-8-sig"))
+        rows = _decode_document(raw,endpoint,response_details)
     except urllib.error.HTTPError as exc:
         raise MarketSourceError(6,"taifex_http_error","TAIFEX rejected the request",{"http_status":exc.code}) from exc
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         raise MarketSourceError(6,"taifex_unavailable","TAIFEX is unavailable") from exc
-    except (UnicodeError, json.JSONDecodeError) as exc:
+    except (UnicodeError, json.JSONDecodeError, gzip.BadGzipFile, zipfile.BadZipFile, EOFError) as exc:
         raise _error("taifex_response_invalid","TAIFEX did not return valid JSON",response_details) from exc
     if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):
         raise _error("taifex_response_invalid","TAIFEX response is not a nonempty row list")

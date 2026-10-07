@@ -1,9 +1,12 @@
 import copy
+import gzip
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import unittest
+import zipfile
 from unittest.mock import MagicMock, patch
 from tools.market.lib import taifex_backup as backup
 from tools.market.lib.sources import MarketSourceError
@@ -68,6 +71,25 @@ class TaifexBackupTests(unittest.TestCase):
             with self.assertRaises(MarketSourceError) as caught:backup.fetch_document(backup.FUTURES)
         self.assertEqual(caught.exception.details["response_kind"],"html")
         self.assertNotIn("provider maintenance",str(caught.exception.details))
+
+    def test_standard_download_encodings_are_bounded_and_do_not_extract(self):
+        rows=[self.future()];raw=json.dumps(rows).encode()
+        self.assertEqual(backup._decode_document(gzip.compress(raw),backup.FUTURES,{}),rows)
+        self.assertEqual(backup._decode_document(json.dumps(rows).encode("utf-16"),backup.FUTURES,{}),rows)
+        packed=io.BytesIO()
+        with zipfile.ZipFile(packed,"w") as archive:archive.writestr("../../data.json",raw)
+        self.assertEqual(backup._decode_document(packed.getvalue(),backup.FUTURES,{}),rows)
+        with patch.object(backup,"MAX_RESPONSE_BYTES",10):
+            with self.assertRaises(MarketSourceError):backup._decode_document(gzip.compress(raw),backup.FUTURES,{})
+        packed=io.BytesIO()
+        with zipfile.ZipFile(packed,"w") as archive:
+            archive.writestr("one.json",raw);archive.writestr("two.json",raw)
+        with self.assertRaises(MarketSourceError):backup._decode_document(packed.getvalue(),backup.FUTURES,{})
+
+    def test_documented_csv_needs_the_exact_dataset_header(self):
+        raw=b'Date,Contract,ContractMonth(Week),TradingSession\n20261006,TX,202610,position\n'
+        self.assertEqual(backup._decode_document(raw,backup.FUTURES,{})[0]["Contract"],"TX")
+        with self.assertRaises(MarketSourceError):backup._decode_document(b'<html>denied</html>',backup.FUTURES,{})
 
 
 if __name__=="__main__":unittest.main()
