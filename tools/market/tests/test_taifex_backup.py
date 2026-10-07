@@ -56,6 +56,15 @@ class TaifexBackupTests(unittest.TestCase):
         output=io.StringIO();writer=csv.writer(output);writer.writerow(header+["Last"]);writer.writerow(list(row.values())+["50000"])
         with self.assertRaises(MarketSourceError):backup._decode_document(output.getvalue().encode(),backup.FUTURES,{})
 
+    def test_institutional_chinese_csv_and_duplicate_json_keys(self):
+        reverse={v:k for k,v in backup.INSTITUTIONAL_CSV_COLUMNS.items()}
+        rows=[self.institutional("臺指選擇權",CallPut=kind,Item="外資及陸資") for kind in ("買權","賣權")]
+        output=io.StringIO();writer=csv.writer(output);writer.writerow([reverse[k] for k in rows[0]])
+        for row in rows:writer.writerow(list(row.values()))
+        parsed=backup._decode_document(output.getvalue().encode(),backup.OPTIONS,{})
+        self.assertEqual(len(backup.institutional_rows([self.institutional()],parsed,"2026-10-06")),3)
+        with self.assertRaises(MarketSourceError):backup._decode_document(b'[{"Date":"20261006","Date":"20261005"}]',backup.POSITIONS,{})
+
     def test_parity_rejects_missing_contracts_and_any_signal_field_difference(self):
         rows=backup.futures_rows([self.future()],"TX","2026-10-06")
         result=backup.compare(rows,rows,"futures-daily","TX","2026-10-06")

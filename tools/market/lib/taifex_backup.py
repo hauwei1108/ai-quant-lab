@@ -32,6 +32,13 @@ FUTURES_CSV_COLUMNS = {
     "交易時段":"TradingSession",
 }
 INSTITUTIONAL_CONTRACTS = {"TX":"TX","臺股期貨":"TX","TXO":"TXO","臺指選擇權":"TXO"}
+INSTITUTIONAL_CSV_COLUMNS = {
+    "日期":"Date","商品名稱":"ContractCode","身份別":"Item","買賣權別":"CallPut",
+    "多方交易口數":"TradingVolume(Long)","買方交易口數":"TradingVolume(Long)",
+    "空方交易口數":"TradingVolume(Short)","賣方交易口數":"TradingVolume(Short)",
+    "多方未平倉口數":"OpenInterest(Long)","買方未平倉口數":"OpenInterest(Long)",
+    "空方未平倉口數":"OpenInterest(Short)","賣方未平倉口數":"OpenInterest(Short)",
+}
 
 
 def _required_fields(endpoint):
@@ -65,13 +72,20 @@ def _decode_document(raw, endpoint, details):
     text=raw.decode(encoding)
     stripped=text.lstrip()
     if stripped.startswith(("[","{")):
-        return json.loads(text)
+        def unique_object(pairs):
+            result={}
+            for key,value in pairs:
+                if key in result:raise _error("taifex_json_schema_invalid","Duplicate JSON field",details)
+                result[key]=value
+            return result
+        return json.loads(text,object_pairs_hook=unique_object)
     # Swagger explicitly offers text/csv as well as JSON. Accept only its
     # endpoint-specific named header, never an arbitrary tabular/HTML response.
     reader=csv.DictReader(io.StringIO(text))
     required=_required_fields(endpoint)
-    if reader.fieldnames and endpoint==FUTURES:
-        reader.fieldnames=[FUTURES_CSV_COLUMNS.get(name,name) for name in reader.fieldnames]
+    if reader.fieldnames:
+        columns=FUTURES_CSV_COLUMNS if endpoint==FUTURES else INSTITUTIONAL_CSV_COLUMNS
+        reader.fieldnames=[columns.get(name,name) for name in reader.fieldnames]
     if reader.fieldnames and required <= set(reader.fieldnames):
         if len(reader.fieldnames)!=len(set(reader.fieldnames)) or any(not name for name in reader.fieldnames):
             raise _error("taifex_csv_header_invalid","Duplicate or empty CSV column",details)
@@ -104,7 +118,7 @@ def fetch_document(endpoint):
         raise MarketSourceError(6,"taifex_http_error","TAIFEX rejected the request",{"http_status":exc.code}) from exc
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         raise MarketSourceError(6,"taifex_unavailable","TAIFEX is unavailable") from exc
-    except (UnicodeError, json.JSONDecodeError, gzip.BadGzipFile, zipfile.BadZipFile, EOFError) as exc:
+    except (UnicodeError, json.JSONDecodeError, csv.Error, gzip.BadGzipFile, zipfile.BadZipFile, EOFError) as exc:
         raise _error("taifex_response_invalid","TAIFEX did not return valid JSON",response_details) from exc
     if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):
         raise _error("taifex_response_invalid","TAIFEX response is not a nonempty row list")
