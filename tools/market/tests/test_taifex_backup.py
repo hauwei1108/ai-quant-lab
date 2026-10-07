@@ -29,9 +29,10 @@ class TaifexBackupTests(unittest.TestCase):
         return {"Date":"20261006","ContractCode":product,"Item":"外資","TradingVolume(Long)":"100","TradingVolume(Short)":"200","OpenInterest(Long)":"300","OpenInterest(Short)":"400",**fields}
 
     def test_exact_date_outright_and_session_normalization(self):
-        rows=backup.futures_rows([self.future(),self.future(TradingSession="盤後",SettlementPrice="-",OpenInterest="-")],"TX","2026-10-06")
+        rows=backup.futures_rows([self.future(),self.future(TradingSession="盤後",SettlementPrice="NULL",OpenInterest="NULL")],"TX","2026-10-06")
         self.assertEqual(len(rows),2);self.assertEqual(rows[0]["trading_session"],"after_market")
         self.assertEqual(rows[1]["volume"],100000)
+        self.assertEqual(rows[0]["settlement_price"],"0")
         for bad in ([self.future(Date="20261005")],[self.future(TradingSession="unknown")],[self.future(),self.future()],[self.future(High="49900")]):
             with self.assertRaises(MarketSourceError):backup.futures_rows(bad,"TX","2026-10-06")
 
@@ -41,6 +42,19 @@ class TaifexBackupTests(unittest.TestCase):
         self.assertEqual(len(rows),3);self.assertEqual(rows[-1]["option_type"],"put")
         for invalid in (options[:1],options+options[:1],[self.institutional("TXO",CallPut="週選")]):
             with self.assertRaises(MarketSourceError):backup.institutional_rows(future,invalid,"2026-10-06")
+
+    def test_official_chinese_names_and_csv_headers(self):
+        future=[self.institutional("臺股期貨",Item="外資及陸資")]
+        options=[self.institutional("臺指選擇權",CallPut="買權",Item="外資及陸資"),self.institutional("臺指選擇權",CallPut="賣權",Item="外資及陸資")]
+        self.assertEqual(len(backup.institutional_rows(future,options,"2026-10-06")),3)
+        reverse={value:key for key,value in backup.FUTURES_CSV_COLUMNS.items()}
+        row=self.future();header=[reverse.get(key,key) for key in row]
+        output=io.StringIO();writer=csv.writer(output);writer.writerow(header);writer.writerow(list(row.values()))
+        parsed=backup._decode_document(output.getvalue().encode(),backup.FUTURES,{})
+        self.assertEqual(backup.futures_rows(parsed,"TX","2026-10-06")[0]["close"],"50060")
+        # Chinese/English aliases must not create a hidden duplicate column.
+        output=io.StringIO();writer=csv.writer(output);writer.writerow(header+["Last"]);writer.writerow(list(row.values())+["50000"])
+        with self.assertRaises(MarketSourceError):backup._decode_document(output.getvalue().encode(),backup.FUTURES,{})
 
     def test_parity_rejects_missing_contracts_and_any_signal_field_difference(self):
         rows=backup.futures_rows([self.future()],"TX","2026-10-06")
@@ -55,6 +69,13 @@ class TaifexBackupTests(unittest.TestCase):
     def test_nan_and_negative_values_are_rejected(self):
         for value in ("NaN","Infinity","-1","12.5","1e9999"):
             with self.assertRaises(MarketSourceError):backup.futures_rows([self.future(Volume=value)],"TX","2026-10-06")
+
+    def test_published_missing_quote_remains_explicit_and_cannot_match_a_price(self):
+        rows=backup.futures_rows([self.future(High="-",Low="-")],"TX","2026-10-06")
+        self.assertEqual(rows[0]["unavailable_price_fields"],["max","min"])
+        self.assertEqual(rows[0]["max"],"0")
+        complete=backup.futures_rows([self.future()],"TX","2026-10-06")
+        self.assertFalse(backup.compare(complete,rows,"futures-daily","TX","2026-10-06")["matched"])
 
     def test_compare_does_not_hide_precision_or_accept_nonfinite_values(self):
         rows=backup.futures_rows([self.future()],"TX","2026-10-06")

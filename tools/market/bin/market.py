@@ -2705,6 +2705,7 @@ def command_data_source_check(args: argparse.Namespace) -> tuple[dict[str, Any],
         alternative = taifex_backup.fetch(args.dataset,product,trading_date)
         data.update(backup_record_count=len(alternative),data_start=min(r["date"] for r in alternative),
                     data_end=max(r["date"] for r in alternative),status="parsed_unverified",
+                    incomplete_quote_count=sum(bool(r.get("unavailable_price_fields")) for r in alternative),
                     normalized_sha256=hashlib.sha256(canonical_rows(alternative)).hexdigest())
         if args.compare_primary:
             token=os.environ.get("FINMIND_TOKEN")

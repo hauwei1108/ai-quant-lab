@@ -68,6 +68,10 @@ OpenAPI 沒有該日即拒絕，不將最新日冒充要求日期。期貨只核
 取數比對相同身分的價格、成交量、結算價、未平倉量或四個法人數量欄位；缺列、多列及
 任一差異明列且 exit 4。僅解析成功為 `parsed_unverified`，一致為 `matched`，兩者都
 不授予來源切換、Signal 或交易權限。輸出只含雜湊、數量和有界差異，不保存原始資料。
+官方中文 CSV 與 Swagger 英文欄位只經固定字典對應，重複欄名（包含對應後衝突）、
+缺整欄及列寬錯誤都拒絕。官方 `-`／`NULL` 報價缺值使用既有數值 sentinel，另保留
+`unavailable_price_fields` 並回報 `incomplete_quote_count`；不能視為有效零價格。
+`matched` 只證明指定欄位等價，不證明缺值可交易。精度比較不經浮點或 Decimal 捨入。
 
 `market summary`只會回傳已完整收盤的Session。日盤交易日於台北時間當日13:45後完整；夜盤資料的`date`是夜盤起始交易日，必須等到次日05:00後才完整。若資料源已出現尚未收完的當期夜盤，`--session night`會自動退回上一個完整夜盤，並以`source_latest_date`、`latest_incomplete_session_skipped`、`session_completed_at`揭露；`--session all`若最新交易日含未完成Session則拒絕，避免把部分K棒當作完整證據。
 
