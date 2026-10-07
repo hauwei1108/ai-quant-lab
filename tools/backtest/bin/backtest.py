@@ -194,7 +194,7 @@ from tools.backtest.lib.regime_selection_policy import (
     evaluate_regime_selection_source,
     frozen_policy_features,
 )
-from tools.market.lib import historical_store, fee_projection
+from tools.market.lib import historical_store, fee_projection, resilient_store
 from tools.common.qualification_export import (
     QualificationExportError,
     export_json_chunk,
@@ -7779,6 +7779,14 @@ def parse_day(value: Any, label: str) -> date:
         raise CliError(2, "date_invalid", f"{label}必須是 YYYY-MM-DD") from exc
 
 
+def overlay_market_backup(root, product, primary, evidence, start, end):
+    try:
+        rows, extra = resilient_store.overlay(root, product, primary, start, end)
+    except resilient_store.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+    return rows, [*evidence, *extra]
+
+
 def load_market(product: str, start: date, end: date):
     root = MARKET_ROOT / product.upper()
     if not root.is_dir():
@@ -7839,7 +7847,7 @@ def load_market(product: str, start: date, end: date):
             )
             if start <= row_day <= end:
                 rows_by_key[key] = row
-    return list(rows_by_key.values()), evidence
+    return overlay_market_backup(root, product, list(rows_by_key.values()), evidence, start, end)
 
 
 def load_bounded_market_snapshot(product: str, start: date, end: date):
@@ -8029,7 +8037,7 @@ def load_bounded_market_history(
                 ] = row
     if not rows_by_key:
         raise CliError(4, "bounded_market_history_missing", "Bounded Market history has no requested observations")
-    return list(rows_by_key.values()), evidence
+    return overlay_market_backup(root, product, list(rows_by_key.values()), evidence, start, end)
 
 
 def load_taifex_closing_bid_ask(start: date, end: date):
@@ -8453,6 +8461,8 @@ def load_institutional_derivatives_market(
                 raise CliError(4, "institutional_market_data_invalid", "Institutional row violates the data contract")
             if start <= row_day <= end:
                 selected[(str(row["date"]), market, str(option_type))] = row
+    combined, evidence = overlay_market_backup(source_root, product, list(selected.values()), evidence, start, end)
+    selected = {(str(row["date"]), row["market"], str(row["option_type"])): row for row in combined}
     if not selected:
         raise CliError(4, "institutional_market_missing", "No institutional observations cover the requested period")
     identities_by_date: dict[str, set[tuple[str, str]]] = defaultdict(set)

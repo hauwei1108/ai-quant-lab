@@ -39,6 +39,19 @@ ERROR_CODES = {
     "securities_lending_store_invalid", "securities_lending_data_unavailable",
     "securities_lending_projection_invalid", "market_evidence_unusable",
     "market_summary_date_invalid", "market_status_coverage_invalid",
+    "resilient_calendar_unavailable", "resilient_product_invalid", "resilient_primary_incomplete",
+    "resilient_prefix_incomplete", "resilient_backup_incomplete", "resilient_backup_conflict",
+    "resilient_backup_invalid", "resilient_snapshot_date_invalid", "resilient_snapshot_duplicate",
+    "resilient_snapshot_hash_mismatch", "resilient_snapshot_index_invalid", "resilient_snapshot_manifest_invalid",
+    "resilient_snapshot_missing", "resilient_snapshot_path_invalid", "resilient_snapshot_row_invalid",
+    "resilient_snapshot_writer_busy", "artifact_hash_mismatch", "artifact_missing", "market_manifest_invalid",
+    "taifex_archive_invalid", "taifex_backup_contract_invalid", "taifex_contract_invalid",
+    "taifex_csv_header_invalid", "taifex_csv_row_invalid", "taifex_date_invalid",
+    "taifex_duplicate_identity", "taifex_endpoint_invalid", "taifex_http_error",
+    "taifex_institutional_incomplete", "taifex_json_schema_invalid", "taifex_ohlc_invalid",
+    "taifex_option_type_invalid", "taifex_product_invalid", "taifex_requested_date_unavailable",
+    "taifex_response_invalid", "taifex_response_too_large", "taifex_schema_mismatch",
+    "taifex_session_invalid", "taifex_unavailable", "taifex_value_invalid",
 }
 CASH_REASONS = {
     "manual_cash", "selector_unavailable", "market_data_unavailable",
@@ -80,6 +93,16 @@ def make_event(*, phase: str, stage: str, product: str, trading_date: str,
         "product": product, "requested_start": requested_start, "requested_end": requested_end,
         "tool_exit_code": exit_code, "response_kind": response_kind,
     }
+    data=payload.get("data")
+    if isinstance(data,dict):
+        if isinstance(data.get("selected_provider"),str) and data["selected_provider"] in {"finmind","taifex"}:
+            details["selected_provider"]=data["selected_provider"]
+        if valid_date(data.get("required_date")):
+            details["required_date"]=data["required_date"]
+        if type(data.get("used_verified_cache")) is bool:
+            details["used_verified_cache"]=data["used_verified_cache"]
+        if isinstance(data.get("primary_error"),str) and data["primary_error"] in ERROR_CODES | {"primary_required_date_unavailable"}:
+            details["primary_error"]=data["primary_error"]
     provider_details = error.get("details") if isinstance(error, dict) else None
     http_status = provider_details.get("http_status") if isinstance(provider_details, dict) else None
     if type(http_status) is int and 100 <= http_status <= 599:

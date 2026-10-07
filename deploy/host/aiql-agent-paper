@@ -1008,12 +1008,16 @@ paper_market_stage() {
 }
 
 paper_market_command() {
-  local stage="$1" product="$2" start="$3" end="$4" output status
+  local stage="$1" product="$2" start="$3" end="$4" output status diagnostic
   shift 4
   if output=$("$@"); then status=0; else status=$?; fi
-  # Only a failing Tool envelope goes to the strict diagnostic allowlist.
-  # Preserve the Tool JSON result and its exit code for the caller.
+  # Keep provider selection visible without forwarding large evidence arrays.
+  # The diagnostic allowlist still validates every emitted field.
   if test "$status" -ne 0; then paper_market_stage "$stage" "$product" "$start" "$end" failed "$status" "$output"; fi
+  if test "$status" -eq 0 && test "$stage" = sync; then
+    diagnostic=$(printf '%s' "$output" | jq -ce 'select(.data.source=="resilient") | {data:(.data | {selected_provider,required_date,used_verified_cache,primary_error})}' 2>/dev/null || true)
+    if test -n "$diagnostic"; then paper_market_stage "$stage" "$product" "$start" "$end" succeeded 0 "$diagnostic"; fi
+  fi
   printf '%s' "$output"
   return "$status"
 }
@@ -1058,8 +1062,13 @@ sync_agent_market_root() {
       workspace/data/market/finmind/TaiwanStockGovernmentBankBuySellSupport/TAIWAN-GOVERNMENT-BANK-BUY-SELL-SUPPORT|workspace/data/market/finmind/TaiwanSecuritiesLendingFeeCrowding/TAIWAN-SECURITIES-LENDING-FEE-CROWDING) continue ;;
       *) return 1 ;;
     esac
-    paper_market_command sync "$product" "$start_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
-      --source "$source" --dataset "$dataset" --product "$product" --start "$start_date" --end "$end_date" >/dev/null || return 1
+    if test "$source" = finmind && [[ "$product" = TX || "$product" = TMF || "$product" = TX-INSTITUTIONAL ]]; then
+      paper_market_command sync "$product" "$start_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data ensure \
+        --dataset "$dataset" --product "$product" --start "$start_date" --end "$end_date" >/dev/null || return 1
+    else
+      paper_market_command sync "$product" "$start_date" "$end_date" docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
+        --source "$source" --dataset "$dataset" --product "$product" --start "$start_date" --end "$end_date" >/dev/null || return 1
+    fi
   done
   # Auxiliary facts depend on the completed TX date, regardless of root ordering.
   for root in "$root_to_sync"; do

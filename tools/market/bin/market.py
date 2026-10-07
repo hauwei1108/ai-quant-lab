@@ -47,6 +47,7 @@ from tools.market.lib import historical_store
 from tools.market.lib import fee_projection
 from tools.market.lib import sources as market_sources
 from tools.market.lib import taifex_backup
+from tools.market.lib import resilient_store
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
 if _runtime_root_value:
@@ -2718,6 +2719,114 @@ def command_data_source_check(args: argparse.Namespace) -> tuple[dict[str, Any],
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
     return make_envelope("data source-check",data=data,evidence=evidence),0 if data["status"]!="mismatched" else 4
+
+
+def resilient_required_day(end_date):
+    current=end_date
+    for _ in range(16):
+        path=REPOSITORY_ROOT/"rules"/"calendars"/f"taifex-{current.year}.json"
+        try:
+            calendar=json.loads(path.read_bytes())
+            closed=set(calendar["scheduled_non_trading_dates"]) | {row["date"] for row in calendar["extraordinary_non_trading_dates"]}
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            raise CliError(4,"resilient_calendar_unavailable","Verified trading calendar is unavailable") from exc
+        if current.weekday()<5 and current.isoformat() not in closed:return current
+        current-=timedelta(days=1)
+    raise CliError(4,"resilient_calendar_unavailable","No bounded prior trading date")
+
+
+def resilient_date_complete(rows,product,day):
+    selected=[r for r in rows if r.get("date")==day]
+    if product=="TX-INSTITUTIONAL":
+        identities={(r.get("market"),r.get("option_type")) for r in selected}
+        def valid(row):
+            expected="TX" if row.get("market")=="futures" else "TXO"
+            if row.get("product")!=expected or row.get("investor")!="foreign" or row.get("observation_status")!="complete":return False
+            for field in ("long_deal_volume","short_deal_volume","long_open_interest","short_open_interest"):
+                value=numeric(row.get(field))
+                if isinstance(row.get(field),bool) or value is None or not math.isfinite(value) or value<0 or not float(value).is_integer():return False
+            return True
+        return len(selected)==3 and identities=={("futures",None),("options","call"),("options","put")} and all(valid(r) for r in selected)
+    for session in (("position","after_market") if product=="TMF" else ("position",)):
+        candidates=[r for r in selected if r.get("trading_session")==session and re.fullmatch(r"\d{6}",str(r.get("contract_date",""))) and str(r["contract_date"])>=day[:7].replace("-","") and (numeric(r.get("volume")) or 0)>0]
+        if not candidates:return False
+        # The existing readers select either nearest or most liquid contracts.
+        required=[min(candidates,key=lambda r:r["contract_date"]),max(candidates,key=lambda r:(numeric(r["volume"]),r["contract_date"]))]
+        for row in required:
+            prices=[numeric(row.get(f)) for f in ("open","max","min","close")]
+            if any(v is None or not math.isfinite(v) or v<=0 for v in prices):return False
+            opening,high,low,close=prices
+            if high<max(opening,close) or low>min(opening,close):return False
+    return True
+
+
+def resilient_history_start_covered(rows,start):
+    # The caller's frozen history boundary must actually be present. This is
+    # not a substitute for each unchanged Signal engine's history sufficiency.
+    first=start
+    while first.weekday()>=5:first+=timedelta(days=1)
+    path=REPOSITORY_ROOT/"rules"/"calendars"/f"taifex-{first.year}.json"
+    if path.is_file():
+        calendar=json.loads(path.read_bytes())
+        closed=set(calendar["scheduled_non_trading_dates"]) | {r["date"] for r in calendar["extraordinary_non_trading_dates"]}
+        while first.weekday()>=5 or first.isoformat() in closed:first+=timedelta(days=1)
+    return bool(rows) and min(r["date"] for r in rows)<=first.isoformat()
+
+
+def command_data_ensure(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Verified immutable cache first; primary network before backup network."""
+    evidence=validate_context(args.context)
+    product=args.product.upper()
+    expected={"TX":"futures-daily","TMF":"futures-daily","TX-INSTITUTIONAL":"institutional-derivatives"}
+    if expected.get(product)!=args.dataset:raise CliError(2,"resilient_product_invalid","Unsupported resilient dataset/product")
+    start=parse_date(args.start,"start date");end=parse_date(args.end,"end date")
+    if start>end:raise CliError(2,"invalid_date_range","End date cannot precede start date")
+    required=resilient_required_day(end);prior=resilient_required_day(required-timedelta(days=1))
+    day=required.isoformat();root=product_root(product)
+    receipt={"source":"resilient","dataset":args.dataset,"product":product,"required_date":day,"order_effect":"none","live_effect":"none"}
+    if args.dry_run:return make_envelope("data ensure",data={**receipt,"dry_run":True,"backup_source":"taifex"},evidence=evidence),0
+    def read():
+        if product in {"TX","TMF"}:
+            try:
+                resilient_store.read_index(root,product)
+                primary,refs=load_rows(product,include_backup=False,strict_primary=True)
+            except CliError as exc:
+                if exc.error_code!="data_unavailable":raise
+                primary,refs=[],[]
+        else:
+            primary,refs=resilient_store.read_index(root,product,start=start,end=end)
+        all_rows,backup_refs=resilient_store.overlay(root,product,primary)
+        return primary,all_rows,[*refs,*backup_refs]
+    try:
+        primary,rows,refs=read()
+        if resilient_history_start_covered(rows,start) and resilient_date_complete(rows,product,day) and (prior<start or resilient_date_complete(rows,product,prior.isoformat())):
+            provider="finmind" if resilient_date_complete(primary,product,day) else "taifex"
+            return make_envelope("data ensure",data={**receipt,"selected_provider":provider,"used_verified_cache":True},evidence=[*evidence,*refs]),0
+        primary_error=""
+        try:
+            from argparse import Namespace
+            primary_args=Namespace(**{**vars(args),"source":"finmind","session":"day","archive":None})
+            command_data_sync(primary_args)
+        except CliError as exc:
+            allowed={"finmind_http_error","finmind_unavailable","empty_dataset","finmind_data_unavailable","institutional_dataset_empty","institutional_data_unavailable","secret_unavailable"}
+            if exc.error_code not in allowed:raise
+            primary_error=exc.error_code
+        primary,rows,refs=read()
+        if resilient_history_start_covered(rows,start) and resilient_date_complete(primary,product,day) and (prior<start or resilient_date_complete(rows,product,prior.isoformat())):
+            return make_envelope("data ensure",data={**receipt,"selected_provider":"finmind","used_verified_cache":False},evidence=[*evidence,*refs]),0
+        if any(row.get("date")==day for row in primary):
+            raise CliError(4,"resilient_primary_incomplete","Partial primary data cannot be silently replaced or mixed")
+        if not resilient_history_start_covered(rows,start) or prior>=start and not resilient_date_complete(rows,product,prior.isoformat()):
+            raise CliError(4,"resilient_prefix_incomplete","Backup cannot invent missing historical observations")
+        alternative=taifex_backup.fetch(args.dataset,product,day)
+        if not resilient_date_complete(alternative,product,day):
+            raise CliError(4,"resilient_backup_incomplete","Backup lacks the required contract/session observations")
+        resilient_store.publish_backup(root,product,day,alternative,primary_error or "primary_required_date_unavailable")
+        _,rows,refs=read()
+        if not resilient_date_complete(rows,product,day):raise CliError(4,"resilient_backup_incomplete","Published backup did not reach the data reader")
+        return make_envelope("data ensure",data={**receipt,"selected_provider":"taifex","used_verified_cache":False,"primary_error":primary_error or "primary_required_date_unavailable"},evidence=[*evidence,*refs]),0
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
 
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -6392,7 +6501,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     return envelope, 0
 
 
-def load_manifests(product: str) -> list[dict[str, Any]]:
+def load_manifests(product: str, *, strict=False) -> list[dict[str, Any]]:
     root = product_root(product)
     indexed_order: dict[str, int] = {}
     index_path = root / "latest-index.json"
@@ -6430,8 +6539,10 @@ def load_manifests(product: str) -> list[dict[str, Any]]:
     for path in sorted(root.glob("*.manifest.json")):
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            if strict:raise CliError(4,"market_manifest_invalid","Primary market manifest cannot be read") from exc
             continue
+        if strict and not isinstance(value,dict):raise CliError(4,"market_manifest_invalid","Primary market manifest must be an object")
         if isinstance(value, dict):
             value["_manifest_path"] = str(path)
             value["_snapshot_order"] = indexed_order.get(
@@ -6615,6 +6726,21 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         evidence=evidence,
         warnings=warnings,
     )
+    if product in resilient_store.DATASETS and (product_root(product)/"providers/taifex/latest-index.json").is_file():
+        try:
+            if product in {"TX","TMF"}:primary,_=load_rows(product,include_backup=False)
+            else:primary,_=resilient_store.read_index(product_root(product),product)
+            rows,backup_refs=resilient_store.overlay(product_root(product),product,primary)
+        except market_sources.MarketSourceError as exc:
+            raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
+        if backup_refs:
+            latest_date=max(row["date"] for row in rows)
+            days_old=(datetime.now(TAIPEI).date()-date.fromisoformat(latest_date)).days
+            envelope["data"].update(data_start=min(row["date"] for row in rows),data_end=latest_date,
+                days_old=days_old,record_count=len(rows),sources=["finmind","taifex"],
+                partition_count=len(manifests)+sum(ref["type"]=="manifest" for ref in backup_refs))
+            envelope["evidence"].extend(backup_refs)
+            envelope["warnings"]=["最新資料距今天超過五個日曆日，使用前需確認交易日"] if days_old>5 else []
     return envelope, 0
 
 
@@ -6761,8 +6887,8 @@ def command_data_migrate(args: argparse.Namespace) -> tuple[dict[str, Any], int]
     ), 0
 
 
-def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    manifests = load_manifests(product)
+def load_rows(product: str, *, include_backup=True, strict_primary=False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    manifests = load_manifests(product,strict=strict_primary)
     deduplicated: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     evidence: list[dict[str, Any]] = []
     for manifest in manifests:
@@ -6780,6 +6906,7 @@ def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
             manifest["data_path"],
         )
         if not data_path.is_file():
+            if strict_primary:raise CliError(4,"artifact_missing","Primary market snapshot file is missing")
             continue
         actual_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()
         expected_hash = str(manifest.get("sha256"))
@@ -6803,6 +6930,11 @@ def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
             )
             deduplicated[key] = row
     rows = list(deduplicated.values())
+    try:
+        rows,backup_evidence=resilient_store.overlay(product_root(product),product.upper(),rows) if include_backup else (rows,[])
+        evidence.extend(backup_evidence)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
     if not rows:
         raise CliError(4, "data_unavailable", f"找不到 {product.upper()} 的有效資料列")
     return rows, evidence
@@ -8979,6 +9111,14 @@ def build_parser() -> argparse.ArgumentParser:
     source_check.add_argument("--compare-primary", action="store_true")
     add_common_options(source_check, dry_run=True)
     source_check.set_defaults(handler=command_data_source_check, command_label="data source-check")
+
+    ensure = data_commands.add_parser("ensure",help="驗證既有快照，主來源失敗才使用精確日期備援")
+    ensure.add_argument("--dataset",choices=["futures-daily","institutional-derivatives"],required=True)
+    ensure.add_argument("--product",choices=["TX","TMF","TX-INSTITUTIONAL"],required=True)
+    ensure.add_argument("--start",required=True)
+    ensure.add_argument("--end",required=True)
+    add_common_options(ensure,dry_run=True)
+    ensure.set_defaults(handler=command_data_ensure,command_label="data ensure")
 
     sync = data_commands.add_parser("sync", help="同步唯讀歷史市場資料")
     sync.add_argument("--source", default="finmind")
