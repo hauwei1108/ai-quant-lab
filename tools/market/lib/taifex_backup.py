@@ -27,6 +27,13 @@ OPTIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
+def _required_fields(endpoint):
+    if endpoint==FUTURES:
+        return {"Date","Contract","TradingSession","ContractMonth(Week)","Open","High","Low","Last","Volume","SettlementPrice","OpenInterest"}
+    fields={"Date","ContractCode","Item","TradingVolume(Long)","TradingVolume(Short)","OpenInterest(Long)","OpenInterest(Short)"}
+    return fields | ({"CallPut"} if endpoint==OPTIONS else set())
+
+
 def _error(code, message, details=None):
     return MarketSourceError(4, code, message, details)
 
@@ -55,10 +62,15 @@ def _decode_document(raw, endpoint, details):
     # Swagger explicitly offers text/csv as well as JSON. Accept only its
     # endpoint-specific named header, never an arbitrary tabular/HTML response.
     reader=csv.DictReader(io.StringIO(text))
-    required={"Date","Contract","TradingSession","ContractMonth(Week)"} if endpoint==FUTURES else {"Date","ContractCode","Item","OpenInterest(Long)","OpenInterest(Short)"}
+    required=_required_fields(endpoint)
     if reader.fieldnames and required <= set(reader.fieldnames):
+        if len(reader.fieldnames)!=len(set(reader.fieldnames)) or any(not name for name in reader.fieldnames):
+            raise _error("taifex_csv_header_invalid","Duplicate or empty CSV column",details)
         details["response_kind"]="csv"
-        return list(reader)
+        rows=list(reader)
+        if any(None in row or any(value is None for value in row.values()) for row in rows):
+            raise _error("taifex_csv_row_invalid","CSV row width differs from its header",details)
+        return rows
     if stripped.startswith("<"): details["response_kind"]="html"
     raise _error("taifex_response_invalid","TAIFEX response is not a recognized data document",details)
 
@@ -130,6 +142,8 @@ def futures_rows(rows, product, trading_date):
     for row in rows:
         if str(row.get("Contract", "")).strip()!=product: continue
         if _day(row.get("Date")) != day: continue
+        if _required_fields(FUTURES) - set(row):
+            raise _error("taifex_schema_mismatch","Futures source is missing required columns",{"missing_fields":sorted(_required_fields(FUTURES)-set(row))})
         contract=str(row.get("ContractMonth(Week)", "")).strip()
         # The frozen consumers use outright monthly contracts only.
         if not re.fullmatch(r"\d{6}",contract): continue
@@ -157,6 +171,9 @@ def institutional_rows(futures, options, trading_date):
             if str(row.get("ContractCode", "")).strip() != product: continue
             if str(row.get("Item", "")).strip() not in {"外資","外資及陸資"}: continue
             if _day(row.get("Date")) != day: continue
+            expected=_required_fields(POSITIONS if market=="futures" else OPTIONS)
+            if expected-set(row):
+                raise _error("taifex_schema_mismatch","Institutional source is missing required columns",{"missing_fields":sorted(expected-set(row))})
             option=None
             if market=="options":
                 option={"買權":"call","賣權":"put","CALL":"call","PUT":"put"}.get(str(row.get("CallPut", "")).strip())

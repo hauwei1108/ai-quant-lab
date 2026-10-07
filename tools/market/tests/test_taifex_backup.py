@@ -1,4 +1,5 @@
 import copy
+import csv
 import gzip
 import io
 import json
@@ -87,9 +88,18 @@ class TaifexBackupTests(unittest.TestCase):
         with self.assertRaises(MarketSourceError):backup._decode_document(packed.getvalue(),backup.FUTURES,{})
 
     def test_documented_csv_needs_the_exact_dataset_header(self):
-        raw=b'Date,Contract,ContractMonth(Week),TradingSession\n20261006,TX,202610,position\n'
+        output=io.StringIO();writer=csv.DictWriter(output,fieldnames=list(self.future()));writer.writeheader();writer.writerow(self.future());raw=output.getvalue().encode()
         self.assertEqual(backup._decode_document(raw,backup.FUTURES,{})[0]["Contract"],"TX")
         with self.assertRaises(MarketSourceError):backup._decode_document(b'<html>denied</html>',backup.FUTURES,{})
+
+    def test_duplicate_missing_csv_columns_and_bad_row_width_are_rejected(self):
+        row=self.future();keys=list(row)
+        for header,values in ((keys+["Last"],list(row.values())+["50000"]),(keys,list(row.values())+["extra"]),(keys,list(row.values())[:-1]),([k for k in keys if k!="SettlementPrice"],[v for k,v in row.items() if k!="SettlementPrice"])):
+            output=io.StringIO();writer=csv.writer(output);writer.writerow(header);writer.writerow(values)
+            with self.assertRaises(MarketSourceError):backup._decode_document(output.getvalue().encode(),backup.FUTURES,{})
+        for field in ("SettlementPrice","OpenInterest"):
+            invalid=self.future();del invalid[field]
+            with self.assertRaises(MarketSourceError):backup.futures_rows([invalid],"TX","2026-10-06")
 
 
 if __name__=="__main__":unittest.main()
