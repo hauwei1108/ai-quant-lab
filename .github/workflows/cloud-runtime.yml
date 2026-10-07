@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify current session recovery and rehearsal data production
         if: inputs.component == 'runtime'
-        run: python -B -m unittest tools.market.tests.test_session_evidence_recovery tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation tests.cloud.test_paper_signal_evidence
+        run: python -B -m unittest tools.market.tests.test_session_evidence_recovery tools.market.tests.test_taifex_backup tools.market.tests.test_resilient_source tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation tests.cloud.test_paper_signal_evidence
 
       - name: Verify candidate signals and session chronology before ARM64 build
         if: inputs.component == 'runtime'
@@ -164,6 +164,15 @@ jobs:
           printf 'arm64_child_digest=%s critical=%s high=%s\n' "$arm_digest" "$critical" "$high"
           test "$critical" -eq 0
           test "$high" -eq 0
+
+      - name: Verify data failover in the exact Runtime without network or accounts
+        if: inputs.component == 'runtime'
+        env:
+          IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            --entrypoint /opt/venv/bin/python "$IMAGE" \
+            -B -m unittest tools.market.tests.test_resilient_source tools.market.tests.test_taifex_backup
 
       - name: Report the verified immutable artifact
         id: verified

@@ -158,6 +158,33 @@ func TestMarketFingerprintRejectsLinkedAncestor(t *testing.T) {
 	}
 }
 
+func TestMarketFingerprintBindsBackupSnapshots(t *testing.T) {
+	root := t.TempDir()
+	relative := "workspace/data/market/finmind/TaiwanFuturesDaily/TX"
+	writeInputFile(t, root, relative+"/primary.jsonl", []byte("{}\n"))
+	before, err := FingerprintMarketRoot(root, relative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := relative + "/providers/taifex/2026-10-06.jsonl"
+	writeInputFile(t, root, backup, []byte("{\"close\":50000}\n"))
+	after, err := FingerprintMarketRoot(root, relative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.FileCount != before.FileCount+1 || after.SHA256 == before.SHA256 {
+		t.Fatal("backup data missing from canonical capture fingerprint")
+	}
+	writeInputFile(t, root, backup, []byte("{\"close\":50001}\n"))
+	changed, err := FingerprintMarketRoot(root, relative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.SHA256 == after.SHA256 {
+		t.Fatal("changed backup did not invalidate capture")
+	}
+}
+
 func writeInputStrategy(t *testing.T, root string) StrategyBinding {
 	t.Helper()
 	definition := []byte("candidate:\n  strategy_id: tmf-foreign-options-agreement-only\n")

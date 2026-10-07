@@ -61,6 +61,14 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
             self.assertEqual(event["error_code"], "market_input_" + stage + "_failed")
             self.assertNotEqual(event["error_code"], "market_data_unavailable")
 
+    def test_backup_provider_success_has_bounded_reason_without_raw_data(self):
+        event=self.event(status="succeeded",exit_code=0,raw=json.dumps({"data":{
+            "selected_provider":"taifex","required_date":"2026-10-06","used_verified_cache":False,
+            "primary_error":"finmind_unavailable","token":"PRIVATE_SECRET","rows":["PRIVATE_SECRET"]}}))
+        self.assertEqual(event["details"]["selected_provider"],"taifex")
+        self.assertEqual(event["details"]["primary_error"],"finmind_unavailable")
+        self.assertNotIn("PRIVATE_SECRET",json.dumps(event))
+
     def test_used_provider_errors_keep_their_existing_fixed_error_codes(self):
         codes = (
             "schema_mismatch", "finmind_government_bank_provider_error", "finmind_government_bank_row_invalid",

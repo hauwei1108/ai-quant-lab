@@ -73,6 +73,6 @@ jobs:
           bash -n deploy/host/aiql-agent-paper
           bash -n deploy/host/install-control
       - name: Verify rehearsal data production before the decision worker
-        run: python -B -m unittest tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation tests.cloud.test_paper_signal_evidence
+        run: python -B -m unittest tools.market.tests.test_taifex_backup tools.market.tests.test_resilient_source tests.cloud.test_rehearsal_data_preparation tests.cloud.test_candidate_data_isolation tests.cloud.test_paper_signal_evidence
       - name: Exercise the same image switch and recovery without AWS or Broker access
         run: python -B -m unittest tests.cloud.test_release_scope tests.cloud.test_paper_switch tests.cloud.test_paper_switch_host tests.cloud.test_daily_release tests.cloud.test_daily_decision_mount tests.cloud.test_paper_failure_diagnostics tests.cloud.test_agent_paper_operational_day.AgentPaperOperationalDayContractTests tests.cloud.test_night_paper_flow tests.cloud.test_market_input_diagnostics tests.cloud.test_portfolio_recovery tools.ops.tests.test_paper_trial_candidate tools.ops.tests.test_trial_native_qa tools.ops.tests.test_daily_release tests.cloud.test_host_control_bundle

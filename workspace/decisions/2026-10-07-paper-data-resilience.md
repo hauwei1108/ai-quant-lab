@@ -22,6 +22,14 @@ canonical acceptance 完成之間產生的檔案，但明示 legacy_identity_and
 及 AWS Development 驗證等價性和故障切換，再接入正式取數；未驗證者不得標為可用。
 共用資料皆失敗仍 cash，候選專用資料失敗延用 10/6 已批准的候選隔離。
 
+正式取數入口採固定 `market data ensure`：先驗既有不可變快照的實際起日與最近已完成
+交易日期；不足時先 FinMind，只有登錄的供應商不可用才請求精確同日 TAIFEX。原來源
+已有部分當日資料時拒絕混合。備援以真實 source 身分寫在原邏輯根的 providers/taifex，
+不改写 FinMind index；原 Market／Backtest 多快照 reader 按日補缺，盤前 capture 沿用
+整個資料根指紋。索引發布有跨程序鎖；同日不同內容拒絕覆寫。日誌記錄來源與失敗碼，
+不保存原始供應商回應。Host 與 Runtime 必須配對；舊版回退僅格式相容，主來源不足
+仍 fail closed。此起日／新鮮度檢查不取代各凍結策略的完整歷史充分性判斷。
+
 本次受影響鏈：資料來源／快照 → 固定 Signal 評估 → canonical acceptance／SQLite
 → 唯讀查詢與 Operation Log；後續備援另涵蓋取數 Caller 與直接資料 reader。
 Risk／Broker／委託／停損／歸零／對帳不新增權限或行為。驗證包含原始原因保存、

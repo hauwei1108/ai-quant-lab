@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import yaml
 from tests.cloud.test_deployment_contract import CloudFormationLoader
+from tests.cloud.test_host_control_bundle import bundle as host_bundle
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -211,9 +212,10 @@ class ComponentHostIntegration(unittest.TestCase):
                 state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
                 bundle=root/'bundle';bundle.mkdir()
                 originals={}
-                for name in ('aiql-host','aiql-agent-paper','market_input_diagnostics.py','portfolio_recovery.py','paper_configuration.py','paper_switch.py','daily_release.py','historical_market.py','aiql-watchdog','aiql-watchdog.service','aiql-watchdog.timer','aiql-daily-review.service','aiql-daily-review.timer'):
-                    shutil.copyfile(ROOT / ('tools/ops/lib/paper_configuration.py' if name == 'paper_configuration.py' else 'deploy/host/' + name), bundle/name)
-                    if name in {'market_input_diagnostics.py','portfolio_recovery.py'}: continue  # First Host installation of these helpers.
+                for name in host_bundle.FILES:
+                    if name == 'install-control': continue
+                    shutil.copyfile(host_bundle.source_path(ROOT, name), bundle/name)
+                    if name in {'market_input_diagnostics.py','portfolio_recovery.py','paper_signal_evidence.py'}: continue  # First Host installation of these helpers.
                     installed=(units if name.endswith(('.service','.timer')) else target)/name
                     installed.write_text('original-'+name);originals[installed]='original-'+name
                 old_config=config_dir/'host-control.conf';old_config.write_text('REGION=original\n');originals[old_config]='REGION=original\n'
@@ -243,6 +245,7 @@ class ComponentHostIntegration(unittest.TestCase):
                 for path,original in originals.items():self.assertEqual(path.read_text(),original,result.stdout+result.stderr)
                 self.assertFalse((target/'market_input_diagnostics.py').exists())
                 self.assertFalse((target/'portfolio_recovery.py').exists())
+                self.assertFalse((target/'paper_signal_evidence.py').exists())
                 if failure in ('second_controller','reload'):self.assertIn('rollback=true',result.stderr)
                 if failure=='write':self.assertIn('injected_write_failure',result.stderr)
                 if failure=='syntax':self.assertIn('syntax',result.stderr)

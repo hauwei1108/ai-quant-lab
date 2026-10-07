@@ -7,6 +7,8 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 ```text
 market health
 market entitlement
+market data source-check --source taifex --dataset futures-daily|institutional-derivatives --product TX|TMF|TX-INSTITUTIONAL --date <date> [--compare-primary] [--dry-run]
+market data ensure --dataset futures-daily|institutional-derivatives --product TX|TMF|TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
@@ -60,6 +62,37 @@ market news --market taiwan-futures
 正規化為 `free`、`backer`、`sponsor` 或 `sponsor_pro`。命令不回傳 Token、Email、帳戶識別或
 原始 provider payload，不寫入 Workspace，也沒有 Order、Paper、Risk、Broker 或 Live 副作用；
 額度不符合已登錄方案時拒絕推測會員層級。
+
+`data source-check` 是不寫入資料 selector 的唯讀備援驗證。它只接受精確指定日期，官方
+OpenAPI 沒有該日即拒絕，不將最新日冒充要求日期。期貨只核對 TX／TMF 單一月份契約；
+外資資料必須完整包含 TX 期貨、TXO 買權與賣權。`--compare-primary` 用既有 FinMind
+取數比對相同身分的價格、成交量、結算價、未平倉量或四個法人數量欄位；缺列、多列及
+任一差異明列且 exit 4。僅解析成功為 `parsed_unverified`，一致為 `matched`，兩者都
+不授予來源切換、Signal 或交易權限。輸出只含雜湊、數量和有界差異，不保存原始資料。
+官方中文 CSV 與 Swagger 英文欄位只經固定字典對應，重複欄名（包含對應後衝突）、
+缺整欄及列寬錯誤都拒絕。官方 `-`／`NULL` 報價缺值使用既有數值 sentinel，另保留
+`unavailable_price_fields` 並回報 `incomplete_quote_count`；不能視為有效零價格。
+`matched` 只證明指定欄位等價，不證明缺值可交易。精度比較不經浮點或 Decimal 捨入。
+
+`data ensure` 只用於上述三個凍結資料集。優先使用已驗 SHA、涵蓋要求交易日期與前一
+交易日期、且實際最早資料涵蓋要求起日的不可變快照；不足時先取 FinMind，只有登錄的連線／HTTP／資料尚不可用錯誤
+才考慮 TAIFEX。主來源已有該日部分資料時不混用，不以備援覆蓋已存在的主來源日期。
+不完整歷史不能靠最新日 API 補造；本機雜湊／契約失敗、必要合約或 Session 缺漏仍拒絕。
+每次回報 selected_provider、是否沿用快照及主來源失敗碼，不因策略訊號選擇供應商。
+
+備援快照以真實 `source=taifex` 保存在既有邏輯資料根的 `providers/taifex/`，有自己的
+不可變資料／Manifest與選取索引，不改寫原 FinMind index 或資料。Market／Backtest 的
+多快照 reader 只補原來源完全沒有的日期；原版 reader 忽略此子目錄，格式可回退，
+但主來源仍不足時舊版只能拒絕／cash，不能把格式相容宣稱為營運正常。
+起日與最近日期查核不冒充所有歷史交易日完整性；原策略的歷史充分性檢查仍必須通過。
+備援索引的讀取、追加、原子發布由同一跨程序鎖保護，不能因並行成功而遺失日期。
+期貨主來源的 ensure 與 bounded Signal reader 共用歷史前綴選擇：優先使用涵蓋要求起日、
+截止不超過要求日且進度最遠的完整快照，同截止採最後發布者；再納入其後更新與未被
+它覆蓋的尾段。不讓已被取代的舊索引引用阻擋隔日更新或補缺；所有選定快照及目前
+reader 仍會讀到的實體 manifest／資料保持嚴格檢查。現用前綴或後續更新缺檔仍拒絕，
+不退回旧版掩蓋毀損；不以未來快照退休必要歷史引用，也不改寫或刪除原索引。
+正式啟用需配對支援 ensure 的 Runtime 與 Host；不能只更新 Host。資料來源驗證及日常
+輸入不授予任何交易權限，Risk／Broker／原策略資料充分性檢查仍照原路徑執行。
 
 `market summary`只會回傳已完整收盤的Session。日盤交易日於台北時間當日13:45後完整；夜盤資料的`date`是夜盤起始交易日，必須等到次日05:00後才完整。若資料源已出現尚未收完的當期夜盤，`--session night`會自動退回上一個完整夜盤，並以`source_latest_date`、`latest_incomplete_session_skipped`、`session_completed_at`揭露；`--session all`若最新交易日含未完成Session則拒絕，避免把部分K棒當作完整證據。
 
