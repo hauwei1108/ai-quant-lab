@@ -615,7 +615,18 @@ def evaluate_institutional_signal(
         return _cash_signal(execution_day, "execution_contract_unsafe")
     position = _mechanism_position(mechanism, foreign, us if us_fresh else None)
     if position == 0:
-        return _cash_signal(execution_day, "foreign_signal_not_confirmed")
+        signal = _cash_signal(execution_day, "foreign_signal_not_confirmed")
+        signal["institutional_date"] = foreign["date"]
+        signal["night_context_date"] = str(night.get("date"))
+        signal["foreign_position_diagnostics"] = {
+            key: foreign[key] for key in (
+                "futures_net_open_interest", "futures_net_open_interest_change",
+                "futures_position_threshold", "futures_change_threshold",
+                "futures_direction", "futures_change_direction", "foreign_options_direction",
+                "position_large", "change_large", "qualified",
+            )
+        }
+        return signal
 
     histories = sorted(
         (

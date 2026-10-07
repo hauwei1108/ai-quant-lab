@@ -159,7 +159,7 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 		}
 		premarket = &value
 	}
-	decision, err := selector.Build(ctx, execution, contextSHA, input, inputSHA, proposal, premarket)
+	decision, signalEvaluation, err := selector.BuildWithEvidence(ctx, execution, contextSHA, input, inputSHA, proposal, premarket)
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
@@ -201,7 +201,10 @@ func acceptDailySelection(ctx context.Context, root, db, contextPath, inputPath,
 	if err != nil {
 		return paperday.DecisionReceipt{}, false, err
 	}
-	replayed, err := store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: raw, InputBytes: inputRaw, ProposalBytes: proposalRaw, ReviewPlan: agentpaper.BuildDailyReviewPlan(proposal, decision)}, now())
+	replayed, err := store.AcceptDailyDecision(ctx, execution.ReleaseID(), decision, opsruntime.AcceptedDailyDecision{DecisionBytes: raw, InputBytes: inputRaw, ProposalBytes: proposalRaw, ReviewPlan: agentpaper.BuildDailyReviewPlan(proposal, decision), SignalEvaluation: signalEvaluation}, now())
+	if signalEvaluation != nil {
+		receipt.SignalEvaluation = signalEvaluation.Summary(proposal)
+	}
 	return receipt, replayed, err
 }
 

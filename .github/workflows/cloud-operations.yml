@@ -116,7 +116,7 @@ on:
         default: "200"
         type: string
       relative_path:
-        description: Development export path or Paper timeline YYYY-MM-DD[/OFFSET or /report]
+        description: Development export path or Paper timeline YYYY-MM-DD[/OFFSET or /report or /signal]
         required: false
         default: result.json
         type: string

@@ -24,10 +24,11 @@ var ErrPaperObservationRequired = errors.New("completed Paper observation is req
 // append-only journal. Restart can restore transport files without asking the
 // chooser again or altering the original hashes.
 type AcceptedDailyDecision struct {
-	DecisionBytes []byte                     `json:"decision_bytes"`
-	InputBytes    []byte                     `json:"input_bytes"`
-	ProposalBytes []byte                     `json:"proposal_bytes,omitempty"`
-	ReviewPlan    agentpaper.DailyReviewPlan `json:"review_plan"`
+	DecisionBytes    []byte                               `json:"decision_bytes"`
+	InputBytes       []byte                               `json:"input_bytes"`
+	ProposalBytes    []byte                               `json:"proposal_bytes,omitempty"`
+	ReviewPlan       agentpaper.DailyReviewPlan           `json:"review_plan"`
+	SignalEvaluation *agentpaper.SignalEvaluationEvidence `json:"signal_evaluation,omitempty"`
 }
 
 type DailyRegimeShadowObservation struct {
@@ -183,6 +184,12 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	if marshalErr != nil || actualErr != nil || !bytes.Equal(expectedJSON, actualJSON) {
 		return false, ErrConflict
 	}
+	if value.SignalEvaluation != nil {
+		var proposal agentpaper.DailyProposal
+		if json.Unmarshal(value.ProposalBytes, &proposal) != nil || proposal.TradingDate != decision.TradingDate || proposal.Phase != decision.Phase || value.SignalEvaluation.Validate(proposal) != nil {
+			return false, ErrConflict
+		}
+	}
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return false, err
@@ -195,7 +202,7 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	err = tx.QueryRowContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence LIMIT 1", dailyDecisionEvent, key).Scan(&existing)
 	if err == nil {
 		var original AcceptedDailyDecision
-		if json.Unmarshal([]byte(existing), &original) != nil || !bytes.Equal(original.DecisionBytes, value.DecisionBytes) || !bytes.Equal(original.InputBytes, value.InputBytes) || !bytes.Equal(original.ProposalBytes, value.ProposalBytes) || !reflect.DeepEqual(original.ReviewPlan, value.ReviewPlan) {
+		if json.Unmarshal([]byte(existing), &original) != nil || !bytes.Equal(original.DecisionBytes, value.DecisionBytes) || !bytes.Equal(original.InputBytes, value.InputBytes) || !bytes.Equal(original.ProposalBytes, value.ProposalBytes) || !reflect.DeepEqual(original.ReviewPlan, value.ReviewPlan) || !reflect.DeepEqual(original.SignalEvaluation, value.SignalEvaluation) {
 			return false, ErrConflict
 		}
 		return true, tx.Commit()
@@ -203,7 +210,11 @@ func (s *Store) AcceptDailyDecision(ctx context.Context, releaseID string, decis
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	if err = s.recordEvent(ctx, tx, dailyDecisionEvent, releaseID, decision.CycleID, key, map[string]any{"decision_bytes": value.DecisionBytes, "input_bytes": value.InputBytes, "proposal_bytes": value.ProposalBytes, "review_plan": value.ReviewPlan}, at); err != nil {
+	payload := map[string]any{"decision_bytes": value.DecisionBytes, "input_bytes": value.InputBytes, "proposal_bytes": value.ProposalBytes, "review_plan": value.ReviewPlan}
+	if value.SignalEvaluation != nil {
+		payload["signal_evaluation"] = value.SignalEvaluation
+	}
+	if err = s.recordEvent(ctx, tx, dailyDecisionEvent, releaseID, decision.CycleID, key, payload, at); err != nil {
 		return false, err
 	}
 	return false, tx.Commit()

@@ -690,6 +690,9 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			selector, selectorSHA, selectorErr := paperday.LoadSelectorConfig(*repositoryRoot)
 			if loadErr == nil {
 				details := map[string]any{"phase": receipt.Phase, "action": decision.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "origin": decision.Origin, "decision_sha256": receipt.DecisionSHA256, "input_sha256": receipt.InputSHA256}
+				if receipt.SignalEvaluation != nil {
+					details["signal_evaluation"] = receipt.SignalEvaluation
+				}
 				if selectorErr == nil {
 					details["model"] = selector.Model
 					details["prompt_version"] = selector.Version
