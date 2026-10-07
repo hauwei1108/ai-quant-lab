@@ -19,6 +19,7 @@ type DecisionReceipt struct {
 	OperationalReleaseID string            `json:"operational_release_id"`
 	Simulation           bool              `json:"simulation"`
 	LiveEffect           string            `json:"live_effect"`
+	SignalEvaluation     map[string]any    `json:"signal_evaluation,omitempty"`
 }
 
 type Handoff struct {

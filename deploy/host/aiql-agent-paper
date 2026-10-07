@@ -3298,6 +3298,10 @@ status)
     fi
     ;;
   timeline)
+    if test "$#" -eq 1 && [[ "$1" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})/signal$ ]]; then
+      docker exec -i "$PAPER_CONTAINER" /opt/venv/bin/python -I - "${BASH_REMATCH[1]}" < /usr/local/bin/paper_signal_evidence.py
+      exit $?
+    fi
     if test "$#" -eq 1 && [[ "$1" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})/report$ ]]; then
       docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day trade-report \
         --environment paper --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
