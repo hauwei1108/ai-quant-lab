@@ -7,6 +7,7 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 ```text
 market health
 market entitlement
+market data source-check --source taifex --dataset futures-daily|institutional-derivatives --product TX|TMF|TX-INSTITUTIONAL --date <date> [--compare-primary] [--dry-run]
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset option-daily --product TXO-OPTION-DAILY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset margin-maintenance-all --product TAIWAN-MARGIN-MAINTENANCE-ALL --start <date> --end <date-within-367-calendar-days> [--dry-run]
@@ -60,6 +61,13 @@ market news --market taiwan-futures
 正規化為 `free`、`backer`、`sponsor` 或 `sponsor_pro`。命令不回傳 Token、Email、帳戶識別或
 原始 provider payload，不寫入 Workspace，也沒有 Order、Paper、Risk、Broker 或 Live 副作用；
 額度不符合已登錄方案時拒絕推測會員層級。
+
+`data source-check` 是不寫入資料 selector 的唯讀備援驗證。它只接受精確指定日期，官方
+OpenAPI 沒有該日即拒絕，不將最新日冒充要求日期。期貨只核對 TX／TMF 單一月份契約；
+外資資料必須完整包含 TX 期貨、TXO 買權與賣權。`--compare-primary` 用既有 FinMind
+取數比對相同身分的價格、成交量、結算價、未平倉量或四個法人數量欄位；缺列、多列及
+任一差異明列且 exit 4。僅解析成功為 `parsed_unverified`，一致為 `matched`，兩者都
+不授予來源切換、Signal 或交易權限。輸出只含雜湊、數量和有界差異，不保存原始資料。
 
 `market summary`只會回傳已完整收盤的Session。日盤交易日於台北時間當日13:45後完整；夜盤資料的`date`是夜盤起始交易日，必須等到次日05:00後才完整。若資料源已出現尚未收完的當期夜盤，`--session night`會自動退回上一個完整夜盤，並以`source_latest_date`、`latest_incomplete_session_skipped`、`session_completed_at`揭露；`--session all`若最新交易日含未完成Session則拒絕，避免把部分K棒當作完整證據。
 

@@ -1,0 +1,150 @@
+"""Exact-date official data for validating a FinMind backup; no trading authority.
+
+The public OpenAPI publishes its available dates, not arbitrary historical
+ranges. Never silently substitute the newest date for the requested date.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import re
+import urllib.error
+import urllib.request
+
+from tools.market.lib.sources import MarketSourceError
+
+BASE = "https://openapi.taifex.com.tw/v1/"
+FUTURES = "DailyMarketReportFut"
+POSITIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
+OPTIONS = "MarketDataOfMajorInstitutionalTradersDetailsOfCallsAndPutsBytheDate"
+
+
+def _error(code, message):
+    return MarketSourceError(4, code, message)
+
+
+def fetch_document(endpoint):
+    if endpoint not in {FUTURES, POSITIONS, OPTIONS}:
+        raise _error("taifex_endpoint_invalid", "Unregistered TAIFEX endpoint")
+    req = urllib.request.Request(BASE + endpoint, headers={"Accept":"application/json", "User-Agent":"AI-Quant-Lab-Market-Tool/1"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            raw = response.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise _error("taifex_response_too_large", "TAIFEX response exceeded its bound")
+        rows = json.loads(raw.decode("utf-8-sig"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(6,"taifex_http_error","TAIFEX rejected the request",{"http_status":exc.code}) from exc
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise MarketSourceError(6,"taifex_unavailable","TAIFEX is unavailable") from exc
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise _error("taifex_response_invalid","TAIFEX did not return valid JSON") from exc
+    if not isinstance(rows,list) or not rows or not all(isinstance(row,dict) for row in rows):
+        raise _error("taifex_response_invalid","TAIFEX response is not a nonempty row list")
+    return rows
+
+
+def _day(value):
+    text = str(value).strip()
+    for fmt in ("%Y%m%d", "%Y/%m/%d", "%Y-%m-%d"):
+        try: return datetime.strptime(text,fmt).date().isoformat()
+        except ValueError: pass
+    raise _error("taifex_date_invalid","TAIFEX date is invalid")
+
+
+def _number(value, *, integer=False, missing=None):
+    text=str(value).strip().replace(",", "")
+    if text in {"", "-", "--", "None"} and missing is not None: return missing
+    try: number=Decimal(text)
+    except InvalidOperation as exc: raise _error("taifex_value_invalid","TAIFEX numeric field is invalid") from exc
+    if not number.is_finite() or number < 0 or integer and number != number.to_integral_value():
+        raise _error("taifex_value_invalid","TAIFEX numeric field is outside its contract")
+    return int(number) if integer else float(number)
+
+
+def futures_rows(rows, product, trading_date):
+    if product not in {"TX","TMF"}: raise _error("taifex_product_invalid","Unsupported futures product")
+    day = date.fromisoformat(trading_date).isoformat()
+    output=[]; seen=set()
+    sessions={"一般":"position","一般交易時段":"position","盤後":"after_market","盤後交易時段":"after_market"}
+    for row in rows:
+        if str(row.get("Contract", "")).strip()!=product: continue
+        if _day(row.get("Date")) != day: continue
+        contract=str(row.get("ContractMonth(Week)", "")).strip()
+        # The frozen consumers use outright monthly contracts only.
+        if not re.fullmatch(r"\d{6}",contract): continue
+        try: datetime.strptime(contract,"%Y%m")
+        except ValueError as exc: raise _error("taifex_contract_invalid","Invalid delivery month") from exc
+        session=sessions.get(str(row.get("TradingSession", "")).strip())
+        if session is None: raise _error("taifex_session_invalid","Unknown trading session")
+        volume=_number(row.get("Volume"),integer=True)
+        if volume==0: continue
+        key=(day,product,contract,session)
+        if key in seen: raise _error("taifex_duplicate_identity","Duplicate futures identity")
+        seen.add(key)
+        prices={dest:_number(row.get(src)) for dest,src in (("open","Open"),("max","High"),("min","Low"),("close","Last"))}
+        if min(prices.values())<=0 or prices["max"]<max(prices["open"],prices["close"]) or prices["min"]>min(prices["open"],prices["close"]):
+            raise _error("taifex_ohlc_invalid","OHLC integrity failed")
+        output.append({"date":day,"futures_id":product,"contract_date":contract,"trading_session":session,**prices,"volume":volume,"settlement_price":_number(row.get("SettlementPrice"),missing=0),"open_interest":_number(row.get("OpenInterest"),integer=True,missing=0)})
+    if not output: raise _error("taifex_requested_date_unavailable","No complete outright futures rows for the requested date")
+    return sorted(output,key=lambda r:(r["contract_date"],r["trading_session"]))
+
+
+def institutional_rows(futures, options, trading_date):
+    day=date.fromisoformat(trading_date).isoformat(); output=[]; seen=set()
+    for market, product, rows in (("futures","TX",futures),("options","TXO",options)):
+        for row in rows:
+            if str(row.get("ContractCode", "")).strip() != product: continue
+            if str(row.get("Item", "")).strip() not in {"外資","外資及陸資"}: continue
+            if _day(row.get("Date")) != day: continue
+            option=None
+            if market=="options":
+                option={"買權":"call","賣權":"put","CALL":"call","PUT":"put"}.get(str(row.get("CallPut", "")).strip())
+                if option is None: raise _error("taifex_option_type_invalid","Unknown call/put identity")
+            key=(market,option)
+            if key in seen: raise _error("taifex_duplicate_identity","Duplicate institutional identity")
+            seen.add(key)
+            values={dest:_number(row.get(src),integer=True) for dest,src in (("long_deal_volume","TradingVolume(Long)"),("short_deal_volume","TradingVolume(Short)"),("long_open_interest","OpenInterest(Long)"),("short_open_interest","OpenInterest(Short)"))}
+            output.append({"date":day,"market":market,"product":product,"option_type":option,"investor":"foreign",**values,"observation_status":"complete"})
+    if seen != {("futures",None),("options","call"),("options","put")}:
+        raise _error("taifex_institutional_incomplete","Requested date needs exactly TX futures, TXO call and TXO put for foreign investors")
+    return sorted(output,key=lambda r:(r["market"],str(r["option_type"])))
+
+
+def fetch(dataset, product, trading_date):
+    if dataset=="futures-daily" and product in {"TX","TMF"}:
+        return futures_rows(fetch_document(FUTURES),product,trading_date)
+    if dataset=="institutional-derivatives" and product=="TX-INSTITUTIONAL":
+        return institutional_rows(fetch_document(POSITIONS),fetch_document(OPTIONS),trading_date)
+    raise _error("taifex_backup_contract_invalid","Unsupported backup dataset/product")
+
+
+def compare(primary, backup, dataset, product, trading_date):
+    """Compare exactly the fields used by the frozen consumers; never vote."""
+    if dataset=="futures-daily":
+        keys=("date","futures_id","contract_date","trading_session")
+        values=("open","max","min","close","volume","settlement_price","open_interest")
+        primary=[r for r in primary if r.get("date")==trading_date and r.get("futures_id")==product and re.fullmatch(r"\d{6}",str(r.get("contract_date",""))) and _number(r.get("volume"),integer=True)>0]
+    elif dataset=="institutional-derivatives" and product=="TX-INSTITUTIONAL":
+        keys=("date","market","product","option_type","investor")
+        values=("long_deal_volume","short_deal_volume","long_open_interest","short_open_interest")
+        primary=[r for r in primary if r.get("date")==trading_date and r.get("investor")=="foreign"]
+    else: raise _error("taifex_backup_contract_invalid","Unsupported comparison contract")
+    def index(rows):
+        result={}
+        for r in rows:
+            key=tuple(r.get(k) for k in keys)
+            if key in result: raise _error("source_duplicate_identity","Source comparison has duplicate keys")
+            result[key]={field:str(Decimal(str(r[field])).normalize()) for field in values}
+        return result
+    left,right=index(primary),index(backup)
+    if not left or not right: raise _error("source_comparison_empty","Both sources must provide complete requested-date observations")
+    missing=len(left.keys()-right.keys()); extra=len(right.keys()-left.keys())
+    differences=[]
+    for key in sorted(left.keys() & right.keys(),key=str):
+        for field in values:
+            if left[key][field]!=right[key][field]: differences.append({"identity":dict(zip(keys,key)),"field":field,"primary":left[key][field],"backup":right[key][field]})
+    digest=lambda rows:hashlib.sha256(json.dumps(rows,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()).hexdigest()
+    return {"matched":not missing and not extra and not differences,"primary_record_count":len(left),"backup_record_count":len(right),"missing_identity_count":missing,"extra_identity_count":extra,"different_field_count":len(differences),"differences":differences[:20],"primary_normalized_sha256":digest(sorted(left.items(),key=str)),"backup_normalized_sha256":digest(sorted(right.items(),key=str)),"compared_fields":list(values),"source_activation":False,"transaction_authority":False,"live_effect":"none"}

@@ -46,6 +46,7 @@ from tools.common.evidence import resolve_relocated_artifact_path
 from tools.market.lib import historical_store
 from tools.market.lib import fee_projection
 from tools.market.lib import sources as market_sources
+from tools.market.lib import taifex_backup
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
 if _runtime_root_value:
@@ -2685,6 +2686,37 @@ def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any
         },
         evidence=evidence,
     ), 0
+
+
+def command_data_source_check(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Validate a backup without installing it in any strategy's data selector."""
+    evidence = validate_context(args.context)
+    trading_date = parse_date(args.date, "source comparison date").isoformat()
+    product = args.product.upper()
+    if (args.dataset == "futures-daily" and product not in {"TX", "TMF"}
+        or args.dataset == "institutional-derivatives" and product != "TX-INSTITUTIONAL"):
+        raise CliError(2,"backup_contract_invalid","Dataset/product pair is not registered")
+    data = {"source_check_schema_version":1,"source":"taifex","dataset":args.dataset,"product":product,
+            "requested_date":trading_date,"source_activation":False,"paper_effect":"none",
+            "transaction_authority":False,"live_effect":"none"}
+    if args.dry_run:
+        return make_envelope("data source-check",data={**data,"dry_run":True},evidence=evidence),0
+    try:
+        alternative = taifex_backup.fetch(args.dataset,product,trading_date)
+        data.update(backup_record_count=len(alternative),data_start=min(r["date"] for r in alternative),
+                    data_end=max(r["date"] for r in alternative),status="parsed_unverified",
+                    normalized_sha256=hashlib.sha256(canonical_rows(alternative)).hexdigest())
+        if args.compare_primary:
+            token=os.environ.get("FINMIND_TOKEN")
+            if not token: raise CliError(3,"secret_unavailable","FINMIND_TOKEN 不可用")
+            day=date.fromisoformat(trading_date)
+            primary=(request_finmind_futures_daily(token,product,day,day) if args.dataset=="futures-daily"
+                     else request_finmind_foreign_derivatives_positioning(token,day,day))
+            comparison=taifex_backup.compare(primary,alternative,args.dataset,product,trading_date)
+            data.update(status="matched" if comparison["matched"] else "mismatched",comparison=comparison)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc
+    return make_envelope("data source-check",data=data,evidence=evidence),0 if data["status"]!="mismatched" else 4
 
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -8937,6 +8969,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     data = commands.add_parser("data", help="管理市場資料")
     data_commands = data.add_subparsers(dest="data_command", required=True)
+
+    source_check = data_commands.add_parser("source-check", help="唯讀核對官方備援資料；不啟用或改寫來源")
+    source_check.add_argument("--source", choices=["taifex"], required=True)
+    source_check.add_argument("--dataset", choices=["futures-daily","institutional-derivatives"], required=True)
+    source_check.add_argument("--product", choices=["TX","TMF","TX-INSTITUTIONAL"], required=True)
+    source_check.add_argument("--date", required=True)
+    source_check.add_argument("--compare-primary", action="store_true")
+    add_common_options(source_check, dry_run=True)
+    source_check.set_defaults(handler=command_data_source_check, command_label="data source-check")
 
     sync = data_commands.add_parser("sync", help="同步唯讀歷史市場資料")
     sync.add_argument("--source", default="finmind")
