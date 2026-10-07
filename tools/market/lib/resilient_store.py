@@ -21,12 +21,13 @@ from tools.market.lib.sources import MarketSourceError
 DATASETS={"TX":"TaiwanFuturesDaily","TMF":"TaiwanFuturesDaily","TX-INSTITUTIONAL":"InstitutionalDerivatives"}
 
 
-def fail(code):
-    raise MarketSourceError(4,code,"Market snapshot integrity or coverage is invalid")
+def fail(code,details=None):
+    raise MarketSourceError(4,code,"Market snapshot integrity or coverage is invalid",details)
 
 
 def digest(path):
-    if path.is_symlink() or not path.is_file():fail("resilient_snapshot_missing")
+    if path.is_symlink() or not path.is_file():
+        fail("resilient_snapshot_missing",{"snapshot_file":path.name})
     result=hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda:handle.read(128*1024),b""):result.update(chunk)

@@ -177,6 +177,7 @@ class ResilientSourceTests(unittest.TestCase):
             with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync") as network:
                 with self.assertRaises(cli.CliError) as caught:cli.command_data_ensure(self.args())
                 self.assertEqual(caught.exception.error_code,"resilient_snapshot_missing")
+                self.assertEqual(caught.exception.details,{"snapshot_file":"primary.jsonl"})
                 network.assert_not_called()
 
     def test_concurrent_processes_preserve_both_dates(self):
