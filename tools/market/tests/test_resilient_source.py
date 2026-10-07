@@ -167,6 +167,14 @@ class ResilientSourceTests(unittest.TestCase):
             with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync",side_effect=cli.CliError(6,"finmind_unavailable","offline")),patch.object(cli.taifex_backup,"fetch") as fetch:
                 with self.assertRaises(cli.CliError) as caught:cli.command_data_ensure(self.args())
                 self.assertEqual(caught.exception.error_code,"resilient_primary_incomplete");fetch.assert_not_called()
+            # Even a complete orphan date must be indexed by primary refresh;
+            # the bounded Signal reader cannot consume an unindexed file.
+            self.primary(root,[self.row("2026-10-06")])
+            (root/"latest-index.json").write_text(json.dumps(index))
+            with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync",side_effect=cli.CliError(6,"finmind_unavailable","offline")) as network,patch.object(cli.taifex_backup,"fetch") as fetch:
+                with self.assertRaises(cli.CliError) as caught:cli.command_data_ensure(self.args())
+                self.assertEqual(caught.exception.error_code,"resilient_primary_incomplete")
+                self.assertEqual(network.call_count,1);fetch.assert_not_called()
 
     def test_missing_primary_artifact_cannot_be_hidden_by_cached_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -178,6 +186,36 @@ class ResilientSourceTests(unittest.TestCase):
                 with self.assertRaises(cli.CliError) as caught:cli.command_data_ensure(self.args())
                 self.assertEqual(caught.exception.error_code,"resilient_snapshot_missing")
                 self.assertEqual(caught.exception.details,{"snapshot_file":"primary.jsonl"})
+                network.assert_not_called()
+
+    def test_superseded_missing_index_reference_does_not_block_current_complete_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"finmind/TaiwanFuturesDaily/TX"
+            self.primary(root,[self.row(),self.row("2026-10-06")])
+            path=root/"latest-index.json";index=json.loads(path.read_bytes())
+            obsolete={**index["snapshots"][0],"requested_start":"2026-10-05","requested_end":"2026-10-05",
+                "manifest_path":str(root/"retired.manifest.json"),"data_path":str(root/"retired.jsonl")}
+            index["snapshots"].insert(0,obsolete);path.write_text(json.dumps(index))
+            with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync") as network:
+                result,code=cli.command_data_ensure(self.args())
+                self.assertEqual(code,0);self.assertEqual(result["data"]["selected_provider"],"finmind")
+                network.assert_not_called()
+            # A later reference is not superseded and cannot be ignored.
+            index["snapshots"].append(obsolete);path.write_text(json.dumps(index))
+            with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync") as network:
+                with self.assertRaises(cli.CliError) as caught:cli.command_data_ensure(self.args())
+                self.assertEqual(caught.exception.error_code,"resilient_snapshot_missing")
+                network.assert_not_called()
+
+            # A snapshot ending after the requested cutoff cannot retire the
+            # required historical reference (bounded reader cannot select it).
+            index["snapshots"]=index["snapshots"][:2]
+            full=index["snapshots"][1];full["requested_end"]="2026-10-07"
+            manifest_path=Path(full["manifest_path"]);manifest=json.loads(manifest_path.read_bytes())
+            manifest["requested_end"]="2026-10-07";manifest_path.write_text(json.dumps(manifest))
+            full["manifest_sha256"]=store.digest(manifest_path);path.write_text(json.dumps(index))
+            with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync") as network:
+                with self.assertRaises(cli.CliError):cli.command_data_ensure(self.args())
                 network.assert_not_called()
 
     def test_concurrent_processes_preserve_both_dates(self):
@@ -197,6 +235,29 @@ class ResilientSourceTests(unittest.TestCase):
                 for worker in workers:
                     if worker.is_alive():worker.terminate();worker.join()
                 ready.close();result.close()
+
+    def test_next_day_refresh_or_backup_uses_complete_prefix_in_actual_bounded_reader(self):
+        from datetime import date
+        for outage in (False,True):
+            with self.subTest(outage=outage),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)/"finmind/TaiwanFuturesDaily/TX"
+                self.primary(root,[self.row(),self.row("2026-10-06")])
+                path=root/"latest-index.json";index=json.loads(path.read_bytes())
+                obsolete={**index["snapshots"][0],"requested_start":"2026-10-05","requested_end":"2026-10-05",
+                    "manifest_path":str(root/"retired.manifest.json"),"data_path":str(root/"retired.jsonl")}
+                index["snapshots"].insert(0,obsolete);path.write_text(json.dumps(index))
+                def refresh(args):
+                    if outage:raise cli.CliError(6,"finmind_unavailable","offline")
+                    self.primary(root,[self.row(),self.row("2026-10-06"),self.row("2026-10-07")])
+                with patch.object(cli,"DATA_ROOT",Path(tmp)),patch.object(cli,"command_data_sync",side_effect=refresh) as primary,patch.object(cli.taifex_backup,"fetch",return_value=[self.row("2026-10-07")]) as backup:
+                    result,code=cli.command_data_ensure(self.args(end="2026-10-07"))
+                    self.assertEqual(code,0);self.assertEqual(primary.call_count,1)
+                    self.assertEqual(result["data"]["selected_provider"],"taifex" if outage else "finmind")
+                    self.assertEqual(backup.call_count,1 if outage else 0)
+                module=self.backtest()
+                with patch.object(module,"MARKET_ROOT",root.parent):
+                    rows,_=module.load_bounded_market_history("TX",date(2026,10,5),date(2026,10,7))
+                self.assertEqual({r["date"] for r in rows},{"2026-10-05","2026-10-06","2026-10-07"})
 
     def test_backup_is_immutable_and_filtered_to_requested_dates(self):
         with tempfile.TemporaryDirectory() as tmp:

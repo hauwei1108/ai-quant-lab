@@ -7961,24 +7961,10 @@ def load_bounded_market_history(
         or not isinstance(snapshots, list)
     ):
         raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot identity is invalid")
-    selected_by_range: dict[tuple[date, date], dict[str, Any]] = {}
-    for snapshot in snapshots:
-        if not isinstance(snapshot, dict):
-            raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot entry is invalid")
-        requested_start = parse_day(snapshot.get("requested_start"), "market requested start")
-        requested_end = parse_day(snapshot.get("requested_end"), "market requested end")
-        if requested_end <= end and requested_start <= end and requested_end >= start:
-            selected_by_range[(requested_start, requested_end)] = snapshot
-    full_ranges = [
-        (range_start, range_end, snapshot)
-        for (range_start, range_end), snapshot in selected_by_range.items()
-        if range_start <= start and range_end >= end
-    ]
-    selected_snapshots = (
-        [max(full_ranges, key=lambda item: (item[1], item[0]))[2]]
-        if full_ranges
-        else [selected_by_range[key] for key in sorted(selected_by_range)]
-    )
+    try:
+        selected_snapshots = resilient_store.required_primary_refs(snapshots,start,end)
+    except resilient_store.MarketSourceError as exc:
+        raise CliError(4,"market_snapshot_index_invalid",exc.message,exc.details) from exc
     if not selected_snapshots:
         raise CliError(
             4,

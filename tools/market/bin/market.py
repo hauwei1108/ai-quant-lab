@@ -2788,18 +2788,25 @@ def command_data_ensure(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     def read():
         if product in {"TX","TMF"}:
             try:
-                resilient_store.read_index(root,product)
+                indexed,_=resilient_store.read_index(root,product,start=start,end=end,prefer_covering_snapshot=True)
                 primary,refs=load_rows(product,include_backup=False,strict_primary=True)
             except CliError as exc:
                 if exc.error_code!="data_unavailable":raise
                 primary,refs=[],[]
         else:
             primary,refs=resilient_store.read_index(root,product,start=start,end=end)
+            indexed=primary
         all_rows,backup_refs=resilient_store.overlay(root,product,primary)
-        return primary,all_rows,[*refs,*backup_refs]
+        indexed_rows,_=resilient_store.overlay(root,product,indexed,start,end)
+        return primary,all_rows,[*refs,*backup_refs],indexed_rows
+    def date_ready(left,right,required_day):
+        canonical=lambda rows:sorted(json.dumps(row,sort_keys=True) for row in rows if row.get("date")==required_day)
+        return resilient_date_complete(left,product,required_day) and resilient_date_complete(right,product,required_day) and canonical(left)==canonical(right)
+    def prefix_ready(left,right):
+        return resilient_history_start_covered(left,start) and resilient_history_start_covered(right,start) and (prior<start or date_ready(left,right,prior.isoformat()))
     try:
-        primary,rows,refs=read()
-        if resilient_history_start_covered(rows,start) and resilient_date_complete(rows,product,day) and (prior<start or resilient_date_complete(rows,product,prior.isoformat())):
+        primary,rows,refs,indexed_rows=read()
+        if prefix_ready(rows,indexed_rows) and date_ready(rows,indexed_rows,day):
             provider="finmind" if resilient_date_complete(primary,product,day) else "taifex"
             return make_envelope("data ensure",data={**receipt,"selected_provider":provider,"used_verified_cache":True},evidence=[*evidence,*refs]),0
         primary_error=""
@@ -2811,19 +2818,19 @@ def command_data_ensure(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             allowed={"finmind_http_error","finmind_unavailable","empty_dataset","finmind_data_unavailable","institutional_dataset_empty","institutional_data_unavailable","secret_unavailable"}
             if exc.error_code not in allowed:raise
             primary_error=exc.error_code
-        primary,rows,refs=read()
-        if resilient_history_start_covered(rows,start) and resilient_date_complete(primary,product,day) and (prior<start or resilient_date_complete(rows,product,prior.isoformat())):
+        primary,rows,refs,indexed_rows=read()
+        if resilient_date_complete(primary,product,day) and prefix_ready(rows,indexed_rows) and date_ready(rows,indexed_rows,day):
             return make_envelope("data ensure",data={**receipt,"selected_provider":"finmind","used_verified_cache":False},evidence=[*evidence,*refs]),0
         if any(row.get("date")==day for row in primary):
             raise CliError(4,"resilient_primary_incomplete","Partial primary data cannot be silently replaced or mixed")
-        if not resilient_history_start_covered(rows,start) or prior>=start and not resilient_date_complete(rows,product,prior.isoformat()):
+        if not prefix_ready(rows,indexed_rows):
             raise CliError(4,"resilient_prefix_incomplete","Backup cannot invent missing historical observations")
         alternative=taifex_backup.fetch(args.dataset,product,day)
         if not resilient_date_complete(alternative,product,day):
             raise CliError(4,"resilient_backup_incomplete","Backup lacks the required contract/session observations")
         resilient_store.publish_backup(root,product,day,alternative,primary_error or "primary_required_date_unavailable")
-        _,rows,refs=read()
-        if not resilient_date_complete(rows,product,day):raise CliError(4,"resilient_backup_incomplete","Published backup did not reach the data reader")
+        _,rows,refs,indexed_rows=read()
+        if not date_ready(rows,indexed_rows,day):raise CliError(4,"resilient_backup_incomplete","Published backup did not reach the data readers consistently")
         return make_envelope("data ensure",data={**receipt,"selected_provider":"taifex","used_verified_cache":False,"primary_error":primary_error or "primary_required_date_unavailable"},evidence=[*evidence,*refs]),0
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code,exc.error_code,exc.message,exc.details) from exc

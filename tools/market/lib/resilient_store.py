@@ -69,7 +69,29 @@ def read_json(path, code):
     except (OSError,ValueError):fail(code)
 
 
-def read_index(root, product, *, backup=False, start=None, end=None, excluded_dates=()):
+def required_primary_refs(snapshots,start,end):
+    """A verified history prefix plus updates, never a snapshot past cutoff.
+
+    Both the producer's integrity check and bounded Signal reader use this
+    selection. Callers must verify every returned manifest/data hash before
+    using rows; a corrupt newest prefix never falls back to an older prefix.
+    """
+    relevant=[]
+    for position,ref in enumerate(snapshots):
+        try:
+            first=date.fromisoformat(ref["requested_start"])
+            last=date.fromisoformat(ref["requested_end"])
+        except (KeyError,TypeError,ValueError):fail("resilient_snapshot_index_invalid")
+        if first>last:fail("resilient_snapshot_index_invalid")
+        if str(last)<=str(end) and str(last)>=str(start) and str(first)<=str(end):
+            relevant.append((position,first,last,ref))
+    prefixes=[item for item in relevant if str(item[1])<=str(start)]
+    if not prefixes:return [item[3] for item in relevant]
+    anchor=max(prefixes,key=lambda item:(item[2],item[0]))
+    return [ref for position,first,last,ref in relevant if position>=anchor[0] or last>anchor[2]]
+
+
+def read_index(root, product, *, backup=False, start=None, end=None, excluded_dates=(), prefer_covering_snapshot=False):
     root=Path(root)
     if root.is_symlink() or root.parent.is_symlink():fail("resilient_snapshot_path_invalid")
     index_path=root/"latest-index.json"
@@ -78,8 +100,12 @@ def read_index(root, product, *, backup=False, start=None, end=None, excluded_da
     index=read_json(index_path,"resilient_snapshot_index_invalid")
     source="taifex" if backup else "finmind"
     if index.get("source")!=source or index.get("dataset")!=DATASETS.get(product) or index.get("product")!=product or not isinstance(index.get("snapshots"),list):fail("resilient_snapshot_index_invalid")
+    snapshots=index["snapshots"]
+    if prefer_covering_snapshot:
+        if backup or product not in {"TX","TMF"} or start is None or end is None:fail("resilient_snapshot_index_invalid")
+        snapshots=required_primary_refs(snapshots,start,end)
     selected={}; evidence=[]
-    for ref in index["snapshots"]:
+    for ref in snapshots:
         if not isinstance(ref,dict):fail("resilient_snapshot_index_invalid")
         if any(not re.fullmatch(r"[a-f0-9]{64}",str(ref.get(field,""))) for field in ("manifest_sha256","data_sha256")):fail("resilient_snapshot_index_invalid")
         manifest_path=file_at(root,ref.get("manifest_path"),".manifest.json")
@@ -95,6 +121,7 @@ def read_index(root, product, *, backup=False, start=None, end=None, excluded_da
             try:first=date.fromisoformat(ref["requested_start"]);last=date.fromisoformat(ref["requested_end"])
             except (KeyError,TypeError,ValueError):fail("resilient_snapshot_index_invalid")
             if first>last:fail("resilient_snapshot_index_invalid")
+            if manifest.get("requested_start")!=str(first) or manifest.get("requested_end")!=str(last):fail("resilient_snapshot_manifest_invalid")
             if start is not None and str(last)<str(start) or end is not None and str(first)>str(end):continue
         if backup:
             day=manifest.get("requested_end")
@@ -131,8 +158,8 @@ def writer_lock(root):
     path=root/".writer.lock"
     if path.is_symlink():fail("resilient_snapshot_path_invalid")
     with path.open("a+b") as handle:
-        if os.fstat(handle.fileno()).st_size==0:
-            handle.write(b"\0");handle.flush()
+        # Windows permits locking a byte beyond EOF. Keep this file empty:
+        # writing an initializer before locking races another lock holder.
         deadline=time.monotonic()+10
         while True:
             try:
