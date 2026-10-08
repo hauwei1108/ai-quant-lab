@@ -153,6 +153,106 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.assertTrue(any("reconcile" in c for c in self.calls))
         self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
 
+    def test_verify_reconciles_under_safety_gate_without_mutating_it(self):
+        gate = self.controller.gate
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        for contents in (b"", b"existing-safety-gate"):
+            with self.subTest(contents=contents):
+                gate.write_bytes(contents)
+                before = gate.read_bytes(), gate.stat().st_mtime_ns
+                context_before = self.context.read_bytes(), self.broker_context.read_bytes()
+                self.calls.clear()
+                result = self.controller.execute("verify", self.request())
+                self.assertEqual(result["status"], "verified_not_resumed")
+                self.assertTrue(result["gate_present"])
+                self.assertTrue(result["reconciled"])
+                self.assertFalse(result["safe_for_resume"])
+                self.assertEqual(before, (gate.read_bytes(), gate.stat().st_mtime_ns))
+                self.assertEqual(context_before, (self.context.read_bytes(), self.broker_context.read_bytes()))
+                self.assertTrue(any("reconcile" in c for c in self.calls))
+                self.assertFalse(any(c[:2] in (["systemctl", "enable"], ["systemctl", "disable"]) for c in self.calls))
+
+    def test_verify_retains_gate_on_failed_or_unsafe_reconciliation(self):
+        gate = self.controller.gate
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_bytes(b"")
+        for key, value in (("positions", 1), ("unknown_orders", 1), ("active_orders", 1), ("reconcile_failure", True), ("snapshot_failure", True), ("live", "running"), ("pending", True), ("change_during_snapshot", True)):
+            with self.subTest(key=key):
+                original = getattr(self, key)
+                setattr(self, key, value)
+                self.calls.clear()
+                with self.assertRaises(self.module.RecoveryError):
+                    self.controller.execute("verify", self.request())
+                self.assertEqual(gate.read_bytes(), b"")
+                self.assertEqual(self.mode, "paused")
+                self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+                setattr(self, key, original)
+                self.invocation_changed = False
+
+    def test_verify_rejects_gate_changes_during_network_observation(self):
+        gate = self.controller.gate
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        original_runner = self.controller.runner
+        for change in ("create", "remove", "replace", "touch"):
+            with self.subTest(change=change):
+                gate.unlink(missing_ok=True)
+                if change != "create": gate.write_bytes(b"")
+                def runner(command, **kwargs):
+                    result = original_runner(command, **kwargs)
+                    if "simulation-snapshot" in command:
+                        if change == "remove": gate.unlink()
+                        elif change == "touch":
+                            stamp = gate.stat().st_mtime_ns + 1_000_000_000
+                            os.utime(gate, ns=(stamp, stamp))
+                        else: gate.write_bytes(b"new-safety-gate")
+                    return result
+                self.controller.runner = runner
+                with self.assertRaisesRegex(self.module.RecoveryError, "safety_gate_changed"):
+                    self.controller.execute("verify", self.request())
+                self.assertEqual(self.mode, "paused")
+                if change != "remove": self.assertTrue(gate.exists())
+        self.controller.runner = original_runner
+
+    def test_verify_does_not_hold_safety_lock_during_snapshot_or_reconcile(self):
+        held = []
+        @contextlib.contextmanager
+        def lock(path, inherited=None):
+            held.append(path.name)
+            try: yield
+            finally: held.remove(path.name)
+        original_runner = self.controller.runner
+        def runner(command, **kwargs):
+            if "simulation-snapshot" in command or "reconcile" in command:
+                self.assertNotIn("agent-paper-safety.lock", held)
+            return original_runner(command, **kwargs)
+        self.controller.locks, self.controller.runner = lock, runner
+        self.assertEqual(self.controller.execute("verify", self.request())["status"], "verified_not_resumed")
+        self.assertEqual(held, [])
+
+    def test_verify_rejects_stale_snapshot_after_reconcile(self):
+        original_runner = self.controller.runner
+        def runner(command, **kwargs):
+            result = original_runner(command, **kwargs)
+            if "reconcile" in command:
+                self.controller.now = lambda: NOW + dt.timedelta(seconds=91)
+            return result
+        self.controller.runner = runner
+        with self.assertRaisesRegex(self.module.RecoveryError, "broker_snapshot_not_fresh"):
+            self.controller.execute("verify", self.request())
+        self.assertEqual(self.mode, "paused")
+
+    def test_verify_rejects_unreadable_marker_shapes_before_broker_access(self):
+        gate = self.controller.gate
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_bytes(b"x" * 4097)
+        with self.assertRaisesRegex(self.module.RecoveryError, "safety_gate_unreadable"):
+            self.controller.execute("verify", self.request())
+        gate.unlink()
+        gate.mkdir()
+        with self.assertRaisesRegex(self.module.RecoveryError, "safety_gate_unreadable"):
+            self.controller.execute("verify", self.request())
+        self.assertFalse(any("simulation-snapshot" in c for c in self.calls))
+
     def test_failed_night_input_is_cash_without_stopping_future_timers(self):
         self.mode = "active"
         before = self.context.read_bytes(), self.broker_context.read_bytes()
@@ -327,12 +427,27 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.controller.create_gate(binding)
         self.controller.owned_gate = None
         self.mode = "active"  # An interrupted partial/all enable remains protected by the Gate.
-        result = self.controller.execute("verify", self.request())
-        self.assertEqual(result["status"], "verified_not_resumed")
-        self.assertEqual(self.mode, "paused")
+        result = self.controller.execute("resume", self.request("resume"))
+        self.assertEqual(result["status"], "portfolio_resumed")
+        self.assertEqual(self.mode, "active")
         self.assertFalse((self.root / "host/RECOVERY_REQUIRES_RECONCILIATION").exists())
         self.assertTrue(any("simulation-snapshot" in c for c in self.calls))
         self.assertTrue(any("reconcile" in c for c in self.calls))
+
+    def test_verify_keeps_even_an_owned_gate_and_never_pauses_active_timers(self):
+        binding, _ = self.controller.bindings()
+        self.controller.create_gate(binding)
+        self.controller.owned_gate = None
+        before = self.controller.gate.read_bytes(), self.controller.gate.stat().st_mtime_ns
+        result = self.controller.execute("verify", self.request())
+        self.assertTrue(result["gate_present"])
+        self.assertFalse(result["safe_for_resume"])
+        self.assertEqual(before, (self.controller.gate.read_bytes(), self.controller.gate.stat().st_mtime_ns))
+        self.mode = "active"
+        self.calls.clear()
+        with self.assertRaisesRegex(self.module.RecoveryError, "portfolio_timers_not_paused"):
+            self.controller.execute("verify", self.request())
+        self.assertFalse(any(c[:2] == ["systemctl", "disable"] for c in self.calls))
 
     def test_process_kill_leaves_owned_gate_and_does_not_make_future_tick_eligible(self):
         with tempfile.TemporaryDirectory() as folder:
