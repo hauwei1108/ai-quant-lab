@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -305,6 +306,32 @@ class PortfolioRecovery:
             return not self.gate.is_symlink() and json.loads(raw) == intent and self.gate.stat().st_mtime_ns == intent["owned_stamp_ns"]
         except (OSError, ValueError): return False
 
+    def gate_observation(self):
+        """Compare a bounded safety marker without interpreting or changing it."""
+        def identity(value):
+            return (value.st_dev, value.st_ino, value.st_mtime_ns, value.st_ctime_ns, value.st_size)
+        try:
+            before = self.gate.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise RecoveryError("safety_gate_unreadable") from None
+        try:
+            if not stat.S_ISREG(before.st_mode) or before.st_size > 4096:
+                raise RecoveryError("safety_gate_unreadable")
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(self.gate, flags), "rb") as stream:
+                opened = os.fstat(stream.fileno())
+                if not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+                    raise RecoveryError("safety_gate_changed")
+                raw = stream.read(4097)
+                after = os.fstat(stream.fileno())
+            if len(raw) > 4096 or identity(opened) != identity(after) or identity(before) != identity(self.gate.lstat()):
+                raise RecoveryError("safety_gate_changed")
+            return (*identity(before), hashlib.sha256(raw).digest())
+        except OSError:
+            raise RecoveryError("safety_gate_changed") from None
+
     def create_gate(self, binding):
         self.host.mkdir(parents=True, exist_ok=True)
         intent = {"purpose": "portfolio_resume_intent", "nonce": uuid.uuid4().hex, "owned_stamp_ns": time.time_ns(),
@@ -430,7 +457,10 @@ class PortfolioRecovery:
                 if type(fd) is int: self.inherited_fds.append(fd)
             before, status = self.bindings()
             if mode != "inspect": request = self.request(encoded, mode, before)
-            interrupted_intent = self.existing_intent(before) if mode != "inspect" else None
+            # Verification is proof-only, including under a preexisting safety
+            # gate. Only resume may recover this module's own untouched intent.
+            verify_gate = self.gate_observation() if mode == "verify" else None
+            interrupted_intent = self.existing_intent(before) if mode == "resume" else None
             if interrupted_intent:
                 # Repair only an untouched, hash-bound intent from this module.
                 # Keep its gate until a new real snapshot and reconcile succeed.
@@ -461,13 +491,18 @@ class PortfolioRecovery:
             self.paused()
             if self.service_state() != services: raise RecoveryError("portfolio_service_changed")
             if mode == "verify":
-                if interrupted_intent:
-                    with self.locks(self.host / "agent-paper-safety.lock", None):
-                        self.static_same(before)
-                        self.paused()
-                        if self.service_state() != services or not self.gate_matches(interrupted_intent): raise RecoveryError("safety_gate_changed")
-                        self.gate.unlink()
-                return {**result, "status": "verified_not_resumed", "gate_present": self.gate.exists(), "reconciled": True, "timers_enabled_active": False, "orders_submitted": 0}
+                with self.locks(self.host / "agent-paper-safety.lock", None):
+                    self.request(encoded, mode, before)
+                    self.static_same(before)
+                    self.paused()
+                    if self.service_state() != services: raise RecoveryError("portfolio_service_changed")
+                    if self.gate_observation() != verify_gate: raise RecoveryError("safety_gate_changed")
+                    if not dt.timedelta(seconds=-2) <= self.now()-dt.datetime.fromisoformat(snapshot["as_of"]) <= dt.timedelta(seconds=90):
+                        raise RecoveryError("broker_snapshot_not_fresh")
+                    self.request(encoded, mode, before)
+                    return {**result, "status": "verified_not_resumed", "gate_present": verify_gate is not None,
+                            "safe_for_resume": verify_gate is None, "reconciled": True,
+                            "timers_enabled_active": False, "orders_submitted": 0}
             self.entry_window()
             with self.locks(self.host / "agent-paper-safety.lock", None):
                 self.request(encoded, mode, after)
