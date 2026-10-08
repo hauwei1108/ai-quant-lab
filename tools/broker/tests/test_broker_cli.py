@@ -1420,6 +1420,68 @@ class BrokerCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["position_count"], 0)
         self.assertNotIn("orders_verified", snapshot)
 
+    def test_snapshot_failure_keeps_stage_and_safe_exception_without_retry(self) -> None:
+        cases = (
+            ("context", "validate_context", ValueError),
+            ("session_login", "simulation_session", TimeoutError),
+            ("account", "default_futures_account", ValueError),
+            ("orders_refresh", "update_status", TimeoutError),
+            ("orders_read", "list_trades", ConnectionError),
+            ("orders_normalize", "futures_trades", TypeError),
+            ("margin", "margin", TimeoutError),
+            ("positions_read", "list_positions", ValueError),
+            ("positions_normalize", "plain_value", AttributeError),
+            ("snapshot_build", "numeric_or_zero", ValueError),
+            ("artifact_write", "write_json_artifact", PermissionError),
+        )
+        for stage, method, error_type in cases:
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temp_dir:
+                account = SimpleNamespace(account_type="F", signed=False)
+                api = FakeSimulationApi(account)
+                if stage == "positions_normalize":
+                    api.list_positions = lambda **_: [SimpleNamespace()]
+                context = write_context(temp_dir, mode="simulation")
+                output = Path(temp_dir) / "workspace/risk/snapshots/failure.json"
+                args = snapshot_args(context, output, dry_run=False)
+                args.check_orders = True
+                args.command_label = "simulation-snapshot"
+                args.handler = broker_cli.command_simulation_snapshot
+                args.format = "json"
+                captured = []
+                target = api if hasattr(api, method) else broker_cli
+                with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)), patch.object(target, method, side_effect=error_type("PRIVATE_ACCOUNT PRIVATE_SECRET")) as failing, patch.object(broker_cli, "build_parser", return_value=SimpleNamespace(parse_args=lambda: args)), patch.object(broker_cli, "emit", side_effect=lambda envelope, _: captured.append(envelope)):
+                    code = broker_cli.main()
+                self.assertEqual(code, 6)
+                self.assertEqual(captured[0]["error"]["code"], "internal_error")
+                self.assertEqual(captured[0]["error"]["details"], {"failure_stage": stage, "exception_type": error_type.__name__})
+                self.assertEqual(failing.call_count, 1)
+                self.assertEqual(api.place_order_calls, 0)
+                self.assertFalse(output.exists())
+                self.assertNotIn("PRIVATE", json.dumps(captured))
+
+    def test_snapshot_expected_failure_preserves_code_and_exit_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            args = snapshot_args(context, Path(temp_dir) / "workspace/risk/snapshots/failure.json", dry_run=False)
+            original = broker_cli.CliError(6, "authentication_rejected", "safe message", {})
+            with patch.object(broker_cli, "simulation_session", side_effect=original):
+                with self.assertRaises(broker_cli.CliError) as raised:
+                    broker_cli.command_simulation_snapshot(args)
+            self.assertEqual(raised.exception.error_code, "authentication_rejected")
+            self.assertEqual(raised.exception.exit_code, 6)
+            self.assertEqual(raised.exception.details, {"failure_stage": "session_login", "exception_type": "CliError"})
+
+    def test_snapshot_unknown_exception_name_is_not_exported(self) -> None:
+        private_error = type("PRIVATE_ACCOUNT_ERROR", (Exception,), {})
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="simulation")
+            args = snapshot_args(context, Path(temp_dir) / "workspace/risk/snapshots/failure.json", dry_run=False)
+            with patch.object(broker_cli, "simulation_session", side_effect=private_error("PRIVATE_SECRET")):
+                with self.assertRaises(broker_cli.CliError) as raised:
+                    broker_cli.command_simulation_snapshot(args)
+            self.assertEqual(raised.exception.details, {"failure_stage": "session_login", "exception_type": "OtherError"})
+            self.assertNotIn("PRIVATE", str(raised.exception.details))
+
     def test_recovery_snapshot_refreshes_orders_and_exposes_unknown_state(self) -> None:
         account = SimpleNamespace(account_type="F", broker_id="F002000", account_id="1234567", signed=False)
         for status, active, unknown in (("Submitted", 1, 0), ("Filled", 0, 0), ("Unexpected", 0, 1)):

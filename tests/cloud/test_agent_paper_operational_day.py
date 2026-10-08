@@ -7,6 +7,8 @@ import subprocess
 import shlex
 import tempfile
 import unittest
+from types import ModuleType
+from unittest.mock import patch
 
 import yaml
 
@@ -542,6 +544,23 @@ exit "$wrapper_status"
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
+    def test_cloudwatch_preserves_only_allowlisted_snapshot_classification(self):
+        namespace = {"__name__": "snapshot_diagnostic_test"}
+        # This test exercises the projection, not the Linux spool lock.
+        with patch.dict("sys.modules", {"fcntl": ModuleType("fcntl")}):
+            exec(compile(agent_paper_log_uploader_source(), "uploader", "exec"), namespace)
+        source = {
+            "operation_log_schema_version": 1, "component": "runtime",
+            "stage": "paper-portfolio.poll-risk", "status": "failed", "error_code": "action_failed",
+            "details": {"exit_code": 1, "failure_stage": "margin", "exception_type": "TimeoutError", "message": "PRIVATE_ACCOUNT"},
+        }
+        observed = namespace["sanitize_operation"](source)
+        self.assertEqual(observed["details"], {"exit_code": 1, "failure_stage": "margin", "exception_type": "TimeoutError"})
+        self.assertNotIn("PRIVATE", json.dumps(observed))
+        for key, value in (("failure_stage", "PRIVATE_ACCOUNT"), ("exception_type", "PRIVATE_SECRET"), ("exception_type", {})):
+            changed = {**source, "details": {**source["details"], key: value}}
+            self.assertEqual(namespace["sanitize_operation"](changed)["details"], {"exit_code": 1})
+
 
     def test_daily_activation_rehearses_night_input_before_enabling_timers(self):
         source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")

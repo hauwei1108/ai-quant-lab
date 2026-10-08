@@ -162,6 +162,9 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 
 ### `broker simulation-snapshot`
 
+- 失敗時在既有 `error.details` 增加白名單 `failure_stage` 與 `exception_type`，區分 Context、登入、帳戶、委託刷新／讀取／解析、margin、部位讀取／解析、Snapshot 組裝與檔案寫入。只保留固定例外類型；未知類型為 `OtherError`，不輸出原始訊息、traceback、帳號或憑證。既有錯誤碼與 exit code 不變，不新增查詢重試。
+- Portfolio 命令失敗時，同一組分類追加到既有 SQLite Operation Log 的 terminal event，並經 Host 白名單鏡像至 CloudWatch。舊紀錄不回填，診斷缺失不代表成功，也不改變 Recovery Gate 或排程。
+
 - 恢復查核可指定 `--check-orders`，依[官方狀態查詢契約](https://sinotrade.github.io/tutor/order/UpdateStatus/)先刷新模擬期貨委託，再取得部位。只回傳去識別的委託數、活動數與未知狀態數；未知不可視為零掛單。此選項不建立、取消或修改委託；一般 Snapshot 的欄位契約保持原樣。
 
 - 只接受 `mode: simulation`，SDK 硬性使用 `simulation=True`。

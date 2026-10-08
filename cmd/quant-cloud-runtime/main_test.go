@@ -10,10 +10,63 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
+
+type failedSnapshotHost struct{ calls int }
+
+func (h *failedSnapshotHost) Run(_ context.Context, tool string, arguments ...string) (hosttool.Result, error) {
+	h.calls++
+	if tool != "broker" || len(arguments) == 0 || arguments[0] != "simulation-snapshot" {
+		return hosttool.Result{}, fmt.Errorf("unexpected non-snapshot call")
+	}
+	return hosttool.Result{ExitCode: 6, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-snapshot","status":"error","data":null,"error":{"code":"internal_error","message":"PRIVATE_SECRET","details":{"failure_stage":"margin","exception_type":"TimeoutError","raw_response":"PRIVATE_ACCOUNT"}}}`)}, nil
+}
+
+func TestBrokerSnapshotClassificationSurvivesSQLiteTimeline(t *testing.T) {
+	root := t.TempDir()
+	host := &failedSnapshotHost{}
+	broker, err := agentpaperexecution.NewShioajiBroker(agentpaperexecution.ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20261008", TaskID: "fixture", HostTool: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Cleanup()
+	_, failure := broker.Snapshot(context.Background(), "agent-paper-20261008")
+	if failure == nil || host.calls != 1 {
+		t.Fatalf("failure=%v calls=%d", failure, host.calls)
+	}
+	path := filepath.Join(root, "operation-log.sqlite3")
+	recorder, err := operationlog.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Record(operationlog.Event{Mode: "paper", TradingDate: "2026-10-08", CycleID: "agent-paper-20261008", Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "failed", ErrorCode: "action_failed", OccurredAt: time.Now(), Details: operationResultDetails(1, fmt.Errorf("poll failed: %w", failure))})
+	if err := recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"paper-day", "timeline", "--operation-log-db", path, "--trading-date", "2026-10-08", "--mode", "paper"}, &stdout, &stderr)
+	var result struct {
+		Events []operationlog.Event `json:"events"`
+	}
+	if code != 0 || json.Unmarshal(stdout.Bytes(), &result) != nil || len(result.Events) != 1 {
+		t.Fatalf("code=%d output=%s stderr=%s", code, &stdout, &stderr)
+	}
+	details := result.Events[0].Details
+	if details["failure_stage"] != "margin" || details["exception_type"] != "TimeoutError" || details["exit_code"] != float64(1) || len(details) != 3 {
+		t.Fatalf("classification lost: %+v", details)
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "PRIVATE") {
+		t.Fatal("provider content escaped")
+	}
+	if len(operationResultDetails(0, failure)) != 1 {
+		t.Fatal("successful result was annotated as failure")
+	}
+}
 
 func TestPaperDayTimelineReturnsOneOrderedDay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "operation-log.sqlite3")

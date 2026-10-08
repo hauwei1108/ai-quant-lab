@@ -8,6 +8,7 @@ on:
       - 'deploy/aws/prepare-host-control.py'
       - 'deploy/aws/template.yaml'
       - 'tools/ops/**'
+      - 'tools/broker/**'
       - 'internal/agentpaper/**'
       - 'internal/agentpaperexecution/**'
       - 'internal/paperday/**'
@@ -32,6 +33,7 @@ on:
       - 'deploy/aws/prepare-host-control.py'
       - 'deploy/aws/template.yaml'
       - 'tools/ops/**'
+      - 'tools/broker/**'
       - 'internal/agentpaper/**'
       - 'internal/agentpaperexecution/**'
       - 'internal/paperday/**'
@@ -67,6 +69,8 @@ jobs:
           go test ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./internal/toolclient ./cmd/quant-cloud-runtime
           go vet ./internal/agentpaper ./internal/agentpaperexecution ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./cmd/quant-cloud-runtime
       - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Verify Broker snapshot failure classification and isolation
+        run: python -B -m unittest tools.broker.tests.test_broker_cli tools.broker.tests.test_session_adapter
       - name: Validate Host source syntax
         run: |
           bash -n deploy/host/aiql-host

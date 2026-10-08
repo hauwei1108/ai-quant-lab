@@ -3,6 +3,7 @@ package agentpaperexecution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -24,6 +25,39 @@ func TestSnapshotErrorEnvelopePreservesSafeFailureCode(t *testing.T) {
 	_, err = broker.Snapshot(context.Background(), "agent-paper-20260911")
 	if err == nil || !strings.Contains(err.Error(), "simulation_snapshot_failed") || strings.Contains(err.Error(), "private provider") {
 		t.Fatalf("safe provider code lost: %v", err)
+	}
+}
+
+func TestSnapshotFailureDetailsAreAllowlistedWithoutChangingFailure(t *testing.T) {
+	for _, tc := range []struct{ name, command, details, wantStage, wantType string }{
+		{"classified", "simulation-snapshot", `{"failure_stage":"margin","exception_type":"TimeoutError","message":"PRIVATE_SECRET"}`, "margin", "TimeoutError"},
+		{"unknown_stage", "simulation-snapshot", `{"failure_stage":"PRIVATE_ACCOUNT","exception_type":"TimeoutError"}`, "", ""},
+		{"unknown_type", "simulation-snapshot", `{"failure_stage":"margin","exception_type":"PRIVATE_SECRET"}`, "", ""},
+		{"legacy", "simulation-snapshot", `{}`, "", ""},
+		{"invalid_optional_details", "simulation-snapshot", `42`, "", ""},
+		{"invalid_optional_fields", "simulation-snapshot", `{"failure_stage":{},"exception_type":[]}`, "", ""},
+		{"other_command", "simulation-instrument", `{"failure_stage":"margin","exception_type":"TimeoutError"}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := fmt.Sprintf(`{"schema_version":"1","tool":"broker","command":%q,"status":"error","data":null,"error":{"code":"internal_error","message":"PRIVATE_SECRET","details":%s}}`, tc.command, tc.details)
+			host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 6, Stdout: []byte(payload)}}}
+			broker := &ShioajiBroker{hostTool: host}
+			_, err := broker.run(context.Background(), tc.command)
+			if err == nil || err.Error() != "broker "+tc.command+" failed: internal_error" {
+				t.Fatalf("failure changed: %v", err)
+			}
+			details := SnapshotFailureDetails(fmt.Errorf("portfolio: %w", err))
+			if tc.wantStage == "" {
+				if len(details) != 0 {
+					t.Fatalf("unsafe details retained: %+v", details)
+				}
+			} else if details["failure_stage"] != tc.wantStage || details["exception_type"] != tc.wantType || len(details) != 2 {
+				t.Fatalf("safe classification lost: %+v", details)
+			}
+			if len(host.calls) != 1 {
+				t.Fatalf("unexpected retry: %d", len(host.calls))
+			}
+		})
 	}
 }
 

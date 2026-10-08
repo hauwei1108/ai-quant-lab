@@ -3843,12 +3843,54 @@ def command_paper_aggregate_snapshots(
     )
 
 
+SNAPSHOT_FAILURE_STAGES = {
+    "context", "session_login", "account", "orders_refresh", "orders_read",
+    "orders_normalize", "margin", "positions_read", "positions_normalize",
+    "snapshot_build", "artifact_write",
+}
+SNAPSHOT_EXCEPTION_TYPES = {
+    "CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError",
+    "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError",
+    "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError",
+}
+
+
+@contextmanager
+def snapshot_failure_stage(stage: str) -> Iterator[None]:
+    """Annotate failure only; never retry a read or export provider text."""
+    try:
+        yield
+    except Exception as exc:
+        if isinstance(exc, CliError):
+            # A more precise inner boundary already classified this failure.
+            prior_stage = exc.details.get("failure_stage")
+            prior_type = exc.details.get("exception_type")
+            if (isinstance(prior_stage, str) and prior_stage in SNAPSHOT_FAILURE_STAGES
+                    and isinstance(prior_type, str) and prior_type in SNAPSHOT_EXCEPTION_TYPES):
+                raise
+            source = exc.__cause__
+            if isinstance(source, broker_session_adapter.BrokerSessionError):
+                source = source.cause
+            exception_type = type(source if source is not None else exc).__name__
+            exc.details = {
+                **exc.details, "failure_stage": stage,
+                "exception_type": exception_type if exception_type in SNAPSHOT_EXCEPTION_TYPES else "OtherError",
+            }
+            raise
+        exception_type = type(exc).__name__
+        raise CliError(6, "internal_error", "Broker Tool 發生未預期錯誤", {
+            "failure_stage": stage,
+            "exception_type": exception_type if exception_type in SNAPSHOT_EXCEPTION_TYPES else "OtherError",
+        }) from exc
+
+
 def command_simulation_snapshot(
     args: argparse.Namespace,
 ) -> tuple[dict[str, Any], int]:
-    context_data, evidence = validate_context(args.context, required=True)
-    require_simulation_context(context_data)
-    output_path = risk_snapshot_output_path(args.context, args.output)
+    with snapshot_failure_stage("context"):
+        context_data, evidence = validate_context(args.context, required=True)
+        require_simulation_context(context_data)
+        output_path = risk_snapshot_output_path(args.context, args.output)
     if args.dry_run:
         return (
             make_envelope(
@@ -3866,68 +3908,78 @@ def command_simulation_snapshot(
             0,
         )
     order_check = {}
-    with simulation_session(fetch_contract=False) as (api, _, accounts, version):
-        account = default_futures_account(api, accounts)
+    with snapshot_failure_stage("session_login"), simulation_session(fetch_contract=False) as (api, _, accounts, version):
+        with snapshot_failure_stage("account"):
+            account = default_futures_account(api, accounts)
         if getattr(args, "check_orders", False):
             # Refresh before reading; status is scoped to the simulation futures
             # account. No account identifiers or raw Trade objects are exported.
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                api.update_status(account=account, timeout=5000)
-                trades = futures_trades(list(api.list_trades() or []))
-            statuses = [str(simulation_order_status(trade).get("status") or "").replace("_", "").lower() for trade in trades]
-            terminal = {"filled", "cancelled", "canceled", "failed", "rejected"}
-            order_check = {
-                "orders_verified": True,
-                "order_count": len(statuses),
-                "active_order_count": sum(value in ACTIVE_ORDER_STATUSES for value in statuses),
-                "unknown_order_count": sum(value not in ACTIVE_ORDER_STATUSES | terminal for value in statuses),
-            }
+                with snapshot_failure_stage("orders_refresh"):
+                    api.update_status(account=account, timeout=5000)
+                with snapshot_failure_stage("orders_read"):
+                    trades = list(api.list_trades() or [])
+            with snapshot_failure_stage("orders_normalize"):
+                trades = futures_trades(trades)
+                statuses = [str(simulation_order_status(trade).get("status") or "").replace("_", "").lower() for trade in trades]
+                terminal = {"filled", "cancelled", "canceled", "failed", "rejected"}
+                order_check = {
+                    "orders_verified": True,
+                    "order_count": len(statuses),
+                    "active_order_count": sum(value in ACTIVE_ORDER_STATUSES for value in statuses),
+                    "unknown_order_count": sum(value not in ACTIVE_ORDER_STATUSES | terminal for value in statuses),
+                }
         # Read positions after refreshing orders so a just-filled order cannot
         # be paired with the earlier flat snapshot during recovery.
-        margin = api.margin(account=account, timeout=5000)
-        raw_positions = list(api.list_positions(account=account, timeout=5000) or [])
-        positions = [
-            {field: plain_value(getattr(position, field, None)) for field in POSITION_FIELDS}
-            for position in raw_positions
-        ]
-    snapshot = {
-        "schema_version": 1,
-        "snapshot_id": f"broker-sim-snapshot-{uuid.uuid4().hex[:20]}",
-        "source_tool": "broker",
-        "verified": True,
-        "environment": "simulation",
-        "simulation": True,
-        "production_accessed": False,
-        "test_fixture": False,
-        "as_of": now_iso(),
-        "available_margin": numeric_or_zero(
-            getattr(margin, "available_margin", None)
-        ),
-        "equity": numeric_or_zero(getattr(margin, "equity", None)),
-        "equity_amount": numeric_or_zero(getattr(margin, "equity_amount", None)),
-        "current_total_contracts": int(
-            sum(
-                abs(numeric_or_zero(getattr(position, "quantity", None)))
+        with snapshot_failure_stage("margin"):
+            margin = api.margin(account=account, timeout=5000)
+        with snapshot_failure_stage("positions_read"):
+            raw_positions = list(api.list_positions(account=account, timeout=5000) or [])
+        with snapshot_failure_stage("positions_normalize"):
+            positions = [
+                {field: plain_value(getattr(position, field, None)) for field in POSITION_FIELDS}
                 for position in raw_positions
-            )
-        ),
-        "position_count": len(raw_positions),
-        "daily_realized_pnl": numeric_or_zero(
-            getattr(margin, "future_settle_profitloss", None)
-        ),
-        "daily_unrealized_pnl": float(
-            sum(
-                numeric_or_zero(getattr(position, "pnl", None))
-                for position in raw_positions
-            )
-        ),
-        "active_stop_conditions": [],
-        "positions": positions,
-        "shioaji_version": version,
-        "identifiers_redacted": True,
-        **order_check,
-    }
-    digest = write_json_artifact(output_path, snapshot)
+            ]
+    with snapshot_failure_stage("snapshot_build"):
+        snapshot = {
+            "schema_version": 1,
+            "snapshot_id": f"broker-sim-snapshot-{uuid.uuid4().hex[:20]}",
+            "source_tool": "broker",
+            "verified": True,
+            "environment": "simulation",
+            "simulation": True,
+            "production_accessed": False,
+            "test_fixture": False,
+            "as_of": now_iso(),
+            "available_margin": numeric_or_zero(
+                getattr(margin, "available_margin", None)
+            ),
+            "equity": numeric_or_zero(getattr(margin, "equity", None)),
+            "equity_amount": numeric_or_zero(getattr(margin, "equity_amount", None)),
+            "current_total_contracts": int(
+                sum(
+                    abs(numeric_or_zero(getattr(position, "quantity", None)))
+                    for position in raw_positions
+                )
+            ),
+            "position_count": len(raw_positions),
+            "daily_realized_pnl": numeric_or_zero(
+                getattr(margin, "future_settle_profitloss", None)
+            ),
+            "daily_unrealized_pnl": float(
+                sum(
+                    numeric_or_zero(getattr(position, "pnl", None))
+                    for position in raw_positions
+                )
+            ),
+            "active_stop_conditions": [],
+            "positions": positions,
+            "shioaji_version": version,
+            "identifiers_redacted": True,
+            **order_check,
+        }
+    with snapshot_failure_stage("artifact_write"):
+        digest = write_json_artifact(output_path, snapshot)
     return (
         make_envelope(
             "simulation-snapshot",
