@@ -640,7 +640,15 @@ func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, argum
 		if code == "unknown" {
 			code = safeToolErrorCode("status_" + envelope.Status)
 		}
-		return brokerResult{}, &brokerToolFailure{Tool: tool, Command: command, Code: code}
+		failure := &brokerToolFailure{Tool: tool, Command: command, Code: code}
+		if tool == "broker" && command == "simulation-snapshot" {
+			var details map[string]any
+			// Optional diagnostics must not turn a valid failure into a protocol error.
+			if json.Unmarshal(envelope.Error.Details, &details) == nil {
+				failure.snapshotDetails = safeSnapshotFailureDetails(details)
+			}
+		}
+		return brokerResult{}, failure
 	}
 	if envelope.Data == nil {
 		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
@@ -670,15 +678,46 @@ type brokerEnvelope struct {
 }
 
 type brokerError struct {
-	Code string `json:"code"`
+	Code    string          `json:"code"`
+	Details json.RawMessage `json:"details"`
 }
 
 // Error envelopes legitimately contain data:null. Preserve their bounded code,
 // never provider messages or account/credential content.
-type brokerToolFailure struct{ Tool, Command, Code string }
+type brokerToolFailure struct {
+	Tool, Command, Code string
+	snapshotDetails     map[string]any
+}
 
 func (e *brokerToolFailure) Error() string {
 	return fmt.Sprintf("%s %s failed: %s", e.Tool, e.Command, e.Code)
+}
+
+// SnapshotFailureDetails returns only fixed diagnostic vocabulary. Neither raw
+// provider messages nor arbitrary exception class names may cross this boundary.
+// It does not change the error identity, retry classification or fail-closed path.
+func SnapshotFailureDetails(err error) map[string]any {
+	var failure *brokerToolFailure
+	if errors.As(err, &failure) && failure.Tool == "broker" && failure.Command == "simulation-snapshot" {
+		return safeSnapshotFailureDetails(failure.snapshotDetails)
+	}
+	return nil
+}
+
+func safeSnapshotFailureDetails(details map[string]any) map[string]any {
+	stage, _ := details["failure_stage"].(string)
+	exception, _ := details["exception_type"].(string)
+	switch stage {
+	case "context", "session_login", "account", "orders_refresh", "orders_read", "orders_normalize", "margin", "positions_read", "positions_normalize", "snapshot_build", "artifact_write":
+	default:
+		return nil
+	}
+	switch exception {
+	case "CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError":
+	default:
+		return nil
+	}
+	return map[string]any{"failure_stage": stage, "exception_type": exception}
 }
 
 func safeToolErrorCode(value string) string {

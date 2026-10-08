@@ -145,6 +145,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var operationSQLite *operationlog.SQLiteRecorder
+	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
 	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
@@ -199,7 +200,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			if exitCode != 0 {
 				status, code = "failed", "action_failed"
 			}
-			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: map[string]any{"exit_code": exitCode}})
+			operationRecorder.Record(operationlog.Event{Mode: logMode, TradingDate: operationTradingDate, CycleID: cycleID, Component: "runtime", Stage: stagePrefix + dispatchCommand, Status: status, ErrorCode: code, OccurredAt: runtimeNow().In(paperday.Taipei()), Replay: logMode == "replay", Details: operationResultDetails(exitCode, operationFailure)})
 		}()
 	}
 
@@ -312,6 +313,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		result, err := openPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
 		if err != nil {
+			operationFailure = err
 			fmt.Fprintln(stderr, "portfolio open failed:", err)
 			return 1
 		}
@@ -323,6 +325,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		result, err := openDailyPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SelectionContextPath: *portfolioSelectionContext, TradingDate: *tradingDateValue, Now: runtimeNow})
 		if err != nil {
+			operationFailure = err
 			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
 			return 1
 		}
@@ -350,6 +353,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			result, err = portfolioStatus(ctx, config)
 		}
 		if err != nil {
+			operationFailure = err
 			fmt.Fprintln(stderr, "portfolio "+dispatchCommand+" failed:", err)
 			return 1
 		}
@@ -1056,6 +1060,16 @@ func recentTradingDates(calendar tradingcalendar.Calendar, now time.Time, count 
 		result[left], result[right] = result[right], result[left]
 	}
 	return result, nil
+}
+
+func operationResultDetails(exitCode int, failure error) map[string]any {
+	details := map[string]any{"exit_code": exitCode}
+	if exitCode != 0 {
+		for key, value := range agentpaperexecution.SnapshotFailureDetails(failure) {
+			details[key] = value
+		}
+	}
+	return details
 }
 
 func encode(stdout, stderr io.Writer, value any) int {
