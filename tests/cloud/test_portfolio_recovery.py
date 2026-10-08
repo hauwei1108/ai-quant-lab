@@ -241,6 +241,21 @@ class PortfolioRecoveryTests(unittest.TestCase):
             self.controller.execute("verify", self.request())
         self.assertEqual(self.mode, "paused")
 
+    def test_verify_rechecks_request_expiry_after_the_final_gate_observation(self):
+        original_observation = self.controller.gate_observation
+        observations = 0
+        def observe():
+            nonlocal observations
+            result = original_observation()
+            observations += 1
+            if observations == 2:
+                self.controller.now = lambda: NOW + dt.timedelta(seconds=2)
+            return result
+        self.controller.gate_observation = observe
+        with self.assertRaises(self.module.RecoveryError):
+            self.controller.execute("verify", self.request(expires_at=(NOW + dt.timedelta(seconds=1)).isoformat()))
+        self.assertEqual(self.mode, "paused")
+
     def test_verify_rejects_unreadable_marker_shapes_before_broker_access(self):
         gate = self.controller.gate
         gate.parent.mkdir(parents=True, exist_ok=True)

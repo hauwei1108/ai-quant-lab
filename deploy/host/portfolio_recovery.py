@@ -499,6 +499,7 @@ class PortfolioRecovery:
                     if self.gate_observation() != verify_gate: raise RecoveryError("safety_gate_changed")
                     if not dt.timedelta(seconds=-2) <= self.now()-dt.datetime.fromisoformat(snapshot["as_of"]) <= dt.timedelta(seconds=90):
                         raise RecoveryError("broker_snapshot_not_fresh")
+                    self.request(encoded, mode, before)
                     return {**result, "status": "verified_not_resumed", "gate_present": verify_gate is not None,
                             "safe_for_resume": verify_gate is None, "reconciled": True,
                             "timers_enabled_active": False, "orders_submitted": 0}
