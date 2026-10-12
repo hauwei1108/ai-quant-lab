@@ -249,6 +249,7 @@ class PortfolioRecovery:
                 raise RecoveryError("portfolio_program_invalid")
             return {"release_id": release, "context_sha256": context_sha, "program_sha256": status["program_sha256"],
                     "program_file_sha256": program_file_sha, "image_digest": image,
+                    "context_not_before": not_before.isoformat(), "context_expires_at": expires.isoformat(),
                     "broker_context_sha256": digest(self.broker_context) if self.broker_context.exists() else None}, status
         except (OSError, ValueError, KeyError, TypeError):
             raise RecoveryError("portfolio_context_unavailable") from None
@@ -494,6 +495,7 @@ class PortfolioRecovery:
             self.same(before, after)
             if self.service_state() != services: raise RecoveryError("portfolio_service_changed")
             result = {"status": "verified", **{key: before[key] for key in ("release_id", "context_sha256", "program_sha256", "image_digest")},
+                      "context_not_before": before["context_not_before"], "context_expires_at": before["context_expires_at"],
                       **snapshot, "simulation": True, "production_accessed": False, "live_effect": "none", "gate_present": self.gate.exists()}
             if mode == "inspect":
                 result["safe_for_resume"] = snapshot["safe_for_resume"] and not self.gate.exists() and status.get("pending_order") is False and status.get("day_lane_flat") is True and status.get("multi_day_held") is False
