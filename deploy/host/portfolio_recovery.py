@@ -471,6 +471,7 @@ class PortfolioRecovery:
 
     def execute(self, mode, encoded=""):
         if mode not in {"inspect", "verify", "resume"}: raise RecoveryError("recovery_mode_invalid")
+        if mode == "resume" and ((self.host / "portfolio-repair.pending.json").exists() or (self.host / "portfolio-repair.pending.json").is_symlink()): raise RecoveryError("portfolio_repair_pending")
         with contextlib.ExitStack() as locks:
             # The network observation never holds the safety mutex.
             for name, inherited in (("control.lock", 9), ("portfolio-runtime.lock", None)):
@@ -568,11 +569,15 @@ def main():
         try:
             if not 1 <= len(request) <= 8192 or not re.fullmatch(r"[A-Za-z0-9_-]+", request): raise ValueError()
             mode = json.loads(base64.urlsafe_b64decode(request + "=" * (-len(request) % 4))).get("mode")
-            if mode not in {"verify", "resume"}: raise ValueError()
+            if mode not in {"verify", "resume", "repair"}: raise ValueError()
         except (ValueError, AttributeError, TypeError): mode = "invalid"
     controller = PortfolioRecovery()
     try:
-        result = controller.night_input_cash(request) if mode == "input-cash" else controller.execute(mode, request)
+        if mode == "repair":
+            from portfolio_repair import repair
+            result = repair(controller, request, RecoveryError)
+        else:
+            result = controller.night_input_cash(request) if mode == "input-cash" else controller.execute(mode, request)
         print(json.dumps(result, separators=(",", ":")))
         return 0
     except RecoveryError as error:

@@ -23,3 +23,17 @@ Owner 在 2026-10-12 得知模擬委託已成交、Portfolio 帳本仍 pending�
 精確合約 metadata 正規化，保留其他持倉事實；未知或互相矛盾的映射仍拒絕。
 跨語言回歸使用實際 producer 與 Go reader，涵蓋正常成交確認及已成交 pending
 的安全恢復，不直接注入已正規化的 AccountSnapshot 來繞過故障介面。
+
+Owner 隨後明確選擇 A，批准新增有界的成對修復發布。現行一般切版要求先零部位，
+與本次舊 reader 無法讀取非空部位形成互鎖；原一般切版與 Gate 規則維持不變。
+新流程只擴充既有 Owner-only `paper-portfolio-recover` 的固定 `repair` mode。
+請求綁定原 Release／Context／Program／image、已建置掃描的目標候選及當日原成交單，
+最長十分鐘；保留策略、Risk、商品、Session、期限與權限。整段保留 Safety Gate，
+全部交易 timers 停用，利用既有底層 Release 准入、無委託演練與 Context 安裝命令
+建立相符版本，再走原 Runtime 的成交确认、日盤安全平倉與 canonical 對帳。
+
+修復只讀取 canonical ledger 的精確身份做邊界檢查；帳本更新仍由 Go Runtime
+append-only 寫入。中斷保留 AWS Host 上的短期恢復狀態，不在 Repository 保存
+營運 Evidence。安全操作前可在原帳本與服務未變時恢復原相符版本；退出開始後
+維持新版本以完成同一筆委託，不盲目回滾。成功仍暫停並保留 Gate，不由此新增
+進場、解鎖 Live 或自動解除安全事件後的恢復批准。
