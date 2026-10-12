@@ -139,6 +139,8 @@ class PortfolioRecoveryTests(unittest.TestCase):
         before = self.context.read_bytes(), self.broker_context.read_bytes()
         result = self.controller.execute("inspect")
         self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["context_not_before"], (NOW-dt.timedelta(days=1)).isoformat())
+        self.assertEqual(result["context_expires_at"], (NOW+dt.timedelta(days=1)).isoformat())
         self.assertTrue(result["safe_for_resume"])
         self.assertEqual(before, (self.context.read_bytes(), self.broker_context.read_bytes()))
         snapshot_call = next(c for c in self.calls if "simulation-snapshot" in c)
