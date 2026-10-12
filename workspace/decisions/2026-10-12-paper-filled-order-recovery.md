@@ -37,3 +37,11 @@ append-only 寫入。中斷保留 AWS Host 上的短期恢復狀態，不在 Rep
 營運 Evidence。安全操作前可在原帳本與服務未變時恢復原相符版本；退出開始後
 維持新版本以完成同一筆委託，不盲目回滾。成功仍暫停並保留 Gate，不由此新增
 進場、解鎖 Live 或自動解除安全事件後的恢復批准。
+
+Owner 隨後明確要求「修到明天 paper 能正常運作」，授權在原批准策略與風險範圍內
+恢復日常 Paper。恢復先沿用已完成的目標回歸、獨立檢視與同 exact Runtime 控制演練，
+再以全新 Simulation Snapshot 與 canonical Reconciliation 確認零部位、零活動／未知
+委託，經既有 `runtime-complete-recovery` 清除本次安全 Gate，再由精確綁定的
+`paper-portfolio-recover mode=resume` 恢復完整 Portfolio timer set。不補送錯過的進場，
+不延長 Context、不擴大策略、Session、硬上限或 Live 權限；恢復後驗證實際排程
+觸發與 service 最終結果。明日交易日的成交及收尾只能於實際觀察後判定完成。
