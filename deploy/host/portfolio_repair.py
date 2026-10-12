@@ -294,7 +294,10 @@ def execute(c, encoded_request):
                 require(image in {body["image_digest"], body["target_image_digest"]}, "repair_image_changed")
                 if image != body["target_image_digest"]:
                     c.command(["/usr/local/bin/aiql-host", "release", body["target_image_digest"]], timeout=600, code="repair_release_terminal_unknown")
-                if raw_file(c.context) != selected["context_raw"]:
+                require(not c.context.is_symlink(), "repair_active_context_changed")
+                active_context = raw_file(c.context) if c.context.exists() else None
+                require(active_context is None or active_context in (base64.b64decode(saved["context"]), selected["context_raw"]), "repair_active_context_changed")
+                if active_context != selected["context_raw"]:
                     admit(c, selected, guard)
                 phase("paired")
             binding, _ = c.bindings()
@@ -336,7 +339,7 @@ def execute(c, encoded_request):
             elif saved["phase"] == "image_started" and getattr(failure, "code", "") == "repair_release_terminal_unknown":
                 saved["release_terminal_unknown"] = True
                 write(pending_path, encoded(saved))
-            elif saved["phase"] == "image_started":
+            elif saved["phase"] == "image_started" and getattr(failure, "code", "") not in {"repair_active_context_changed", "repair_state_changed"}:
                 # Roll back only a proven unchanged order ledger and idle services;
                 # otherwise retain the transition marker for exact-pair recovery.
                 try:

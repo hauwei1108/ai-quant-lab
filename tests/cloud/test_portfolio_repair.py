@@ -31,6 +31,7 @@ class PairedRepairTests(unittest.TestCase):
         self.review_enabled = True
         self.fail_at = None
         self.safety_failure = False
+        self.foreign_context_during_release = False
         self.close_calls = 0
         self.open_calls = 0
         self.target = "paired-repair"
@@ -122,6 +123,11 @@ class PairedRepairTests(unittest.TestCase):
         if command[:2] == ["/usr/local/bin/aiql-host", "release"]:
             self.image = command[2]
             (self.c.root / "deployments/paper.current").write_text(self.image)
+            # The real paused installer disables the old schedule and removes
+            # its active Context. The transaction must install the new pair.
+            self.c.context.unlink(missing_ok=True)
+            if self.foreign_context_during_release:
+                self.c.context.write_bytes(b'{"foreign":"context"}')
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
         if command[:2] == ["systemctl", "show"] and len(command) == 4 and command[2] in {repair.REVIEW, "aiql-daily-review.service"}:
             unit = command[2]
@@ -288,6 +294,15 @@ class PairedRepairTests(unittest.TestCase):
         self.assertEqual(len(releases), 1)
         with self.assertRaisesRegex(self.base.module.RecoveryError, "release_terminal_unknown"):
             self.execute()
+        self.assertEqual(len([call for call in self.calls if call[0] == "/usr/local/bin/aiql-host"]), 1)
+
+    def test_unexpected_active_context_is_not_overwritten_during_pair_switch(self):
+        self.foreign_context_during_release = True
+        with self.assertRaisesRegex(self.base.module.RecoveryError, "active_context_changed"):
+            self.execute()
+        self.assertEqual(self.c.context.read_bytes(), b'{"foreign":"context"}')
+        self.assertEqual(self.close_calls, 0)
+        self.assertTrue((self.c.host / "portfolio-repair.pending.json").exists())
         self.assertEqual(len([call for call in self.calls if call[0] == "/usr/local/bin/aiql-host"]), 1)
 
 
