@@ -9,6 +9,9 @@ from tools.broker.tests.test_broker_cli import broker_cli, FakeSimulationApi, fa
 
 def main():
     context, output, observed_at, held = sys.argv[1:]
+    # Go emits JSON contexts. Keep their full production validation while the
+    # offline bridge uses only stdlib parsing, including the minimal Go builder.
+    broker_cli.yaml = SimpleNamespace(safe_load=json.loads, YAMLError=json.JSONDecodeError)
     account = SimpleNamespace(account_type="F", signed=False)
     api = FakeSimulationApi(account)
     contract = SimpleNamespace(code="TMFJ6", security_type="FUT", exchange="TAIFEX")
