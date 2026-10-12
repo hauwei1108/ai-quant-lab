@@ -162,6 +162,7 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 
 ### `broker simulation-snapshot`
 
+- 持倉的 TMF 券商代碼以該精確契約的 metadata 轉為 `TMFYYYYMM`，供既有 Runtime 對帳；Shioaji 1.7 使用 `contracts.get(code)`／`info(contract)`，legacy 使用完整契約資料。代碼、商品、有效月份與可用 symbol 必須一致；未知、近月別名或衝突拒絕，不以目前年份或近月替代。方向、口數、價格及損益保持券商原值。
 - 失敗時在既有 `error.details` 增加白名單 `failure_stage` 與 `exception_type`，區分 Context、登入、帳戶、委託刷新／讀取／解析、margin、部位讀取／解析、Snapshot 組裝與檔案寫入。只保留固定例外類型；未知類型為 `OtherError`，不輸出原始訊息、traceback、帳號或憑證。既有錯誤碼與 exit code 不變，不新增查詢重試。
 - Portfolio 命令失敗時，同一組分類追加到既有 SQLite Operation Log 的 terminal event，並經 Host 白名單鏡像至 CloudWatch。舊紀錄不回填，診斷缺失不代表成功，也不改變 Recovery Gate 或排程。
 

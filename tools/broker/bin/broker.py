@@ -3884,6 +3884,65 @@ def snapshot_failure_stage(stage: str) -> Iterator[None]:
         }) from exc
 
 
+def canonical_simulation_position_code(api: Any, code: Any) -> str:
+    """Resolve an explicit TMF position through its own verified contract metadata."""
+    def invalid() -> None:
+        raise CliError(4, "simulation_snapshot_invalid", "模擬持倉契約無法唯一對應交割月份")
+
+    def field(value: Any, name: str) -> Any:
+        return plain_value(value.get(name) if isinstance(value, dict) else getattr(value, name, None))
+
+    if not isinstance(code, str):
+        invalid()
+    if re.fullmatch(r"TMF[0-9]{6}", code):
+        try:
+            datetime.strptime(code[3:], "%Y%m")
+        except ValueError:
+            invalid()
+        return code
+    if not re.fullmatch(r"TMF[A-L][0-9]", code):
+        invalid()
+    contracts = getattr(api, "contracts", None)
+    query = getattr(contracts, "get", None)
+    try:
+        if callable(query):
+            contract = query(code)
+        else:
+            futures = api.Contracts.Futures
+            try:
+                contract = futures[code]
+            except (KeyError, AttributeError, TypeError):
+                contract = futures.TMF[code]
+        if contract is None or field(contract, "code") != code:
+            invalid()
+        info = contract
+        month = field(info, "delivery_month")
+        if not isinstance(month, str) or not re.fullmatch(r"[0-9]{6}", month):
+            query_info = getattr(contracts, "info", None)
+            if not callable(query_info):
+                invalid()
+            info = query_info(contract)
+            month = field(info, "delivery_month")
+        if info is None or field(info, "code") != code or not isinstance(month, str) or not re.fullmatch(r"[0-9]{6}", month):
+            invalid()
+        delivery = datetime.strptime(month, "%Y%m")
+        canonical = "TMF" + month
+        if code[3] != "ABCDEFGHIJKL"[delivery.month - 1] or code[4] != month[3]:
+            invalid()
+        # Shioaji 1.7 metadata may omit legacy category/symbol fields. When
+        # present they must agree; the exact code + verified month is mandatory.
+        for value in (contract, info):
+            if field(value, "category") not in (None, "", "TMF") or field(value, "security_type") not in (None, "", "FUT") or field(value, "exchange") not in (None, "", "TAIFEX"):
+                invalid()
+            if field(value, "symbol") not in (None, "", canonical):
+                invalid()
+        return canonical
+    except CliError:
+        raise
+    except Exception as exc:
+        raise CliError(4, "simulation_snapshot_invalid", "模擬持倉契約查詢失敗") from exc
+
+
 def command_simulation_snapshot(
     args: argparse.Namespace,
 ) -> tuple[dict[str, Any], int]:
@@ -3908,7 +3967,7 @@ def command_simulation_snapshot(
             0,
         )
     order_check = {}
-    with snapshot_failure_stage("session_login"), simulation_session(fetch_contract=False) as (api, _, accounts, version):
+    with snapshot_failure_stage("session_login"), simulation_session(fetch_contract=True) as (api, _, accounts, version):
         with snapshot_failure_stage("account"):
             account = default_futures_account(api, accounts)
         if getattr(args, "check_orders", False):
@@ -3940,6 +3999,8 @@ def command_simulation_snapshot(
                 {field: plain_value(getattr(position, field, None)) for field in POSITION_FIELDS}
                 for position in raw_positions
             ]
+            for position in positions:
+                position["code"] = canonical_simulation_position_code(api, position["code"])
     with snapshot_failure_stage("snapshot_build"):
         snapshot = {
             "schema_version": 1,
