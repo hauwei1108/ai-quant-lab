@@ -17,3 +17,9 @@ Owner 在 2026-10-12 得知模擬委託已成交、Portfolio 帳本仍 pending�
 受測物的獨立檢視、最終 exact Runtime 無委託演練，及真實既有委託／部位
 的安全終態核對。未知或失敗時保持 Paper 暫停與 Recovery Gate，不覆寫
 原始成交、委託或帳本紀錄。
+
+正式補證確認 Broker 回傳明確月份的短代碼，Go reader 的既有契約則要求
+`TMFYYYYMM`。修復在 Python Snapshot producer 使用同一 Simulation session 的
+精確合約 metadata 正規化，保留其他持倉事實；未知或互相矛盾的映射仍拒絕。
+跨語言回歸使用實際 producer 與 Go reader，涵蓋正常成交確認及已成交 pending
+的安全恢復，不直接注入已正規化的 AccountSnapshot 來繞過故障介面。

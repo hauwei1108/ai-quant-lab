@@ -1420,6 +1420,74 @@ class BrokerCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["position_count"], 0)
         self.assertNotIn("orders_verified", snapshot)
 
+    def test_snapshot_resolves_only_the_held_contract_using_verified_metadata(self) -> None:
+        for mode in ("modern", "modern_without_legacy_fields", "legacy", "canonical", "next_month"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp_dir:
+                account = SimpleNamespace(account_type="F", signed=False)
+                api = FakeSimulationApi(account)
+                code, month = ("TMFK6", "202611") if mode == "next_month" else ("TMFJ6", "202610")
+                canonical = "TMF" + month
+                info = SimpleNamespace(code=code, category="TMF", symbol=canonical, delivery_month=month)
+                light = SimpleNamespace(code=code, security_type="FUT", exchange="TAIFEX")
+                looked_up = []
+                def lookup(value):
+                    looked_up.append(value)
+                    return light
+                api.contracts = SimpleNamespace(get=lookup, info=lambda contract: info)
+                if mode == "legacy":
+                    del api.contracts
+                    api.Contracts.Futures[code] = info
+                if mode == "modern_without_legacy_fields":
+                    info.category, info.symbol = None, None
+                original = {"code": canonical if mode == "canonical" else code, "direction": "Sell", "quantity": 1,
+                            "price": 49066.0, "last_price": 49293.0, "pnl": -2270.0}
+                api.list_positions = lambda **_: [SimpleNamespace(**original)]
+                context = write_context(temp_dir, mode="simulation")
+                output = Path(temp_dir) / "workspace/risk/snapshots/position.json"
+                args = snapshot_args(context, output, dry_run=False)
+                args.check_orders = True
+                with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)):
+                    _, result = broker_cli.command_simulation_snapshot(args)
+                snapshot = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(result, 0)
+                self.assertEqual(snapshot["positions"], [{**original, "code": canonical}])
+                self.assertEqual(looked_up, [] if mode in {"canonical", "legacy"} else [code])
+                self.assertEqual(api.place_order_calls + api.cancel_order_calls, 0)
+
+    def test_snapshot_rejects_unknown_or_inconsistent_position_contract_without_artifact(self) -> None:
+        cases = (
+            ("unknown_code", "TMFUNKNOWN", {}, {}), ("rolling_alias", "TMFR1", {}, {}),
+            ("other_product", "TXFJ6", {}, {}), ("bad_canonical_month", "TMF202613", {}, {}),
+            ("wrong_lookup_code", "TMFJ6", {"code": "TMFK6"}, {}),
+            ("wrong_lookup_symbol", "TMFJ6", {"symbol": "TMF202611"}, {}),
+            ("wrong_metadata_code", "TMFJ6", {}, {"code": "TMFK6"}),
+            ("wrong_category", "TMFJ6", {}, {"category": "TXF"}),
+            ("wrong_symbol", "TMFJ6", {}, {"symbol": "TMF202611"}),
+            ("wrong_security", "TMFJ6", {"security_type": "OPT"}, {}),
+            ("wrong_exchange", "TMFJ6", {"exchange": "TSE"}, {}),
+            ("missing_month", "TMFJ6", {}, {"delivery_month": None}),
+            ("invalid_month", "TMFJ6", {}, {"delivery_month": "202613"}),
+            ("conflicting_month", "TMFJ6", {}, {"delivery_month": "202611", "symbol": "TMF202611"}),
+            ("conflicting_year", "TMFJ6", {}, {"delivery_month": "202710", "symbol": "TMF202710"}),
+        )
+        for name, code, contract_changes, info_changes in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temp_dir:
+                account = SimpleNamespace(account_type="F", signed=False)
+                api = FakeSimulationApi(account)
+                contract = SimpleNamespace(**({"code": "TMFJ6", "security_type": "FUT", "exchange": "TAIFEX"} | contract_changes))
+                info = SimpleNamespace(**({"code": "TMFJ6", "symbol": "TMF202610", "category": "TMF", "delivery_month": "202610"} | info_changes))
+                api.contracts = SimpleNamespace(get=lambda _: contract, info=lambda _: info)
+                api.list_positions = lambda **_: [SimpleNamespace(code=code, direction="Sell", quantity=1, price=49066, last_price=49293, pnl=-2270)]
+                context = write_context(temp_dir, mode="simulation")
+                output = Path(temp_dir) / "workspace/risk/snapshots/rejected.json"
+                with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)):
+                    with self.assertRaises(broker_cli.CliError) as error:
+                        broker_cli.command_simulation_snapshot(snapshot_args(context, output, dry_run=False))
+                self.assertEqual(error.exception.error_code, "simulation_snapshot_invalid")
+                self.assertEqual(error.exception.details["failure_stage"], "positions_normalize")
+                self.assertFalse(output.exists())
+                self.assertEqual(api.place_order_calls + api.cancel_order_calls, 0)
+
     def test_snapshot_failure_keeps_stage_and_safe_exception_without_retry(self) -> None:
         cases = (
             ("context", "validate_context", ValueError),
