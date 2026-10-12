@@ -42,6 +42,7 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.calls = []
         self.live = "created"
         self.positions = 0
+        self.position_rows = None
         self.unknown_orders = 0
         self.active_orders = 0
         self.pending = False
@@ -108,7 +109,7 @@ class PortfolioRecoveryTests(unittest.TestCase):
                 snapshot = {"schema_version": 1, "snapshot_id": "snapshot-fixture", "source_tool": "broker", "verified": True,
                     "environment": "simulation", "simulation": True, "production_accessed": False, "test_fixture": False,
                     "identifiers_redacted": True, "as_of": NOW.isoformat(), "current_total_contracts": self.positions,
-                    "positions": [] if self.positions == 0 else [{"quantity": self.positions}],
+                    "positions": self.position_rows if self.position_rows is not None else ([] if self.positions == 0 else [{"quantity": self.positions}]),
                     "position_count": self.positions, "orders_verified": True, "order_count": self.unknown_orders,
                     "active_order_count": self.active_orders, "unknown_order_count": self.unknown_orders}
                 raw = json.dumps(snapshot).encode()
@@ -152,6 +153,40 @@ class PortfolioRecoveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified_not_resumed")
         self.assertTrue(any("reconcile" in c for c in self.calls))
         self.assertFalse(any(c[:2] == ["systemctl", "enable"] for c in self.calls))
+
+    def test_inspect_exposes_bounded_position_facts_without_account_fields(self):
+        self.positions = 1
+        self.pending = True
+        self.position_rows = [{"code": "TMFJ6", "direction": "Sell", "quantity": 1,
+                               "price": 49066, "last_price": 49070, "pnl": -40,
+                               "account_id": "PRIVATE_ACCOUNT", "message": "PRIVATE_SECRET"}]
+        before = self.context.read_bytes(), self.broker_context.read_bytes()
+        result = self.controller.execute("inspect")
+        self.assertEqual(result["position_observation"], [{"code": "TMFJ6", "direction": "Sell",
+                         "quantity": 1, "price": 49066, "last_price": 49070, "pnl": -40}])
+        self.assertFalse(result["safe_for_resume"])
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        self.assertEqual(before, (self.context.read_bytes(), self.broker_context.read_bytes()))
+        self.assertFalse(any("execution-submit" in c or "execution-cancel" in c or "reconcile" in c for c in self.calls))
+
+    def test_position_observation_redacts_unknown_strings_and_nonfinite_numbers(self):
+        self.positions = 1
+        self.position_rows = [{"code": "PRIVATE_ACCOUNT", "direction": "PRIVATE_SECRET",
+                               "quantity": True, "price": float("nan"), "last_price": float("inf"), "pnl": {"secret": "PRIVATE"}}]
+        result = self.controller.execute("inspect")
+        self.assertEqual(result["position_observation"], [{"code": None, "direction": None,
+                         "quantity": None, "price": None, "last_price": None, "pnl": None}])
+        self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_position_observation_is_bounded_and_cannot_break_recovery_on_large_integers(self):
+        for value in (10**309, -(10**309), 1e13, True, {}, []):
+            with self.subTest(value_type=type(value).__name__):
+                result = self.module.position_observation([{"quantity": value, "price": value,
+                                                          "last_price": value, "pnl": value}])
+                self.assertEqual(result, [{"code": None, "direction": None, "quantity": None,
+                                           "price": None, "last_price": None, "pnl": None}])
+        for rows in (None, {}, [{}] * 3, [None]):
+            self.assertIsNone(self.module.position_observation(rows))
 
     def test_verify_reconciles_under_safety_gate_without_mutating_it(self):
         gate = self.controller.gate

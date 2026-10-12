@@ -7,6 +7,7 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -45,6 +46,24 @@ def digest(path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
         raise RecoveryError("context_file_unavailable")
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def position_observation(rows):
+    """Expose only bounded, deidentified facts from the verified snapshot."""
+    if not isinstance(rows, list) or len(rows) > 2:
+        return None
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        code, direction = row.get("code"), row.get("direction")
+        item = {"code": code if isinstance(code, str) and re.fullmatch(r"TMF(?:[0-9]{6}|[A-L][0-9])", code) else None,
+                "direction": direction if direction in ("Buy", "Sell") else None}
+        for key in ("quantity", "price", "last_price", "pnl"):
+            value = row.get(key)
+            item[key] = value if type(value) in (int, float) and abs(value) <= 1e12 and math.isfinite(value) else None
+        result.append(item)
+    return result
 
 
 @contextlib.contextmanager
@@ -287,7 +306,9 @@ class PortfolioRecovery:
             as_of = dt.datetime.fromisoformat(data["as_of"])
             if as_of.tzinfo is None or snapshot.get("as_of") != data["as_of"] or not dt.timedelta(seconds=-2) <= self.now()-as_of <= dt.timedelta(seconds=90): raise RecoveryError("broker_snapshot_not_fresh")
             counts = {key: data[key] for key in fields}
-            return {**counts, "orders_verified": True, "as_of": data["as_of"], "safe_for_resume": all(counts[key] == 0 for key in fields if key != "order_count")}
+            return {**counts, "orders_verified": True, "as_of": data["as_of"],
+                    "position_observation": position_observation(snapshot.get("positions")),
+                    "safe_for_resume": all(counts[key] == 0 for key in fields if key != "order_count")}
         except (OSError, ValueError, KeyError, TypeError): raise RecoveryError("broker_snapshot_invalid") from None
         finally:
             for path in ([context_path] if created_context else []) + ([output_path] if created_context and output_owned else []):
