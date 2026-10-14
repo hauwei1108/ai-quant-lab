@@ -1,8 +1,10 @@
 # Paper 盤外批次驗證
 
-狀態：Owner 已批准實作；正式部署與 AWS 執行尚未由本決策授權。
+狀態：Owner 已批准實作，並於 2026-10-14 在同一私人 Thread 明確要求「我是要你部署」，授權發布此版本及執行 AWS 無委託驗證。
 
 來源：Owner 要求解決「每日 Paper 才發現一個錯誤，修好隔日又卡住」，已確認三層方案後於本任務明確要求「幫我實作」。
+
+部署沿用已批准的 Broker 查詢修復與批次驗證版本，發布 exact Runtime image 及同 Source 的 Host 控制程式包。Host 變更只透過已檢查的 CloudFormation change set；Runtime 使用既有 GitHub OIDC／SSM 正式入口。維持原策略、Program、商品、Session、口數、硬損失上限及 Live 關閉，不解除既有交易安全暫停。若操作前交易排程原已啟用，計畫性暫停須於同任務恢復原批准範圍；原已暫停則保持暫停。失敗依既有 exact-digest rollback／Recovery Gate 處理，不盲目重送委託或啟用排程。
 
 ## 選擇與完成標準
 
