@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +16,8 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
+	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
@@ -47,7 +52,11 @@ func activeCashRehearsalFixture(t *testing.T, fallback string) (root, dbPath, co
 		return write(relative, raw)
 	}
 	decisionRef := writeJSON("workspace/decisions/2026-09-10-independent-component-releases.md", map[string]any{"approved": true})
-	planRaw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(paperday.DailyPlanPath)))
+	sourceRoot := os.Getenv("AIQL_VALIDATION_REPOSITORY_ROOT")
+	if sourceRoot == "" {
+		sourceRoot = filepath.Join("..", "..")
+	}
+	planRaw, err := os.ReadFile(filepath.Join(sourceRoot, filepath.FromSlash(paperday.DailyPlanPath)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +138,144 @@ func TestActiveReleaseRehearsalRejectsCashWithInventedStrategy(t *testing.T) {
 	}
 	if _, err := rehearseActiveDailySelection(context.Background(), root, dbPath, contextPath, inputPath, proposalPath); err == nil {
 		t.Fatal("cash with an invented strategy passed the release rehearsal")
+	}
+}
+
+func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
+	root, sourceDB, contextPath, inputPath, proposalPath := activeCashRehearsalFixture(t, "")
+	var input agentpaper.InputSnapshot
+	raw, _ := os.ReadFile(inputPath)
+	_ = json.Unmarshal(raw, &input)
+	input.Selection = agentpaper.DailySelectionSource{Mode: "manual", StrategyID: "A", StrategyVersion: "1.0.0"}
+	writeCommandJSON(t, inputPath, input)
+	// Canonical observation and manual source are synthetic fixtures. The
+	// export must preserve them without copying release/execution authority.
+	db, err := sql.Open("sqlite", sourceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, payload := range []map[string]any{
+		{"state": "premarket_decision_accepted", "details": map[string]any{"action": "enter", "strategy_id": "A", "strategy_version": "1.0.0"}},
+		{"state": "agent_entry_reconciled", "details": map[string]any{"state": "filled", "external_verified": true}},
+		{"state": "agent_exit_reconciled", "details": map[string]any{"state": "filled", "external_verified": true}},
+		{"result": agentpaper.DayResult{TradingDate: "2026-09-29", FillCount: 2, EndOfDayFlat: true, Reconciled: true}},
+		{"source": input.Selection},
+	} {
+		kind, release, cycle, key := "paper.agent_session.state", "proof", "agent-paper-20260929", ""
+		if index == 3 {
+			kind = "paper.agent_session.day_result"
+		}
+		if index == 4 {
+			kind, release, cycle, key = "paper.daily_selection.requested", "daily-release", "", "paper-decision-2026-09-30-premarket"
+		}
+		value, _ := json.Marshal(payload)
+		_, err = db.Exec("INSERT INTO runtime_events(event_id,event_type,release_id,cycle_id,schedule_id,payload_json,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?)", fmt.Sprint("fixture-", index), kind, release, cycle, key, string(value), strings.Repeat(fmt.Sprint(index+1), 64), "2026-09-29T13:45:00+08:00")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	before, _ := os.ReadFile(sourceDB)
+	state := filepath.Join(t.TempDir(), "accepted")
+	if _, err = rehearseActiveDailySelectionWithState(context.Background(), root, sourceDB, contextPath, inputPath, proposalPath, state, ""); err != nil {
+		t.Fatal(err)
+	}
+	acceptedDB, decisionPath := filepath.Join(state, "runtime.sqlite3"), filepath.Join(state, "premarket.json")
+	reader, err := opsruntime.OpenReadOnly(context.Background(), acceptedDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err = reader.VerifyDailyStrategyEligibility(context.Background(), root, input.Candidates[0].DailyStrategy, input.TradingDate); err != nil {
+		t.Fatalf("observation proof was lost: %v", err)
+	}
+	choice, err := reader.DailySelectionSource(context.Background(), input.TradingDate)
+	if err != nil || choice != input.Selection {
+		t.Fatalf("manual source changed: %+v %v", choice, err)
+	}
+	check, _ := sql.Open("sqlite", acceptedDB)
+	var authorities int
+	if err = check.QueryRow("SELECT (SELECT count(*) FROM releases)+(SELECT count(*) FROM cycles)+(SELECT count(*) FROM schedule_runs)").Scan(&authorities); err != nil || authorities != 0 {
+		t.Fatalf("rehearsal created authority: %d %v", authorities, err)
+	}
+	_ = check.Close()
+	_, contextSHA, _ := agentpaper.LoadExecutionContext(contextPath, root, os.Getenv("AIQL_IMAGE_DIGEST"), input.IssuedAt)
+	if _, err = agentpaperexecution.AcceptedPremarketInput(context.Background(), reader, agentpaperexecution.AgentInputConfig{PremarketDecision: proposalPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST")}, input.TradingDate, contextSHA); err == nil {
+		t.Fatal("proposal accepted in place of Decision")
+	}
+	if _, err = agentpaperexecution.AcceptedPremarketInput(context.Background(), reader, agentpaperexecution.AgentInputConfig{PremarketDecision: decisionPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST")}, input.TradingDate, contextSHA); err != nil {
+		t.Fatal(err)
+	}
+
+	transport := newLifecycleFixture(t, agentpaperexecution.Buy)
+	transport.root, transport.at = root, time.Date(2026, 9, 30, 11, 0, 0, 0, paperday.Taipei())
+	// A private Unix socket exercises the public capture entry and real Broker
+	// CLI. Only the market quote transport is replaced.
+	socketRoot, err := os.MkdirTemp("", "iq-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(socketRoot) })
+	listener, err := net.Listen("unix", filepath.Join(socketRoot, "b.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	t.Setenv("AIQL_HOST_TOOL_SOCKET", listener.Addr().String())
+	go func() {
+		for {
+			connection, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			var request hosttool.Request
+			decodeErr := json.NewDecoder(bufio.NewReader(connection)).Decode(&request)
+			response := hosttool.Response{SchemaVersion: 1, ExitCode: 1}
+			if decodeErr == nil && request.Tool == "broker" {
+				result, runErr := transport.Run(context.Background(), request.Tool, request.Arguments...)
+				if runErr == nil {
+					response.ExitCode, response.Stdout = result.ExitCode, string(result.Stdout)
+				}
+			} else if decodeErr == nil && request.Tool == "market" {
+				var output string
+				for index, argument := range request.Arguments {
+					if argument == "--output" {
+						output = request.Arguments[index+1]
+					}
+				}
+				relative, _ := filepath.Rel(filepath.Join(root, "workspace"), output)
+				artifact := filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)
+				value := map[string]any{"schema_version": "1", "tool": "market", "command": "quote", "status": "ok", "data": map[string]any{"read_only": true, "account_queries": false, "order_effect": "none", "artifact": artifact, "observation": map[string]any{"contract": "TMFR1", "delivery_month": "202610", "observed_at": transport.at.Format(time.RFC3339), "open": 45000, "high": 45100, "low": 44900, "last": 45010, "fresh": true}}}
+				encoded, _ := json.Marshal(value)
+				_ = os.MkdirAll(filepath.Dir(output), 0700)
+				_ = os.WriteFile(output, encoded, 0600)
+				response.ExitCode, response.Stdout = 0, string(encoded)
+			}
+			_ = json.NewEncoder(connection).Encode(response)
+			_ = connection.Close()
+		}
+	}()
+	calendar, _ := os.ReadFile(filepath.Join(transport.source, "rules/calendars/taifex-2026.json"))
+	_ = os.MkdirAll(filepath.Join(root, "rules/calendars"), 0700)
+	_ = os.WriteFile(filepath.Join(root, "rules/calendars/taifex-2026.json"), calendar, 0600)
+	intradayPath := filepath.Join(state, "intraday.input.json")
+	snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(context.Background(), agentpaperexecution.AgentInputConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: acceptedDB, TaskContextPath: contextPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.PhaseIntraday, PremarketDecision: decisionPath, MarketBundleSHA256: strings.Repeat("b", 64), Output: intradayPath, Now: func() time.Time { return transport.at }})
+	if err != nil {
+		t.Fatalf("real paired capture failed: %v", err)
+	}
+	if snapshot.Selection != input.Selection || !snapshot.Candidates[0].Eligible {
+		t.Fatalf("capture changed frozen source/proof: %+v", snapshot)
+	}
+	intradayProposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: input.TradingDate, Phase: agentpaper.PhaseIntraday, Action: "flatten", Rationale: "Isolated receiver rehearsal.", InputSHA256: snapshotSHA}
+	intradayProposalPath := filepath.Join(state, "intraday.proposal.json")
+	writeCommandJSON(t, intradayProposalPath, intradayProposal)
+	result, err := rehearseActiveDailySelectionWithState(context.Background(), root, acceptedDB, contextPath, intradayPath, intradayProposalPath, "", decisionPath)
+	if err != nil || result["status"] != "passed" {
+		t.Fatalf("paired receiving gate failed: %+v %v", result, err)
+	}
+	after, _ := os.ReadFile(sourceDB)
+	if string(before) != string(after) {
+		t.Fatal("canonical SQLite changed")
 	}
 }
 

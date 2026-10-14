@@ -35,6 +35,7 @@ RUN go test ./internal/agentpaper ./internal/paperday ./internal/operationlog ./
 RUN for package in agentpaper agentpaperexecution paperday paperrisk; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-$package.test ./internal/$package; \
     done
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go test -c -o /out/qa-portfolio.test ./cmd/quant-cloud-runtime
 
 FROM go-deps AS dashboard-go-build
 ARG TARGETOS
@@ -143,6 +144,7 @@ COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
+COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/deploy/host/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/

@@ -306,7 +306,7 @@ class DailyMigrationTests(unittest.TestCase):
     def test_host_accepts_only_the_verified_cash_receipt(self):
         host = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
         marker = "printf '%s' \"$acceptance\" | jq -e '"
-        start = host.index(marker) + len(marker)
+        start = host.index(marker + '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance"') + len(marker)
         expression = host[start:host.index("' >/dev/null || return 1", start)]
         value = json.loads(cash_selector_evidence().split(" ", 4)[4])
         result = subprocess.run(["jq", "-e", expression], input=json.dumps(value), text=True, capture_output=True, timeout=5)

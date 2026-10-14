@@ -361,4 +361,8 @@ Runtime fallback 的 `fallback_reason` 為受限代碼，區分選擇者不可�
 
 Paper 的部位輪詢只對 timeout、EOF／unexpected EOF、連線中斷／拒絕或 broken pipe 類型額外唯讀重查一次，額外請求最多 3 秒；取消、權限錯誤與無效快照不得因此放行，仍失敗則沿用安全停止。合法錯誤 envelope 的 `data:null` 保留安全錯誤代碼；快照格式、時間與數值驗證失敗分開記錄到既有 Operation Log。
 
+盤外一次檢查使用 `python -B scripts/check-paper.py [--json]`，所有獨立組別都會執行，任一失敗、缺測或 Linux 組別被跳過即非零退出。Runtime image 內使用 `--native` 執行相同 lifecycle test binary，不需要 Go toolchain。這些結果只代表隔離驗證，真實相依維持 `not_observed`。
+
+正式控制面的 `action=agent-paper-rehearse object_key=portfolio-validation-<64hex>` 綁定目前 image digest，收集 native 回放、唯讀 Broker Snapshot、成對的盤前／盤中輸入演練及前後 binding 檢查。完整交易排程／服務須已暫停，允許保留一致的 Runtime Context 供輸入驗證；不授予啟停權限、不更新正式 Decision／Risk／Order／Fill／Position。模型 fallback 另列，缺少 Context、輸入失敗或版本漂移不能算全數通過；命令非零退出仍保留已完成群組的彙整。
+
 Paper 候選名單的首次准入接受身分相符的凍結 AWS 研究與執行契約，不要求先有 Paper 成交。名單檢查、輸入擷取與實際選擇接收共用相同准入判定；已有 Paper 觀察的聲明仍須核對 canonical SQLite。准入不新增 Risk、Broker 或 Live 權限，也不把隔離測試或首次接收冒充成交易觀察。

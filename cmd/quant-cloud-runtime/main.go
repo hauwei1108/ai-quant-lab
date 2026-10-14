@@ -375,7 +375,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "isolated active daily selection rehearsal configuration is incomplete")
 			return 2
 		}
-		result, err := rehearseActiveDailySelection(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath)
+		result, err := rehearseActiveDailySelectionWithState(ctx, *repositoryRoot, *dbPath, *taskContextPath, *inputSnapshotPath, *proposalPath, *outputPath, *premarketDecisionPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "active daily selection rehearsal failed:", err)
 			return 1
