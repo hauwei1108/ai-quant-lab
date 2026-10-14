@@ -29,7 +29,8 @@ export CFLAGS="%{optflags} -fPIC"
 
 %install
 %make_install
-rm -f %{buildroot}%{_libdir}/libz.a
+rm -f %{buildroot}%{_libdir}/libz.a %{buildroot}%{_libdir}/libz.so
+rm -rf %{buildroot}%{_libdir}/pkgconfig
 rm -rf %{buildroot}/usr/include %{buildroot}/usr/share
 
 %check

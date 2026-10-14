@@ -253,6 +253,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("df84af25dc1942490e1d1c899a07619152a46148", patch)
         self.assertIn("state->strm.avail_in = 0", patch)
         self.assertIn("CVE-2026-85091", spec)
+        self.assertIn("%{_libdir}/libz.so", spec)
+        self.assertIn("%{_libdir}/pkgconfig", spec)
         self.assertIn("rpm -Uvh --replacepkgs /tmp/zlib-patched.rpm", self.dockerfile)
         self.assertIn("verify_zlib_error_state.py", self.dockerfile)
         self.assertIn("runtime-os-base,zlib-rpm-build,runtime-python-base", self.workflow)
