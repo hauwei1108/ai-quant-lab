@@ -138,6 +138,20 @@ RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
     npm install --global --ignore-scripts "@openai/codex-responses-api-proxy@${CODEX_VERSION}" && \
     codex-responses-api-proxy --help >/dev/null && \
     codex --version
+# The npm launchers only dispatch official native executables. Preserve the
+# complete Codex resource layout, but keep Node's bundled libraries out of the
+# service image. Resolve the platform package exactly as the npm launcher does.
+RUN native_root=$(node -p "require('path').join(require('path').dirname(require.resolve('@openai/codex-linux-arm64/package.json', {paths: ['/usr/local/lib/node_modules/@openai/codex']})), 'vendor/aarch64-unknown-linux-musl')") && \
+    install -d /out && \
+    cp -a "$native_root" /out/codex && \
+    install -m 0755 /usr/local/lib/node_modules/@openai/codex-responses-api-proxy/vendor/aarch64-unknown-linux-musl/codex-responses-api-proxy/codex-responses-api-proxy /out/codex-responses-api-proxy && \
+    test -x /out/codex/bin/codex-code-mode-host && \
+    test -x /out/codex/codex-resources/bwrap && \
+    test -x /out/codex/codex-resources/zsh/bin/zsh && \
+    test -x /out/codex/codex-path/rg && \
+    test -f /out/codex/codex-package.json && \
+    test "$(/out/codex/bin/codex --version)" = "codex-cli ${CODEX_VERSION}" && \
+    /out/codex-responses-api-proxy --help >/dev/null
 
 FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS component-base
 
@@ -166,10 +180,9 @@ RUN /usr/bin/python3.14 -c "import pathlib,shutil,sysconfig; shutil.rmtree(pathl
 RUN groupadd --gid 10001 aiql && \
     useradd --uid 10001 --gid aiql --create-home --home-dir /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
-COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
-COPY --from=codex-deps /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
-RUN ln -s ../lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
-RUN ln -s ../lib/node_modules/@openai/codex-responses-api-proxy/bin/codex-responses-api-proxy.js /usr/local/bin/codex-responses-api-proxy
+COPY --from=codex-deps /out/codex/ /opt/codex/
+COPY --from=codex-deps /out/codex-responses-api-proxy /usr/local/bin/codex-responses-api-proxy
+RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex
 
 RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
     install -d -m 0755 /opt/aiql/host-broker/wheelhouse /opt/aiql/host-control
@@ -206,7 +219,7 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
 
 USER 10001:10001
 RUN python -c "import duckdb,importlib.util,ssl; assert duckdb.sql('select 1').fetchone() == (1,); assert importlib.util.find_spec('pip') is None; assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; print(ssl.OPENSSL_VERSION)" && \
-    node --version && codex --version && codex-responses-api-proxy --help >/dev/null
+    ! command -v node && codex --version && codex-responses-api-proxy --help >/dev/null
 ENTRYPOINT ["/opt/aiql/bin/entrypoint"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["/bin/sh", "-c", "quant-cloud-runtime check --environment \"$AIQL_ENVIRONMENT\" --db \"$AIQL_DB_PATH\" >/dev/null"]

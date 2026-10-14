@@ -12,6 +12,8 @@ Owner 另外批准「改用 Debian 13，修好後部署」，處理 Amazon Linux
 
 Debian 13 的實際 ARM64 掃描仍有兩項未修補 glibc High 與 CVE-2026-85091；後續原生探針也證明 UBI 9 的 zlib 1.2.11 與 UBI 10 的 zlib-ng 1.3.1 相容層均未通過同一失敗寫入恢復路徑。Owner 再指示「繼續修復」。候選因此改為固定 digest 的官方 UBI 9 Python 3.14：使用 Red Hat 已修補／不受影響的 glibc 與 OpenSSL 套件，並從 SHA-256 固定的官方 zlib 1.3.2 原始碼建立有版本的 RPM，套用上游修補 commit `df84af25dc1942490e1d1c899a07619152a46148`。建置必須先以已驗證可區分未修補／已修補版本的探針通過，再接受 ECR Critical／High 零、既有 Runtime 相容性及同 image 無委託演練；這不改變策略、Risk、Broker、Paper 暫停或 Live 權限。
 
+同版本 Node 24.14.0 的官方 ARM64 binary 仍靜態包含未修補的 zlib 寫入實作，因此系統 RPM 修補不能涵蓋它。最終 Runtime 改直接攜帶 npm 0.149.1 原包提供的官方 Codex／Responses proxy native executables；Codex 的完整 package manifest、code-mode host、sandbox、shell 與 rg 相對佈局一併保留。Node／npm 與 JS launcher 只用於建置，不進入服務映像；Codex／proxy 版本、命令介面及 stdin secret 隔離不變。建置驗證資源、版本、proxy help 與最終映像無 Node，再由同 Runtime 無委託演練確認相容性。
+
 ## 選擇與完成標準
 
 沿用現有 Portfolio caller、Risk、Broker CLI／Snapshot worker、SQLite 與盤前／盤中隔離演練。新增一個批次入口，讓壓縮時鐘下的完整日盤與故障情境、Linux Host 排程／安全流程及真實相依檢查能分層執行並彙整。獨立組別失敗不掩蓋其他結果；相依項目缺失標記 not_run，不能假通過。
