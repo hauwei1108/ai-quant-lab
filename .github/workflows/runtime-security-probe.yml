@@ -15,6 +15,8 @@ jobs:
           - registry.access.redhat.com/ubi10/python-314-minimal@sha256:3754d6dacac3177e62637420cadf7dcf438e390f664c527b0457a79653a47488
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify unexercised write paths cannot pass the probe
+        run: python -B -m unittest tests.cloud.test_zlib_error_state
       - name: Identify the exact installed security packages
         run: |
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \

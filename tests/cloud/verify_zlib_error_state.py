@@ -22,6 +22,8 @@ def probe():
     library.gzwrite.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
     library.gzwrite.restype = ctypes.c_int
     library.gzclearerr.argtypes = [ctypes.c_void_p]
+    library.gzerror.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    library.gzerror.restype = ctypes.c_char_p
     library.gzclose.argtypes = [ctypes.c_void_p]
     library.gzclose.restype = ctypes.c_int
     print(json.dumps({"version":library.zlibVersion().decode()}),flush=True)
@@ -34,11 +36,17 @@ def probe():
         raise RuntimeError("gzip writer could not be initialized")
     try:
         failed = library.gzwrite(writer, owned, length)
-        if failed > 0:
+        error = ctypes.c_int()
+        library.gzerror(writer, ctypes.byref(error))
+        if failed != 0 or error.value != -1:  # Z_ERRNO from the read-only descriptor.
             raise RuntimeError("probe did not exercise the failed-write path")
         library.gzclearerr(writer)
+        library.gzerror(writer, ctypes.byref(error))
+        if error.value != 0:
+            raise RuntimeError("probe could not clear the writer error")
         small = ctypes.create_string_buffer(b"CANARY!!")
-        library.gzwrite(writer, small, 8)
+        if library.gzwrite(writer, small, 8) != 8:
+            raise RuntimeError("probe did not exercise the small-write path")
         intact = owned.raw[length:length + guard_size] == b"X" * guard_size
     finally:
         library.gzclose(writer)
