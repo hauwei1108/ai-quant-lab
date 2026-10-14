@@ -162,6 +162,7 @@ archive_agent_market_roots() { printf fixture >"$1"; }
 configuration_mounts() { :; }
 agent_market_root_available() { return 1; }
 add_daily_roster_mount() { :; }
+prepare_rehearsal_readonly_database() { test -s "$1/accepted/premarket.json"; printf prepared >"$TEST_ROOT/readonly_prepared"; }
 run_decision_container() { printf '{"action":"cash"}' >"$4/paper-decision.json"; }
 docker() {
   case " $* " in
@@ -178,6 +179,8 @@ docker() {
     *" rehearse-active-selection "*)
       test "$FAILURE" != acceptance || return 17
       if [[ " $* " = *" --premarket-decision "* ]]; then
+        test -s "$TEST_ROOT/readonly_prepared" || return 25
+        [[ " $* " = *"target=/run/aiql-accepted,readonly"* ]] || return 26
         printf '{"status":"passed","execution_scope":"isolated_intraday_selection_and_acceptance","decision_action":"flatten","broker_access":false,"orders_submitted":0,"canonical_decision_changed":false,"simulation":true,"live_effect":"none"}'
         return
       fi

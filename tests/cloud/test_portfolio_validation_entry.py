@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -83,7 +84,7 @@ rehearse_agent_paper_decision() {{
   REHEARSAL_STAGE=acceptance_runtime
   if test "$FAIL" = fallback; then REHEARSAL_DECISION_MODE=fallback; fi
   if test "$FAIL" = diagnostic && test "$1" = intraday; then
-    printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: invalid Agent Paper decision\\n' >&2
+    printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: agent Paper decision invalid\\n' >&2
     return 20
   fi
   test "$FAIL" != "$1" || return 20
@@ -165,6 +166,71 @@ portfolio_validation_batch "$DIGEST"
                 self.assertEqual(output["groups"]["premarket_input"]["reason"],"input_setup_failed")
                 self.assertEqual(output["groups"]["intraday_input"]["status"],"not_run")
                 self.assertEqual(remaining,[])
+
+    def test_closed_wal_database_is_readable_from_the_readonly_receiver_mount(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary)/"qa"
+            root=base/"validation-abcdefghijkl"
+            accepted=root/"accepted"
+            accepted.mkdir(parents=True)
+            database=accepted/"runtime.sqlite3"
+            connection=sqlite3.connect(database)
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("CREATE TABLE evidence(value TEXT)")
+            connection.execute("INSERT INTO evidence VALUES('accepted bytes')")
+            connection.commit()
+            connection.close()
+            self.assertFalse(Path(str(database)+"-wal").exists())
+            script=definition("prepare_rehearsal_readonly_database").replace("/srv/aiql/paper/exports/agent-paper-inputs/qa",str(base))
+            result=subprocess.run(["bash","-s","--",str(root)],input="set -euo pipefail\n"+script+'\nprepare_rehearsal_readonly_database "$1"\n',text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            try:
+                database.chmod(0o400)
+                accepted.chmod(0o500)
+                reader=sqlite3.connect(database.as_uri()+"?mode=ro",uri=True)
+                self.assertEqual(reader.execute("PRAGMA journal_mode").fetchone(),("delete",))
+                self.assertEqual(reader.execute("SELECT value FROM evidence").fetchall(),[("accepted bytes",)])
+                reader.close()
+                self.assertFalse(Path(str(database)+"-wal").exists())
+                self.assertFalse(Path(str(database)+"-shm").exists())
+            finally:
+                accepted.chmod(0o700)
+
+    def test_readonly_preparation_rejects_canonical_and_symlinked_databases(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary)/"qa"
+            root=base/"validation-abcdefghijkl"
+            (root/"accepted").mkdir(parents=True)
+            canonical=Path(temporary)/"runtime.sqlite3"
+            canonical.write_bytes(b"canonical must not change")
+            (root/"accepted/runtime.sqlite3").symlink_to(canonical)
+            script=definition("prepare_rehearsal_readonly_database").replace("/srv/aiql/paper/exports/agent-paper-inputs/qa",str(base))
+            for target in (root,Path(temporary)):
+                result=subprocess.run(["bash","-s","--",str(target)],input="set -euo pipefail\n"+script+'\nprepare_rehearsal_readonly_database "$1"\n',text=True,capture_output=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(canonical.read_bytes(),b"canonical must not change")
+
+    def test_readonly_preparation_does_not_override_an_active_writer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary)/"qa"
+            root=base/"validation-abcdefghijkl"
+            (root/"accepted").mkdir(parents=True)
+            database=root/"accepted/runtime.sqlite3"
+            connection=sqlite3.connect(database)
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("CREATE TABLE evidence(value TEXT)")
+            connection.commit()
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("INSERT INTO evidence VALUES('pending writer')")
+            try:
+                script=definition("prepare_rehearsal_readonly_database").replace("/srv/aiql/paper/exports/agent-paper-inputs/qa",str(base))
+                result=subprocess.run(["bash","-s","--",str(root)],input="set -euo pipefail\n"+script+'\nprepare_rehearsal_readonly_database "$1"\n',text=True,capture_output=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(connection.execute("PRAGMA journal_mode").fetchone(),("wal",))
+                self.assertEqual(connection.execute("SELECT value FROM evidence").fetchall(),[("pending writer",)])
+            finally:
+                connection.rollback()
+                connection.close()
 
 
 if __name__=="__main__":unittest.main()
