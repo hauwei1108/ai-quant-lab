@@ -1,0 +1,153 @@
+"""Run the new AWS Host entry with isolated command adapters, never AWS."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[2]
+SOURCE=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+
+
+def definition(name):
+    start=SOURCE.index(name+"() ")
+    end="\n)\n" if SOURCE[start+len(name)+3]=="(" else "\n}\n"
+    return SOURCE[start:SOURCE.index(end,start)+len(end)]
+
+
+@unittest.skipUnless(os.name=="posix","Host entry runs on Linux")
+class PortfolioValidationEntryTests(unittest.TestCase):
+    def run_batch(self, *, failure="", retained_context=True):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            digest="a"*64
+            image="example/runtime@sha256:"+digest
+            for path in ("paper/runtime","paper/workspace/automation","paper/workspace/risk/snapshots","deployments"):
+                (root/path).mkdir(parents=True)
+            (root/"deployments/paper.current").write_text(image)
+            context=root/"paper/runtime/context.json"
+            if retained_context:context.write_text('{"invalid":true}' if failure=="invalid_context" else '{"operational_release_id":"fixture"}')
+            trace=root/"trace"
+            functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","portfolio_validation_batch"))
+            functions=functions.replace("/srv/aiql/paper",str(root/"paper")).replace("/srv/aiql/deployments",str(root/"deployments")).replace("/opt/aiql/host-broker",str(root/"host"))
+            script=f'''set -euo pipefail
+TEST_ROOT={shlex.quote(str(root))}
+TRACE={shlex.quote(str(trace))}
+FAIL={shlex.quote(failure or '_')}
+IMAGE={shlex.quote(image)}
+DIGEST={digest}
+RUNTIME_CONTEXT_HOST={shlex.quote(str(context))}
+RUNTIME_CONTEXT=/var/lib/aiql/context.json
+PAPER_CONTAINER=aiql-paper
+ALL_PAPER_TIMER_UNITS=(daily.timer portfolio.timer)
+TRIAL_PAPER_TIMER_UNITS=(trial.timer)
+require_healthy_paper() {{ return 0; }}
+systemctl() {{
+  case "$1" in
+    is-enabled) if test "$FAIL" = active_timer; then printf enabled; else printf disabled; fi ;;
+    is-active) printf inactive ;;
+    show) if test "$2" = aiql-host-broker.service; then printf 987; elif test "$FAIL" = active_service; then printf active; else printf inactive; fi ;;
+    *) printf 'FORBIDDEN systemctl %s\\n' "$*" >>"$TRACE"; return 1 ;;
+  esac
+}}
+readlink() {{
+  if [[ "${{@: -1}}" = /proc/*/cwd ]] && test "$FAIL" = old_broker_process; then printf '%s/host/releases/old' "$TEST_ROOT";
+  else printf '%s/host/releases/%s' "$TEST_ROOT" "$DIGEST"; fi
+}}
+timeout() {{ shift 3; "$@"; }}
+chown() {{ return 0; }}
+install() {{ test "$FAIL" != setup || return 21; mkdir -p "${{@: -1}}"; }}
+docker() {{
+  printf 'docker %s\\n' "$*" >>"$TRACE"
+  case "$1" in
+    inspect) if test "$3" = '{{{{.Config.Image}}}}'; then printf '%s' "$IMAGE"; elif [[ "$3" = *State.Health* ]]; then printf 'running healthy'; else printf created; fi ;;
+    run) test "$FAIL" != native || return 17
+      printf '%s\\n' '{{"status":"passed","scope":"isolated_native_lifecycle","external_orders_submitted":false,"paper_changed":false,"live_effect":"none"}}' ;;
+    exec) test "$FAIL" != snapshot || return 18
+      python3 -B - "${{@: -1}}" "$TEST_ROOT" <<'FAKE_SNAPSHOT'
+import base64,datetime,json,sys
+value=sys.argv[1]; request=json.loads(base64.urlsafe_b64decode(value+"="*((-len(value))%4)))
+arguments=request["arguments"]; output=arguments[arguments.index("--output")+1].replace("/opt/aiql/workspace",sys.argv[2]+"/paper/workspace")
+with open(output,"w") as stream:json.dump({{"verified":True,"simulation":True,"production_accessed":False,"test_fixture":False,"identifiers_redacted":True,"orders_verified":True,"as_of":datetime.datetime.now(datetime.timezone.utc).isoformat(),"current_total_contracts":0,"active_order_count":0,"unknown_order_count":0}},stream)
+FAKE_SNAPSHOT
+      ;;
+    *) return 19 ;;
+  esac
+}}
+rehearse_agent_paper_decision() {{
+  printf 'input %s keep=%s\\n' "$1" "$5" >>"$TRACE"
+  REHEARSAL_DECISION_MODE=codex
+  if test "$FAIL" = fallback; then REHEARSAL_DECISION_MODE=fallback; fi
+  test "$FAIL" != "$1" || return 20
+  if test "$1" = premarket; then mkdir -p "$qa_root/premarket-output"; printf '{{}}' >"$qa_root/premarket-output/paper-decision.json";
+  else test -s "$qa_root/premarket-output/paper-decision.json"; fi
+  if test "$FAIL" = drift; then printf '{{"operational_release_id":"changed"}}' >"$RUNTIME_CONTEXT_HOST"; fi
+}}
+{functions}
+portfolio_validation_batch "$DIGEST"
+'''
+            result=subprocess.run(["bash","-s"],input=script,text=True,capture_output=True,check=False)
+            output=json.loads(result.stdout) if result.stdout.strip() else None
+            calls=trace.read_text() if trace.exists() else ""
+            remaining=list((root/"paper/workspace/automation").glob("agent-paper-observation-*"))+list((root/"paper/workspace/risk/snapshots").glob("*"))+list((root/"paper/exports/agent-paper-inputs/qa").glob("validation-*"))
+            return result,output,calls,remaining
+
+    def test_retained_context_can_run_all_groups_and_inputs_share_owned_outputs(self):
+        result,output,calls,remaining=self.run_batch()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(output["status"],"passed")
+        self.assertIn("input premarket keep=true",calls)
+        self.assertIn("input intraday keep=true",calls)
+        self.assertEqual(remaining,[])
+        self.assertIn("--network none --read-only --cap-drop ALL",calls)
+        self.assertNotIn("--mount",calls)
+        self.assertNotIn("FORBIDDEN",calls)
+
+    def test_independent_groups_continue_and_dependent_intraday_is_not_invented(self):
+        for failure in ("native","snapshot","premarket","intraday"):
+            with self.subTest(failure=failure):
+                result,output,calls,remaining=self.run_batch(failure=failure)
+                self.assertEqual(result.returncode,1,result.stderr)
+                self.assertEqual(output["status"],"incomplete_or_failed")
+                self.assertIn("input premarket",calls)
+                if failure=="premarket":
+                    self.assertNotIn("input intraday",calls)
+                    self.assertEqual(output["groups"]["intraday_input"]["reason"],"premarket_rehearsal_failed")
+                else:self.assertIn("input intraday",calls)
+                self.assertEqual(remaining,[])
+
+    def test_active_or_unknown_runtime_and_stale_broker_process_are_rejected(self):
+        for failure in ("active_timer","active_service","old_broker_process"):
+            with self.subTest(failure=failure):
+                result,output,calls,remaining=self.run_batch(failure=failure)
+                self.assertNotEqual(result.returncode,0)
+                self.assertNotIn("docker run",calls)
+                self.assertNotIn("input premarket",calls)
+
+    def test_context_drift_and_missing_context_cannot_pass(self):
+        for options in ({"failure":"drift"},{"retained_context":False}):
+            result,output,calls,remaining=self.run_batch(**options)
+            self.assertEqual(result.returncode,1,result.stderr)
+            self.assertEqual(output["status"],"incomplete_or_failed")
+            self.assertEqual(remaining,[])
+
+    def test_model_fallback_does_not_claim_the_model_service_was_observed(self):
+        result,output,_,_=self.run_batch(failure="fallback")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(output["groups"]["premarket_input"]["model_service"],"unavailable_fallback_used")
+
+    def test_input_setup_failure_retains_results_of_already_completed_groups(self):
+        for failure in ("setup","invalid_context"):
+            with self.subTest(failure=failure):
+                result,output,calls,remaining=self.run_batch(failure=failure)
+                self.assertEqual(result.returncode,1,result.stderr)
+                self.assertEqual(output["groups"]["native"]["status"],"passed")
+                self.assertEqual(output["groups"]["broker_snapshot"]["status"],"passed")
+                self.assertEqual(output["groups"]["premarket_input"]["reason"],"input_setup_failed")
+                self.assertEqual(output["groups"]["intraday_input"]["status"],"not_run")
+                self.assertEqual(remaining,[])
+
+
+if __name__=="__main__":unittest.main()

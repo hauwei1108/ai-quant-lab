@@ -95,6 +95,12 @@ Intraday 與歷史 accepted-input replay 不重新同步，避免破壞既有資
 
 資料或決策接線修復以現有 `agent-paper-rehearse-premarket-input` 與 `agent-paper-rehearse-intraday-input` 驗證真實資料擷取、Codex 產出及 `accept-decision` 接收。兩階段共用同一 Context，輸入、輸出與 capture log 留在隔離 QA 路徑，不發布正式 inbox 或建立交易 Cycle；這些盤外檢查不需等下一個交易日，也不能冒充準時執行的日盤結果。Input schema 2 以各個 Context 資料目錄的檔名、完整內容與檔案數指紋綁定所有 JSON／JSONL；不截斷歷史資料、不設定隨同步次數耗盡的逐檔清單上限。
 
+Paper 批次驗證入口為 `python -B scripts/check-paper.py --json`。Linux／CI 一次執行 Portfolio 生命週期、SDK／Snapshot worker 與 Host 排程／安全流程三組測試；每組失敗仍繼續後續組別，缺測、跳過或沒有測試摘要不算通過。Portfolio 使用壓縮時鐘、合成 SDK 及獨立暫存 SQLite，實際呼叫 Portfolio、Risk、Broker CLI、Snapshot、委託接收與成交對帳程式，涵蓋 cash、多空、查詢逾時、成交回覆遺失後重啟、過期／未知部位、停損、正常平倉失敗後補救及隔日準備。Host 另外檢查日夜盤與跨午夜時間分派。Windows 可跑生命週期；Linux 專用組別標記 `not_run`，整批不宣稱通過。
+
+Runtime 建置在 exact image 內，以無網路、唯讀根目錄及無正式掛載的 container 執行同一份 compiled lifecycle batch，未通過不得回報 verified image。`paper-validation.yml` 可手動執行離線批次；只有明確選擇 `run_aws=true` 並給定正式 image 的 `sha256:<64hex>` 時，才沿用 `cloud-operations.yml action=agent-paper-rehearse object_key=portfolio-validation-<64hex>`。此入口要求完整 Paper timer／service set 原已暫停、Live stopped、Paper healthy，並核對 container image、Host Broker 指標及實際 Broker PID 的 release 目錄。它不自動暫停或恢復 Paper，也不部署。
+
+AWS 批次依序收集隔離 native lifecycle、唯讀真實 Broker Snapshot、盤前／盤中輸入演練與前後版本／Context 一致性；獨立群組繼續執行，盤前失敗時相依的盤中標記 `not_run`。資料與選擇接收沿用既有隔離演練；盤前經實際 Handoff 接收後，將 Decision／input bytes、選擇來源及候選引用的資格觀察寫入私有 SQLite，供盤中沿用正式 capture／receiver。私有庫沒有 Release、Cycle 或排程權限，不發布正式決策。Snapshot 及 QA 輸出使用隨機私有路徑，結束移除。模型使用 fallback 時明示 `model_service=unavailable_fallback_used`。合成成交、真實唯讀相依及正式交易週期分開回報；整批始終 `full_cycle_completed=false`，不能取代實盤時段觀察或授予 Paper／Live 權限。
+
 固定單一策略且有界的日常 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
 既有固定單一策略日常 Paper 在啟用前，必須確認該 Release 的四個交易 timers 都是 `disabled`／`inactive`。啟用後 AWS systemd 在 08:15 與 11:00 啟動隔離的官方 Codex CLI container；每個階段最多自動重試一次，兩次失敗則盤前 cash；Plan 為 advice_only 時盤中只記錄建議缺失。兩個 decision timer 只會在各自截止前補跑，晚到結果不得進入 Paper inbox。AWS 08:35 啟動 session，該 session 在 11:20 執行資料與部位檢查；advice_only 時盤中 AI 意見不改變原定退出；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。日常固定策略 Paper 於 13:43 正常平倉，13:44 由獨立程序再次歸零與對帳，讓兩次處理都在 13:45 日盤收盤前開始。安全完成、cash、AI／資料問題未建立曝險時不關閉隔日排程；Broker、Risk、SQLite、部位、歸零或對帳無法確認時才停用該 Release 的完整交易 timer set、移除活動 Context 並建立 Recovery Gate。

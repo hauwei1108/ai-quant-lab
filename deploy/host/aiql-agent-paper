@@ -93,6 +93,125 @@ cleanup_control() {
   fi
 }
 
+portfolio_validation_native() {
+  local image="$1"
+  timeout --signal=TERM --kill-after=5s 180s docker run --rm --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --memory 512m --cpus 1.5 --tmpfs /tmp:rw,nosuid,nodev,size=128m \
+    --env AIQL_VALIDATION_REPOSITORY_ROOT=/opt/aiql --entrypoint /opt/venv/bin/python "$image" \
+    -B /opt/aiql/scripts/check-paper.py --native --json
+}
+
+require_portfolio_validation_paused() {
+  local unit state
+  for unit in "${ALL_PAPER_TIMER_UNITS[@]}" "${TRIAL_PAPER_TIMER_UNITS[@]}"; do
+    test "$(systemctl is-enabled "$unit" 2>/dev/null || true)" = disabled || return 1
+    test "$(systemctl is-active "$unit" 2>/dev/null || true)" = inactive || return 1
+    state=$(systemctl show "${unit%.timer}.service" --property=ActiveState --value) || return 1
+    case "$state" in inactive|failed) ;; *) return 1;; esac
+  done
+  for unit in aiql-agent-paper-failure-safety.service aiql-portfolio-paper-failure-safety.service aiql-qualified-paper-trial-failure-safety.service; do
+    state=$(systemctl show "$unit" --property=ActiveState --value) || return 1
+    case "$state" in inactive|failed) ;; *) return 1;; esac
+  done
+  state=$(docker inspect --format '{{.State.Status}}' aiql-live) || return 1
+  case "$state" in created|exited) ;; *) return 1;; esac
+  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PAPER_CONTAINER") || return 1
+  test "$state" = "running healthy"
+}
+
+require_portfolio_validation_broker_image() {
+  local expected="$1" pid directory
+  test "$(basename "$(readlink -f /opt/aiql/host-broker/current)")" = "$expected" || return 1
+  pid=$(systemctl show aiql-host-broker.service --property=MainPID --value) || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  directory=$(readlink -f "/proc/$pid/cwd") || return 1
+  test "$directory" = "/opt/aiql/host-broker/releases/$expected"
+}
+
+portfolio_validation_snapshot() (
+  set -euo pipefail
+  local nonce context snapshot container_context container_snapshot stamp day request
+  nonce=$(tr -d '-' </proc/sys/kernel/random/uuid)
+  nonce=${nonce:0:24}
+  [[ "$nonce" =~ ^[a-f0-9]{24}$ ]] || return 1
+  day=$(TZ=Asia/Taipei date +%Y%m%d)
+  stamp=$(date -u +%Y%m%dT%H%M%S)
+  context="/srv/aiql/paper/workspace/automation/agent-paper-observation-$nonce.json"
+  snapshot="/srv/aiql/paper/workspace/risk/snapshots/agent-paper-$day-observation-$nonce-simulation-$stamp.json"
+  container_context="/opt/aiql/workspace/automation/$(basename "$context")"
+  container_snapshot="/opt/aiql/workspace/risk/snapshots/$(basename "$snapshot")"
+  test ! -e "$context" && test ! -L "$context" && test ! -e "$snapshot" && test ! -L "$snapshot" && test ! -e "$snapshot.tmp" && test ! -L "$snapshot.tmp" || return 1
+  (set -o noclobber; printf '{"task_id":"portfolio-validation-read","mode":"simulation","status":"active","trading":false}\n' >"$context") || return 1
+  trap 'rm -f "$context" "$snapshot" "$snapshot.tmp"' EXIT
+  chown 10001:aiql-runtime "$context" || return 1
+  chmod 0440 "$context" || return 1
+  request=$(jq -nc --arg context "$container_context" --arg output "$container_snapshot" \
+    '{schema_version:1,tool:"broker",arguments:["simulation-snapshot","--context",$context,"--output",$output,"--check-orders","--format","json"]}')
+  request=$(printf '%s' "$request" | base64 -w0 | tr '+/' '-_' | tr -d '=')
+  timeout --signal=TERM --kill-after=5s 45s docker exec "$PAPER_CONTAINER" /opt/aiql/bin/quant-host-tool --request "$request" >/dev/null || return 1
+  python3 -B - "$snapshot" <<'PORTFOLIO_SNAPSHOT_VALIDATION'
+import datetime,json,sys
+with open(sys.argv[1],encoding="utf-8") as stream: value=json.load(stream)
+observed=datetime.datetime.fromisoformat(value["as_of"].replace("Z","+00:00"))
+age=(datetime.datetime.now(datetime.timezone.utc)-observed).total_seconds()
+assert observed.tzinfo is not None and 0<=age<=30
+assert value.get("verified") is True and value.get("simulation") is True and value.get("production_accessed") is False
+assert value.get("test_fixture") is False and value.get("identifiers_redacted") is True and value.get("orders_verified") is True
+fields={key:value[key] for key in ("current_total_contracts","active_order_count","unknown_order_count")}
+assert all(type(item) is int and item>=0 for item in fields.values())
+print(json.dumps({"status":"passed","scope":"real_read_only_snapshot","observed_at":value["as_of"],**fields}))
+PORTFOLIO_SNAPSHOT_VALIDATION
+)
+
+portfolio_validation_batch() (
+  set -euo pipefail
+  local expected="$1" image context_sha after_sha native='{}' snapshot='{}' premarket=not_run intraday=not_run release phase result qa_root qa_id binding=passed premarket_mode=unknown intraday_mode=unknown input_reason=''
+  [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || return 2
+  require_portfolio_validation_paused || return 1
+  image=$(cat /srv/aiql/deployments/paper.current) || return 1
+  test "${image##*@sha256:}" = "$expected" || return 1
+  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$image" || return 1
+  test "$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)" != running || return 1
+  require_portfolio_validation_broker_image "$expected" || return 1
+  context_sha=absent
+  if test -s "$RUNTIME_CONTEXT_HOST"; then context_sha=$(sha256sum "$RUNTIME_CONTEXT_HOST" | awk '{print $1}'); fi
+  if result=$(portfolio_validation_native "$image") && printf '%s' "$result" | jq -e '.status=="passed" and .scope=="isolated_native_lifecycle" and .external_orders_submitted==false and .paper_changed==false and .live_effect=="none"' >/dev/null; then
+    native="$result"
+  else
+    native='{"status":"failed","reason":"native_batch_failed"}'
+  fi
+  if result=$(portfolio_validation_snapshot); then snapshot="$result"; else snapshot='{"status":"failed","reason":"read_only_snapshot_failed"}'; fi
+  if test -s "$RUNTIME_CONTEXT_HOST"; then
+    if release=$(jq -er '.operational_release_id' "$RUNTIME_CONTEXT_HOST") && [[ "$release" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] &&
+       install -d -o 10001 -g aiql-runtime -m 0770 /srv/aiql/paper/exports/agent-paper-inputs/qa &&
+       qa_root=$(mktemp -d /srv/aiql/paper/exports/agent-paper-inputs/qa/validation-XXXXXXXXXXXX); then
+      qa_id=$(basename "$qa_root")
+      trap 'test ! -L "$qa_root" && rm -rf -- "$qa_root"' EXIT
+      for phase in premarket intraday; do
+        if test "$phase" = intraday && test "$premarket" != passed; then continue; fi
+        if rehearse_agent_paper_decision "$phase" "$RUNTIME_CONTEXT" "$RUNTIME_CONTEXT_HOST" "$release" true "$qa_id" >/dev/null; then result=passed; else result=failed; fi
+        if test "$phase" = premarket; then premarket="$result"; premarket_mode="${REHEARSAL_DECISION_MODE:-unknown}"; else intraday="$result"; intraday_mode="${REHEARSAL_DECISION_MODE:-unknown}"; fi
+      done
+    else
+      premarket=failed
+      input_reason=input_setup_failed
+    fi
+  fi
+  after_sha=absent
+  if test -s "$RUNTIME_CONTEXT_HOST"; then after_sha=$(sha256sum "$RUNTIME_CONTEXT_HOST" | awk '{print $1}'); fi
+  if test "$context_sha" != "$after_sha" || test "$(cat /srv/aiql/deployments/paper.current)" != "$image" ||
+     test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" != "$image" ||
+     ! require_portfolio_validation_broker_image "$expected" || ! require_portfolio_validation_paused; then binding=failed; fi
+  jq -nc --arg image "$image" --argjson native "$native" --argjson snapshot "$snapshot" --arg premarket "$premarket" --arg intraday "$intraday" --arg binding "$binding" --arg premarket_mode "$premarket_mode" --arg intraday_mode "$intraday_mode" --arg input_reason "$input_reason" '
+    {scope:"same_runtime_validation",image_digest:$image,groups:{native:$native,broker_snapshot:$snapshot,
+      binding:{status:$binding,reason:(if $binding=="failed" then "runtime_binding_changed" else "" end)},
+      premarket_input:{status:$premarket,model_service:(if $premarket=="passed" and $premarket_mode=="codex" then "observed" elif $premarket_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $input_reason!="" then $input_reason elif $premarket=="not_run" then "active_context_missing" elif $premarket=="failed" then "input_rehearsal_failed" else "" end)},
+      intraday_input:{status:$intraday,model_service:(if $intraday=="passed" and $intraday_mode=="codex" then "observed" elif $intraday_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $intraday=="not_run" then (if $premarket=="failed" then "premarket_rehearsal_failed" else "active_context_missing" end) elif $intraday=="failed" then "input_rehearsal_failed" else "" end)}},
+      transaction_authority:false,paper_changed:false,full_cycle_completed:false,live_effect:"none"}
+    | .status=(if ([.groups[].status]|all(.=="passed")) then "passed" else "incomplete_or_failed" end)'
+  test "$binding" = passed && test "$(printf '%s' "$native" | jq -r '.status')" = passed && test "$(printf '%s' "$snapshot" | jq -r '.status')" = passed && test "$premarket" = passed && test "$intraday" = passed
+)
+
 run_portfolio_rehearsal() {
   local encoded="$1" request context_path context_sha signal_container db_container rehearsal_id output paper_image
   (( ${#encoded} >= 1 && ${#encoded} <= 32768 )) || return 2
@@ -1242,39 +1361,48 @@ prepare_input() {
 
 rehearse_agent_paper_decision() {
   local phase="$1" context_path="$2" context_host_path="$3" release_id="$4" trading_date previous_date qa_root input_host output_root bundle bundle_sha premarket_host premarket_container="" shadow acceptance image configuration_lines configuration_source configuration_target market_root sync_mode=strict
+  local keep_outputs="${5:-false}" qa_id="${6:-$4}"
+  local capture_db=/var/lib/aiql/runtime.sqlite3 acceptance_db=/run/aiql-source/runtime.sqlite3
+  REHEARSAL_DECISION_MODE=unknown
+  [[ "$qa_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   local -a capture_args handoff_args acceptance_args
   local market_input_phase="$phase" market_input_day market_input_source_mode=historical-rehearsal
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   printf 'AIQL_PAPER_STAGE=rehearsal_roots\n' >&2
   read_agent_market_roots "$context_host_path" || return 1
-  trading_date=$(TZ=Asia/Taipei date +%F)
+  trading_date=$(TZ=Asia/Taipei date +%F) || return 1
   market_input_day="$trading_date"
-  previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
-  qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$release_id"
+  previous_date=$(TZ=Asia/Taipei date -d yesterday +%F) || return 1
+  qa_root="/srv/aiql/paper/exports/agent-paper-inputs/qa/$qa_id"
   input_host="$qa_root/$phase.input.json"
   output_root="$qa_root/$phase-output"
   premarket_host="$qa_root/premarket-output/paper-decision.json"
-  install -d -o 10001 -g aiql-runtime -m 0770 "$qa_root" "$output_root"
+  if test "$phase" = intraday && test "$keep_outputs" = true && jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then
+    premarket_host="$qa_root/accepted/premarket.json"
+    capture_db="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/accepted/runtime.sqlite3"
+    acceptance_db=/run/aiql-accepted/runtime.sqlite3
+  fi
+  install -d -o 10001 -g aiql-runtime -m 0770 "$qa_root" "$output_root" || return 1
   if test "$phase" = premarket; then
     # Exercise the same producer before this isolated capture. Historical
     # accepted-input replay uses rehearse_offsession_daily_selection instead.
     if jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then sync_mode=candidate-isolated; fi
     sync_agent_market_roots "$previous_date" "$sync_mode" || return 1
   else
-    test -s "$premarket_host"
-    premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/premarket-output/paper-decision.json"
+    test -s "$premarket_host" || return 1
+    premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/${premarket_host#"$qa_root/"}"
   fi
   bundle="$qa_root/market-data-$phase.tar.gz"
   archive_agent_market_roots "$bundle" || return 1
-  bundle_sha=$(sha256sum "$bundle" | awk '{print $1}')
+  bundle_sha=$(sha256sum "$bundle" | awk '{print $1}') || return 1
   capture_args=(
     /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day capture-input
-    --environment paper --db /var/lib/aiql/runtime.sqlite3 --repository-root /opt/aiql
+    --environment paper --db "$capture_db" --repository-root /opt/aiql
     --task-context "$context_path" --phase "$phase"
     --market-bundle-sha256 "$bundle_sha"
-    --operation-log-db "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/capture-trace.sqlite3"
-    --output "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json.pending"
+    --operation-log-db "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/capture-trace.sqlite3"
+    --output "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase.input.json.pending"
   )
   if test "$phase" = intraday; then capture_args+=(--decision "$premarket_container"); fi
   if test "$phase" = premarket && test "$sync_mode" = candidate-isolated && test "${#AGENT_MARKET_FAILED_ROOTS[@]}" -gt 0; then
@@ -1282,22 +1410,24 @@ rehearse_agent_paper_decision() {
   fi
   rm -f "$input_host.pending"
   printf 'AIQL_PAPER_STAGE=rehearsal_capture\n' >&2
-  docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null
+  docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null || return 1
   jq -e '.cash_only_reason != "market_data_unavailable" and (.market_roots | type=="array" and length>0)' "$input_host.pending" >/dev/null || return 1
-  chown 10001:aiql-runtime "$input_host.pending"
-  chmod 0440 "$input_host.pending"
-  mv "$input_host.pending" "$input_host"
-  rm -f "$bundle"
+  chown 10001:aiql-runtime "$input_host.pending" || return 1
+  chmod 0440 "$input_host.pending" || return 1
+  mv "$input_host.pending" "$input_host" || return 1
+  rm -f "$bundle" || return 1
   printf 'AIQL_PAPER_STAGE=rehearsal_worker\n' >&2
+  REHEARSAL_DECISION_MODE=codex
   if ! run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"; then
+    REHEARSAL_DECISION_MODE=fallback
     jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null || return 1
     run_decision_container "$phase" fallback "$input_host" "$output_root" "$premarket_host" "$context_host_path" || return 1
   fi
-  test -s "$output_root/paper-decision.json"
+  test -s "$output_root/paper-decision.json" || return 1
   if jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then
     # The real isolated worker validates DailyProposal itself. Do not send this
     # rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
-    if test "$phase" = premarket; then
+    if test "$phase" = premarket || test "$keep_outputs" = true; then
       image=$(cat /srv/aiql/deployments/paper.current)
       acceptance_args=(run --rm --network none --read-only --user 10001:10001
         --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m
@@ -1309,6 +1439,13 @@ rehearse_agent_paper_decision() {
         --mount "type=bind,source=$context_host_path,target=/run/aiql-context.json,readonly"
         --mount "type=bind,source=$input_host,target=/run/aiql-input.json,readonly"
         --mount "type=bind,source=$output_root/paper-decision.json,target=/run/aiql-proposal.json,readonly")
+      if test "$keep_outputs" = true; then
+        if test "$phase" = premarket; then
+          acceptance_args+=(--mount "type=bind,source=$qa_root,target=/run/aiql-qa")
+        else
+          acceptance_args+=(--mount "type=bind,source=$qa_root/accepted,target=/run/aiql-accepted,readonly")
+        fi
+      fi
       configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts) || return 1
       while IFS='|' read -r configuration_source configuration_target; do
         test -n "$configuration_source" || continue
@@ -1324,9 +1461,17 @@ rehearse_agent_paper_decision() {
         fi
       done
       add_daily_roster_mount "$context_host_path" acceptance_args || return 1
+      local -a rehearsal_state_args=()
+      if test "$keep_outputs" = true; then
+        if test "$phase" = premarket; then rehearsal_state_args=(--output /run/aiql-qa/accepted);
+        else rehearsal_state_args=(--premarket-decision /run/aiql-accepted/premarket.json); fi
+      fi
       acceptance=$(docker "${acceptance_args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-active-selection \
-        --environment development --repository-root /opt/aiql --db /run/aiql-source/runtime.sqlite3 \
-        --task-context /run/aiql-context.json --input-snapshot /run/aiql-input.json --proposal /run/aiql-proposal.json) || return 1
+        --environment development --repository-root /opt/aiql --db "$acceptance_db" \
+        --task-context /run/aiql-context.json --input-snapshot /run/aiql-input.json --proposal /run/aiql-proposal.json "${rehearsal_state_args[@]}") || return 1
+      if test "$phase" = intraday; then
+        printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_intraday_selection_and_acceptance" and (.decision_action=="hold" or .decision_action=="flatten") and .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
+      else
       printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_active_selection_and_acceptance" and .selector_version=="2.0.0" and .regime_spec_version=="2.1.0" and
         ((.proposal_action=="select" and .active_regime_verified==true and .strategy_eligibility_verified==true and .cash_path_verified==false and (.decision_action=="enter" or .decision_action=="cash")) or
          (.proposal_action=="cash" and .active_regime_verified==false and .strategy_eligibility_verified==false and .cash_path_verified==true and .decision_action=="cash")) and
@@ -1334,12 +1479,13 @@ rehearse_agent_paper_decision() {
       printf 'Active selector rehearsal evidence %s\n' "$acceptance"
       shadow=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow \
         --environment development --repository-root /opt/aiql --trading-date "$trading_date" \
-        --proposal "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json") || return 1
+        --proposal "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase-output/paper-decision.json") || return 1
       printf '%s' "$shadow" | jq -e '(.status=="observed" or .status=="not_observed") and .observation.selector_effect=="none" and .observation.paper_effect=="none" and .observation.live_effect=="none" and .transaction_authority==false and .live_effect=="none"' >/dev/null || return 1
       printf 'Regime shadow rehearsal evidence %s\n' "$shadow"
+      fi
     fi
     echo "Daily selection zero-order worker rehearsal passed release_id=$release_id phase=$phase"
-    rm -rf "$qa_root"
+    if test "$keep_outputs" != true || test "$phase" = intraday; then rm -rf "$qa_root" || return 1; fi
     return 0
   fi
   # Exercise the actual receiving gate on the isolated proposal. Development
@@ -1347,12 +1493,12 @@ rehearse_agent_paper_decision() {
   # accept-decision validates only and does not publish to the trading inbox.
   handoff_args=(paper-day accept-decision --environment development
     --repository-root /opt/aiql --task-context "$context_path" --require-runtime-image
-    --input-snapshot "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase.input.json"
-    --decision "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$release_id/$phase-output/paper-decision.json")
+    --input-snapshot "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase.input.json"
+    --decision "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase-output/paper-decision.json")
   if test "$phase" = intraday; then handoff_args+=(--premarket-decision "$premarket_container"); fi
-  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime "${handoff_args[@]}"
+  docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime "${handoff_args[@]}" || return 1
   echo "Agent Paper zero-order decision rehearsal passed release_id=$release_id phase=$phase simulation=true live_effect=none"
-  if test "$phase" = intraday; then rm -rf "$qa_root"; fi
+  if test "$phase" = intraday; then rm -rf "$qa_root" || return 1; fi
 }
 
 rehearse_offsession_daily_selection() {
@@ -3218,7 +3364,9 @@ case "$action" in
     ;;
   rehearse)
     acquire_control_lock
-    if test "$#" -eq 1 && [[ "$1" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
+    if test "$#" -eq 1 && [[ "$1" =~ ^portfolio-validation-[a-f0-9]{64}$ ]]; then
+      require_portfolio_validation_paused
+    elif test "$#" -eq 1 && [[ "$1" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
       require_night_input_rehearsal "${BASH_REMATCH[1]}"
     else
       require_agent_paper_runtime_safe_paused
@@ -3392,6 +3540,10 @@ status)
     ;;
   rehearse)
     test "$#" -eq 1 || { echo "usage: aiql-agent-paper rehearse OBJECT_KEY" >&2; exit 2; }
+    if [[ "$1" =~ ^portfolio-validation-([a-f0-9]{64})$ ]]; then
+      portfolio_validation_batch "${BASH_REMATCH[1]}"
+      exit $?
+    fi
     if [[ "$1" =~ ^night-input-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
       portfolio_night_input_rehearsal "${BASH_REMATCH[1]}"
       exit $?

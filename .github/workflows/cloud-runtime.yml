@@ -174,6 +174,16 @@ jobs:
             --entrypoint /opt/venv/bin/python "$IMAGE" \
             -B -m unittest tools.market.tests.test_resilient_source tools.market.tests.test_taifex_backup
 
+      - name: Run the full Portfolio lifecycle batch in the exact Runtime
+        if: inputs.component == 'runtime'
+        env:
+          IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --memory 512m --cpus 1.5 --tmpfs /tmp:rw,nosuid,nodev,size=128m \
+            --env AIQL_VALIDATION_REPOSITORY_ROOT=/opt/aiql --entrypoint /opt/venv/bin/python "$IMAGE" \
+            -B /opt/aiql/scripts/check-paper.py --native --json
+
       - name: Report the verified immutable artifact
         id: verified
         if: inputs.component != 'host-control'
