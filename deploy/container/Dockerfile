@@ -60,11 +60,15 @@ ENV BASH_ENV="" ENV="" PROMPT_COMMAND="" APP_ROOT="" HOME=/root \
 WORKDIR /root
 # Refresh signed UBI packages for each candidate. ECR still gates the exact
 # ARM64 child, while the targeted zlib probe covers a vendor-advisory gap.
+# UBI minimal removes zoneinfo files while retaining tzdata's RPM metadata;
+# reinstall restores the actual database needed by Python and Go.
 RUN microdnf -y update && \
     microdnf -y --setopt=install_weak_deps=0 install \
       ca-certificates tzdata libgomp libstdc++ libatomic bash jq shadow-utils && \
+    microdnf -y reinstall tzdata && \
     microdnf clean all && \
-    rm -rf /opt/app-root /usr/libexec/s2i
+    rm -rf /opt/app-root /usr/libexec/s2i && \
+    /usr/bin/python3.14 -c "from datetime import datetime,timedelta; from zoneinfo import ZoneInfo; assert datetime(2026,1,1,tzinfo=ZoneInfo('Asia/Taipei')).utcoffset() == timedelta(hours=8)"
 
 FROM runtime-os-base AS zlib-rpm-build
 ARG ZLIB_VERSION=1.3.2
@@ -218,7 +222,7 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     AIQL_HEALTH_PATH=/run/aiql/health.json
 
 USER 10001:10001
-RUN python -c "import duckdb,importlib.util,ssl; assert duckdb.sql('select 1').fetchone() == (1,); assert importlib.util.find_spec('pip') is None; assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; print(ssl.OPENSSL_VERSION)" && \
+RUN python -c "import duckdb,importlib.util,ssl; from zoneinfo import ZoneInfo; assert ZoneInfo('Asia/Taipei').key == 'Asia/Taipei'; assert duckdb.sql('select 1').fetchone() == (1,); assert importlib.util.find_spec('pip') is None; assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; print(ssl.OPENSSL_VERSION)" && \
     ! command -v node && codex --version && codex-responses-api-proxy --help >/dev/null
 ENTRYPOINT ["/opt/aiql/bin/entrypoint"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
