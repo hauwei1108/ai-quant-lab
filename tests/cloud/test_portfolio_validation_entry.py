@@ -30,7 +30,7 @@ class PortfolioValidationEntryTests(unittest.TestCase):
             context=root/"paper/runtime/context.json"
             if retained_context:context.write_text('{"invalid":true}' if failure=="invalid_context" else '{"operational_release_id":"fixture"}')
             trace=root/"trace"
-            functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","portfolio_validation_batch"))
+            functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","rehearsal_failure_code","portfolio_validation_batch"))
             functions=functions.replace("/srv/aiql/paper",str(root/"paper")).replace("/srv/aiql/deployments",str(root/"deployments")).replace("/opt/aiql/host-broker",str(root/"host"))
             script=f'''set -euo pipefail
 TEST_ROOT={shlex.quote(str(root))}
@@ -78,8 +78,14 @@ FAKE_SNAPSHOT
 }}
 rehearse_agent_paper_decision() {{
   printf 'input %s keep=%s\\n' "$1" "$5" >>"$TRACE"
+  test "$(stat -c %a "$qa_root/$1.stderr")" = 600 || return 24
   REHEARSAL_DECISION_MODE=codex
+  REHEARSAL_STAGE=acceptance_runtime
   if test "$FAIL" = fallback; then REHEARSAL_DECISION_MODE=fallback; fi
+  if test "$FAIL" = diagnostic && test "$1" = intraday; then
+    printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: invalid Agent Paper decision\\n' >&2
+    return 20
+  fi
   test "$FAIL" != "$1" || return 20
   if test "$1" = premarket; then mkdir -p "$qa_root/premarket-output"; printf '{{}}' >"$qa_root/premarket-output/paper-decision.json";
   else test -s "$qa_root/premarket-output/paper-decision.json"; fi
@@ -137,6 +143,17 @@ portfolio_validation_batch "$DIGEST"
         result,output,_,_=self.run_batch(failure="fallback")
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(output["groups"]["premarket_input"]["model_service"],"unavailable_fallback_used")
+
+    def test_failed_receiver_retains_safe_stage_without_forwarding_model_trace(self):
+        result,output,_,remaining=self.run_batch(failure="diagnostic")
+        self.assertEqual(result.returncode,1,result.stderr)
+        group=output["groups"]["intraday_input"]
+        self.assertEqual(group["status"],"failed")
+        self.assertEqual(group["model_service"],"observed")
+        self.assertEqual(group["failure_stage"],"acceptance_runtime")
+        self.assertEqual(group["error_code"],"invalid_decision")
+        self.assertNotIn("PRIVATE_MODEL_TRACE",result.stdout+result.stderr)
+        self.assertEqual(remaining,[])
 
     def test_input_setup_failure_retains_results_of_already_completed_groups(self):
         for failure in ("setup","invalid_context"):

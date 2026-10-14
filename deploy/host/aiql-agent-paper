@@ -163,9 +163,21 @@ print(json.dumps({"status":"passed","scope":"real_read_only_snapshot","observed_
 PORTFOLIO_SNAPSHOT_VALIDATION
 )
 
+rehearsal_failure_code() {
+  local path="$1"
+  if grep -Fq 'market input binding is invalid' "$path"; then printf market_input_invalid;
+  elif grep -Fq 'canonical premarket input' "$path"; then printf premarket_binding_invalid;
+  elif grep -Fq 'invalid Agent Paper decision' "$path"; then printf invalid_decision;
+  elif grep -Eiq 'readonly database|read-only database|disk I/O error' "$path"; then printf sqlite_read_failed;
+  elif grep -Fq 'Error response from daemon' "$path"; then printf container_failed;
+  else printf rehearsal_step_failed; fi
+}
+
 portfolio_validation_batch() (
   set -euo pipefail
+  umask 077
   local expected="$1" image context_sha after_sha native='{}' snapshot='{}' premarket=not_run intraday=not_run release phase result qa_root qa_id binding=passed premarket_mode=unknown intraday_mode=unknown input_reason=''
+  local input_diagnostics='{}' failure_stage error_code
   [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || return 2
   require_portfolio_validation_paused || return 1
   image=$(cat /srv/aiql/deployments/paper.current) || return 1
@@ -189,7 +201,18 @@ portfolio_validation_batch() (
       trap 'test ! -L "$qa_root" && rm -rf -- "$qa_root"' EXIT
       for phase in premarket intraday; do
         if test "$phase" = intraday && test "$premarket" != passed; then continue; fi
-        if rehearse_agent_paper_decision "$phase" "$RUNTIME_CONTEXT" "$RUNTIME_CONTEXT_HOST" "$release" true "$qa_id" >/dev/null; then result=passed; else result=failed; fi
+        REHEARSAL_STAGE=setup
+        REHEARSAL_DECISION_MODE=unknown
+        # Raw model output can exceed SSM's stderr limit and hide the terminal
+        # failure. Retain it only in this private QA directory until cleanup;
+        # report static stage/error codes, never arbitrary output or paths.
+        if rehearse_agent_paper_decision "$phase" "$RUNTIME_CONTEXT" "$RUNTIME_CONTEXT_HOST" "$release" true "$qa_id" >/dev/null 2>"$qa_root/$phase.stderr"; then
+          result=passed; failure_stage=''; error_code=''
+        else
+          result=failed; failure_stage="$REHEARSAL_STAGE"
+          error_code=$(rehearsal_failure_code "$qa_root/$phase.stderr")
+        fi
+        input_diagnostics=$(printf '%s' "$input_diagnostics" | jq -c --arg phase "$phase" --arg stage "$failure_stage" --arg code "$error_code" '. + {($phase):{failure_stage:$stage,error_code:$code}}')
         if test "$phase" = premarket; then premarket="$result"; premarket_mode="${REHEARSAL_DECISION_MODE:-unknown}"; else intraday="$result"; intraday_mode="${REHEARSAL_DECISION_MODE:-unknown}"; fi
       done
     else
@@ -202,12 +225,14 @@ portfolio_validation_batch() (
   if test "$context_sha" != "$after_sha" || test "$(cat /srv/aiql/deployments/paper.current)" != "$image" ||
      test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" != "$image" ||
      ! require_portfolio_validation_broker_image "$expected" || ! require_portfolio_validation_paused; then binding=failed; fi
-  jq -nc --arg image "$image" --argjson native "$native" --argjson snapshot "$snapshot" --arg premarket "$premarket" --arg intraday "$intraday" --arg binding "$binding" --arg premarket_mode "$premarket_mode" --arg intraday_mode "$intraday_mode" --arg input_reason "$input_reason" '
+  jq -nc --arg image "$image" --argjson native "$native" --argjson snapshot "$snapshot" --arg premarket "$premarket" --arg intraday "$intraday" --arg binding "$binding" --arg premarket_mode "$premarket_mode" --arg intraday_mode "$intraday_mode" --arg input_reason "$input_reason" --argjson diagnostics "$input_diagnostics" '
     {scope:"same_runtime_validation",image_digest:$image,groups:{native:$native,broker_snapshot:$snapshot,
       binding:{status:$binding,reason:(if $binding=="failed" then "runtime_binding_changed" else "" end)},
-      premarket_input:{status:$premarket,model_service:(if $premarket=="passed" and $premarket_mode=="codex" then "observed" elif $premarket_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $input_reason!="" then $input_reason elif $premarket=="not_run" then "active_context_missing" elif $premarket=="failed" then "input_rehearsal_failed" else "" end)},
-      intraday_input:{status:$intraday,model_service:(if $intraday=="passed" and $intraday_mode=="codex" then "observed" elif $intraday_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $intraday=="not_run" then (if $premarket=="failed" then "premarket_rehearsal_failed" else "active_context_missing" end) elif $intraday=="failed" then "input_rehearsal_failed" else "" end)}},
+      premarket_input:{status:$premarket,model_service:(if $premarket_mode=="codex" then "observed" elif $premarket_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $input_reason!="" then $input_reason elif $premarket=="not_run" then "active_context_missing" elif $premarket=="failed" then "input_rehearsal_failed" else "" end)},
+      intraday_input:{status:$intraday,model_service:(if $intraday_mode=="codex" then "observed" elif $intraday_mode=="fallback" then "unavailable_fallback_used" else "not_observed" end),reason:(if $intraday=="not_run" then (if $premarket=="failed" then "premarket_rehearsal_failed" else "active_context_missing" end) elif $intraday=="failed" then "input_rehearsal_failed" else "" end)}},
       transaction_authority:false,paper_changed:false,full_cycle_completed:false,live_effect:"none"}
+    | .groups.premarket_input += ($diagnostics.premarket // {})
+    | .groups.intraday_input += ($diagnostics.intraday // {})
     | .status=(if ([.groups[].status]|all(.=="passed")) then "passed" else "incomplete_or_failed" end)'
   test "$binding" = passed && test "$(printf '%s' "$native" | jq -r '.status')" = passed && test "$(printf '%s' "$snapshot" | jq -r '.status')" = passed && test "$premarket" = passed && test "$intraday" = passed
 )
@@ -1364,12 +1389,14 @@ rehearse_agent_paper_decision() {
   local keep_outputs="${5:-false}" qa_id="${6:-$4}"
   local capture_db=/var/lib/aiql/runtime.sqlite3 acceptance_db=/run/aiql-source/runtime.sqlite3
   REHEARSAL_DECISION_MODE=unknown
+  REHEARSAL_STAGE=setup
   [[ "$qa_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   local -a capture_args handoff_args acceptance_args
   local market_input_phase="$phase" market_input_day market_input_source_mode=historical-rehearsal
   case "$phase" in premarket|intraday) ;; *) return 2;; esac
   [[ "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || return 2
   printf 'AIQL_PAPER_STAGE=rehearsal_roots\n' >&2
+  REHEARSAL_STAGE=market_roots
   read_agent_market_roots "$context_host_path" || return 1
   trading_date=$(TZ=Asia/Taipei date +%F) || return 1
   market_input_day="$trading_date"
@@ -1388,12 +1415,14 @@ rehearse_agent_paper_decision() {
     # Exercise the same producer before this isolated capture. Historical
     # accepted-input replay uses rehearse_offsession_daily_selection instead.
     if jq -e '.daily_context_schema_version==1' "$context_host_path" >/dev/null; then sync_mode=candidate-isolated; fi
+    REHEARSAL_STAGE=market_sync
     sync_agent_market_roots "$previous_date" "$sync_mode" || return 1
   else
     test -s "$premarket_host" || return 1
     premarket_container="/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/${premarket_host#"$qa_root/"}"
   fi
   bundle="$qa_root/market-data-$phase.tar.gz"
+  REHEARSAL_STAGE=market_archive
   archive_agent_market_roots "$bundle" || return 1
   bundle_sha=$(sha256sum "$bundle" | awk '{print $1}') || return 1
   capture_args=(
@@ -1410,6 +1439,7 @@ rehearse_agent_paper_decision() {
   fi
   rm -f "$input_host.pending"
   printf 'AIQL_PAPER_STAGE=rehearsal_capture\n' >&2
+  REHEARSAL_STAGE=capture
   docker exec "$PAPER_CONTAINER" "${capture_args[@]}" >/dev/null || return 1
   jq -e '.cash_only_reason != "market_data_unavailable" and (.market_roots | type=="array" and length>0)' "$input_host.pending" >/dev/null || return 1
   chown 10001:aiql-runtime "$input_host.pending" || return 1
@@ -1417,6 +1447,7 @@ rehearse_agent_paper_decision() {
   mv "$input_host.pending" "$input_host" || return 1
   rm -f "$bundle" || return 1
   printf 'AIQL_PAPER_STAGE=rehearsal_worker\n' >&2
+  REHEARSAL_STAGE=worker
   REHEARSAL_DECISION_MODE=codex
   if ! run_decision_container "$phase" codex "$input_host" "$output_root" "$premarket_host" "$context_host_path"; then
     REHEARSAL_DECISION_MODE=fallback
@@ -1428,6 +1459,7 @@ rehearse_agent_paper_decision() {
     # The real isolated worker validates DailyProposal itself. Do not send this
     # rehearsal to acceptance, the trading inbox, Risk, or Broker execution.
     if test "$phase" = premarket || test "$keep_outputs" = true; then
+      REHEARSAL_STAGE=acceptance_setup
       image=$(cat /srv/aiql/deployments/paper.current)
       acceptance_args=(run --rm --network none --read-only --user 10001:10001
         --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 --memory 512m
@@ -1446,11 +1478,13 @@ rehearse_agent_paper_decision() {
           acceptance_args+=(--mount "type=bind,source=$qa_root/accepted,target=/run/aiql-accepted,readonly")
         fi
       fi
+      REHEARSAL_STAGE=acceptance_configuration
       configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts) || return 1
       while IFS='|' read -r configuration_source configuration_target; do
         test -n "$configuration_source" || continue
         acceptance_args+=(--mount "type=bind,src=$configuration_source,dst=$configuration_target,readonly")
       done <<<"$configuration_lines"
+      REHEARSAL_STAGE=acceptance_market_roots
       read_agent_market_roots "$context_host_path" "$input_host" || return 1
       for market_root in "${AGENT_MARKET_ROOTS[@]}"; do
         if agent_market_root_available "$market_root"; then
@@ -1460,15 +1494,18 @@ rehearse_agent_paper_decision() {
           acceptance_args+=(--tmpfs "/opt/aiql/$market_root:ro,noexec,nosuid,nodev,size=1m")
         fi
       done
+      REHEARSAL_STAGE=acceptance_roster
       add_daily_roster_mount "$context_host_path" acceptance_args || return 1
       local -a rehearsal_state_args=()
       if test "$keep_outputs" = true; then
         if test "$phase" = premarket; then rehearsal_state_args=(--output /run/aiql-qa/accepted);
         else rehearsal_state_args=(--premarket-decision /run/aiql-accepted/premarket.json); fi
       fi
+      REHEARSAL_STAGE=acceptance_runtime
       acceptance=$(docker "${acceptance_args[@]}" "$image" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day rehearse-active-selection \
         --environment development --repository-root /opt/aiql --db "$acceptance_db" \
         --task-context /run/aiql-context.json --input-snapshot /run/aiql-input.json --proposal /run/aiql-proposal.json "${rehearsal_state_args[@]}") || return 1
+      REHEARSAL_STAGE=acceptance_receipt
       if test "$phase" = intraday; then
         printf '%s' "$acceptance" | jq -e '.status=="passed" and .execution_scope=="isolated_intraday_selection_and_acceptance" and (.decision_action=="hold" or .decision_action=="flatten") and .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
       else
@@ -1477,6 +1514,7 @@ rehearse_agent_paper_decision() {
          (.proposal_action=="cash" and .active_regime_verified==false and .strategy_eligibility_verified==false and .cash_path_verified==true and .decision_action=="cash")) and
         .broker_access==false and .orders_submitted==0 and .canonical_decision_changed==false and .simulation==true and .live_effect=="none"' >/dev/null || return 1
       printf 'Active selector rehearsal evidence %s\n' "$acceptance"
+      REHEARSAL_STAGE=regime_shadow
       shadow=$(docker exec "$PAPER_CONTAINER" /opt/aiql/bin/entrypoint quant-cloud-runtime paper-day regime-shadow \
         --environment development --repository-root /opt/aiql --trading-date "$trading_date" \
         --proposal "/opt/aiql/workspace/exports/agent-paper-inputs/qa/$qa_id/$phase-output/paper-decision.json") || return 1
@@ -1485,6 +1523,7 @@ rehearse_agent_paper_decision() {
       fi
     fi
     echo "Daily selection zero-order worker rehearsal passed release_id=$release_id phase=$phase"
+    REHEARSAL_STAGE=cleanup
     if test "$keep_outputs" != true || test "$phase" = intraday; then rm -rf "$qa_root" || return 1; fi
     return 0
   fi
