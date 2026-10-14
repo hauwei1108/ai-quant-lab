@@ -382,7 +382,16 @@ func rehearseIntradayDailySelection(ctx context.Context, root, db, contextPath, 
 	if err != nil || input.SchemaVersion != 3 || input.Phase != agentpaper.PhaseIntraday {
 		return nil, agentpaper.ErrInvalidDecision
 	}
-	clock := func() time.Time { return input.IssuedAt.Add(time.Second) }
+	// Capture records IssuedAt before the sequential quote read finishes.
+	// Replay after every observation is available, while the normal validators
+	// still enforce the input expiry, date and observation freshness bounds.
+	replayAt := input.IssuedAt
+	for _, observedAt := range []time.Time{input.Position.AsOf, input.IntradayQuote.ObservedAt} {
+		if observedAt.After(replayAt) {
+			replayAt = observedAt
+		}
+	}
+	clock := func() time.Time { return replayAt.Add(time.Second) }
 	execution, contextSHA, err := agentpaper.LoadExecutionContext(contextPath, root, os.Getenv("AIQL_IMAGE_DIGEST"), clock())
 	if err != nil || !execution.IsDailySelection() {
 		return nil, agentpaper.ErrInvalidDecision
