@@ -168,7 +168,7 @@ jobs:
           test "$high" -eq 0
 
       - name: Verify data failover in the exact Runtime without network or accounts
-        if: inputs.component == 'runtime'
+        if: ${{ always() && inputs.component == 'runtime' && steps.build.outcome == 'success' }}
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
         run: |
@@ -177,7 +177,7 @@ jobs:
             -B -m unittest tools.market.tests.test_resilient_source tools.market.tests.test_taifex_backup
 
       - name: Run the full Portfolio lifecycle batch in the exact Runtime
-        if: inputs.component == 'runtime'
+        if: ${{ always() && inputs.component == 'runtime' && steps.build.outcome == 'success' }}
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
         run: |
@@ -188,7 +188,7 @@ jobs:
 
       - name: Report the verified immutable artifact
         id: verified
-        if: inputs.component != 'host-control'
+        if: ${{ success() && inputs.component != 'host-control' }}
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
           COMPONENT: ${{ inputs.component }}
