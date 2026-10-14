@@ -497,6 +497,28 @@ class DailyHost(Host):
     def install_selector(self, metadata):
         self.replace_selector(self.selector_bytes(metadata))
 
+    def verify_paused_terminal(self, metadata):
+        # A paused timer set exists before activation too. It cannot prove the
+        # child reached admission, reconciliation or its final service checks.
+        self.idle()
+        self.verify_flat()
+        if self.ops("release","verify","--release-id",metadata["release_id"]).get("state") != "canary":
+            raise UnsafeState("paused candidate was not admitted")
+        base = ["docker","exec","aiql-operational","/opt/aiql/bin/entrypoint","quant-cloud-runtime"]
+        context = "/var/lib/aiql/" + CONTEXTS[0]
+        self.call(*base,"paper-day","rehearse-control","--environment","paper","--repository-root","/opt/aiql","--db","/var/lib/aiql/runtime.sqlite3","--task-context",context)
+        program = "/opt/aiql/" + metadata["portfolio_program_reference"]["path"]
+        args = ["--environment","paper","--repository-root","/opt/aiql","--db","/var/lib/aiql/runtime.sqlite3","--task-context",program]
+        reconciled = json.loads(self.call(*base,"paper-portfolio","reconcile",*args,"--trading-date",datetime.now(TAIPEI).date().isoformat()))
+        observed = json.loads(self.call(*base,"paper-portfolio","status",*args))
+        for value, status in ((reconciled,"reconciled"),(observed,"observed")):
+            if (value.get("status") != status or value.get("release_id") != metadata["release_id"]
+                    or value.get("program_sha256") != metadata["portfolio_program_reference"]["sha256"]
+                    or value.get("day_lane_flat") is not True or value.get("multi_day_held") is not False
+                    or value.get("pending_order") is not False or value.get("simulation") is not True or value.get("live_effect") != "none"):
+                raise UnsafeState("paused candidate reconciliation terminal is unknown")
+        self.idle()
+
     def replace_selector(self, raw):
         if os.name == "nt" and self.selector.exists():
             self.selector.chmod(0o600)
@@ -544,10 +566,11 @@ class DailyHost(Host):
             selector_evidence = safe_active_selector_rehearsal(stdout)
             evidence = safe_regime_shadow_rehearsal(stdout)
             offsession_evidence = safe_offsession_selector_rehearsal(stdout)
-            night_evidence = safe_night_input_rehearsal(stdout) if len(command) == 4 else None
+            night_requested = len(command) == 4 and command[3].startswith("night-input-")
+            night_evidence = safe_night_input_rehearsal(stdout) if night_requested else None
             normal_valid = selector_evidence is not None and evidence is not None
-            offsession_valid = len(command) == 4 and offsession_evidence is not None
-            if (not normal_valid and not offsession_valid) or (len(command) == 4 and night_evidence is None):
+            offsession_valid = night_requested and offsession_evidence is not None
+            if (not normal_valid and not offsession_valid) or (night_requested and night_evidence is None):
                 raise RuntimeError("daily activation omitted validated active selector rehearsal evidence")
             if normal_valid:
                 print(json.dumps(selector_evidence, separators=(",", ":")), flush=True)
@@ -559,7 +582,7 @@ class DailyHost(Host):
         return stdout
 
 
-def matches(host, metadata, state):
+def matches(host, metadata, state, *, keep_paused=False):
     context_path = host.runtime / CONTEXTS[0]
     context = json.loads(context_path.read_bytes()) if context_path.exists() else {}
     selector = state.get("selector")
@@ -583,8 +606,8 @@ def matches(host, metadata, state):
             or program.get("operational_release_id") != metadata["release_id"]
             or program.get("exact_image_digest") != metadata["image_digest"]):
         return False
-    return all(value == {"UnitFileState": "enabled" if unit in PORTFOLIO else "disabled",
-                         "ActiveState": "active" if unit in PORTFOLIO else "inactive"}
+    return all(value == {"UnitFileState": "enabled" if unit in PORTFOLIO and not keep_paused else "disabled",
+                         "ActiveState": "active" if unit in PORTFOLIO and not keep_paused else "inactive"}
                for unit, value in state["timers"].items())
 
 
@@ -613,8 +636,10 @@ def require_paused_repair(state):
         raise UnsafeState("intraday repair requires every Paper timer already paused")
 
 
-def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
+def migrate(metadata, host, *, paused_repair=False, night_input_date=None, keep_paused=False):
     release = metadata["release_id"]
+    if keep_paused and (not paused_repair or night_input_date is not None):
+        raise ValueError("paused validation requires an explicit paused repair without activation")
     if night_input_date is not None and not paused_repair:
         raise ValueError("night input rehearsal requires an explicit paused repair")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", release):
@@ -623,6 +648,8 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
     if host.gate.exists():
         raise UnsafeState("existing recovery gate requires reconciliation")
     target = {"release_id": release, "image_digest": metadata["image_digest"]}
+    if keep_paused:
+        target["keep_paused"] = True
     if night_input_date is not None:
         target["night_input_date"] = night_input_date
     pending = host.pending()
@@ -638,11 +665,16 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
                 current = host.snapshot()
             except (RuntimeError, OSError):
                 current = None
-            if current is not None and matches(host, metadata, current):
-                if host.review_timer_state() != {"UnitFileState": "disabled", "ActiveState": "inactive"}:
+            if current is not None and matches(host, metadata, current, keep_paused=keep_paused):
+                disabled_review = {"UnitFileState": "disabled", "ActiveState": "inactive"}
+                if host.review_timer_state() != disabled_review and (not keep_paused or host.review_timer_state() != before["review_timer"]):
                     raise UnsafeState("review timer was enabled before migration finalized")
+                if keep_paused:
+                    host.pause_review_timer()
+                    host.verify_paused_terminal(metadata)
+                    host.restore_review_timer(before["review_timer"])
                 host.clear_pending()
-                return result(metadata, before, replayed=True)
+                return result(metadata, before, replayed=True, keep_paused=keep_paused)
             if paused_repair:
                 require_paused_repair(before)
             restore(host, before)
@@ -651,8 +683,16 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
             raise
     before = host.snapshot()
     before["review_timer"] = host.review_timer_state()
-    if matches(host, metadata, before):
-        return result(metadata, before, replayed=True)
+    if matches(host, metadata, before, keep_paused=keep_paused):
+        if keep_paused:
+            try:
+                host.pause_review_timer()
+                host.verify_paused_terminal(metadata)
+                host.restore_review_timer(before["review_timer"])
+            except Exception:
+                host.hold_for_recovery()
+                raise
+        return result(metadata, before, replayed=True, keep_paused=keep_paused)
     if paused_repair:
         require_paused_repair(before)
     host.idle()
@@ -667,13 +707,17 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
             Path(path).unlink(missing_ok=True)
         host.call("/usr/local/bin/aiql-host", "release", metadata["image_digest"])
         activation = ["/usr/local/bin/aiql-agent-paper", "activate-daily", release]
-        if night_input_date is not None:
+        if keep_paused:
+            activation.append("keep-paused")
+        elif night_input_date is not None:
             activation.append("night-input-" + night_input_date)
         host.call(*activation)
-        if not matches(host, metadata, host.snapshot()):
+        if not matches(host, metadata, host.snapshot(), keep_paused=keep_paused):
             raise RuntimeError("daily Context/image/timers did not reach the intended state")
+        if keep_paused:
+            host.restore_review_timer(before["review_timer"])
         host.clear_pending()
-        return result(metadata, before, replayed=False)
+        return result(metadata, before, replayed=False, keep_paused=keep_paused)
     except Exception as error:
         restored = False
         if not isinstance(error, UnsafeState):
@@ -688,16 +732,16 @@ def migrate(metadata, host, *, paused_repair=False, night_input_date=None):
         raise
 
 
-def result(metadata, before, replayed):
-    return {"status": "portfolio_paper_configured", "release_id": metadata["release_id"],
+def result(metadata, before, replayed, *, keep_paused=False):
+    return {"status": "portfolio_paper_configured_paused" if keep_paused else "portfolio_paper_configured", "release_id": metadata["release_id"],
             "image_digest": metadata["image_digest"], "paper_was_active": before["paper_was_active"],
-            "timers_enabled_active": True, "strategy_count": len(metadata["portfolio_program"]["strategy_contexts"]),
+            "timers_enabled_active": not keep_paused, "safe_paused": keep_paused, "strategy_count": len(metadata["portfolio_program"]["strategy_contexts"]),
             "idempotent_replay": replayed, "runtime_started": "not_observed",
             "full_cycle_completed": "not_observed", "live_effect": "none"}
 
 
 def migration_request(value, now=None):
-    match = re.fullmatch(r"([A-Za-z0-9._-]{1,128})(?:/(paused-repair|paused-night-repair)-([0-9]{4}-[0-9]{2}-[0-9]{2}))?", value)
+    match = re.fullmatch(r"([A-Za-z0-9._-]{1,128})(?:/(paused-repair|paused-night-repair|paused-validation)-([0-9]{4}-[0-9]{2}-[0-9]{2}))?", value)
     if not match or match.group(1) in {".", ".."}:
         raise ValueError("invalid prepared daily release or paused repair request")
     at = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
@@ -728,6 +772,7 @@ def main(request):
         DailyHost(),
         paused_repair=repair_date is not None,
         night_input_date=repair_date if require_night_input else None,
+        keep_paused="/paused-validation-" in request,
     )))
 
 

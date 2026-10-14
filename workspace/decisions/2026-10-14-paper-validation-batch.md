@@ -6,6 +6,10 @@
 
 部署沿用已批准的 Broker 查詢修復與批次驗證版本，發布 exact Runtime image 及同 Source 的 Host 控制程式包。Host 變更只透過已檢查的 CloudFormation change set；Runtime 使用既有 GitHub OIDC／SSM 正式入口。維持原策略、Program、商品、Session、口數、硬損失上限及 Live 關閉，不解除既有交易安全暫停。若操作前交易排程原已啟用，計畫性暫停須於同任務恢復原批准範圍；原已暫停則保持暫停。失敗依既有 exact-digest rollback／Recovery Gate 處理，不盲目重送委託或啟用排程。
 
+Owner 隨後明確選擇「維持暫停，部署並驗證」。既有 migration 只支援切版後啟用，因此授權在同流程增加 `paused-validation-YYYY-MM-DD` 模式：要求交易排程原已完全暫停、真實零部位／零活動及未知委託、來源範圍不變；以既有接收與准入安裝新版本 Context／Program，從不啟用交易 timers，並保留原 Review timer 狀態。Pending 與冪等比對須包含此模式，不能把一般啟用收據當成暫停部署成功。
+
+Owner 另外批准「改用 Debian 13，修好後部署」，處理 Amazon Linux 尚待供應商修補的 OpenSSL／pip 依賴。只將 container 的 Python 3.14.7 系統層換成官方、釘住 digest 的 Debian 13 Python image；EC2、Host Broker Python／wheelhouse、ARM64、Go、策略與風險權限不變。簽章套件須包含 Debian 的 OpenSSL 修補版本，Runtime 移除僅供建置使用的 pip／bootstrap wheel；每次發布重新取得系統安全更新，仍要求 ECR Critical／High 都為零，再執行同 image 的研究依賴、生命週期與零委託驗證。參考：[Amazon Linux](https://explore.alas.aws.amazon.com/CVE-2026-84782.html)、[Debian 修補](https://security-tracker.debian.org/tracker/CVE-2026-84782)。
+
 ## 選擇與完成標準
 
 沿用現有 Portfolio caller、Risk、Broker CLI／Snapshot worker、SQLite 與盤前／盤中隔離演練。新增一個批次入口，讓壓縮時鐘下的完整日盤與故障情境、Linux Host 排程／安全流程及真實相依檢查能分層執行並彙整。獨立組別失敗不掩蓋其他結果；相依項目缺失標記 not_run，不能假通過。
