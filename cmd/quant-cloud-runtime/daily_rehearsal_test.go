@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -209,6 +210,8 @@ func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
 
 	transport := newLifecycleFixture(t, agentpaperexecution.Buy)
 	transport.root, transport.at = root, time.Date(2026, 9, 30, 11, 0, 0, 0, paperday.Taipei())
+	var captureTime atomic.Int64
+	captureTime.Store(transport.at.UnixNano())
 	// A private Unix socket exercises the public capture entry and real Broker
 	// CLI. Only the market quote transport is replaced.
 	socketRoot, err := os.MkdirTemp("", "iq-")
@@ -237,6 +240,8 @@ func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
 					response.ExitCode, response.Stdout = result.ExitCode, string(result.Stdout)
 				}
 			} else if decodeErr == nil && request.Tool == "market" {
+				quoteAt := transport.at.Add(2 * time.Second)
+				captureTime.Store(quoteAt.UnixNano())
 				var output string
 				for index, argument := range request.Arguments {
 					if argument == "--output" {
@@ -245,7 +250,7 @@ func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
 				}
 				relative, _ := filepath.Rel(filepath.Join(root, "workspace"), output)
 				artifact := filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)
-				value := map[string]any{"schema_version": "1", "tool": "market", "command": "quote", "status": "ok", "data": map[string]any{"read_only": true, "account_queries": false, "order_effect": "none", "artifact": artifact, "observation": map[string]any{"contract": "TMFR1", "delivery_month": "202610", "observed_at": transport.at.Format(time.RFC3339), "open": 45000, "high": 45100, "low": 44900, "last": 45010, "fresh": true}}}
+				value := map[string]any{"schema_version": "1", "tool": "market", "command": "quote", "status": "ok", "data": map[string]any{"read_only": true, "account_queries": false, "order_effect": "none", "artifact": artifact, "observation": map[string]any{"contract": "TMFR1", "delivery_month": "202610", "observed_at": quoteAt.Format(time.RFC3339), "open": 45000, "high": 45100, "low": 44900, "last": 45010, "fresh": true}}}
 				encoded, _ := json.Marshal(value)
 				_ = os.MkdirAll(filepath.Dir(output), 0700)
 				_ = os.WriteFile(output, encoded, 0600)
@@ -259,7 +264,7 @@ func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(root, "rules/calendars"), 0700)
 	_ = os.WriteFile(filepath.Join(root, "rules/calendars/taifex-2026.json"), calendar, 0600)
 	intradayPath := filepath.Join(state, "intraday.input.json")
-	snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(context.Background(), agentpaperexecution.AgentInputConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: acceptedDB, TaskContextPath: contextPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.PhaseIntraday, PremarketDecision: decisionPath, MarketBundleSHA256: strings.Repeat("b", 64), Output: intradayPath, Now: func() time.Time { return transport.at }})
+	snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(context.Background(), agentpaperexecution.AgentInputConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: acceptedDB, TaskContextPath: contextPath, RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.PhaseIntraday, PremarketDecision: decisionPath, MarketBundleSHA256: strings.Repeat("b", 64), Output: intradayPath, Now: func() time.Time { return time.Unix(0, captureTime.Load()) }})
 	if err != nil {
 		t.Fatalf("real paired capture failed: %v", err)
 	}
@@ -272,6 +277,36 @@ func TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver(t *testing.T) {
 	result, err := rehearseActiveDailySelectionWithState(context.Background(), root, acceptedDB, contextPath, intradayPath, intradayProposalPath, "", decisionPath)
 	if err != nil || result["status"] != "passed" {
 		t.Fatalf("paired receiving gate failed: %+v %v", result, err)
+	}
+	for name, mutate := range map[string]func(*agentpaper.InputSnapshot){
+		"quote_after_expiry": func(value *agentpaper.InputSnapshot) {
+			value.IntradayQuote.ObservedAt = value.ExpiresAt.Add(time.Second)
+		},
+		"stale_quote": func(value *agentpaper.InputSnapshot) {
+			value.IntradayQuote.ObservedAt = value.IssuedAt.Add(-6 * time.Minute)
+		},
+		"position_outside_capture_window": func(value *agentpaper.InputSnapshot) { value.Position.AsOf = value.IssuedAt.Add(6 * time.Minute) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalidInputPath := filepath.Join(t.TempDir(), "input.json")
+			invalidProposalPath := filepath.Join(t.TempDir(), "proposal.json")
+			invalid := snapshot
+			mutate(&invalid)
+			invalidRaw, marshalErr := json.Marshal(invalid)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			if writeErr := os.WriteFile(invalidInputPath, invalidRaw, 0600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			invalidSHA := sha256.Sum256(invalidRaw)
+			invalidProposal := intradayProposal
+			invalidProposal.InputSHA256 = hex.EncodeToString(invalidSHA[:])
+			writeCommandJSON(t, invalidProposalPath, invalidProposal)
+			if _, invalidErr := rehearseActiveDailySelectionWithState(context.Background(), root, acceptedDB, contextPath, invalidInputPath, invalidProposalPath, "", decisionPath); invalidErr == nil {
+				t.Fatal("replay clock accepted an invalid observation window")
+			}
+		})
 	}
 	after, _ := os.ReadFile(sourceDB)
 	if string(before) != string(after) {
