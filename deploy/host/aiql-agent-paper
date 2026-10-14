@@ -167,10 +167,37 @@ rehearsal_failure_code() {
   local path="$1"
   if grep -Fq 'market input binding is invalid' "$path"; then printf market_input_invalid;
   elif grep -Fq 'canonical premarket input' "$path"; then printf premarket_binding_invalid;
-  elif grep -Fq 'invalid Agent Paper decision' "$path"; then printf invalid_decision;
+  elif grep -Fq 'agent Paper decision invalid' "$path"; then printf invalid_decision;
   elif grep -Eiq 'readonly database|read-only database|disk I/O error' "$path"; then printf sqlite_read_failed;
   elif grep -Fq 'Error response from daemon' "$path"; then printf container_failed;
   else printf rehearsal_step_failed; fi
+}
+
+prepare_rehearsal_readonly_database() {
+  python3 -B - "$1" <<'READONLY_REHEARSAL_DB'
+import pathlib,re,sqlite3,sys
+root=pathlib.Path(sys.argv[1])
+base=pathlib.Path('/srv/aiql/paper/exports/agent-paper-inputs/qa')
+database=root/'accepted/runtime.sqlite3'
+if (not re.fullmatch(r'validation-[A-Za-z0-9]{12}',root.name)
+    or root.parent.resolve()!=base.resolve()
+    or any(path.is_symlink() for path in (root,database.parent,database))
+    or not database.is_file()):
+    raise SystemExit('private rehearsal database path is invalid')
+# All capture writers have exited. Only this disposable, nonce-bound QA
+# database changes journal format; canonical SQLite remains inaccessible.
+connection=sqlite3.connect(database.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)
+try:
+    checkpoint=connection.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+    if checkpoint[0]!=0 or checkpoint[1]!=checkpoint[2]:
+        raise RuntimeError('private rehearsal checkpoint is busy')
+    if connection.execute('PRAGMA journal_mode=DELETE').fetchone()[0]!='delete':
+        raise RuntimeError('private rehearsal journal is not readonly-ready')
+finally:
+    connection.close()
+if any(pathlib.Path(str(database)+suffix).exists() for suffix in ('-wal','-shm')):
+    raise SystemExit('private rehearsal WAL remains active')
+READONLY_REHEARSAL_DB
 }
 
 portfolio_validation_batch() (
@@ -1475,6 +1502,8 @@ rehearse_agent_paper_decision() {
         if test "$phase" = premarket; then
           acceptance_args+=(--mount "type=bind,source=$qa_root,target=/run/aiql-qa")
         else
+          REHEARSAL_STAGE=acceptance_database
+          prepare_rehearsal_readonly_database "$qa_root" || return 1
           acceptance_args+=(--mount "type=bind,source=$qa_root/accepted,target=/run/aiql-accepted,readonly")
         fi
       fi
