@@ -2161,10 +2161,14 @@ def sanitize_details(details):
     add_if(safe, details, "exit_code", lambda value: is_integer(value, 0, 255))
     # This pair comes from the Broker snapshot boundary, never provider text.
     snapshot_stages = {"context", "session_login", "account", "orders_refresh", "orders_read", "orders_normalize", "margin", "positions_read", "positions_normalize", "snapshot_build", "artifact_write"}
-    snapshot_exceptions = {"CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError"}
+    snapshot_exceptions = {"CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError", "ShioajiTimeoutError", "AuthError", "TokenError", "CaError", "CaExpiredError", "CaPasswordError", "AccountNotSignError", "AccountNotProvideError", "SystemMaintenance", "ServerError", "ValidationError", "BadRequestError", "ShioajiValueError", "ShioajiTypeError"}
     failure_stage, exception_type = details.get("failure_stage"), details.get("exception_type")
     if isinstance(failure_stage, str) and failure_stage in snapshot_stages and isinstance(exception_type, str) and exception_type in snapshot_exceptions:
         safe.update(failure_stage=failure_stage, exception_type=exception_type)
+        add_if(safe, details, "failure_kind", lambda value: isinstance(value, str) and value in {"timeout", "connection", "authentication", "permission", "maintenance", "provider", "invalid_data", "local_io", "unknown"})
+        add_if(safe, details, "elapsed_ms", lambda value: is_integer(value, 0, 150000))
+        add_if(safe, details, "provider_code", lambda value: type(value) is int and value in {400, 401, 403, 408, 422, 429, 500, 502, 503, 504})
+    add_if(safe, details, "read_attempt", lambda value: is_integer(value, 1, 2))
     for key in ("input_tokens", "output_tokens", "cached_input_tokens", "market_file_count", "market_root_count"):
         add_if(safe, details, key, lambda value: is_integer(value, 0, 1_000_000_000))
     add_if(safe, details, "phase", lambda value: value in {"premarket", "intraday"})

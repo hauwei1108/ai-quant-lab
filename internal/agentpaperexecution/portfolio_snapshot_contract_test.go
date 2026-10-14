@@ -12,6 +12,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 )
 
@@ -19,6 +20,8 @@ type sdkPositionHost struct {
 	root, python, workspace string
 	now                     func() time.Time
 	held                    bool
+	fault                   string
+	failures, calls         int
 }
 
 func (h *sdkPositionHost) Run(ctx context.Context, tool string, args ...string) (hosttool.Result, error) {
@@ -37,11 +40,18 @@ func (h *sdkPositionHost) Run(ctx context.Context, tool string, args ...string) 
 	if h.held {
 		state = "held"
 	}
+	h.calls++
+	if h.calls <= h.failures {
+		state = "fault:" + h.fault
+	}
 	command := exec.CommandContext(ctx, h.python, "-B", "-m", "tools.broker.tests.portfolio_snapshot_fixture",
 		value("--context"), value("--output"), h.now().Format(time.RFC3339Nano), state)
 	command.Dir = h.root
 	out, err := command.CombinedOutput()
 	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok && json.Valid(out) {
+			return hosttool.Result{ExitCode: exit.ExitCode(), Stdout: out}, nil
+		}
 		return hosttool.Result{}, fmt.Errorf("offline snapshot producer: %w: %s", err, out)
 	}
 	// Model only the production Host/container mount translation; snapshot bytes
@@ -60,6 +70,63 @@ func (h *sdkPositionHost) Run(ctx context.Context, tool string, args ...string) 
 		return hosttool.Result{}, err
 	}
 	return hosttool.Result{Stdout: out}, nil
+}
+
+func TestPortfolioRiskPollRecoversOnlyClassifiedPythonSnapshotRead(t *testing.T) {
+	python, err := exec.LookPath("python")
+	if err != nil {
+		python, err = exec.LookPath("python3")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name            string
+		failures, calls int
+		wantError       bool
+	}{
+		{"ShioajiTimeoutError", 1, 2, false},
+		{"ShioajiTimeoutError", 3, 2, true},
+		{"TokenError", 1, 1, true}, {"ServerError", 1, 1, true},
+		{"UnknownProviderError", 1, 1, true},
+	} {
+		t.Run(fmt.Sprintf("%s_%d", tc.name, tc.failures), func(t *testing.T) {
+			at := time.Date(2026, 10, 13, 11, 35, 0, 0, taipei())
+			workspace := filepath.Join(t.TempDir(), "workspace")
+			host := &sdkPositionHost{root: root, python: python, workspace: workspace, now: func() time.Time { return at }, fault: tc.name, failures: tc.failures}
+			reader, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: filepath.Dir(workspace), WorkspaceRoot: workspace,
+				CycleID: "agent-paper-20261013", TaskID: "portfolio-task", HostTool: host, Now: host.now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = reader.Cleanup() })
+			broker := &sdkSnapshotPortfolioBroker{reader: reader}
+			store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 1}}
+			caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "fixture", CycleID: "agent-paper-20261013", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: host.now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime, _ := NewPortfolioRuntime(caller)
+			calendar := loadAgentCalendar(t)
+			result, err := runtime.PollRisk(context.Background(), PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-13", Calendar: &calendar})
+			if (err != nil) != tc.wantError || host.calls != tc.calls {
+				t.Fatalf("calls=%d err=%v result=%+v", host.calls, err, result)
+			}
+			if !tc.wantError && result.Decision.Action != "flat" {
+				t.Fatalf("result=%+v", result)
+			}
+			if broker.submitted || store.ledger.Pending != nil {
+				t.Fatal("a read retry submitted an order")
+			}
+			if tc.wantError && store.ledger.Revision != 1 {
+				t.Fatal("failed read changed canonical ledger")
+			}
+		})
+	}
 }
 
 type sdkSnapshotPortfolioBroker struct {

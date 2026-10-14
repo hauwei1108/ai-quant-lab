@@ -9,7 +9,49 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestClientCancellationClosesInFlightReadBeforeItsDeadline(t *testing.T) {
+	client, _ := New("test.sock")
+	server, peer := net.Pipe()
+	t.Cleanup(func() { _ = server.Close(); _ = peer.Close() })
+	client.dial = func(context.Context, string, string) (net.Conn, error) { return peer, nil }
+	received := make(chan struct{})
+	closed := make(chan error, 1)
+	go func() {
+		_, err := bufio.NewReader(server).ReadBytes('\n')
+		if err != nil {
+			closed <- err
+			return
+		}
+		close(received)
+		_, err = server.Read(make([]byte, 1))
+		closed <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := client.Run(ctx, "broker", "simulation-snapshot"); result <- err }()
+	<-received
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancellation lost: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("cancelled read retained the Gateway connection")
+	}
+	select {
+	case err := <-closed:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("Gateway did not observe disconnect: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("Gateway cannot observe cancellation")
+	}
+}
 
 func TestClientUsesFixedJSONProtocol(t *testing.T) {
 	client, err := New("test.sock")

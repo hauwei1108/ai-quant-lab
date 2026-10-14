@@ -22,12 +22,13 @@ type PortfolioLedgerStore interface {
 }
 
 type PortfolioCallerConfig struct {
-	ReleaseID    string
-	CycleID      string
-	SourceSHA256 string
-	Broker       Broker
-	Store        PortfolioLedgerStore
-	Now          func() time.Time
+	ReleaseID           string
+	CycleID             string
+	SourceSHA256        string
+	Broker              Broker
+	Store               PortfolioLedgerStore
+	Now                 func() time.Time
+	ObserveSnapshotRead SnapshotReadObserver
 }
 
 // PortfolioEvaluation freezes the exact Book and Broker account observation
@@ -198,7 +199,7 @@ func (c *PortfolioCaller) ConfirmOpen(ctx context.Context, clientOrderID string)
 	if err != nil || !validPortfolioFill(status, clientOrderID) {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
-	afterRaw, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID)
+	afterRaw, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
@@ -257,7 +258,7 @@ func (c *PortfolioCaller) ConfirmClose(ctx context.Context, clientOrderID string
 	if err != nil || !validPortfolioFill(status, clientOrderID) {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
-	afterRaw, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID)
+	afterRaw, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
@@ -455,7 +456,7 @@ func (c *PortfolioCaller) pending(ctx context.Context, clientOrderID, effect str
 }
 
 func (c *PortfolioCaller) sync(ctx context.Context) (opsruntime.PortfolioLedger, AccountSnapshot, multidaypaper.AccountSnapshot, time.Time, error) {
-	broker, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID)
+	broker, err := snapshotForNewRisk(ctx, c.config.Broker, c.config.CycleID, c.config.ObserveSnapshotRead)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, errors.Join(ErrBrokerStateUnknown, err)
 	}

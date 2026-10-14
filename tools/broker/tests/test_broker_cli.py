@@ -1520,8 +1520,9 @@ class BrokerCliTest(unittest.TestCase):
                 with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)), patch.object(target, method, side_effect=error_type("PRIVATE_ACCOUNT PRIVATE_SECRET")) as failing, patch.object(broker_cli, "build_parser", return_value=SimpleNamespace(parse_args=lambda: args)), patch.object(broker_cli, "emit", side_effect=lambda envelope, _: captured.append(envelope)):
                     code = broker_cli.main()
                 self.assertEqual(code, 6)
-                self.assertEqual(captured[0]["error"]["code"], "internal_error")
-                self.assertEqual(captured[0]["error"]["details"], {"failure_stage": stage, "exception_type": error_type.__name__})
+                expected_code = "broker_timeout" if error_type is TimeoutError else "broker_unreachable" if error_type is ConnectionError else "internal_error"
+                self.assertEqual(captured[0]["error"]["code"], expected_code)
+                self.assertEqual({k: captured[0]["error"]["details"][k] for k in ("failure_stage", "exception_type")}, {"failure_stage": stage, "exception_type": error_type.__name__})
                 self.assertEqual(failing.call_count, 1)
                 self.assertEqual(api.place_order_calls, 0)
                 self.assertFalse(output.exists())
@@ -1537,7 +1538,7 @@ class BrokerCliTest(unittest.TestCase):
                     broker_cli.command_simulation_snapshot(args)
             self.assertEqual(raised.exception.error_code, "authentication_rejected")
             self.assertEqual(raised.exception.exit_code, 6)
-            self.assertEqual(raised.exception.details, {"failure_stage": "session_login", "exception_type": "CliError"})
+            self.assertEqual({k: raised.exception.details[k] for k in ("failure_stage", "exception_type")}, {"failure_stage": "session_login", "exception_type": "CliError"})
 
     def test_snapshot_unknown_exception_name_is_not_exported(self) -> None:
         private_error = type("PRIVATE_ACCOUNT_ERROR", (Exception,), {})
@@ -1547,7 +1548,7 @@ class BrokerCliTest(unittest.TestCase):
             with patch.object(broker_cli, "simulation_session", side_effect=private_error("PRIVATE_SECRET")):
                 with self.assertRaises(broker_cli.CliError) as raised:
                     broker_cli.command_simulation_snapshot(args)
-            self.assertEqual(raised.exception.details, {"failure_stage": "session_login", "exception_type": "OtherError"})
+            self.assertEqual({k: raised.exception.details[k] for k in ("failure_stage", "exception_type")}, {"failure_stage": "session_login", "exception_type": "OtherError"})
             self.assertNotIn("PRIVATE", str(raised.exception.details))
 
     def test_recovery_snapshot_refreshes_orders_and_exposes_unknown_state(self) -> None:
