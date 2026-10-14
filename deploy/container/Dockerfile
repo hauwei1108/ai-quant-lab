@@ -70,7 +70,7 @@ FROM runtime-os-base AS zlib-rpm-build
 ARG ZLIB_VERSION=1.3.2
 ARG ZLIB_SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
 RUN microdnf -y --setopt=install_weak_deps=0 install \
-      gcc make rpm-build curl tar gzip patch findutils && \
+      gcc make rpm-build curl-minimal tar gzip patch findutils && \
     microdnf clean all && \
     install -d /root/rpmbuild/SOURCES /root/rpmbuild/SPECS \
       /root/rpmbuild/BUILD /root/rpmbuild/BUILDROOT /root/rpmbuild/RPMS /root/rpmbuild/SRPMS
