@@ -51,14 +51,49 @@ COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
-FROM python:3.14.7-slim-trixie@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d AS runtime-python-base
-# Debian 13 backports the OpenSSL DTLS/QUIC fixes. Refresh its signed security
-# packages on every release; a cached apt layer is not a current security check.
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends ca-certificates tzdata \
-      libgomp1 libstdc++6 libatomic1 bash jq passwd && \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge '3.5.7-1~deb13u3' && \
-    rm -rf /var/lib/apt/lists/*
+FROM registry.access.redhat.com/ubi9/python-314-minimal@sha256:638914ba78de063c53cb179342518a0b39abe910cc7d36d8a434b7c4d4fa81fd AS runtime-os-base
+USER 0
+# Discard the builder image's automatic /opt/app-root activation. The Runtime
+# owns one explicit /opt/venv and does not retain the image's pip environment.
+ENV BASH_ENV="" ENV="" PROMPT_COMMAND="" APP_ROOT="" HOME=/root \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /root
+# Refresh signed UBI packages for each candidate. ECR still gates the exact
+# ARM64 child, while the targeted zlib probe covers a vendor-advisory gap.
+RUN microdnf -y update && \
+    microdnf -y --setopt=install_weak_deps=0 install \
+      ca-certificates tzdata libgomp libstdc++ libatomic bash jq shadow-utils && \
+    microdnf clean all && \
+    rm -rf /opt/app-root /usr/libexec/s2i
+
+FROM runtime-os-base AS zlib-rpm-build
+ARG ZLIB_VERSION=1.3.2
+ARG ZLIB_SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+RUN microdnf -y --setopt=install_weak_deps=0 install \
+      gcc make rpm-build curl tar gzip patch findutils && \
+    microdnf clean all && \
+    install -d /root/rpmbuild/SOURCES /root/rpmbuild/SPECS \
+      /root/rpmbuild/BUILD /root/rpmbuild/BUILDROOT /root/rpmbuild/RPMS /root/rpmbuild/SRPMS
+COPY deploy/container/zlib/zlib.spec /root/rpmbuild/SPECS/zlib.spec
+COPY deploy/container/zlib/zlib-1.3.2-cve-2026-85091.patch /root/rpmbuild/SOURCES/zlib-1.3.2-cve-2026-85091.patch
+RUN curl --fail --silent --show-error --location \
+      "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" \
+      --output "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" && \
+    printf '%s  %s\n' "$ZLIB_SHA256" "/root/rpmbuild/SOURCES/zlib-${ZLIB_VERSION}.tar.gz" | sha256sum --check && \
+    rpmbuild -bb /root/rpmbuild/SPECS/zlib.spec && \
+    install -d /out && \
+    package=$(find /root/rpmbuild/RPMS -type f -name 'zlib-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*') && \
+    test "$(printf '%s\n' "$package" | sed '/^$/d' | wc -l)" -eq 1 && \
+    install -m 0644 "$package" /out/zlib-patched.rpm
+
+FROM runtime-os-base AS runtime-python-base
+COPY --from=zlib-rpm-build /out/zlib-patched.rpm /tmp/zlib-patched.rpm
+RUN --mount=type=bind,source=tests/cloud/verify_zlib_error_state.py,target=/tmp/verify_zlib_error_state.py,readonly \
+    rpm -Uvh --replacepkgs /tmp/zlib-patched.rpm && \
+    rm -f /tmp/zlib-patched.rpm && \
+    /sbin/ldconfig && \
+    /usr/bin/python3.14 -B /tmp/verify_zlib_error_state.py && \
+    rpm -q zlib
 
 FROM runtime-python-base AS python-deps
 
@@ -67,7 +102,7 @@ ARG PYYAML_VERSION=6.0.2
 COPY tools/research-requirements.txt /research-requirements.txt
 # Use the official ARM64/glibc wheel; source compilation is not an implicit
 # fallback for a missing or incompatible research dependency.
-RUN python3.14 -m venv /opt/venv && \
+RUN /usr/bin/python3.14 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir \
       "PyYAML==${PYYAML_VERSION}" --only-binary=duckdb -r /research-requirements.txt && \
     /opt/venv/bin/python -m pip uninstall --yes pip && \
@@ -103,6 +138,20 @@ RUN npm install --global --ignore-scripts "@openai/codex@${CODEX_VERSION}" && \
     npm install --global --ignore-scripts "@openai/codex-responses-api-proxy@${CODEX_VERSION}" && \
     codex-responses-api-proxy --help >/dev/null && \
     codex --version
+# The npm launchers only dispatch official native executables. Preserve the
+# complete Codex resource layout, but keep Node's bundled libraries out of the
+# service image. Resolve the platform package exactly as the npm launcher does.
+RUN native_root=$(node -p "require('path').join(require('path').dirname(require.resolve('@openai/codex-linux-arm64/package.json', {paths: ['/usr/local/lib/node_modules/@openai/codex']})), 'vendor/aarch64-unknown-linux-musl')") && \
+    install -d /out && \
+    cp -a "$native_root" /out/codex && \
+    install -m 0755 /usr/local/lib/node_modules/@openai/codex-responses-api-proxy/vendor/aarch64-unknown-linux-musl/codex-responses-api-proxy/codex-responses-api-proxy /out/codex-responses-api-proxy && \
+    test -x /out/codex/bin/codex-code-mode-host && \
+    test -x /out/codex/codex-resources/bwrap && \
+    test -x /out/codex/codex-resources/zsh/bin/zsh && \
+    test -x /out/codex/codex-path/rg && \
+    test -f /out/codex/codex-package.json && \
+    test "$(/out/codex/bin/codex --version)" = "codex-cli ${CODEX_VERSION}" && \
+    /out/codex-responses-api-proxy --help >/dev/null
 
 FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS component-base
 
@@ -125,17 +174,15 @@ ENTRYPOINT ["/opt/aiql/bin/aiql-dashboard"]
 FROM runtime-python-base AS runtime
 LABEL org.aiql.component=runtime
 USER 0
-# The running service never installs packages. Remove both copies of the pip
-# installer and the bootstrap wheel instead of shipping vulnerable vendored HTTP.
-RUN python3.14 -m pip uninstall --yes pip && \
-    python3.14 -c "import pathlib,shutil,sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path('stdlib'))/'ensurepip')"
+# The running service never installs packages. Remove the bootstrap module;
+# the inherited S2I pip environment was removed in runtime-os-base.
+RUN /usr/bin/python3.14 -c "import pathlib,shutil,sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path('stdlib'))/'ensurepip')"
 RUN groupadd --gid 10001 aiql && \
     useradd --uid 10001 --gid aiql --create-home --home-dir /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
-COPY --from=codex-deps /usr/local/bin/node /usr/local/bin/node
-COPY --from=codex-deps /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
-RUN ln -s ../lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
-RUN ln -s ../lib/node_modules/@openai/codex-responses-api-proxy/bin/codex-responses-api-proxy.js /usr/local/bin/codex-responses-api-proxy
+COPY --from=codex-deps /out/codex/ /opt/codex/
+COPY --from=codex-deps /out/codex-responses-api-proxy /usr/local/bin/codex-responses-api-proxy
+RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex
 
 RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
     install -d -m 0755 /opt/aiql/host-broker/wheelhouse /opt/aiql/host-control
@@ -172,7 +219,7 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
 
 USER 10001:10001
 RUN python -c "import duckdb,importlib.util,ssl; assert duckdb.sql('select 1').fetchone() == (1,); assert importlib.util.find_spec('pip') is None; assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; print(ssl.OPENSSL_VERSION)" && \
-    node --version && codex --version && codex-responses-api-proxy --help >/dev/null
+    ! command -v node && codex --version && codex-responses-api-proxy --help >/dev/null
 ENTRYPOINT ["/opt/aiql/bin/entrypoint"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD ["/bin/sh", "-c", "quant-cloud-runtime check --environment \"$AIQL_ENVIRONMENT\" --db \"$AIQL_DB_PATH\" >/dev/null"]

@@ -245,6 +245,31 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", self.template_text)
         self.assertNotIn("target=/run/secrets/SHIOAJI_SECRET_KEY", self.template_text)
 
+    def test_runtime_base_builds_and_exercises_the_upstream_zlib_fix(self) -> None:
+        patch = (ROOT / "deploy/container/zlib/zlib-1.3.2-cve-2026-85091.patch").read_text(encoding="utf-8")
+        spec = (ROOT / "deploy/container/zlib/zlib.spec").read_text(encoding="utf-8")
+        self.assertIn("ubi9/python-314-minimal@sha256:638914ba", self.dockerfile)
+        self.assertIn("bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16", self.dockerfile)
+        self.assertIn("df84af25dc1942490e1d1c899a07619152a46148", patch)
+        self.assertIn("state->strm.avail_in = 0", patch)
+        self.assertIn("CVE-2026-85091", spec)
+        self.assertIn("%{_libdir}/libz.so", spec)
+        self.assertIn("%{_libdir}/pkgconfig", spec)
+        self.assertIn("rpm -Uvh --replacepkgs /tmp/zlib-patched.rpm", self.dockerfile)
+        self.assertIn("verify_zlib_error_state.py", self.dockerfile)
+        self.assertIn("runtime-os-base,zlib-rpm-build,runtime-python-base", self.workflow)
+
+    def test_runtime_excludes_node_and_preserves_official_codex_resources(self) -> None:
+        runtime = self.dockerfile.split("FROM runtime-python-base AS runtime\n", 1)[1]
+        self.assertNotIn("node_modules", runtime)
+        self.assertNotIn("/usr/local/bin/node", runtime)
+        self.assertIn("! command -v node", runtime)
+        self.assertIn("COPY --from=codex-deps /out/codex/ /opt/codex/", runtime)
+        self.assertIn("codex --version && codex-responses-api-proxy --help", runtime)
+        for asset in ("bin/codex-code-mode-host", "codex-resources/bwrap", "codex-resources/zsh/bin/zsh", "codex-path/rg"):
+            self.assertIn("test -x /out/codex/" + asset, self.dockerfile)
+        self.assertIn("test -f /out/codex/codex-package.json", self.dockerfile)
+
     def test_github_oidc_releases_exact_digest_only_when_explicitly_dispatched(self) -> None:
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertNotIn("\n  push:\n", self.workflow)

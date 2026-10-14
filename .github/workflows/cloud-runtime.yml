@@ -90,7 +90,7 @@ jobs:
           file: deploy/container/Dockerfile
           platforms: linux/arm64
           target: python-deps
-          no-cache-filters: runtime-python-base
+          no-cache-filters: runtime-os-base,zlib-rpm-build,runtime-python-base
           load: true
           tags: aiql-research-dependency-check:local
           cache-from: type=gha,scope=research-python
@@ -120,7 +120,7 @@ jobs:
           file: deploy/container/Dockerfile
           platforms: linux/arm64
           target: ${{ inputs.component }}
-          no-cache-filters: ${{ inputs.component == 'runtime' && 'runtime-python-base' || '' }}
+          no-cache-filters: ${{ inputs.component == 'runtime' && 'runtime-os-base,zlib-rpm-build,runtime-python-base' || '' }}
           cache-from: type=gha,scope=${{ inputs.component }}
           cache-to: type=gha,mode=max,scope=${{ inputs.component }}
           push: true
