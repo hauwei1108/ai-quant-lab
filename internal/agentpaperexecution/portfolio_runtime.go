@@ -223,7 +223,7 @@ func (r *PortfolioRuntime) CloseDayLane(ctx context.Context, input PortfolioDayC
 // keeps the multi-day lane. A completed day session advances the holding clock;
 // a night close never does.
 func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessionClose) (PortfolioRuntimeResult, error) {
-	if r == nil || !validPortfolioSessionClose(input) {
+	if r == nil || !validPortfolioSessionClose(input) || input.ClosedAt.After(r.caller.config.Now()) {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
 	ledger, err := r.caller.CancelPending(ctx)
@@ -251,9 +251,13 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	}
 	aged := false
 	if input.Session == multidaypaper.DaySession {
+		day, _ := time.ParseInLocation(time.DateOnly, input.TradingDate, agentTaipei())
+		window, _ := input.Calendar.Window(day, string(multidaypaper.DaySession))
 		updated, recordErr := r.caller.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{
 			ReleaseID: r.caller.config.ReleaseID, CycleID: r.caller.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "completed_trading_date", SourceSHA256: r.caller.config.SourceSHA256,
-			At: input.ClosedAt, TradingDate: input.TradingDate, SessionClosedAt: input.ClosedAt,
+			// The market boundary ages existing lots; the event timestamp records
+			// when reconciliation actually completed, including delayed work.
+			At: r.caller.config.Now(), TradingDate: input.TradingDate, SessionClosedAt: window.CloseAt,
 		})
 		if recordErr != nil {
 			return runtimeResult("holding_clock_failed", ledger, false), recordErr
@@ -358,7 +362,11 @@ func validPortfolioSessionClose(input PortfolioSessionClose) bool {
 	local := input.ClosedAt.In(agentTaipei())
 	switch input.Session {
 	case multidaypaper.DaySession:
-		return local.Format(time.DateOnly) == input.TradingDate && local.Hour() == 13 && local.Minute() == 45
+		if input.Calendar == nil {
+			return false
+		}
+		window, windowErr := input.Calendar.Window(day, "day")
+		return windowErr == nil && local.Format(time.DateOnly) == input.TradingDate && !local.Before(window.CloseAt) && local.Hour() < 15
 	case multidaypaper.NightSession:
 		if input.Calendar == nil {
 			return false

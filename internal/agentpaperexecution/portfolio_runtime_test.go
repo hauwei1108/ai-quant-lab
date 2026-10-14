@@ -15,7 +15,8 @@ import (
 )
 
 func TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane(t *testing.T) {
-	at := time.Date(2026, 9, 23, 13, 43, 0, 0, taipei())
+	at := time.Date(2026, 9, 23, 13, 45, 0, 0, taipei())
+	calendar := loadAgentCalendar(t)
 	contract := "TMF202610"
 	day := portfolioHeldPosition("day-position", multidaypaper.DayLane, "day-strategy", contract, 4_000, at.Add(-4*time.Hour), 1)
 	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", contract, 6_000, at.AddDate(0, 0, -3), 20)
@@ -38,7 +39,7 @@ func TestPortfolioRuntimeDayClosePreservesAndAgesMultiDayLane(t *testing.T) {
 	}
 	result, err := runtime.EndSession(context.Background(), PortfolioSessionClose{
 		Session: multidaypaper.DaySession, TradingDate: "2026-09-23", ClosedAt: time.Date(2026, 9, 23, 13, 45, 0, 0, taipei()),
-		ClientOrderID: "portfolio-cycle-exit", Risk: portfolioCloseRequest(t, day.Risk),
+		ClientOrderID: "portfolio-cycle-exit", Risk: portfolioCloseRequest(t, day.Risk), Calendar: &calendar,
 	})
 	if err != nil || result.State != "session_closed" || !result.DayLaneFlat || !result.MultiDayHeld || result.PendingOrder || !result.TradingDayAged {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -73,6 +74,40 @@ func TestPortfolioRuntimeNightCloseUsesExchangeDateAndDoesNotAgeMultiDayLane(t *
 	invalid := closedAt.Add(-time.Minute)
 	if _, err = runtime.EndSession(context.Background(), PortfolioSessionClose{Session: multidaypaper.NightSession, TradingDate: "2026-09-21", ClosedAt: invalid, Calendar: &calendar}); err == nil {
 		t.Fatal("night session closed before the historical 04:50 primary boundary")
+	}
+}
+
+func TestPortfolioRuntimeLateDayCloseKeepsMarketBoundaryAndRealEventTime(t *testing.T) {
+	calendar := loadAgentCalendar(t)
+	at := time.Date(2026, 9, 23, 14, 10, 0, 0, taipei())
+	marketClose := time.Date(2026, 9, 23, 13, 45, 0, 0, taipei())
+	multi := portfolioHeldPosition("multi-position", multidaypaper.MultiDayLane, "multi-strategy", "TMF202610", 6_000, at.AddDate(0, 0, -3), 20)
+	multi.Risk.HoldingTradingDays = 3
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 4, State: multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{multi}, AccountHighWaterTWD: 250_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{
+		portfolioSnapshot(at, 250_000, map[string]int{"TMF202610": 1}),
+		portfolioSnapshot(at, 250_000, map[string]int{"TMF202610": 1}),
+	}}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "portfolio-cycle", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	input := PortfolioSessionClose{Session: multidaypaper.DaySession, TradingDate: "2026-09-23", ClosedAt: at, Calendar: &calendar}
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := runtime.EndSession(context.Background(), input)
+		if err != nil || result.State != "session_closed" || !result.MultiDayHeld || store.ledger.State.Book().MultiDay.HoldingTradingDays != 4 || result.TradingDayAged != (attempt == 0) {
+			t.Fatalf("late/repeated close: %+v %v", result, err)
+		}
+		if !store.lastUpdate.SessionClosedAt.Equal(marketClose) || !store.lastUpdate.At.Equal(at) {
+			t.Fatalf("market boundary and actual event time were conflated: %+v", store.lastUpdate)
+		}
+	}
+	for _, invalid := range []time.Time{marketClose.Add(-time.Second), at.Add(time.Hour), at.AddDate(0, 0, 1)} {
+		input.ClosedAt = invalid
+		if _, err := runtime.EndSession(context.Background(), input); err == nil {
+			t.Fatal("accepted premature, future, or next-session completion")
+		}
 	}
 }
 

@@ -35,9 +35,12 @@ type PortfolioProgramContext struct {
 	path                   string
 	sha256                 string
 	strategies             map[string]PortfolioRuntimeContext
+	riskReducingOnly       bool
 }
 
 func (c PortfolioProgramContext) SHA256() string { return c.sha256 }
+
+func (c PortfolioProgramContext) RiskReducingOnly() bool { return c.riskReducingOnly }
 
 func (c PortfolioProgramContext) StrategyKeys() map[string]bool {
 	keys := make(map[string]bool, len(c.strategies))
@@ -62,6 +65,17 @@ func (c PortfolioProgramContext) OwnsTask(taskID string) bool {
 }
 
 func LoadActivePortfolioProgramContext(path, repositoryRoot, runningImageDigest string, now time.Time) (PortfolioProgramContext, error) {
+	return loadPortfolioProgramContext(path, repositoryRoot, runningImageDigest, now, false)
+}
+
+// LoadPortfolioProgramForRiskReduction retains every binding check except the
+// upper lease deadline. Expiry stops new risk, not closure of an owned lot.
+// Callers must use the resulting scope to construct a close-only Broker.
+func LoadPortfolioProgramForRiskReduction(path, repositoryRoot, runningImageDigest string, now time.Time) (PortfolioProgramContext, error) {
+	return loadPortfolioProgramContext(path, repositoryRoot, runningImageDigest, now, true)
+}
+
+func loadPortfolioProgramContext(path, repositoryRoot, runningImageDigest string, now time.Time, riskReducingOnly bool) (PortfolioProgramContext, error) {
 	root, rootErr := filepath.Abs(repositoryRoot)
 	target, targetErr := filepath.Abs(path)
 	relative, relErr := filepath.Rel(root, target)
@@ -74,7 +88,7 @@ func LoadActivePortfolioProgramContext(path, repositoryRoot, runningImageDigest 
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	var value PortfolioProgramContext
-	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || !portfolioImagePattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest || now.IsZero() || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
+	if decodeStrictPortfolioJSON(raw, &value) != nil || value.SchemaVersion != 1 || value.ContextID != "tmf-portfolio-program" || value.Version != "1.0.0" || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || !portfolioIdentifierPattern.MatchString(value.TaskID) || !portfolioIdentifierPattern.MatchString(value.OperationalReleaseID) || !portfolioImagePattern.MatchString(value.ExactImageDigest) || value.ExactImageDigest != runningImageDigest || now.IsZero() || value.NotBefore.IsZero() || value.ExpiresAt.IsZero() || now.Before(value.NotBefore) || !riskReducingOnly && !now.Before(value.ExpiresAt) || !value.NotBefore.Before(value.ExpiresAt) || len(value.StrategyContexts) == 0 || len(value.StrategyContexts) > 7 || !value.Simulation || !value.BrokerOrders || value.AutomationInitialState != "ACTIVE" || value.LiveEffect != "none" {
 		return PortfolioProgramContext{}, ErrInvalidRequest
 	}
 	value.strategies = make(map[string]PortfolioRuntimeContext, len(value.StrategyContexts))
@@ -98,10 +112,14 @@ func LoadActivePortfolioProgramContext(path, repositoryRoot, runningImageDigest 
 		value.strategies[key] = strategy
 	}
 	value.path, value.sha256 = path, digestPortfolioBytes(raw)
+	value.riskReducingOnly = riskReducingOnly
 	return value, nil
 }
 
 func LoadPortfolioSignalForProgram(path string, program PortfolioProgramContext, now time.Time) (PortfolioRuntimeContext, PortfolioSignal, error) {
+	if program.riskReducingOnly {
+		return PortfolioRuntimeContext{}, PortfolioSignal{}, ErrInvalidRequest
+	}
 	raw, err := readStrictPortfolioJSON(path, 32*1024)
 	if err != nil {
 		return PortfolioRuntimeContext{}, PortfolioSignal{}, ErrInvalidRequest

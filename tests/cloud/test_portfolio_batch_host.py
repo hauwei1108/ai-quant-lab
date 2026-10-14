@@ -4,6 +4,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,22 +18,24 @@ def function(name):
 
 @unittest.skipUnless(os.name == "posix", "Host dispatch runs on Linux")
 class PortfolioHostBatchTests(unittest.TestCase):
-    def run_host(self, action, clock, *, fail=""):
+    def run_host(self, action, clock, *, fail="", after_call=""):
         with tempfile.TemporaryDirectory() as temporary:
             gate = Path(temporary)/"gate"
             trace = Path(temporary)/"calls"
             trace.touch()
-            script = "\n".join(function(name) for name in ("portfolio_tick", "portfolio_poll_once", "portfolio_close_day", "portfolio_failure_safety"))
+            clock_path = Path(temporary)/"clock"
+            clock_path.write_text(clock)
+            script = "\n".join(function(name) for name in ("portfolio_tick", "portfolio_finish_day_if_due", "portfolio_poll_once", "portfolio_close_day", "portfolio_failure_safety"))
             script = f'''set -euo pipefail
 RECOVERY_GATE={shlex.quote(str(gate))}
 TRACE={shlex.quote(str(trace))}
 PORTFOLIO_PAPER_TIMER_UNITS=(aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer)
-date() {{ printf '%s' {shlex.quote(clock)}; }}
+date() {{ cat {shlex.quote(str(clock_path))}; }}
 portfolio_exchange_date() {{ printf '2026-10-13'; }}
-portfolio_runtime_call() {{ printf 'runtime %s\\n' "$*" >>"$TRACE"; test "$1" != {shlex.quote(fail or '_')}; }}
+portfolio_runtime_call() {{ printf 'runtime %s\\n' "$*" >>"$TRACE"; if test -n {shlex.quote(after_call)}; then printf '%s' {shlex.quote(after_call)} >{shlex.quote(str(clock_path))}; fi; test "$1" != {shlex.quote(fail or '_')}; }}
 portfolio_day_open() {{ printf 'runtime open-daily\\n' >>"$TRACE"; }}
 portfolio_night_open() {{ printf 'runtime night-open\\n' >>"$TRACE"; }}
-portfolio_finalize_session() {{ printf 'runtime close-session %s\\n' "$1" >>"$TRACE"; }}
+portfolio_finalize_session() {{ printf 'runtime close-session %s\\n' "$1" >>"$TRACE"; test close-session != {shlex.quote(fail or '_')}; }}
 systemctl() {{ printf 'systemctl %s\\n' "$*" >>"$TRACE"; }}
 {script}
 {action}
@@ -45,7 +48,7 @@ systemctl() {{ printf 'systemctl %s\\n' "$*" >>"$TRACE"; }}
             "08:47":"open-daily", "08:48":"poll-risk day 2026-10-13", "11:00":"poll-risk day 2026-10-13",
             "13:43":"close-day day 2026-10-13 --close-reason session_end",
             "13:44":"close-day day 2026-10-13 --close-reason safety_flatten",
-            "13:45":"close-session day", "14:00":"", "15:00":"night-open",
+            "13:45":"close-session day", "14:00":"close-session day", "15:00":"night-open",
             "23:59":"poll-risk night 2026-10-13", "00:01":"poll-risk night 2026-10-13",
             "04:50":"close-day night 2026-10-13 --close-reason session_end",
             "04:52":"close-day night 2026-10-13 --close-reason session_end",
@@ -67,6 +70,79 @@ systemctl() {{ printf 'systemctl %s\\n' "$*" >>"$TRACE"; }}
                 self.assertIn("runtime close-day day 2026-10-13 --close-reason safety_flatten",trace)
                 self.assertIn("runtime reconcile day 2026-10-13",trace)
                 self.assertIn("systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer",trace)
+
+    def test_delayed_dispatch_and_poll_catch_up_to_day_close(self):
+        for clock, after_call, expected in (
+            ("13:46", "", "runtime close-session day"),
+            ("14:00", "", "runtime close-session day"),
+            ("13:42", "13:44", "runtime close-day day 2026-10-13 --close-reason safety_flatten"),
+            ("13:42", "13:46", "runtime close-session day"),
+            ("13:43", "13:46", "runtime close-session day"),
+        ):
+            with self.subTest(clock=clock, after_call=after_call):
+                result, gate, trace = self.run_host("portfolio_tick", clock, after_call=after_call)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, trace)
+                self.assertFalse(gate)
+
+    def test_failed_poll_is_not_hidden_by_catchup(self):
+        result, _, trace = self.run_host("portfolio_tick", "13:42", fail="poll-risk", after_call="13:46")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("close-session", trace)
+        result, _, trace = self.run_host("portfolio_tick", "13:46", fail="close-session")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("close-session", trace)
+        result, _, trace = self.run_host("portfolio_tick", "13:43", fail="close-day", after_call="13:46")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("close-session", trace)
+
+    def test_day_tick_lock_contention_fails_before_the_close_window_is_lost(self):
+        import fcntl
+        start = SOURCE.index("  portfolio-tick|portfolio-day-open|portfolio-night-open|portfolio-poll|portfolio-close|portfolio-finalize)")
+        guard = SOURCE[start:].split("\n    ;;", 1)[0].split("\n", 1)[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock = root/"runtime.lock"
+            trace = root/"trace"
+            with lock.open("w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                script = f'''set -euo pipefail
+action=portfolio-tick
+PORTFOLIO_RUNTIME_LOCK={shlex.quote(str(lock))}
+RECOVERY_GATE={shlex.quote(str(root/"absent-gate"))}
+date() {{ printf '13:42'; }}
+require_healthy_paper() {{ printf 'called' >{shlex.quote(str(trace))}; }}
+{guard}
+'''
+                started = time.monotonic()
+                result = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertGreaterEqual(time.monotonic()-started, 9)
+                self.assertFalse(trace.exists(), "timed-out tick continued toward Runtime")
+
+    def test_watchdog_deadline_is_limited_to_the_existing_day_window(self):
+        service = SOURCE.split("cat >/etc/systemd/system/aiql-portfolio-paper-tick.service <<'UNIT'", 1)[1].split("\nUNIT", 1)[0]
+        precheck = next(line.split("=", 1)[1] for line in service.splitlines() if line.startswith("ExecStartPre="))
+        command = shlex.split(precheck)
+        # systemd expands these escapes before passing the single script arg.
+        script = command[2].replace("$$", "$").replace("%%", "%")
+        for clock, bounded in (("08:47", True), ("13:44", True), ("13:45", False), ("15:00", False), ("04:50", False)):
+            with self.subTest(clock=clock), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                trace = root/"trace"
+                for name, body in {
+                    "date": f"printf '%s' {shlex.quote(clock)}",
+                    "timeout": 'printf "timeout %s\\n" "$*" >>"$TRACE"; shift 3; exec "$@"',
+                    "watchdog": 'printf "healthy\\n" >>"$TRACE"',
+                }.items():
+                    path = root/name
+                    path.write_text("#!/bin/bash\nset -euo pipefail\n"+body+"\n")
+                    path.chmod(0o700)
+                result = subprocess.run([command[0], command[1], script.replace("/usr/local/bin/aiql-watchdog", shlex.quote(str(root/"watchdog")))], env={"PATH": str(root)+":/usr/bin:/bin", "TRACE": str(trace)}, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = trace.read_text()
+                self.assertEqual("timeout --signal=TERM --kill-after=2s 30s" in output, bounded)
+                self.assertEqual(output.count("healthy"), 1)
 
 
 if __name__=="__main__":

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -174,8 +175,8 @@ func reconcilePortfolio(ctx context.Context, config portfolioActiveConfig) (map[
 	})
 }
 
-func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
-	program, err := loadActivePortfolioConfig(config)
+func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
+	program, err := loadPortfolioConfig(config, true)
 	if err != nil || newBroker == nil {
 		return nil, activePortfolioError(err)
 	}
@@ -183,11 +184,12 @@ func reconcilePortfolioWithBroker(ctx context.Context, config portfolioActiveCon
 	if err != nil {
 		return nil, err
 	}
-	store, _, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
+	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
+	defer cleanupPortfolioBroker(broker, &resultErr)
 	ledger, err := runtime.Reconcile(ctx)
 	if err != nil {
 		return nil, err
@@ -248,16 +250,17 @@ func closePortfolioDay(ctx context.Context, config portfolioActiveConfig) (map[s
 	})
 }
 
-func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
-	program, session, _, cycleID, err := loadActivePortfolioSession(config)
+func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
+	program, session, _, cycleID, err := loadPortfolioSession(config, true)
 	if err != nil || newBroker == nil || config.CloseReason != "strategy_exit" && config.CloseReason != "session_end" && config.CloseReason != "safety_flatten" {
 		return nil, activePortfolioError(err)
 	}
-	store, _, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
+	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
+	defer cleanupPortfolioBroker(broker, &resultErr)
 	ledger, found, err := store.PortfolioLedger(ctx)
 	if err != nil || !found {
 		if err != nil {
@@ -284,16 +287,17 @@ func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConf
 	return activePortfolioOutput(program, result, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
 }
 
-func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
-	program, session, calendar, cycleID, err := loadActivePortfolioSession(config)
+func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (output map[string]any, resultErr error) {
+	program, session, calendar, cycleID, err := loadPortfolioSession(config, true)
 	if err != nil || newBroker == nil {
 		return nil, activePortfolioError(err)
 	}
-	store, _, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
+	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
+	defer cleanupPortfolioBroker(broker, &resultErr)
 	closeInput := agentpaperexecution.PortfolioSessionClose{Session: session, TradingDate: config.TradingDate, ClosedAt: config.Now().In(portfolioTaipei()), Calendar: &calendar}
 	ledger, found, err := store.PortfolioLedger(ctx)
 	if err != nil {
@@ -358,6 +362,10 @@ func portfolioStatus(ctx context.Context, config portfolioActiveConfig) (map[str
 }
 
 func loadActivePortfolioConfig(config portfolioActiveConfig) (agentpaperexecution.PortfolioProgramContext, error) {
+	return loadPortfolioConfig(config, false)
+}
+
+func loadPortfolioConfig(config portfolioActiveConfig, riskReducingOnly bool) (agentpaperexecution.PortfolioProgramContext, error) {
 	if config.RepositoryRoot == "" || config.DBPath == "" || config.ProgramContextPath == "" || config.Now == nil {
 		return agentpaperexecution.PortfolioProgramContext{}, fmt.Errorf("active portfolio configuration is incomplete")
 	}
@@ -365,11 +373,18 @@ func loadActivePortfolioConfig(config portfolioActiveConfig) (agentpaperexecutio
 	if image == "" {
 		image = os.Getenv("AIQL_IMAGE_DIGEST")
 	}
+	if riskReducingOnly {
+		return agentpaperexecution.LoadPortfolioProgramForRiskReduction(config.ProgramContextPath, config.RepositoryRoot, image, config.Now())
+	}
 	return agentpaperexecution.LoadActivePortfolioProgramContext(config.ProgramContextPath, config.RepositoryRoot, image, config.Now())
 }
 
 func loadActivePortfolioSession(config portfolioActiveConfig) (agentpaperexecution.PortfolioProgramContext, multidaypaper.Session, tradingcalendar.Calendar, string, error) {
-	program, err := loadActivePortfolioConfig(config)
+	return loadPortfolioSession(config, false)
+}
+
+func loadPortfolioSession(config portfolioActiveConfig, riskReducingOnly bool) (agentpaperexecution.PortfolioProgramContext, multidaypaper.Session, tradingcalendar.Calendar, string, error) {
+	program, err := loadPortfolioConfig(config, riskReducingOnly)
 	if err != nil {
 		return program, "", tradingcalendar.Calendar{}, "", err
 	}
@@ -394,7 +409,7 @@ func activePortfolioRuntime(ctx context.Context, config portfolioActiveConfig, p
 		_ = store.Close()
 		return nil, nil, nil, err
 	}
-	broker, err := newBroker(agentpaperexecution.ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: filepath.Join(config.RepositoryRoot, "workspace"), CycleID: cycleID, TaskID: program.TaskID, Now: config.Now})
+	broker, err := newBroker(agentpaperexecution.ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: filepath.Join(config.RepositoryRoot, "workspace"), CycleID: cycleID, TaskID: program.TaskID, Now: config.Now, RiskReducingOnly: program.RiskReducingOnly()})
 	if err != nil {
 		_ = store.Close()
 		return nil, nil, nil, err
@@ -422,14 +437,22 @@ func activePortfolioRuntime(ctx context.Context, config portfolioActiveConfig, p
 	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: program.OperationalReleaseID, CycleID: cycleID, SourceSHA256: program.SHA256(), Broker: broker, Store: store, Now: config.Now, ObserveSnapshotRead: observeRead})
 	if err != nil {
 		_ = store.Close()
+		cleanupPortfolioBroker(broker, &err)
 		return nil, nil, nil, err
 	}
 	runtime, err := agentpaperexecution.NewPortfolioRuntime(caller)
 	if err != nil {
 		_ = store.Close()
+		cleanupPortfolioBroker(broker, &err)
 		return nil, nil, nil, err
 	}
 	return store, broker, runtime, nil
+}
+
+func cleanupPortfolioBroker(broker agentpaperexecution.Broker, resultErr *error) {
+	if cleanup, ok := broker.(interface{ Cleanup() error }); ok {
+		*resultErr = errors.Join(*resultErr, cleanup.Cleanup())
+	}
 }
 
 func loadPortfolioCalendar(repositoryRoot, tradingDate string) (tradingcalendar.Calendar, error) {

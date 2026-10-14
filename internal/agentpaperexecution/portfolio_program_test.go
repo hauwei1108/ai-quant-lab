@@ -63,11 +63,50 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 	if _, err = LoadActivePortfolioProgramContext(programPath, root, image, now.AddDate(2, 0, 0)); err == nil {
 		t.Fatal("expired program remained active")
 	}
+	safety, err := LoadPortfolioProgramForRiskReduction(programPath, root, image, now.AddDate(2, 0, 0))
+	if err != nil || !safety.RiskReducingOnly() || safety.SHA256() != program.SHA256() || program.RiskReducingOnly() {
+		t.Fatalf("expiry changed the frozen binding or opened the safety scope: %+v %v", safety, err)
+	}
+	for _, at := range []time.Time{{}, now.Add(-2 * time.Hour)} {
+		if _, err := LoadPortfolioProgramForRiskReduction(programPath, root, image, at); err == nil {
+			t.Fatal("safety loader accepted an unknown or pre-authority time")
+		}
+	}
+	if _, err := LoadPortfolioProgramForRiskReduction(programPath, root, image+"0", now); err == nil {
+		t.Fatal("safety loader accepted another image")
+	}
+	programRaw, _ := os.ReadFile(programPath)
+	for name, mutate := range map[string]func(*PortfolioProgramContext){
+		"live":           func(c *PortfolioProgramContext) { c.Mode = "live" },
+		"inactive":       func(c *PortfolioProgramContext) { c.Status = "inactive" },
+		"simulation_off": func(c *PortfolioProgramContext) { c.Simulation = false },
+		"live_effect":    func(c *PortfolioProgramContext) { c.LiveEffect = "orders" },
+		"strategy_hash":  func(c *PortfolioProgramContext) { c.StrategyContexts[0].SHA256 = "bad" },
+		"invalid_lease":  func(c *PortfolioProgramContext) { c.ExpiresAt = c.NotBefore },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var invalid PortfolioProgramContext
+			if err := json.Unmarshal(programRaw, &invalid); err != nil {
+				t.Fatal(err)
+			}
+			mutate(&invalid)
+			writePortfolioJSON(t, programPath, invalid)
+			if _, err := LoadPortfolioProgramForRiskReduction(programPath, root, image, now); err == nil {
+				t.Fatal("safety scope relaxed a binding other than expiry")
+			}
+		})
+	}
+	if err := os.WriteFile(programPath, programRaw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	signalPath := filepath.Join(root, "signal.json")
 	writePortfolioJSON(t, signalPath, PortfolioSignal{SchemaVersion: 1, StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, TradingDate: "2026-09-23", ContractID: "TMF202610", Side: Buy, ObservedAt: now.Add(-time.Minute), Regime: "Sideway", RegimeConfidence: .8, Simulation: true, LiveEffect: "none"})
 	selected, signal, err := LoadPortfolioSignalForProgram(signalPath, program, now)
 	if err != nil || selected.StrategyID != strategy.StrategyID || signal.ContractID != "TMF202610" {
 		t.Fatalf("selected=%+v signal=%+v err=%v", selected, signal, err)
+	}
+	if _, _, err := LoadPortfolioSignalForProgram(signalPath, safety, now); err == nil {
+		t.Fatal("risk reduction scope admitted a new strategy Signal")
 	}
 
 	strategy.Status = "rehearsal"
@@ -77,5 +116,8 @@ func TestActivePortfolioProgramBindsOnlyExactActiveStrategyContexts(t *testing.T
 	writePortfolioJSON(t, strategyPath, strategy)
 	if _, err = LoadActivePortfolioProgramContext(programPath, root, image, now); err == nil {
 		t.Fatal("changed or rehearsal strategy Context remained active through the program")
+	}
+	if _, err = LoadPortfolioProgramForRiskReduction(programPath, root, image, now); err == nil {
+		t.Fatal("safety loader accepted a changed strategy Context")
 	}
 }
