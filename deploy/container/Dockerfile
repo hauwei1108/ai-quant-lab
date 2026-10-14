@@ -51,11 +51,14 @@ COPY --from=dashboard-ui-build /out/dashboard-web/ /src/internal/dashboard/web/
 RUN go test ./internal/dashboard ./cmd/aiql-dashboard && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/aiql-dashboard ./cmd/aiql-dashboard
 
-FROM amazonlinux:2023@sha256:065856aabb1ddab0441f4024dfbba116cc760286858a53ec74e6a1218af979ee AS runtime-python-base
-RUN dnf upgrade --releasever=latest -y && \
-    dnf install --releasever=latest -y python3.14 python3.14-pip ca-certificates tzdata \
-      libgomp libstdc++ libatomic bash jq shadow-utils && \
-    dnf clean all
+FROM python:3.14.7-slim-trixie@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d AS runtime-python-base
+# Debian 13 backports the OpenSSL DTLS/QUIC fixes. Refresh its signed security
+# packages on every release; a cached apt layer is not a current security check.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends ca-certificates tzdata \
+      libgomp1 libstdc++6 libatomic1 bash jq passwd && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge '3.5.7-1~deb13u3' && \
+    rm -rf /var/lib/apt/lists/*
 
 FROM runtime-python-base AS python-deps
 
@@ -67,6 +70,7 @@ COPY tools/research-requirements.txt /research-requirements.txt
 RUN python3.14 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir \
       "PyYAML==${PYYAML_VERSION}" --only-binary=duckdb -r /research-requirements.txt && \
+    /opt/venv/bin/python -m pip uninstall --yes pip && \
     /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
 
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
@@ -121,6 +125,10 @@ ENTRYPOINT ["/opt/aiql/bin/aiql-dashboard"]
 FROM runtime-python-base AS runtime
 LABEL org.aiql.component=runtime
 USER 0
+# The running service never installs packages. Remove both copies of the pip
+# installer and the bootstrap wheel instead of shipping vulnerable vendored HTTP.
+RUN python3.14 -m pip uninstall --yes pip && \
+    python3.14 -c "import pathlib,shutil,sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path('stdlib'))/'ensurepip')"
 RUN groupadd --gid 10001 aiql && \
     useradd --uid 10001 --gid aiql --create-home --home-dir /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv
@@ -163,7 +171,7 @@ ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     AIQL_HEALTH_PATH=/run/aiql/health.json
 
 USER 10001:10001
-RUN python -c "import duckdb; assert duckdb.sql('select 1').fetchone() == (1,)" && \
+RUN python -c "import duckdb,importlib.util,ssl; assert duckdb.sql('select 1').fetchone() == (1,); assert importlib.util.find_spec('pip') is None; assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; print(ssl.OPENSSL_VERSION)" && \
     node --version && codex --version && codex-responses-api-proxy --help >/dev/null
 ENTRYPOINT ["/opt/aiql/bin/entrypoint"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \

@@ -1702,6 +1702,8 @@ run_decision_container() {
 
 activate_daily_release() {
   local release="$1" night_input_request="${2:-}" directory metadata path relative source target expected trading_date program status_output selector_expected selector_actual
+  local keep_paused=false
+  if test "$night_input_request" = keep-paused; then keep_paused=true; night_input_request=""; fi
   [[ "$release" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 2
   directory="/srv/aiql/daily-candidates/$release"
   metadata="$directory/prepared.json"
@@ -1752,6 +1754,12 @@ activate_daily_release() {
   printf '%s' "$status_output" | jq -e '.status=="observed" and .pending_order==false and .day_lane_flat==true and .multi_day_held==false and .simulation==true and .live_effect=="none"' >/dev/null
   if test -n "$night_input_request"; then printf 'AIQL_PAPER_STAGE=night_input_rehearsal\n' >&2; fi
   activate_daily_night_rehearsal "$night_input_request"
+  if test "$keep_paused" = true; then
+    require_portfolio_validation_paused || return 1
+    rm -f "$CONTROL_CONTEXT_HOST"
+    echo "Portfolio Paper configured with all trading timers safely paused"
+    return 0
+  fi
   printf 'AIQL_PAPER_STAGE=enable_timers\n' >&2
   systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
   systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"
@@ -3400,7 +3408,7 @@ case "$action" in
     ;;
   activate-daily)
     { test "$#" -eq 1 || test "$#" -eq 2; } || exit 2
-    if test "$#" -eq 2; then [[ "$2" =~ ^night-input-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2; fi
+    if test "$#" -eq 2; then { test "$2" = keep-paused || [[ "$2" =~ ^night-input-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; } || exit 2; fi
     activate_daily_release "$@"
     ;;
   update-selector)

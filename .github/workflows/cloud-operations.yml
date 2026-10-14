@@ -218,10 +218,13 @@ jobs:
               | "Candidate prepared: release=\(.release_id) image=\(.image_digest) paper_changed=\(.paper_changed)"
             ' <<<"$result" >> "$GITHUB_STEP_SUMMARY"
           elif test "$ACTION" = paper-daily-migrate; then
-            jq -e --arg release "${OBJECT_KEY%%/*}" '
+            jq -e --arg release "${OBJECT_KEY%%/*}" --arg key "$OBJECT_KEY" '
               .stdout | split("\n") | map(select(length > 0)) | last | fromjson
-              | .status == "portfolio_paper_configured" and .release_id == $release
-                and .timers_enabled_active == true and .runtime_started == "not_observed"
+              | .release_id == $release and
+                (if ($key | test("/paused-validation-[0-9]{4}-[0-9]{2}-[0-9]{2}$")) then
+                  .status == "portfolio_paper_configured_paused" and .timers_enabled_active == false and .safe_paused == true and .paper_was_active == false
+                else .status == "portfolio_paper_configured" and .timers_enabled_active == true end)
+                and .runtime_started == "not_observed"
                 and .full_cycle_completed == "not_observed" and .live_effect == "none"
             ' <<<"$result" >/dev/null
             jq -r '

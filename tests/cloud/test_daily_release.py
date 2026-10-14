@@ -194,6 +194,22 @@ def offsession_selector_evidence():
 
 
 class DailyMigrationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("jq"), "jq required")
+    def test_paused_validation_has_a_same_day_explicit_request_and_strict_cloud_receipt(self):
+        at=datetime(2026,10,14,13,0,tzinfo=daily.TAIPEI)
+        self.assertEqual(daily.migration_request("probe/paused-validation-2026-10-14",at),("probe","2026-10-14",False))
+        with self.assertRaises(ValueError):daily.migration_request("probe/paused-validation-2026-10-13",at)
+        source=(ROOT/".github/workflows/cloud-operations.yml").read_text(encoding="utf-8")
+        marker="jq -e --arg release"
+        start=source.index(marker)
+        start=source.index("'",start)+1
+        expression=source[start:source.index("' <<<",start)]
+        value={"status":"portfolio_paper_configured_paused","release_id":"probe","timers_enabled_active":False,"safe_paused":True,"paper_was_active":False,"runtime_started":"not_observed","full_cycle_completed":"not_observed","live_effect":"none"}
+        for mutate,passed in (({},True),({"timers_enabled_active":True},False),({"paper_was_active":True},False),({"safe_paused":False},False)):
+            payload={"stdout":json.dumps({**value,**mutate})}
+            process=subprocess.run(["jq","-e","--arg","release","probe","--arg","key","probe/paused-validation-2026-10-14",expression],input=json.dumps(payload),text=True,capture_output=True,timeout=5)
+            self.assertEqual(process.returncode==0,passed,process.stderr)
+
     def test_candidate_data_counts_survive_bounded_rehearsal_projection(self):
         value=json.loads(active_selector_evidence().split(" ",4)[4])
         value.update(available_candidate_count=3,data_unavailable_candidate_count=1,failed_market_root_count=1)
@@ -409,6 +425,10 @@ class DailyMigrationTests(unittest.TestCase):
         self.crash = False
 
     def call(self, *command, input=None):
+        if command[:2] == ("docker","exec") and "paper-portfolio" in command and any(action in command for action in ("reconcile","status")):
+            self.calls.append(command)
+            self.fail("terminal_reconcile")
+            return json.dumps({"status":"reconciled" if "reconcile" in command else "observed","release_id":self.metadata["release_id"],"program_sha256":self.metadata["portfolio_program_reference"]["sha256"],"day_lane_flat":True,"multi_day_held":False,"pending_order":False,"simulation":True,"live_effect":"none"})
         if command[:2] == ("/usr/local/bin/aiql-host", "release"):
             self.calls.append(command)
             (self.host.deployments / "paper.current").write_text(command[2])
@@ -419,8 +439,11 @@ class DailyMigrationTests(unittest.TestCase):
             self.calls.append(command)
             raw = json.dumps({"daily_context_schema_version": 1, "operational_release_id": command[2]}).encode()
             (self.host.runtime / switcher.CONTEXTS[0]).write_bytes(raw)
-            for unit in switcher.PORTFOLIO:
-                self.timers[unit] = {"UnitFileState": "enabled", "ActiveState": "active"}
+            if command[-1] != "keep-paused":
+                for unit in switcher.PORTFOLIO:
+                    self.timers[unit] = {"UnitFileState": "enabled", "ActiveState": "active"}
+                    self.fail("activate")
+            else:
                 self.fail("activate")
             self.fail("all_timers")
             return ""
@@ -490,6 +513,72 @@ class DailyMigrationTests(unittest.TestCase):
         activation=next(c for c in self.calls if c[:2]==("/usr/local/bin/aiql-agent-paper","activate-daily"))
         self.assertEqual(activation[-1],"night-input-2026-09-24")
         self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True,night_input_date="2026-09-24")["idempotent_replay"])
+
+    def test_paused_validation_keeps_every_trading_timer_off_and_original_review_state(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.timers["aiql-daily-review"] = {"UnitFileState":"enabled","ActiveState":"active"}
+        result = daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        self.assertEqual(result["status"],"portfolio_paper_configured_paused")
+        self.assertFalse(result["timers_enabled_active"])
+        self.assertTrue(result["safe_paused"])
+        self.assertFalse(result["paper_was_active"])
+        self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot(),keep_paused=True))
+        self.assertEqual(self.timers["aiql-daily-review"],{"UnitFileState":"enabled","ActiveState":"active"})
+        self.assertIn(("/usr/local/bin/aiql-agent-paper","activate-daily","daily-test","keep-paused"),self.calls)
+        self.assertFalse(any(c[:3]==("systemctl","enable","--now") and any(unit+".timer" in c for unit in switcher.PORTFOLIO) for c in self.calls))
+        self.assertTrue(daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)["idempotent_replay"])
+
+    def test_paused_validation_cannot_change_an_active_schedule_or_reuse_normal_pending(self):
+        before=self.host.snapshot()
+        with self.assertRaises(switcher.UnsafeState):
+            daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        self.assertEqual(self.host.snapshot(),before)
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure,self.crash="release",True
+        with self.assertRaises(KeyboardInterrupt): daily.migrate(self.metadata,self.host,paused_repair=True)
+        with self.assertRaisesRegex(switcher.UnsafeState,"another Paper operation"):
+            daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+
+    def test_paused_validation_restores_original_after_failure_and_resumes_interruption(self):
+        for failure,crash in (("release",False),("activate",False),("release",True),("all_timers",True)):
+            with self.subTest(failure=failure,crash=crash):
+                self.setUp()
+                for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+                before=self.host.snapshot()
+                self.migration_failure,self.crash=failure,crash
+                with self.assertRaises(KeyboardInterrupt if crash else RuntimeError):
+                    daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+                if crash:
+                    daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+                    self.assertTrue(daily.matches(self.host,self.metadata,self.host.snapshot(),keep_paused=True))
+                else: self.assertEqual(self.host.snapshot(),before)
+                self.assertIsNone(self.host.pending())
+
+    def test_paused_validation_rechecks_partial_context_before_replaying_success(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        self.migration_failure,self.crash="activate",True
+        with self.assertRaises(KeyboardInterrupt):
+            daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        before=len(self.calls)
+        result=daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        self.assertTrue(result["idempotent_replay"])
+        calls=self.calls[before:]
+        self.assertTrue(any(c[:2]==("/usr/local/bin/aiql-agent-paper","recovery-status") for c in calls))
+        self.assertTrue(any("paper-portfolio" in c and "reconcile" in c for c in calls))
+        self.assertTrue(any("rehearse-control" in c for c in calls))
+        self.migration_failure,self.crash="terminal_reconcile",False
+        with self.assertRaises(RuntimeError):
+            daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        self.assertTrue(self.host.gate.exists())
+        self.assertFalse(any(state["ActiveState"]=="active" for name,state in self.timers.items() if name != "aiql-daily-review"))
+
+    def test_paused_replay_cannot_claim_success_while_a_service_is_still_running(self):
+        for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
+        daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        with patch.object(self.host,"idle",side_effect=switcher.UnsafeState("Paper service is still running")):
+            with self.assertRaisesRegex(switcher.UnsafeState,"still running"):
+                daily.migrate(self.metadata,self.host,paused_repair=True,keep_paused=True)
+        self.assertTrue(self.host.gate.exists())
 
     def test_required_night_input_failure_cannot_enable_timers(self):
         for state in self.timers.values(): state.update(UnitFileState="disabled",ActiveState="inactive")
