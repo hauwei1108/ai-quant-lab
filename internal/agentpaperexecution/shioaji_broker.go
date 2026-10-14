@@ -163,6 +163,7 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 		return AccountSnapshot{}, ErrInvalidRequest
 	}
 	output := b.observationOutput("risk/snapshots", "-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
+	defer os.Remove(output)
 	arguments := []string{"--context", b.contextPath, "--output", output, "--format", "json"}
 	if checkOrders {
 		arguments = append(arguments, "--check-orders")
@@ -179,7 +180,6 @@ func (b *ShioajiBroker) snapshot(ctx context.Context, cycleID string, checkOrder
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
-	defer os.Remove(output)
 	var snapshot simulationSnapshot
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -713,11 +713,28 @@ func safeSnapshotFailureDetails(details map[string]any) map[string]any {
 		return nil
 	}
 	switch exception {
-	case "CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError":
+	case "CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError",
+		"ShioajiTimeoutError", "AuthError", "TokenError", "CaError", "CaExpiredError", "CaPasswordError", "AccountNotSignError", "AccountNotProvideError", "SystemMaintenance", "ServerError", "ValidationError", "BadRequestError", "ShioajiValueError", "ShioajiTypeError":
 	default:
 		return nil
 	}
-	return map[string]any{"failure_stage": stage, "exception_type": exception}
+	result := map[string]any{"failure_stage": stage, "exception_type": exception}
+	if kind, ok := details["failure_kind"].(string); ok {
+		switch kind {
+		case "timeout", "connection", "authentication", "permission", "maintenance", "provider", "invalid_data", "local_io", "unknown":
+			result["failure_kind"] = kind
+		}
+	}
+	if elapsed, ok := numberValue(details, "elapsed_ms"); ok && elapsed >= 0 && elapsed <= 150000 && math.Trunc(elapsed) == elapsed {
+		result["elapsed_ms"] = int64(elapsed)
+	}
+	if code, ok := numberValue(details, "provider_code"); ok {
+		switch code {
+		case 400, 401, 403, 408, 422, 429, 500, 502, 503, 504:
+			result["provider_code"] = int(code)
+		}
+	}
+	return result
 }
 
 func safeToolErrorCode(value string) string {

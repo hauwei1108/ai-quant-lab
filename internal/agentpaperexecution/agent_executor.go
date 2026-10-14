@@ -7,11 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -148,7 +145,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	e.reference = observation.Close
 	e.protectiveMarketLossTWD = decision.Signal.ProtectiveStopDistancePoints * 10
 	e.record("broker.snapshot.initial", "started", "", nil)
-	snapshot, err := snapshotForNewRisk(ctx, e.config.Broker, e.config.CycleID)
+	snapshot, err := snapshotForNewRisk(ctx, e.config.Broker, e.config.CycleID, e.observeSnapshotRead)
 	if err != nil || !validSnapshot(snapshot, e.now()) || !snapshot.OrdersVerified || snapshot.ActiveOrderCount != 0 || snapshot.UnknownOrderCount != 0 || snapshot.Position != 0 {
 		e.record("broker.snapshot.initial", "failed", "broker_snapshot_invalid", map[string]any{"position": snapshot.Position, "verified": snapshot.Verified})
 		return 0, fmt.Errorf("%w: initial snapshot", ErrBrokerStateUnknown)
@@ -395,15 +392,9 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	e.record("broker.position_poll", "started", "", nil)
-	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil && ctx.Err() == nil && snapshotTransportFailure(err) {
-		e.record("broker.position_poll", "failed", "broker_snapshot_transport", nil)
-		// This is a read, never a resubmission. Bound the additional wait and
-		// keep malformed evidence/permission failures on the fail-closed path.
-		retryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		snapshot, err = e.config.Broker.Snapshot(retryCtx, e.config.CycleID)
-		cancel()
-	}
+	snapshot, err := readSnapshot(ctx, func(readCtx context.Context) (AccountSnapshot, error) {
+		return e.config.Broker.Snapshot(readCtx, e.config.CycleID)
+	}, e.observeSnapshotRead)
 	if err != nil {
 		e.record("broker.position_poll", "failed", snapshotFailureCode(snapshot, e.now(), err), nil)
 		return false, errors.Join(ErrBrokerStateUnknown, err)
@@ -416,9 +407,17 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 	return snapshot.Position != 0, nil
 }
 
-func snapshotTransportFailure(err error) bool {
-	var networkError net.Error
-	return errors.As(err, &networkError) && networkError.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE)
+func (e *AgentExecutor) observeSnapshotRead(attempt int, failure error) {
+	status, code := "succeeded", ""
+	if failure != nil {
+		status, code = "failed", "broker_snapshot_read"
+	}
+	details := SnapshotFailureDetails(failure)
+	if details == nil {
+		details = map[string]any{}
+	}
+	details["read_attempt"] = attempt
+	e.record("broker.snapshot_read", status, code, details)
 }
 
 func snapshotFailureCode(snapshot AccountSnapshot, at time.Time, err error) string {

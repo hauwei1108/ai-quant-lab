@@ -98,15 +98,26 @@ func (c *Client) Run(ctx context.Context, tool string, arguments ...string) (Res
 		return Result{}, fmt.Errorf("connect host tool gateway: %w", err)
 	}
 	defer connection.Close()
+	stopCancellation := context.AfterFunc(ctx, func() { _ = connection.Close() })
+	defer stopCancellation()
+	if err = ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = connection.SetDeadline(deadline)
 	}
 	if _, err = connection.Write(append(payload, '\n')); err != nil {
+		if ctx.Err() != nil {
+			return Result{}, ctx.Err()
+		}
 		return Result{}, fmt.Errorf("write host tool request: %w", err)
 	}
 
 	reader := bufio.NewReader(io.LimitReader(connection, MaxResponseBytes+1))
 	responsePayload, err := io.ReadAll(reader)
+	if ctx.Err() != nil {
+		return Result{}, ctx.Err()
+	}
 	if err != nil {
 		return Result{}, fmt.Errorf("read host tool response: %w", err)
 	}

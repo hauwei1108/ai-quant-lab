@@ -143,15 +143,20 @@ type newRiskSnapshotBroker interface {
 	SnapshotForNewRisk(context.Context, string) (AccountSnapshot, error)
 }
 
-func snapshotForNewRisk(ctx context.Context, broker Broker, cycleID string) (AccountSnapshot, error) {
-	if source, ok := broker.(newRiskSnapshotBroker); ok {
-		return source.SnapshotForNewRisk(ctx, cycleID)
-	}
-	snapshot, err := broker.Snapshot(ctx, cycleID)
-	if err != nil || !snapshot.OrdersVerified {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
-	}
-	return snapshot, nil
+func snapshotForNewRisk(ctx context.Context, broker Broker, cycleID string, observe SnapshotReadObserver) (AccountSnapshot, error) {
+	return readSnapshot(ctx, func(readCtx context.Context) (AccountSnapshot, error) {
+		if source, ok := broker.(newRiskSnapshotBroker); ok {
+			return source.SnapshotForNewRisk(readCtx, cycleID)
+		}
+		snapshot, err := broker.Snapshot(readCtx, cycleID)
+		if err != nil {
+			return AccountSnapshot{}, err
+		}
+		if !snapshot.OrdersVerified {
+			return AccountSnapshot{}, ErrBrokerStateUnknown
+		}
+		return snapshot, nil
+	}, observe)
 }
 
 type Journal interface {

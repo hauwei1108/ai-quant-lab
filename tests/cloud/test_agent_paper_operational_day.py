@@ -544,6 +544,18 @@ exit "$wrapper_status"
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
+    def test_snapshot_retry_projection_keeps_diagnostics_but_rejects_arbitrary_content(self):
+        namespace = {"__name__": "snapshot_diagnostic_test"}
+        with patch.dict("sys.modules", {"fcntl": ModuleType("fcntl")}):
+            exec(compile(agent_paper_log_uploader_source(), "uploader", "exec"), namespace)
+        details = {"failure_stage": "orders_refresh", "exception_type": "ShioajiTimeoutError", "failure_kind": "timeout", "elapsed_ms": 5001, "read_attempt": 1, "message": "PRIVATE_SECRET"}
+        source = {"operation_log_schema_version": 1, "component": "broker", "stage": "broker.snapshot_read", "status": "failed", "details": details}
+        safe = namespace["sanitize_operation"](source)["details"]
+        self.assertEqual(safe, {key: value for key, value in details.items() if key != "message"})
+        for key, value in (("failure_kind", {"secret": "PRIVATE"}), ("elapsed_ms", True), ("provider_code", "PRIVATE"), ("read_attempt", 3)):
+            changed = {**source, "details": {**details, key: value}}
+            self.assertNotIn(key, namespace["sanitize_operation"](changed)["details"])
+
     def test_cloudwatch_preserves_only_allowlisted_snapshot_classification(self):
         namespace = {"__name__": "snapshot_diagnostic_test"}
         # This test exercises the projection, not the Linux spool lock.

@@ -78,6 +78,7 @@ COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
 RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.0.2" && \
     python tests/cloud/test_host_broker_gateway.py && \
+    python -B -m unittest tests.cloud.test_snapshot_worker tools.broker.tests.test_snapshot_failures && \
     python tests/cloud/test_agent_paper_operational_day.py && \
     python -m unittest tools.backtest.tests.test_sector_relative_performance && \
     python -m unittest tools.strategy.tests.test_strategy_cli.ProvisionalLifecycleTests && \
@@ -142,7 +143,7 @@ COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
-COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
+COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
 COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/deploy/host/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=runtime-go-build --chown=aiql:aiql /out/ /opt/aiql/bin/

@@ -7,10 +7,15 @@ import json
 import os
 import pathlib
 import re
+import select
+import socket
 import socketserver
 import subprocess
 import sys
 from typing import Any, Callable
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from snapshot_worker import SnapshotReader
 
 
 SCHEMA_VERSION = 1
@@ -94,13 +99,20 @@ class Gateway:
         self.release_root = release_root.resolve()
         self.paper_root = paper_root.resolve()
         self.secret_root = secret_root.resolve()
-        self._runner = runner or self._run_tool
+        self._runner = runner
+        self._snapshot_reader = SnapshotReader(self.release_root)
 
-    def execute(self, request: Any) -> dict[str, Any]:
+    def close(self) -> None:
+        self._snapshot_reader.close()
+
+    def execute(self, request: Any, *, cancelled=lambda: False) -> dict[str, Any]:
         try:
             tool, arguments = self._validate_request(request)
             translated = self._translate_arguments(arguments)
-            exit_code, stdout, stderr = self._runner(tool, translated)
+            if self._runner is not None:
+                exit_code, stdout, stderr = self._runner(tool, translated)
+            else:
+                exit_code, stdout, stderr = self._run_tool(tool, translated, cancelled=cancelled)
             return {
                 "schema_version": SCHEMA_VERSION,
                 "exit_code": exit_code,
@@ -320,7 +332,7 @@ class Gateway:
             raise ProtocolError("resolved path leaves the allowed roots")
         return target
 
-    def _run_tool(self, tool: str, arguments: list[str]) -> tuple[int, str, str]:
+    def _run_tool(self, tool: str, arguments: list[str], *, cancelled=lambda: False) -> tuple[int, str, str]:
         python = self.release_root / "venv" / "bin" / "python"
         script = self.release_root / "tools" / tool / "bin" / f"{tool}.py"
         if not python.is_file() or not script.is_file():
@@ -337,6 +349,8 @@ class Gateway:
             "SHIOAJI_API_KEY": self._read_secret("SHIOAJI_API_KEY"),
             "SHIOAJI_SECRET_KEY": self._read_secret("SHIOAJI_SECRET_KEY"),
         }
+        if tool == "broker" and arguments[0] == "simulation-snapshot":
+            return self._snapshot_reader.read(arguments, environment, cancelled)
         try:
             completed = subprocess.run(
                 [str(python), "-B", str(script), *arguments],
@@ -368,6 +382,12 @@ class Gateway:
 class RequestHandler(socketserver.StreamRequestHandler):
     gateway: Gateway
 
+    def disconnected(self) -> bool:
+        # Stop a bounded read if its Runtime deadline/cancellation closed the
+        # socket. Never keep a dead read ahead of a safety operation.
+        ready, _, _ = select.select([self.request], [], [], 0)
+        return bool(ready) and self.request.recv(1, socket.MSG_PEEK) == b""
+
     def handle(self) -> None:
         payload = self.rfile.readline(MAX_REQUEST_BYTES + 1)
         if not payload or len(payload) > MAX_REQUEST_BYTES or not payload.endswith(b"\n"):
@@ -377,7 +397,7 @@ class RequestHandler(socketserver.StreamRequestHandler):
                 request = json.loads(payload)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 request = None
-            response = self.gateway.execute(request)
+            response = self.gateway.execute(request, cancelled=self.disconnected)
         encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.wfile.write(encoded)
 
@@ -402,10 +422,13 @@ def main() -> int:
     socket_path.unlink(missing_ok=True)
     gateway = Gateway(release_root)
     RequestHandler.gateway = gateway
-    with Server(str(socket_path), RequestHandler) as server:
-        os.chmod(socket_path, 0o660)
-        os.chown(socket_path, os.getuid(), socket_gid)
-        server.serve_forever(poll_interval=0.5)
+    try:
+        with Server(str(socket_path), RequestHandler) as server:
+            os.chmod(socket_path, 0o660)
+            os.chown(socket_path, os.getuid(), socket_gid)
+            server.serve_forever(poll_interval=0.5)
+    finally:
+        gateway.close()
     return 0
 
 

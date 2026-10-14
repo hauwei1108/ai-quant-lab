@@ -163,8 +163,11 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 ### `broker simulation-snapshot`
 
 - 持倉的 TMF 券商代碼以該精確契約的 metadata 轉為 `TMFYYYYMM`，供既有 Runtime 對帳；Shioaji 1.7 使用 `contracts.get(code)`／`info(contract)`，legacy 使用完整契約資料。代碼、商品、有效月份與可用 symbol 必須一致；未知、近月別名或衝突拒絕，不以目前年份或近月替代。方向、口數、價格及損益保持券商原值。
-- 失敗時在既有 `error.details` 增加白名單 `failure_stage` 與 `exception_type`，區分 Context、登入、帳戶、委託刷新／讀取／解析、margin、部位讀取／解析、Snapshot 組裝與檔案寫入。只保留固定例外類型；未知類型為 `OtherError`，不輸出原始訊息、traceback、帳號或憑證。既有錯誤碼與 exit code 不變，不新增查詢重試。
-- Portfolio 命令失敗時，同一組分類追加到既有 SQLite Operation Log 的 terminal event，並經 Host 白名單鏡像至 CloudWatch。舊紀錄不回填，診斷缺失不代表成功，也不改變 Recovery Gate 或排程。
+- 失敗時 `error.details` 保留白名單 `failure_stage`、`exception_type`、`failure_kind`、`elapsed_ms` 與可由固定 SDK 例外契約判定的 `provider_code`。支援固定 Shioaji 1.7.3 的例外與內建類型；未知類型仍為 `OtherError`／`unknown`。不輸出原始訊息、traceback、帳號或憑證。已知讀取逾時／連線失敗統一使用既有 `broker_timeout`／`broker_unreachable`，不再依第三方訊息文字分類；既有權限拒絕與 exit code 保持有效。
+- CLI 與 Host worker 每個請求只讀一次。Go Runtime 的共用快照讀取流程最多追加一次三秒內的唯讀重試，首次讀取最多三十秒，並受原 caller deadline／取消約束。只有明確的傳輸或 SDK 讀取 timeout／connection 可重試；Context、權限、維護、未知 SDK、錯誤格式、過期或帳務不一致均停止。從不重送委託，也不以舊快照代替新事實。
+- 第一次失敗及第二次讀取的結果以 `broker.snapshot_read`、`read_attempt=1|2` 追加到既有 SQLite Operation Log，最終命令失敗保留同組診斷，Host 白名單鏡像至 CloudWatch。舊紀錄不回填；診斷不清除 Recovery Gate 或恢復排程。
+- 正式 Gateway 的 `simulation-snapshot` 使用同 exact-image 的受限子程序重用 Simulation 連線。每次重新驗證 active Context、刷新所要求的委託及讀取部位，寫入前確認 Context bytes 未變；不快取快照、授權或委託事實。連線最多十五分鐘，台北跨日或 SDK 失敗後重新建立；閒置兩分鐘結束。秘密輪替更換子程序；其他 Broker 命令維持原出口，不進入這個只讀 worker。
+- Gateway 使用私有繼承 socket 傳遞結果，SDK 原生輸出與回應通道隔離；Runtime 取消會關閉原 socket，Host 終止未完成的 worker，清理該次新建的快照暫存物，讓後續安全操作繼續。既有 Snapshot 不得覆寫或刪除。
 
 - 恢復查核可指定 `--check-orders`，依[官方狀態查詢契約](https://sinotrade.github.io/tutor/order/UpdateStatus/)先刷新模擬期貨委託，再取得部位。只回傳去識別的委託數、活動數與未知狀態數；未知不可視為零掛單。此選項不建立、取消或修改委託；一般 Snapshot 的欄位契約保持原樣。
 

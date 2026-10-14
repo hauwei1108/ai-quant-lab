@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
@@ -28,6 +30,7 @@ type portfolioActiveConfig struct {
 	CloseReason          string
 	RunningImageDigest   string
 	Now                  func() time.Time
+	OperationLog         operationlog.Recorder
 }
 
 func openPortfolio(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {
@@ -396,7 +399,27 @@ func activePortfolioRuntime(ctx context.Context, config portfolioActiveConfig, p
 		_ = store.Close()
 		return nil, nil, nil, err
 	}
-	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: program.OperationalReleaseID, CycleID: cycleID, SourceSHA256: program.SHA256(), Broker: broker, Store: store, Now: config.Now})
+	observeRead := func(attempt int, failure error) {
+		if config.OperationLog == nil {
+			return
+		}
+		date, dateErr := time.Parse("20060102", strings.TrimPrefix(cycleID, "agent-paper-"))
+		if dateErr != nil {
+			return
+		}
+		status, code := "succeeded", ""
+		if failure != nil {
+			status, code = "failed", "broker_snapshot_read"
+		}
+		details := agentpaperexecution.SnapshotFailureDetails(failure)
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["read_attempt"] = attempt
+		config.OperationLog.Record(operationlog.Event{Mode: "paper", TradingDate: date.Format(time.DateOnly), CycleID: cycleID,
+			Component: "broker", Stage: "broker.snapshot_read", Status: status, ErrorCode: code, OccurredAt: config.Now(), Details: details})
+	}
+	caller, err := agentpaperexecution.NewPortfolioCaller(agentpaperexecution.PortfolioCallerConfig{ReleaseID: program.OperationalReleaseID, CycleID: cycleID, SourceSHA256: program.SHA256(), Broker: broker, Store: store, Now: config.Now, ObserveSnapshotRead: observeRead})
 	if err != nil {
 		_ = store.Close()
 		return nil, nil, nil, err

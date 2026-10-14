@@ -311,7 +311,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "active portfolio open configuration is incomplete")
 			return 2
 		}
-		result, err := openPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow})
+		result, err := openPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SignalPath: *portfolioSignalPath, Now: runtimeNow, OperationLog: operationRecorder})
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "portfolio open failed:", err)
@@ -323,7 +323,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "active daily portfolio open configuration is incomplete")
 			return 2
 		}
-		result, err := openDailyPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SelectionContextPath: *portfolioSelectionContext, TradingDate: *tradingDateValue, Now: runtimeNow})
+		result, err := openDailyPortfolio(ctx, portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, SelectionContextPath: *portfolioSelectionContext, TradingDate: *tradingDateValue, Now: runtimeNow, OperationLog: operationRecorder})
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
@@ -335,7 +335,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
 			return 2
 		}
-		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, CloseReason: *portfolioCloseReason, Now: runtimeNow}
+		config := portfolioActiveConfig{RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramContextPath: *taskContextPath, TradingDate: *tradingDateValue, Session: *portfolioSession, CloseReason: *portfolioCloseReason, Now: runtimeNow, OperationLog: operationRecorder}
 		var result map[string]any
 		var err error
 		switch dispatchCommand {

@@ -22,9 +22,19 @@ def main():
         api.list_positions = lambda **_: [SimpleNamespace(code="TMFJ6", direction="Sell", quantity=1,
                                                           price=49066.0, last_price=49293.0, pnl=-2270.0)]
     args = SimpleNamespace(context=context, output=output, dry_run=False, check_orders=True)
+    if held.startswith("fault:"):
+        name = held.split(":", 1)[1]
+        fault = type(name, (TimeoutError if name == "ShioajiTimeoutError" else Exception,), {"__module__": "shioaji"})
+        def fail(**_):
+            raise fault("PRIVATE_ACCOUNT PRIVATE_SECRET")
+        api.update_status = fail
     with patch.object(broker_cli, "simulation_session", side_effect=lambda **_: fake_simulation_session(account, api)), \
             patch.object(broker_cli, "now_iso", return_value=observed_at):
-        envelope, code = broker_cli.command_simulation_snapshot(args)
+        try:
+            envelope, code = broker_cli.command_simulation_snapshot(args)
+        except broker_cli.CliError as exc:
+            envelope = broker_cli.make_envelope("simulation-snapshot", status="error", error={"code": exc.error_code, "message": exc.message, "details": exc.details})
+            code = exc.exit_code
     assert api.place_order_calls == 0 and api.cancel_order_calls == 0
     print(json.dumps(envelope))
     return code

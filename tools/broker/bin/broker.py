@@ -13,6 +13,7 @@ import math
 import os
 import re
 import sys
+import time as monotonic_time
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
@@ -35,6 +36,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.broker.lib import session as broker_session_adapter
+from tools.broker.lib.snapshot_failures import FAILURE_STAGES as SNAPSHOT_FAILURE_STAGES, EXCEPTION_TYPES as SNAPSHOT_EXCEPTION_TYPES, failure_details, error_identity
 
 READ_ONLY_COMMANDS = (
     "health",
@@ -3843,21 +3845,10 @@ def command_paper_aggregate_snapshots(
     )
 
 
-SNAPSHOT_FAILURE_STAGES = {
-    "context", "session_login", "account", "orders_refresh", "orders_read",
-    "orders_normalize", "margin", "positions_read", "positions_normalize",
-    "snapshot_build", "artifact_write",
-}
-SNAPSHOT_EXCEPTION_TYPES = {
-    "CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError",
-    "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError",
-    "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError",
-}
-
-
 @contextmanager
 def snapshot_failure_stage(stage: str) -> Iterator[None]:
     """Annotate failure only; never retry a read or export provider text."""
+    started = monotonic_time.monotonic()
     try:
         yield
     except Exception as exc:
@@ -3871,17 +3862,14 @@ def snapshot_failure_stage(stage: str) -> Iterator[None]:
             source = exc.__cause__
             if isinstance(source, broker_session_adapter.BrokerSessionError):
                 source = source.cause
-            exception_type = type(source if source is not None else exc).__name__
-            exc.details = {
-                **exc.details, "failure_stage": stage,
-                "exception_type": exception_type if exception_type in SNAPSHOT_EXCEPTION_TYPES else "OtherError",
-            }
+            exc.details = failure_details(stage, source if source is not None else exc,
+                                          (monotonic_time.monotonic() - started) * 1000)
+            if exc.exit_code == 6:
+                exc.error_code, exc.message = error_identity(exc.details, exc.error_code, exc.message)
             raise
-        exception_type = type(exc).__name__
-        raise CliError(6, "internal_error", "Broker Tool 發生未預期錯誤", {
-            "failure_stage": stage,
-            "exception_type": exception_type if exception_type in SNAPSHOT_EXCEPTION_TYPES else "OtherError",
-        }) from exc
+        details = failure_details(stage, exc, (monotonic_time.monotonic() - started) * 1000)
+        code, message = error_identity(details, "internal_error", "Broker Tool 發生未預期錯誤")
+        raise CliError(6, code, message, details) from exc
 
 
 def canonical_simulation_position_code(api: Any, code: Any) -> str:
@@ -3945,10 +3933,18 @@ def canonical_simulation_position_code(api: Any, code: Any) -> str:
 
 def command_simulation_snapshot(
     args: argparse.Namespace,
+    *, session_provider=None,
 ) -> tuple[dict[str, Any], int]:
     with snapshot_failure_stage("context"):
+        context_path = Path(args.context).resolve()
+        try:
+            context_bytes = context_path.read_bytes()
+        except OSError as exc:
+            raise CliError(2, "invalid_context", "無法讀取任務 Context") from exc
         context_data, evidence = validate_context(args.context, required=True)
         require_simulation_context(context_data)
+        if context_data.get("status") != "active" or context_path.read_bytes() != context_bytes:
+            raise CliError(4, "invalid_context", "Simulation Snapshot requires a stable active Context")
         output_path = risk_snapshot_output_path(args.context, args.output)
     if args.dry_run:
         return (
@@ -3967,7 +3963,7 @@ def command_simulation_snapshot(
             0,
         )
     order_check = {}
-    with snapshot_failure_stage("session_login"), simulation_session(fetch_contract=True) as (api, _, accounts, version):
+    with snapshot_failure_stage("session_login"), (session_provider or simulation_session)(fetch_contract=True) as (api, _, accounts, version):
         with snapshot_failure_stage("account"):
             account = default_futures_account(api, accounts)
         if getattr(args, "check_orders", False):
@@ -4040,6 +4036,8 @@ def command_simulation_snapshot(
             **order_check,
         }
     with snapshot_failure_stage("artifact_write"):
+        if context_path.read_bytes() != context_bytes:
+            raise CliError(4, "invalid_context", "Simulation Snapshot Context changed during the read")
         digest = write_json_artifact(output_path, snapshot)
     return (
         make_envelope(
