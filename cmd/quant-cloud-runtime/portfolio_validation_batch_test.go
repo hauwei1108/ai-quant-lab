@@ -439,6 +439,69 @@ func TestPortfolioValidationBatch(t *testing.T) {
 				t.Fatal("expired Context permitted entry")
 			}
 		}},
+		{"expired_program_held_close", "expired_program_flat_reconciled", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
+			f.expireProgramAtClose(t)
+			f.open(t, false)
+			originalFactory := f.factory
+			f.factory = func(config agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
+				if !config.RiskReducingOnly {
+					t.Fatal("expired safety action obtained opening capability")
+				}
+				return originalFactory(config)
+			}
+			f.finish(t)
+			if f.submissions() != 2 || f.ledger(t).State.LastCountedTradingDate != f.config.TradingDate {
+				t.Fatal("expired Program did not complete the original position lifecycle")
+			}
+			contexts, err := filepath.Glob(filepath.Join(f.root, "workspace/automation/agent-paper-safety-*.json"))
+			if err != nil || len(contexts) != 0 {
+				t.Fatalf("safety Context residue: %v %v", contexts, err)
+			}
+		}},
+		{"expired_program_pending_close", "accepted_entry_closed_without_resubmit", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
+			f.expireProgramAtClose(t)
+			f.update(map[string]any{"lose_entry_ack": true})
+			f.ctx, f.cancel = context.WithCancel(context.Background())
+			f.interruptStatus = true
+			f.open(t, true)
+			if f.submissions() != 1 || f.ledger(t).Pending == nil {
+				t.Fatal("accepted entry did not retain its pending intent")
+			}
+			f.ctx, f.interruptStatus = context.Background(), false
+			f.clock(13, 43)
+			f.step(t, "expired_recover_rejected", func() (map[string]any, error) {
+				return recoverPortfolioWithBroker(context.Background(), f.config, f.factory)
+			}, true)
+			f.finish(t)
+			if f.submissions() != 2 {
+				t.Fatal("expired safety recovery resubmitted an entry")
+			}
+		}},
+		{"late_day_finalize", "late_flat_reconciled_once", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
+			f.open(t, false)
+			for _, minute := range []int{46, 59} {
+				f.clock(13, minute)
+				f.step(t, "late_finalize", func() (map[string]any, error) {
+					return closePortfolioSessionWithBroker(context.Background(), f.config, f.factory)
+				}, false)
+			}
+			ledger := f.ledger(t)
+			if f.submissions() != 2 || f.state()["net"] != float64(0) || ledger.Pending != nil || ledger.State.Book().Day != nil || ledger.State.LastCountedTradingDate != f.config.TradingDate {
+				t.Fatal("late completion did not preserve a single close and completed ledger")
+			}
+		}},
+		{"late_day_finalize_unavailable", "unproven_close_not_counted", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
+			f.open(t, false)
+			f.clock(13, 46)
+			f.update(map[string]any{"snapshot_failures": 2})
+			f.step(t, "late_finalize_failed", func() (map[string]any, error) {
+				return closePortfolioSessionWithBroker(context.Background(), f.config, f.factory)
+			}, true)
+			ledger := f.ledger(t)
+			if f.submissions() != 1 || f.state()["snapshot_failures"] != float64(0) || ledger.State.Book().Day == nil || ledger.State.LastCountedTradingDate != "" {
+				t.Fatal("failed late close lost exposure or falsely completed the day")
+			}
+		}},
 		{"protective_stop", "flat_reconciled", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
 			f.open(t, false)
 			f.update(map[string]any{"mark": 44600})
@@ -513,6 +576,22 @@ func TestPortfolioValidationBatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (f *lifecycleFixture) expireProgramAtClose(t *testing.T) {
+	t.Helper()
+	raw, err := os.ReadFile(f.config.ProgramContextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var program agentpaperexecution.PortfolioProgramContext
+	if err = json.Unmarshal(raw, &program); err != nil {
+		t.Fatal(err)
+	}
+	openedAt := f.at
+	f.clock(13, 42)
+	program.ExpiresAt, f.at = f.at, openedAt
+	writeCommandJSON(t, f.config.ProgramContextPath, program)
 }
 
 func runValidationScenario(run func()) (panicked bool) {
