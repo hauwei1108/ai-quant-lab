@@ -87,6 +87,10 @@ rehearse_agent_paper_decision() {{
     printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: agent Paper decision invalid\\n' >&2
     return 20
   fi
+  if test "$FAIL" = regime && test "$1" = premarket; then
+    printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: fresh selector proposal differs from deterministic v2.1 Regime\\n' >&2
+    return 20
+  fi
   if test "$FAIL" = capture_diagnostic && test "$1" = intraday; then
     REHEARSAL_STAGE=capture
     REHEARSAL_DECISION_MODE=unknown
@@ -196,6 +200,17 @@ portfolio_validation_batch "$DIGEST"
                 self.assertEqual(group["error_code"],code)
                 self.assertNotIn("PRIVATE_",result.stdout+result.stderr)
                 self.assertEqual(remaining,[])
+
+    def test_regime_rejection_retains_its_safe_reason_and_stops_before_intraday(self):
+        result,output,calls,remaining=self.run_batch(failure="regime")
+        self.assertEqual(result.returncode,1,result.stderr)
+        group=output["groups"]["premarket_input"]
+        self.assertEqual(group["failure_stage"],"acceptance_runtime")
+        self.assertEqual(group["error_code"],"selector_regime_mismatch")
+        self.assertEqual(output["groups"]["intraday_input"]["status"],"not_run")
+        self.assertNotIn("input intraday",calls)
+        self.assertNotIn("PRIVATE_",result.stdout+result.stderr)
+        self.assertEqual(remaining,[])
 
     def test_input_setup_failure_retains_results_of_already_completed_groups(self):
         for failure in ("setup","invalid_context"):
