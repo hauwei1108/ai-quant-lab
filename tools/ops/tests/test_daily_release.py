@@ -2,8 +2,11 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +16,39 @@ from tools.ops.lib.daily_release import BINDINGS, prepare
 
 
 class DailyReleaseTests(unittest.TestCase):
+    def test_candidate_native_gate_tracks_all_selected_tests_and_rejects_missing_results(self):
+        # The candidate executes a name prefix, but admits an exact result set.
+        # Exercise that public entry with the actual selected Go test inventory
+        # so adding a passing test cannot silently break candidate preparation.
+        names = set()
+        for path in (REPOSITORY_ROOT / "internal/agentpaperexecution").glob("*_test.go"):
+            names.update(re.findall(r"(?m)^func (Test[A-Za-z0-9_]+)\(", path.read_text(encoding="utf-8")))
+        image = "example.invalid/runtime@sha256:" + "a" * 64
+        for scenario in ("complete", "missing_late_close", "unexpected", "failed_exit"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                original = str(Path(temporary) / "original-context-not-read-by-native-gate.json")
+                def native(command, **kwargs):
+                    self.assertTrue(command[0].endswith("qa-agentpaperexecution.test"))
+                    pattern = command[command.index("-test.run") + 1]
+                    selected = {name for name in names if re.search(pattern, name)}
+                    self.assertIn("TestPortfolioRuntimeLateDayCloseKeepsMarketBoundaryAndRealEventTime", selected)
+                    if scenario == "missing_late_close":
+                        selected.remove("TestPortfolioRuntimeLateDayCloseKeepsMarketBoundaryAndRealEventTime")
+                    if scenario == "unexpected":
+                        selected.add("TestUnexpectedNativeSafetyCase")
+                    return subprocess.CompletedProcess(command, int(scenario == "failed_exit"), "\n".join(f"--- PASS: {name} (0.01s)" for name in sorted(selected)), "")
+                with patch.dict(os.environ, {"AIQL_IMAGE_DIGEST": image}, clear=True), patch.object(OPS.subprocess, "run", side_effect=native) as run:
+                    args = Namespace(release_id="native-gate-test", image_digest=image, original_context=original)
+                    if scenario == "complete":
+                        with self.assertRaises(FileNotFoundError) as caught:
+                            OPS.command_paper_daily_prepare(args)
+                        self.assertEqual(caught.exception.filename, original)
+                    else:
+                        with self.assertRaises(OPS.CliError) as caught:
+                            OPS.command_paper_daily_prepare(args)
+                        self.assertEqual(caught.exception.error_code, "daily_native_rehearsal_failed")
+                    self.assertEqual(run.call_count, 1)
+
     def test_platform_release_builds_one_exact_day_night_portfolio_program(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
