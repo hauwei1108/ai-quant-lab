@@ -22,6 +22,8 @@ workspace/decisions/2026-07-31-tmf-paper-rc7-failure-and-rc8-remediation.md -dif
 # RC9新增與變更Binding固定原始位元組；避免Windows Checkout改寫Frozen SHA-256。
 rules/operational-qa-evidence-integrity-1.0.0.md -text -diff
 tools/REGISTRY.yaml -text
+workspace/automation/contracts/paper-prestart-20261016.yaml -text
+workspace/automation/prompts/paper-prestart-20261016.md -text
 tools/ops/CLI.md -text
 tools/ops/bin/ops.py -text
 tools/ops/tests/test_ops_cli.py -text
