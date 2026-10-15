@@ -184,6 +184,7 @@ rehearsal_failure_code() {
   elif grep -Fq 'agent Paper decision invalid: intraday quote prices' "$path"; then printf intraday_quote_prices_invalid;
   elif grep -Fq 'agent Paper decision invalid: market evidence drift' "$path"; then printf market_evidence_drift;
   elif grep -Fq 'agent Paper decision invalid: candidate availability' "$path"; then printf candidate_availability_invalid;
+  elif grep -Fq 'fresh selector proposal differs from deterministic v2.1 Regime' "$path"; then printf selector_regime_mismatch;
   elif grep -Fq 'market input binding is invalid' "$path"; then printf market_input_invalid;
   elif grep -Fq 'canonical premarket input' "$path"; then printf premarket_binding_invalid;
   elif grep -Fq 'agent Paper decision invalid' "$path"; then printf invalid_decision;
