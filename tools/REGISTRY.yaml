@@ -2545,23 +2545,6 @@ tools:
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
 automations:
-  paper-prestart-20261016:
-    id: paper-prestart-20261016
-    kind: heartbeat
-    status: active_heartbeat
-    timezone: Asia/Taipei
-    scheduled_at: '2026-10-16T04:00:00+08:00'
-    rrule: FREQ=DAILY;BYHOUR=4;BYMINUTE=0;BYSECOND=0;COUNT=1
-    contract: workspace/automation/contracts/paper-prestart-20261016.yaml
-    versioned_definition: workspace/automation/contracts/paper-prestart-20261016.yaml
-    versioned_definition_sha256: 5ba279a86dfe565f515a5f20bc7b99c14cb39f132f5fa5b86cd9b170848f4ea8
-    automation_definition_sha256: 66f9ef7dbffaf64edd4e26a055aedccd6f7d39d1bf6bca71db1e9b4c708c533a
-    automation_config_sha256: df51438c558ee02ec1ad537e720d332cb69920bfaebf75f872f83f23c54ac04a
-    prompt: workspace/automation/prompts/paper-prestart-20261016.md
-    prompt_sha256: 34ec6df90b91ae8c3311410cf3af4f66eb6ee28eab4a5b668fecb258bd8db174
-    prompt_binding_mode: inline_content
-    paper_new_risk_confirmation: false
-    live_effect: none
   agent-paper-premarket:
     id: ai-quant-lab-paper-premarket
     status: paused_pending_aws_rehearsal
