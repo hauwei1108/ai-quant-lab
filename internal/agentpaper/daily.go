@@ -314,8 +314,17 @@ func (c ExecutionContext) dailyRoots() []string {
 
 func (c ExecutionContext) validateDailyDecision(root, sha string, decision Decision, now time.Time) error {
 	selected, err := c.ForDecision(decision)
-	if err != nil || !hashPattern.MatchString(sha) || decision.Binding.TaskContextSHA256 != sha || decision.Binding.OperationalReleaseID != c.ReleaseID() || !hashPattern.MatchString(decision.Binding.InputSnapshotSHA256) {
-		return ErrInvalidDecision
+	if err != nil {
+		return fmt.Errorf("%w: daily selected strategy", ErrInvalidDecision)
+	}
+	if !hashPattern.MatchString(sha) || decision.Binding.TaskContextSHA256 != sha {
+		return fmt.Errorf("%w: daily context binding", ErrInvalidDecision)
+	}
+	if decision.Binding.OperationalReleaseID != c.ReleaseID() {
+		return fmt.Errorf("%w: daily release binding", ErrInvalidDecision)
+	}
+	if !hashPattern.MatchString(decision.Binding.InputSnapshotSHA256) {
+		return fmt.Errorf("%w: daily input binding", ErrInvalidDecision)
 	}
 	loss, costs := selected.MaximumPlannedLossTWD(), selected.RoundTripCostsTWD()
 	return validateDecision(root, decision, now, loss, (loss-costs)/10, selected.OpeningGapFilter() == "none")

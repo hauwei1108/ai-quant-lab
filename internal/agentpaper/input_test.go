@@ -3,9 +3,11 @@ package agentpaper
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,6 +100,25 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 	}
 	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
 		t.Fatalf("valid intraday snapshot rejected: %v", err)
+	}
+	for _, test := range []struct {
+		name, reason string
+		mutate       func(*InputSnapshot)
+	}{
+		{"binding", "intraday input binding", func(s *InputSnapshot) { s.PremarketDecisionSHA256 = "" }},
+		{"identity", "intraday quote identity", func(s *InputSnapshot) { s.IntradayQuote.Verified = false }},
+		{"stale", "intraday quote freshness", func(s *InputSnapshot) { s.IntradayQuote.ObservedAt = now.Add(-6 * time.Minute) }},
+		{"future", "intraday quote freshness", func(s *InputSnapshot) { s.IntradayQuote.ObservedAt = now.Add(time.Second) }},
+		{"prices", "intraday quote prices", func(s *InputSnapshot) { s.IntradayQuote.Low = 0 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invalid := snapshot
+			test.mutate(&invalid)
+			err := ValidateInputSnapshot(root, invalid, now)
+			if !errors.Is(err, ErrInvalidDecision) || !strings.Contains(err.Error(), test.reason) {
+				t.Fatalf("rejection lost its category: %v", err)
+			}
+		})
 	}
 	binding := InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA, PremarketDecisionSHA256: testSHA}
 	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideSell, IssuedAt: now, Binding: binding}); err != nil {

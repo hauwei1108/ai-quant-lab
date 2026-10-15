@@ -48,6 +48,9 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 	}
 	stage := "configuration"
 	defer func() {
+		if err != nil {
+			err = fmt.Errorf("input capture %s: %w", stage, err)
+		}
 		if config.OperationLog == nil {
 			return
 		}
@@ -86,10 +89,16 @@ func captureAgentPaperInput(ctx context.Context, config AgentInputConfig, newBro
 		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 	}
 	if contextValue.IsDailySelection() && config.Phase == agentpaper.PhaseIntraday {
+		stage = "premarket_load"
 		premarket, loadErr := agentpaper.LoadDecision(config.PremarketDecision)
-		if loadErr != nil || contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt) != nil {
-			return agentpaper.InputSnapshot{}, "", agentpaper.ErrInvalidDecision
+		if loadErr != nil {
+			return agentpaper.InputSnapshot{}, "", loadErr
 		}
+		stage = "premarket_validate"
+		if err = contextValue.ValidateDecision(config.RepositoryRoot, contextSHA, premarket, premarket.IssuedAt); err != nil {
+			return agentpaper.InputSnapshot{}, "", err
+		}
+		stage = "premarket_select_context"
 		contextValue, err = contextValue.ForDecision(premarket)
 		if err != nil {
 			return agentpaper.InputSnapshot{}, "", err
