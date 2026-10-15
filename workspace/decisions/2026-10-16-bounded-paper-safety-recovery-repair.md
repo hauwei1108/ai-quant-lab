@@ -14,3 +14,5 @@ Owner 於 2026-10-16 明確批准「好的 整批修復」，承接 Issue #82 �
 驗收包括原四項 red 反例轉綠及保護負例、accepted enter 經正式日盤入口到 EOD、資料庫 intent／成交後寫入失敗與重啟不重送、同一次故障的 Host／service／SQLite／Alert／Dashboard 與隔日 timer 終態。使用獨立覆核與同 exact image 的 AWS 零委託驗證；隔離 SDK 注入、真實唯讀依賴及未實測交易週期分開回報。
 
 必要變更同批整合、建置與部署；不以換 Release ID 重試猜測性修正。恢復原已批准安全契約適用 `rules/experimental-paper-fast-path.md` 的有界修復分流，不提高權限。原 09:07 capture 根因仍為 UNKNOWN，不能用本批其他測試通過改寫為已定因。
+
+建置沿用原已批准的 Shioaji 1.7.3，不在本次修復升級 SDK。上游套件移除後，唯一建置來源固定為既有正式 ARM64 image `sha256:623cfceb71b04d78d34afe0acb36647a3393866a51915b364feca1738f70de91` 的 wheelhouse，另以 `deploy/host-broker/wheelhouse.sha256` 驗證原始 PyYAML／Shioaji bytes，再以離線依賴解析核對版本。只複製這兩個套件，不沿用舊 Runtime 程式或狀態；該 immutable image 為仍生效的建置依賴，必須保留至正式 SDK 升級取代此來源。
