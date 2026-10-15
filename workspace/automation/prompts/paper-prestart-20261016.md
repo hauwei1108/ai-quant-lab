@@ -4,6 +4,8 @@
 
 使用 C:/Users/hauwei/.codex/worktrees/broker-query-reliability/AI Quant Lab；若目錄不存在，只使用 C:/repos/AI Quant Lab 並先確認版本化契約可用。閱讀 AGENTS.md、workspace/automation/contracts/paper-prestart-20261016.yaml、workflows/governance/alert-triage.md，以及 .agents/skills/check-ai-quant-lab-aws-status/SKILL.md、.agents/skills/deploy-ai-quant-lab-cloud-runtime/SKILL.md。核對 Git 與 Registry／Prompt／契約 SHA-256；不更改已有並行變更。只讀檢查最近 workflow runs；本日期已有本任務的批次時，跟進其結果，不能重複 dispatch。若無法排除同一任務正在執行，停止並回報。
 
+Owner 已要求全面驗證，不能只重跑舊輸入批次。先核對契約 comprehensive_readiness 的四項已重現安全缺口、PR #88 反例與 Issue #82 的最新證據；必須證明對應修復、全部反例及指定聯合情境已在相符版本通過，且最終部署版本涵蓋修復。不能只看 PR 已合併、舊 16 個 native 情境或某次輸入批次綠燈就清除缺口。缺修復、缺聯合回歸、證據版本不符或 UNKNOWN 時，仍完成下述只讀安全狀態核對，但回報 blocked、comprehensive_ready=false，不啟動舊批次來累積 PASS，更不得恢復 Paper。明確區分 SDK 替身的故障注入、真實唯讀依賴與未觀察的實際交易週期。
+
 只使用 hauwei1108/ai-quant-lab 的正式 cloud-operations.yml（main ref）。先依序執行 status（expected_host_bundle_sha256=3e1bf5acb945359952ef24fe579111d822894521964d7570e3d0c3cc538ed1c2）與 agent-paper-recovery-status，取得實際最終退出碼，核對契約中的 release、image、Context、Program、全部 5 個 trading timers disabled/inactive、Paper/Host Broker healthy 且 exact image 一致、Live stopped、positions/active orders/unknown orders 都是 0 且 orders_verified=true。綁定漂移、安全狀態未知或不一致時停止；不自行恢復、切版或修正設定。
 
 全部前置通過後，在真正 dispatch 前再次確認尚未超過 04:15；超過就回報 missed_window、不啟動批次。仍在期限內時只執行一次 action=agent-paper-rehearse、object_key=portfolio-validation-965f977aa8a1e0868c8943a4f7a7490ec92d2f93ffd7d8dc3f33831a920a6ef5。沿用本 Thread 已驗證的 gh workflow run／run view 契約，先記住 dispatch 回傳 run ID 再追蹤，不因等待或斷線重送。這是正式固定 SSM 操作內的隔離零委託驗證；不得直接 SSM shell、直接 Broker/Risk/SQL、改 proposal／時鐘／時效門檻、啟 timer、送單或使用 Live。不建置或部署任何新版本。
