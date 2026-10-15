@@ -165,12 +165,39 @@ PORTFOLIO_SNAPSHOT_VALIDATION
 
 rehearsal_failure_code() {
   local path="$1"
-  if grep -Fq 'market input binding is invalid' "$path"; then printf market_input_invalid;
+  if grep -Fq 'agent Paper decision invalid: daily context binding' "$path"; then printf decision_context_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: daily release binding' "$path"; then printf decision_release_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: daily selected strategy' "$path"; then printf decision_strategy_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: daily input binding' "$path"; then printf decision_input_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: frozen signal binding' "$path"; then printf decision_signal_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: opening gap filter differs' "$path"; then printf decision_gap_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: required opening gap filter missing' "$path"; then printf decision_gap_missing;
+  elif grep -Fq 'agent Paper decision invalid: account stop overlay mismatch' "$path"; then printf decision_stop_mismatch;
+  elif grep -Fq 'agent Paper decision invalid: protective stop exceeds hard loss limit' "$path"; then printf decision_stop_exceeds_limit;
+  elif grep -Fq 'agent Paper decision invalid: strategy definition drift' "$path"; then printf strategy_definition_drift;
+  elif grep -Fq 'agent Paper decision invalid: strategy state drift' "$path"; then printf strategy_state_drift;
+  elif grep -Fq 'agent Paper decision invalid: hard limits' "$path"; then printf decision_hard_limits_invalid;
+  elif grep -Fq 'agent Paper decision invalid: stale or future decision' "$path"; then printf decision_stale_or_future;
+  elif grep -Fq 'agent Paper decision invalid: intraday input binding' "$path"; then printf intraday_input_binding_invalid;
+  elif grep -Fq 'agent Paper decision invalid: intraday quote identity' "$path"; then printf intraday_quote_identity_invalid;
+  elif grep -Fq 'agent Paper decision invalid: intraday quote freshness' "$path"; then printf intraday_quote_stale_or_future;
+  elif grep -Fq 'agent Paper decision invalid: intraday quote prices' "$path"; then printf intraday_quote_prices_invalid;
+  elif grep -Fq 'agent Paper decision invalid: market evidence drift' "$path"; then printf market_evidence_drift;
+  elif grep -Fq 'agent Paper decision invalid: candidate availability' "$path"; then printf candidate_availability_invalid;
+  elif grep -Fq 'market input binding is invalid' "$path"; then printf market_input_invalid;
   elif grep -Fq 'canonical premarket input' "$path"; then printf premarket_binding_invalid;
   elif grep -Fq 'agent Paper decision invalid' "$path"; then printf invalid_decision;
   elif grep -Eiq 'readonly database|read-only database|disk I/O error' "$path"; then printf sqlite_read_failed;
   elif grep -Fq 'Error response from daemon' "$path"; then printf container_failed;
   else printf rehearsal_step_failed; fi
+}
+
+rehearsal_capture_stage() {
+  local path="$1" stage
+  for stage in configuration calendar context premarket_load premarket_validate premarket_select_context broker_context broker_snapshot market_evidence strategy_binding intraday_quote premarket_binding validation write; do
+    if grep -Fq "input capture $stage:" "$path"; then printf 'capture.%s' "$stage"; return 0; fi
+  done
+  printf capture
 }
 
 prepare_rehearsal_readonly_database() {
@@ -237,6 +264,7 @@ portfolio_validation_batch() (
           result=passed; failure_stage=''; error_code=''
         else
           result=failed; failure_stage="$REHEARSAL_STAGE"
+          if test "$failure_stage" = capture; then failure_stage=$(rehearsal_capture_stage "$qa_root/$phase.stderr"); fi
           error_code=$(rehearsal_failure_code "$qa_root/$phase.stderr")
         fi
         input_diagnostics=$(printf '%s' "$input_diagnostics" | jq -c --arg phase "$phase" --arg stage "$failure_stage" --arg code "$error_code" '. + {($phase):{failure_stage:$stage,error_code:$code}}')

@@ -204,9 +204,17 @@ func validateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	case PhaseIntraday:
 		quote := snapshot.IntradayQuote
 		quoteAt := quote.ObservedAt.In(taipeiLocation())
-		if !hashPattern.MatchString(snapshot.PremarketDecisionSHA256) || snapshot.NewRiskPermitted || !quote.Verified || quote.Contract != "TMFR1" ||
-			len(quote.DeliveryMonth) != 6 || quoteAt.After(now) || now.Sub(quoteAt) > 5*time.Minute || !finitePositive(quote.Open) || !finitePositive(quote.High) || !finitePositive(quote.Low) || !finitePositive(quote.Last) {
-			return fmt.Errorf("%w: intraday input", ErrInvalidDecision)
+		if !hashPattern.MatchString(snapshot.PremarketDecisionSHA256) || snapshot.NewRiskPermitted {
+			return fmt.Errorf("%w: intraday input binding", ErrInvalidDecision)
+		}
+		if !quote.Verified || quote.Contract != "TMFR1" || len(quote.DeliveryMonth) != 6 {
+			return fmt.Errorf("%w: intraday quote identity", ErrInvalidDecision)
+		}
+		if quoteAt.After(now) || now.Sub(quoteAt) > 5*time.Minute {
+			return fmt.Errorf("%w: intraday quote freshness", ErrInvalidDecision)
+		}
+		if !finitePositive(quote.Open) || !finitePositive(quote.High) || !finitePositive(quote.Low) || !finitePositive(quote.Last) {
+			return fmt.Errorf("%w: intraday quote prices", ErrInvalidDecision)
 		}
 	default:
 		return fmt.Errorf("%w: input phase", ErrInvalidDecision)

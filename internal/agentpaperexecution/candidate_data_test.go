@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,6 +151,40 @@ func TestCandidateDataIsolationCaptureReceiverAndIntraday(t *testing.T) {
 	*clock = clock.Add(2*time.Hour + 40*time.Minute)
 	config.Phase, config.PremarketDecision, config.FailedMarketRoots = agentpaper.PhaseIntraday, decisionPath, nil
 	config.Output = filepath.Join(config.RepositoryRoot, "intraday.input.json")
+	for _, test := range []struct {
+		name, stage, reason string
+		mutate              func(*agentpaper.Decision)
+	}{
+		{"context", "premarket_validate", "daily context binding", func(d *agentpaper.Decision) { d.Binding.TaskContextSHA256 = strings.Repeat("b", 64) }},
+		{"release", "premarket_validate", "daily release binding", func(d *agentpaper.Decision) { d.Binding.OperationalReleaseID = "other-release" }},
+		{"strategy", "premarket_validate", "daily selected strategy", func(d *agentpaper.Decision) { d.Strategy.ID = "another-strategy" }},
+		{"stop", "premarket_validate", "account stop overlay mismatch", func(d *agentpaper.Decision) { d.Signal.ProtectiveStopDistancePoints++ }},
+		{"load", "premarket_load", "agent Paper decision invalid", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invalid := decision
+			var raw []byte
+			if test.mutate == nil {
+				raw = []byte("{")
+			} else {
+				test.mutate(&invalid)
+				raw, _ = json.Marshal(invalid)
+			}
+			if err := os.WriteFile(decisionPath, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := captureAgentPaperInput(ctx, config, func(ShioajiBrokerConfig) (*ShioajiBroker, error) {
+				t.Fatal("invalid premarket decision reached Broker construction")
+				return nil, ErrInvalidRequest
+			})
+			if !errors.Is(err, agentpaper.ErrInvalidDecision) || !strings.Contains(err.Error(), "input capture "+test.stage+":") || !strings.Contains(err.Error(), test.reason) {
+				t.Fatalf("capture lost its exact rejecting boundary: %v", err)
+			}
+		})
+	}
+	if err := os.WriteFile(decisionPath, decisionRaw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	// Even newly appearing data does not reopen a candidate inside this day.
 	_ = os.WriteFile(filepath.Join(config.RepositoryRoot, filepath.FromSlash(governmentDataRoot), "new.json"), []byte("{}\n"), 0600)
 	intraday, _, err := captureAgentPaperInput(ctx, config, factory)

@@ -31,7 +31,7 @@ class PortfolioValidationEntryTests(unittest.TestCase):
             context=root/"paper/runtime/context.json"
             if retained_context:context.write_text('{"invalid":true}' if failure=="invalid_context" else '{"operational_release_id":"fixture"}')
             trace=root/"trace"
-            functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","rehearsal_failure_code","portfolio_validation_batch"))
+            functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","rehearsal_failure_code","rehearsal_capture_stage","portfolio_validation_batch"))
             functions=functions.replace("/srv/aiql/paper",str(root/"paper")).replace("/srv/aiql/deployments",str(root/"deployments")).replace("/opt/aiql/host-broker",str(root/"host"))
             script=f'''set -euo pipefail
 TEST_ROOT={shlex.quote(str(root))}
@@ -85,6 +85,30 @@ rehearse_agent_paper_decision() {{
   if test "$FAIL" = fallback; then REHEARSAL_DECISION_MODE=fallback; fi
   if test "$FAIL" = diagnostic && test "$1" = intraday; then
     printf 'PRIVATE_MODEL_TRACE\\nactive daily selection rehearsal failed: agent Paper decision invalid\\n' >&2
+    return 20
+  fi
+  if test "$FAIL" = capture_diagnostic && test "$1" = intraday; then
+    REHEARSAL_STAGE=capture
+    REHEARSAL_DECISION_MODE=unknown
+    printf 'PRIVATE_MODEL_TRACE\\nAgent Paper input capture failed closed: input capture premarket_validate: agent Paper decision invalid: daily context binding\\n' >&2
+    return 20
+  fi
+  if test "$FAIL" = capture_quote && test "$1" = intraday; then
+    REHEARSAL_STAGE=capture
+    REHEARSAL_DECISION_MODE=unknown
+    printf 'PRIVATE_MODEL_TRACE\\nAgent Paper input capture failed closed: input capture validation: agent Paper decision invalid: intraday quote freshness\\n' >&2
+    return 20
+  fi
+  if test "$FAIL" = capture_unknown && test "$1" = intraday; then
+    REHEARSAL_STAGE=capture
+    REHEARSAL_DECISION_MODE=unknown
+    printf 'input capture PRIVATE_SECRET: agent Paper decision invalid: PRIVATE_ACCOUNT\\n' >&2
+    return 20
+  fi
+  if test "$FAIL" = capture_stop && test "$1" = intraday; then
+    REHEARSAL_STAGE=capture
+    REHEARSAL_DECISION_MODE=unknown
+    printf 'PRIVATE_MODEL_TRACE\\ninput capture premarket_validate: agent Paper decision invalid: account stop overlay mismatch\\n' >&2
     return 20
   fi
   test "$FAIL" != "$1" || return 20
@@ -155,6 +179,23 @@ portfolio_validation_batch "$DIGEST"
         self.assertEqual(group["error_code"],"invalid_decision")
         self.assertNotIn("PRIVATE_MODEL_TRACE",result.stdout+result.stderr)
         self.assertEqual(remaining,[])
+
+    def test_capture_retains_the_rejecting_boundary_without_forwarding_private_trace(self):
+        for failure,stage,code in (
+            ("capture_diagnostic","capture.premarket_validate","decision_context_mismatch"),
+            ("capture_quote","capture.validation","intraday_quote_stale_or_future"),
+            ("capture_stop","capture.premarket_validate","decision_stop_mismatch"),
+            ("capture_unknown","capture","invalid_decision"),
+        ):
+            with self.subTest(failure=failure):
+                result,output,_,remaining=self.run_batch(failure=failure)
+                self.assertEqual(result.returncode,1,result.stderr)
+                group=output["groups"]["intraday_input"]
+                self.assertEqual(group["model_service"],"not_observed")
+                self.assertEqual(group["failure_stage"],stage)
+                self.assertEqual(group["error_code"],code)
+                self.assertNotIn("PRIVATE_",result.stdout+result.stderr)
+                self.assertEqual(remaining,[])
 
     def test_input_setup_failure_retains_results_of_already_completed_groups(self):
         for failure in ("setup","invalid_context"):
