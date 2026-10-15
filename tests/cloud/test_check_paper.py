@@ -15,6 +15,11 @@ SPEC.loader.exec_module(check)
 
 
 class PaperBatchCollectorTests(unittest.TestCase):
+    def test_old_or_incomplete_green_batch_is_rejected(self):
+        text = 'PAPER_VALIDATION_PLAN ["cash_full_day"]\nPAPER_VALIDATION_CASE {"scenario_id":"cash_full_day","status":"passed"}\n'
+        result=check.parse_replay(text,0,check.REQUIRED_SCENARIOS)
+        self.assertEqual(result["reason"],"required_scenario_inventory_mismatch")
+
     def test_reports_failed_and_unrun_cases_without_losing_independent_success(self):
         text='PAPER_VALIDATION_PLAN ["first","second","last"]\n'
         text+='PAPER_VALIDATION_CASE '+json.dumps({"scenario_id":"first","status":"failed"})+'\n'

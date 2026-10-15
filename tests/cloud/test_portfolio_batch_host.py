@@ -18,6 +18,72 @@ def function(name):
 
 @unittest.skipUnless(os.name == "posix", "Host dispatch runs on Linux")
 class PortfolioHostBatchTests(unittest.TestCase):
+    def test_safety_preserves_authorized_future_timers_only_after_verified_recovery(self):
+        for initial, failure, expected, gate_expected in (
+            ("enabled", "", "enabled", False),
+            ("disabled", "", "disabled", False),
+            ("enabled", "reconcile", "disabled", True),
+            ("enabled", "close-day", "disabled", True),
+            ("enabled", "exchange", "disabled", True),
+            ("enabled", "clock", "disabled", True),
+            ("enabled", "clock_bad", "disabled", True),
+            ("enabled", "existing_gate", "disabled", True),
+            ("enabled", "gate_symlink", "disabled", True),
+            ("enabled", "gate_write", "disabled", False),
+            ("enabled", "disable", "enabled", True),
+        ):
+            with self.subTest(initial=initial, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                gate = Path(temporary) / "gate"
+                trace = Path(temporary) / "trace"
+                if failure == "existing_gate":
+                    gate.touch()
+                if failure == "gate_symlink":
+                    gate.symlink_to(Path(temporary) / "absent-target")
+                script = f'''set -euo pipefail
+RECOVERY_GATE={shlex.quote(str(gate))}
+TRACE={shlex.quote(str(trace))}
+FAIL={shlex.quote(failure or '_')}
+PORTFOLIO_PAPER_TIMER_UNITS=(aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer)
+timer_enabled={initial}
+timer_active={'active' if initial == 'enabled' else 'inactive'}
+date() {{ test "$FAIL" != clock || return 71; if test "$FAIL" = clock_bad; then printf invalid; else printf '11:35'; fi; }}
+portfolio_exchange_date() {{ test "$FAIL" != exchange || return 72; printf '2026-10-13'; }}
+portfolio_runtime_call() {{
+  printf '%s\\n' "$1" >>"$TRACE"
+  test "$1" != "$FAIL" || return 1
+  if test "$1" = reconcile; then case "$FAIL" in gate_write|disable) return 1;; esac; fi
+}}
+touch() {{ test "$FAIL" != gate_write || return 73; command touch "$@"; }}
+systemctl() {{
+  printf 'systemctl %s\\n' "$1" >>"$TRACE"
+  case "$1" in
+    is-enabled) printf '%s\\n' "$timer_enabled"; test "$timer_enabled" = enabled ;;
+    is-active) printf '%s\\n' "$timer_active"; test "$timer_active" = active ;;
+    disable) test "$FAIL" != disable || return 74; timer_enabled=disabled; timer_active=inactive ;;
+    enable) timer_enabled=enabled; timer_active=active ;;
+    *) return 79 ;;
+  esac
+}}
+{function('portfolio_failure_safety')}
+set +e
+portfolio_failure_safety
+result=$?
+printf '%s %s\\n' "$timer_enabled" "$timer_active"
+exit "$result"
+'''
+                result = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode, 1 if failure else 0, result.stderr)
+                self.assertEqual(gate.exists() or gate.is_symlink(), gate_expected)
+                self.assertEqual(result.stdout.strip(), expected + (" active" if expected == "enabled" else " inactive"))
+                calls = trace.read_text() if trace.exists() else ""
+                self.assertNotIn("systemctl enable", calls)
+                if failure not in ("clock", "clock_bad", "exchange"):
+                    self.assertIn("close-day\nreconcile\n", calls)
+                if failure:
+                    self.assertIn("systemctl disable", calls)
+                if failure == "gate_symlink":
+                    self.assertFalse((Path(temporary) / "absent-target").exists())
+
     def run_host(self, action, clock, *, fail="", after_call=""):
         with tempfile.TemporaryDirectory() as temporary:
             gate = Path(temporary)/"gate"
@@ -61,7 +127,7 @@ systemctl() {{ printf 'systemctl %s\\n' "$*" >>"$TRACE"; }}
                 self.assertEqual(trace.strip(),"runtime "+command if command else "")
                 self.assertFalse(gate)
 
-    def test_safety_attempts_both_close_and_reconcile_before_stopping_full_timer_set(self):
+    def test_safety_attempts_both_close_and_reconcile_and_stops_only_when_unknown(self):
         for failure in ("", "close-day", "reconcile"):
             with self.subTest(failure=failure):
                 result,gate,trace = self.run_host("portfolio_failure_safety","11:35",fail=failure)
@@ -69,7 +135,11 @@ systemctl() {{ printf 'systemctl %s\\n' "$*" >>"$TRACE"; }}
                 self.assertEqual(gate,bool(failure))
                 self.assertIn("runtime close-day day 2026-10-13 --close-reason safety_flatten",trace)
                 self.assertIn("runtime reconcile day 2026-10-13",trace)
-                self.assertIn("systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer",trace)
+                disable = "systemctl disable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer"
+                if failure:
+                    self.assertIn(disable, trace)
+                else:
+                    self.assertNotIn("systemctl", trace)
 
     def test_delayed_dispatch_and_poll_catch_up_to_day_close(self):
         for clock, after_call, expected in (

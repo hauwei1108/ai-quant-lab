@@ -21,6 +21,10 @@ type PortfolioLedgerStore interface {
 	RecordPortfolioLedger(context.Context, opsruntime.PortfolioLedgerUpdate) (opsruntime.PortfolioLedger, error)
 }
 
+type portfolioCloseRecoveryVerifier interface {
+	VerifyCancelledClose(context.Context, string, Side) error
+}
+
 type PortfolioCallerConfig struct {
 	ReleaseID           string
 	CycleID             string
@@ -173,6 +177,12 @@ func (c *PortfolioCaller) Execute(ctx context.Context, clientOrderID, closeReaso
 	}
 	var decision paperrisk.Decision
 	if !found || ledger.Pending == nil {
+		if request.Risk.Order.PositionEffect == paperrisk.PositionEffectClose {
+			clientOrderID, err = c.closeClientOrderID(ctx, clientOrderID, request)
+			if err != nil {
+				return PortfolioExecutionResult{State: "recovery_required", Ledger: ledger}, err
+			}
+		}
 		evaluated, authorizeErr := c.Authorize(ctx, clientOrderID, closeReason, request)
 		if authorizeErr != nil || !evaluated.Decision.Allowed() {
 			return PortfolioExecutionResult{Decision: evaluated.Decision, State: "rejected", Ledger: evaluated.Ledger}, authorizeErr
@@ -183,6 +193,39 @@ func (c *PortfolioCaller) Execute(ctx context.Context, clientOrderID, closeReaso
 	}
 	state, updated, err := c.executePending(ctx, ledger)
 	return PortfolioExecutionResult{Decision: decision, State: state, Ledger: updated}, err
+}
+
+// One recovery slot is shared by the cycle. A known slot is never adopted
+// without its existing durable pending intent; Execute handles that above.
+// The primary's terminal state and immutable order identity must be proven
+// before Authorize obtains a fresh account snapshot and a new Risk decision.
+func (c *PortfolioCaller) closeClientOrderID(ctx context.Context, primary string, request paperrisk.TMFPortfolioRequest) (string, error) {
+	if !c.config.Broker.KnownOrder(primary) {
+		return primary, nil
+	}
+	expected := c.config.CycleID + "-day-exit"
+	if request.CloseLane == multidaypaper.MultiDayLane {
+		expected = c.config.CycleID + "-multi-day-exit"
+	} else if request.CloseLane != multidaypaper.DayLane {
+		return "", ErrInvalidRequest
+	} else if request.Risk.Order.Session == "night" {
+		expected = c.config.CycleID + "-exit"
+	}
+	if primary != expected {
+		return "", ErrBrokerStateUnknown
+	}
+	recovery := c.config.CycleID + "-recovery-exit"
+	if c.config.Broker.KnownOrder(recovery) {
+		return "", ErrBrokerStateUnknown
+	}
+	verifier, ok := c.config.Broker.(portfolioCloseRecoveryVerifier)
+	if !ok {
+		return "", ErrBrokerStateUnknown
+	}
+	if err := verifier.VerifyCancelledClose(ctx, primary, Side(request.Risk.Order.Side)); err != nil {
+		return "", errors.Join(ErrBrokerStateUnknown, err)
+	}
+	return recovery, nil
 }
 
 // ConfirmOpen records strategy ownership only after the Broker reports a
@@ -361,7 +404,7 @@ func (c *PortfolioCaller) ConfirmCancelled(ctx context.Context, clientOrderID st
 		return opsruntime.PortfolioLedger{}, err
 	}
 	status, err := verifiedOrderState(ctx, c.config.Broker, clientOrderID)
-	if err != nil || status.State != "cancelled" || status.Filled || !status.ExternalVerified {
+	if err != nil || status.State != "cancelled" || status.Filled || status.FilledQuantity != 0 || status.FillPriceTWD != 0 || !status.FilledAt.IsZero() || !status.ExternalVerified {
 		return opsruntime.PortfolioLedger{}, errors.Join(ErrBrokerStateUnknown, err)
 	}
 	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: current.Revision, Reason: "cancelled_order_intent", SourceSHA256: c.config.SourceSHA256, At: c.config.Now(), CancelClientOrderID: clientOrderID})

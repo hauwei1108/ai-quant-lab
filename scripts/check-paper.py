@@ -19,8 +19,10 @@ PLAN = "PAPER_VALIDATION_PLAN "
 CASE = "PAPER_VALIDATION_CASE "
 REPLAY_TESTS = "^Test(PortfolioValidationBatch|ActiveRehearsalFeedsRealIntradayCaptureAndReceiver)$"
 
+REQUIRED_SCENARIOS = ('cash_full_day', 'normal_long', 'normal_short', 'snapshot_timeout_recovers', 'snapshot_timeout_stops', 'fill_ack_lost_restart', 'unknown_position_contract', 'stale_snapshot', 'context_expired', 'expired_program_held_close', 'expired_program_pending_close', 'late_day_finalize', 'late_day_finalize_unavailable', 'protective_stop', 'primary_close_failure_backup', 'missing_ledger_position', 'missing_ledger_active_order', 'missing_ledger_unknown_order', 'flat_ledger_position', 'flat_ledger_active_order', 'flat_ledger_unknown_order', 'cancelled_exit_recovery', 'cancelled_exit_recovery_cancelled', 'cancelled_exit_account_mismatch', 'cancelled_exit_active_order', 'contradictory_fill_recovery', 'accepted_enter_buy', 'accepted_enter_sell', 'sqlite_failure_authorized_order_intent', 'sqlite_failure_confirmed_open', 'next_day_readiness')
 
-def parse_replay(output, exit_code):
+
+def parse_replay(output, exit_code, required=None):
     if not isinstance(output,str):
         return {"status":"failed","reason":"invalid_batch_output","scenarios":[]}
     planned, cases, verdicts = [], {}, {}
@@ -50,6 +52,8 @@ def parse_replay(output, exit_code):
             return {"status":"failed","reason":"invalid_batch_output","scenarios":[]}
     if not planned:
         return {"status":"failed","reason":"batch_did_not_start","scenarios":[]}
+    if required is not None and set(planned) != set(required):
+        return {"status":"failed","reason":"required_scenario_inventory_mismatch","scenarios":[]}
     if set(cases)-set(planned):
         return {"status":"failed","reason":"unexpected_scenario_output","scenarios":[]}
     results=[]
@@ -70,10 +74,10 @@ def run_group(name, arguments, *, replay=False):
     environment.update(PYTHONUTF8="1",PYTHONDONTWRITEBYTECODE="1",AIQL_VALIDATION_REPOSITORY_ROOT=str(ROOT))
     started=time.monotonic()
     try:
-        result=subprocess.run(arguments,cwd=ROOT,env=environment,text=True,encoding="utf-8",errors="replace",capture_output=True,check=False,timeout=180)
+        result=subprocess.run(arguments,cwd=ROOT,env=environment,text=True,encoding="utf-8",errors="replace",capture_output=True,check=False,timeout=270)
         combined=result.stdout+"\n"+result.stderr
         if replay:
-            report=parse_replay(combined,result.returncode)
+            report=parse_replay(combined,result.returncode,REQUIRED_SCENARIOS)
         else:
             skipped=re.search(r"skipped=(\d+)",combined)
             executed=re.search(r"^Ran (\d+) tests?\b",combined,re.MULTILINE)
@@ -82,7 +86,7 @@ def run_group(name, arguments, *, replay=False):
     except subprocess.TimeoutExpired as exc:
         text=exc.stdout or ""
         if isinstance(text,bytes):text=text.decode("utf-8",errors="replace")
-        report=parse_replay(text,1) if replay else {"status":"not_run","reason":"group_timeout"}
+        report=parse_replay(text,1,REQUIRED_SCENARIOS) if replay else {"status":"not_run","reason":"group_timeout"}
     except OSError:
         report={"status":"not_run","reason":"required_executable_unavailable"}
     except (TypeError,ValueError,KeyError,AttributeError):
@@ -97,12 +101,12 @@ def main():
     parser.add_argument("--native-binary",default="/opt/aiql/bin/qa-portfolio.test")
     args=parser.parse_args()
     groups=[
-        ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=150s"],True),
+        ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=240s"],True),
         ("sdk_and_worker",[sys.executable,"-B","-m","unittest","tools.broker.tests.test_snapshot_failures","tests.cloud.test_snapshot_worker","tests.cloud.test_host_broker_gateway","tests.cloud.test_check_paper"],False),
         ("host_schedule_and_safety",[sys.executable,"-B","-m","unittest","tests.cloud.test_portfolio_batch_host","tests.cloud.test_portfolio_validation_entry","tests.cloud.test_rehearsal_data_preparation"],False),
     ]
     if args.native:
-        groups=[("portfolio_lifecycle",[args.native_binary,"-test.v","-test.run="+REPLAY_TESTS,"-test.timeout=150s"],True)]
+        groups=[("portfolio_lifecycle",[args.native_binary,"-test.v","-test.run="+REPLAY_TESTS,"-test.timeout=240s"],True)]
     results=[]
     for name,command,replay in groups:
         if not args.json: print(f"Running {name}...",flush=True)

@@ -41,7 +41,7 @@ class SyntheticSDK:
         filled = value["status"] == "Filled"
         return NS(contract=self.contract,
                   order=NS(id=value["id"], custom_field=value["custom_field"], action=value["action"], price=value["price"], quantity=1, account=self.futopt_account),
-                  status=NS(status=value["status"], status_code="00", order_quantity=1, deal_quantity=1 if filled else 0, cancel_quantity=1 if value["status"] == "Cancelled" else 0,
+                  status=NS(status="Cancelled" if filled and self.state.get("contradictory_fill") else value["status"], status_code="00", order_quantity=1, deal_quantity=1 if filled else 0, cancel_quantity=1 if value["status"] == "Cancelled" else 0,
                             deals=[NS(price=value["price"], quantity=1, ts=datetime.fromisoformat(value["filled_at"]).timestamp())] if filled else []))
 
     def place_order(self, *, contract, order, timeout):
@@ -52,6 +52,11 @@ class SyntheticSDK:
         trades.append(value)
         change = 1 if order.action == "Buy" else -1
         old = self.state.get("net", 0)
+        if old * change < 0 and self.state.get("cancel_close_count", 0):
+            self.state["cancel_close_count"] -= 1
+            value["status"] = "Cancelled"
+            self.state["submit_count"] = self.state.get("submit_count", 0) + 1
+            return self.raw_trade(value)
         if old and old * change < 0:
             self.state["realized"] = self.state.get("realized", 0) + (price - self.state["entry"]) * old * 10
         else:

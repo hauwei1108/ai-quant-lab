@@ -921,6 +921,16 @@ def append_execution_event(
 def safe_execution_state(status: dict[str, Any]) -> str:
     name = str(status.get("status") or "").replace("_", "").lower()
     if "cancel" in name:
+        ordered = status.get("order_quantity")
+        dealt = status.get("deal_quantity")
+        cancelled = status.get("cancel_quantity")
+        filled = status.get("filled_quantity", 0)
+        if (type(ordered) is not int or ordered <= 0
+                or type(dealt) is not int or dealt != 0
+                or type(cancelled) is not int or cancelled != ordered
+                or type(filled) is not int or filled != 0):
+            raise CliError(7, "simulation_order_status_inconsistent",
+                           "取消終態缺少零成交與完整取消的相符證據")
         return "cancelled"
     if "fill" in name and int(status.get("deal_quantity") or 0) > 0:
         return "filled"
@@ -1014,6 +1024,9 @@ def simulation_order_status(trade: Any) -> dict[str, Any]:
     }
     # Only SDK deals establish a fill price. Order/stop prices are not fills.
     deals = getattr(status, "deals", None)
+    if "cancel" in str(status_name or "").lower() and deals:
+        raise CliError(7, "simulation_order_status_inconsistent",
+                       "取消狀態仍包含成交證據，必須重新對帳")
     quantity = result["deal_quantity"]
     if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0 or not isinstance(deals, (list, tuple)) or not deals:
         return result

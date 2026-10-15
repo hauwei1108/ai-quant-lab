@@ -26,6 +26,23 @@ SPEC.loader.exec_module(broker_cli)
 
 
 class SimulationFillEvidenceTests(unittest.TestCase):
+    def test_cancelled_requires_complete_zero_fill_proof(self):
+        valid = {"status": "Cancelled", "order_quantity": 1, "deal_quantity": 0, "cancel_quantity": 1}
+        self.assertEqual(broker_cli.safe_execution_state(valid), "cancelled")
+        for changed in ({"deal_quantity": 1}, {"deal_quantity": None}, {"deal_quantity": False},
+                        {"cancel_quantity": 0}, {"order_quantity": None}, {"filled_quantity": 1}):
+            with self.subTest(changed=changed), self.assertRaises(broker_cli.CliError) as failure:
+                broker_cli.safe_execution_state({**valid, **changed})
+            self.assertEqual(failure.exception.error_code, "simulation_order_status_inconsistent")
+
+    def test_cancelled_label_cannot_hide_sdk_deals_when_quantity_says_zero(self):
+        trade = SimpleNamespace(status=SimpleNamespace(status="Cancelled", status_code="00",
+            order_quantity=1, deal_quantity=0, cancel_quantity=1,
+            deals=[SimpleNamespace(price=45000, quantity=1, ts=1)]))
+        with self.assertRaises(broker_cli.CliError) as failure:
+            broker_cli.simulation_order_status(trade)
+        self.assertEqual(failure.exception.error_code, "simulation_order_status_inconsistent")
+
     def test_profit_loss_recovers_exact_cycle_fills_and_filters_ledger_dates(self):
         at=datetime.now(broker_cli.TAIPEI).replace(hour=10,minute=10,second=0,microsecond=0)
         day=at.date().isoformat()

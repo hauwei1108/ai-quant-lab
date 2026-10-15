@@ -542,6 +542,45 @@ func (b *ShioajiBroker) BindExecutionOwner(ctx context.Context) error {
 
 func (b *ShioajiBroker) ExecutionTaskID() string { return b.taskID }
 
+// VerifyCancelledClose combines external terminal proof with the existing
+// hash-verified request/authorization evidence. Evidence alone is not an
+// external status query, and cannot authorize a replacement order.
+func (b *ShioajiBroker) VerifyCancelledClose(ctx context.Context, id string, side Side) error {
+	if b.readOnly || b.rehearsalOnly || side != Buy && side != Sell || !validClientOrderID(id, b.cycleID) {
+		return ErrInvalidRequest
+	}
+	status, err := b.Status(ctx, id)
+	if err != nil || !validOrderIdentity(status, id) || status.State != "cancelled" || status.Filled || status.FilledQuantity != 0 || !status.ExternalVerified {
+		return errors.Join(ErrBrokerStateUnknown, err)
+	}
+	reconciled, err := b.Reconcile(ctx, id)
+	if err != nil || !validOrderIdentity(reconciled, id) || reconciled.State != "cancelled" || reconciled.Filled || reconciled.FilledQuantity != 0 || !reconciled.ExternalVerified || reconciled.RequestSHA256 != status.RequestSHA256 {
+		return errors.Join(ErrBrokerStateUnknown, err)
+	}
+	evidence, err := b.executionEvidence(ctx)
+	if err != nil || evidence["task_id"] != b.taskID {
+		return errors.Join(ErrBrokerStateUnknown, err)
+	}
+	for _, item := range evidence["records"].([]any) {
+		record := item.(map[string]any) // executionEvidence validates every record.
+		if record["client_order_id"] != id {
+			continue
+		}
+		order, ok := record["order"].(map[string]any)
+		quantity, quantityOK := numberValue(order, "quantity")
+		price, priceOK := numberValue(order, "price")
+		requestSHA, _ := stringValue(record, "request_sha256")
+		authorizationSHA, _ := stringValue(record, "authorization_sha256")
+		if !ok || record["task_id"] != b.taskID || !sha256Pattern.MatchString(requestSHA) || requestSHA != status.RequestSHA256 || !sha256Pattern.MatchString(authorizationSHA) ||
+			order["product"] != "TMF" || order["contract"] != "TMFR1" || order["action"] != string(side) || order["position_effect"] != "Close" || !quantityOK || quantity != 1 ||
+			order["price_type"] != "MKT" || order["time_in_force"] != "IOC" || !priceOK || price != 0 {
+			return ErrBrokerStateUnknown
+		}
+		return nil
+	}
+	return ErrBrokerStateUnknown
+}
+
 func (b *ShioajiBroker) executionEvidence(ctx context.Context) (map[string]any, error) {
 	result, err := b.run(ctx, "execution-evidence", "--context", b.contextPath, "--cycle-id", b.cycleID, "--format", "json")
 	if err != nil {
@@ -877,6 +916,26 @@ func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, er
 	requestSHA, _ := stringValue(data, "request_sha256")
 	eventSHA, _ := stringValue(data, "last_event_sha256")
 	result := OrderStatus{ClientOrderID: id, State: state, Filled: state == "filled", ExternalVerified: verified, RequestSHA256: requestSHA, LastEventSHA256: eventSHA}
+	if verified && state == "cancelled" {
+		external, present := data["external_status"].(map[string]any)
+		ordered, orderOK := numberValue(external, "order_quantity")
+		dealt, dealOK := numberValue(external, "deal_quantity")
+		cancelled, cancelOK := numberValue(external, "cancel_quantity")
+		if !present || !orderOK || !dealOK || !cancelOK || ordered != 1 || dealt != 0 || cancelled != ordered {
+			return OrderStatus{}, ErrBrokerStateUnknown
+		}
+		for _, field := range []string{"filled_quantity", "fill_price"} {
+			if _, exists := external[field]; exists {
+				value, valid := numberValue(external, field)
+				if !valid || value != 0 {
+					return OrderStatus{}, ErrBrokerStateUnknown
+				}
+			}
+		}
+		if at, exists := external["filled_at"]; exists && at != "" {
+			return OrderStatus{}, ErrBrokerStateUnknown
+		}
+	}
 	if external, ok := data["external_status"].(map[string]any); ok && verified && state == "filled" {
 		price, priceOK := numberValue(external, "fill_price")
 		quantity, quantityOK := numberValue(external, "filled_quantity")

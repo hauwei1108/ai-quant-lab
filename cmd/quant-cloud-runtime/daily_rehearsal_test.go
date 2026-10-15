@@ -23,7 +23,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
 )
 
-func activeCashRehearsalFixture(t *testing.T, fallback string) (root, dbPath, contextPath, inputPath, proposalPath string) {
+func activeCashRehearsalFixture(t *testing.T, fallback string, extraRoots ...string) (root, dbPath, contextPath, inputPath, proposalPath string) {
 	t.Helper()
 	root = t.TempDir()
 	day := "2026-09-30"
@@ -63,7 +63,8 @@ func activeCashRehearsalFixture(t *testing.T, fallback string) (root, dbPath, co
 	}
 	planRef := write(paperday.DailyPlanPath, planRaw)
 	configRef := writeJSON("workspace/research/cycles/fixture/config.json", map[string]any{"frozen": true})
-	contractRef := writeJSON("workspace/research/cycles/fixture/execution.json", map[string]any{"paper_execution_contract_schema_version": 1, "strategy_id": "A", "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "signal_config_reference": configRef, "market_evidence_roots": []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": 4000, "round_trip_costs_twd": 80, "simulation": true, "live_effect": "none"}})
+	marketPaths := append([]string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, extraRoots...)
+	contractRef := writeJSON("workspace/research/cycles/fixture/execution.json", map[string]any{"paper_execution_contract_schema_version": 1, "strategy_id": "A", "version": "1.0.0", "status": "frozen", "product": "TMF", "session": "day", "signal_config_reference": configRef, "market_evidence_roots": marketPaths, "risk": map[string]any{"maximum_contracts": 1, "maximum_planned_loss_twd": 4000, "round_trip_costs_twd": 80, "simulation": true, "live_effect": "none"}})
 	definition := writeJSON("strategies/library/A/1.0.0.yaml", map[string]any{"strategy_id": "A", "version": "1.0.0"})
 	state := writeJSON("strategies/state/A/1.0.0.json", map[string]any{"strategy_id": "A", "version": "1.0.0", "stage": "experimental_paper", "paper_execution_reference": contractRef})
 	strategy := agentpaper.StrategyBinding{ID: "A", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: definition.SHA256, StateSHA256: state.SHA256}
@@ -77,13 +78,16 @@ func activeCashRehearsalFixture(t *testing.T, fallback string) (root, dbPath, co
 	if _, _, err := agentpaper.LoadExecutionContext(contextPath, root, image, replayAt); err != nil {
 		t.Fatalf("fixture daily Context: %v", err)
 	}
-	marketRoot := "workspace/data/market/finmind/TaiwanFuturesDaily/TMF"
-	writeJSON(marketRoot+"/fixture.json", map[string]any{"date": "2026-09-29"})
-	market, err := agentpaper.FingerprintMarketRoot(root, marketRoot)
-	if err != nil {
-		t.Fatal(err)
+	var markets []agentpaper.MarketEvidenceRoot
+	for _, marketRoot := range marketPaths {
+		writeJSON(marketRoot+"/fixture.json", map[string]any{"date": "2026-09-29"})
+		market, err := agentpaper.FingerprintMarketRoot(root, marketRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		markets = append(markets, market)
 	}
-	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: day, Phase: agentpaper.PhasePremarket, IssuedAt: replayAt.Add(-time.Minute), ExpiresAt: replayAt.Add(15 * time.Minute), OperationalReleaseID: "daily-release", ExactImageDigest: image, TaskContextSHA256: contextRef.SHA256, Candidates: []agentpaper.DailyCandidate{{DailyStrategy: profile, Eligible: true}}, Selection: agentpaper.DailySelectionSource{Mode: "ai"}, MarketRoots: []agentpaper.MarketEvidenceRoot{market}, MarketBundleSHA256: strings.Repeat("b", 64), Position: agentpaper.PaperPosition{Verified: true, IdentifiersRedacted: true, AsOf: replayAt.Add(-time.Minute)}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none"}
+	input := agentpaper.InputSnapshot{SchemaVersion: 3, TradingDate: day, Phase: agentpaper.PhasePremarket, IssuedAt: replayAt.Add(-time.Minute), ExpiresAt: replayAt.Add(15 * time.Minute), OperationalReleaseID: "daily-release", ExactImageDigest: image, TaskContextSHA256: contextRef.SHA256, Candidates: []agentpaper.DailyCandidate{{DailyStrategy: profile, Eligible: true}}, Selection: agentpaper.DailySelectionSource{Mode: "ai"}, MarketRoots: markets, MarketBundleSHA256: strings.Repeat("b", 64), Position: agentpaper.PaperPosition{Verified: true, IdentifiersRedacted: true, AsOf: replayAt.Add(-time.Minute)}, NewRiskPermitted: true, Simulation: true, LiveEffect: "none"}
 	inputRef := writeJSON("fixture/input.json", input)
 	inputPath = filepath.Join(root, filepath.FromSlash(inputRef.Path))
 	proposal := agentpaper.DailyProposal{SchemaVersion: 1, TradingDate: day, Phase: agentpaper.PhasePremarket, Action: "cash", Rationale: "No eligible strategy; remain cash.", InputSHA256: strings.Repeat("c", 64), FallbackReason: fallback}
