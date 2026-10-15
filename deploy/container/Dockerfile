@@ -112,6 +112,10 @@ RUN /usr/bin/python3.14 -m venv /opt/venv && \
     /opt/venv/bin/python -m pip uninstall --yes pip && \
     /opt/venv/bin/python -c "import duckdb; c=duckdb.connect(); c.execute('create table dependency_check as select 1 as n'); assert c.execute('select sum(n) from dependency_check').fetchone() == (1,); c.close()"
 
+# Preserve the approved SDK bytes after the upstream 1.7.3 distribution was
+# removed. Only its checksum-locked wheelhouse is reused, never old Runtime code.
+FROM 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:623cfceb71b04d78d34afe0acb36647a3393866a51915b364feca1738f70de91 AS host-broker-wheelhouse
+
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
 
 # Workflow shell tests use jq, as does the GitHub runner. This dependency stays
@@ -120,7 +124,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /v
 WORKDIR /src
 COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
-RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.0.2" && \
+COPY --from=host-broker-wheelhouse /opt/aiql/host-broker/wheelhouse/ /wheelhouse/
+COPY deploy/host-broker/wheelhouse.sha256 /wheelhouse.sha256
+RUN (cd /wheelhouse && sha256sum --check /wheelhouse.sha256) && \
+    python -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links=/wheelhouse "PyYAML==6.0.2" && \
     python tests/cloud/test_host_broker_gateway.py && \
     python -B -m unittest tests.cloud.test_snapshot_worker tools.broker.tests.test_snapshot_failures && \
     python tests/cloud/test_agent_paper_operational_day.py && \
@@ -132,7 +139,7 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python -m unittest tools.market.tests.test_market_cli.MarketCliTest.test_shioaji_kbars_sync_dry_run_accepts_tmf_continuous_contracts && \
     python -m unittest tools.backtest.tests.test_backtest_cli.MinuteStructureResearchCliTests.test_run_uses_prior_complete_minute_day_and_exits_next_day_at_close && \
     python -m unittest tools.backtest.tests.test_backtest_cli.OfficialUsRiskLoaderTests && \
-    python -m pip download --disable-pip-version-check --only-binary=:all: \
+    python -m pip download --disable-pip-version-check --only-binary=:all: --no-index --find-links=/wheelhouse \
     --dest /wheelhouse --requirement /requirements.txt
 
 FROM --platform=$TARGETPLATFORM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS codex-deps
