@@ -2554,11 +2554,11 @@ automations:
     rrule: FREQ=DAILY;BYHOUR=4;BYMINUTE=0;BYSECOND=0;COUNT=1
     contract: workspace/automation/contracts/paper-prestart-20261016.yaml
     versioned_definition: workspace/automation/contracts/paper-prestart-20261016.yaml
-    versioned_definition_sha256: 5ba279a86dfe565f515a5f20bc7b99c14cb39f132f5fa5b86cd9b170848f4ea8
-    automation_definition_sha256: 66f9ef7dbffaf64edd4e26a055aedccd6f7d39d1bf6bca71db1e9b4c708c533a
-    automation_config_sha256: df51438c558ee02ec1ad537e720d332cb69920bfaebf75f872f83f23c54ac04a
+    versioned_definition_sha256: 09644d873e4b335f51d6b00f33096fba58cba828054667921b7fc9b28484a510
+    automation_definition_sha256: 294a62ff2cf30278ef05d264da9a40dc4b820eaeb085b49c291ba2654bdc601c
+    automation_config_sha256: c3ead092412abd5d0459ab2a4fd2a32c9c84f805db1fcb4f0c8dd6af1011d66d
     prompt: workspace/automation/prompts/paper-prestart-20261016.md
-    prompt_sha256: 34ec6df90b91ae8c3311410cf3af4f66eb6ee28eab4a5b668fecb258bd8db174
+    prompt_sha256: 1af7cd841e6fe2f77957d68c63a448a93c95d8b2dbee945a9c10b341da8ae85e
     prompt_binding_mode: inline_content
     paper_new_risk_confirmation: false
     live_effect: none

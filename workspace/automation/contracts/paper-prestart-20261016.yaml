@@ -11,6 +11,28 @@ start_deadline: '2026-10-16T04:15:00+08:00'
 terminal_deadline: '2026-10-16T04:45:00+08:00'
 rrule: FREQ=DAILY;BYHOUR=4;BYMINUTE=0;BYSECOND=0;COUNT=1
 maximum_attempts: 1
+comprehensive_readiness:
+  required: true
+  findings: https://github.com/hauwei1108/ai-quant-lab/issues/82#issuecomment-6188231467
+  regression_pull_request: https://github.com/hauwei1108/ai-quant-lab/pull/88
+  blocking_findings:
+  - unverified_flat_claim
+  - confirmed_cancelled_exit_cannot_recover
+  - cancelled_with_fill_loses_pending_ownership
+  - verified_safety_disables_future_timers
+  required_regressions:
+  - TestAdversarialCloseRequiresBrokerReconciliation
+  - TestAdversarialCancelledExitCanRecover
+  - TestAdversarialCancelledStatusWithFillCannotErasePending
+  - test_safety_preserves_authorized_future_timers_only_after_verified_recovery
+  required_joined_coverage:
+  - accepted_enter_to_actual_daily_entry_and_eod
+  - conflicting_fill_cancel_to_reconciliation_and_service_terminal
+  - sqlite_write_failure_to_restart_without_resubmit
+  - verified_safety_to_next_day_timers_preserving_owner_pause
+  - same_fault_sqlite_alert_dashboard_agreement
+  unknown_or_open_finding_effect: blocked_before_rehearsal_no_paper_resume
+  old_native_or_input_pass_cannot_clear_findings: true
 target_thread_id: 01a13970-a6aa-7f22-bbcc-7c6b403b266f
 model_and_reasoning: inherit_current_thread
 expected_runtime:
@@ -44,7 +66,7 @@ allowed_outcomes:
 - missed_window
 on_terminal: pause_matching_heartbeat_and_retire_definition
 runtime_verified: false
-automation_definition_sha256: 66f9ef7dbffaf64edd4e26a055aedccd6f7d39d1bf6bca71db1e9b4c708c533a
+automation_definition_sha256: 294a62ff2cf30278ef05d264da9a40dc4b820eaeb085b49c291ba2654bdc601c
 night_time_mapping:
   physical_session_start_date: '2026-10-15'
   exchange_trading_date: '2026-10-16'
