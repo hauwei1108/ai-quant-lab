@@ -262,15 +262,21 @@ func closePortfolioDayWithBroker(ctx context.Context, config portfolioActiveConf
 	defer store.Close()
 	defer cleanupPortfolioBroker(broker, &resultErr)
 	ledger, found, err := store.PortfolioLedger(ctx)
-	if err != nil || !found {
+	if err != nil {
+		return nil, err
+	}
+	held, closeMayBeRequired := portfolioDayClosePosition(ledger)
+	if !found || !closeMayBeRequired {
+		// Local absence is not proof of external flatness. Preserve unknown
+		// ownership and pending orders until the real account reconciles.
+		ledger, err = runtime.Reconcile(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
-	}
-	held, closeMayBeRequired := portfolioDayClosePosition(ledger)
-	if !closeMayBeRequired {
-		return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+		held, closeMayBeRequired = portfolioDayClosePosition(ledger)
+		if !closeMayBeRequired {
+			return activePortfolioOutput(program, agentpaperexecution.PortfolioRuntimeResult{State: "day_lane_flat", Revision: ledger.Revision, DayLaneFlat: true, MultiDayHeld: ledger.State.Book().MultiDay != nil, PendingOrder: ledger.Pending != nil, LiveEffect: "none"}, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "close_reason": config.CloseReason}), nil
+		}
 	}
 	strategy, ok := program.Strategy(held.StrategyID, held.StrategyVersion)
 	if !ok {

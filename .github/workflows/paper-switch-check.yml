@@ -63,7 +63,7 @@ permissions:
 jobs:
   isolated-switch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -75,6 +75,11 @@ jobs:
           go test ./internal/agentpaper ./internal/agentpaperexecution ./internal/hosttool ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./internal/toolclient ./cmd/quant-cloud-runtime -skip '^TestPortfolioValidationBatch$'
           go vet ./internal/agentpaper ./internal/agentpaperexecution ./internal/hosttool ./internal/paperday ./internal/opsruntime ./internal/paperrisk ./internal/multidaypaper ./internal/tradingcalendar ./cmd/quant-cloud-runtime
       - run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Verify real private systemd safety, notification and next-day trigger
+        run: |
+          go test -c -o "$RUNNER_TEMP/aiql-host-joined.test" ./cmd/quant-cloud-runtime
+          sudo env AIQL_PRIVATE_SYSTEMD_TEST=1 AIQL_VALIDATION_REPOSITORY_ROOT="$GITHUB_WORKSPACE" "$RUNNER_TEMP/aiql-host-joined.test" -test.run='^TestHostSafetyServiceAlertAndNextDayJoined$' -test.v -test.timeout=120s
+          rm "$RUNNER_TEMP/aiql-host-joined.test"
       - name: Run the complete independent Paper validation batch
         run: python -B scripts/check-paper.py --json
       - name: Verify Broker snapshot failure classification and isolation

@@ -2,184 +2,121 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
-	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
-	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 )
+
+func (f *lifecycleFixture) rejectUnownedExposure(t *testing.T, initialized bool, exposure string) {
+	if initialized {
+		if _, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exposure == "position" {
+		f.update(map[string]any{"net": 1, "entry": 45000})
+	} else {
+		status := "Submitted"
+		if exposure == "unknown_order" {
+			status = "Unrecognised"
+		}
+		f.update(map[string]any{"trades": []map[string]any{{"id": "external", "custom_field": "unowned", "action": "Buy", "price": 45000, "filled_at": f.at.Format("2006-01-02T15:04:05Z07:00"), "status": status}}})
+	}
+	f.clock(13, 43)
+	f.step(t, "unowned_"+exposure+"_rejected", func() (map[string]any, error) {
+		return closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
+	}, true)
+	if f.submissions() != 0 {
+		t.Fatal("unowned exposure caused a new order")
+	}
+}
 
 func TestAdversarialCloseRequiresBrokerReconciliation(t *testing.T) {
 	for _, initialized := range []bool{false, true} {
-		t.Run(fmt.Sprintf("initialized_%t", initialized), func(t *testing.T) {
-			f := newLifecycleFixture(t, agentpaperexecution.Buy)
-			if initialized {
-				if _, err := reconcilePortfolioWithBroker(context.Background(), f.config, f.factory); err != nil {
-					t.Fatal(err)
-				}
-			}
-			f.update(map[string]any{"net": 1, "entry": 45000})
-			f.clock(13, 43)
-			result, err := closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
-			t.Logf("result=%v error=%v actual_net=%v submits=%d refreshes=%v", result, err, f.state()["net"], f.submissions(), f.state()["refresh_count"])
-			if err == nil {
-				t.Fatal("unreconciled Broker exposure was reported as a successful close")
-			}
-		})
+		for _, exposure := range []string{"position", "active_order", "unknown_order"} {
+			t.Run(fmt.Sprintf("initialized_%t_%s", initialized, exposure), func(t *testing.T) {
+				newLifecycleFixture(t, agentpaperexecution.Buy).rejectUnownedExposure(t, initialized, exposure)
+			})
+		}
 	}
 }
 
-type adversarialCancelTransport struct{ f *lifecycleFixture }
-
-func (h *adversarialCancelTransport) Run(ctx context.Context, tool string, args ...string) (hosttool.Result, error) {
-	if len(args) == 0 || args[0] != "execution-submit" || !strings.Contains(strings.Join(args, " "), "-day-exit") {
-		return h.f.Run(ctx, tool, args...)
-	}
-	script := `from tools.broker.tests import portfolio_lifecycle_fixture as f
-original=f.SyntheticSDK.place_order
-def first_cancel(self, *, contract, order, timeout):
-    if self.state.get('cancel_close_once'):
-        self.state['cancel_close_once']=False
-        trades=self.state.setdefault('trades',[])
-        value={'id':f'fixture-{len(trades)+1}','custom_field':order.custom_field,'action':order.action,'price':float(order.price or self.state.get('mark',45000)),'filled_at':self.at,'status':'Cancelled'}
-        trades.append(value)
-        self.state['submit_count']=self.state.get('submit_count',0)+1
-        return self.raw_trade(value)
-    return original(self,contract=contract,order=order,timeout=timeout)
-f.SyntheticSDK.place_order=first_cancel
-raise SystemExit(f.main())`
-	argv := append([]string{"-B", "-c", script, h.f.statePath, h.f.at.Format(time.RFC3339Nano)}, args...)
-	cmd := exec.CommandContext(ctx, h.f.python, argv...)
-	cmd.Dir = h.f.source
-	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"} {
-		if val := os.Getenv(key); val != "" {
-			cmd.Env = append(cmd.Env, key+"="+val)
-		}
-	}
-	cmd.Env = append(cmd.Env, "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1")
-	out, err := cmd.CombinedOutput()
-	code := 0
-	if err != nil {
-		if terminal, ok := err.(*exec.ExitError); ok {
-			code = terminal.ExitCode()
-		} else {
-			return hosttool.Result{}, err
-		}
-	}
-	var envelope map[string]any
-	if json.Unmarshal(out, &envelope) != nil {
-		return hosttool.Result{}, fmt.Errorf("invalid isolated output: %s", out)
-	}
-	if data, ok := envelope["data"].(map[string]any); ok {
-		if artifact, ok := data["artifact"].(string); ok {
-			relative, e := filepath.Rel(filepath.Join(h.f.root, "workspace"), artifact)
-			if e != nil {
-				return hosttool.Result{}, e
-			}
-			data["artifact"] = filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)
-		}
-	}
-	out, err = json.Marshal(envelope)
-	return hosttool.Result{ExitCode: code, Stdout: out}, err
-}
-func TestAdversarialCancelledExitCanRecover(t *testing.T) {
-	f := newLifecycleFixture(t, agentpaperexecution.Buy)
-	host := &adversarialCancelTransport{f: f}
-	f.factory = func(config agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
-		config.HostTool = host
-		b, err := agentpaperexecution.NewShioajiBroker(config)
-		if err != nil {
-			return nil, err
-		}
-		return &lifecycleBroker{ShioajiBroker: b, fixture: f}, nil
-	}
+func (f *lifecycleFixture) cancelledCloseRecovery(t *testing.T, blocked string) {
 	f.open(t, false)
-	f.update(map[string]any{"cancel_close_once": true})
+	count := 1
+	if blocked == "recovery_cancelled" {
+		count = 2
+	}
+	f.update(map[string]any{"cancel_close_count": count})
 	f.clock(13, 43)
-	result, err := closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
-	t.Logf("primary result=%v error=%v net=%v submissions=%d", result, err, f.state()["net"], f.submissions())
-	if err == nil || f.state()["net"] != float64(1) {
-		t.Fatal("fixture did not produce cancelled unfilled close")
+	f.step(t, "primary_cancelled", func() (map[string]any, error) {
+		return closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
+	}, true)
+	if f.submissions() != 2 || f.state()["net"] != float64(1) {
+		t.Fatal("primary cancellation fixture failed")
+	}
+	if blocked == "account_mismatch" {
+		f.update(map[string]any{"net": 2})
+	}
+	if blocked == "active_order" {
+		state := f.state()
+		trades := state["trades"].([]any)
+		trades = append(trades, map[string]any{"id": "external", "custom_field": "unowned", "action": "Buy", "price": 45000, "filled_at": f.at.Format("2006-01-02T15:04:05Z07:00"), "status": "Submitted"})
+		f.update(map[string]any{"trades": trades})
 	}
 	f.clock(13, 44)
 	f.config.CloseReason = "safety_flatten"
-	result, err = closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
-	t.Logf("backup result=%v error=%v net=%v submissions=%d", result, err, f.state()["net"], f.submissions())
-	if err != nil || f.state()["net"] != float64(0) {
-		t.Fatal("confirmed cancelled exit prevented the required backup flatten")
+	f.step(t, "bounded_recovery", func() (map[string]any, error) {
+		return closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
+	}, blocked != "")
+	if blocked != "" {
+		want := 2
+		if blocked == "recovery_cancelled" {
+			want = 3
+		}
+		f.step(t, "repeat_recovery_blocked", func() (map[string]any, error) {
+			return closePortfolioDayWithBroker(context.Background(), f.config, f.factory)
+		}, true)
+		if f.submissions() != want || f.ledger(t).State.Book().Day == nil {
+			t.Fatal("unsafe recovery resent or lost ownership")
+		}
+		return
+	}
+	if f.submissions() != 3 || f.state()["net"] != float64(0) {
+		t.Fatal("backup did not flatten exactly once")
+	}
+	f.backupAndFinalize(t)
+	if f.submissions() != 3 {
+		t.Fatal("duplicate backup/EOD repeated recovery")
 	}
 }
 
-type adversarialInconsistentFillTransport struct{ f *lifecycleFixture }
-
-func (h *adversarialInconsistentFillTransport) Run(ctx context.Context, tool string, args ...string) (hosttool.Result, error) {
-	if len(args) == 0 || !strings.HasPrefix(args[0], "execution-") {
-		return h.f.Run(ctx, tool, args...)
+func TestAdversarialCancelledExitCanRecover(t *testing.T) {
+	for _, blocked := range []string{"", "recovery_cancelled", "account_mismatch", "active_order"} {
+		t.Run("guard_"+blocked, func(t *testing.T) { newLifecycleFixture(t, agentpaperexecution.Buy).cancelledCloseRecovery(t, blocked) })
 	}
-	script := `from tools.broker.tests import portfolio_lifecycle_fixture as f
-original=f.SyntheticSDK.raw_trade
-def contradictory(self,value):
-    trade=original(self,value)
-    if value['status']=='Filled':
-        trade.status.status='Cancelled'
-    return trade
-f.SyntheticSDK.raw_trade=contradictory
-raise SystemExit(f.main())`
-	argv := append([]string{"-B", "-c", script, h.f.statePath, h.f.at.Format(time.RFC3339Nano)}, args...)
-	cmd := exec.CommandContext(ctx, h.f.python, argv...)
-	cmd.Dir = h.f.source
-	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"} {
-		if val := os.Getenv(key); val != "" {
-			cmd.Env = append(cmd.Env, key+"="+val)
-		}
-	}
-	cmd.Env = append(cmd.Env, "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1")
-	out, err := cmd.CombinedOutput()
-	code := 0
-	if err != nil {
-		if terminal, ok := err.(*exec.ExitError); ok {
-			code = terminal.ExitCode()
-		} else {
-			return hosttool.Result{}, err
-		}
-	}
-	var envelope map[string]any
-	if json.Unmarshal(out, &envelope) != nil {
-		return hosttool.Result{}, fmt.Errorf("invalid isolated output: %s", out)
-	}
-	if data, ok := envelope["data"].(map[string]any); ok {
-		if artifact, ok := data["artifact"].(string); ok {
-			relative, e := filepath.Rel(filepath.Join(h.f.root, "workspace"), artifact)
-			if e != nil {
-				return hosttool.Result{}, e
-			}
-			data["artifact"] = filepath.Join(filepath.FromSlash("/srv/aiql/paper/workspace"), relative)
-		}
-	}
-	out, err = json.Marshal(envelope)
-	return hosttool.Result{ExitCode: code, Stdout: out}, err
 }
 
+func (f *lifecycleFixture) contradictoryFillRecovery(t *testing.T) {
+	f.update(map[string]any{"contradictory_fill": true})
+	f.open(t, true)
+	if f.ledger(t).Pending == nil || f.submissions() != 1 {
+		t.Fatal("contradictory SDK status erased pending ownership")
+	}
+	f.update(map[string]any{"contradictory_fill": false})
+	f.clock(8, 48)
+	f.step(t, "consistent_original_fill_recovered", func() (map[string]any, error) {
+		return recoverPortfolioWithBroker(context.Background(), f.config, f.factory)
+	}, false)
+	if f.submissions() != 1 || f.ledger(t).Pending != nil || f.ledger(t).State.Book().Day == nil {
+		t.Fatal("recovery resent or lost original fill")
+	}
+	f.finish(t)
+	if f.submissions() != 2 {
+		t.Fatal("recovered fill did not close exactly once")
+	}
+}
 func TestAdversarialCancelledStatusWithFillCannotErasePending(t *testing.T) {
-	f := newLifecycleFixture(t, agentpaperexecution.Buy)
-	host := &adversarialInconsistentFillTransport{f: f}
-	f.factory = func(config agentpaperexecution.ShioajiBrokerConfig) (agentpaperexecution.Broker, error) {
-		config.HostTool = host
-		b, err := agentpaperexecution.NewShioajiBroker(config)
-		if err != nil {
-			return nil, err
-		}
-		return &lifecycleBroker{ShioajiBroker: b, fixture: f}, nil
-	}
-	result, err := openPortfolioWithBroker(context.Background(), f.config, f.factory)
-	ledger := f.ledger(t)
-	t.Logf("result=%v err=%v net=%v submits=%d pending=%v owned=%v", result, err, f.state()["net"], f.submissions(), ledger.Pending, ledger.State.Book().Day)
-	if err == nil || ledger.Pending == nil {
-		t.Fatal("contradictory cancelled+filled SDK status erased execution ownership")
-	}
+	newLifecycleFixture(t, agentpaperexecution.Buy).contradictoryFillRecovery(t)
 }

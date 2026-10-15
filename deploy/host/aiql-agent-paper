@@ -95,7 +95,7 @@ cleanup_control() {
 
 portfolio_validation_native() {
   local image="$1"
-  timeout --signal=TERM --kill-after=5s 180s docker run --rm --network none --read-only --cap-drop ALL \
+  timeout --signal=TERM --kill-after=5s 300s docker run --rm --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --memory 512m --cpus 1.5 --tmpfs /tmp:rw,nosuid,nodev,size=128m \
     --env AIQL_VALIDATION_REPOSITORY_ROOT=/opt/aiql --entrypoint /opt/venv/bin/python "$image" \
     -B /opt/aiql/scripts/check-paper.py --native --json
@@ -788,17 +788,28 @@ portfolio_tick() {
 
 portfolio_failure_safety() {
   local clock session trading_date failed=false
-  clock=$(TZ=Asia/Taipei date +%H:%M)
   session=day
-  if [[ "$clock" > "14:59" || "$clock" < "05:00" ]]; then session=night; fi
-  trading_date=$(portfolio_exchange_date "$session")
-  portfolio_runtime_call close-day "$session" "$trading_date" --close-reason safety_flatten >/dev/null || failed=true
-  portfolio_runtime_call reconcile "$session" "$trading_date" >/dev/null || failed=true
-  systemctl disable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || failed=true
+  if ! clock=$(TZ=Asia/Taipei date +%H:%M) || [[ ! "$clock" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+    failed=true
+  else
+    if [[ "$clock" > "14:59" || "$clock" < "05:00" ]]; then session=night; fi
+    if ! trading_date=$(portfolio_exchange_date "$session") || test -z "$trading_date"; then
+      failed=true
+    else
+      portfolio_runtime_call close-day "$session" "$trading_date" --close-reason safety_flatten >/dev/null || failed=true
+      portfolio_runtime_call reconcile "$session" "$trading_date" >/dev/null || failed=true
+    fi
+  fi
+  # A prior Recovery Gate is never cleared by a successful safety attempt.
+  # Without one, verified recovery preserves the existing schedule state,
+  # including an Owner-paused baseline; it never enables a timer.
+  if test -e "$RECOVERY_GATE" || test -L "$RECOVERY_GATE"; then failed=true; fi
   if test "$failed" = true; then
-    touch "$RECOVERY_GATE"
+    if ! test -L "$RECOVERY_GATE"; then touch "$RECOVERY_GATE" || failed=true; fi
+    systemctl disable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}" >/dev/null 2>&1 || failed=true
     return 1
   fi
+  return 0
 }
 
 load_control_object() {

@@ -217,9 +217,9 @@ func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side) *lifecycle
 	return f
 }
 
-func (f *lifecycleFixture) acceptCash(t *testing.T) {
+func (f *lifecycleFixture) dailyInputFixture(t *testing.T, extraRoots ...string) (string, string, string) {
 	t.Helper()
-	source, database, contextPath, inputPath, proposalPath := activeCashRehearsalFixture(t, "")
+	source, database, contextPath, inputPath, proposalPath := activeCashRehearsalFixture(t, "", extraRoots...)
 	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -280,8 +280,13 @@ func (f *lifecycleFixture) acceptCash(t *testing.T) {
 	}
 	proposal.TradingDate, proposal.InputSHA256 = f.config.TradingDate, hex.EncodeToString(inputSHA[:])
 	writeCommandJSON(t, proposalPath, proposal)
+	return contextPath, inputPath, proposalPath
+}
 
-	_, _, err = acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, "", func() time.Time { return f.at }, nil)
+func (f *lifecycleFixture) acceptCash(t *testing.T) {
+	t.Helper()
+	contextPath, inputPath, proposalPath := f.dailyInputFixture(t)
+	_, _, err := acceptDailySelection(context.Background(), f.root, f.config.DBPath, contextPath, inputPath, proposalPath, "", func() time.Time { return f.at }, nil)
 	if err != nil {
 		t.Fatalf("cash acceptance: %v", err)
 	}
@@ -529,6 +534,37 @@ func TestPortfolioValidationBatch(t *testing.T) {
 				t.Fatal("backup did not issue exactly one exit")
 			}
 		}},
+		{"missing_ledger_position", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, false, "position") }},
+		{"missing_ledger_active_order", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, false, "active_order") }},
+		{"missing_ledger_unknown_order", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, false, "unknown_order") }},
+		{"flat_ledger_position", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, true, "position") }},
+		{"flat_ledger_active_order", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, true, "active_order") }},
+		{"flat_ledger_unknown_order", "unowned_exposure_rejected", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.rejectUnownedExposure(t, true, "unknown_order") }},
+		{"cancelled_exit_recovery", "bounded_recovery_or_safe_refusal", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.cancelledCloseRecovery(t, "") }},
+		{"cancelled_exit_recovery_cancelled", "bounded_recovery_or_safe_refusal", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.cancelledCloseRecovery(t, "recovery_cancelled") }},
+		{"cancelled_exit_account_mismatch", "bounded_recovery_or_safe_refusal", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.cancelledCloseRecovery(t, "account_mismatch") }},
+		{"cancelled_exit_active_order", "bounded_recovery_or_safe_refusal", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.cancelledCloseRecovery(t, "active_order") }},
+		{"contradictory_fill_recovery", "original_fill_owned_then_flat", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.contradictoryFillRecovery(t) }},
+		{"accepted_enter_buy", "accepted_entry_flat_eod", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
+			f.acceptEntry(t, agentpaperexecution.Buy)
+			f.openAccepted(t)
+			f.poll(t, false)
+			f.finish(t)
+			if f.submissions() != 2 {
+				t.Fatal("unexpected submit count")
+			}
+		}},
+		{"accepted_enter_sell", "accepted_entry_flat_eod", agentpaperexecution.Sell, func(t *testing.T, f *lifecycleFixture) {
+			f.acceptEntry(t, agentpaperexecution.Sell)
+			f.openAccepted(t)
+			f.poll(t, false)
+			f.finish(t)
+			if f.submissions() != 2 {
+				t.Fatal("unexpected submit count")
+			}
+		}},
+		{"sqlite_failure_authorized_order_intent", "restarted_without_resubmit_dashboard_consistent", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.writeFailureRestart(t, "authorized_order_intent") }},
+		{"sqlite_failure_confirmed_open", "restarted_without_resubmit_dashboard_consistent", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) { f.writeFailureRestart(t, "confirmed_open") }},
 		{"next_day_readiness", "two_days_flat_reconciled", agentpaperexecution.Buy, func(t *testing.T, f *lifecycleFixture) {
 			f.open(t, false)
 			f.finish(t)

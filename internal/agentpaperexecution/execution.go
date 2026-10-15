@@ -238,6 +238,12 @@ func retryBrokerOrderState(ctx context.Context, operation func() (OrderStatus, e
 		if err == nil && valid(status) {
 			return status, nil
 		}
+		var contradictory *brokerToolFailure
+		if errors.As(err, &contradictory) && contradictory.Code == "simulation_order_status_inconsistent" {
+			// Conflicting fill/cancel evidence is not a transport retry. Keep
+			// the durable intent for a later explicit reconciliation.
+			return status, err
+		}
 		if err == nil {
 			err = ErrBrokerStateUnknown
 		}
