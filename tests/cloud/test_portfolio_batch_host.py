@@ -18,6 +18,43 @@ def function(name):
 
 @unittest.skipUnless(os.name == "posix", "Host dispatch runs on Linux")
 class PortfolioHostBatchTests(unittest.TestCase):
+    def test_safety_preserves_authorized_future_timers_only_after_verified_recovery(self):
+        for initial, failure, expected, gate_expected in (
+            ("enabled", "", "enabled", False),
+            ("disabled", "", "disabled", False),
+            ("enabled", "reconcile", "disabled", True),
+        ):
+            with self.subTest(initial=initial, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                gate = Path(temporary) / "gate"
+                script = f'''set -euo pipefail
+RECOVERY_GATE={shlex.quote(str(gate))}
+PORTFOLIO_PAPER_TIMER_UNITS=(aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer aiql-portfolio-paper-tick.timer)
+timer_enabled={initial}
+timer_active={'active' if initial == 'enabled' else 'inactive'}
+date() {{ printf '11:35'; }}
+portfolio_exchange_date() {{ printf '2026-10-13'; }}
+portfolio_runtime_call() {{ test "$1" != {shlex.quote(failure or '_')}; }}
+systemctl() {{
+  case "$1" in
+    is-enabled) printf '%s\\n' "$timer_enabled"; test "$timer_enabled" = enabled ;;
+    is-active) printf '%s\\n' "$timer_active"; test "$timer_active" = active ;;
+    disable) timer_enabled=disabled; timer_active=inactive ;;
+    enable) timer_enabled=enabled; timer_active=active ;;
+    *) return 79 ;;
+  esac
+}}
+{function('portfolio_failure_safety')}
+set +e
+portfolio_failure_safety
+result=$?
+printf '%s %s\\n' "$timer_enabled" "$timer_active"
+exit "$result"
+'''
+                result = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode, 1 if failure else 0, result.stderr)
+                self.assertEqual(gate.exists(), gate_expected)
+                self.assertEqual(result.stdout.strip(), expected + (" active" if expected == "enabled" else " inactive"))
+
     def run_host(self, action, clock, *, fail="", after_call=""):
         with tempfile.TemporaryDirectory() as temporary:
             gate = Path(temporary)/"gate"
