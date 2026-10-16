@@ -33,7 +33,8 @@ SERVICES = ["aiql-agent-paper-decision-premarket.service", "aiql-agent-paper-dec
                 name.removesuffix(".timer") + ".service" for name in TRIAL_TIMERS] + ["aiql-qualified-paper-trial-failure-safety.service"]
 BROKER_CODES = {"sdk_unavailable", "secret_unavailable", "invalid_context", "context_required", "simulation_required",
                 "simulation_account_unavailable", "simulation_snapshot_failed", "simulation_snapshot_invalid",
-                "broker_snapshot_failed", "internal_error", "host_tool_timeout", "host_tool_failed", "host_tool_response_invalid"}
+                "broker_snapshot_failed", "internal_error", "host_tool_timeout", "host_tool_failed", "host_tool_response_invalid",
+                "broker_timeout", "broker_unreachable", "authentication_rejected", "access_restricted", "broker_service_error"}
 
 
 class RecoveryError(Exception):

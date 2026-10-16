@@ -459,6 +459,40 @@ class PortfolioRecoveryTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_SECRET", str(error))
         else: self.fail("Failed Broker envelope was accepted")
 
+    def test_registered_snapshot_failure_codes_remain_visible_without_retry_or_enable(self):
+        codes = ("broker_timeout", "broker_unreachable", "authentication_rejected",
+                 "access_restricted", "broker_service_error")
+        for code in (*codes, "PRIVATE_SECRET", None, []):
+            with self.subTest(code=code):
+                self.calls.clear()
+                emitted = []
+                expected = code if isinstance(code, str) and code in codes else "broker_snapshot_failed"
+                def runner(command, **kwargs):
+                    if "simulation-snapshot" in command:
+                        self.calls.append(command)
+                        return types.SimpleNamespace(returncode=6, stdout=json.dumps({"status":"error", "error":{
+                            "code":code, "message":"PRIVATE_SECRET", "details":{"raw_account":"PRIVATE_SECRET"}}}), stderr="PRIVATE_SECRET")
+                    return self.run_command(command, **kwargs)
+                self.controller.runner = runner
+                self.controller.emit = lambda *args: emitted.append(args)
+                with self.assertRaises(self.module.RecoveryError) as caught:
+                    self.controller.execute("inspect")
+                self.assertEqual(caught.exception.code, expected)
+                self.assertEqual(emitted, [("broker_snapshot_failed", expected, 6)])
+                self.assertNotIn("PRIVATE_SECRET", str(caught.exception) + str(emitted))
+                self.assertEqual(sum("simulation-snapshot" in call for call in self.calls), 1)
+                self.assertFalse(any(call[:2] == ["systemctl", "enable"] for call in self.calls))
+                self.assertEqual(self.mode, "paused")
+                self.assertEqual(list((self.paper / "workspace/automation").glob("agent-paper-observation-*")), [])
+
+    def test_runtime_diagnostic_preserves_registered_snapshot_failure_classification(self):
+        for code in ("broker_timeout", "broker_unreachable", "authentication_rejected", "access_restricted", "broker_service_error"):
+            with self.subTest(code=code):
+                emitted = []
+                self.module.emit = lambda *args: emitted.append(args)
+                self.module.runtime_error("poll-risk", "broker simulation-snapshot failed: " + code + " PRIVATE_SECRET", 6)
+                self.assertEqual(emitted, [("portfolio.runtime.poll-risk", code, 6)])
+
     def test_expired_request_and_new_safety_invocation_abort_before_enable(self):
         with self.assertRaises(self.module.RecoveryError):
             self.controller.execute("resume", self.request("resume", expires_at=(NOW-dt.timedelta(seconds=1)).isoformat()))
