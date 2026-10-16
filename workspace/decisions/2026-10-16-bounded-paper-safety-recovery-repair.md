@@ -1,6 +1,8 @@
 # 有界 Paper 安全恢復整批修復
 
-Owner 於 2026-10-16 明確批准「好的 整批修復」，承接 Issue #82 與 PR #88 的四項已重現缺陷及聯合驗證方案。Paper 必須維持 Owner-paused，Live 停止；本決定不授予恢復交易權限。
+Owner 於 2026-10-16 明確批准「好的 整批修復」，承接 Issue #82 與 PR #88 的四項已重現缺陷及聯合驗證方案。修復階段依 Owner 指示維持 Paper 暫停、Live 停止。
+
+Owner 隨後在同一 Thread 詢問下午夜盤能否自動運行，得知排程仍暫停後明確指示「幫我啟用」。此指示取代本次修復期間的保持暫停要求，授權在既有五條安全線、受影響回歸、獨立檢視與同 exact Runtime 零委託演練成立後，透過正式 `paper-portfolio-recover` 的 verify／resume 恢復原批准範圍。恢復目標仍是 Release `paper-safety-20261016-26634aa5`、映像 `sha256:cb72d99b3fa1f11e85c57f155b033761b30088fe21e1dca7c096ac6658ac466c`、Context SHA-256 `bb27e0f890befc532e2399185d1739709ad6d94633e718f3a06f2ecd6efb6115` 與 Program SHA-256 `35576c5f3db2aa5f965c4f2f178d0615fdc2204b71edf5eb80f8cc31571bf96f`。只啟用原 Portfolio 的盤前決策、盤中決策與 tick 三個 timer；Legacy／Trial timers 保持停用，Live 保持停止。每次恢復均須重新核對真實 Simulation 零部位、零活動／未知委託、canonical reconcile、服務閒置、無未知 Gate 與精確綁定；任一安全線不成立就保持暫停。不延長 Context、不提高硬上限、不新增策略或 Session、不補跑錯過進場。歷史故障未定因與未觀察的完整交易週期仍須如實保留；啟用排程不代表夜盤已觸發或已成交。
 
 受影響鏈為已接受決策 → Portfolio／Risk → Broker 狀態與不可變委託鏈 → SQLite pending／持倉 → 主／備平倉與對帳 → Host safety／service exit／告警／Dashboard → 隔日排程。沿用現有程式與 SDK 邊界替身，不新增商品、策略、Session、口數、Risk 上限、進場或 unknown 重送能力。
 
