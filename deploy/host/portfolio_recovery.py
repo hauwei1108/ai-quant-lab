@@ -37,9 +37,31 @@ BROKER_CODES = {"sdk_unavailable", "secret_unavailable", "invalid_context", "con
                 "broker_timeout", "broker_unreachable", "authentication_rejected", "access_restricted", "broker_service_error"}
 
 
+def snapshot_failure_details(value):
+    """Project only the Broker producer's finite, non-sensitive diagnostics."""
+    if not isinstance(value, dict): return {}
+    allowed = {
+        "failure_stage": {"context", "session_login", "account", "orders_refresh", "orders_read", "orders_normalize",
+                          "margin", "positions_read", "positions_normalize", "snapshot_build", "artifact_write"},
+        "failure_kind": {"timeout", "connection", "authentication", "permission", "maintenance", "provider", "invalid_data", "local_io", "unknown"},
+        "exception_type": {"CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError",
+                           "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError",
+                           "RuntimeError", "APIError", "OtherError", "ShioajiTimeoutError", "AuthError", "TokenError", "CaError",
+                           "CaExpiredError", "CaPasswordError", "AccountNotSignError", "AccountNotProvideError", "SystemMaintenance",
+                           "ServerError", "ValidationError", "BadRequestError", "ShioajiValueError", "ShioajiTypeError"},
+    }
+    result = {key: value[key] for key, values in allowed.items() if isinstance(value.get(key), str) and value[key] in values}
+    elapsed = value.get("elapsed_ms")
+    if type(elapsed) is int and 0 <= elapsed <= 150000: result["elapsed_ms"] = elapsed
+    provider = value.get("provider_code")
+    if type(provider) is int and provider in {400, 401, 422, 503}: result["provider_code"] = provider
+    return result
+
+
 class RecoveryError(Exception):
-    def __init__(self, code):
+    def __init__(self, code, details=None):
         self.code = code
+        self.details = snapshot_failure_details(details)
         super().__init__(code)
 
 
@@ -99,14 +121,14 @@ def share_file(path):
     os.chmod(path, 0o770 if path.is_dir() else 0o640)
 
 
-def emit(stage, code, exit_code=1):
+def emit(stage, code, exit_code=1, details=None):
     try:
         from market_input_diagnostics import queue_event
         event = {"wrapper_log_schema_version": 1, "event_type": "agent_paper_portfolio_recovery",
                  "batch_id": "portfolio-recovery-" + uuid.uuid4().hex, "component": "portfolio-recovery",
                  "stage": stage, "status": "failed", "error_code": code,
                  "occurred_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-                 "details": {"tool_exit_code": exit_code}}
+                 "details": {"tool_exit_code": exit_code, **snapshot_failure_details(details)}}
         queue_event(event, Path("/var/lib/aiql-host/agent-paper-log-spool"))
     except Exception:
         pass
@@ -171,16 +193,21 @@ class PortfolioRecovery:
             raise RecoveryError(code) from None
         if completed.returncode:
             safe_code = None
+            safe_details = {}
             try:
                 payload = json.loads(completed.stdout.strip().splitlines()[-1])
                 candidate = payload.get("error", {}).get("code")
                 if candidate in BROKER_CODES: safe_code = candidate
+                if (code == "broker_snapshot_failed" and payload.get("schema_version") == "1" and payload.get("tool") == "broker"
+                        and payload.get("command") == "simulation-snapshot" and payload.get("status") == "error"):
+                    safe_details = snapshot_failure_details(payload.get("error", {}).get("details"))
             except (ValueError, IndexError, AttributeError, TypeError): pass
             if safe_code is None:
                 match = re.search(r"broker simulation-snapshot failed: ([a-z0-9_]+)", completed.stderr)
                 if match and match.group(1) in BROKER_CODES: safe_code = match.group(1)
-            self.emit(code, safe_code or code, completed.returncode)
-            raise RecoveryError(safe_code or code)
+            if safe_details: self.emit(code, safe_code or code, completed.returncode, safe_details)
+            else: self.emit(code, safe_code or code, completed.returncode)
+            raise RecoveryError(safe_code or code, safe_details)
         output = completed.stdout.strip()
         if not json_result: return output
         try:
@@ -584,8 +611,13 @@ def main():
         print(json.dumps(result, separators=(",", ":")))
         return 0
     except RecoveryError as error:
-        controller.emit("portfolio.recovery." + mode, error.code)
-        print(json.dumps({"status": "attention", "error": {"code": error.code}, "new_risk": False, "simulation": True, "live_effect": "none"}))
+        safe_error = {"code": error.code}
+        if error.details:
+            safe_error["details"] = error.details
+            controller.emit("portfolio.recovery." + mode, error.code, 1, error.details)
+        else:
+            controller.emit("portfolio.recovery." + mode, error.code)
+        print(json.dumps({"status": "attention", "error": safe_error, "new_risk": False, "simulation": True, "live_effect": "none"}))
         return 1
     except Exception:
         controller.emit("portfolio.recovery." + mode, "recovery_internal_error")

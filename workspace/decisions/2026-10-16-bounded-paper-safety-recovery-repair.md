@@ -17,4 +17,4 @@ Owner 於 2026-10-16 明確批准「好的 整批修復」，承接 Issue #82 �
 
 建置沿用原已批准的 Shioaji 1.7.3，不在本次修復升級 SDK。上游套件移除後，唯一建置來源固定為既有正式 ARM64 image `sha256:623cfceb71b04d78d34afe0acb36647a3393866a51915b364feca1738f70de91` 的 wheelhouse，另以 `deploy/host-broker/wheelhouse.sha256` 驗證原始 PyYAML／Shioaji bytes，再以離線依賴解析核對版本。只複製這兩個套件，不沿用舊 Runtime 程式或狀態；該 immutable image 為仍生效的建置依賴，必須保留至正式 SDK 升級取代此來源。
 
-恢復檢查及 Runtime 失敗投影沿用 Broker producer 已登錄的有限錯誤碼，保留 timeout、connection、authentication、permission、provider 分類；不得把它們遮蔽為通用錯誤。只傳靜態 code，不傳原始 message／未知 details，不新增自動 retry、交易能力或恢復權限。此 Host 診斷修補不更換已驗證 Runtime 映像，也不能回推先前已遺失的供應商錯誤原因。
+恢復檢查及 Runtime 失敗投影沿用 Broker producer 已登錄的有限錯誤碼，保留 timeout、connection、authentication、permission、provider 分類；不得把它們遮蔽為通用錯誤。恢復檢查另外保留已登錄且去識別的 failure_stage、exception_type、failure_kind、有限範圍 elapsed_ms 與固定 provider_code，寫入既有操作日誌與安全結果；每個欄位重新驗證，拒絕原始 message、未知／巢狀 details、帳戶與秘密，不新增自動 retry、交易能力或恢復權限。此 Host 診斷修補不更換已驗證 Runtime 映像，也不能回推先前已遺失的供應商錯誤原因。故障必須先核對原因及證據缺口，後續成功只證明當次狀態；隔離反例只能證明對應程式路徑，不得冒充歷史故障重現。

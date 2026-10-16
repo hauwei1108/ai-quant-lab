@@ -13,6 +13,7 @@ import subprocess
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = dt.datetime(2026, 10, 1, 19, 20, tzinfo=dt.timezone(dt.timedelta(hours=8)))
@@ -492,6 +493,62 @@ class PortfolioRecoveryTests(unittest.TestCase):
                 self.module.emit = lambda *args: emitted.append(args)
                 self.module.runtime_error("poll-risk", "broker simulation-snapshot failed: " + code + " PRIVATE_SECRET", 6)
                 self.assertEqual(emitted, [("portfolio.runtime.poll-risk", code, 6)])
+
+    def test_snapshot_failure_cause_survives_the_real_inspect_response_without_private_fields(self):
+        safe = {"failure_stage":"orders_refresh", "exception_type":"SystemMaintenance",
+                "failure_kind":"maintenance", "elapsed_ms":5000, "provider_code":503}
+        raw = dict(safe, raw_account="PRIVATE_SECRET", message="PRIVATE_SECRET", nested={"secret":"PRIVATE_SECRET"})
+        emitted = []
+        def runner(command, **kwargs):
+            if "simulation-snapshot" in command:
+                self.calls.append(command)
+                return types.SimpleNamespace(returncode=6, stdout=json.dumps({"schema_version":"1", "tool":"broker",
+                    "command":"simulation-snapshot", "status":"error", "error":{"code":"broker_service_error",
+                    "message":"PRIVATE_SECRET", "details":raw}}), stderr="PRIVATE_SECRET")
+            return self.run_command(command, **kwargs)
+        self.controller.runner = runner
+        self.controller.emit = lambda *args: emitted.append(args)
+        output = io.StringIO()
+        with patch.object(self.module, "PortfolioRecovery", return_value=self.controller), patch.object(sys, "argv", ["recovery", "inspect"]), patch.object(self.module.signal, "signal"), contextlib.redirect_stdout(output):
+            code = self.module.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "attention")
+        self.assertEqual(result["error"], {"code":"broker_service_error", "details":safe})
+        self.assertFalse(result["new_risk"])
+        self.assertEqual(emitted, [("broker_snapshot_failed", "broker_service_error", 6, safe),
+                                   ("portfolio.recovery.inspect", "broker_service_error", 1, safe)])
+        self.assertNotIn("PRIVATE_SECRET", output.getvalue()+str(emitted))
+        self.assertEqual(sum("simulation-snapshot" in call for call in self.calls), 1)
+        self.assertFalse(any(call[:2] == ["systemctl", "enable"] for call in self.calls))
+
+    def test_snapshot_failure_projection_rejects_malformed_or_unregistered_details(self):
+        for value in (None, [], "PRIVATE_SECRET", {"failure_stage":[], "failure_kind":{}, "exception_type":"PRIVATE_SECRET", "elapsed_ms":True, "provider_code":True},
+                      {"failure_stage":"PRIVATE_SECRET", "failure_kind":"PRIVATE_SECRET", "exception_type":{}, "elapsed_ms":-1, "provider_code":200},
+                      {"elapsed_ms":150001, "provider_code":999, "secret":"PRIVATE_SECRET"}):
+            self.assertEqual(self.module.snapshot_failure_details(value), {})
+        from tools.broker.lib import snapshot_failures
+        for stage in snapshot_failures.FAILURE_STAGES:
+            self.assertEqual(self.module.snapshot_failure_details({"failure_stage":stage}), {"failure_stage":stage})
+        for name in snapshot_failures.EXCEPTION_TYPES:
+            self.assertEqual(self.module.snapshot_failure_details({"exception_type":name}), {"exception_type":name})
+        for kind, code in snapshot_failures.SDK_ERRORS.values():
+            self.assertEqual(self.module.snapshot_failure_details({"failure_kind":kind}), {"failure_kind":kind})
+            if code is not None:
+                self.assertEqual(self.module.snapshot_failure_details({"provider_code":code}), {"provider_code":code})
+
+    def test_snapshot_cause_reaches_existing_spool_and_sink_failure_is_nonblocking(self):
+        events = []
+        sink = types.SimpleNamespace(queue_event=lambda event, path: events.append(event))
+        with patch.dict(sys.modules, {"market_input_diagnostics":sink}):
+            self.module.emit("broker_snapshot_failed", "broker_timeout", 6,
+                             {"failure_stage":"orders_refresh", "elapsed_ms":5001, "message":"PRIVATE_SECRET"})
+        self.assertEqual(events[0]["details"], {"tool_exit_code":6, "failure_stage":"orders_refresh", "elapsed_ms":5001})
+        self.assertNotIn("PRIVATE_SECRET", str(events))
+        def unavailable(*args):
+            raise OSError("PRIVATE_SECRET")
+        with patch.dict(sys.modules, {"market_input_diagnostics":types.SimpleNamespace(queue_event=unavailable)}):
+            self.module.emit("broker_snapshot_failed", "broker_timeout", 6, {"failure_stage":"orders_refresh"})
 
     def test_expired_request_and_new_safety_invocation_abort_before_enable(self):
         with self.assertRaises(self.module.RecoveryError):
