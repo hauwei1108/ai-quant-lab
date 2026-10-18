@@ -79,6 +79,23 @@ func TestForbiddenReasonIsNarrowAndExplicit(t *testing.T) {
 		"docs/research/current-edge.md":          false,
 		"tools/ops/migrations/001_initial.sql":   false,
 		"tests/testdata/runtime_event.json":      false,
+		"archive/2026-08/decision.md":            true,
+		"docs/archive/old-plan.md":               true,
+		"workspace/archive/run.json":             true,
+		"tmp/state.sqlite-journal":               true,
+		"tmp/backup.sqlite3.bak":                 true,
+		"tools/ops/cache.sqlite.tmp":             true,
+		"tmp/run.log":                            true,
+		"workspace/evidence/run.json":            true,
+		"workspace/exports/review.csv":           true,
+		"docs/Archive/old-plan.md":               true,
+		"Archive/2026-08/decision.md":            true,
+		"workspace/Evidence/run.json":            true,
+		"workspace/EXPORTS/review.csv":           true,
+		"Reports/paper-cycle.md":                 true,
+		"docs/archived-notes.md":                 false,
+		"internal/evidence/canonical_json.go":    false,
+		"tools/ops/migrations/002_exports.sql":   false,
 	}
 
 	for name, forbidden := range tests {
@@ -106,8 +123,10 @@ func forbiddenReason(name string) string {
 		return ""
 	}
 
+	// Windows 與 macOS 的檔案系統不分大小寫，路徑規則以小寫比對。
+	lowered := strings.ToLower(name)
 	for _, root := range generatedRoots {
-		if strings.HasPrefix(name, root) {
+		if strings.HasPrefix(lowered, root) {
 			return "執行產物必須留在 SQLite 或工作期間的暫存位置"
 		}
 	}
@@ -127,10 +146,16 @@ func forbiddenReason(name string) string {
 		}
 	}
 
-	for _, component := range strings.Split(name, "/") {
+	if strings.Contains(base, ".sqlite") {
+		return "本機資料庫與其 journal、備份不得提交"
+	}
+
+	for _, component := range strings.Split(lowered, "/") {
 		switch component {
 		case "__pycache__", ".pytest_cache", ".ruff_cache", "htmlcov":
 			return "cache 或產生物不得提交"
+		case "archive":
+			return "歷史只保留在 Git，不得提交 archive/ 目錄"
 		}
 	}
 	return ""
