@@ -1,48 +1,66 @@
 # 機密規則
 
+## 交易 Runtime
+
 交易 Runtime 唯一允許由執行環境提供的秘密：
 
 - `FINMIND_TOKEN`
 - `SHIOAJI_API_KEY`
 - `SHIOAJI_SECRET_KEY`
 
+其他狀態不得放入環境變數。
+
+## AWS Agent Paper 決策容器的 OpenAI key
+
 隔離的 AWS Agent Paper decision container 有一個額外例外：
 
 - 專用 `OPENAI_API_KEY` 只可存在 AWS Secrets Manager `/ai-quant-lab/paper-decision/OPENAI_API_KEY`。Host 只可透過 stdin 將它交給固定版本的官方 `codex-responses-api-proxy` companion container；官方 Codex CLI container 本身不得取得 key。
 - Proxy 與 Codex container 都不得掛載 Broker socket、Shioaji／FinMind secrets、SQLite、AWS credentials 或 Live capability；兩者只共用當次 container network namespace。EC2 Metadata hop limit 必須維持 1，Codex shell 子程序必須排除 `OPENAI_API_KEY`、`AWS_*`、`SHIOAJI_*` 與 `FINMIND_TOKEN`。
-- 交易 Runtime、GitHub Actions、其他 Action 與一般 Agent 不得取得此 key。key 不得放在 Docker command line、Repository、log 或 Paper 決策輸出。
+- 交易 Runtime、GitHub Actions、其他 Action 與其他任何 Agent（包括互動式開發 Agent）都不得取得此 key。key 不得放在 Docker command line、Repository、log 或 Paper 決策輸出，也不得與交易、研究或開發用途共用。
 
-## Codex 開發憑證例外
+## 開發用憑證
 
-`workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md` 批准唯一專用 IAM User `ai-quant-lab-codex-development` 持有一把長期 AWS Access Key，讓 Codex 的一般 AI Quant Lab 雲端開發不需每次互動式 SSO。此例外的完整邊界如下：
+`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md` 批准 IAM User `ai-quant-lab-codex-development` 持有唯一一把長期 AWS Access Key，稱為「開發用憑證」。IAM 名稱不更改，Claude Code 與 Codex 都可以使用。
 
-- Key 只可存於目前 Windows 使用者的 Credential Manager／DPAPI，並由 AWS CLI profile `ai-quant-lab-codex-development` 的 `credential_process` 在程序記憶體中讀取。
-- Key 不得進入 AWS shared credentials 明文檔、環境變數、命令列、Git、Repository、聊天、程式碼、日誌、報告、交接、SQLite、截圖、QA Evidence、Memory、Runtime、GitHub Actions 或 Codex decision container。
-- IAM User 必須同時使用 `deploy/aws/codex-development-access.yaml` 的同一份 managed policy 作為 grant 與 permissions boundary；不得另附其他 policy、group、permission boundary 或 Console Password。
-- 明確拒絕 IAM／Access Key 管理、Secret 值、KMS decrypt、AssumeRole、Federation、SSM SendCommand／StartSession、Account／Organizations、Stack Policy／Stack delete、S3／ECR policy exposure，以及 Paper／Live、Broker、Risk、Execution 或任意 Shell。
-- DPAPI 寫入或專用 profile 驗證失敗時，建立 Key 的工作必須立即停用並刪除該 Key。輪替期間以外同時最多一把 Active；疑似外洩、Windows 使用者遺失、邊界驗證失敗或不再需要時立即撤銷。
+- Key 只存在目前 Windows 使用者的 Credential Manager／DPAPI，由 AWS CLI profile `ai-quant-lab-codex-development` 的 `credential_process` 在程序記憶體中取用。
+- Key 不得進入 AWS shared credentials 明文檔、環境變數、命令列、Git、Repository、聊天、程式碼、log、報告、交接、SQLite、截圖、QA Evidence、記憶、Runtime、GitHub Actions 或決策容器。
+- 權限模型是「預設允許、明確拒絕」：同一份 `deploy/aws/codex-development-access.yaml` 同時作為 grant 與 permissions boundary，一般 AWS 服務的讀寫都允許；不得另附其他 policy、group、permissions boundary 或 Console Password。
+- 4 條底線以 explicit deny 強制，任何 allow 都不能推翻：
+  1. 秘密：不得讀取 Secrets Manager 秘密值、SSM Parameter 值（含解密），也不得直接執行 KMS Decrypt、GenerateDataKey、ReEncrypt 或 CreateGrant；唯一的技術例外是加密 EBS 由 EC2 服務代為呼叫（`kms:ViaService` 為 `ec2.<region>.amazonaws.com`）。也不得取得能讀到秘密的主機控制，包括 SSM SendCommand／StartSession 與 EC2 Instance Connect／Serial Console。
+  2. 永久入口與提權：不得建立、修改或刪除 IAM 身分、Policy、Role、Password、Access Key 或 Instance Profile；不得 `iam:PassRole`、AssumeRole、取得 Federation Token，也不得操作 Organizations、Account 或帳單設定。
+  3. Live：不得建立、啟動或修改 Live Runtime 資源，也不得觸發 Live 升級路徑。
+  4. 不可回復的刪除：不得刪除主 Stack、修改 Stack Policy 或 Termination Protection；不得終止 Paper／Live 主機，不得刪除其磁碟、快照或保存 SQLite 營運紀錄的位置；不得讓 S3／ECR 可被外部存取。
+- 開發用憑證不能修改自己的權限。新的權限模型由 Owner 在 AWS Console 套用一次；套用之前，舊的白名單權限繼續有效。
+- 輪替與撤銷由 Owner 在 AWS Console 手動進行：先建立新 Key、驗證、切換，再刪除舊 Key，同時最多一把有效；新 Key 不得經過 GitHub。DPAPI 寫入或 profile 驗證失敗時，立即停用並刪除該 Key；疑似外洩、Windows 使用者遺失、底線驗證失敗或不再需要時立即撤銷。
+- 定期以唯讀的 `aws --profile ai-quant-lab-codex-development iam list-access-keys` 取得 Key ID，再以 `iam get-access-key-last-used` 核對最後使用時間、Region 與服務；不符預期就視為疑似外洩，交 Owner 依上一條的撤銷條件處理。
 
-此例外授予有界 AWS 開發能力，不授予投資、Paper、Live、Risk、Broker 或 Execution 權限，也不改變交易 Runtime 的 Secret 注入與隔離設計。
+開發用憑證只授予 AWS 開發能力，不授予投資、Paper、Live、Risk、Broker 或 Execution 權限，也不改變交易 Runtime 的 Secret 注入與隔離設計。
 
-## Owner 憑證交付例外
+## 互動式開發 Agent 的 AWS 身分
 
-為讓 Repository Owner 在不位於執行主機旁時完成登入、復原或憑證管理，授權 Operator Agent 在目前任務需要時自主執行下列工作，不需逐筆再次取得批准：
+- 互動式開發 Agent 只能使用 `--profile ai-quant-lab-codex-development`。
+- `.claude/hooks/guard.py` 擋下：`ai-quant-lab`（SSO AdministratorAccess）或 `default` profile、未指定 profile 的 `aws` 指令，以及設定 `AWS_PROFILE`、`AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
+- AWS MCP 連接器的工具（包括執行程式的工具）依 Owner 決定開放使用。Owner 連接這個連接器時，只能授權開發用憑證所代表的 IAM 身分，或權限不超過它的身分，否則等於繞過 4 條底線。
+- Agent 的工作流程不要求 Owner 完成 AWS SSO 或裝置授權。`ai-quant-lab` profile 只供 Owner 自行使用。
+- 超出開發用憑證權限的基礎設施變更，在 GitHub Actions OIDC 自動化落地以前沒有可用路徑，一律 fail closed。
 
-- 從正式 Secret Store 或登入流程取得並交付一次性或長期秘密，包括密碼、MFA 備援碼、API Key、Access Key、券商憑證、OpenAI key、OAuth／SSO device code 與其他 Capability Token。
-- 直接交付到目前與 Repository Owner 的私人 Codex Thread。
-- 透過正式控制面寄到預先登記且可驗證的唯一 Owner Email；聊天中臨時提供或無法由正式控制面驗證的地址不得使用。
+## Owner 憑證交付例外：已廢除
 
-此例外只允許 Owner 取回憑證，不授予 Paper、Live、Risk、Broker、Execution、AWS 或其他外部能力，也不改變 Runtime 的 Secret 注入與隔離設計。秘密只可在交付所需期間短暫存在於程序記憶體或 stdin；不得放入命令列參數、環境變數、Git、Repository、程式碼、日誌、報告、交接、SQLite、截圖、QA Evidence、Memory、暫存匯出或其他永久 Artifact。交付失敗或收件身分無法驗證時必須停止，不得改寄其他地址或通道。
+Agent 不從正式 Secret Store 或登入流程取出密碼、MFA 備援碼、API Key、Access Key、券商憑證、OAuth／SSO device code 或其他 Capability Token，交付到對話或 Email。Owner 需要秘密時，自行在 AWS Console 或對應服務查看。
 
-其他狀態不得放入環境變數。
+## 開發機上的交易金鑰
 
-禁止：
+依 harness 決定 2，`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 與 `FINMIND_TOKEN` 存在 Owner 的 Windows 使用者環境變數。互動式開發 Agent 不得讀出、列印或傾印這些值；guard 會擋下環境變數傾印與秘密讀取。這些值只能透過 `tools/REGISTRY.yaml` 登錄的 CLI、而且是 guard 允許的指令間接使用（例如 `broker` 的查詢、快照與降低風險指令，以及 `market` 的資料同步；由 CLI 自己從環境變數讀取並登入）；不得用 SDK、臨時腳本或其他程式直接讀取或使用這些值登入券商或資料服務。
 
-- 建立或讀取 `.env`
-- 除 Owner 憑證交付例外外，在聊天中輸出秘密
-- 在報告、交接、日誌、Git 或其他永久 Artifact 中保存秘密
-- 回顯秘密是否符合特定前綴或長度
-- 除 Owner 憑證交付例外外，讓 Agent 直接取得或傳遞券商憑證
-- 把專用 OpenAI key 與交易／研究／開發用途共用
+## 禁止
+
+- 建立或讀取 `.env`。
+- 在聊天中輸出秘密。
+- 在報告、交接、log、Git、SQLite、截圖、QA Evidence、記憶或其他永久 Artifact 中保存秘密。
+- 回顯秘密是否符合特定前綴或長度。
+- 讓 Agent 直接取得或傳遞券商憑證。
+- 把專用 OpenAI key 與交易、研究或開發用途共用。
 
 CLI 可以判斷秘密是否存在，但只能回傳「可用／不可用」。
+
+秘密、憑證、Capability Token、個人帳號或未去識別的通知內容一旦進入任何非秘密通道，就視為可能外洩，只能由 Owner 撤銷並重新產生。
