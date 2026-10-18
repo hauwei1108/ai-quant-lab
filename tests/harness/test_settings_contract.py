@@ -1,7 +1,7 @@
 """Contract for the project Claude Code settings that activate the harness.
 
 Checks .claude/settings.json once it carries the hooks (activated), otherwise
-.claude/settings.next.json (staged for activation). Rule syntax follows
+.claude/settings.json. Rule syntax follows
 https://code.claude.com/docs/en/permissions and hook fields follow
 https://code.claude.com/docs/en/hooks (onFailure: "block" needs v2.1.295+).
 
@@ -190,10 +190,7 @@ def load_guard():
 
 
 def active_settings_path() -> Path:
-    current = CLAUDE_DIR / "settings.json"
-    if current.exists() and "hooks" in json.loads(current.read_text(encoding="utf-8")):
-        return current
-    return CLAUDE_DIR / "settings.next.json"
+    return CLAUDE_DIR / "settings.json"
 
 
 _BLANKS = re.compile(r"[ \t]+")

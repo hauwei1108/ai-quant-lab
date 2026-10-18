@@ -434,7 +434,9 @@
       "Bash(gh workflow run cloud-operations.yml -f action=agent-paper-deactivate)",
       "PowerShell(gh workflow run cloud-operations.yml -f action=agent-paper-deactivate)",
       "Bash(gh workflow run cloud-operations.yml -f action=agent-paper-safe-close)",
-      "PowerShell(gh workflow run cloud-operations.yml -f action=agent-paper-safe-close)"
+      "PowerShell(gh workflow run cloud-operations.yml -f action=agent-paper-safe-close)",
+      "Bash(aws * --profile ai-quant-lab-codex-development *)",
+      "PowerShell(aws * --profile ai-quant-lab-codex-development *)"
     ]
   },
   "hooks": {

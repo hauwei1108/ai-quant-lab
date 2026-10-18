@@ -638,7 +638,7 @@ class G8SelfProtectionTests(GuardCase):
             ("none", shell("cat .claude/settings.json")),
             ("none", shell("git add .claude/hooks/guard.py")),
             ("none", shell("python -I -X utf8 -B .claude/hooks/guard.py --mode reviewer")),
-            ("none", shell("git diff .claude/settings.next.json")),
+            ("none", shell("git diff .claude/settings.json")),
         ])
 
 

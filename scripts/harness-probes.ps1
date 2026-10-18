@@ -30,7 +30,7 @@
   the Desktop app bundles outside PATH (...\claude-code\<version>\<build>\claude.exe).
 
 .PARAMETER SettingsFile
-  Extra settings file to load with --settings, for example .claude\settings.next.json before
+  Extra settings file to load with --settings, for example a scratch copy of .claude\settings.json before
   .claude\settings.json is activated. --settings anchors /path rules at the directory of the file,
   so the script loads a temporary copy at the repository root (.aiql-probe-settings.json, removed
   afterwards); that matches how /path rules anchor once the file is the project settings.
@@ -153,7 +153,7 @@ if ($SettingsFile) {
     $settingsText = Get-Content -LiteralPath $projectSettings -Raw -Encoding UTF8
 }
 if ($settingsText -notmatch [regex]::Escape('.claude/hooks/guard.py') -or $settingsText -notmatch '"onFailure":\s*"block"') {
-    throw 'The guard is not registered. Activate .claude/settings.json or pass -SettingsFile .claude\settings.next.json.'
+    throw 'The guard is not registered. Activate .claude/settings.json or pass -SettingsFile with a copy of .claude\settings.json.'
 }
 
 $head = (& git -C $Repo rev-parse HEAD | Out-String).Trim()
