@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/*.pfx)",
+      "Read(~/.aws/credentials)",
+      "Bash(aws secretsmanager get-secret-value:*)",
+      "Bash(aws secretsmanager batch-get-secret-value:*)",
+      "Bash(aws iam create-access-key:*)",
+      "Bash(aws iam update-access-key:*)",
+      "Bash(aws ssm send-command:*)",
+      "Bash(aws ssm start-session:*)",
+      "Bash(aws sts assume-role:*)"
+    ]
+  }
+}

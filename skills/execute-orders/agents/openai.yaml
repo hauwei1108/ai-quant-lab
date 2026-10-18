@@ -1,4 +1,0 @@
-interface:
-  display_name: "執行委託"
-  short_description: "讓 Execution Agent 經 Risk 與 Broker CLI 安全執行委託"
-  default_prompt: "Use -orders to 執行已核准的 Paper 委託。"

@@ -1,4 +1,0 @@
-interface:
-  display_name: "依角色驗證策略"
-  short_description: "依 Validation Policy 驗證整體優勢、跨週期與成本韌性"
-  default_prompt: "Use $validate-strategy to 依事前 Policy 與策略角色驗證 Candidate，不要求每個窗口都獲利。"

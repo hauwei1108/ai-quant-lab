@@ -4,7 +4,7 @@
 !.github/workflows/
 !.github/workflows/cloud-runtime.yml
 !.github/workflows/cloud-deploy.yml
-.agents
+.claude
 .index-validation
 .venv
 **/node_modules

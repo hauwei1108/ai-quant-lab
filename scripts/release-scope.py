@@ -58,7 +58,7 @@ def classify(path: str) -> set[str]:
         if path.startswith(("rules/", "workspace/decisions/", "workspace/context/")):
             return {"binding_review"}
         return {"documentation_or_test"}
-    if path.startswith(("tests/", ".agents/")) or path.endswith("_test.go"):
+    if path.startswith(("tests/", ".claude/")) or path.endswith("_test.go"):
         return {"documentation_or_test"}
     if path.startswith(DEVELOPMENT):
         return {"development_only"}

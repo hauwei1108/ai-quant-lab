@@ -1,4 +1,0 @@
-interface:
-  display_name: "檢討投資作業"
-  short_description: "讓 Review Agent 核對每日決策執行與流程品質"
-  default_prompt: "Use -operations to 執行今天的盤後檢討。"

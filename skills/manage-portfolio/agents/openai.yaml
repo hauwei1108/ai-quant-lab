@@ -1,4 +1,0 @@
-interface:
-  display_name: "管理 Regime-aware 投資組合"
-  short_description: "依市場狀態與策略資格決定投資配置、不交易或持有現金"
-  default_prompt: "Use $manage-portfolio to 依目前 Regime 篩選已驗證策略，沒有合格策略時持有現金。"

@@ -1,4 +1,0 @@
-interface:
-  display_name: "Deploy AI Quant Lab Cloud Runtime"
-  short_description: "安全發布 AWS Hybrid Runtime 並同步 main"
-  default_prompt: "Use $deploy-ai-quant-lab-cloud-runtime to validate and deploy an exact Hybrid Runtime digest, verify AWS health, and synchronize approved changes to main safely."

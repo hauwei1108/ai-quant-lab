@@ -1,4 +1,0 @@
-interface:
-  display_name: "驗證 Runtime Cycle"
-  short_description: "驗證實際 Exposure Scope 的 Runtime Cycle 營運證據"
-  default_prompt: "使用 $validate-runtime-cycle 驗證指定交易日與實際 Exposure Scope 的 Runtime 證據。"

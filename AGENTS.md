@@ -57,6 +57,16 @@ Paper 修復的 QA 分流以 `rules/experimental-paper-fast-path.md`「既有範
 
 一個任務同時命中多列時，依使用者已授權範圍內的最高錯誤後果路由；不得因次要工作擴大主任務。Dashboard、CRUD 或 API 只要涉及認證、權限、Secret、寫入 Runtime 或交易狀態，必須依實際高風險部分升級。
 
+### 互動式 Claude Code 對照
+
+| 層級 | Claude 模型 | Model ID |
+| --- | --- | --- |
+| LUNA | Haiku 5.5 | `claude-haiku-5-5` |
+| TERRA | Sonnet 5.5 | `claude-sonnet-5-5` |
+| SOL | Opus 5.5 | `claude-opus-5-5` |
+
+Reasoning 的 `low`／`medium`／`high`／`xhigh`／`max` 直接對應 Claude Code effort 同名等級。
+
 ### 工作深度／Token Budget
 
 - `Lean`：只讀取直接入口與必要參考，修改直接檔案，執行一組目標驗證；不全庫掃描、不跑全套測試、不預先重構。
@@ -65,7 +75,7 @@ Paper 修復的 QA 分流以 `rules/experimental-paper-fast-path.md`「既有範
 
 ### 安全與權限不變
 
-1. 本 Gate 只管理使用者互動式 Codex 任務；不改變 `rules/active-model-routing-policy.yaml` 中既有 Agent、Automation、AWS Paper Runtime 或正式控制面的固定路由。
+1. 本 Gate 只管理使用者互動式 Claude Code 任務；不改變 `rules/active-model-routing-policy.yaml` 中既有 Agent、Automation、AWS Paper Runtime 或正式控制面的固定路由。
 2. Model Recommendation 不授予 Strategy、Qualification、Risk、Broker、Execution、Paper 或 Live 權限，也不得覆寫 Tool Gate、Risk 拒絕、Broker 唯一出口、Operational QA 獨立性或 fail-closed。
 3. 高風險任務寧可升級模型或 Reasoning，不得以成本降低 Risk、Broker、Reconciliation、Paper／Live isolation 或 fail-closed 驗證品質。
 4. 取消、停損、降低部位、強制歸零、Snapshot、Reconciliation 與 Kill Switch 可使用目前可用模型先降低風險，不得等待切換；安全後才重跑 Gate。

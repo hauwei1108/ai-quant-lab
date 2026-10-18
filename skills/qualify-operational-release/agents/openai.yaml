@@ -1,4 +1,0 @@
-interface:
-  display_name: "Operational QA Release Gate"
-  short_description: "獨立驗證Automation、Runtime、告警及完整E2E放行證據"
-  default_prompt: "使用 $qualify-operational-release 獨立驗證這個 Release，並產生失敗關閉的 QA 判定。"

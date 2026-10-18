@@ -132,8 +132,8 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("Project 必要 Context", agents)
         self.assertIn("不得依賴本機 Codex Memory", agents)
-        self.assertTrue((ROOT / ".agents/skills/manage-ai-quant-lab-schedules/SKILL.md").exists())
-        self.assertTrue((ROOT / ".agents/skills/use-ai-quant-lab-github-connector/SKILL.md").exists())
+        self.assertTrue((ROOT / ".claude/skills/manage-ai-quant-lab-schedules/SKILL.md").exists())
+        self.assertTrue((ROOT / ".claude/skills/use-ai-quant-lab-github-connector/SKILL.md").exists())
 
     def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
         registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))

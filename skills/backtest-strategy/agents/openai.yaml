@@ -1,4 +1,0 @@
-interface:
-  display_name: "回測已登錄策略"
-  short_description: "依固定資料、參數空間與 Regime 規格建立可重現回測證據"
-  default_prompt: "使用 $backtest-strategy 回測指定 Candidate，保存狀態轉移、完整往返及分 Regime 證據。"
