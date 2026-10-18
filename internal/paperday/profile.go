@@ -107,7 +107,7 @@ func (p ExecutionProfile) Prompt(phase agentpaper.Phase) (PromptSpec, error) {
 		return PromptSpec{}, fmt.Errorf("%w: unsupported prompt phase", ErrPlanInvalid)
 	}
 	if p.promptRoot == "agent-paper-trial" {
-		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.0.0.md", Version: "1.0.0"}, nil
+		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.1.0.md", Version: "1.1.0"}, nil
 	}
 	if p.promptRoot == "agent-paper" {
 		return PromptSpec{Name: p.promptRoot + "-" + string(phase) + "-1.3.0.md", Version: "1.3.0"}, nil

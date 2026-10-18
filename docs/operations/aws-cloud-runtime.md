@@ -1,13 +1,13 @@
 # AWS Cloud Runtime
 
-AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路徑。本機電腦不是 Runtime；需要發布或修改基礎設施時，由 Agent 使用短期身分明確執行。
+AI Quant Lab 以 GitHub 與 AWS 作為正式開發及 Runtime 路徑；互動式開發 Agent 是 Claude Code。本機電腦不是 Runtime；Runtime 發布由明確 dispatch 的 GitHub OIDC workflow 執行，Agent 的雲端開發只使用開發用憑證（`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）。
 
 ## 架構
 
 - `ap-east-2` 單一 ARM Linux EC2；Paper Container 常駐，Live Container 是預設停止且零權限的獨立骨架，Development Container 按需啟動。
 - Shioaji 只在同機 Linux Paper Host Broker Gateway 執行，Paper Container 經 Unix Socket 呼叫；Live Container 不掛載該 Socket 或任何交易 Secret。
 - SQLite 與工作資料位於保留的加密 EBS；交換資料使用 S3；映像使用 ECR immutable exact digest。
-- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。一般有界 CloudFormation 開發可使用 DPAPI 保護的專用 Codex development profile；超出白名單的 IAM、Secret、SSM remote control 或其他高權限變更只使用 AWS IAM Identity Center 短期 SSO。
+- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。互動式 Agent 的 CloudFormation 開發只使用 DPAPI 保護的開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO；超出其邊界的 IAM、Secret、SSM remote control 或其他高權限變更，在全自動 OIDC 基礎設施 workflow 落地前一律 fail closed。`ai-quant-lab` SSO profile 只供 Owner 自行使用。
 - CloudWatch 與 SNS 負責健康監控和告警。Repository 不含秘密、Runtime DB、log 或逐次 Evidence。
 
 ## 按需發布
@@ -28,7 +28,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 每個 Runtime Container 固定帶入 `AIQL_TRANSACTION_AUTHORITY=false` 與 `AIQL_LIVE_EFFECT=none`。Image 發布不是 Paper／Live、Risk 或 Broker 授權。
 
-若部署、切版或計畫性維護前 Paper 原本已啟用，執行者必須記錄 `paper_was_active=true`。成功或回滾後都要在同一任務內恢復原 Release 的 Context／Program 與完整交易 timer set，並驗證 `enabled`／`active`、Paper healthy、Live stopped；只有真正的 Broker／Risk／委託／部位／歸零／對帳安全終態不明，才保持暫停並先走 Recovery。Legacy 固定日盤是四個交易 timers；Portfolio 是兩個 Decision timers 加一個 Portfolio tick timer。獨立的 daily-review timer 另記其原狀與啟用結果。
+計畫性暫停與同任務恢復的規則以 `paper-ops` skill 為準；Host 端由 `deploy/host/paper_switch.py` 與 `deploy/host/daily_release.py` 執行，`keep_paused` 只在 Owner 明確要求保持暫停時使用，安全終態不明時則保持暫停並先走 Recovery。Legacy 固定日盤是四個交易 timers；Portfolio 是兩個 Decision timers 加一個 Portfolio tick timer。獨立的 daily-review timer 另記其原狀與啟用結果。
 
 Live 使用獨立的 `.github/workflows/live-runtime-promotion.yml`。它不建置 Image，只能把目前 Paper 使用的 exact digest 建立成停止的 Live Container，並要求 `live-release` Environment、`main` branch policy、原始 actor 與重新執行 actor 都是 Repository Owner，以及固定人工確認字串同時成立。這個骨架沒有 Broker socket、交易 Secret、Live Context、排程或啟動介面。
 
@@ -134,15 +134,15 @@ Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broke
 
 ## 按需基礎設施變更
 
-需要修改 `deploy/aws/template.yaml` 時，由 Agent 先使用 `ai-quant-lab-codex-development` profile。白名單外變更會 fail closed，只有取得精確 Owner 決定後才改用 `ai-quant-lab` AWS IAM Identity Center profile：
+需要修改 `deploy/aws/template.yaml` 時，Agent 只使用開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO。超出開發用憑證權限的變更，在全自動 OIDC 基礎設施 workflow 落地前沒有可用路徑，一律 fail closed（`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）：
 
-1. 確認短期 SSO 身分、目標 Region、主 Stack 狀態與工作樹版本。
+1. 確認開發用憑證身分、目標 Region、主 Stack 狀態與工作樹版本。
 2. 以 AWS CLI 驗證 Template，建立具唯一名稱的 CloudFormation change set；不得直接跳過預覽更新 Stack。
 3. 讀取完整 change set，確認 Logical ID、Action、Replacement 與目標資源都符合本次任務。涉及刪除、替換、IAM、Secret、交易 Runtime 或不可逆變更時，先取得精確的人類決定。
 4. 執行同一個 change set，等待 CloudFormation 完成；失敗時確認 rollback，成功後核對 Stack 狀態、直接受影響資源與 Runtime 安全邊界。
 5. 清除本次暫存 Template／change set；Repository 不保存部署輸出、帳號資訊或 Runtime evidence。
 
-專用長期憑證由獨立 `ai-quant-lab-codex-development-access` Stack 依 `deploy/aws/codex-development-access.yaml` 管理 IAM User、grant 與 permissions boundary；Access Key 本身不進 CloudFormation。Key 只存 Windows Credential Manager／DPAPI，AWS CLI profile 只保存不含秘密的 `credential_process` 與 Region。它可以處理主 Stack change set、Runtime ECR、Development／transfer S3 prefix 與 observability，但明確拒絕 Secret 值、IAM／Access Key、AssumeRole、SSM remote control、Paper／Live、Broker、Risk、Execution、Stack delete 與 policy exposure。DPAPI 或驗證失敗時立即刪除新 Key；輪替期間外同時最多一把 Active。
+專用長期憑證由獨立 `ai-quant-lab-codex-development-access` Stack 依 `deploy/aws/codex-development-access.yaml` 管理 IAM User、grant 與 permissions boundary；Access Key 本身不進 CloudFormation。Key 只存 Windows Credential Manager／DPAPI，AWS CLI profile 只保存不含秘密的 `credential_process` 與 Region。權限模型是「預設允許、明確拒絕」，以 explicit deny 強制 4 條底線：秘密、永久入口與提權、Live、不可回復的刪除或對外暴露；細節以 `rules/security.md` 為準。開發用憑證不能修改自己的權限，新模型由 Owner 在 AWS Console 套用一次，套用前舊白名單繼續有效。DPAPI 或驗證失敗時立即刪除新 Key；同時最多一把 Active；輪替與撤銷由 Owner 手動執行。
 
 未完成的 infrastructure-change Lambda Broker 路徑已退役。它不再需要 Lambda 配額、GitHub infrastructure environments 或額外控制 Stack。此簡化不授予 Paper、Broker、Risk、Execution 或 Live 權限。
 
@@ -200,13 +200,13 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 
 ## 專案 Context
 
-Codex Cloud 需要的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約與有效 Context 都在 Repository。秘密、資料、SQLite 與營運狀態在 AWS。短期 AWS SSO 只授權當前高權限操作；唯一長期例外是版本化 Decision 批准且以 permissions boundary、DPAPI 與 `credential_process` 限制的 Codex development profile，不得複製成其他 User、Key 或 Runtime 能力。
+互動式開發 Agent 需要的工作規則（`CLAUDE.md` 與 `.claude/`）、Runtime 政策（`rules/`）、CLI 契約與有效 Context 都在 Repository；`.claude/` 不進 Runtime 映像。秘密、資料、SQLite 與營運狀態在 AWS。Agent 唯一可用的 AWS 身分是版本化 Decision 批准、以 permissions boundary、DPAPI 與 `credential_process` 限制的開發用憑證 profile，不得複製成其他 User、Key 或 Runtime 能力。
 
 ## 個人量化改善的開發變更
 
 新版本的盤中 advice_only、獨立安全 Context、如實完成回報與持久研究試驗紀錄，只在對應 exact-image 發布後生效。部署前仍須核對原 Paper 狀態及 Recovery；Repository 的開發完成不代表已恢復正式排程。
 
-官方 Codex JSONL 的 turn.completed 用量會以 agent.usage 寫入既有 Operation Log，只保留實測 input/output/cached tokens 與模型，沒有帳單就不估造金額。固定決策使用完整而有界的版本化 Prompt，project_doc_max_bytes=0 避免自動載入互動式 AGENTS；Risk、Broker、Context 與輸入驗證仍由程式強制執行。來源：https://learn.chatgpt.com/zh-Hant/docs/non-interactive-mode 、https://learn.chatgpt.com/docs/config-file/config-reference 。
+官方 Codex JSONL 的 turn.completed 用量會以 agent.usage 寫入既有 Operation Log，只保留實測 input/output/cached tokens 與模型，沒有帳單就不估造金額。固定決策使用完整而有界的版本化 Prompt，project_doc_max_bytes=0 避免自動載入 Repository 內任何專案指示檔；Risk、Broker、Context 與輸入驗證仍由程式強制執行。來源：https://learn.chatgpt.com/zh-Hant/docs/non-interactive-mode 、https://learn.chatgpt.com/docs/config-file/config-reference 。
 
 Host 控制程式以 deploy/host/aiql-host、aiql-watchdog 與 install-control 為唯一 Source。建置的 host-control target 只驗證並產生可重現壓縮包，不建立交易映像；prepare-host-control.py 計算包的 SHA。正式更新仍走 CloudFormation change set，提供 HostControlBundleSHA256，並先上傳同 SHA 的 infrastructure/host-control/<sha>.tar.gz。SSM 參數只傳下載與 checksum 校驗的短 bootstrap，驗證及暫存所有檔案後才原子替換；它不重建 EC2、不暫停 Paper 或重裝 Broker。
 

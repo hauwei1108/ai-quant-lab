@@ -70,8 +70,3 @@ tool_verification:
   deterministic_cli_available: true
   command: report live-readiness
   note: strategy目標可供strategy recommend-live使用；portfolio目標只驗證組合就緒建議，不能直接改任一策略狀態
-decision_impact_scan:
-  artifact: workspace/decision-impact-scans/impact-scan-id.yaml
-  sha256: 64字元SHA-256
-  updates_required: []
-  unresolved_items: 0

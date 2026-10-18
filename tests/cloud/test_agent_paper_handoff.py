@@ -128,13 +128,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             self.assertNotIn("one-time-aws-diagnostic-paper", source)
             self.assertNotIn("aiql-diagnostic-paper", source)
 
-    def test_project_context_needed_by_cloud_is_versioned_in_repository(self):
-        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("Project 必要 Context", agents)
-        self.assertIn("不得依賴本機 Codex Memory", agents)
-        self.assertTrue((ROOT / ".claude/skills/manage-ai-quant-lab-schedules/SKILL.md").exists())
-        self.assertTrue((ROOT / ".claude/skills/use-ai-quant-lab-github-connector/SKILL.md").exists())
-
     def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
         registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
         for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-day-plan"):
@@ -160,16 +153,13 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         e2e = validation["exact_active_contract_e2e"]
         targets = e2e["test_targets"]
         go_packages = e2e["go_packages"]
-        workflow = (
-            ROOT / "workflows/governance/automation-validation.md"
-        ).read_text(encoding="utf-8")
 
         self.assertGreaterEqual(len(targets), 3)
         for target in targets:
             module_name, attribute_name = target.rsplit(".", 1)
             module = importlib.import_module(module_name)
             self.assertTrue(hasattr(module, attribute_name), target)
-            self.assertIn(target, workflow)
+            self.assertNotIn("test_operational_cycle_e2e", target)
         self.assertEqual(
             go_packages,
             [
@@ -179,10 +169,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
                 "./internal/paperrisk",
             ],
         )
-        for package in go_packages:
-            self.assertIn(package, workflow)
-        self.assertIn("exact_active_contract_e2e.go_packages", workflow)
-        self.assertNotIn("test_operational_cycle_e2e", workflow)
 
     def test_replaced_generic_paper_decision_is_not_a_second_current_truth(self):
         self.assertFalse(

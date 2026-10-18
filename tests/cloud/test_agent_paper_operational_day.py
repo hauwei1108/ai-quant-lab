@@ -649,15 +649,11 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertEqual(current_scope["authority"]["maximum_switches_per_day"], 0)
         self.assertIn("agent_strategy_selection", current_scope["out_of_scope"])
 
+        # This test also runs inside the image build, where .claude is
+        # dockerignored, so it may only read files present in that context.
         for path in (
-            "AGENTS.md",
-            "skills/run-investment-team/SKILL.md",
             "rules/README.md",
-            "rules/authority.md",
-            "rules/architecture-and-operational-release-gates.md",
-            "rules/operational-release-freeze.md",
-            "rules/platform-development-verification-stages.md",
-            "workflows/governance/operational-release-preflight.md",
+            "rules/experimental-paper-entry.md",
         ):
             self.assertIn(
                 "experimental-paper-fast-path.md",

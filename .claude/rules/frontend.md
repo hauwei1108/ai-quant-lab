@@ -1,0 +1,16 @@
+---
+paths:
+  - "frontend/**"
+  - "scripts/dashboard*"
+  - "internal/dashboard/**"
+  - "cmd/aiql-dashboard/**"
+---
+
+# Dashboard 前端
+
+- 技術棧是 React 19、Vite 7、TypeScript，樣式用一般 CSS（`frontend/src/styles.css`）。不要引入 Tailwind、shadcn、Next.js 或其他 UI 框架；新增依賴要固定版本並更新 `frontend/package-lock.json`。安裝用 `npm ci --ignore-scripts --prefix frontend`，不得執行未固定版本的 `npx`。
+- 頁面放在 `frontend/src/workspace/pages/`，資料契約在 `frontend/contract/`。
+- 驗證一律用 `node scripts/dashboard.mjs check`，它涵蓋 TypeScript、契約、Chromium UI 互動、Dashboard Go 測試、production build 與 artifact 檢查。本機預覽用 `node scripts/dashboard.mjs preview`，只使用合成 fixture，不連 AWS、資料庫、OAuth 或 Broker。
+- Go server（`internal/dashboard`、`cmd/aiql-dashboard`）負責 OAuth、唯讀 SQLite 與 mode 隔離，API 只接受 GET。production artifact 不得含 fixture 內容。
+- 只要改動涉及認證、權限、秘密、寫入 Runtime 或交易狀態，就不是單純的 UI 修改：依其中風險最高的部分處理，先走 `plan-change`，回報完成前執行 `safety-reviewer`。
+- 發布用 `node scripts/dashboard.mjs release`，只能發布已 commit 並 push 的版本，dispatch 前會經過確認。Dashboard 發布只檢查該版本、服務終態與 Paper 隔離，不會因此變成交易 Runtime 的完整 Operational Release。

@@ -62,10 +62,9 @@ Agent 不等於常駐 Runtime。需要持續、狀態化與可恢復的營運工
 ## Workspace 結構
 
 ```text
-rules/        不可違反的治理、安全、模型與成本規則
-skills/       Agent 可觸發的工作 SOP
-agents/       Research、Market、Portfolio、Risk、Execution、Review 等角色
-workflows/    研究、Qualification、盤前、盤中、盤後、Paper、Live 與治理流程
+CLAUDE.md     互動式開發 Agent（Claude Code）每次載入的最小工作規則
+.claude/      開發 Agent 的 skills、子 Agent、path-scoped rules 與 hooks（不進 Runtime 映像）
+rules/        Runtime 與 CLI 讀取的政策資料，以及安全、決策與策略生命週期規則
 cmd/          Go CLI／Runtime 入口
 internal/     Go Runtime 與確定性核心實作（依目前程式結構為準）
 tools/        每個 Tool 的 CLI 契約與能力登錄
@@ -89,7 +88,7 @@ docs/         架構與其他說明文件
 
 ## 目前已建立的能力
 
-- Rules、Skills、Agents、Workflows、Context 與 Strategy lifecycle 已建立。
+- Runtime 政策（`rules/`）、Context 與 Strategy lifecycle 已建立；開發 Agent 的工作規則集中在 `CLAUDE.md` 與 `.claude/`。
 - AI Research 能持續提出、Backtest 與淘汰策略候選，失敗研究同樣保留為避免重複探索的 Evidence。
 - Strategy Qualification 與 Experimental Paper Fast Path 已建立；固定策略可在守住既有商品、Session、Risk、Broker 與 Live 邊界下快速進入真實交易日驗收。
 - 通過至少一個完整 Experimental Paper 交易日的策略，可進入受限 Paper Strategy Pool；Portfolio Agent 每日最多選一個符合 Regime 的策略，也可以選 Cash，盤中不得換策略。

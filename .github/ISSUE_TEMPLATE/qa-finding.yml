@@ -36,8 +36,8 @@ body:
   - type: input
     id: owner_agent
     attributes:
-      label: Owner Agent
-      placeholder: platform-operations
+      label: 修復負責者
+      placeholder: 寫程式的 session 或 Owner
     validations:
       required: true
   - type: checkboxes
@@ -91,8 +91,7 @@ body:
       value: |
         - [ ] 修復 PR 已合併且 Commit SHA 可驗證
         - [ ] 未原地修改 Frozen Release
-        - [ ] 未參與修復的 QA Agent 已完成全量回歸
+        - [ ] 依 paper-ops 獨立檢查對照表算數、且未參與修復的檢查者已完成回歸
         - [ ] QA Decision、Audit、Secret Scan 與事件鏈均通過
-        - [ ] 本地 Issue Record 與 GitHub 狀態一致
     validations:
       required: true
