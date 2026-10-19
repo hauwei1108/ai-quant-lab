@@ -280,6 +280,8 @@
       "PowerShell(gh workflow run cloud-runtime*)",
       "Bash(gh workflow run dashboard-release*)",
       "PowerShell(gh workflow run dashboard-release*)",
+      "Bash(gh workflow run infrastructure-change-set*)",
+      "PowerShell(gh workflow run infrastructure-change-set*)",
       "Bash(gh workflow run paper-release*)",
       "PowerShell(gh workflow run paper-release*)",
       "Bash(gh workflow run paper-validation*)",

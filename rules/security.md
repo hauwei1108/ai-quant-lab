@@ -42,7 +42,9 @@
 - `.claude/hooks/guard.py` 擋下：`ai-quant-lab`（SSO AdministratorAccess）或 `default` profile、未指定 profile 的 `aws` 指令，以及設定 `AWS_PROFILE`、`AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 - AWS MCP 連接器的工具（包括執行程式的工具）依 Owner 決定開放使用。Owner 連接這個連接器時，只能授權開發用憑證所代表的 IAM 身分，或權限不超過它的身分，否則等於繞過 4 條底線。
 - Agent 的工作流程不要求 Owner 完成 AWS SSO 或裝置授權。`ai-quant-lab` profile 只供 Owner 自行使用。
-- 超出開發用憑證權限的基礎設施變更，在 GitHub Actions OIDC 自動化落地以前沒有可用路徑，一律 fail closed。
+- 主 Stack `ai-quant-lab` 的變更只走 GitHub Actions OIDC workflow `.github/workflows/infrastructure-change-set.yml`（`workspace/decisions/2026-10-19-infrastructure-change-set.md`）。開發用憑證對主 Stack 只能讀。其他超出開發用憑證權限的基礎設施變更沒有可用路徑，一律 fail closed。
+- 這個 workflow 的 CloudFormation 執行身分同樣以 explicit deny 擋下：秘密值與直接控制主機、永久身分與提權、Live，以及對外公開。
+- 從 `main` 部署到主機的程式（Host bundle、association 指令）仍以 root 執行、讀得到主機上的秘密。這一點靠 `main` 的審查守住，見該決策的「殘餘風險」。
 
 ## Owner 憑證交付例外：已廢除
 

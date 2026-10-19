@@ -1,0 +1,365 @@
+name: Apply Main-Stack Change Set
+run-name: Infrastructure ${{ inputs.mode }} (${{ inputs.template }} template)
+
+# Owner decisions 2026-10-18 and 2026-10-19: main-stack change sets run without a Console click or a
+# human Approve, IAM, delete and replace included. dry-run creates, analyzes and deletes the change
+# set; execute applies it with rollback disabled. The OIDC role (deploy/aws/infrastructure-automation.yaml)
+# admits only this file on main, this environment and Owner dispatches, and can only run change sets
+# as the CloudFormation execution role, whose floors keep secrets, escalation, Live and exposure out.
+# Building and testing run in a job that cannot request an OIDC token.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: dry-run creates, analyzes and deletes; execute applies
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, execute]
+      expected_sha:
+        description: Exact main commit this run applies; it must still be the main HEAD
+        required: true
+        type: string
+      template:
+        description: previous keeps the deployed template; main uses deploy/aws/template.yaml from expected_sha
+        required: true
+        default: previous
+        type: choice
+        options: [previous, main]
+      parameters:
+        description: JSON object of parameter overrides (others keep their current values)
+        required: true
+        default: '{}'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-change-set
+  cancel-in-progress: false
+
+env:
+  INFRASTRUCTURE_ROLE: arn:aws:iam::681311246911:role/ai-quant-lab-github-infrastructure
+  EXECUTION_ROLE: arn:aws:iam::681311246911:role/ai-quant-lab-cloudformation-execution
+  REGION: ap-east-2
+  STACK_NAME: ai-quant-lab
+  ARTIFACT_BUCKET: ai-quant-lab-artifactbucket-rmywyeyqr838
+  GITHUB_PREFIX: repo:hauwei1108@56538181/ai-quant-lab@1313810062
+  MODE: ${{ inputs.mode }}
+  TEMPLATE: ${{ inputs.template }}
+  EXPECTED_SHA: ${{ inputs.expected_sha }}
+  PARAMETERS: ${{ inputs.parameters }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      built_bundle: ${{ steps.stage.outputs.built_bundle }}
+      template_sha256: ${{ steps.stage.outputs.template_sha256 }}
+    steps:
+      - name: Require an Owner dispatch of main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
+          ORIGINAL_ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_NAME" = workflow_dispatch
+          test "$WORKFLOW_REF" = refs/heads/main
+          test "$ORIGINAL_ACTOR" = "$REPOSITORY_OWNER"
+          test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"
+          case "$MODE" in dry-run|execute) ;; *) exit 2 ;; esac
+          case "$TEMPLATE" in previous|main) ;; *) exit 2 ;; esac
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          python3 -I -c '
+          import json, os, sys
+          value = json.loads(os.environ["PARAMETERS"])
+          if not isinstance(value, dict) or len(value) > 20 or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+              sys.exit("parameters must be a JSON object of at most 20 string values")
+          '
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.5'
+          check-latest: false
+
+      - name: Verify the change set rules without AWS
+        run: |
+          python -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python -B -m unittest tests.cloud.test_infrastructure_change_set
+
+      - name: Build the Host bundle and stage the template from this commit
+        id: stage
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage"
+          python -B deploy/aws/prepare-host-control.py --output "$stage/host-control.tar.gz" >"$RUNNER_TEMP/host-control.json"
+          built=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/host-control.json")
+          cp deploy/aws/template.yaml "$stage/template.yaml"
+          template=$(sha256sum "$stage/template.yaml" | cut -d' ' -f1)
+          printf 'built_bundle=%s\ntemplate_sha256=%s\n' "$built" "$template" >> "$GITHUB_OUTPUT"
+          printf 'built_bundle_sha256=%s template_sha256=%s\n' "$built" "$template"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: infrastructure-stage
+          path: ${{ runner.temp }}/stage
+          retention-days: 1
+          if-no-files-found: error
+
+  change_set:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    environment: infrastructure-change-set
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      installed_bundle: ${{ steps.execute.outputs.bundle }}
+    env:
+      BUILT_BUNDLE: ${{ needs.build.outputs.built_bundle }}
+      TEMPLATE_SHA256: ${{ needs.build.outputs.template_sha256 }}
+    steps:
+      # A re-run or a queued run of an older commit must not apply it over newer main.
+      - name: Require the dispatched commit to still be the main HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          test "$TRIGGERING_ACTOR" = "$REPOSITORY_OWNER"
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          test "$head" = "$EXPECTED_SHA"
+          [[ "$BUILT_BUNDLE" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$TEMPLATE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: infrastructure-stage
+          path: ${{ runner.temp }}/stage
+
+      - name: Verify the staged files are the ones the build job hashed
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n%s  %s\n' "$BUILT_BUNDLE" "$RUNNER_TEMP/stage/host-control.tar.gz" \
+            "$TEMPLATE_SHA256" "$RUNNER_TEMP/stage/template.yaml" | sha256sum --check --status
+
+      # Prints claims, never the token, so a trust mismatch is visible before AWS refuses it.
+      - name: Check the OIDC identity this run presents
+        env:
+          EXPECTED_JOB_WORKFLOW_REF: hauwei1108/ai-quant-lab/.github/workflows/infrastructure-change-set.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            python3 -I -c '
+          import base64, json, os, sys
+          payload = json.load(sys.stdin)["value"].split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          expected = {"aud": "sts.amazonaws.com", "sub": os.environ["GITHUB_PREFIX"] + ":environment:infrastructure-change-set",
+                      "environment": "infrastructure-change-set", "ref": "refs/heads/main",
+                      "job_workflow_ref": os.environ["EXPECTED_JOB_WORKFLOW_REF"],
+                      "repository_id": "1313810062", "repository_owner_id": "56538181", "actor_id": "56538181"}
+          seen = {key: claims.get(key) for key in expected}
+          print(json.dumps(seen, sort_keys=True))
+          mismatched = sorted(key for key, value in expected.items() if seen[key] != value)
+          if mismatched:
+              sys.exit("OIDC claims do not match the role trust: " + ", ".join(mismatched))
+          '
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: ${{ env.INFRASTRUCTURE_ROLE }}
+          aws-region: ${{ env.REGION }}
+          role-duration-seconds: 14400
+          role-session-name: infrastructure-${{ github.run_id }}
+
+      # Content-addressed objects are never overwritten; an existing object must already match.
+      - name: Stage the template and Host bundle objects
+        id: objects
+        run: |
+          set -euo pipefail
+          stage() {
+            local file="$1" key="$2" sha="$3"
+            if test -n "$file"; then
+              if aws s3api put-object --bucket "$ARTIFACT_BUCKET" --key "$key" --body "$file" --if-none-match '*' >/dev/null 2>"$RUNNER_TEMP/put.err"; then
+                echo "object=uploaded key=$key"
+              elif grep -q PreconditionFailed "$RUNNER_TEMP/put.err"; then
+                echo "object=present key=$key"
+              else
+                cat "$RUNNER_TEMP/put.err" >&2
+                return 1
+              fi
+            fi
+            aws s3api get-object --bucket "$ARTIFACT_BUCKET" --key "$key" "$RUNNER_TEMP/staged" >/dev/null
+            printf '%s  %s\n' "$sha" "$RUNNER_TEMP/staged" | sha256sum --check --status
+            rm -f "$RUNNER_TEMP/staged"
+          }
+          if test "$TEMPLATE" = main; then
+            key="infrastructure/templates/$TEMPLATE_SHA256.yaml"
+            stage "$RUNNER_TEMP/stage/template.yaml" "$key" "$TEMPLATE_SHA256"
+            printf 'template_url=https://%s.s3.%s.amazonaws.com/%s\n' "$ARTIFACT_BUCKET" "$REGION" "$key" >> "$GITHUB_OUTPUT"
+          fi
+          bundle=$(python3 -I -c 'import json, os; print(json.loads(os.environ["PARAMETERS"]).get("HostControlBundleSHA256", ""))')
+          if test -n "$bundle"; then
+            [[ "$bundle" =~ ^[a-f0-9]{64}$ ]]
+            # dry-run may preview an existing bundle; execute only ever installs this commit's build.
+            file=""
+            if test "$bundle" = "$BUILT_BUNDLE"; then file="$RUNNER_TEMP/stage/host-control.tar.gz"; fi
+            if test "$MODE" = execute && test -z "$file"; then
+              echo "execute installs only the Host bundle built from this main commit" >&2
+              exit 1
+            fi
+            stage "$file" "infrastructure/host-control/$bundle.tar.gz" "$bundle"
+          fi
+          printf 'bundle=%s\n' "$bundle" >> "$GITHUB_OUTPUT"
+
+      - name: Preflight the main stack and the request
+        id: preflight
+        env:
+          TEMPLATE_URL: ${{ steps.objects.outputs.template_url }}
+        run: |
+          set -euo pipefail
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" --output json >"$RUNNER_TEMP/stack.json"
+          printf '%s' "$PARAMETERS" >"$RUNNER_TEMP/overrides.json"
+          summary=()
+          if test "$TEMPLATE" = main; then
+            aws cloudformation get-template-summary --template-url "$TEMPLATE_URL" --output json >"$RUNNER_TEMP/summary.json"
+            summary=(--template-summary "$RUNNER_TEMP/summary.json")
+          fi
+          python -B deploy/aws/infrastructure-change-set.py preflight --stack "$RUNNER_TEMP/stack.json" "${summary[@]}" \
+            --overrides "$RUNNER_TEMP/overrides.json" --built-bundle "$BUILT_BUNDLE" --mode "$MODE" \
+            --execution-role "$EXECUTION_ROLE" --parameters-out "$RUNNER_TEMP/parameters.json" --expected-out "$RUNNER_TEMP/expected.json"
+          printf 'name=gh-infra-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Create the change set as the execution role
+        id: create
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+          TEMPLATE_URL: ${{ steps.objects.outputs.template_url }}
+        run: |
+          set -euo pipefail
+          source=(--use-previous-template)
+          if test "$TEMPLATE" = main; then source=(--template-url "$TEMPLATE_URL"); fi
+          printf 'attempted=true\n' >> "$GITHUB_OUTPUT"
+          id=$(aws cloudformation create-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" \
+            --change-set-type UPDATE "${source[@]}" --parameters "file://$RUNNER_TEMP/parameters.json" \
+            --role-arn "$EXECUTION_ROLE" --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+            --description "Infrastructure $MODE of $EXPECTED_SHA (run $GITHUB_RUN_ID)" --query Id --output text)
+          printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
+          # Every later call uses this exact ARN: a same-name change set recreated by anyone else has another ID.
+          [[ "$id" =~ ^arn:aws:cloudformation:[a-z0-9-]+:[0-9]{12}:changeSet/${NAME}/[0-9a-f-]{36}$ ]]
+          if ! aws cloudformation wait change-set-create-complete --change-set-name "$id"; then
+            reason=$(aws cloudformation describe-change-set --change-set-name "$id" --query StatusReason --output text)
+            case "$reason" in
+              *"didn't contain changes"*|*"No updates are to be performed"*)
+                printf 'no_changes=true\n' >> "$GITHUB_OUTPUT"
+                printf 'result=no_changes change_set=%s\n' "$NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+            esac
+            printf 'change set failed: %s\n' "$reason" >&2
+            exit 1
+          fi
+
+      - name: Analyze every row against the hard limits
+        if: steps.create.outputs.no_changes != 'true'
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+          ID: ${{ steps.create.outputs.id }}
+        run: |
+          set -euo pipefail
+          aws cloudformation describe-change-set --change-set-name "$ID" --include-property-values --output json >"$RUNNER_TEMP/change-set.json"
+          python -B deploy/aws/infrastructure-change-set.py analyze --change-set "$RUNNER_TEMP/change-set.json" \
+            --expected "$RUNNER_TEMP/expected.json" --change-set-name "$NAME" --change-set-id "$ID" \
+            --execution-role "$EXECUTION_ROLE" --github-prefix "$GITHUB_PREFIX" >"$RUNNER_TEMP/analysis.json"
+          jq -r '"rows=\(.row_count) destructive=\(.destructive | join(",")) paper_host=\(.paper_host | join(","))",
+                 (.rows[] | "\(.action) \(.resource) \(.type) replacement=\(.replacement)")' "$RUNNER_TEMP/analysis.json" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete the dry-run change set
+        if: inputs.mode == 'dry-run' && steps.create.outputs.no_changes != 'true'
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+          ID: ${{ steps.create.outputs.id }}
+        run: |
+          set -euo pipefail
+          aws cloudformation delete-change-set --change-set-name "$ID"
+          for attempt in $(seq 1 30); do
+            if ! aws cloudformation describe-change-set --change-set-name "$ID" >/dev/null 2>"$RUNNER_TEMP/gone.err"; then
+              grep -q ChangeSetNotFound "$RUNNER_TEMP/gone.err"
+              printf 'dry_run=created_analyzed_deleted change_set=%s\n' "$NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "dry-run change set $NAME is still present" >&2
+          exit 1
+
+      - name: Execute without rollback and wait for the stack
+        id: execute
+        if: inputs.mode == 'execute' && steps.create.outputs.no_changes != 'true'
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+          ID: ${{ steps.create.outputs.id }}
+          BUNDLE: ${{ steps.objects.outputs.bundle }}
+        run: |
+          set -euo pipefail
+          aws cloudformation execute-change-set --change-set-name "$ID" --disable-rollback
+          printf 'executed=true\n' >> "$GITHUB_OUTPUT"
+          status=UPDATE_IN_PROGRESS
+          for attempt in $(seq 1 450); do
+            status=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].StackStatus' --output text)
+            case "$status" in *_IN_PROGRESS) sleep 30 ;; *) break ;; esac
+          done
+          aws cloudformation describe-stack-events --stack-name "$STACK_NAME" --max-items 40 \
+            --query 'StackEvents[].[Timestamp,LogicalResourceId,ResourceStatus,ResourceStatusReason]' --output text
+          printf 'stack_status=%s change_set=%s\n' "$status" "$NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$status" = UPDATE_COMPLETE
+          if test -n "$BUNDLE"; then
+            current=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+              --query "Stacks[0].Parameters[?ParameterKey=='HostControlBundleSHA256'].ParameterValue" --output text)
+            test "$current" = "$BUNDLE"
+            printf 'bundle=%s\n' "$BUNDLE" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A failed or cancelled run never leaves an executable change set behind.
+      - name: Remove an unexecuted change set
+        if: always() && steps.create.outputs.attempted == 'true' && steps.execute.outputs.executed != 'true'
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+          ID: ${{ steps.create.outputs.id }}
+        run: |
+          set -euo pipefail
+          target=(--change-set-name "$ID")
+          if test -z "$ID"; then target=(--stack-name "$STACK_NAME" --change-set-name "$NAME"); fi
+          if ! aws cloudformation delete-change-set "${target[@]}" 2>"$RUNNER_TEMP/cleanup.err"; then
+            grep -q ChangeSetNotFound "$RUNNER_TEMP/cleanup.err"
+          fi
+
+  observe:
+    needs: change_set
+    if: inputs.mode == 'execute' && needs.change_set.outputs.installed_bundle != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/cloud-operations.yml
+    with:
+      action: status
+      expected_host_bundle_sha256: ${{ needs.change_set.outputs.installed_bundle }}

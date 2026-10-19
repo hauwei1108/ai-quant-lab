@@ -22,6 +22,10 @@ paths:
 ## Workflow 與 OIDC
 
 - 依 Owner 決定，`cloud-operations` 與 `runtime-release` environment 只允許 main 部署。不得新增會從 `push`、`pull_request` 或非 main 分支取得這些 environment 或其 OIDC Role 的 workflow，也不得放寬 `deploy/aws/template.yaml` 的 OIDC trust 條件。
+- 主 Stack 的 change set 只走 `infrastructure-change-set.yml`（`workspace/decisions/2026-10-19-infrastructure-change-set.md`），流程是 PR → `main` → dispatch `dry-run`、讀 summary → `execute`。
+  - 它的 OIDC Role trust 在 AWS 端綁定 `main`、environment `infrastructure-change-set`、該 workflow 檔與 Owner 帳號（`deploy/aws/infrastructure-automation.yaml`）。
+  - 不得放寬這些條件、擴大 OIDC Role 或執行身分的權限、移除 `deploy/aws/infrastructure-change-set.py` 的拒絕規則，或讓其他 workflow 取得這個 environment。
+  - 影響 Paper 主機的變更（association、主機、磁碟），`execute` 前依 `paper-ops` 讓 Paper 暫停且空手。
 - Runtime Release 維持明確 dispatch、GitHub OIDC 短期身分與 exact digest。Workflow 不得取得或傳遞交易秘密或專用 OpenAI key；這些秘密只在 Runtime 依 `rules/security.md` 注入。
 - 部署、回滾或控制 Paper 的 workflow（`cloud-deploy`、`cloud-operations`、`cloud-runtime`、`paper-*` 等）與 OIDC／environment 設定的修改算 Paper 控制，回報完成前執行 `safety-reviewer`；其他 workflow 修改靠測試與 `repo-guard`。
 - 腳本與 workflow 不得使用 `claude -p --bare`，因為它會跳過 hook 與 `CLAUDE.md`。
