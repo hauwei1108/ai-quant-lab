@@ -490,7 +490,6 @@ Resources:
               dnf install -y python3 python3-pip libgomp libstdc++
               getent group aiql-runtime >/dev/null || groupadd --gid 10001 aiql-runtime
               getent group aiql-broker >/dev/null || groupadd --gid 10002 aiql-broker
-              install -d -o root -g aiql-broker -m 0710 /var/lib/aiql-host
               id aiql-broker >/dev/null 2>&1 || useradd --uid 10002 --gid aiql-broker --groups aiql-runtime --home-dir /var/lib/aiql-broker --shell /sbin/nologin --system aiql-broker
               install -d -o aiql-broker -g aiql-broker -m 0700 /var/lib/aiql-broker
               install -d -o root -g root -m 0755 /opt/aiql/host-broker/releases
