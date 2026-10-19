@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,10 +67,20 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 	}
 	hostBinary = copyBinary(hostBinary, "host-control.test")
 	runtimeBinary := copyBinary(os.Args[0], "runtime.test")
+	// Generated services keep the production ProtectHome=true, and CI checks the
+	// repository out below /home. The whole joined chain therefore reads only
+	// the source subset copied below the /run fixture base.
+	source = copyPrivateUnitSource(t, source, base)
+	t.Setenv("AIQL_VALIDATION_REPOSITORY_ROOT", source)
 	for _, scenario := range []string{"active", "owner_paused", "unknown"} {
 		t.Run(scenario, func(t *testing.T) {
 			image := "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:" + strings.Repeat("d", 64)
 			f := newLifecycleFixture(t, agentpaperexecution.Buy, image)
+			for _, path := range []string{f.source, f.python} {
+				if protectHomeHidden(path) {
+					t.Fatalf("generated ProtectHome=true services cannot read %s", path)
+				}
+			}
 			daily, _, _ := f.dailyInputFixture(t)
 			raw, e := os.ReadFile(daily)
 			if e != nil {
@@ -181,6 +192,9 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 				body := string(definitions[canonical].Content)
 				if body == "" {
 					t.Fatal("missing generated unit", canonical)
+				}
+				if strings.HasSuffix(canonical, ".service") && !strings.Contains(body, "\nProtectHome=true\n") {
+					t.Fatal("generated unit lost production ProtectHome=true", canonical)
 				}
 				var lines []string
 				for _, line := range strings.Split(body, "\n") {
@@ -341,4 +355,61 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 			}
 		})
 	}
+}
+
+// privateUnitSourceSubset is the checkout content the joined chain reads: the
+// canonical Plans for render-units, the calendar and Paper Broker policies in
+// rules/, the ops migrations the Runtime CLI finds from its working directory,
+// and the Python Broker CLI with its synthetic SDK fixture.
+var privateUnitSourceSubset = []string{"workspace/automation/definitions", "rules", "tools/ops/migrations", "tools/broker", "tools/common"}
+
+// copyPrivateUnitSource copies privateUnitSourceSubset into base/source, a path
+// that production ProtectHome=true and PrivateTmp=true leave visible.
+func copyPrivateUnitSource(t *testing.T, source, base string) string {
+	t.Helper()
+	target := filepath.Join(base, "source")
+	for _, relative := range privateUnitSourceSubset {
+		err := filepath.WalkDir(filepath.Join(source, filepath.FromSlash(relative)), func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() && entry.Name() == "__pycache__" {
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			destination := filepath.Join(target, rel)
+			if entry.IsDir() {
+				return os.MkdirAll(destination, 0o750)
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("unexpected non-regular source file %s", path)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(destination, raw, 0o640)
+		})
+		if err != nil {
+			t.Fatalf("copy private unit source %s: %v", relative, err)
+		}
+	}
+	return target
+}
+
+// protectHomeHidden reports whether production ProtectHome=true makes path
+// unreadable inside the generated services.
+func protectHomeHidden(path string) bool {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	for _, hidden := range []string{"/home", "/root", "/run/user"} {
+		if path == hidden || strings.HasPrefix(path, hidden+"/") {
+			return true
+		}
+	}
+	return false
 }
