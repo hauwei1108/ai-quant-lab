@@ -221,6 +221,28 @@ func TestValidateAgentPaperInputRejectsMissingSnapshot(t *testing.T) {
 	}
 }
 
+func TestPaperDayNormalTimerSpecsUseSinglePortfolioTimer(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"paper-day", "plan", "--repository-root", root, "--phase", "timer-specs"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+	var result struct {
+		Timers  []paperday.TimerSpec `json:"timers"`
+		PlanSHA string               `json:"plan_sha256"`
+	}
+	if err = json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.PlanSHA) != 64 || len(result.Timers) != 1 || result.Timers[0].Unit != "aiql-portfolio-paper-tick" || result.Timers[0].Persistent || result.Timers[0].TimeoutSeconds != 600 {
+		t.Fatalf("normal CLI generated retired timers: %+v", result)
+	}
+}
+
 func TestPaperDayTrialTimerSpecsComeFromTheTrialPlan(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

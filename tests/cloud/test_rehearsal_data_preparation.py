@@ -14,8 +14,8 @@ BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\b
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class RehearsalDataPreparationTests(unittest.TestCase):
     def run_rehearsal(self, failure="", phase="premarket"):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")]
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        helper = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")].replace("/usr/local/bin/aiql-agent-paper run-model", "run_decision_container")
         archive = source[source.index("archive_agent_market_roots() {"):source.index("agent_market_root_available() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -88,64 +88,10 @@ run_decision_container() { printf 'worker\n' >>"$TRACE"; return 23; }
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("paired_outputs_cleaned", result.stdout)
 
-    def test_paused_activation_never_reaches_timer_enable_even_on_guard_failure(self):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper = source[source.index("activate_daily_release() {"):source.index("update_paper_selector() {")]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            candidate = root / "daily-candidates/probe"
-            candidate.mkdir(parents=True)
-            (root / "deployments").mkdir()
-            (root / "deployments/paper.current").write_text("image")
-            (root / "paper-selector").mkdir()
-            selector = root / "paper-selector/current.json"
-            selector.write_text("{}")
-            import hashlib
-            digest = hashlib.sha256(selector.read_bytes()).hexdigest()
-            context = root / "paper/workspace/context.json"
-            context.parent.mkdir(parents=True)
-            context.write_text("{}")
-            (candidate / "prepared.json").write_text(json.dumps({"image_digest":"image","artifacts":[],"context_reference":{"path":"workspace/context.json"},"manifest_path":"manifest","entry_path":"entry","selector":{"sha256":digest},"portfolio_program_reference":{"path":"workspace/program.json"}}))
-            script = r'''set -euo pipefail
-PAPER_CONTAINER=isolated
-CONTROL_CONTEXT_HOST="$TEST_ROOT/paper/runtime/pending.json"
-CONTROL_CONTEXT=/var/lib/aiql/pending.json
-RUNTIME_CONTEXT=/var/lib/aiql/context.json
-PORTFOLIO_PAPER_TIMER_UNITS=(pre.timer intra.timer tick.timer)
-mkdir -p "$TEST_ROOT/paper/runtime"
-require_agent_paper_runtime_safe_paused() { :; }
-require_trial_paper_runtime_safe_paused() { :; }
-require_portfolio_validation_paused() { printf 'paused_check\n' >>"$TRACE"; test "$FAIL" != guard; }
-install() { if test "$1" = -d; then mkdir -p "${@: -1}"; else cp "${@: -2:1}" "${@: -1}"; fi; }
-run_ops() { printf 'ops\n' >>"$TRACE"; }
-install_portfolio_systemd_units() { :; }
-rehearse_agent_paper_decision() { printf 'input_rehearsal\n' >>"$TRACE"; }
-activate_daily_night_rehearsal() { test -z "$1"; }
-portfolio_paper_runtime_fully_active() { :; }
-docker() {
-  case " $* " in
-    *" sha256sum "*) printf '%s\n' "$DIGEST fixture" ;;
-    *" paper-portfolio status "*) printf '{"status":"observed","pending_order":false,"day_lane_flat":true,"multi_day_held":false,"simulation":true,"live_effect":"none"}' ;;
-    *) return 0;;
-  esac
-}
-systemctl() { printf 'systemctl %s\n' "$*" >>"$TRACE"; }
-''' + helper.replace("/srv/aiql/", root.as_posix() + "/")
-            script += '\nactivate_daily_release probe "$MODE"\n'
-            for failure in ("", "guard"):
-                trace = root / "trace"
-                trace.write_text("")
-                result = subprocess.run([BASH,"-s"],input=script,text=True,capture_output=True,timeout=10,
-                                        env=dict(os.environ,TEST_ROOT=str(root),TRACE=str(trace),DIGEST=digest,FAIL=failure,MODE="keep-paused"))
-                self.assertEqual(result.returncode==0,not failure,result.stderr)
-                calls = trace.read_text()
-                self.assertIn("input_rehearsal",calls)
-                self.assertIn("paused_check",calls)
-                self.assertNotIn("systemctl enable",calls)
 
     def run_completed_rehearsal(self, failure):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")]
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        helper = source[source.index("rehearse_agent_paper_decision() {"):source.index("rehearse_offsession_daily_selection() {")].replace("/usr/local/bin/aiql-agent-paper run-model", "run_decision_container")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "context.json").write_text('{"daily_context_schema_version":1}')

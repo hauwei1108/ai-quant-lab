@@ -2,7 +2,7 @@
 """Run every independent Paper validation group and print one truthful result.
 
 No AWS, Broker, Risk or scheduler operation is dispatched by this local command.
-Linux/CI runs the complete batch, including the actual Host shell/worker tests.
+Linux/CI runs the complete batch, including the Go Host control and adapter tests.
 """
 from __future__ import annotations
 import argparse
@@ -17,7 +17,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = "PAPER_VALIDATION_PLAN "
 CASE = "PAPER_VALIDATION_CASE "
-REPLAY_TESTS = "^Test(PortfolioValidationBatch|ActiveRehearsalFeedsRealIntradayCaptureAndReceiver)$"
+NATIVE_REQUIRED_TESTS = ("TestPortfolioValidationBatch", "TestActiveRehearsalFeedsRealIntradayCaptureAndReceiver", "TestPortfolioCloseAllCLI", "TestPortfolioRiskRejectionCLI")
+REPLAY_TESTS = "^(" + "|".join(NATIVE_REQUIRED_TESTS) + ")$"
+
+HOST_TESTS = ("TestTickRetainsLateCloseAndPostPollCatchup", "TestFileLockerLinuxInheritedDescriptors", "TestExecRunnerLinuxTimeoutKillsGroupAndReleasesLocks", "TestRuntimeCommandRetainsEveryUnknownTerminalAndTargetsCapturedID", "TestRecoveryResumeUsesInjectedClockAcrossRealSQLiteWakeReceipt")
 
 REQUIRED_SCENARIOS = ('cash_full_day', 'normal_long', 'normal_short', 'snapshot_timeout_recovers', 'snapshot_timeout_stops', 'fill_ack_lost_restart', 'unknown_position_contract', 'stale_snapshot', 'context_expired', 'expired_program_held_close', 'expired_program_pending_close', 'late_day_finalize', 'late_day_finalize_unavailable', 'protective_stop', 'primary_close_failure_backup', 'missing_ledger_position', 'missing_ledger_active_order', 'missing_ledger_unknown_order', 'flat_ledger_position', 'flat_ledger_active_order', 'flat_ledger_unknown_order', 'cancelled_exit_recovery', 'cancelled_exit_recovery_cancelled', 'cancelled_exit_account_mismatch', 'cancelled_exit_active_order', 'contradictory_fill_recovery', 'accepted_enter_buy', 'accepted_enter_sell', 'sqlite_failure_authorized_order_intent', 'sqlite_failure_confirmed_open', 'next_day_readiness')
 
@@ -69,15 +72,52 @@ def parse_replay(output, exit_code, required=None):
     return {"status":"passed" if passed else "failed","reason":"" if passed else "one_or_more_scenarios_failed_or_not_run","scenarios":results}
 
 
+def parse_host(output, exit_code):
+    verdicts = {}
+    for line in output.splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and row.get("Test") in HOST_TESTS and row.get("Action") in {"pass", "fail", "skip"}:
+            verdicts[row["Test"]] = row["Action"]
+    passed = exit_code == 0 and all(verdicts.get(name) == "pass" for name in HOST_TESTS)
+    return {"status": "passed" if passed else "failed", "reason": "" if passed else "host_test_failed_or_not_run", "tests": verdicts}
+
+
+def native_test_verdicts(output):
+    verdicts = {}
+    for line in output.splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            row = {}
+        name, verdict = "", ""
+        if isinstance(row, dict) and row.get("Action") in {"pass", "fail", "skip"}:
+            name, verdict = row.get("Test"), row["Action"]
+        else:
+            match = re.match(r"^--- (PASS|FAIL|SKIP): (Test[A-Za-z0-9_]+) \(", line)
+            if match:
+                verdict, name = match[1].lower(), match[2]
+        if name in NATIVE_REQUIRED_TESTS and verdicts.get(name) not in {"fail", "skip"}:
+            verdicts[name] = verdict
+    return {name: verdicts.get(name, "not_run") for name in NATIVE_REQUIRED_TESTS}
+
+
 def run_group(name, arguments, *, replay=False):
     environment={key:value for key,value in os.environ.items() if not key.startswith(("AWS_","SHIOAJI_","OPENAI_","FINMIND_")) and key not in {"AIQL_HOST_TOOL_SOCKET","AIQL_IMAGE_DIGEST","GOFLAGS"}}
     environment.update(PYTHONUTF8="1",PYTHONDONTWRITEBYTECODE="1",AIQL_VALIDATION_REPOSITORY_ROOT=str(ROOT))
     started=time.monotonic()
     try:
-        result=subprocess.run(arguments,cwd=ROOT,env=environment,text=True,encoding="utf-8",errors="replace",capture_output=True,check=False,timeout=270)
+        result=subprocess.run(arguments,cwd=ROOT,env=environment,text=True,encoding="utf-8",errors="replace",capture_output=True,check=False,timeout=390)
         combined=result.stdout+"\n"+result.stderr
         if replay:
             report=parse_replay(combined,result.returncode,REQUIRED_SCENARIOS)
+            report["required_tests"] = native_test_verdicts(combined)
+            if report["status"] == "passed" and any(value != "pass" for value in report["required_tests"].values()):
+                report.update(status="failed", reason="native_test_failed_or_not_run")
+        elif name=="host_go_control":
+            report=parse_host(combined,result.returncode)
         else:
             skipped=re.search(r"skipped=(\d+)",combined)
             executed=re.search(r"^Ran (\d+) tests?\b",combined,re.MULTILINE)
@@ -101,12 +141,13 @@ def main():
     parser.add_argument("--native-binary",default="/opt/aiql/bin/qa-portfolio.test")
     args=parser.parse_args()
     groups=[
-        ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=240s"],True),
+        ("portfolio_lifecycle",["go","test","-json","./cmd/quant-cloud-runtime","-run",REPLAY_TESTS,"-count=1","-timeout=360s"],True),
         ("sdk_and_worker",[sys.executable,"-B","-m","unittest","tools.broker.tests.test_snapshot_failures","tests.cloud.test_snapshot_worker","tests.cloud.test_host_broker_gateway","tests.cloud.test_check_paper"],False),
-        ("host_schedule_and_safety",[sys.executable,"-B","-m","unittest","tests.cloud.test_portfolio_batch_host","tests.cloud.test_portfolio_validation_entry","tests.cloud.test_rehearsal_data_preparation"],False),
+        ("host_adapters",[sys.executable,"-B","-m","unittest","tests.cloud.test_portfolio_validation_entry","tests.cloud.test_rehearsal_data_preparation"],False),
+        ("host_go_control",["go","test","-json","./internal/papercontrol","-run","^("+"|".join(HOST_TESTS)+")$","-count=1","-timeout=360s"],False),
     ]
     if args.native:
-        groups=[("portfolio_lifecycle",[args.native_binary,"-test.v","-test.run="+REPLAY_TESTS,"-test.timeout=240s"],True)]
+        groups=[("portfolio_lifecycle",[args.native_binary,"-test.v","-test.run="+REPLAY_TESTS,"-test.timeout=360s"],True)]
     results=[]
     for name,command,replay in groups:
         if not args.json: print(f"Running {name}...",flush=True)

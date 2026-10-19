@@ -16,10 +16,8 @@ import (
 
 type portfolioReviewCommandConfig struct {
 	Action, RepositoryRoot, DBPath, ProgramPath string
-	TradingDate, SignalDate, SignalSide         string
-	SignalSHA, ResultSHA                        string
+	TradingDate, ResultSHA                      string
 	TargetEventHash, CorrectionReason           string
-	StrategyID, StrategyVersion                 string
 	Now                                         func() time.Time
 }
 
@@ -98,19 +96,6 @@ func runPortfolioReviewCommand(ctx context.Context, config portfolioReviewComman
 		return nil, err
 	}
 	switch config.Action {
-	case "observe-night-signal":
-		resolved, err := portfolioExchangeDate(config.RepositoryRoot, "night", now)
-		if err != nil || resolved["status"] != "resolved" || resolved["trading_date"] != config.TradingDate || config.SignalDate != now.Format(time.DateOnly) {
-			return nil, fmt.Errorf("night signal date is outside the active exchange session")
-		}
-		if _, ok := program.Strategy(config.StrategyID, config.StrategyVersion); !ok || config.TradingDate == "" {
-			return nil, fmt.Errorf("night signal strategy is outside the active Program")
-		}
-		value := opsruntime.PortfolioNightSignalObservation{TradingDate: config.TradingDate, SignalDate: config.SignalDate, ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), StrategyID: config.StrategyID, StrategyVersion: config.StrategyVersion, RawSignal: config.SignalSide, SourceSHA256: config.SignalSHA, ObservedAt: now}
-		if err := store.RecordPortfolioNightSignal(ctx, value); err != nil {
-			return nil, err
-		}
-		return map[string]any{"status": "night_signal_observed", "trading_date": config.TradingDate, "transaction_authority": false, "live_effect": "none"}, nil
 	case "observe-night-session":
 		resolved, err := portfolioExchangeDate(config.RepositoryRoot, "night", now)
 		if err != nil || resolved["status"] != "resolved" || resolved["trading_date"] != config.TradingDate {
@@ -124,7 +109,7 @@ func runPortfolioReviewCommand(ctx context.Context, config portfolioReviewComman
 		if err := store.RecordPortfolioNightSession(ctx, value); err != nil {
 			return nil, err
 		}
-		return map[string]any{"status": "night_session_observed", "trading_date": config.TradingDate, "ledger_revision": ledger.Revision, "transaction_authority": false, "live_effect": "none"}, nil
+		return map[string]any{"status": "night_session_observed", "trading_date": config.TradingDate, "current_ledger_revision": ledger.Revision, "first_close_evidence_retained": true, "transaction_authority": false, "live_effect": "none"}, nil
 	default:
 		return nil, fmt.Errorf("unsupported Portfolio review action")
 	}

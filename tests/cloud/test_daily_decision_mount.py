@@ -27,9 +27,9 @@ class DecisionWorkerMountTests(unittest.TestCase):
         self.check_worker(market_present=True, daily=True, failed=True)
 
     def check_worker(self, *, market_present, daily, failed=False):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper = source[source.index("add_daily_roster_mount() {"):source.index("activate_daily_release() {")]
-        availability = source[source.index("agent_market_root_available() {"):source.index("prepare_input() {")]
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        helper = source[source.index("add_daily_roster_mount() {"):source.index("\ncase ")]
+        availability = source[source.index("agent_market_root_available() {"):source.index("capture_inputs() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             paper = root / "paper"
@@ -48,7 +48,7 @@ class DecisionWorkerMountTests(unittest.TestCase):
             script = r'''set -euo pipefail
 ROOT="$1"
 DECISION_ROOT="$ROOT/decisions"; INBOX_ROOT="$ROOT/inbox"
-REGION=test; LOG_GROUP=test
+REGION=test; LOG_GROUP=test; AIQL_PAPER_OPERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; AIQL_PAPER_INVOCATION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); }
 host_configuration() { :; }
 install() { mkdir -p "$ROOT/output"; }
@@ -94,7 +94,7 @@ docker() {
 @unittest.skipIf(os.name == "nt", "the production Host uses Linux Bash and jq")
 class DailyDecisionMountTests(unittest.TestCase):
     def test_exact_generated_roster_is_readonly_and_drift_is_rejected(self):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         helper = source[source.index("add_daily_roster_mount() {"):source.index("run_decision_container() {")]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

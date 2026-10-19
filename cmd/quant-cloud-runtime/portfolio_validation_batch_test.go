@@ -136,7 +136,7 @@ func (f *lifecycleFixture) clock(hour, minute int) {
 	f.at = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), hour, minute, 0, 0, portfolioTaipei())
 }
 
-func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side) *lifecycleFixture {
+func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side, syntheticImage ...string) *lifecycleFixture {
 	t.Helper()
 	source := os.Getenv("AIQL_VALIDATION_REPOSITORY_ROOT")
 	if source == "" {
@@ -189,6 +189,12 @@ func newLifecycleFixture(t *testing.T, side agentpaperexecution.Side) *lifecycle
 		MaximumContracts: 1, PlannedLossTWD: 3960, RoundTripCostsTWD: 160, StopDistancePoints: 380, MaximumHoldingDays: 1, RegimePolicy: multidaypaper.IgnoreRegimeAfterEntry, HeldRegimes: []string{"Sideway"}, RegimeThreshold: .7, OperationalReleaseID: release, StrategyStateReference: state, RepositoryEvidence: []agentpaperexecution.PortfolioEvidenceRef{evidence}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})
 	image := "example.invalid/runtime@sha256:" + strings.Repeat("d", 64)
+	if len(syntheticImage) > 0 {
+		if len(syntheticImage) != 1 || syntheticImage[0] != "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:"+strings.Repeat("d", 64) {
+			t.Fatal("invalid synthetic Host image")
+		}
+		image = syntheticImage[0]
+	}
 	program := ref("workspace/automation/runtime-control/contexts/program.json", agentpaperexecution.PortfolioProgramContext{
 		SchemaVersion: 1, ContextID: "tmf-portfolio-program", Version: "1.0.0", TaskID: "portfolio-active", Mode: "paper", Status: "active", Product: "TMF", OperationalReleaseID: release, ExactImageDigest: image, NotBefore: f.at.Add(-time.Hour), ExpiresAt: f.at.Add(48 * time.Hour), StrategyContexts: []agentpaperexecution.PortfolioEvidenceRef{strategy}, Simulation: true, BrokerOrders: true, AutomationInitialState: "ACTIVE", LiveEffect: "none",
 	})

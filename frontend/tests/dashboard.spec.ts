@@ -63,7 +63,7 @@ test("incomplete data does not become a completed day or zero profit", async ({ 
 });
 test("completed cash stays flat and carries no invented trade", async ({ page }) => {
   await page.goto("/?scenario=cash");
-  await expect(page.getByRole("region", { name: "當日執行結果" })).toContainText("策略選擇空手");
+  await expect(page.getByRole("region", { name: "當日執行結果" })).toContainText("策略條件未達，維持空手");
   await expect(page.getByText("0 口 · 空手", { exact: true })).toBeVisible();
   await expect(page.locator(".pnl-evidence-banner")).toContainText("本日沒有成交");
   await expect(page.locator(".selection-flow")).toContainText("Cash／沒有選定策略");
@@ -103,4 +103,39 @@ test("read failure is visible and can be retried without authentication or AWS",
   await page.getByRole("button", { name: /立即重新整理/ }).click();
   expect((await request).status()).toBe(503);
   await expect(page.locator("#panel-overview")).not.toContainText("已完成");
+});
+
+test("session evidence distinguishes missing data cash and does not claim a full cycle", async ({ page }) => {
+  await page.goto("/?scenario=cash");
+  const night = page.getByRole("region", { name: "夜盤執行證據" });
+  await expect(night).toContainText("資料不足，維持空手");
+  await expect(night).toContainText("完整交易週期尚未驗證");
+  await night.getByText("查看核對細節").click();
+  await expect(night).toContainText("reference_warmup_cash");
+  await expect(night).toContainText("fresh_host_snapshot");
+  await expect(page.getByRole("region", { name: "日盤執行證據" })).toContainText("策略條件未達，維持空手");
+});
+
+test("a recorded Risk refusal retains the accepted decision and its specific reason", async ({ page }) => {
+  await page.route("**/api/paper/session?*", async route => {
+    const response = await route.fetch();
+    const observed = await response.json();
+    if (new URL(route.request().url()).searchParams.get("session") === "day") {
+      observed.evidence.selection_action = "enter";
+      observed.evidence.cash_category = "not_cash";
+      observed.evidence.decision_reason = "accepted_enter";
+      observed.evidence.risk = { status: "rejected", allowed: false, reason_code: "daily_new_risk_blocked", state: "new_risk_blocked", observed_at: "2026-08-26T08:47:01+08:00" };
+    }
+    await route.fulfill({ response, json: observed });
+  });
+  await page.goto("/?scenario=cash");
+  const day = page.getByRole("region", { name: "日盤執行證據" });
+  await expect(day).toContainText("風控拒絕進場");
+  await expect(day).toContainText("已達當日新增風險限制");
+  await expect(day).not.toContainText("策略條件未達");
+  await expect(day).toContainText("完整交易週期尚未驗證");
+  await day.getByText("查看核對細節").click();
+  await expect(day).toContainText("accepted_enter");
+  await expect(day).toContainText("daily_new_risk_blocked");
+  await expect(page.getByRole("heading", { name: "風控拒絕進場", exact: true })).toBeVisible();
 });

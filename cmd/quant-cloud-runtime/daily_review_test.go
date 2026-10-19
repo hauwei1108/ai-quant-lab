@@ -21,8 +21,8 @@ func TestPortfolioDailyReviewRequiresActiveProgram(t *testing.T) {
 	output.Reset()
 	errors.Reset()
 	code = run([]string{"paper-portfolio", "observe-night-signal", "--environment", "paper", "--repository-root", t.TempDir(), "--db", "missing.sqlite3"}, &output, &errors)
-	if code != 2 || !strings.Contains(errors.String(), "requires active Paper Program") {
-		t.Fatalf("night observation lacked a binding gate: code=%d output=%s errors=%s", code, output.String(), errors.String())
+	if code != 2 || !strings.Contains(errors.String(), "Paper portfolio action is invalid") {
+		t.Fatalf("retired direction-only night producer remained callable: code=%d output=%s errors=%s", code, output.String(), errors.String())
 	}
 }
 

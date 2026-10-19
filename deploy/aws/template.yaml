@@ -30,6 +30,20 @@ Parameters:
     Type: String
     AllowedPattern: "[a-f0-9]{64}"
     Description: SHA-256 of the versioned Host control archive in the artifact bucket.
+  PairedPaperUpgradeRequestKey:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^paper-controls/[A-Za-z0-9][A-Za-z0-9._/-]{0,480}[.]json$"
+    Description: Optional exact bounded paired Paper upgrade request in the artifact bucket.
+  PairedPaperUpgradeRequestSHA256:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-f0-9]{64}$"
+  PairedPaperUpgradeMode:
+    Type: String
+    Default: apply
+    AllowedValues: [apply, recover]
+    Description: Recover only the exact existing pending operation; recovery keeps Paper paused.
   InstanceType:
     Type: String
     Default: t4g.small
@@ -413,17 +427,20 @@ Resources:
         - Key: InstanceIds
           Values:
             - !Ref RuntimeInstance
-      WaitForSuccessTimeoutSeconds: 600
+      WaitForSuccessTimeoutSeconds: 3600
       Parameters:
+        executionTimeout:
+          - "3600"
         commands:
           - !Sub |
               set -eu
               work=$(mktemp -d /tmp/aiql-host-control.XXXXXX)
               config=""
-              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/aiql-daily-review.service" "$work/aiql-daily-review.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/market_input_diagnostics.py" "$work/portfolio_recovery.py" "$work/portfolio_repair.py" "$work/paper_configuration.py" "$work/paper_switch.py" "$work/daily_release.py" "$work/historical_market.py" "$work/paper_signal_evidence.py"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
+              request="$work/upgrade-request.json"
+              trap 'code=$?; rm -f "$work/bundle.tar.gz" "$work/upgrade-request.json" "$work/aiql-host" "$work/aiql-watchdog" "$work/aiql-watchdog.service" "$work/aiql-watchdog.timer" "$work/aiql-daily-review.service" "$work/aiql-daily-review.timer" "$work/install-control" "$work/aiql-agent-paper" "$work/aiql-paper-tools" "$work/market_input_diagnostics.py" "$work/paper_configuration.py" "$work/paper_candidate.py" "$work/historical_market.py" "$work/paper_signal_evidence.py" "$work/agent_paper_log_uploader.py" "$work/paper-day-plan-3.0.0.yaml" "$work/qualified-single-day-paper-trial-day-plan-1.0.0.yaml" "$work/host-control-build.json"; if test -n "$config"; then rm -f "$config"; fi; rmdir "$work"; exit "$code"' EXIT
               aws s3 cp "s3://${ArtifactBucket}/infrastructure/host-control/${HostControlBundleSHA256}.tar.gz" "$work/bundle.tar.gz" --region "${AWS::Region}" --only-show-errors
               printf '%s  %s\n' "${HostControlBundleSHA256}" "$work/bundle.tar.gz" | sha256sum --check --status
-              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer aiql-daily-review.service aiql-daily-review.timer install-control aiql-agent-paper market_input_diagnostics.py portfolio_recovery.py portfolio_repair.py paper_configuration.py paper_switch.py daily_release.py historical_market.py paper_signal_evidence.py
+              tar -xzf "$work/bundle.tar.gz" -C "$work" --no-same-owner aiql-host aiql-watchdog aiql-watchdog.service aiql-watchdog.timer aiql-daily-review.service aiql-daily-review.timer install-control aiql-agent-paper aiql-paper-tools market_input_diagnostics.py paper_configuration.py paper_candidate.py historical_market.py paper_signal_evidence.py agent_paper_log_uploader.py paper-day-plan-3.0.0.yaml qualified-single-day-paper-trial-day-plan-1.0.0.yaml host-control-build.json
               bash -n "$work/aiql-host"
               bash -n "$work/aiql-watchdog"
               bash -n "$work/install-control"
@@ -434,9 +451,27 @@ Resources:
               ARTIFACT_BUCKET='${ArtifactBucket}'
               ALERT_TOPIC='${AlertTopic}'
               CONTROL_BUNDLE_SHA256='${HostControlBundleSHA256}'
+              LOG_GROUP='/${ProjectName}/runtime'
+              OPENAI_SECRET='${OpenAIPaperDecisionSecret}'
               HOST_CONFIG
               chmod 0600 "$config"
-              bash "$work/install-control" "$config"
+              if test -n '${PairedPaperUpgradeRequestKey}'; then
+                test -n '${PairedPaperUpgradeRequestSHA256}'
+                aws s3 cp 's3://${ArtifactBucket}/${PairedPaperUpgradeRequestKey}' "$request" --region '${AWS::Region}' --only-show-errors
+                printf '%s  %s\n' '${PairedPaperUpgradeRequestSHA256}' "$request" | sha256sum --check --status
+                test "$(wc -c <"$request")" -le 8192
+                chmod 0600 "$request"
+                if test '${PairedPaperUpgradeMode}' = recover; then
+                  bash "$work/install-control" "$config" "$request" recover
+                else
+                  bash "$work/install-control" "$config" "$request"
+                fi
+                rm -f "$request"
+              else
+                test -z '${PairedPaperUpgradeRequestSHA256}'
+                test '${PairedPaperUpgradeMode}' = apply
+                bash "$work/install-control" "$config"
+              fi
 
   ShioajiValidationAssociation:
     Type: AWS::SSM::Association
@@ -455,6 +490,7 @@ Resources:
               dnf install -y python3 python3-pip libgomp libstdc++
               getent group aiql-runtime >/dev/null || groupadd --gid 10001 aiql-runtime
               getent group aiql-broker >/dev/null || groupadd --gid 10002 aiql-broker
+              install -d -o root -g aiql-broker -m 0710 /var/lib/aiql-host
               id aiql-broker >/dev/null 2>&1 || useradd --uid 10002 --gid aiql-broker --groups aiql-runtime --home-dir /var/lib/aiql-broker --shell /sbin/nologin --system aiql-broker
               install -d -o aiql-broker -g aiql-broker -m 0700 /var/lib/aiql-broker
               install -d -o root -g root -m 0755 /opt/aiql/host-broker/releases
@@ -702,16 +738,7 @@ Resources:
           - !Sub |
               set -euo pipefail
               cloud-init status --wait >/dev/null
-              install -d -m 0755 /etc/aiql
-              cat >/etc/aiql/agent-paper.env <<'AGENT_PAPER_ENV'
-              REGION='${AWS::Region}'
-              ARTIFACT_BUCKET='${ArtifactBucket}'
-              ALERT_TOPIC='${AlertTopic}'
-              LOG_GROUP='/${ProjectName}/runtime'
-              OPENAI_SECRET='${OpenAIPaperDecisionSecret}'
-              AGENT_PAPER_ENV
-              chmod 0600 /etc/aiql/agent-paper.env
-              /usr/local/bin/aiql-host install-agent-paper
+              /usr/local/bin/aiql-agent-paper install
 
   RuntimeDataVolume:
     Type: AWS::EC2::Volume
@@ -877,6 +904,7 @@ Resources:
           - action: aws:runShellScript
             name: releaseRuntime
             inputs:
+              timeoutSeconds: "3600"
               runCommand:
                 - |
                     case "$SSM_Target" in
@@ -937,6 +965,7 @@ Resources:
               - agent-paper-rehearse
               - paper-portfolio-rehearse
               - paper-portfolio-recover
+              - paper-release-recover
               - paper-daily-prepare
               - paper-daily-migrate
               - paper-strategy-switch
@@ -945,10 +974,6 @@ Resources:
               - paper-candidate-verify
               - paper-candidate-finalize
               - agent-paper-trial-deactivate
-              - agent-paper-prepare-release
-              - agent-paper-rehearse-premarket-input
-              - agent-paper-rehearse-intraday-input
-              - agent-paper-activate
               - agent-paper-deactivate
               - agent-paper-safe-close
               - agent-paper-prepare-premarket-input
@@ -980,17 +1005,18 @@ Resources:
             type: String
             default: result.json
             interpolationType: ENV_VAR
-            allowedPattern: "^[A-Za-z0-9._/-]{1,512}$"
+            allowedPattern: '^(?:[A-Za-z0-9._/-]{1,512}|[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64})$'
         mainSteps:
           - action: aws:runShellScript
             name: runBoundedOperation
             inputs:
-              timeoutSeconds: "1200"
+              timeoutSeconds: "1800"
               runCommand:
                 - |
                     case "$SSM_Action" in
                       status) sudo /usr/local/bin/aiql-host status ;;
                       runtime-complete-recovery) sudo /usr/local/bin/aiql-host complete-recovery ;;
+                      paper-release-recover) sudo /usr/local/bin/aiql-agent-paper recover-release "$SSM_ObjectKey" ;;
                       logs) sudo /usr/local/bin/aiql-host logs "$SSM_Environment" "$SSM_Lines" ;;
                       sync-data) sudo /usr/local/bin/aiql-host sync-data ;;
                       run-tool) sudo /usr/local/bin/aiql-host run-tool "$SSM_Request" ;;
@@ -1000,7 +1026,7 @@ Resources:
                       agent-paper-timeline) sudo /usr/local/bin/aiql-agent-paper timeline "$SSM_RelativePath" ;;
                       paper-review-enable) sudo /usr/local/bin/aiql-agent-paper review-enable "$SSM_ObjectKey" ;;
                       agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context ;;
-                      agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper-service replay replay-entry "$SSM_ObjectKey" ;;
+                      agent-paper-replay-entry) sudo /usr/local/bin/aiql-agent-paper replay-entry "$SSM_ObjectKey" ;;
                       agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status ;;
                       agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey" ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
@@ -1014,10 +1040,6 @@ Resources:
                       paper-trial-install) sudo /usr/local/bin/aiql-host switch-paper "$SSM_Request" ;;
                       paper-candidate-verify) sudo /usr/local/bin/aiql-host verify-trial-candidate "$SSM_ObjectKey" ;;
                       agent-paper-trial-deactivate) sudo /usr/local/bin/aiql-agent-paper trial-deactivate ;;
-                      agent-paper-prepare-release) sudo /usr/local/bin/aiql-agent-paper prepare-release "$SSM_ObjectKey" ;;
-                      agent-paper-rehearse-premarket-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" premarket ;;
-                      agent-paper-rehearse-intraday-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" intraday ;;
-                      agent-paper-activate) sudo /usr/local/bin/aiql-agent-paper activate "$SSM_ObjectKey" ;;
                       agent-paper-deactivate) sudo /usr/local/bin/aiql-agent-paper deactivate ;;
                       agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close ;;
                       agent-paper-prepare-premarket-input) sudo /usr/local/bin/aiql-agent-paper prepare-input premarket ;;

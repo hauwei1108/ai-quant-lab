@@ -79,7 +79,10 @@ func TestPlanCannotGrantLiveSwitchingOrMoreRisk(t *testing.T) {
 }
 
 func TestSessionSystemdTimeoutIsDerivedFromThePlan(t *testing.T) {
-	plan := validTestPlan(t)
+	plan, _, err := LoadTrial(repositoryRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	timers, err := plan.Timers()
 	if err != nil {
 		t.Fatal(err)

@@ -130,7 +130,7 @@ RUN (cd /wheelhouse && sha256sum --check /wheelhouse.sha256) && \
     python -m pip install --disable-pip-version-check --no-cache-dir --no-index --find-links=/wheelhouse "PyYAML==6.0.2" && \
     python tests/cloud/test_host_broker_gateway.py && \
     python -B -m unittest tests.cloud.test_snapshot_worker tools.broker.tests.test_snapshot_failures && \
-    python tests/cloud/test_agent_paper_operational_day.py && \
+    python -B -m unittest tests.cloud.test_trial_input_adapter && \
     python -m unittest tools.backtest.tests.test_sector_relative_performance && \
     python -m unittest tools.strategy.tests.test_strategy_cli.ProvisionalLifecycleTests && \
     python -m unittest tools.backtest.tests.test_institutional_global_intraday && \
@@ -209,15 +209,15 @@ COPY --chown=aiql:aiql rules ./rules
 COPY --chown=aiql:aiql agents ./agents
 COPY --chown=aiql:aiql skills ./skills
 COPY --chown=aiql:aiql workflows ./workflows
-COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
+COPY --chown=aiql:aiql tests/cloud/test_trial_input_adapter.py ./tests/cloud/test_trial_input_adapter.py
+COPY --chown=root:root deploy/host/aiql-paper-tools ./deploy/host/aiql-paper-tools
 COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/
-COPY --chown=root:root deploy/host/aiql-agent-paper /opt/aiql/deploy/host/
 COPY --from=host-python-deps --chown=root:root /wheelhouse/ /opt/aiql/host-broker/wheelhouse/
 COPY --from=runtime-go-build --chown=aiql:aiql /out/ /opt/aiql/bin/
 COPY --chown=aiql:aiql deploy/container/entrypoint.sh /opt/aiql/bin/entrypoint
-RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt /opt/aiql/deploy/host/aiql-agent-paper && \
-    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py /opt/aiql/deploy/host/aiql-agent-paper
+RUN sed -i 's/\r$//' /opt/aiql/bin/entrypoint /opt/aiql/host-broker/gateway.py /opt/aiql/host-broker/requirements.txt && \
+    chmod 0755 /opt/aiql/bin/entrypoint /opt/aiql/bin/quant-* /opt/aiql/host-broker/gateway.py
 
 ENV PATH="/opt/venv/bin:/opt/aiql/bin:${PATH}" \
     HOME=/home/aiql \

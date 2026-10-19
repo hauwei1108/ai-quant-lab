@@ -33,7 +33,7 @@ description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Qua
 - Shioaji 候選驗證固定 production read-only、`subscribe_trade=false`、無 CA、無委託；只能走已登錄 Tool。
 - Container、Host Gateway 與 wheelhouse 必須來自同一 exact digest。
 - ARM64 child image 的 Critical 或 High finding 非零時停止發布。
-- Paper Release 失敗必須保持舊版；若已切換則自動回復。回復不健康時停止 Paper 與 Host Broker、建立 Reconciliation Gate 並由 SNS／CloudWatch 告警。
+- Paper Release 的已知失敗由 Go transaction 成對恢復原 image／Context；Runtime mutation、容器命令或服務終態不明時保留 pending／Recovery Gate，先證明原程序與容器世代已停止再走正式恢復，不能盲目重送或覆蓋舊版。
 - Live promotion 只能經 `live-release` GitHub Environment、`main` branch policy、原始 `github.actor`、重跑的 `github.triggering_actor` 均等於 `github.repository_owner`，以及固定人工確認字串共同放行，使用目前 Paper exact digest 建立停止、零權限且不掛 Broker／Secret 的 Live skeleton；不得重建 Image 或啟動 Live。私人 Repository 方案不支援 required reviewer 時，不得刪除 Owner-only actor／triggering actor 與確認字串 Gate。
 
 ## 修改與驗證
@@ -63,7 +63,7 @@ Dispatch 前先依 tracked diff 分類，不把分類邏輯塞進 Workflow：
 2. `.github/workflows/cloud-runtime.yml` 只建置指定 runtime|dashboard 映像（host-control 只建置 Host 程式包）、掃描 child digest，不部署。要發布時，另 dispatch `.github/workflows/cloud-deploy.yml`，明確提供已驗證 digest 與 `development|dashboard|paper` 目標；一般 push 不發布，省略目標不能預設為 Paper。
 3. Development／Dashboard 只變更自己的版本與程序，失敗恢復原目標，並核對 Paper image／Context／timers／Broker 與 Live 狀態不變。它們不要求 Paper 暫停、Broker 驗證或交易週期。
 4. Paper 先做隔離候選 Runtime health，之後才取得 Paper 發布鎖、執行真實 Shioaji 唯讀驗證及 Paper exact-digest health。此健康檢查不替代指定策略的完整安全驗證。Paper 發布不再替換 Development。
-5. 失敗時確認 Workflow 為 failed，舊 Paper exact digest 仍 healthy；若 rollback 失敗，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
+5. 失敗時確認 Workflow 與 SSM 實際退出碼，分辨已安全回復、仍在執行及未知終態。只有已知回復完成才宣稱舊 Paper exact digest healthy；未知時驗 Gate／pending 並使用固定恢復入口，不能只因 Workflow 結束就重送。
 
 Image 發布結果本身不能證明 Paper 或 Live 已啟用；只有另經已授權正式控制面操作與狀態驗證，才可回報實際啟用結果。第一次 Live、提高硬風險上限或重大異常後重啟仍須本人批准。
 
@@ -91,3 +91,7 @@ Owner 使用手機時，Agent 必須自行啟動 AWS IAM Identity Center 的 dev
 回報 commit、workflow run、image index／ARM64 child digest、scan counts、Shioaji read-only 結果、Paper／Live／Development、Alarm、`transaction_authority`／`live_effect`、rollback 狀態與 blocker。有使用專用開發憑證時只回報 profile／身分驗證與 allow／deny 結果，永不回報 Access Key 值。移除暫存物並確認工作樹乾淨。
 
 Host control 更新：以 prepare-host-control.py 從版本化 Source 產生可重現包，先上傳 artifact bucket 的 infrastructure/host-control/<sha>.tar.gz，再將該 SHA 傳入同次 CloudFormation change set 的 HostControlBundleSHA256。檢查短 bootstrap 先驗包的 SHA，再執行原子 installer；不要把控制程式重新塞回 SSM 參數，也不要為了 Host 程式包重建 Paper 映像。保留仍被活動 Stack 引用的包。
+
+Go Paper 控制程式與 Runtime 必須成對升級時，依 `docs/operations/aws-cloud-runtime.md` 的固定 paired request 契約及 `PairedPaperUpgradeMode=apply|recover` 執行。先記錄原活動 binding、完整 timer set 與 `paper_was_active`，完成候選準備及驗證，再建立同時綁定 bundle／request SHA 的 change set。**此 change set 必須以 `execute-change-set --disable-rollback` 執行**：Go 擁有成對恢復；CloudFormation 不能在未知 Runtime mutation 後自動換回舊 Host。未知時保留失敗 Stack、Gate 與 pending，使用同一原請求進入 recover；不得重送 create／admit／activate。啟用成功後只剩清理失敗，不可關閉既有風控或回滾已接管的 target；只能驗證並清理自有備份，保留 Owner 現在的暫停狀態。
+
+Host ARM64 binary 與私有 Host QA binary 不得進交易 Runtime image。正式 Host source 是 `cmd/quant-paper-control`／`internal/papercontrol`；SDK、模型及資料 Adapter 不得另外維持編排規則。切換或安全回復若停在 paused，原本活動 Paper 的同任務恢復責任仍未完成。完成後清除短期 paired request parameters 及自有暫存請求，並再次驗證 timer set、exact image／Context／Program、Paper／Broker、Live 與實際服務終態。

@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -172,6 +173,8 @@ def queue_event(event: dict, spool: Path) -> bool:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["record-control"]:
+        return record_control(sys.stdin.read(4097))
     if len(sys.argv) != 10:
         return 1
     phase, stage, product, day, start, end, status, code, source_mode = sys.argv[1:]
@@ -183,6 +186,35 @@ def main() -> int:
                        requested_start=start, requested_end=end, status=status, exit_code=exit_code,
                        source_mode=source_mode, raw=sys.stdin.read(MAX_INPUT_BYTES + 1))
     if event is None:
+        return 1
+    spool = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
+    return 0 if queue_event(event, spool) else 1
+
+
+def record_control(raw: str) -> int:
+    """Mechanical sink for a finite Go control failure; never provider text."""
+    from agent_paper_log_uploader import sanitize_details
+    if not raw or len(raw.encode("utf-8")) > 4096:
+        return 1
+    try:
+        value = json.loads(raw)
+        if not isinstance(value, dict) or value.get("status") != "failed":
+            return 1
+        for key in ("stage", "error_code"):
+            if not isinstance(value.get(key), str) or re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", value[key]) is None:
+                return 1
+        at = datetime.datetime.fromisoformat(value["occurred_at"].replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            return 1
+        details = value.get("details", {})
+        if not isinstance(details, dict):
+            return 1
+        fields = {key: details[key] for key in ("failure_stage", "failure_kind", "exception_type", "elapsed_ms", "provider_code", "tool_exit_code") if key in details}
+        event = {"wrapper_log_schema_version": 1, "event_type": "agent_paper_portfolio_recovery",
+                 "batch_id": "portfolio-recovery-" + uuid.uuid4().hex, "component": "portfolio-recovery",
+                 "stage": value["stage"], "status": "failed", "error_code": value["error_code"],
+                 "occurred_at": at.isoformat(), "details": sanitize_details(fields)}
+    except (ValueError, KeyError, TypeError, AttributeError):
         return 1
     spool = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
     return 0 if queue_event(event, spool) else 1

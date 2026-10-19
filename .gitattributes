@@ -300,3 +300,7 @@ strategies/state/tmf-government-bank-support-sideway-rebound-provisional/0.1.0.j
 workspace/validation/provisional-paper/tmf-securities-lending-fee-sideway-rebound-provisional-0.1.0.json -text
 strategies/library/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.yaml -text
 strategies/state/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.json -text
+# Go Host bundles must reproduce the same source hash and ELF on Windows and CI.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf

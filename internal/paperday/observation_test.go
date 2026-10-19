@@ -23,13 +23,17 @@ func TestObservationAnswersTheWholeSafeDay(t *testing.T) {
 func completeHostSnapshot(t *testing.T, plan Plan, now time.Time) *HostSnapshot {
 	t.Helper()
 	host := &HostSnapshot{CapturedAt: now, PositionVerified: true, Timers: map[string]bool{}, Services: map[string]ServiceObservation{}}
-	timers, err := plan.Timers()
-	if err != nil {
-		t.Fatal(err)
+	timers := []string{"aiql-portfolio-paper-tick"}
+	services := []string{"aiql-portfolio-paper-tick", "aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday"}
+	if plan.trial {
+		timers = []string{"aiql-qualified-paper-trial-decision-premarket", "aiql-qualified-paper-trial-session", "aiql-qualified-paper-trial-decision-intraday", "aiql-qualified-paper-trial-eod"}
+		services = timers
 	}
 	for _, timer := range timers {
-		host.Timers[timer.Unit+".timer"] = true
-		host.Services[timer.Unit+".service"] = ServiceObservation{ActiveState: "inactive", Result: "success", StartedAt: now.Add(-time.Minute), FinishedAt: now.Add(-time.Second)}
+		host.Timers[timer+".timer"] = true
+	}
+	for _, service := range services {
+		host.Services[service+".service"] = ServiceObservation{ActiveState: "inactive", Result: "success", StartedAt: now.Add(-time.Minute), FinishedAt: now.Add(-time.Second)}
 	}
 	return host
 }
@@ -48,18 +52,65 @@ func TestObservationRequiresBothFillsAndSuccessfulOuterService(t *testing.T) {
 	if !observation.FullCycleCompleted {
 		t.Fatalf("verified round trip not recognized: %+v", observation)
 	}
-	service := host.Services["aiql-agent-paper-eod.service"]
+	service := host.Services["aiql-portfolio-paper-tick.service"]
 	service.Result, service.ExitStatus, service.ActiveState = "exit-code", 1, "failed"
-	host.Services["aiql-agent-paper-eod.service"] = service
+	host.Services["aiql-portfolio-paper-tick.service"] = service
 	observation = plan.Observe(now, status, states, []agentpaper.DayResult{result}, host)
 	if observation.OverallState != "failed" || observation.FullCycleCompleted {
 		t.Fatalf("outer failure hidden: %+v", observation)
 	}
 	service.StartedAt, service.FinishedAt = now.AddDate(0, 0, -1), now.AddDate(0, 0, -1)
-	host.Services["aiql-agent-paper-eod.service"] = service
+	host.Services["aiql-portfolio-paper-tick.service"] = service
 	observation = plan.Observe(now, status, states, []agentpaper.DayResult{result}, host)
 	if observation.OverallState == "failed" || observation.FullCycleCompleted {
 		t.Fatalf("yesterday was treated as today's service: %+v", observation)
+	}
+}
+
+func TestObservationUsesCurrentScheduleAndIndependentWorkers(t *testing.T) {
+	trial, _, err := LoadTrial(repositoryRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 16, 13, 50, 0, 0, Taipei())
+	result := agentpaper.DayResult{TradingDate: "2026-10-16", IntradayRechecked: true, EndOfDayFlat: true, Reconciled: true}
+	for _, plan := range []Plan{validTestPlan(t), trial} {
+		prefix := "aiql-agent-paper-"
+		if plan.trial {
+			prefix = "aiql-qualified-paper-trial-"
+		}
+		for _, scenario := range []string{"current", "retired_timers", "premarket_failed", "intraday_advisory_failed"} {
+			t.Run(prefix+scenario, func(t *testing.T) {
+				host := completeHostSnapshot(t, plan, now)
+				switch scenario {
+				case "retired_timers":
+					host.Timers = map[string]bool{"aiql-agent-paper-decision-premarket.timer": true, "aiql-agent-paper-session.timer": true, "aiql-agent-paper-decision-intraday.timer": true, "aiql-agent-paper-eod.timer": true}
+				case "premarket_failed", "intraday_advisory_failed":
+					phase := "premarket"
+					if scenario == "intraday_advisory_failed" {
+						phase = "intraday"
+					}
+					unit := prefix + "decision-" + phase + ".service"
+					service := host.Services[unit]
+					service.ActiveState, service.Result, service.ExitStatus = "failed", "exit-code", 1
+					host.Services[unit] = service
+				}
+				observed := plan.Observe(now, opsruntime.AgentPaperControlStatus{IntegrityValid: true}, nil, []agentpaper.DayResult{result}, host)
+				if scenario == "retired_timers" {
+					if observed.ScheduleState != "unknown" || observed.OverallState != "unknown" {
+						t.Fatal("retired timers were treated as current", observed)
+					}
+				} else if observed.ScheduleState != "enabled_active" {
+					t.Fatal("current schedule was not recognized", observed)
+				}
+				if scenario == "premarket_failed" && observed.OverallState != "failed" {
+					t.Fatal("independent worker failure was lost", observed)
+				}
+				if scenario == "intraday_advisory_failed" && plan.Phases.IntradayDecision.AdviceOnly && (observed.AdvisoryState != "unavailable" || observed.OverallState == "failed") {
+					t.Fatal("advice-only contract changed", observed)
+				}
+			})
+		}
 	}
 }
 

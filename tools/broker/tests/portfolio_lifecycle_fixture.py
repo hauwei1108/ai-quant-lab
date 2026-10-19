@@ -52,6 +52,11 @@ class SyntheticSDK:
         trades.append(value)
         change = 1 if order.action == "Buy" else -1
         old = self.state.get("net", 0)
+        if old * change < 0 and self.state.get("defer_close_count", 0):
+            self.state["defer_close_count"] -= 1
+            value["status"] = "Submitted"
+            self.state["submit_count"] = self.state.get("submit_count", 0) + 1
+            return self.raw_trade(value)
         if old * change < 0 and self.state.get("cancel_close_count", 0):
             self.state["cancel_close_count"] -= 1
             value["status"] = "Cancelled"

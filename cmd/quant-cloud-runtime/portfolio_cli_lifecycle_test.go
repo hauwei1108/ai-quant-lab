@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -22,6 +23,8 @@ type portfolioCLIProbe struct {
 	Root, Source, Python, State, Program, Selection, Signal, Image, Day, Session, Reason, Action string
 	NotificationOperation, NotificationComponent, NotificationStatus                             string
 	At                                                                                           time.Time
+	RuntimeArguments                                                                             []string
+	RuntimeInput                                                                                 []byte
 }
 
 // This helper runs only in a separate test process with a private fixture.
@@ -41,12 +44,25 @@ func TestPortfolioLifecycleCLIChild(t *testing.T) {
 		t.Fatal("invalid private CLI fixture")
 	}
 	rel, err := filepath.Rel(os.TempDir(), p.Root)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Image, "example.invalid/runtime@sha256:") {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !(strings.HasPrefix(p.Image, "example.invalid/runtime@sha256:") || strings.HasPrefix(p.Image, "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:")) {
 		t.Fatal("CLI helper requires a private synthetic fixture")
 	}
-	allowed := map[string]bool{"open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "notification": true}
-	if !allowed[p.Action] {
+	allowed := map[string]bool{"open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "close-session": true, "notification": true}
+	if !allowed[p.Action] && p.Action != "host-joined-runtime" {
 		t.Fatal("invalid fixture action")
+	}
+	if p.Action == "host-joined-runtime" {
+		if os.Getenv("AIQL_PRIVATE_SYSTEMD_TEST") != "1" || len(p.RuntimeArguments) < 2 || !(p.RuntimeArguments[0] == "paper-control" || p.RuntimeArguments[0] == "paper-day" || p.RuntimeArguments[0] == "paper-portfolio") {
+			t.Fatal("private Host Runtime bridge requires an explicit isolated test")
+		}
+		for _, argument := range p.RuntimeArguments {
+			if strings.HasPrefix(argument, "/") {
+				relative, pathErr := filepath.Rel(p.Root, filepath.Clean(argument))
+				if pathErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					t.Fatal("Runtime bridge path escapes private fixture")
+				}
+			}
+		}
 	}
 	if err := os.Chdir(p.Source); err != nil {
 		t.Fatal(err)
@@ -96,7 +112,7 @@ func TestPortfolioLifecycleCLIChild(t *testing.T) {
 	if p.Action == "open-daily" {
 		args = append(args, "--selection-context", p.Selection)
 	}
-	if p.Action == "close-day" || p.Action == "close-session" || p.Action == "poll-risk" {
+	if p.Action == "close-day" || p.Action == "close-all" || p.Action == "close-session" || p.Action == "poll-risk" {
 		args = append(args, "--session", p.Session)
 	}
 	if p.Action == "close-day" {
@@ -105,7 +121,10 @@ func TestPortfolioLifecycleCLIChild(t *testing.T) {
 	if p.Action == "notification" {
 		args = []string{"paper-day", "notification", "--environment", "paper", "--db", filepath.Join(p.Root, "runtime.sqlite3"), "--operation-log-db", filepath.Join(p.Root, "operation-log.sqlite3"), "--notification-operation", p.NotificationOperation, "--notification-component", p.NotificationComponent, "--notification-status", p.NotificationStatus}
 	}
-	code := run(args, os.Stdout, os.Stderr)
+	if p.Action == "host-joined-runtime" {
+		args = p.RuntimeArguments
+	}
+	code := runWithInput(args, bytes.NewReader(p.RuntimeInput), os.Stdout, os.Stderr)
 	_ = listener.Close()
 	_ = os.RemoveAll(socketRoot)
 	os.Exit(code)
@@ -119,7 +138,7 @@ func (f *lifecycleFixture) cliCommand(t *testing.T, action string) *exec.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPortfolioLifecycleCLIChild$")
-	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"} {
+	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"} {
 		if value := os.Getenv(key); value != "" {
 			command.Env = append(command.Env, key+"="+value)
 		}
