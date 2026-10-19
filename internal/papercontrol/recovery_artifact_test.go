@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,4 +38,21 @@ func TestRecoverySnapshotAcceptsTheGatewayCanonicalArtifact(t *testing.T) {
 		_, err = f.r.snapshot(context.Background())
 		recoveryWantCode(t, err, "broker_artifact_mismatch")
 	}
+	// An accepted canonical path never excuses bytes the Broker did not report.
+	f.artifactPath = func(path string) string {
+		resolved, _ := filepath.EvalSymlinks(path)
+		return resolved
+	}
+	f.artifactSHA = strings.Repeat("0", 64)
+	_, err = f.r.snapshot(context.Background())
+	recoveryWantCode(t, err, "broker_artifact_mismatch")
+}
+
+// The artifact binding requires the reported sha256 of the bytes read back,
+// whatever path form the Broker reports.
+func TestRecoverySnapshotRefusesAnArtifactDigestMismatch(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.artifactSHA = strings.Repeat("0", 64)
+	_, err := f.r.snapshot(context.Background())
+	recoveryWantCode(t, err, "broker_artifact_mismatch")
 }

@@ -45,6 +45,7 @@ type recoveryFixture struct {
 	before                                                                                 func(Command)
 	snapshotMutate                                                                         func(recoveryObject, recoveryObject)
 	artifactPath                                                                           func(string) string
+	artifactSHA                                                                            string
 	override                                                                               func(Command) (CommandResult, bool)
 	brokerFailure                                                                          *Failure
 	brokerTimeout                                                                          bool
@@ -196,6 +197,9 @@ func (f *recoveryFixture) run(ctx context.Context, c Command) (CommandResult, er
 			data["artifact"] = f.artifactPath(path)
 		}
 		data["sha256"] = recoveryHash(raw)
+		if f.artifactSHA != "" {
+			data["sha256"] = f.artifactSHA
+		}
 		if f.changeSnapshot {
 			f.invocation = "changed"
 		}

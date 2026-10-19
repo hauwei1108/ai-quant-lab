@@ -27,6 +27,8 @@ Owner 於 2026-10-19 在 Claude Code session 以 plan mode 核准方案「在 Go
 4. **切版路徑修正。** `activateDaily` 傳給 `aiql-paper-tools` 的設定檔路徑改用 `/srv/aiql/paper/runtime/...`，並確認它與實際寫入的是同一個檔案。
 5. **錯誤原因不再被收合。** `verifyFlat`／`requireFlatBeforePause` 失敗時，在 details 帶出快照的原始錯誤碼或數量，錯誤碼本身不變。公開輸出只放行 snake_case 錯誤碼與 0–10000 的整數計數。
 6. **Console 例外。** `workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1 的一次性 Console 例外，涵蓋這個修正用的 Host bundle change set（只改 `HostControlBundleSHA256`）。
+   - 第一個修正 bundle `91ca65cc…` 於 19:27 安裝。19:30 的 `verify-no-context` 帶出 `broker_artifact_mismatch`：Host control 的 `Recovery.snapshot` 不接受 host Broker gateway 解析捷徑後回報的 `/srv/aiql/operational` 路徑。
+   - Owner 在對話中同意再走一輪：修正 PR #105、bundle `5b8e9e8e…`，以同樣只改 `HostControlBundleSHA256` 的 change set 由 Owner 執行。範圍不變。
 
 ## 不包含
 
