@@ -23,9 +23,10 @@ RUNTIME = (
     "strategies/", "deploy/host-broker/",
 )
 HOST = (
-    "deploy/host/aiql-host", "deploy/host/aiql-agent-paper",
+    "deploy/host/aiql-host", "cmd/quant-paper-control/", "internal/papercontrol/",
+    "deploy/host/aiql-paper-tools", "deploy/host/agent_paper_log_uploader.py",
+    "deploy/host/paper_candidate.py",
     "deploy/host/aiql-watchdog", "deploy/host/install-control",
-    "deploy/host/paper_switch.py", "deploy/host/daily_release.py",
     "deploy/host/historical_market.py", "tools/ops/lib/paper_configuration.py",
     "deploy/aws/prepare-host-control.py", "deploy/host/aiql-daily-review.",
 )
@@ -42,6 +43,8 @@ def classify(path: str) -> set[str]:
         return {"documentation_or_test"}
     if path.startswith(".github/workflows/"):
         return {"control_plane_review"}
+    if path.startswith(("internal/paperday/", "internal/papercontract/", "internal/opsruntime/")) and not path.endswith("_test.go"):
+        return {"host_control_bundle", "runtime_image", "dashboard_image", "shared_dependency_review"}
     if path.startswith(HOST):
         return {"host_control_bundle"}
     if path == "deploy/aws/template.yaml" or path.startswith("deploy/aws/"):

@@ -9303,6 +9303,7 @@ class TermStructureCarryTests(unittest.TestCase):
         finally:
             BACKTEST.tag_regimes = original
         self.assertEqual(signal["raw_signal"], "short")
+        self.assertTrue(signal["ohlc_complete"])
         self.assertEqual(signal["target_position_after_night_close"], -1)
         self.assertEqual(signal["target_position_after_next_day_close"], 0)
         self.assertTrue(signal["post_session_position_allowed"])

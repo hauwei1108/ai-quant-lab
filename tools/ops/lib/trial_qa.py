@@ -31,10 +31,10 @@ GO_TESTS = {
     "agentpaperexecution": ["TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose","TestProvisionalExecutorPreservesFrozenStopAndStressCosts","TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder","TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition","TestNativeFrozenTrialSession"],
     "paperday": ["TestTimersAreRenderedFromPlan","TestTrialPlanResolvesSessionAndIndependentSafety","TestDefaultExecutionProfileKeepsFixedPlanAndPrompt","TestFallbackDecisionKeepsContextFrozenLossInsteadOfTrialCap"],
 }
-PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance","tests.cloud.test_agent_paper_operational_day.AgentPaperCleanupTest"]
+PYTHON_TESTS = ["tools.backtest.tests.test_sector_relative_performance","tests.cloud.test_trial_input_adapter.AgentPaperInputAdapterTest"]
 PYTHON_REQUIRED_TESTS={
     PYTHON_TESTS[0]:{"test_health_and_binding","test_provisional_signal_uses_only_completed_sector_and_prior_tx_regime","test_early_exit_excludes_later_prices_and_keeps_causal_stops"},
-    PYTHON_TESTS[1]:{"test_context_roots_drive_sync_without_arbitrary_mounts","test_trial_prestage_guard_does_not_get_swallowed_by_if_negation","test_trial_catchup_before_start_is_noop_before_data_or_broker","test_existing_canary_can_resume_and_failed_resume_does_not_retire_it","test_cleanup_requires_archived_evidence_and_both_primary_services_stopped"},
+    PYTHON_TESTS[1]:{"test_context_roots_drive_sync_without_arbitrary_mounts","test_auxiliary_sync_preserves_completed_day_and_incremental_calendar_coverage"},
 }
 
 class TrialQAError(ValueError):

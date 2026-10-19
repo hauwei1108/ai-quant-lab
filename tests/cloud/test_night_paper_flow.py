@@ -1,4 +1,4 @@
-"""Run the production night shell with isolated Tool responses and no Broker."""
+"""Run the data-only night adapter and durable diagnostic spool in isolation."""
 import json
 import os
 from pathlib import Path
@@ -25,10 +25,10 @@ def signal(regime="Bull", side="flat"):
 
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class NightPaperFlowTests(unittest.TestCase):
-    def run_night(self, payload, action="portfolio_night_open", failure="", exchange_date="2026-09-29", cache=None, today="2026-09-24"):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+    def run_night(self, payload, action="collect_night_signal", failure="", exchange_date="2026-09-29", cache=None, today="2026-09-24"):
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         start=source.index("paper_night_stage() {") if "paper_night_stage() {" in source else source.index("portfolio_night_open() {")
-        functions=source[start:source.index("\nportfolio_tick() {",start)]
+        functions=source[start:source.index("\nread_agent_market_roots() {",start)]
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             (root/"deployments").mkdir()
@@ -48,15 +48,6 @@ python3() { printf '202611'; }
 portfolio_exchange_date() { printf '%s' "$EXCHANGE_DATE"; }
 portfolio_program_path() { printf 'workspace/automation/runtime-control/contexts/fixture.json'; }
 portfolio_runtime_call() { printf 'runtime:%s\n' "$*" >>"$TRACE"; }
-timeout() {
- case "$*" in
-  *'paper-portfolio observe-night-signal'*)
-    printf 'review-observation:%s\n' "$*" >>"$TRACE"
-    if test "$FAILURE" = observation_timeout; then return 124; fi
-    return 0;;
- esac
- command timeout "$@"
-}
 install_agent_paper_logging() { :; }
 install() { mkdir -p "${@: -1}"; }
 chown() { :; }
@@ -90,15 +81,10 @@ docker() {
 }
 ''' + functions + r'''
 paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
-portfolio_night_input_cash() {
- printf 'cash-proof:%s\n' "$*" >>"$TRACE"
- test "$FAILURE" != unsafe_cash || return 1
- printf '{"status":"cash","cash_only_reason":"night_market_input_unavailable","broker_order_created":false,"transaction_authority":false,"simulation":true,"live_effect":"none"}'
-}
 require_night_input_rehearsal() { :; }
 acquire_portfolio_input_lock() { :; }
 historical_night_exchange_date() { printf '2026-09-29'; }
-''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else '\n')
+''' + action + (' 2026-09-24\n' if action=="portfolio_night_input_rehearsal" else ' 2026-09-24 2026-09-29\n')
             env=dict(os.environ,TRACE=str(root/"trace"),RAW=json.dumps(payload),FAILURE=failure,TEST_ROOT=str(root),EXCHANGE_DATE=exchange_date,TODAY=today)
             scenario=root/"scenario.sh"
             scenario.write_text(script,encoding="utf-8",newline="\n")
@@ -114,7 +100,7 @@ historical_night_exchange_date() { printf '2026-09-29'; }
                 payload["data"]["signal"]["signal_near_contract"]=None
                 result,trace,files=self.run_night(payload)
                 self.assertEqual(result.returncode,0,result.stderr+trace)
-                self.assertIn('"status":"cash"',result.stdout)
+                self.assertEqual(json.loads(result.stdout)["data"]["signal"]["raw_signal"],"flat")
                 self.assertIn("quant-host-tool market session-evidence",trace)
                 self.assertIn("--near-contract TMFJ6 --next-contract TMFK6",trace)
                 self.assertNotIn("/market.py session-evidence",trace)
@@ -127,21 +113,11 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         self.assertNotIn("SDK PRIVATE CONNECTION EVENT",result.stdout+result.stderr)
         self.assertEqual(files,0)
 
-    def test_closed_holiday_night_is_a_noop_before_reconcile_or_market_data(self):
-        result,trace,files=self.run_night(signal("Bull","long"),exchange_date="")
-        self.assertEqual(result.returncode,0,result.stderr+trace)
-        self.assertIn('"status":"market_closed"',result.stdout)
-        self.assertNotIn("runtime:reconcile",trace)
-        self.assertNotIn("quant-host-tool market",trace)
-        self.assertNotIn("ORDER_ATTEMPT",trace)
-        self.assertEqual(files,0)
 
     def test_invalid_or_ineligible_entries_never_reach_open(self):
         for payload in (signal("Sideway","long"),signal("Bear","short"),{"status":"ok"},signal("Bull","unknown"),signal("PRIVATE_SECRET","flat")):
             result,trace,files=self.run_night(payload)
-            self.assertEqual(result.returncode,0,result.stderr+trace)
-            self.assertIn('"cash_only_reason":"night_market_input_unavailable"',result.stdout)
-            self.assertIn("cash-proof:",trace)
+            self.assertNotEqual(result.returncode,0,result.stderr+trace)
             self.assertNotIn("ORDER_ATTEMPT",trace)
             self.assertEqual(files,0)
 
@@ -172,17 +148,11 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         self.assertEqual(result.returncode,0,result.stderr+trace)
         self.assertEqual(trace.count("quant-host-tool market session-evidence"),1)
         self.assertEqual(trace.count("/backtest.py signal"),2)
-        self.assertNotIn("cash-proof:",trace)
 
-    def test_order_failure_still_fails_without_data_cash(self):
-        result,trace,_=self.run_night(signal("Bull","long"),failure="open")
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn("ORDER_ATTEMPT",trace)
-        self.assertNotIn("cash-proof:",trace)
 
     @unittest.skipIf(os.name=="nt", "Native Linux flock semantics")
     def test_rehearsal_cannot_delete_another_night_cache_writer(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text()
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text()
         start=source.index("acquire_portfolio_input_lock() {")
         function=source[start:source.index("\nportfolio_night_input_rehearsal() {",start)]
         with tempfile.TemporaryDirectory() as folder:
@@ -199,11 +169,6 @@ historical_night_exchange_date() { printf '2026-09-29'; }
             finally:
                 writer.communicate("release\n",timeout=3)
 
-    def test_data_failure_with_unknown_safety_still_fails(self):
-        result,trace,files=self.run_night(signal("Bull","long"),failure="unsafe_cash")
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn("cash-proof:",trace)
-        self.assertNotIn("ORDER_ATTEMPT",trace)
 
     def test_night_input_rehearsal_never_reconciles_or_opens_even_with_entry_signal(self):
         for side in ("flat","long","short"):
@@ -221,8 +186,7 @@ historical_night_exchange_date() { printf '2026-09-29'; }
     def test_data_and_signal_failures_are_bounded_and_do_not_open(self):
         for failure in ("contracts","gapped_contracts","market","market_zero_exit","signal"):
             result,trace,files=self.run_night(signal("Bull","long"),failure=failure)
-            self.assertEqual(result.returncode,0,result.stderr+trace)
-            self.assertIn('"cash_only_reason":"night_market_input_unavailable"',result.stdout)
+            self.assertNotEqual(result.returncode,0,result.stderr+trace)
             self.assertNotIn("ORDER_ATTEMPT",trace)
             self.assertNotIn("PRIVATE_SECRET",result.stdout+result.stderr)
             self.assertNotIn("PRIVATE_STDERR",result.stdout+result.stderr)
@@ -251,73 +215,36 @@ historical_night_exchange_date() { printf '2026-09-29'; }
         self.assertIn("--allow-historical-rehearsal",trace)
         self.assertIn('"evidence_mode":"historical-rehearsal"',result.stdout)
 
-    def test_research_observation_timeout_cannot_prevent_a_valid_night_entry(self):
-        result,trace,files=self.run_night(signal("Bull","long"),failure="observation_timeout")
-        self.assertEqual(result.returncode,0,result.stderr+trace)
-        self.assertIn("review-observation:",trace)
-        self.assertIn("stage:night_review_observation failed",trace)
-        self.assertIn("ORDER_ATTEMPT",trace)
-        self.assertEqual(files,1)
 
-    def test_research_observation_timeout_cannot_replace_night_close_result(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        function=source[source.index("portfolio_finalize_session() {"):source.index("\n}",source.index("portfolio_finalize_session() {"))+2]
+
+    def test_rehearsal_guard_delegates_pause_proof_to_go_before_tools(self):
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        function=source[source.index("require_night_input_rehearsal() {"):source.index("cleanup_control() {")]
+        function=function.replace("/usr/local/bin/aiql-agent-paper", "controller")
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
-            script=r'''set -euo pipefail
-PAPER_CONTAINER=isolated
-portfolio_exchange_date() { printf '2026-09-29'; }
-portfolio_runtime_call() { printf '{"status":"session_closed","day_lane_flat":true,"pending_order":false}\n'; }
-portfolio_program_path() { printf 'fixture-program'; }
-timeout() { printf 'review-session-timeout\n' >>"$TRACE"; return 124; }
-paper_night_stage() { printf 'stage:%s\n' "$*" >>"$TRACE"; }
-rm() { :; }
-''' + function + '\nportfolio_finalize_session night\n'
-            scenario=root/"finalize.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-            result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,TRACE=str(root/"trace")),capture_output=True,text=True,timeout=5)
-            trace=(root/"trace").read_text() if (root/"trace").exists() else ""
-            self.assertEqual(result.returncode,0,result.stderr+trace)
-            self.assertIn('"status":"session_closed"',result.stdout)
-            self.assertIn("review-session-timeout",trace)
-            self.assertIn("stage:night_review_observation failed",trace)
-
-    def test_rehearsal_guard_rejects_stale_date_active_timers_services_and_live(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        function=source[source.index("require_night_input_rehearsal() {"):source.index("portfolio_night_input_rehearsal() {")]
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);(root/"deployments").mkdir()
-            (root/"deployments/paper.current").write_text("fixture-image")
-            (root/"context.json").write_text("{}")
-            script=r'''set -euo pipefail
-ALL_PAPER_TIMER_UNITS=(legacy.timer portfolio.timer)
-TRIAL_PAPER_TIMER_UNITS=(trial.timer)
-PAPER_CONTAINER=isolated
-date() { printf '2026-09-24'; }
-python3() { command python "$@"; }
-systemctl() {
- case "$1" in
- is-enabled) if test "$FAILURE" = timer; then printf enabled; else printf disabled; fi;;
- is-active) printf inactive;;
- show) if test "$FAILURE" = service; then printf active; else printf inactive; fi;;
- esac
-}
-docker() {
- if test "${@: -1}" = aiql-live; then
-   if test "$FAILURE" = live; then printf running; else printf exited; fi
- else if test "$FAILURE" = image; then printf wrong-image; else printf fixture-image; fi; fi
-}
-require_healthy_paper() { test "$FAILURE" != health; }
-portfolio_program_path() { printf 'fixture'; }
-''' + function.replace("/srv/aiql/",root.as_posix()+"/") + '\nrequire_night_input_rehearsal "$REQUEST_DATE"\n'
+            script='set -euo pipefail\ncontroller() { test "$*" = assert-paused; printf checked >"$TRACE"; test "$FAILURE" != paused; }\n'+function+'\nrequire_night_input_rehearsal "$REQUEST_DATE"\n'
             scenario=root/"guard.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-            for failure,day,allowed in (("","2026-09-24",True),("","2026-09-17",True),("","2026-09-16",False),("","2026-09-25",False),("timer","2026-09-24",False),("service","2026-09-24",False),("live","2026-09-24",False),("image","2026-09-24",False),("health","2026-09-24",False)):
-                env=dict(os.environ,FAILURE=failure,REQUEST_DATE=day,RECOVERY_GATE=str(root/"missing-gate"),RUNTIME_CONTEXT_HOST=str(root/"context.json"))
-                result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=5)
+            for failure,day,allowed,checked in (("","2026-09-24",True,True),("paused","2026-09-24",False,True),("","invalid",False,False)):
+                trace=root/"trace";trace.unlink(missing_ok=True)
+                result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,FAILURE=failure,REQUEST_DATE=day,TRACE=str(trace)),capture_output=True,text=True,timeout=5)
                 self.assertEqual(result.returncode==0,allowed,result.stderr)
+                self.assertEqual(trace.exists(),checked)
+
+    def test_fresh_instrument_delivery_must_match_entry_signal_near(self):
+        for side in ("long","short"):
+            payload=signal("Bull",side)
+            payload["data"]["signal"]["signal_near_contract"]="202611"
+            result,trace,files=self.run_night(payload)
+            self.assertNotEqual(result.returncode,0,result.stderr+trace)
+            self.assertIn("broker simulation-instrument",trace)
+            self.assertIn("stage:night_validation failed",trace)
+            self.assertNotIn("ORDER_ATTEMPT",trace)
+            self.assertEqual(files,0)
 
     def test_diagnostic_failure_preserves_json_stdin_and_cannot_stop_the_service(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        function=source[source.index("paper_night_stage() {"):source.index("portfolio_night_signal() {")]
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        function=source[source.index("paper_night_stage() {"):source.index("paper_host_tool_json() {")]
         payload=json.dumps({"error":{"code":"secret_unavailable","message":"PRIVATE_SECRET"}})
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);capture=root/"captured.json"
@@ -328,11 +255,13 @@ timeout() { cat >"$CAPTURE"; return 73; }
             scenario=root/"diagnostic.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
             result=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,CAPTURE=str(capture),PAYLOAD=payload),capture_output=True,text=True,timeout=5)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertEqual(result.stdout,"continued")
+            self.assertTrue(result.stdout.endswith("continued"))
+            self.assertNotIn("PRIVATE_SECRET",result.stdout)
+            self.assertEqual(json.loads(result.stdout.splitlines()[0])["error"],{"stage":"night_signal","code":"tool_failed"})
             self.assertEqual(json.loads(capture.read_text()),json.loads(payload))
 
     def test_host_update_keeps_old_uploader_argv_until_v2_installed(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         function=source[source.index("paper_night_stage() {"):source.index("paper_host_tool_json() {")]
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -350,7 +279,7 @@ timeout() { if [[ "$*" = *'0.2s cat '* ]]; then if [[ "$VERSION" = stalled ]]; t
                 self.assertEqual(json.loads(capture.read_text())["error"]["code"],"day_session_incomplete")
 
     def test_historical_night_exchange_date_uses_the_versioned_calendar(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         function=source[source.index("historical_night_exchange_date() {"):source.index("portfolio_night_input_rehearsal() {")]
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -372,8 +301,8 @@ timeout() { if [[ "$*" = *'0.2s cat '* ]]; then if [[ "$VERSION" = stalled ]]; t
             self.assertEqual(completed.stdout.strip(),"2026-09-29")
 
     def test_offsession_selector_rehearsal_has_no_network_broker_or_order_capability(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        function=source[source.index("rehearse_offsession_daily_selection() {"):source.index("cleanup_agent_paper_day() {")]
+        source=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        function=source[source.index("rehearse_offsession_daily_selection() {"):source.index("add_daily_roster_mount() {")]
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/"deployments").mkdir()
             (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
@@ -416,24 +345,6 @@ docker() { printf 'docker:%s\n' "$*" >>"$TRACE"; printf '%s' "$PAYLOAD"; }
             self.assertEqual(retried.returncode,0,retried.stderr)
             self.assertIn("Off-session selector replay evidence",retried.stdout)
 
-    def test_activation_helper_skips_normal_release_and_propagates_required_failure(self):
-        source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper=source[source.index("activate_daily_night_rehearsal() {"):source.index("portfolio_tick() {")]
-        helper=helper[:helper.index("portfolio_tick() {")] if "portfolio_tick() {" in helper else helper
-        # Trim following functions so the isolated shell parses only this helper.
-        helper=helper[:helper.index("\nportfolio_tick() {")] if "\nportfolio_tick() {" in helper else helper
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            marker=root/"calls"
-            prefix='portfolio_night_input_rehearsal() { printf \"%s\\n\" \"$1\" >>\"$MARKER\"; return \"$RESULT\"; }\n'
-            for request,result,allowed,calls in (("",0,True,0),("night-input-2026-09-24",0,True,1),("night-input-2026-09-24",9,False,1),("invalid",0,False,0)):
-                script=prefix+helper+'\nactivate_daily_night_rehearsal \"$REQUEST\"\n'
-                scenario=root/"activation.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-                marker.unlink(missing_ok=True)
-                completed=subprocess.run([BASH,scenario.as_posix()],env=dict(os.environ,MARKER=str(marker),RESULT=str(result),REQUEST=request),capture_output=True,text=True,timeout=5)
-                self.assertEqual(completed.returncode==0,allowed,completed.stderr)
-                observed=marker.read_text().splitlines() if marker.exists() else []
-                self.assertEqual(len(observed),calls)
 
 
 class NightDiagnosticTests(unittest.TestCase):
@@ -538,7 +449,7 @@ class NightDiagnosticTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_SECRET",json.dumps(cloudwatch))
 
     def test_interrupted_pending_write_is_recovered_before_sqlite_ack(self):
-        unit_source=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        unit_source=(ROOT/"internal/papercontrol/install_units.go").read_text(encoding="utf-8")
         self.assertIn("PathExistsGlob=/var/lib/aiql-host/agent-paper-diagnostic-spool/*.pending",unit_source)
         payload={"status":"error","error":{"code":"day_session_incomplete","message":"PRIVATE_SECRET"}}
         with patch.object(sys,"stdin",io.StringIO(json.dumps(payload))):

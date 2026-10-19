@@ -130,11 +130,26 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	if err != nil {
 		return nil, err
 	}
-	return activePortfolioOutput(program, result, map[string]any{
+	extra := map[string]any{
 		"strategy_id": strategy.StrategyID, "strategy_version": strategy.StrategyVersion, "lane": strategy.Lane,
 		"execution_session": strategy.ExecutionSession, "trading_date": signal.TradingDate,
 		"broker_order_created": result.State == "submitted" || result.State == "filled", "transaction_authority": result.State != "rejected",
-	}), nil
+	}
+	if result.State == "rejected" {
+		decision := result.RiskDecision
+		if decision == nil || decision.Allowed() || result.PendingOrder || !opsruntime.ValidPortfolioRiskRejection(decision.ReasonCode(), string(decision.RiskState())) {
+			return nil, agentpaperexecution.ErrInvalidRequest
+		}
+		at := config.Now()
+		if err = store.RecordPortfolioRiskRejection(ctx, opsruntime.PortfolioRiskRejection{SchemaVersion: 1, ReleaseID: program.OperationalReleaseID, CycleID: cycleID, TradingDate: signal.TradingDate, Session: string(strategy.ExecutionSession), ProgramSHA256: program.SHA256(), StrategyID: strategy.StrategyID, StrategyVersion: strategy.StrategyVersion, Lane: string(strategy.Lane), LedgerRevision: result.Revision, EvidenceSHA256: decision.Evidence().SHA256(), ReasonCode: decision.ReasonCode(), State: string(decision.RiskState()), ObservedAt: at}); err != nil {
+			return nil, err
+		}
+		extra["risk_allowed"], extra["risk_reason_code"], extra["risk_state"] = false, decision.ReasonCode(), string(decision.RiskState())
+		if config.OperationLog != nil {
+			config.OperationLog.Record(operationlog.Event{Mode: "paper", TradingDate: signal.TradingDate, CycleID: cycleID, Component: "risk", Stage: "risk.evaluate", Status: "skipped", OccurredAt: at, Details: map[string]any{"reason_code": decision.ReasonCode(), "risk_state": string(decision.RiskState()), "risk_allowed": false, "strategy_id": strategy.StrategyID, "strategy_version": strategy.StrategyVersion}})
+		}
+	}
+	return activePortfolioOutput(program, result, extra), nil
 }
 
 func recoverPortfolio(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {

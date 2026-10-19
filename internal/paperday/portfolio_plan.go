@@ -1,0 +1,125 @@
+package paperday
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
+)
+
+// PortfolioWork is a due operation, never an authorization to submit an order.
+// The Runtime still validates the exact Program, Signal, Risk and Broker state.
+type PortfolioWork struct {
+	Kind        string    `json:"kind"`
+	Session     string    `json:"session"`
+	TradingDate string    `json:"trading_date"`
+	ScheduledAt time.Time `json:"scheduled_at"`
+	DeadlineAt  time.Time `json:"deadline_at"`
+	Independent bool      `json:"independent"`
+	CloseReason string    `json:"close_reason,omitempty"`
+}
+
+const PortfolioTickTimeout = 10 * time.Minute
+
+// PortfolioWork is the sole executable schedule policy for the Portfolio.
+// A normal timer is only a wake-up. It cannot make a missed entry valid.
+func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([]PortfolioWork, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	now = now.In(Taipei())
+	if now.Year() != calendar.Year() {
+		return nil, fmt.Errorf("Portfolio calendar year unavailable")
+	}
+	minute := now.Truncate(time.Minute)
+	hour := now.Hour()
+	work := []PortfolioWork{}
+	add := func(kind, session, day string, at, deadline time.Time, independent bool, reason string) {
+		work = append(work, PortfolioWork{Kind: kind, Session: session, TradingDate: day, ScheduledAt: at, DeadlineAt: deadline, Independent: independent, CloseReason: reason})
+	}
+	if hour >= 8 && hour < 15 {
+		open, err := calendar.IsTradingDate(now)
+		if err != nil {
+			return nil, err
+		}
+		if !open {
+			return work, nil
+		}
+		day := now.Format(time.DateOnly)
+		for _, action := range []Action{ActionPremarketDecision, ActionIntradayDecision} {
+			directive, err := p.Resolve(action, now)
+			if err == nil {
+				add(string(action), "day", day, directive.DueAt, directive.DeadlineAt, true, "")
+			}
+		}
+		entry := p.Phases.Session.EarliestEntryAt.On(now, Taipei())
+		primary := p.Phases.Close.PrimaryFlattenAt.On(now, Taipei())
+		secondary := p.Phases.Close.IndependentSafetyAt.On(now, Taipei())
+		window, err := calendar.Window(now, "day")
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case minute.Equal(entry):
+			// Dispatch only in this minute; legitimate in-flight input work keeps
+			// the existing bounded tick budget. A later wake never gets an open.
+			add("open", "day", day, entry, entry.Add(PortfolioTickTimeout), false, "")
+		case minute.After(entry) && minute.Before(primary):
+			add("poll-risk", "day", day, minute, minute.Add(time.Minute), false, "")
+		case minute.Equal(primary):
+			add("close", "day", day, primary, window.CloseAt, false, "session_end")
+		case minute.Equal(secondary):
+			add("close", "day", day, secondary, window.CloseAt, false, "safety_flatten")
+		case !minute.Before(window.CloseAt):
+			add("finalize", "day", day, window.CloseAt, window.CloseAt.Add(75*time.Minute), false, "")
+		}
+		return work, nil
+	}
+	if hour >= 5 && hour < 15 {
+		return work, nil
+	}
+	physical := now
+	if hour < 5 {
+		physical = physical.AddDate(0, 0, -1)
+	}
+	open, err := calendar.IsTradingDate(physical)
+	if err != nil {
+		return nil, err
+	}
+	if !open {
+		return work, nil
+	}
+	day, err := calendar.ExchangeTradingDateAt(now, "night")
+	if err != nil {
+		return nil, err
+	}
+	window, err := calendar.Window(day, "night")
+	if err != nil {
+		return nil, err
+	}
+	primary, secondary, finish := window.CloseAt.Add(-10*time.Minute), window.CloseAt.Add(-8*time.Minute), window.CloseAt.Add(-5*time.Minute)
+	switch {
+	case minute.Equal(window.OpenAt):
+		add("open", "night", window.TradingDate, window.OpenAt, window.OpenAt.Add(PortfolioTickTimeout), false, "")
+	case minute.After(window.OpenAt) && minute.Before(primary):
+		add("poll-risk", "night", window.TradingDate, minute, minute.Add(time.Minute), false, "")
+	case minute.Equal(primary):
+		add("close", "night", window.TradingDate, primary, window.CloseAt, false, "session_end")
+	case minute.Equal(secondary):
+		add("close", "night", window.TradingDate, secondary, window.CloseAt, false, "session_end")
+	case !minute.Before(finish) && minute.Before(window.CloseAt):
+		add("finalize", "night", window.TradingDate, finish, window.CloseAt, false, "")
+	}
+	return work, nil
+}
+
+// PortfolioTimers owns the complete normal timer set. Decision workers are
+// independent services dispatched by the tick; they have no catch-up timers.
+func (p Plan) PortfolioTimers() ([]TimerSpec, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	start := p.Phases.PremarketDecision.DueAt
+	cal := fmt.Sprintf("Mon..Fri *-*-* %02d:%02d..59:00 Asia/Taipei\nMon..Fri *-*-* 09..14:*:00 Asia/Taipei\nMon..Fri *-*-* 15..23:*:00 Asia/Taipei\nTue..Sat *-*-* 00..04:*:00 Asia/Taipei", start.Hour, start.Minute)
+	return []TimerSpec{{Action: Action("portfolio-tick"), Unit: "aiql-portfolio-paper-tick", Calendar: cal, Persistent: false, TimeoutSeconds: int(PortfolioTickTimeout / time.Second)}}, nil
+}

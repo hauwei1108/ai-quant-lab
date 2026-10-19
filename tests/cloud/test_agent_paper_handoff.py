@@ -38,20 +38,20 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("GitHubPaperDecisionRole", resources)
         self.assertNotIn("GitHubPaperQARole", resources)
         installer = resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        script = installer + "\n" + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        script = installer + "\n" + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         self.assertIn("aws secretsmanager get-secret-value", script)
         self.assertIn("codex-responses-api-proxy --port 8080", script)
         self.assertIn('--network "container:$proxy_name"', script)
         self.assertNotIn('--env "OPENAI_API_KEY=', script)
         self.assertIn("--cap-drop ALL", script)
         self.assertIn("--security-opt no-new-privileges:true", script)
-        self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("create_agent_paper_decision() {")])
+        self.assertNotIn("/run/aiql-broker", script[script.index("run_decision_container() {"):script.index("\ncapability=")])
 
     def test_aws_schedule_runs_pinned_official_codex_with_one_retry_and_fallback(self):
         template = (
             self.template_path.read_text(encoding="utf-8")
             + "\n"
-            + (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+            + (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         )
         runner = self.runner_path.read_text(encoding="utf-8")
         dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
@@ -79,21 +79,11 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("validateCodexLastMessage", runner)
         self.assertIn("decision.Phase != phase", runner)
         self.assertIn("quant-cloud-runtime paper-day propose", template)
-        self.assertIn("for attempt in 1 2", template)
-        self.assertIn('run_decision_container "$phase" fallback', template)
-        self.assertIn("quant-cloud-runtime paper-day plan", template)
+        # Retry/deadline/service behavior is exercised through the Go public
+        # decision/Trial and private-systemd suites; this test owns only the
+        # pinned model adapter and frozen prompt boundary.
         self.assertIn('--phase "$phase"', template)
-        self.assertIn("--phase timer-specs", template)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", template)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", template)
-        self.assertIn("After=docker.service network-online.target aiql-watchdog.service aiql-agent-paper-decision-premarket.service", template)
-        for timer_unit in (
-            "aiql-agent-paper-decision-premarket.service",
-            "aiql-agent-paper-decision-intraday.service",
-            "aiql-qualified-paper-trial-decision-premarket.service",
-            "aiql-qualified-paper-trial-decision-intraday.service",
-        ):
-            self.assertIn(f"Persistent=true\nUnit={timer_unit}", template)
+        self.assertNotIn('systemctl enable --now', (ROOT / 'deploy/host/aiql-paper-tools').read_text(encoding='utf-8'))
 
         premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.3.0.md").read_text(encoding="utf-8")
         intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.3.0.md").read_text(encoding="utf-8")

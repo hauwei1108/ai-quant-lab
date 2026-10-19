@@ -13,8 +13,8 @@ BASH = shutil.which("bash") if os.name != "nt" else r"C:\Program Files\Git\bin\b
 @unittest.skipUnless(shutil.which("jq"), "Host jq required")
 class CandidateDataIsolationTests(unittest.TestCase):
     def test_denied_government_data_does_not_stop_other_candidate_producers(self):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
-        helper = source[source.index("sync_agent_market_roots() {"):source.index("prepare_input() {")]
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
+        helper = source[source.index("sync_agent_market_roots() {"):source.index("capture_inputs() {")]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             script = r'''set -euo pipefail

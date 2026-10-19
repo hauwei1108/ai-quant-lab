@@ -575,3 +575,28 @@ export function assertHistoricalOperationsResponse(
 ): asserts value is HistoricalOperationsResponse {
   operations(value);
 }
+
+export function assertPaperSessionObservation(value: unknown): void {
+  const row = record(value, "paper_session");
+  for (const key of ["outcome", "schedule_state"]) stringValue(required(row, key, "paper_session"), key);
+  for (const key of ["services_completed", "account_reconciled", "full_cycle_completed"]) {
+    if (typeof required(row, key, "paper_session") !== "boolean") fail(key, "a boolean");
+  }
+  if (row.transaction_authority !== false || row.live_effect !== "none") fail("paper_session", "read-only evidence");
+  if (!Array.isArray(row.unknowns) || row.unknowns.some(item => typeof item !== "string")) fail("unknowns", "a string array");
+  const evidence = record(required(row, "evidence", "paper_session"), "evidence");
+  for (const key of ["trading_date", "session", "observed_at", "open_at", "close_at", "selection_action", "cash_category", "decision_reason"]) stringValue(required(evidence, key, "evidence"), key);
+  for (const key of ["entry_fill_count", "exit_fill_count"]) {
+    const count = required(evidence, key, "evidence");
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) fail(key, "a nonnegative count");
+  }
+  if (typeof evidence.session_closed !== "boolean") fail("session_closed", "a boolean");
+  if (evidence.risk !== undefined) {
+    const risk = record(evidence.risk, "evidence.risk");
+    if (risk.status !== "rejected" || risk.allowed !== false) fail("evidence.risk", "a recorded Risk refusal");
+    for (const key of ["reason_code", "state", "observed_at"]) stringValue(required(risk, key, "evidence.risk"), key);
+    if (!/^[a-z][a-z0-9_]{0,127}$/.test(String(risk.reason_code))) fail("risk.reason_code", "a bounded diagnostic code");
+    if (!["normal", "warning", "new_risk_blocked", "forced_pause", "de_risk", "human_restart", "major_anomaly"].includes(String(risk.state))) fail("risk.state", "a known Risk state");
+    if (row.full_cycle_completed === true) fail("evidence.risk", "no invented completed trade");
+  }
+}

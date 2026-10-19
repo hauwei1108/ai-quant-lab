@@ -30,6 +30,7 @@ var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
 type Reader struct {
 	db                 *sql.DB
+	runtimeDBPath      string
 	operationLogDBPath string
 	repositoryRoot     string
 	researchDBPath     string
@@ -46,7 +47,11 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if ctx == nil || (config.Mode != ModePaper && config.Mode != ModeLive) || strings.TrimSpace(config.RuntimeDBPath) == "" {
 		return nil, ErrInvalidConfig
 	}
-	db, err := openReadOnly(ctx, config.RuntimeDBPath)
+	runtimeDBPath, err := filepath.Abs(config.RuntimeDBPath)
+	if err != nil {
+		return nil, ErrInvalidConfig
+	}
+	db, err := openReadOnly(ctx, runtimeDBPath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: runtime store", ErrDatabaseUnavailable)
 	}
@@ -58,7 +63,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, mode: config.Mode, now: now}, nil
+	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, mode: config.Mode, now: now}, nil
 }
 
 func (r *Reader) Close() error {
@@ -1818,7 +1823,7 @@ func operationTimelineStage(stage string, details map[string]any) (TimelineStage
 		return StageRuntime, true
 	case lower == "paper-portfolio.poll-risk":
 		return StageRisk, true
-	case lower == "paper-portfolio.close-day":
+	case lower == "paper-portfolio.close-day" || lower == "paper-portfolio.close-all":
 		return StageExit, true
 	case lower == "paper-portfolio.close-session":
 		return StageEOD, true

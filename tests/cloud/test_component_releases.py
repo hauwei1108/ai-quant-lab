@@ -8,7 +8,6 @@ import tempfile
 import unittest
 import yaml
 from tests.cloud.test_deployment_contract import CloudFormationLoader
-from tests.cloud.test_host_control_bundle import bundle as host_bundle
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -21,6 +20,9 @@ class ComponentReleaseContracts(unittest.TestCase):
         jobs=workflow['jobs']
         self.assertIn('test "$GITHUB_SHA" = "$EXPECTED_SHA"',str(jobs['source']['steps']))
         self.assertIn('prepare-host-control.py',str(jobs['source']['steps']))
+        go_setup = [step for step in jobs['source']['steps'] if str(step.get('uses','')).startswith('actions/setup-go@')]
+        self.assertEqual(len(go_setup),1)
+        self.assertEqual(go_setup[0]['with']['go-version'],'1.26.5')
         self.assertEqual(jobs['host']['with']['action'],'status')
         self.assertEqual(jobs['host']['with']['expected_host_bundle_sha256'],'${{ needs.source.outputs.host_bundle_sha256 }}')
         self.assertEqual(set(jobs['build']['needs']),{'check','host'})
@@ -200,56 +202,5 @@ class ComponentHostIntegration(unittest.TestCase):
         self.run_release('dashboard',failed=True,restore_failure=True)
     def test_initial_dashboard_stop_failure_is_not_a_successful_rollback(self):
         self.run_release('dashboard',failed=True,first_install=True,stop_failure=True)
-
-    def test_host_installer_failure_preserves_the_existing_controller(self):
-        source=(ROOT/'deploy/host/install-control').read_text(encoding='utf-8')
-        bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
-        for failure in ('write','syntax','second_controller','reload'):
-            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as temporary:
-                root=Path(temporary);binary=root/'bin';binary.mkdir();target=root/'usr/local/bin';target.mkdir(parents=True)
-                units=root/'etc/systemd/system';units.mkdir(parents=True)
-                config_dir=root/'etc/aiql';config_dir.mkdir(parents=True)
-                state_dir=root/'var/lib/aiql-host';state_dir.mkdir(parents=True)
-                bundle=root/'bundle';bundle.mkdir()
-                originals={}
-                for name in host_bundle.FILES:
-                    if name == 'install-control': continue
-                    shutil.copyfile(host_bundle.source_path(ROOT, name), bundle/name)
-                    if name in {'market_input_diagnostics.py','portfolio_recovery.py','paper_signal_evidence.py'}: continue  # First Host installation of these helpers.
-                    installed=(units if name.endswith(('.service','.timer')) else target)/name
-                    installed.write_text('original-'+name);originals[installed]='original-'+name
-                old_config=config_dir/'host-control.conf';old_config.write_text('REGION=original\n');originals[old_config]='REGION=original\n'
-                new_config=bundle/'host-control.conf';new_config.write_text('REGION=new\n')
-                modified=source
-                for original,replaced in (('/usr/local/bin',target),('/etc/systemd/system',units),('/etc/aiql',config_dir),('/var/lib/aiql-host',state_dir)):
-                    modified=modified.replace(original,replaced.as_posix())
-                path=binary.as_posix();path=('/'+path[0].lower()+path[2:]) if os.name=='nt' else path
-                modified=modified.replace('set -euo pipefail','set -euo pipefail\nexport PATH="'+path+':$PATH"',1)
-                counter=(root/'counter').as_posix()
-                (binary/'python3').write_text('#!/bin/sh\nexec python "$@"\n', encoding='utf-8', newline='\n');(binary/'python3').chmod(0o755)
-                (binary/'flock').write_text('#!/bin/sh\nexit 0\n',encoding='utf-8',newline='\n');(binary/'flock').chmod(0o755)
-                systemctl='#!/bin/sh\nif [ "$1" = show ]; then printf "UnitFileState=enabled\\nActiveState=active\\n"; fi\n'
-                if failure=='reload':
-                    systemctl+='if [ "$1" = daemon-reload ] && [ ! -e "'+counter+'" ]; then touch "'+counter+'"; exit 19; fi\n'
-                systemctl+='exit 0\n'
-                (binary/'systemctl').write_text(systemctl,encoding='utf-8',newline='\n');(binary/'systemctl').chmod(0o755)
-                if failure=='syntax':(bundle/'aiql-host').write_text('if broken syntax\n')
-                elif failure=='write':
-                    adapter=binary/'install';adapter.write_text('#!/bin/sh\nif [ "$1" != -d ]; then echo injected_write_failure >&2; exit 19; fi\nexec /usr/bin/install "$@"\n',encoding='utf-8',newline='\n');adapter.chmod(0o755)
-                elif failure=='second_controller':
-                    adapter=binary/'mv'
-                    adapter.write_text('#!/bin/sh\ncount=$(cat "'+counter+'" 2>/dev/null || echo 0)\ncount=$((count+1))\nprintf "%s" "$count" > "'+counter+'"\nif [ "$count" -eq 3 ]; then exit 19; fi\nexec /usr/bin/mv "$@"\n',encoding='utf-8',newline='\n');adapter.chmod(0o755)
-                installer=bundle/'install-control';installer.write_text(modified,encoding='utf-8',newline='\n')
-                result=subprocess.run([bash,str(installer),str(new_config)],text=True,capture_output=True,cwd=root,timeout=20)
-                self.assertNotEqual(result.returncode,0)
-                for path,original in originals.items():self.assertEqual(path.read_text(),original,result.stdout+result.stderr)
-                self.assertFalse((target/'market_input_diagnostics.py').exists())
-                self.assertFalse((target/'portfolio_recovery.py').exists())
-                self.assertFalse((target/'paper_signal_evidence.py').exists())
-                if failure in ('second_controller','reload'):self.assertIn('rollback=true',result.stderr)
-                if failure=='write':self.assertIn('injected_write_failure',result.stderr)
-                if failure=='syntax':self.assertIn('syntax',result.stderr)
-                self.assertEqual(list(state_dir.glob('control-install.*')),[])
-                self.assertEqual(list(root.rglob('.aiql-install.*')),[])
 
 if __name__=='__main__':unittest.main()

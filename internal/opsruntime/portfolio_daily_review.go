@@ -339,6 +339,24 @@ func inDayReviewPeriod(at time.Time, window tradingcalendar.SessionWindow) bool 
 	return !at.Before(window.OpenAt) && at.Before(window.CloseAt.Add(75*time.Minute))
 }
 
+// The confirmed ledger is the source of bound Risk. Input Fill bytes may
+// legitimately omit Risk; every consumer uses this same identity join.
+func portfolioOpenedLot(event portfolioReviewTransition) (multidaypaper.FilledPosition, bool) {
+	if event.Reason != "confirmed_open" || event.Update.Open == nil {
+		return multidaypaper.FilledPosition{}, false
+	}
+	open := event.Update.Open
+	var matched multidaypaper.FilledPosition
+	count := 0
+	for _, held := range event.Ledger.State.Positions {
+		if held.Risk.PositionID == open.Request.PositionID && held.EntryOrderID == open.Fill.EntryOrderID && held.Risk.Lane == open.Request.Lane {
+			matched = held
+			count++
+		}
+	}
+	return matched, count == 1
+}
+
 func reviewClosedLot(previous PortfolioLedger, close *multidaypaper.CloseConfirmation) (multidaypaper.FilledPosition, bool) {
 	if close == nil {
 		return multidaypaper.FilledPosition{}, false
@@ -371,8 +389,7 @@ func (s *Store) reviewPortfolioDay(ctx context.Context, day string, window tradi
 		openedID, closedID := "", ""
 		for _, event := range sources.Transitions {
 			if event.CycleID == "agent-paper-"+timeDateCompact(day) && inDayReviewPeriod(event.CreatedAt, window) {
-				if event.Reason == "confirmed_open" && event.Update.Open != nil && event.Update.Open.Fill.Risk.Lane == multidaypaper.DayLane {
-					held := event.Update.Open.Fill
+				if held, ok := portfolioOpenedLot(event); event.Reason == "confirmed_open" && ok && held.Risk.Lane == multidaypaper.DayLane {
 					openedID = held.Risk.PositionID
 					subject.StrategyID, subject.StrategyVersion, subject.PositionID, subject.Action, subject.Result = held.Risk.StrategyID, held.Risk.StrategyVersion, held.Risk.PositionID, "observed_entry", "not_observed"
 				}
@@ -430,8 +447,8 @@ func (s *Store) reviewPortfolioDay(ctx context.Context, day string, window tradi
 		}
 		switch event.Reason {
 		case "confirmed_open":
-			if event.Update.Open != nil && event.Update.Open.Fill.Risk.Lane == multidaypaper.DayLane {
-				opens = append(opens, event.Update.Open.Fill)
+			if held, ok := portfolioOpenedLot(event); ok && held.Risk.Lane == multidaypaper.DayLane {
+				opens = append(opens, held)
 			}
 		case "confirmed_close":
 			if event.Update.Close != nil && event.Update.Close.Lane == multidaypaper.DayLane {
@@ -570,8 +587,8 @@ func reviewPortfolioNight(day string, window tradingcalendar.SessionWindow, sour
 			review.addMissing("night_signal_ledger_release_mismatch")
 			sourceReleaseConsistent = false
 		}
-		if event.Reason == "confirmed_open" && event.Update.Open != nil && event.Update.Open.Fill.Risk.Lane == multidaypaper.DayLane {
-			opens = append(opens, event.Update.Open.Fill)
+		if held, ok := portfolioOpenedLot(event); event.Reason == "confirmed_open" && ok && held.Risk.Lane == multidaypaper.DayLane {
+			opens = append(opens, held)
 		}
 		if event.Reason == "confirmed_close" && event.Update.Close != nil && event.Update.Close.Lane == multidaypaper.DayLane {
 			held, ok := reviewClosedLot(previous, event.Update.Close)

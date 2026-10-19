@@ -1,13 +1,13 @@
 import { EmptyBlock, ErrorBlock, HistoricalTradeTable, LoadingBlock, MetricTile, Panel, PanelHeading, PerformanceChart, StatusBadge } from "../../components";
 import { formatMoney, formatNumber, formatPercent, formatTime, humanize, pnlTone, statusTone, strategyName } from "../../format";
-import type { DailyResearchReview, HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, SelectionSummary } from "../../types";
+import type { DailyResearchReview, HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, SelectionSummary, PaperSessionObservation } from "../../types";
 import type { AsyncState, Tab } from "../types";
 import { TabPanel } from "../page-primitives";
 import { TradingDetails } from "./trading-details";
 
 export function OverviewPanel({ active, state, onGoTab, onSelectTrade }: {
   active: boolean;
-  state: AsyncState<{ day: HistoricalDayResponse; performance: HistoricalPerformanceResponse | null }>;
+  state: AsyncState<{ day: HistoricalDayResponse; performance: HistoricalPerformanceResponse | null; sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null } }>;
   onGoTab: (tab: Tab) => void;
   onSelectTrade: (trade: HistoricalTrade) => void;
 }) {
@@ -21,8 +21,9 @@ export function OverviewPanel({ active, state, onGoTab, onSelectTrade }: {
   </TabPanel>;
 }
 
-function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
+function OverviewContent({ day, performance, sessions, onGoTab, onSelectTrade }: {
   day: HistoricalDayResponse; performance: HistoricalPerformanceResponse | null;
+  sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
   onGoTab: (tab: Tab) => void; onSelectTrade: (trade: HistoricalTrade) => void;
 }) {
   const today = day.today;
@@ -40,11 +41,12 @@ function OverviewContent({ day, performance, onGoTab, onSelectTrade }: {
     <section className={"run-summary run-" + (failed ? "failed" : today.status === "completed" ? "completed" : "pending")} aria-label="當日執行結果">
       <div className="run-status-mark" aria-hidden="true">{failed ? "!" : today.status === "completed" ? "✓" : "·"}</div>
       <div className="run-summary-copy"><span className="summary-label">今日執行</span>
-        <h3>{today.status === "cash" ? "策略選擇空手" : humanize(today.status)}</h3>
+        <h3>{today.status === "cash" ? sessions?.day?.evidence.risk ? "風控拒絕進場" : cashLabel(sessions?.day?.evidence.cash_category) : humanize(today.status)}</h3>
         <p>{today.execution.message}</p>
       </div>
       <button className="text-link" type="button" onClick={() => onGoTab("operations")}>查看執行原因 →</button>
     </section>
+    {day.mode === "paper" && <PaperSessionSummary sessions={sessions} />}
     <Panel className="daily-review-panel">
       <PanelHeading eyebrow="DAILY RESEARCH REVIEW" title="最近交易日覆盤" />
       {review ? <DailyReviewSummary review={review} /> : <div className="evidence-empty"><strong>尚無 Portfolio 每日覆盤</strong><span>日盤、夜盤及跨日持倉證據接入後，在次日盤前產生。</span></div>}
@@ -141,4 +143,26 @@ function SelectionFlow({ selection }: { selection: SelectionSummary }) {
         <li key={`${candidate.strategy_id}@${candidate.strategy_version}`}><span>{strategyName(candidate.strategy_id)} · {candidate.strategy_version}</span><StatusBadge tone={candidate.eligible ? "positive" : "warning"}>{candidate.eligible ? "可評估" : "不符合"}</StatusBadge>{candidate.reason && <small>{humanize(candidate.reason)}</small>}</li>)}</ul></details>
     </div>
   </div>;
+}
+
+function cashLabel(category?: string): string {
+  return ({ normal_cash: "策略條件未達，維持空手", data_insufficient_cash: "資料不足，維持空手", tool_failure_cash: "工具故障，維持空手", fallback_cash: "備援決策，維持空手" } as Record<string, string>)[category ?? ""] ?? "空手原因尚待核對";
+}
+
+function PaperSessionSummary({ sessions }: { sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null } }) {
+  return <Panel><PanelHeading eyebrow="PAPER SESSION EVIDENCE" title="日夜盤執行證據" />
+    <div className="daily-review-subjects">{(["day", "night"] as const).map(key => {
+      const observed = sessions?.[key];
+      const evidence = observed?.evidence;
+      const selection = evidence?.risk ? "風控拒絕進場" : evidence?.selection_action === "cash" ? cashLabel(evidence.cash_category) : evidence?.entry_fill_count ? "已有確認成交" : "尚未觀察進場";
+      return <section key={key} className="daily-review-checks" aria-label={key === "day" ? "日盤執行證據" : "夜盤執行證據"}>
+        <div className="daily-review-head"><strong>{key === "day" ? "日盤" : "夜盤"} · {evidence?.trading_date ?? "未取得"}</strong><StatusBadge tone={observed?.outcome === "failed" ? "negative" : observed?.full_cycle_completed ? "positive" : "warning"}>{observed ? humanize(observed.outcome) : "讀取未完成"}</StatusBadge></div>
+        <p>{observed ? selection : "尚無可核對結果；請重新整理。"}</p>
+        {evidence?.risk && <p>風控原因：{humanize(evidence.risk.reason_code)}</p>}
+        {observed && <><p className="panel-note">確認進場 {evidence?.entry_fill_count} 筆 · 確認退出 {evidence?.exit_fill_count} 筆 · {observed.full_cycle_completed ? "完整交易週期已觀察" : "完整交易週期尚未驗證"}</p>
+          <details><summary>查看核對細節</summary><p>決策原因：{evidence?.decision_reason} · 排程：{humanize(observed.schedule_state)}</p>{evidence?.risk && <p>風控代碼：{evidence.risk.reason_code} · {humanize(evidence.risk.state)} · {formatTime(evidence.risk.observed_at)}</p>}<p>服務終態：{observed.services_completed ? "已確認" : "未確認"} · 帳本對帳：{observed.account_reconciled ? "已確認" : "未確認"}</p>{observed.unknowns.length > 0 && <p>待核對：{observed.unknowns.join("、")}</p>}</details></>}
+      </section>;
+    })}</div>
+    <p className="panel-note">日期使用交易所交易日；夜盤可能從前一個交易日開始。空手不代表成交、持倉及退出流程已通過。</p>
+  </Panel>;
 }

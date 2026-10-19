@@ -47,6 +47,7 @@ type PortfolioRuntimeResult struct {
 	PendingOrder   bool
 	TradingDayAged bool
 	LiveEffect     string
+	RiskDecision   *paperrisk.Decision
 }
 
 type PortfolioLaneClose struct {
@@ -88,7 +89,11 @@ func (r *PortfolioRuntime) Open(ctx context.Context, input PortfolioOpenCommand)
 		return PortfolioRuntimeResult{}, err
 	}
 	result, err := r.caller.Execute(ctx, input.ClientOrderID, "", input.Risk)
-	return runtimeResult(result.State, result.Ledger, false), err
+	observed := runtimeResult(result.State, result.Ledger, false)
+	if result.Decision.ReasonCode() != "" {
+		observed.RiskDecision = &result.Decision
+	}
+	return observed, err
 }
 
 // RehearseOpen stops at the immutable Broker authorization boundary. It proves

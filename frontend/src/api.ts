@@ -5,9 +5,11 @@ import type {
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
   HistoryRange,
+  PaperSessionObservation,
 } from "./types";
 import {
   assertHistoricalDayResponse,
+  assertPaperSessionObservation,
   assertHistoricalOperationsResponse,
   assertHistoricalPerformanceResponse,
   assertHistoricalStrategiesResponse,
@@ -146,4 +148,8 @@ export function loadOperations(
     signal,
     assertHistoricalOperationsResponse,
   );
+}
+
+export function loadPaperSession(date: string, session: "day" | "night", signal?: AbortSignal): Promise<PaperSessionObservation> {
+  return fetchJSON<PaperSessionObservation>(`/paper/session?trading_date=${encodeURIComponent(date)}&session=${session}`, signal, assertPaperSessionObservation);
 }

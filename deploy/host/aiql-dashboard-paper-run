@@ -32,6 +32,15 @@ if test -r /srv/aiql/development/runtime/research-trials.sqlite3; then
     --mount type=bind,source=/srv/aiql/development/runtime/research-trials.sqlite3,target=/var/lib/aiql-research/research-trials.sqlite3,readonly)
 fi
 
+# Consume the same immutable Program/strategy configuration as Paper, read-only.
+# The Dashboard receives neither the Broker socket nor a Host control binary.
+configuration_args=()
+configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts)
+while IFS='|' read -r source target; do
+  test -n "$source" || continue
+  configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")
+done <<<"$configuration_lines"
+
 aws secretsmanager get-secret-value \
   --region "$REGION" \
   --secret-id "$SECRET_NAME" \
@@ -55,5 +64,6 @@ aws secretsmanager get-secret-value \
     --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
     "${research_args[@]}" \
+    "${configuration_args[@]}" \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
     "$image"

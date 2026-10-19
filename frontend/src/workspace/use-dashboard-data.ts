@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   loadDay,
+  loadPaperSession,
   loadOperations,
   loadPerformance,
   loadStrategies,
@@ -13,6 +14,7 @@ import type {
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
   HistoryRange,
+  PaperSessionObservation,
 } from "../types";
 import type { AsyncState } from "./types";
 
@@ -38,11 +40,13 @@ export function useOverviewData(
 ): AsyncState<{
   day: HistoricalDayResponse;
   performance: HistoricalPerformanceResponse | null;
+  sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
 }> {
   const [state, setState] = useState<
     AsyncState<{
       day: HistoricalDayResponse;
       performance: HistoricalPerformanceResponse | null;
+  sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
     }>
   >(emptyState);
   useEffect(() => {
@@ -52,6 +56,8 @@ export function useOverviewData(
     Promise.allSettled([
       loadDay(tradingDate, controller.signal),
       loadPerformance("all", undefined, undefined, controller.signal),
+      document.body.dataset.mode === "paper" ? loadPaperSession(tradingDate, "day", controller.signal) : Promise.resolve(null),
+      document.body.dataset.mode === "paper" ? loadPaperSession(tradingDate, "night", controller.signal) : Promise.resolve(null),
     ]).then((results) => {
       if (controller.signal.aborted) return;
       const dayResult = results[0];
@@ -68,6 +74,7 @@ export function useOverviewData(
       setState({
         data: {
           day: dayResult.value,
+          sessions: { day: results[2].status === "fulfilled" ? results[2].value : null, night: results[3].status === "fulfilled" ? results[3].value : null },
           performance:
             performanceResult.status === "fulfilled"
               ? performanceResult.value

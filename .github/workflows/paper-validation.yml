@@ -20,7 +20,7 @@ permissions:
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     outputs:
       object_key: ${{ steps.binding.outputs.object_key }}
     steps:
@@ -33,8 +33,9 @@ jobs:
       - name: Verify real private systemd safety, notification and next-day trigger
         run: |
           go test -c -o "$RUNNER_TEMP/aiql-host-joined.test" ./cmd/quant-cloud-runtime
-          sudo env AIQL_PRIVATE_SYSTEMD_TEST=1 AIQL_VALIDATION_REPOSITORY_ROOT="$GITHUB_WORKSPACE" "$RUNNER_TEMP/aiql-host-joined.test" -test.run='^TestHostSafetyServiceAlertAndNextDayJoined$' -test.v -test.timeout=120s
-          rm "$RUNNER_TEMP/aiql-host-joined.test"
+          go test -c -o "$RUNNER_TEMP/aiql-private-host.test" ./cmd/quant-paper-control
+          sudo env AIQL_PRIVATE_SYSTEMD_TEST=1 AIQL_PRIVATE_HOST_TEST_BINARY="$RUNNER_TEMP/aiql-private-host.test" AIQL_VALIDATION_REPOSITORY_ROOT="$GITHUB_WORKSPACE" "$RUNNER_TEMP/aiql-host-joined.test" -test.run='^TestHostSafetyServiceAlertAndNextDayJoined$' -test.v -test.timeout=180s
+          rm "$RUNNER_TEMP/aiql-host-joined.test" "$RUNNER_TEMP/aiql-private-host.test"
       - name: Run every independent offline group
         run: python -B scripts/check-paper.py --json
       - name: Validate the exact AWS target

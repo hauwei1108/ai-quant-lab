@@ -213,7 +213,7 @@ func TestPortfolioDailyReviewAttributesNightCrossMidnightTrade(t *testing.T) {
 	held.EntryCycleID, held.EntryOrderID = "agent-paper-20260911", "night-entry"
 	state := multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}}
 	opened := prior.Add(7*time.Hour + time.Minute)
-	recordReviewLedgerEvent(t, store, opened, 2, state, "confirmed_open", PortfolioLedgerUpdate{Reason: "confirmed_open", Open: &PortfolioOpenConfirmation{Fill: held}, At: opened}, "2026-09-11")
+	recordReviewLedgerEvent(t, store, opened, 2, state, "confirmed_open", PortfolioLedgerUpdate{Reason: "confirmed_open", Open: reviewOpenConfirmation(held), At: opened}, "2026-09-11")
 	closeAt := prior.Add(20*time.Hour + 50*time.Minute)
 	close := multidaypaper.CloseConfirmation{Lane: multidaypaper.DayLane, PositionID: held.Risk.PositionID, EntryOrderID: held.EntryOrderID, ExitPricePoints: 1030, FilledAt: closeAt}
 	recordReviewLedgerEvent(t, store, closeAt, 3, multidaypaper.Ledger{RealizedPNLTWD: 140}, "confirmed_close", PortfolioLedgerUpdate{Reason: "confirmed_close", Close: &close, At: closeAt}, "2026-09-11")
@@ -251,7 +251,7 @@ func TestPortfolioDailyReviewNeverAttributesAnotherNightLotToTheSignal(t *testin
 			held.Risk.PlannedLossTWD, held.StopPricePoints = 4000, 620
 			held.EntryCycleID, held.EntryOrderID = "agent-paper-20260911", "night-entry"
 			opened := prior.Add(7*time.Hour + time.Minute)
-			recordReviewLedgerEventForRelease(t, store, opened, 2, multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}}, "confirmed_open", PortfolioLedgerUpdate{Reason: "confirmed_open", Open: &PortfolioOpenConfirmation{Fill: held}, At: opened}, "2026-09-11", variant.ledgerRelease)
+			recordReviewLedgerEventForRelease(t, store, opened, 2, multidaypaper.Ledger{Positions: []multidaypaper.FilledPosition{held}}, "confirmed_open", PortfolioLedgerUpdate{Reason: "confirmed_open", Open: reviewOpenConfirmation(held), At: opened}, "2026-09-11", variant.ledgerRelease)
 			closeAt := prior.Add(20*time.Hour + 50*time.Minute)
 			close := multidaypaper.CloseConfirmation{Lane: multidaypaper.DayLane, PositionID: held.Risk.PositionID, EntryOrderID: held.EntryOrderID, ExitPricePoints: 1030, FilledAt: closeAt}
 			recordReviewLedgerEventForRelease(t, store, closeAt, 3, multidaypaper.Ledger{RealizedPNLTWD: 140}, "confirmed_close", PortfolioLedgerUpdate{Reason: "confirmed_close", Close: &close, At: closeAt}, "2026-09-11", variant.ledgerRelease)
@@ -393,4 +393,12 @@ func TestPortfolioDailyReviewUsesPriorYearDayOnFirstTradingDay(t *testing.T) {
 	if err != nil || review.Status != "complete" || review.DayTradingDate != "2026-12-31" || review.NightTradingDate != "2027-01-04" {
 		t.Fatalf("cross-year daily review failed: %+v %v", review, err)
 	}
+}
+
+// Actual confirmed-open input carries identity in Request; Risk is bound only
+// into the resulting ledger. A fixture with Fill.Risk hid the old reader bug.
+func reviewOpenConfirmation(held multidaypaper.FilledPosition) *PortfolioOpenConfirmation {
+	input := &PortfolioOpenConfirmation{Request: multidaypaper.OpenRequest{PositionID: held.Risk.PositionID, Lane: held.Risk.Lane}, Fill: held}
+	input.Fill.Risk = multidaypaper.Position{}
+	return input
 }

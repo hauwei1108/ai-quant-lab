@@ -147,3 +147,8 @@ strategies/state/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.js
 .claude/skills/** text eol=lf
 .claude/agents/** text eol=lf
 .claude/rules/** text eol=lf
+
+# Go Host bundles must reproduce the same source hash and ELF on Windows and CI.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf

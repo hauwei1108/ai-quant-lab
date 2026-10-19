@@ -1,0 +1,64 @@
+package paperday
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
+)
+
+func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
+	p := validTestPlan(t)
+	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot(t), "rules/calendars/taifex-2026.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ at, kind, session, day string }{
+		{"2026-10-16T08:15:00+08:00", "premarket-decision", "day", "2026-10-16"},
+		{"2026-10-16T08:47:00+08:00", "open", "day", "2026-10-16"},
+		{"2026-10-16T08:48:00+08:00", "poll-risk", "day", "2026-10-16"},
+		{"2026-10-16T12:38:00+08:00", "poll-risk", "day", "2026-10-16"},
+		{"2026-10-16T13:43:00+08:00", "close", "day", "2026-10-16"},
+		{"2026-10-16T13:45:00+08:00", "finalize", "day", "2026-10-16"},
+		{"2026-10-16T15:00:00+08:00", "open", "night", "2026-10-19"},
+		{"2026-10-16T15:01:00+08:00", "poll-risk", "night", "2026-10-19"},
+		{"2026-10-17T00:01:00+08:00", "poll-risk", "night", "2026-10-19"},
+		{"2026-10-17T04:50:00+08:00", "close", "night", "2026-10-19"},
+		{"2026-10-17T04:55:00+08:00", "finalize", "night", "2026-10-19"},
+		{"2026-10-17T04:56:00+08:00", "finalize", "night", "2026-10-19"},
+		{"2026-10-17T04:59:00+08:00", "finalize", "night", "2026-10-19"},
+	} {
+		t.Run(tc.at, func(t *testing.T) {
+			at, _ := time.Parse(time.RFC3339, tc.at)
+			work, err := p.PortfolioWork(calendar, at)
+			if err != nil || len(work) != 1 || work[0].Kind != tc.kind || work[0].Session != tc.session || work[0].TradingDate != tc.day {
+				t.Fatalf("work=%+v err=%v", work, err)
+			}
+		})
+	}
+	for _, stamp := range []string{"2026-10-17T05:00:00+08:00", "2026-10-17T08:47:00+08:00", "2026-10-18T15:00:00+08:00"} {
+		at, _ := time.Parse(time.RFC3339, stamp)
+		work, err := p.PortfolioWork(calendar, at)
+		if err != nil || len(work) != 0 {
+			t.Fatalf("closed session produced work: %s %+v %v", stamp, work, err)
+		}
+	}
+}
+
+func TestPortfolioDecisionWorkDoesNotOwnTheRiskWorker(t *testing.T) {
+	p := validTestPlan(t)
+	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot(t), "rules/calendars/taifex-2026.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, _ := time.Parse(time.RFC3339, "2026-10-16T11:00:00+08:00")
+	work, err := p.PortfolioWork(calendar, at)
+	if err != nil || len(work) != 2 || work[0].Kind != "intraday-decision" || !work[0].Independent || work[1].Kind != "poll-risk" {
+		t.Fatalf("decision must be independently dispatched: %+v %v", work, err)
+	}
+	timers, err := p.PortfolioTimers()
+	if err != nil || len(timers) != 1 || timers[0].Persistent || timers[0].Unit != "aiql-portfolio-paper-tick" {
+		t.Fatalf("unexpected normal timer set: %+v %v", timers, err)
+	}
+}
