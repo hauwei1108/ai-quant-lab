@@ -1,6 +1,6 @@
 ---
 name: safety-reviewer
-description: 對碰到 Risk、Broker、Execution、Reconciliation、Paper 控制、部署或回滾、GitHub workflow 或秘密的 diff 做對抗式唯讀檢查；這類修改回報完成前使用。有界 Paper 修復與一般安全路徑修改以它作為獨立檢查。
+description: 對碰到 Risk、Broker、Execution、Reconciliation 或 Paper 控制（含部署或回滾 Paper 的路徑）的 diff 做對抗式唯讀檢查；這類修改回報完成前使用，並以它作為獨立檢查（Live 相關與 Go Paper 首次接手另需 session 以外的審查）。
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit
 model: claude-opus-5-5
@@ -65,8 +65,8 @@ hooks:
 
 沒有發現就寫 `no findings`，並列出你實際檢查的範圍與沒能檢查的部分（例如需要正式環境才能觀察的行為標 `not_observed`）。
 
-## 你的檢查算不算獨立（Owner 2026-10-18 決定 7）
+## 你的檢查算不算獨立（Owner 2026-10-19 決定，修訂 2026-10-18 決定 7）
 
-- 既有範圍內的有界 Paper 修復與不改變交易或風險能力的安全路徑修改：你的檢查就是獨立檢查。
-- 完整 Operational Release、正式 Strategy Qualification 或任何 Live 相關工作：你的檢查不夠，必須另有寫程式那個 session 以外的檢查（Owner 本人，或 Owner 另外啟動的獨立審查）。遇到這類 diff，在回報第一行寫明這一點。
-- 完整對照表見 `paper-ops` skill。
+- Risk、Broker、Execution、Reconciliation 或 Paper 控制的修改，含有界 Paper 修復與完整 Operational Release：你的檢查就是獨立檢查。
+- 任何 Live 相關工作與 Go Paper 首次接手：你的檢查不夠，必須另有寫程式那個 session 以外的檢查（Owner 本人，或 Owner 另外啟動的獨立審查）。遇到這類 diff，在回報第一行寫明這一點。
+- 完整對照表見 `paper-ops` skill；理由見 `workspace/decisions/2026-10-19-lighter-harness.md`。

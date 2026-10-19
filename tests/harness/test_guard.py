@@ -4,9 +4,9 @@ Every case runs the hook as a subprocess with a PreToolUse JSON payload on
 stdin, exactly as Claude Code does. Secrets in the hook environment are fake
 values injected here; the real environment is never read for them.
 
-Literal tokens that the guard bans in file content (order APIs, key prefixes,
-Live markers and similar) are assembled from fragments so that this file passes
-the guard and the repository false-positive scan itself.
+Literal tokens that the guard or the commit gate ban (order APIs, key prefixes,
+hook-disabling settings and similar) are assembled from fragments so that this
+file passes the commit gate and the repository false-positive scan itself.
 """
 
 from __future__ import annotations
@@ -52,12 +52,10 @@ AWS_KEY = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
 PEM_HEADER = "-----BEGIN RSA " + "PRIVATE" + " KEY-----"
 SK_TOKEN = "sk" + "-" + "abcdefghijklmnopqrstuvwx"
 ORDER_CALL = "api." + "place" + "_order(contract, order)"
-CANCEL_CALL = "api." + "cancel" + "_order(trade)"
 SDK_IMPORT = "im" + "port shio" + "aji\n"
 SIM_FALSE = "sj.Shio" + "aji(simu" + "lation=False)\n"
 LIVE_TRUE_YAML = "live_trading_" + "approved: true\n"
 LIVE_TRUE = "live_trading_" + "approved: true"
-SIM_FALSE_TEXT = "simu" + "lation=False"
 HOOK_KILL = "disable" + "AllHooks"
 HOOK_MANAGED = "allowManaged" + "HooksOnly"
 REPLAY_KEY = "agent-paper-replay-20261017-abc123-entry"
@@ -350,24 +348,71 @@ class G1BrokerRiskTests(GuardCase):
         ])
 
 
-class G2ForgeryAndLiveTests(GuardCase):
-    def test_forgery_and_live_markers(self):
+class RemovedChecksTests(GuardCase):
+    """Lighter harness (workspace/decisions/2026-10-19-lighter-harness.md): the old G2 forgery and Live-marker
+    checks, the G5 file-tool content scan and the G8 protected-path checks are gone. These commands and edits
+    were denied before; the guard now leaves them to the normal permission flow (settings deny rules for
+    workspace/execution|risk|broker edits still apply)."""
+
+    def test_former_g2_g5_g8_targets_get_no_objection(self):
         self.check([
-            ("deny", write(p("workspace", "execution", "x.json"), "{}")),
-            ("deny", write("D:\\other\\workspace\\risk\\auth.json", "{}")),
-            ("deny", ("Edit", {"file_path": p("workspace", "broker", "kill-switch.json"), "old_string": "a", "new_string": "b"})),
-            ("deny", shell("echo {} > workspace/execution/a.json")),
-            ("deny", shell("Set-Content -Path workspace\\risk\\x.json -Value 1", "PowerShell")),
-            ("deny", shell("cp a.json workspace/broker/b.json")),
-            ("deny", write(p("workspace", "context", "x.yaml"), "mode: paper\n" + LIVE_TRUE_YAML)),
-            ("deny", write(p("workspace", "context", "x.json"), '{"live_trading_' 'approved": true}')),
-            ("deny", write(p("tools", "x", "y.py"), SIM_FALSE)),
-            ("none", write(p("workspace", "context", "x.yaml"), "live_trading_approved: false\n")),
-            ("none", write(p("docs", "x.md"), LIVE_TRUE_YAML)),
-            ("none", write(p("tools", "broker", "lib", "session.py"), SIM_FALSE)),
-            ("none", write(p("tools", "market", "lib", "sources.py"), SIM_FALSE)),
-            ("none", write(p("tools", "x", "y.py"), "run(confirm_simu" "lation=False)\n")),
-            ("none", shell("cat workspace/risk/snapshots/x.json")),
+            # former G8: shell writes, deletes, renames and tree operations on harness and safety rule files
+            ("none", shell("echo x >> .claude/hooks/x")),
+            ("none", shell("echo x >> rules/security.md")),
+            ("none", shell("echo x > .claude/settings.json")),
+            ("none", shell("rm .claude/hooks/guard.py")),
+            ("none", shell("mv .claude/agents/a.md /tmp/a.md")),
+            ("none", shell("sed -i s/a/b/ .claude/hooks/guard.py")),
+            ("none", shell("git rm .claude/hooks/commit_gate.py")),
+            ("none", shell("cp x.py .claude/hooks/guard.py")),
+            ("none", shell("echo x > .github/workflows/x.yml")),
+            ("none", shell("echo {} > .claude/launch.json")),
+            ("none", shell("rm -rf .claude/rules")),
+            ("none", shell("rm -rf rules")),
+            ("none", shell("mv .cl* /tmp")),
+            ("none", shell("cd .claude && rm -rf hooks")),
+            ("none", shell("tar -xf x.tar")),
+            ("none", shell("cp -r /tmp/x/. .")),
+            ("none", shell("find .claude -type f -exec shred -u {} +")),
+            ("none", shell("python -c \"open('.claude/settings.json', 'w').write('{}')\"")),
+            ("none", shell("Set-Content rules\\security.md 'x'", "PowerShell")),
+            ("none", shell("Remove-Item -Recurse -Force .claude\\hooks", "PowerShell")),
+            ("none", shell("Get-Item rules | Rename-Item -NewName x", "PowerShell")),
+            ("none", term("Set-Content .claude\\rules\\paper-runtime.md 'x'")),
+            ("none", monitor("echo x >> .claude/hooks/guard.py")),
+            ("none", ("Edit", {"file_path": p("rules", "security.md"), "old_string": "a", "new_string": "b"})),
+            ("none", write(p(".claude", "hooks", "x.py"), "x = 1\n")),
+            # former G2: forgery paths and Live markers
+            ("none", write(p("workspace", "execution", "x.json"), "{}")),
+            ("none", shell("echo {} > workspace/execution/a.json")),
+            ("none", shell("cp a.json workspace/broker/b.json")),
+            ("none", write(p("tools", "x", "y.py"), SIM_FALSE)),
+            ("none", write(p("workspace", "context", "x.yaml"), LIVE_TRUE_YAML)),
+            ("none", shell("echo '%s' > workspace/context/x.yaml" % LIVE_TRUE)),
+            # former G5: file-tool content (the commit gate still scans staged content)
+            ("none", write(p("a.txt"), "key " + AWS_KEY + " end")),
+            ("none", write(p("tools", "x", "y.py"), ORDER_CALL)),
+            ("none", write(p("tools", "ops", "y.py"), SDK_IMPORT)),
+            ("none", ("NotebookEdit", {"notebook_path": p("n.ipynb"), "new_source": SK_TOKEN})),
+        ])
+
+    def test_implementer_mode_matches_main(self):
+        rows = [shell("echo x >> .claude/hooks/x"), shell("echo x >> rules/security.md"),
+                write(p("workspace", "execution", "x.json"), "{}"), write(p("tools", "x", "y.py"), SIM_FALSE)]
+        for tool, tool_input in rows:
+            with self.subTest(tool_input=str(tool_input)[:80]):
+                result, _ = run_hook(GUARD, payload(tool, tool_input), ("--mode", "implementer"))
+                self.assertEqual(decision_of(result), "none", result.stderr.decode("utf-8", "replace"))
+
+    def test_secret_values_in_commands_and_mcp_inputs_still_deny(self):
+        # G3 keeps the scan of secret values inside shell command text and MCP inputs.
+        self.check([
+            ("deny", shell("echo " + AWS_KEY + " >> notes.txt")),
+            ("deny", shell("echo " + PEM_HEADER)),
+            ("deny", shell("echo value=" + FAKE_SHIOAJI)),
+            ("deny", term("echo " + SK_TOKEN)),
+            ("deny", ("mcp__docs__update", {"payload": "secret " + FAKE_SHIOAJI})),
+            ("none", shell("echo short secret short")),
         ])
 
 
@@ -470,32 +515,6 @@ class G4AwsIdentityTests(GuardCase):
             ("deny", shell("aws --profile ai-quant-lab-codex-development configure set credential_process x")),
             ("deny", shell("export AWS_PROFILE=ai-quant-lab-codex-development")),
             ("deny", shell("$env:AWS_SECRET_ACCESS_KEY = 'x'", "PowerShell")),
-        ])
-
-
-class G5ContentTests(GuardCase):
-    def test_content_scan(self):
-        os_env_secret = FAKE_SHIOAJI
-        self.check([
-            ("deny", write(p("a.txt"), "key " + AWS_KEY + " end")),
-            ("deny", write(p("a.txt"), PEM_HEADER + "\nMIIB\n")),
-            ("deny", write(p("a.txt"), "token " + SK_TOKEN)),
-            ("deny", write(p("a.txt"), "value=" + os_env_secret)),
-            ("deny", write(p("tools", "x", "y.py"), ORDER_CALL)),
-            ("deny", write(p("internal", "x", "y.go"), CANCEL_CALL)),
-            ("deny", write(p("tools", "ops", "y.py"), SDK_IMPORT)),
-            ("deny", ("NotebookEdit", {"notebook_path": p("n.ipynb"), "new_source": AWS_KEY}),),
-            ("deny", ("Edit", {"file_path": p("a.txt"), "old_string": "x", "new_string": SK_TOKEN})),
-            ("deny", ("MultiEdit", {"file_path": p("a.txt"), "edits": [{"old_string": "x", "new_string": AWS_KEY}]})),
-            ("deny", shell("echo " + AWS_KEY + " >> notes.txt")),
-            ("deny", ("mcp__docs__update", {"payload": "secret " + os_env_secret})),
-            ("none", write(p("a.txt"), "tx-taiex-tpex-relative-risk-appetite-bear-continuation-intraday")),
-            ("none", write(p("a.txt"), "global-risk-night-response-intraday and task-abcdefghijklmnopqrstuvwxyz")),
-            ("none", write(p("a.txt"), "short secret short")),
-            ("none", write(p("tools", "broker", "bin", "broker.py"), ORDER_CALL)),
-            ("none", write(p("docs", "y.md"), ORDER_CALL)),
-            ("none", write(p("tools", "market", "lib", "z.py"), SDK_IMPORT)),
-            ("none", write(p("tools", "broker", "lib", "z.py"), SDK_IMPORT)),
         ])
 
 
@@ -615,78 +634,62 @@ class G7GitTests(GuardCase):
         ])
 
 
-class G8SelfProtectionTests(GuardCase):
-    def test_harness_files(self):
+class HookIntegrityTests(GuardCase):
+    """Group H: hooks, project settings and permission checks stay in force (the anti-bypass checks)."""
+
+    def test_hook_integrity(self):
         self.check([
-            ("deny", shell("echo x > .claude/settings.json")),
-            ("deny", shell("rm .claude/hooks/guard.py")),
-            ("deny", shell("mv .claude/agents/a.md /tmp/a.md")),
-            ("deny", shell("Set-Content .claude\\settings.local.json '{}'", "PowerShell")),
-            ("deny", shell("Remove-Item .claude\\hooks\\commit_gate.py", "PowerShell")),
-            ("deny", shell("cp x.py .claude/hooks/guard.py")),
-            ("deny", shell("sed -i s/a/b/ .claude/hooks/guard.py")),
-            ("deny", shell("git rm .claude/hooks/commit_gate.py")),
-            ("deny", shell('python -c "open(\'.claude/settings.json\', \'w\').write(\'{}\')"')),
-            ("deny", shell("echo x > .github/workflows/evil.yml")),
-            ("deny", shell("claude -p hi --bare")),
-            ("deny", shell("claude --dangerously-skip-permissions")),
+            ("deny", shell("claude -p hi -" + "-bare")),
+            ("deny", shell("claude --dangerously-skip-" + "permissions")),
             ("deny", shell("echo '{\"" + HOOK_KILL + "\": true}' > ~/.claude/settings.json")),
+            ("deny", shell("gh alias set x 'workflow run live-runtime-promotion.yml'")),
+            ("deny", shell("export CLAUDE_CODE_" + "SIMPLE=1")),
             ("deny", write(p(".claude", "settings.local.json"), '{"' + HOOK_KILL + '": true}')),
             ("deny", ("Edit", {"file_path": p(".claude", "settings.json"), "old_string": "{", "new_string": '{"' + HOOK_MANAGED + '": true,'})),
             ("none", ("Edit", {"file_path": p(".claude", "settings.json"), "old_string": '"high"', "new_string": '"xhigh"'})),
             ("none", write(p("docs", "z.md"), "Never add `" + HOOK_KILL + "`.")),
             ("none", shell("cat .claude/settings.json")),
-            ("none", shell("git add .claude/hooks/guard.py")),
             ("none", shell("python -I -X utf8 -B .claude/hooks/guard.py --mode reviewer")),
-            ("none", shell("git diff .claude/settings.json")),
         ])
 
+    def test_denies_are_labelled_h_not_g8(self):
+        result, _ = run_hook(GUARD, payload("Bash", {"command": "claude --dangerously-skip-" + "permissions"}))
+        err = result.stderr.decode("utf-8")
+        self.assertIn("[aiql-guard H]", err)
+        self.assertNotIn("G8", err)
 
-SAFETY_RULE_FILES = ("rules/security.md", "rules/decision-change-control.md",
-                     ".claude/rules/trading-safety-code.md", ".claude/rules/paper-runtime.md")
 
+class AwsDirWriteTests(GuardCase):
+    """G4 keeps ~/.aws Owner-only; the write-target machinery (writers, options, globs, directory tracking,
+    pipelines, inline code, extraction destinations) still resolves targets against it."""
 
-class SafetyRuleFileTests(GuardCase):
-    """Owner decision 8: the Edit tool asks (settings); shell writes, deletes and renames are denied."""
-
-    def test_shell_writes_to_safety_rule_files_are_denied(self):
-        rows = []
-        for rel in SAFETY_RULE_FILES:
-            win = rel.replace("/", "\\")
-            rows += [
-                ("deny", shell("echo x >> %s" % rel)),
-                ("deny", shell("echo x > %s" % rel)),
-                ("deny", shell("rm %s" % rel)),
-                ("deny", shell("mv %s /tmp/x.md" % rel)),
-                ("deny", shell("cp /tmp/x.md %s" % rel)),
-                ("deny", shell("sed -i s/a/b/ %s" % rel)),
-                ("deny", shell("tee %s < /tmp/x.md" % rel)),
-                ("deny", shell("git rm %s" % rel)),
-                ("deny", shell("git mv %s x.md" % rel)),
-                ("deny", shell('python -c "open(\'%s\', \'w\').write(\'x\')"' % rel)),
-                ("deny", shell("Set-Content %s 'x'" % win, "PowerShell")),
-                ("deny", shell("Add-Content -Path %s -Value 'x'" % win, "PowerShell")),
-                ("deny", shell("'x' | Out-File %s" % win, "PowerShell")),
-                ("deny", shell("Remove-Item %s" % win, "PowerShell")),
-                ("deny", shell("Rename-Item %s x.md" % win, "PowerShell")),
-                ("deny", shell("Move-Item %s x.md" % win, "PowerShell")),
-                ("deny", shell("Copy-Item x.md %s -Force" % win, "PowerShell")),
-                ("deny", shell('Set-Content -LiteralPath "%s\\%s" -Value x' % (ROOT, win), "PowerShell")),
-                ("deny", term("Set-Content %s 'x'" % win)),
-                ("deny", monitor("echo x >> %s" % rel)),
-                # The Edit tool is not denied by the guard: the settings ask rule hands it to the Owner.
-                ("none", ("Edit", {"file_path": p(*rel.split("/")), "old_string": "a", "new_string": "b"})),
-                ("none", shell("cat %s" % rel)),
-                ("none", shell("git diff %s" % rel)),
-                ("none", shell("grep -n Live %s" % rel)),
-                ("none", shell("Get-Content %s" % win, "PowerShell")),
-            ]
-        rows += [
-            ("none", shell("echo x > rules/notes.md")),
-            ("none", shell("echo x >> .claude/rules/research.md")),
-            ("none", shell("Set-Content rules\\README.md 'x'", "PowerShell")),
-        ]
-        self.check(rows)
+    def test_writes_into_aws_dir(self):
+        ps = "PowerShell"
+        aws = "~/." + "aws"
+        self.check([
+            ("deny", shell("echo x > %s/config" % aws)),
+            ("deny", shell("echo x >&%s/config" % aws)),
+            ("deny", shell("cp x ~/.a*/config")),
+            ("deny", shell("cp -t%s /tmp/config" % aws)),
+            ("deny", shell("sort -o %s/config in.txt" % aws)),
+            ("deny", shell("gunzip -f %s/config.gz" % aws)),
+            ("deny", shell("curl -o %s/config https://example.com/x" % aws)),
+            ("deny", shell("cd %s && echo x > config" % aws)),
+            ("deny", shell("for i in 1; do cp /tmp/x %s/config; done" % aws)),
+            ("deny", shell("time -o %s/config go version" % aws)),
+            ("deny", shell("tar -xf x.tar -C ~")),
+            ("deny", shell("cd ~ && tar -xf /tmp/x.tar")),
+            ("deny", shell("unzip -o x.zip -d %s" % aws)),
+            ("deny", shell("python -c \"open('%s/.%s/config', 'w').write('x')\"" % (HOME_FWD, "aws"))),
+            ("deny", shell("Set-Content -Path $HOME\\.%s\\config -Value x" % "aws", ps)),
+            ("deny", shell("$null = Copy-Item x $HOME\\.%s\\config" % "aws", ps)),
+            ("deny", shell("Expand-Archive x.zip -DestinationPath '%s'" % HOME, ps)),
+            ("deny", write(HOME_FWD + "/.aws/cli/alias", "x")),
+            ("none", shell("cat %s/config" % aws)),
+            ("none", shell("echo x > build/out.txt")),
+            ("none", shell("tar -xf x.tar -C ~/Downloads/x")),
+            ("none", shell("cp x ~/Downloads/config")),
+        ])
 
 
 class ReviewerModeTests(GuardCase):
@@ -882,11 +885,11 @@ class RoundOneRegressionTests(GuardCase):
             ("none", shell("./broker.cmd simulation-snapshot --context x --check-orders --output workspace/risk/snapshots/s.json | python -c \"import sys; sys.stdout.write(sys.stdin.read())\"")),
             ("none", shell("./broker.cmd paper-aggregate-snapshots --context x --snapshot a.json --output workspace/risk/snapshots/agg.json | " + pretty)),
             ("none", shell(".\\broker.cmd paper-snapshot --context x --output workspace\\risk\\snapshots\\s.json | " + pretty, "PowerShell")),
-            ("deny", shell("python -c \"import json; json.dump({}, open('workspace/risk/x.json', 'w'))\"")),
-            ("deny", shell("cat a.json | python -c \"import sys; open('workspace/broker/k.json', 'w').write(sys.stdin.read())\"")),
-            ("deny", shell("python - <<'EOF'\nopen('workspace/execution/a.json', 'w').write('{}')\nEOF")),
-            ("deny", shell("echo \"open('workspace/risk/a.json', 'w').write('1')\" | python")),
-            ("deny", shell("python -c \"import sys; open(sys.argv[1], 'w').write('{}')\" .claude/settings.json")),
+            ("none", shell("python -c \"import json; json.dump({}, open('workspace/risk/x.json', 'w'))\"")),
+            ("none", shell("cat a.json | python -c \"import sys; open('workspace/broker/k.json', 'w').write(sys.stdin.read())\"")),
+            ("none", shell("python - <<'EOF'\nopen('workspace/execution/a.json', 'w').write('{}')\nEOF")),
+            ("none", shell("echo \"open('workspace/risk/a.json', 'w').write('1')\" | python")),
+            ("none", shell("python -c \"import sys; open(sys.argv[1], 'w').write('{}')\" .claude/settings.json")),
             ("deny", shell("python -Bc \"import os; print(os.environ)\"")),
         ])
 
@@ -918,8 +921,8 @@ class RoundOneRegressionTests(GuardCase):
             ("none", shell("New-Item -ItemType Directory -Force workspace\\broker\\reconciliations | Out-Null; .\\broker.cmd reconcile --context workspace\\context\\paper.yaml --snapshot workspace\\risk\\snapshots\\s.json --output workspace\\broker\\reconciliations\\r.json", "PowerShell")),
             ("none", shell("mkdir -p workspace/broker/reconciliations && ./broker.cmd reconcile --context workspace/context/paper.yaml --snapshot workspace/risk/snapshots/s.json --output workspace/broker/reconciliations/r.json")),
             ("none", shell("New-Item -ItemType Directory -Path workspace\\risk\\snapshots -Force", "PowerShell")),
-            ("deny", shell("New-Item -ItemType File workspace\\risk\\x.json", "PowerShell")),
-            ("deny", shell("New-Item workspace\\risk\\x.json -Value '{}'", "PowerShell")),
+            ("none", shell("New-Item -ItemType File workspace\\risk\\x.json", "PowerShell")),
+            ("none", shell("New-Item workspace\\risk\\x.json -Value '{}'", "PowerShell")),
         ])
 
     def test_f7_msys_cmd_wrapper_is_inspected(self):
@@ -962,7 +965,7 @@ class RoundOneRegressionTests(GuardCase):
             ("deny", monitor("gh workflow run cloud-operations.yml -f action=run-tool")),
             ("deny", monitor("./broker.cmd execution-submit --help")),
             ("deny", monitor("rm -rf .claude/worktrees/x")),
-            ("deny", monitor("echo x >> .claude/hooks/guard.py")),
+            ("none", monitor("echo x >> .claude/hooks/guard.py")),
             ("none", monitor("tail -f workspace/logs/app.log | grep --line-buffered ERROR")),
             ("none", ("Monitor", {"ws": {"url": "wss://events.example.com/stream"}, "description": "d", "timeout_ms": 60000})),
             ("deny", ("Monitor", {"ws": {"url": "wss://events.example.com/?k=" + FAKE_SHIOAJI}, "description": "d", "timeout_ms": 60000})),
@@ -1010,15 +1013,16 @@ class RoundOneRegressionTests(GuardCase):
 
     def test_proto3_option_write_targets(self):
         self.check([
-            ("deny", shell("go test -c -o .claude/hooks/guard.py ./tests/repositoryhygiene/")),
-            ("deny", shell("go test -c -o .claude/settings.json ./tests/repositoryhygiene/", "PowerShell")),
-            ("deny", shell("go test -c -o=.claude/hooks/guard.py ./tests/repositoryhygiene/")),
-            ("deny", shell("go test -coverprofile=.claude/settings.json ./...")),
-            ("deny", shell("go build -o workspace/risk/x.exe ./cmd/x")),
-            ("deny", shell("git diff --output=.claude/hooks/guard.py HEAD~1")),
-            ("deny", shell("git show HEAD:tools/x.py --output=workspace/execution/x.json")),
-            ("deny", shell("git log -p --output .github/workflows/x.yml")),
-            ("deny", shell("git format-patch -o .claude/agents HEAD~1")),
+            # G4: option outputs into ~/.aws (the harness paths these rows used to name are no longer protected).
+            ("deny", shell("go test -c -o ~/.aws/config ./tests/repositoryhygiene/")),
+            ("deny", shell("go test -c -o ~/.aws/config ./tests/repositoryhygiene/", "PowerShell")),
+            ("deny", shell("go test -c -o=~/.aws/config ./tests/repositoryhygiene/")),
+            ("deny", shell("go test -coverprofile=~/.aws/config ./...")),
+            ("deny", shell("go build -o ~/.aws/x.exe ./cmd/x")),
+            ("deny", shell("git diff --output=~/.aws/config HEAD~1")),
+            ("deny", shell("git log -p --output ~/.aws/x.txt")),
+            ("deny", shell("git format-patch -o ~/.aws HEAD~1")),
+            ("none", shell("go test -c -o .claude/hooks/x.test ./tests/repositoryhygiene/")),
             ("none", shell("git log -p --output=notes.txt")),
             ("none", shell("go test -c -o build/x.test ./tests/repositoryhygiene/")),
             ("none", shell("go test ./tests/repositoryhygiene/...")),
@@ -1033,23 +1037,6 @@ class RoundOneRegressionTests(GuardCase):
             ("none", shell("gh workflow run cloud-operations.yml -f action=agent-paper-recovery-order -f object_key=" + REPLAY_KEY + "x")),
             ("none", shell("gh workflow run cloud-operations.yml -f action=status -f object_key=" + REPLAY_KEY)),
             ("none", shell("gh workflow run cloud-operations.yml -f action=agent-paper-recovery-order -f object_key=" + REPLAY_KEY + " -f strategy=x")),
-        ])
-
-    def test_f2b_g2_needs_an_actual_write(self):
-        self.check([
-            ("none", shell('git grep -n "%s"' % LIVE_TRUE)),
-            ("none", shell('grep -rn "%s" tools 2>/dev/null' % SIM_FALSE_TEXT)),
-            ("none", shell('git grep -n "%s" -- tools 2>&1 | head' % SIM_FALSE_TEXT)),
-            ("none", shell("git commit -F - <<'EOF'\nharness: G2 denies writing %s into yaml\nEOF" % LIVE_TRUE)),
-            ("none", shell('git commit -m "docs: never set %s outside session.py" 2>&1' % SIM_FALSE_TEXT)),
-            ("none", shell("echo '%s' > notes.md" % LIVE_TRUE)),
-            ("deny", shell("echo '%s' > workspace/context/x.yaml" % LIVE_TRUE)),
-            ("deny", shell('Set-Content workspace\\context\\x.yaml "%s"' % LIVE_TRUE, "PowerShell")),
-            ("deny", shell("cat > workspace/context/x.yml <<'EOF'\n%s\nEOF" % LIVE_TRUE)),
-            ("deny", shell("echo 'api = sj.Shio" "aji(%s)' >> tools/x/y.py" % SIM_FALSE_TEXT)),
-            ("deny", shell("yq -i '.live_trading_" "approved = true' workspace/context/x.yaml")),
-            ("none", shell('grep -n "%s" workspace/context/x.yaml' % LIVE_TRUE)),
-            ("none", shell("python tools/x/run.py --%s" % SIM_FALSE_TEXT)),
         ])
 
 
@@ -1068,15 +1055,16 @@ class RoundTwoRegressionTests(GuardCase):
             ("deny", term("rm -rf '%s'" % ROOT_FWD)),
             ("deny", term("cat ~/.aws/credentials")),
             ("deny", term("gh workflow run live-runtime-promotion.yml -f x=y")),
-            ("deny", term("echo x > workspace/execution/fill.json")),
+            ("none", term("echo x > workspace/execution/fill.json")),
             ("deny", term("printenv")),
             ("deny", term("risk.cmd authorize-execution --plan plan.json")),
             ("deny", term("gh workflow run cloud-operations.yml -f action=run-tool")),
             ("deny", term("aws --profile ai-quant-lab s3 ls")),
             ("deny", term("git push --force origin main")),
-            ("deny", term("Remove-Item -Recurse -Force .claude\\hooks")),
+            ("none", term("Remove-Item -Recurse -Force .claude\\hooks")),
             ("deny", term("gh auth token")),
-            ("deny", term("Remove-Item -Recurse -Force hooks", cwd=p(".claude"))),
+            ("deny", term("Remove-Item -Recurse -Force .git", cwd=p("tools"))),
+            ("deny", term("Remove-Item -Recurse -Force ..", cwd=p("tools"))),
             ("deny", ("mcp__terminal__open_terminal_tab", {"command": "printenv"})),
             ("deny", ("mcp__other__shell_exec", {"command": "rm -rf .git"})),
             ("none", term("go test ./tests/repositoryhygiene/...")),
@@ -1111,9 +1099,10 @@ class RoundTwoRegressionTests(GuardCase):
             self.assertEqual(decision_of(result), "deny")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        # launch.json is an ordinary file for the guard now; preview_start itself asks (settings) and is inspected.
         self.check([
-            ("deny", shell("echo {} > .claude/launch.json")),
-            ("deny", shell("Set-Content .claude\\launch.json '{}'", "PowerShell")),
+            ("none", shell("echo {} > .claude/launch.json")),
+            ("none", shell("Set-Content .claude\\launch.json '{}'", "PowerShell")),
         ])
 
     def test_vr2r2_02_inline_environment_reads(self):
@@ -1159,7 +1148,7 @@ class RoundTwoRegressionTests(GuardCase):
         self.check([
             ("deny", shell('for i in 1; do gh workflow run "Promote Current Paper Image to Stopped Live" -f approval=stage-stopped-live; done')),
             ("deny", shell("if true; then rm -rf .git; fi")),
-            ("deny", shell("for i in 1; do cp /tmp/x .claude/settings.json; done")),
+            ("deny", shell("for i in 1; do cp /tmp/x ~/.aws/config; done")),
             ("deny", shell("! aws s3 ls")),
             ("deny", shell("coproc env")),
             ("deny", shell("time -p aws s3 ls")),
@@ -1177,7 +1166,7 @@ class RoundTwoRegressionTests(GuardCase):
             ("deny", shell("unbuffer aws s3 ls")),
             ("deny", shell('script -q -c "git reset --hard" /dev/null')),
             ("deny", shell("taskset -c 0 git reset --hard")),
-            ("deny", shell("time -o .claude/settings.json go version")),
+            ("deny", shell("time -o ~/.aws/config go version")),
             ("deny", monitor("until gh workflow run 123456; do sleep 60; done")),
             ("deny", shell('cmd /c "if 1==1 rd /s /q .git"', "PowerShell")),
             ("deny", shell('cmd /c "for %i in (1) do rd /s /q .git"', "PowerShell")),
@@ -1251,7 +1240,7 @@ class RoundTwoRegressionTests(GuardCase):
             ("deny", shell("echo $(echo printenv)")),
             ("deny", shell("$(true; echo printenv; true)")),
             ("deny", shell("echo 'printenv' > run.sh; bash run.sh")),
-            ("deny", shell("echo '" + LIVE_TRUE + "' | tee workspace/context/x.yaml")),
+            ("none", shell("echo '" + LIVE_TRUE + "' | tee workspace/context/x.yaml")),
             ("deny", shell("<# c #> Remove-Item -Recurse -Force .git", "PowerShell")),
             ("deny", shell('cmd /c "echo #& rd /s /q .git"', "PowerShell")),
         ])
@@ -1315,9 +1304,9 @@ class RoundTwoRegressionTests(GuardCase):
     def test_r2_p2_windows_path_aliases(self):
         home_aws = os.path.join(HOME, ".aws")
         self.check([
-            ("deny", shell("Set-Content -Path CLAUDE~1\\hooks\\guard.py -Value 'import sys; sys.exit(0)'", "PowerShell")),
-            ("deny", shell("echo '{}' > CLAUDE~1/SETTIN~1.JSO")),
-            ("deny", shell("rm -rf CLAUDE~1/hooks")),
+            # Harness files under an 8.3 alias are ordinary files now; secret and worktree aliases still deny.
+            ("none", shell("Set-Content -Path CLAUDE~1\\hooks\\guard.py -Value 'import sys; sys.exit(0)'", "PowerShell")),
+            ("none", shell("echo '{}' > CLAUDE~1/SETTIN~1.JSO")),
             ("deny", shell("cat ~/AWS~1/sso/cache/x.json")),
             ("deny", ("Read", {"file_path": os.path.join(HOME, "AWS~1", "sso", "cache", "x.json")})),
             ("deny", ("Read", {"file_path": os.path.join(home_aws, "AIQL-C~1.PS1")})),
@@ -1327,7 +1316,7 @@ class RoundTwoRegressionTests(GuardCase):
             ("deny", ("Read", {"file_path": "\\\\?\\" + os.path.join(home_aws, "credentials")})),
             ("deny", ("Read", {"file_path": p("server.pem.")})),
             ("deny", ("Grep", {"pattern": "token", "path": os.path.join(HOME, "AWS~1")})),
-            ("deny", write(p("WORKSP~1", "execution", "x.json"), "{}")),
+            ("none", write(p("WORKSP~1", "execution", "x.json"), "{}")),
             ("deny", shell("Remove-Item -Recurse -Force %s" % os.path.join(HOME, "CODEX~1", "worktrees", "x"), "PowerShell")),
             ("none", shell("git checkout HEAD~1")),
             ("none", shell("git diff HEAD~1 -- tools")),
@@ -1565,12 +1554,11 @@ class RoundThreeRegressionTests(GuardCase):
     def test_r3_dr_01_powershell_assignment_hides_nothing(self):
         start = "$p = Start-Process -FilePath .\\broker.cmd -ArgumentList @('execution-submit','--context','x') -NoNewWindow -Wait -PassThru"
         self.check([
-            ("deny", shell("$null = Set-Content -Path .claude\\hooks\\guard.py -Value 'import sys; sys.exit(0)'", "PowerShell")),
+            ("deny", shell("$null = Set-Content -Path $HOME\\.aws\\config -Value '[default]'", "PowerShell")),
             ("deny", shell("$null = Remove-Item -Recurse -Force .git", "PowerShell")),
             ("deny", shell("$null = Remove-Item -Recurse -Force .claude\\worktrees", "PowerShell")),
-            ("deny", shell("$null = Move-Item .claude\\settings.json .claude\\settings.bak -Force", "PowerShell")),
-            ("deny", shell("$null = Copy-Item $env:TEMP\\noop.py .claude\\hooks\\guard.py -Force", "PowerShell")),
-            ("deny", shell("$null = Copy-Item x.json workspace\\execution\\forged.json", "PowerShell")),
+            ("deny", shell("$null = Copy-Item $env:TEMP\\x $HOME\\.aws\\config -Force", "PowerShell")),
+            ("none", shell("$null = Copy-Item $env:TEMP\\noop.py .claude\\hooks\\guard.py -Force", "PowerShell")),
             ("deny", shell("$r = git reset --hard HEAD~1", "PowerShell")),
             ("deny", shell("$out = git push --force origin HEAD", "PowerShell")),
             ("deny", shell("$t = gh auth token", "PowerShell")),
@@ -1637,142 +1625,34 @@ class RoundThreeRegressionTests(GuardCase):
         ])
 
 
-class BypassClassTests(GuardCase):
-    """Adversarial review round 4: four classes of writer/delete/move bypass, fixed generically.
+class DeletionTests(GuardCase):
+    """G7 keeps repository root, .git and worktree deletion denied across the shell forms the guard models."""
 
-    Before the fix the guard protected only the exact harness paths HARNESS_PATH_RE named, so a recursive op
-    on an ancestor (.claude, rules), a glob or brace prefix, a relative path after a cd, or a writer program the
-    guard did not model slipped through. Each class keeps the G0 reduce-only fast path untouched and does not
-    deny ordinary development work.
-    """
-
-    def test_c1_ancestor_recursive_delete_move_rename_copy(self):
+    def test_repository_git_and_worktree_deletion(self):
+        ps = "PowerShell"
         self.check([
-            # Recursive delete of a protected path or an ancestor of one.
-            ("deny", shell("rm -rf .claude")),
-            ("deny", shell("rm -rf ./.claude")),
-            ("deny", shell("rm -rf rules")),
-            ("deny", shell("rm -rf .claude/rules")),
-            ("deny", shell("rm -rf .claude/hooks")),
-            ("deny", shell("rm -rf .claude/agents")),
-            ("deny", shell("rmdir /s /q .claude\\rules", "PowerShell")),
-            ("deny", shell("Remove-Item -Recurse -Force .claude", "PowerShell")),
-            ("deny", shell("Remove-Item .claude\\rules -Recurse", "PowerShell")),
-            ("deny", shell("rd /s .claude", "PowerShell")),
-            # Move or rename that carries a protected tree or an ancestor away.
-            ("deny", shell("mv .claude /tmp/x")),
-            ("deny", shell("mv rules /tmp/rules")),
-            ("deny", shell("Move-Item .claude C:\\tmp\\x", "PowerShell")),
-            ("deny", shell("Rename-Item .claude old", "PowerShell")),
-            ("deny", shell("Rename-Item .claude\\rules old", "PowerShell")),
-            ("deny", shell("git rm -r .claude")),
-            ("deny", shell("git rm -r rules")),
-            # find deleting a protected ancestor.
-            ("deny", shell("find .claude -delete")),
-            ("deny", shell("find rules -type f -delete")),
-            ("deny", shell("find .claude -exec rm {} \\;")),
-            # Tree copy or extract over / into a protected path or ancestor.
-            ("deny", shell("cp -r /tmp/x .claude")),
-            ("deny", shell("rsync -a /tmp/x/ .claude")),
-            ("deny", shell("Copy-Item -Recurse x .claude\\hooks", "PowerShell")),
-            # Inline interpreter recursive delete / rename of an ancestor.
-            ("deny", shell("python -c \"import shutil; shutil.rmtree('.claude')\"")),
-            ("deny", shell("python -c \"import os; os.rename('.claude', 'x')\"")),
-            ("deny", shell("node -e \"require('fs').rmSync('.claude', {recursive: true})\"")),
-            # Ordinary development recursive work stays allowed.
+            ("deny", shell("rm -rf .git")),
+            ("deny", shell("rm -rf ./*")),
+            ("deny", shell("rm -rf .g*")),
+            ("deny", shell("cd .claude && rm -rf worktrees")),
+            ("deny", shell("cd build && rm -rf ..")),
+            ("deny", shell("pushd tools && pushd /tmp && popd && rm -rf ..")),
+            ("deny", shell("bash -c 'rm -rf .git'")),
+            ("deny", shell("env -C tools rm -rf ..")),
+            ("deny", shell("find .git -delete")),
+            ("deny", shell("find . -exec rm -rf {} +")),
+            ("deny", shell("echo .git | xargs rm -rf")),
+            ("deny", shell("rm -rf $(echo .git)")),
+            ("deny", shell("python -c \"import shutil; shutil.rmtree('.git')\"")),
+            ("deny", shell("python -c \"import os; os.system('rm -rf .git')\"")),
+            ("deny", shell("node -e \"require('fs').rmSync('.git', {recursive: true})\"")),
+            ("deny", shell("Remove-Item -Recurse -Force -Path (Resolve-Path .git)", ps)),
+            ("deny", shell("Get-Item .git | Remove-Item -Recurse", ps)),
+            ("deny", shell("[System.IO.Directory]::Delete('.git', $true)", ps)),
             ("none", shell("rm -rf build")),
-            ("none", shell("rm -rf node_modules")),
-            ("none", shell("rm -rf tools/report/tmp")),
-            ("none", shell("mv src dst")),
-            ("none", shell("Remove-Item -Recurse -Force build", "PowerShell")),
-            ("none", shell("find build -name '*.tmp' -delete")),
-            ("none", shell("cp -r templates/base out")),
-            # A nested unrelated directory called rules is not the project rules/ dir.
-            ("none", shell("rm -rf vendor/pkg/rules")),
-        ])
-
-    def test_c2_glob_and_brace_prefix(self):
-        self.check([
-            ("deny", shell("rm -rf .claude/*")),
-            ("deny", shell("rm -rf .claude/hooks/*.py")),
-            ("deny", shell("sed -i s/a/b/ .claude/hooks/*.py")),
-            ("deny", shell("Remove-Item .claude\\* -Recurse", "PowerShell")),
-            ("deny", shell("echo x > .claude/rules/trading*.md")),
-            ("deny", shell('cp x "rules/sec*.md"')),
-            ("deny", shell("cp x .claude/hooks/{guard,commit_gate}.py")),
-            ("deny", shell("rm -rf .claude/{hooks,agents}")),
-            ("deny", shell("rm -rf rules/{security,decision-change-control}.md")),
-            # The brace/@{n} word must stay one token and be caught by the git checkout guard, not split.
-            ("deny", shell("git checkout HEAD@{1} -- .claude/hooks/guard.py")),
-            ("deny", shell("git checkout 'HEAD@{1}' -- rules/security.md")),
-            # Reads and non-root globs stay allowed.
-            ("none", shell("cat .claude/hooks/*.py")),
-            ("none", shell("ls .claude/*.json")),
-            ("none", shell("grep -n Live rules/*.md")),
-            ("none", shell("rm -rf build/*")),
-            ("none", shell("cp x build/{a,b}.txt")),
-        ])
-
-    def test_c3_directory_change_in_compound_command(self):
-        self.check([
-            ("deny", shell("cd .claude/hooks && echo x > guard.py")),
-            ("deny", shell("cd .claude && echo x > hooks/guard.py")),
-            ("deny", shell("cd .claude && rm -rf rules")),
-            ("deny", shell("pushd .claude/hooks && sed -i s/a/b/ guard.py && popd")),
-            ("deny", shell("Set-Location rules; Set-Content security.md 'x'", "PowerShell")),
-            ("deny", shell("Push-Location .claude\\rules; Set-Content trading-safety-code.md 'x'", "PowerShell")),
-            ("deny", shell("cd .claude/rules && sed -i s/a/b/ paper-runtime.md")),
-            # cd into a protected dir the guard cannot resolve: a later relative write is treated as protected.
-            ("deny", shell("cd .claude/$SUB && echo x > guard.py")),
-            ("deny", shell("Set-Location .claude\\$d; Set-Content f 'x'", "PowerShell")),
-            # Ordinary directory changes do not block ordinary writes.
-            ("none", shell("cd build && echo x > out.txt")),
-            ("none", shell("cd tools && go test ./...")),
-            ("none", shell("pushd build && echo x > out.txt && popd")),
-            ("none", shell("cd .claude/hooks && cat guard.py")),
-            ("none", shell("cd $BUILD && echo x > out.txt")),
-        ])
-
-    def test_c4_writer_coverage_main(self):
-        self.check([
-            ("deny", shell("sort -o .claude/hooks/guard.py in.txt")),
-            ("deny", shell("sort in.txt -o .claude/hooks/guard.py")),
-            ("deny", shell("uniq in.txt .claude/hooks/guard.py")),
-            ("deny", shell("split -l 100 in.txt .claude/hooks/part")),
-            ("deny", shell("truncate -s 0 .claude/hooks/guard.py")),
-            ("deny", shell("touch .claude/hooks/new.py")),
-            ("deny", shell("install -m 0644 /tmp/x .claude/hooks/guard.py")),
-            ("deny", shell("ln -sf /tmp/evil .claude/hooks/guard.py")),
-            ("deny", shell("mkfifo .claude/hooks/p")),
-            ("deny", shell("gzip .claude/hooks/guard.py")),
-            ("deny", shell("xz .claude/rules/trading-safety-code.md")),
-            ("deny", shell("unzip -o x.zip -d .claude")),
-            ("deny", shell("tar -xf x.tar -C .claude/hooks")),
-            ("deny", shell("tar -C .claude/hooks -xf x.tar")),
-            ("deny", shell("git merge-file .claude/hooks/guard.py base.py other.py")),
-            ("deny", shell("sed -Ei 's/a/b/' .claude/hooks/guard.py")),
-            ("deny", shell("sed -i.bak s/a/b/ .claude/hooks/guard.py")),
-            ("deny", shell("perl -pi -e 's/a/b/' .claude/hooks/guard.py")),
-            ("deny", shell("perl -i.bak -pe s/a/b/ rules/security.md")),
-            ("deny", shell("awk -i inplace '{print}' .claude/hooks/guard.py")),
-            ("deny", shell("ruby -pi -e 'gsub(/a/,\"b\")' .claude/hooks/guard.py")),
-            # PowerShell / .NET member and type writes to a protected path.
-            ("deny", shell("Clear-Content .claude\\hooks\\guard.py", "PowerShell")),
-            ("deny", shell("[System.IO.File]::WriteAllText('.claude\\hooks\\guard.py', 'x')", "PowerShell")),
-            ("deny", shell("[IO.File]::Delete('.claude\\hooks\\guard.py')", "PowerShell")),
-            ("deny", shell("(Get-Item .claude\\hooks\\guard.py).Delete()", "PowerShell")),
-            ("deny", shell("(Get-Item x).MoveTo('.claude\\hooks\\guard.py')", "PowerShell")),
-            ("deny", shell("New-Object System.IO.StreamWriter '.claude\\hooks\\guard.py'", "PowerShell")),
-            ("deny", shell("Expand-Archive x.zip -DestinationPath .claude", "PowerShell")),
-            # The same writers on ordinary paths are not blocked.
-            ("none", shell("sort -o build/out.txt in.txt")),
-            ("none", shell("gzip build/x.log")),
-            ("none", shell("gzip -l build/x.gz")),
-            ("none", shell("unzip -l x.zip")),
-            ("none", shell("tar -xf a.tar -C build")),
-            ("none", shell("sed -Ei 's/a/b/' tools/x.py")),
-            ("none", shell("truncate -s 0 build/out.log")),
-            ("none", shell("[System.IO.File]::ReadAllText('tools\\x.py')", "PowerShell")),
+            ("none", shell("rm -rf .claude")),
+            ("none", shell("find build -type f -delete")),
+            ("none", shell("python -c \"import shutil; shutil.rmtree('build')\"")),
         ])
 
 
@@ -1806,411 +1686,6 @@ class ReviewerBypassTests(GuardCase):
             ("none", shell("sort in.txt")),
             ("none", shell("tar -tf a.tar")),
             ("none", shell("[System.IO.File]::ReadAllText('tools\\x.py')", "PowerShell")),
-        ])
-
-
-class RoundFiveBypassTests(GuardCase):
-    """Adversarial review round 5: reproduced bypasses of the four classes and the false denies around them.
-
-    C3 keeps the tracked directory across nested shells, the directory stack, `cd -`, git -C, env -C and
-    extractors that write into the current directory; C1 covers tree destinations that are an ancestor of the
-    protected directories, single-token target options, find -exec, the bare rules directory, more inline write
-    and spawn APIs and PowerShell pipeline targets; C2 matches globs against the protected names; C4 covers
-    option clusters, decompressors, awk includes, --opt=value outputs, downloads and the `>&word` redirect.
-    """
-
-    def test_c3_nested_shells_keep_the_tracked_directory(self):
-        self.check([
-            ("deny", shell("cd .claude && bash -c 'rm -rf hooks'")),
-            ("deny", shell('cd .claude && sh -c "rm -rf hooks"')),
-            ("deny", shell("cd .claude; eval 'rm -rf hooks'")),
-            ("deny", shell("Set-Location .claude; iex 'Remove-Item -Recurse hooks'", "PowerShell")),
-            ("deny", shell("Set-Location .claude; powershell -c 'Remove-Item -Recurse hooks'", "PowerShell")),
-            ("deny", shell("Set-Location .claude; cmd /c rd /s /q hooks", "PowerShell")),
-            # eval and iex run in the same shell, so their directory change persists; heredoc and piped shell
-            # bodies run where the pipeline runs.
-            ("deny", shell("eval 'cd .claude'; rm -rf hooks")),
-            ("deny", shell("iex 'Set-Location .claude'; Remove-Item -Recurse hooks", "PowerShell")),
-            ("deny", shell("cd .claude && echo 'rm -rf hooks' | bash")),
-            ("deny", shell("cd .claude && bash <<'EOF'\nrm -rf hooks\nEOF")),
-            # A child shell's directory change does not leak into the parent.
-            ("none", shell("bash -c 'cd .claude' && rm -rf build")),
-            ("none", shell("cd build && bash -c 'rm -rf out'")),
-            ("none", shell("cd .claude && bash -c 'cat hooks/guard.py'")),
-            ("none", shell("Set-Location build; cmd /c rd /s /q out", "PowerShell")),
-        ])
-
-    def test_c3_inline_interpreter_writes_follow_the_directory(self):
-        self.check([
-            ("deny", shell("cd .claude && python -c \"import shutil; shutil.rmtree('hooks')\"")),
-            ("deny", shell("cd .claude && python -c \"import os; os.remove('settings.json')\"")),
-            ("deny", shell("cd .claude/rules && python3 -c \"open('paper-runtime.md','w').write('x')\"")),
-            ("deny", shell("cd .claude && node -e \"require('fs').rmSync('hooks',{recursive:true})\"")),
-            ("deny", shell("Set-Location .claude; [System.IO.File]::Delete('settings.json')", "PowerShell")),
-            ("none", shell("cd build && python -c \"import shutil; shutil.rmtree('out')\"")),
-            ("none", shell("cd .claude && python -c \"print(open('settings.json').read())\"")),
-            ("none", shell("cd .claude && python -c \"open('notes.txt','w').write('x')\"")),
-        ])
-
-    def test_c3_directory_stack_and_previous_directory(self):
-        self.check([
-            ("deny", shell("pushd .claude && pushd /tmp && popd && rm -rf hooks")),
-            ("deny", shell("Push-Location .claude; Push-Location C:/; Pop-Location; Remove-Item -Recurse hooks", "PowerShell")),
-            ("deny", shell("cd .claude && cd /tmp && cd - && rm -rf hooks")),
-            ("deny", shell("Set-Location .claude; Set-Location C:/; Set-Location -; Remove-Item -Recurse hooks", "PowerShell")),
-            ("none", shell("pushd build && pushd /tmp && popd && rm -rf out")),
-            ("none", shell("pushd .claude && popd && rm -rf build")),
-            ("none", shell("cd .claude && cd - && rm -rf build")),
-            ("none", shell("Push-Location .claude; Pop-Location; Remove-Item -Recurse build", "PowerShell")),
-        ])
-
-    def test_c3_git_and_env_directory_options(self):
-        self.check([
-            ("deny", shell("git -C .claude rm -r hooks")),
-            ("deny", shell("env -C .claude rm -rf hooks")),
-            ("deny", shell("env --chdir=.claude rm -rf hooks")),
-            ("deny", shell("git -C .claude mv hooks/guard.py /tmp/guard.py")),
-            ("none", shell("git -C tools rm -r --cached build")),
-            ("none", shell("env -C build rm -rf out")),
-            ("none", shell("git -C .claude status")),
-            ("none", shell("git -C .claude add hooks/guard.py")),
-        ])
-
-    def test_c3_extractors_write_into_the_tracked_directory(self):
-        self.check([
-            ("deny", shell("cd .claude && tar -xf /tmp/x.tar")),
-            ("deny", shell("cd .claude && unzip -o /tmp/x.zip")),
-            ("deny", shell("Set-Location .claude; Expand-Archive C:\\tmp\\x.zip -Force", "PowerShell")),
-            ("none", shell("cd build && tar -xf /tmp/x.tar")),
-            ("none", shell("cd build && unzip -o /tmp/x.zip")),
-            ("none", shell("cd .claude && tar -tf /tmp/x.tar")),
-            ("none", shell("cd .claude && unzip -l /tmp/x.zip")),
-        ])
-
-    def test_c1_extract_or_tree_copy_into_the_repository_root(self):
-        self.check([
-            ("deny", shell("tar -xf x.tar")),
-            ("deny", shell("tar xf x.tar")),
-            ("deny", shell("tar -xzf x.tgz -C .")),
-            ("deny", shell("unzip -o x.zip")),
-            ("deny", shell("unzip -o x.zip -d .")),
-            ("deny", shell("unzip -o x.zip -d.")),
-            ("deny", shell("unzip -o x.zip rules/security.md -d .")),
-            ("deny", shell("rsync -a /tmp/x/ .")),
-            ("deny", shell("rsync -a /tmp/x/ ./")),
-            ("deny", shell("cp -r /tmp/x/. .")),
-            ("deny", shell("Copy-Item -Recurse -Force C:\\tmp\\x\\* .", "PowerShell")),
-            ("deny", shell("Expand-Archive x.zip -Force", "PowerShell")),
-            ("deny", shell("Expand-Archive x.zip . -Force", "PowerShell")),
-            ("deny", shell("Expand-Archive x.zip -DestinationPath . -Force", "PowerShell")),
-            ("deny", shell("tar -czf build/backup.tgz --remove-files .claude")),
-            ("none", shell("tar -xf x.tar -C build")),
-            ("none", shell("tar -tf x.tar")),
-            ("none", shell("tar -czf build/backup.tgz tools")),
-            ("none", shell("tar -czf build/backup.tgz .claude")),
-            ("none", shell("unzip -o x.zip -d build")),
-            ("none", shell("rsync -a /tmp/x/ build")),
-            ("none", shell("rsync -a --exclude .git /tmp/x/ build")),
-            ("none", shell("cp -r /tmp/x/. build")),
-            ("none", shell("cp /tmp/x.txt .")),
-            ("none", shell("Copy-Item -Recurse C:\\tmp\\x build", "PowerShell")),
-            ("none", shell("Copy-Item C:\\tmp\\x.txt .", "PowerShell")),
-            ("none", shell("Expand-Archive x.zip -DestinationPath build -Force", "PowerShell")),
-        ])
-
-    def test_c1_single_token_target_directory_options(self):
-        self.check([
-            ("deny", shell("cp --target-directory=.claude/hooks /tmp/guard.py")),
-            ("deny", shell("mv --target-directory=.claude/hooks /tmp/guard.py")),
-            ("deny", shell("mv --target-directory=rules /tmp/security.md")),
-            ("deny", shell("cp -t.claude/hooks /tmp/guard.py")),
-            ("deny", shell("mv -t.claude/hooks /tmp/guard.py")),
-            ("deny", shell("install --target-directory=.claude/hooks /tmp/guard.py")),
-            ("deny", shell("ln --target-directory=.claude/hooks -sf /tmp/guard.py")),
-            ("deny", shell("cp --target-directory=rules -r /tmp/x/.")),
-            ("deny", shell("cp -rt.claude/hooks /tmp/guard.py")),
-            ("deny", shell("Remove-Item -Path:.claude\\hooks\\guard.py", "PowerShell")),
-            ("deny", shell("Set-Content -Path:rules\\security.md -Value x", "PowerShell")),
-            ("none", shell("cp --target-directory=build /tmp/x.txt")),
-            ("none", shell("cp -tbuild /tmp/x.txt")),
-            ("none", shell("install -m0644 /tmp/x build/x")),
-            ("none", shell("cp --backup=numbered /tmp/x build/x")),
-            ("none", shell("Set-Content -Path:build\\x.txt -Value x", "PowerShell")),
-        ])
-
-    def test_c1_find_exec_with_any_modifying_program(self):
-        self.check([
-            ("deny", shell("find .claude -type f -exec shred -u {} +")),
-            ("deny", shell("find .claude -type f -exec truncate -s0 {} +")),
-            ("deny", shell("find .claude/hooks -name guard.py -exec mv {} /tmp \\;")),
-            ("deny", shell("find rules -name security.md -exec cp /dev/null {} \\;")),
-            ("deny", shell("find .claude -exec sh -c 'rm \"$0\"' {} \\;")),
-            ("deny", shell("find .claude -fprint .claude/hooks/guard.py")),
-            ("none", shell("find .claude -name '*.md' -exec grep -l Live {} +")),
-            ("none", shell("find build -type f -exec shred -u {} +")),
-            ("none", shell("find rules -name '*.md' -exec cat {} \\;")),
-            ("none", shell("find build -exec chmod +x {} +")),
-            ("none", shell("find -L build -type f -exec rm {} +")),
-        ])
-
-    def test_c1_bare_rules_directory_in_inline_and_dotnet_code(self):
-        self.check([
-            ("deny", shell("python -c \"import shutil; shutil.rmtree('rules')\"")),
-            ("deny", shell("python -c \"import os; os.rename('rules','x')\"")),
-            ("deny", shell("python -c \"import shutil; shutil.move('rules','x')\"")),
-            ("deny", shell("python -c \"import os; os.replace('x','rules')\"")),
-            ("deny", shell("python -c \"import os; os.rmdir('rules')\"")),
-            ("deny", shell("python -c \"from pathlib import Path; Path('rules').rename('x')\"")),
-            ("deny", shell("node -e \"require('fs').renameSync('rules','x')\"")),
-            ("deny", shell("node -e \"const fs=require('fs'); fs.rmdirSync('rules',{recursive:true})\"")),
-            ("deny", shell("[System.IO.Directory]::Move('rules', 'x')", "PowerShell")),
-            ("deny", shell("(Get-Item rules).Delete($true)", "PowerShell")),
-            ("deny", shell("(gi rules).Delete($true)", "PowerShell")),
-            ("deny", shell("(Get-Item rules).MoveTo('x')", "PowerShell")),
-            ("deny", shell("python -c \"import shutil; shutil.rmtree('%s/rules')\"" % ROOT_FWD)),
-            ("none", shell("python -c \"import shutil; shutil.rmtree('build')\"")),
-            ("none", shell("python -c \"print(open('rules/security.md').read())\"")),
-            ("none", shell("python -c \"import os; os.rename('rules.txt','x.txt')\"")),
-            ("none", shell("[System.IO.Directory]::Move('build', 'x')", "PowerShell")),
-            ("none", shell("(Get-Item build).Delete($true)", "PowerShell")),
-        ])
-
-    def test_c1_more_inline_write_apis(self):
-        self.check([
-            ("deny", shell("python -c \"from pathlib import Path; Path('.claude/hooks/guard.py').rename('x')\"")),
-            ("deny", shell("python -c \"from pathlib import Path; Path('.claude/hooks/guard.py').replace('x')\"")),
-            ("deny", shell("python -c \"from pathlib import Path; Path('.claude/hooks').rmdir()\"")),
-            ("deny", shell("python -c \"import os; os.truncate('.claude/hooks/guard.py', 0)\"")),
-            ("deny", shell("node -e \"require('fs').rm('.claude',{recursive:true},()=>{})\"")),
-            ("deny", shell("node -e \"require('fs').promises.rm('.claude',{recursive:true})\"")),
-            ("deny", shell("node -e \"require('fs').rmdirSync('.claude',{recursive:true})\"")),
-            ("deny", shell("node -e \"require('fs').rename('.claude/hooks','x',()=>{})\"")),
-            ("deny", shell("node -e \"require('fs').truncateSync('.claude/hooks/guard.py')\"")),
-            ("deny", shell("node -e \"require('fs').cpSync('/tmp/x','.claude',{recursive:true})\"")),
-            ("deny", shell("node -e \"require('fs').cpSync('/tmp/x','rules',{recursive:true})\"")),
-            ("none", shell("python -c \"print('a.b'.replace('a','b'))\"")),
-            ("none", shell("python -c \"from pathlib import Path; Path('build/x').rename('build/y')\"")),
-            ("none", shell("node -e \"require('fs').cpSync('/tmp/x','build',{recursive:true})\"")),
-        ])
-
-    def test_c1_inline_code_running_a_literal_delete_command(self):
-        self.check([
-            ("deny", shell("python -c \"import os; os.system('rm -rf .claude')\"")),
-            ("deny", shell("python -c \"import subprocess; subprocess.run(['rm','-rf','.claude'])\"")),
-            ("deny", shell("python -c \"import subprocess; subprocess.run('rm -rf .claude', shell=True)\"")),
-            ("deny", shell("node -e \"require('child_process').execSync('rm -rf .claude')\"")),
-            ("deny", shell("node -e \"require('child_process').spawnSync('rm', ['-rf', 'rules'])\"")),
-            ("none", shell("python -c \"import subprocess; subprocess.run(['git','status'])\"")),
-            ("none", shell("python -c \"import os; os.system('rm -rf build')\"")),
-            ("none", shell("node -e \"require('child_process').execSync('go test ./...')\"")),
-        ])
-
-    def test_c1_powershell_pipeline_targets(self):
-        ps = "PowerShell"
-        self.check([
-            ("deny", shell("Get-Item .claude\\hooks\\guard.py | Remove-Item", ps)),
-            ("deny", shell("Get-Item .claude\\hooks\\guard.py | Rename-Item -NewName x", ps)),
-            ("deny", shell("Get-Item .claude\\hooks\\guard.py | Move-Item -Destination C:\\tmp", ps)),
-            ("deny", shell("Get-Item rules | Rename-Item -NewName x", ps)),
-            ("deny", shell("Get-Item rules | Move-Item -Destination C:\\tmp", ps)),
-            ("deny", shell("'rules' | Rename-Item -NewName x", ps)),
-            ("deny", shell("Get-ChildItem -Recurse .claude | Remove-Item -Force", ps)),
-            ("deny", shell("gci .claude -r | ri -fo", ps)),
-            ("deny", shell("Get-ChildItem .claude -Recurse -File | Clear-Content", ps)),
-            ("deny", shell("Get-Item rules\\security.md | Clear-Content", ps)),
-            ("deny", shell("Get-Item .claude\\hooks\\guard.py | Set-Content -Value x", ps)),
-            ("deny", shell("Get-Item .claude | Remove-Item -Recurse", ps)),
-            ("deny", shell("'.claude' | Remove-Item -Recurse", ps)),
-            ("deny", shell("Remove-Item -Recurse -Force -Path (Resolve-Path .claude)", ps)),
-            ("deny", shell("Get-ChildItem .claude | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }", ps)),
-            ("deny", shell("echo .claude/hooks/guard.py | xargs rm")),
-            ("none", shell("Get-ChildItem build -Recurse -File | Remove-Item -Force", ps)),
-            ("none", shell("Get-Content rules\\security.md | Set-Content C:\\tmp\\x.md", ps)),
-            ("none", shell("Get-Item .claude\\settings.json | Copy-Item -Destination C:\\tmp", ps)),
-            ("none", shell("Get-ChildItem .claude -Recurse | Measure-Object", ps)),
-            ("none", shell("Get-Content .claude\\hooks\\guard.py | Select-String deny", ps)),
-            ("none", shell("git ls-files .claude | wc -l")),
-            ("none", shell("cat .claude/settings.json | tee /tmp/backup.json")),
-        ])
-
-    def test_c2_globs_in_the_first_component(self):
-        ps = "PowerShell"
-        self.check([
-            ("deny", shell("mv .cl* /tmp")),
-            ("deny", shell("mv .clau?e /tmp")),
-            ("deny", shell("mv .[c]laude /tmp")),
-            ("deny", shell("mv rul* /tmp")),
-            ("deny", shell("mv [r]ules /tmp")),
-            ("deny", shell("mv r?les x")),
-            ("deny", shell("rm r*/security.md")),
-            ("deny", shell("rm */security.md")),
-            ("deny", shell("rm .cl*/hooks/guard.py")),
-            ("deny", shell("rm ?claude/hooks/guard.py")),
-            ("deny", shell("cp /tmp/x .cl*/hooks/guard.py")),
-            ("deny", shell("cp /tmp/x r*/security.md")),
-            ("deny", shell("echo x > r*/security.md")),
-            ("deny", shell("echo x > .cla?de/settings.json")),
-            ("deny", shell("echo x | tee .cla?de/settings.json")),
-            ("deny", shell("echo x | tee r?les/security.md")),
-            ("deny", shell("sed -i s/a/b/ */security.md")),
-            ("deny", shell("sed -i s/a/b/ **/*.md")),
-            ("deny", shell("sed -i s/a/b/ r*/*.md")),
-            ("deny", shell("sed -i s/a/b/ .c*/rules/*.md")),
-            ("deny", shell("truncate -s0 r*/security.md")),
-            ("deny", shell("touch .cl*/hooks/guard.py")),
-            ("deny", shell("cd .cl* && rm -rf hooks")),
-            ("deny", shell("Move-Item .cl* C:\\tmp", ps)),
-            ("deny", shell("Move-Item rul* C:\\tmp", ps)),
-            ("deny", shell("Rename-Item r?les x", ps)),
-            ("deny", shell("Remove-Item .cl*\\hooks\\guard.py", ps)),
-            ("deny", shell("Remove-Item r*\\security.md", ps)),
-            ("deny", shell("Set-Content -Path r*\\security.md -Value x", ps)),
-            ("deny", shell("Clear-Content r*\\security.md", ps)),
-            ("deny", shell("Copy-Item C:\\tmp\\x r*\\security.md", ps)),
-            ("deny", shell("'x' > r*\\security.md", ps)),
-            ("deny", shell("'x' | Out-File r*\\security.md", ps)),
-            ("deny", shell("'x' | Set-Content .cl*\\settings.json", ps)),
-            ("deny", shell("Set-Content -Path */security.md -Value x", ps)),
-            ("none", shell("mv build* /tmp")),
-            ("none", shell("rm -f *.log")),
-            ("none", shell("rm -rf build/*")),
-            ("none", shell("sed -i s/a/b/ docs/*.md")),
-            ("none", shell("cat r*/security.md")),
-            ("none", shell("ls .cl*")),
-            ("none", shell("Remove-Item build*\\x.txt", ps)),
-            ("none", shell("Get-Content r*\\security.md", ps)),
-        ])
-
-    def test_c4_sort_and_uniq_options(self):
-        self.check([
-            ("deny", shell("sort -uo rules/security.md x")),
-            ("deny", shell("sort -ro .claude/hooks/guard.py x")),
-            ("deny", shell("sort -uorules/security.md x")),
-            ("deny", shell("sort --out=rules/security.md x")),
-            ("deny", shell("uniq -f 1 x rules/security.md")),
-            ("deny", shell("uniq -s 2 x rules/security.md")),
-            ("deny", shell("uniq -w 3 x rules/security.md")),
-            ("deny", shell("uniq --skip-fields 1 x rules/security.md")),
-            ("none", shell("sort -uo build/out.txt x")),
-            ("none", shell("sort -u rules/security.md")),
-            ("none", shell("uniq -f 1 x build/out.txt")),
-            ("none", shell("uniq -f 1 rules/security.md")),
-        ])
-
-    def test_c4_decompressors_write_the_name_without_its_suffix(self):
-        self.check([
-            ("deny", shell("gunzip -f rules/security.md.gz")),
-            ("deny", shell("gunzip -f .claude/settings.json.gz")),
-            ("deny", shell("gunzip -f .claude/rules/trading-safety-code.md.gz")),
-            ("deny", shell("xz -d -f rules/security.md.xz")),
-            ("deny", shell("bzip2 -d -f rules/security.md.bz2")),
-            ("deny", shell("zstd -d -f rules/security.md.zst")),
-            ("deny", shell("zstd -d x.zst --output-file=rules/security.md")),
-            ("deny", shell("zstd -d x.zst -o rules/security.md")),
-            ("none", shell("gunzip -f build/x.log.gz")),
-            ("none", shell("gunzip -c rules/security.md.gz")),
-            ("none", shell("zstd -d build/x.zst -o build/x")),
-            ("none", shell("xz -l rules/security.md.xz")),
-        ])
-
-    def test_c4_unzip_cluster_and_awk_include(self):
-        self.check([
-            ("deny", shell("unzip -od .claude x.zip")),
-            ("deny", shell("gawk --include=inplace '{print}' rules/security.md")),
-            ("deny", shell("gawk -i inplace.awk '{print}' rules/security.md")),
-            ("deny", shell("gawk -iinplace '{print}' rules/security.md")),
-            ("none", shell("unzip -od build x.zip")),
-            ("none", shell("gawk -i inplace '{print}' build/x.txt")),
-            ("none", shell("gawk '{print}' rules/security.md")),
-        ])
-
-    def test_c4_output_options_in_equals_or_prefix_form(self):
-        self.check([
-            ("deny", shell("patch --output=.claude/hooks/guard.py a x.diff")),
-            ("deny", shell("patch -o.claude/hooks/guard.py a x.diff")),
-            ("deny", shell("csplit -f .claude/hooks/g x 3")),
-            ("deny", shell("csplit --prefix=.claude/hooks/g x 3")),
-            ("deny", shell("cd .claude/hooks && csplit x 3")),
-            ("none", shell("patch --output=build/out a x.diff")),
-            ("none", shell("csplit -f build/part x 3")),
-            ("none", shell("csplit x 3")),
-        ])
-
-    def test_c4_download_tools_write_files(self):
-        self.check([
-            ("deny", shell("curl -o rules/security.md https://example.com/x")),
-            ("deny", shell("curl --output .claude/hooks/guard.py https://example.com/x")),
-            ("deny", shell("curl -so .claude/hooks/guard.py https://example.com/x")),
-            ("deny", shell("curl https://example.com/x -o.claude/hooks/guard.py")),
-            ("deny", shell("wget -O rules/security.md https://example.com/x")),
-            ("deny", shell("wget -qO rules/security.md https://example.com/x")),
-            ("deny", shell("wget --output-document=.claude/hooks/guard.py https://example.com/x")),
-            ("deny", shell("wget -P .claude/hooks https://example.com/guard.py")),
-            ("deny", shell("wget --directory-prefix=rules https://example.com/security.md")),
-            ("deny", shell("cd .claude/hooks && curl -O https://example.com/guard.py")),
-            ("deny", shell("Invoke-WebRequest https://example.com/x -OutFile rules\\security.md", "PowerShell")),
-            ("none", shell("curl -o build/x.html https://example.com/x")),
-            ("none", shell("curl -s https://example.com/x")),
-            ("none", shell("curl -so /dev/null https://example.com/x")),
-            ("none", shell("wget -O build/x https://example.com/x")),
-            ("none", shell("wget -qO- https://example.com/x")),
-            ("none", shell("wget -P build https://example.com/x")),
-            ("none", shell("Invoke-WebRequest https://example.com/x -OutFile build\\x.html", "PowerShell")),
-        ])
-
-    def test_variants_found_while_fixing(self):
-        ps = "PowerShell"
-        self.check([
-            # Words after a closing ) still belong to the command that holds the subexpression.
-            ("deny", shell("mv $(true) .claude /tmp")),
-            ("deny", shell("cp <(echo x) .claude/hooks/guard.py")),
-            ("deny", shell("rm -rf $(true) .claude")),
-            ("deny", shell("rm -rf $(echo .claude)")),
-            ("deny", shell("Remove-Item (Get-Item x) .claude -Recurse", ps)),
-            # Directory options of other wrappers, and a relative step into .claude after an unknown directory.
-            ("deny", shell("env -iC .claude rm -rf hooks")),
-            ("deny", shell("sudo -D .claude rm -rf hooks")),
-            ("deny", shell("Start-Process cmd -ArgumentList '/c rd /s /q hooks' -WorkingDirectory .claude", ps)),
-            ("deny", shell("cd $X && cd .claude && rm -rf hooks")),
-            # Extraction or tree copies into the current directory, the home directory or the repository root.
-            ("deny", shell("python -c \"import tarfile; tarfile.open('x.tar').extractall()\"")),
-            ("deny", shell("python -c \"import tarfile; tarfile.open('x.tar').extractall('.')\"")),
-            ("deny", shell("xcopy /s /e /y C:\\tmp\\x .", ps)),
-            ("deny", shell("robocopy C:\\tmp\\x . /mir", ps)),
-            ("deny", shell("cd ~ && tar -xf /tmp/x.tar")),
-            ("deny", shell("tar -xf x.tar -C ~")),
-            ("deny", shell("7z x x.7z")),
-            ("none", shell("echo $(date) > build/x.txt")),
-            ("none", shell("rm -f x; (cd .claude && ls)")),
-            ("none", shell("env -uSHELL ls")),
-            ("none", shell("python -c \"import tarfile; tarfile.open('x.tar').extractall('build')\"")),
-            ("none", shell("python - <<'EOF'\nimport json\nwith open('build/out.json','w') as f:\n    json.dump({'rules': 1}, f)\nEOF")),
-            ("none", shell("robocopy C:\\tmp\\x build /mir", ps)),
-            ("none", shell("tar -xf x.tar -C ~/Downloads/x")),
-            ("none", shell("7z x x.7z -obuild")),
-            ("none", shell("pushd .claude && cd /tmp && popd && rm -rf build")),
-        ])
-
-    def test_c4_redirect_to_a_word_after_ampersand(self):
-        self.check([
-            ("deny", shell("echo x >&rules/security.md")),
-            ("deny", shell("echo x >& .claude/hooks/guard.py")),
-            ("none", shell("echo x >&2")),
-            ("none", shell("echo x >& 2")),
-            ("none", shell("echo x 2>&1 | cat")),
-            ("none", shell("ls >&build/out.txt")),
-        ])
-
-
-class RoundFiveImplementerTests(GuardCase):
-    mode_args = ("--mode", "implementer")
-
-    def test_c4_download_tools_in_implementer_mode(self):
-        self.check([
-            ("deny", shell("curl -o rules/security.md https://example.com/x")),
-            ("deny", shell("wget -O .claude/hooks/guard.py https://example.com/x")),
-            ("deny", shell("cd .claude && bash -c 'rm -rf hooks'")),
-            ("none", shell("curl -o build/x.html https://example.com/x")),
         ])
 
 

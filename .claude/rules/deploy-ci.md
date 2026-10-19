@@ -23,7 +23,7 @@ paths:
 
 - 依 Owner 決定，`cloud-operations` 與 `runtime-release` environment 只允許 main 部署。不得新增會從 `push`、`pull_request` 或非 main 分支取得這些 environment 或其 OIDC Role 的 workflow，也不得放寬 `deploy/aws/template.yaml` 的 OIDC trust 條件。
 - Runtime Release 維持明確 dispatch、GitHub OIDC 短期身分與 exact digest。Workflow 不得取得或傳遞交易秘密或專用 OpenAI key；這些秘密只在 Runtime 依 `rules/security.md` 注入。
-- 任何 workflow 檔案的修改都視為安全路徑，回報完成前執行 `safety-reviewer`。
+- 部署、回滾或控制 Paper 的 workflow（`cloud-deploy`、`cloud-operations`、`cloud-runtime`、`paper-*` 等）與 OIDC／environment 設定的修改算 Paper 控制，回報完成前執行 `safety-reviewer`；其他 workflow 修改靠測試與 `repo-guard`。
 - 腳本與 workflow 不得使用 `claude -p --bare`，因為它會跳過 hook 與 `CLAUDE.md`。
 
 ## 映像與開發治理分離

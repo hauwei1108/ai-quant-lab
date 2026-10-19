@@ -17,4 +17,4 @@ paths:
 - 樣本新舊分工見 `rules/research-sample-recency.md`；生命週期見 `rules/strategy-lifecycle.md`。活動 Validation Policy 由 `rules/active-validation-policy.yaml` 選取；`backtest validate` 目前只支援 2.0.0，這個 Tool Gap 要回報為阻塞，不得繞過。
 - 行情資料只經 `market` CLI 取得。`tools/market` 的 Shioaji 只能是唯讀行情 Session，不得下單。
 - 單次回測產生的 `workspace/backtests/runs/*.json` 不因產生就提交；已被 `strategies/state/` 引用為策略證據的檔案保留。
-- 研究流程見 `strategy-research` skill；Validation 與 Qualification 的證據判斷交給 `strategy-validator` 子 Agent。正式 Strategy Qualification 另需寫程式那個 session 以外的檢查（`paper-ops` 的對照表）。
+- 研究流程見 `strategy-research` skill；Validation 與 Qualification 的證據判斷交給 `strategy-validator` 子 Agent。正式 Strategy Qualification 的獨立檢查對照見 `paper-ops`；寫程式那個 session 以外的檢查只用於 Live 相關判斷。
