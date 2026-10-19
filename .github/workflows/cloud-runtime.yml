@@ -70,11 +70,14 @@ jobs:
         if: inputs.component == 'host-control'
         run: |
           python -B deploy/aws/prepare-host-control.py --output "$RUNNER_TEMP/host-control.tar.gz"
+          # The binary must embed the bundle's Go source content address, not the commit.
+          tar -xOf "$RUNNER_TEMP/host-control.tar.gz" host-control-build.json > "$RUNNER_TEMP/host-control-build.json"
+          revision=$(python -c 'import json,re,sys; v=json.load(open(sys.argv[1])); r=v["source_revision"]; assert re.fullmatch("[a-f0-9]{64}", r); print(r)' "$RUNNER_TEMP/host-control-build.json")
           tar -xOf "$RUNNER_TEMP/host-control.tar.gz" aiql-agent-paper > "$RUNNER_TEMP/aiql-agent-paper"
           chmod 0755 "$RUNNER_TEMP/aiql-agent-paper"
           env -i PATH="$PATH" "$RUNNER_TEMP/aiql-agent-paper" self-check |
-            python -c 'import json,sys; v=json.load(sys.stdin); assert v["status"]=="ok" and v["os"]=="linux" and v["arch"]=="arm64" and v["source_revision"]==sys.argv[1] and v["transaction_authority"] is False and v["live_effect"]=="none"' "$GITHUB_SHA"
-          rm -f "$RUNNER_TEMP/aiql-agent-paper"
+            python -c 'import json,sys; v=json.load(sys.stdin); assert v["status"]=="ok" and v["os"]=="linux" and v["arch"]=="arm64" and v["source_revision"]==sys.argv[1] and v["transaction_authority"] is False and v["live_effect"]=="none"' "$revision"
+          rm -f "$RUNNER_TEMP/aiql-agent-paper" "$RUNNER_TEMP/host-control-build.json"
 
       - name: Verify current session recovery and rehearsal data production
         if: inputs.component == 'runtime'

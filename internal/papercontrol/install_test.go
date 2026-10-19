@@ -22,6 +22,7 @@ type installFixture struct {
 	reloadFailure, crash, foreign bool
 	selfCheckBad                  bool
 	syntaxBad                     bool
+	revision, selfRevision        string
 	reloads                       int
 	binary                        []byte
 }
@@ -59,7 +60,7 @@ func fixtureControlELF() []byte {
 }
 func newInstallFixture(t *testing.T) *installFixture {
 	t.Helper()
-	p := &installFixture{t: t, root: t.TempDir(), bundle: t.TempDir(), states: map[string]map[string]string{}, binary: fixtureControlELF()}
+	p := &installFixture{t: t, root: t.TempDir(), bundle: t.TempDir(), states: map[string]map[string]string{}, binary: fixtureControlELF(), revision: strings.Repeat("a", 64), selfRevision: strings.Repeat("a", 64)}
 	cfg := Config{Root: filepath.Join(p.root, "srv/aiql"), StateDir: filepath.Join(p.root, "var/lib/aiql-host"), Locks: &recoveryTestLocks{held: map[string]int{}}, Runner: recoveryTestRunner(p.run), Configuration: map[string]string{"install_root": p.root, "systemd_dir": filepath.Join(p.root, "etc/systemd/system"), "runtime_state_dir": filepath.Join(p.root, "var/lib/aiql")}}
 	var err error
 	p.i, err = NewInstaller(cfg)
@@ -127,7 +128,7 @@ func (p *installFixture) manifest() {
 		}
 		files[name] = recoveryHash(raw)
 	}
-	value := installBuild{Version: 1, Target: "linux/arm64", SourceRevision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BinarySHA: files["aiql-agent-paper"], Files: files}
+	value := installBuild{Version: 1, Target: "linux/arm64", SourceRevision: p.revision, BinarySHA: files["aiql-agent-paper"], Files: files}
 	p.write(filepath.Join(p.bundle, "host-control-build.json"), recoveryCanonical(value))
 }
 func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error) {
@@ -137,7 +138,7 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 		if p.selfCheckBad {
 			arch = "amd64"
 		}
-		return recoveryTestObject(recoveryObject{"status": "ok", "os": "linux", "arch": arch, "source_revision": strings.Repeat("a", 40), "transaction_authority": false, "live_effect": "none"}), nil
+		return recoveryTestObject(recoveryObject{"status": "ok", "os": "linux", "arch": arch, "source_revision": p.selfRevision, "transaction_authority": false, "live_effect": "none"}), nil
 	}
 	if c.Name == "bash" || c.Name == "python3" {
 		if c.Name == "bash" && p.syntaxBad {
@@ -346,6 +347,28 @@ func TestInstallRejectsWrongArchitectureAndSelfCheckBeforeMutation(t *testing.T)
 			for _, c := range p.calls {
 				if c.Name == "systemctl" {
 					t.Fatal("invalid binary touched control plane")
+				}
+			}
+		})
+	}
+}
+func TestInstallBindsContentAddressedSourceRevisionBeforeMutation(t *testing.T) {
+	for _, tc := range []struct{ name, revision, self, code string }{
+		{"git-commit", strings.Repeat("a", 40), strings.Repeat("a", 40), "install_build_metadata_invalid"},
+		{"uppercase", strings.Repeat("A", 64), strings.Repeat("A", 64), "install_build_metadata_invalid"},
+		{"self-check-mismatch", strings.Repeat("a", 64), strings.Repeat("b", 64), "install_binary_self_check_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newInstallFixture(t)
+			p.revision, p.selfRevision = tc.revision, tc.self
+			p.manifest()
+			before := p.snapshot()
+			_, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
+			recoveryWantCode(t, err, tc.code)
+			p.assertRestored(before)
+			for _, c := range p.calls {
+				if c.Name == "systemctl" {
+					t.Fatal("unbound source touched control plane")
 				}
 			}
 		})

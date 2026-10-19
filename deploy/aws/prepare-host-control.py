@@ -26,9 +26,10 @@ FILES = ("aiql-host", BINARY, "aiql-paper-tools", "market_input_diagnostics.py",
          DAILY_PLAN, TRIAL_PLAN, BUILD, "install-control")
 
 class CompiledBinary(NamedTuple):
+    """source_revision is the SHA-256 content address of the Go build inputs,
+    never the git commit, so docs-only commits keep the same bundle SHA."""
     content: bytes
     source_revision: str
-    source_hash: str
 
 def source_path(root: Path, name: str) -> Path:
     if name == "paper_configuration.py":
@@ -45,8 +46,8 @@ def validate_binary(value: CompiledBinary) -> None:
             or raw[:7] != b"\x7fELF\x02\x01\x01"
             or struct.unpack_from("<H", raw, 16)[0] not in {2, 3}
             or struct.unpack_from("<H", raw, 18)[0] != 183
-            or re.fullmatch(r"[a-f0-9]{40}", value.source_revision) is None
-            or re.fullmatch(r"[a-f0-9]{64}", value.source_hash) is None):
+            or not isinstance(value.source_revision, str)
+            or re.fullmatch(r"[a-f0-9]{64}", value.source_revision) is None):
         raise ValueError("Host control binary must be a source-bound Linux ARM64 ELF")
 
 def _package_objects(raw: str):
@@ -62,9 +63,6 @@ def _package_objects(raw: str):
 
 def compile_binary(root: Path = ROOT) -> CompiledBinary:
     root = root.resolve()
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True, encoding="utf-8").strip()
-    if re.fullmatch(r"[a-f0-9]{40}", revision) is None:
-        raise ValueError("exact source revision is unavailable")
     environment = dict(os.environ, GOOS="linux", GOARCH="arm64", CGO_ENABLED="0", GOWORK="off", GOFLAGS="", GOTOOLCHAIN="local")
     packages = subprocess.check_output(["go", "list", "-mod=readonly", "-deps", "-json", "./cmd/quant-paper-control"],
                                       cwd=root, env=environment, text=True, encoding="utf-8")
@@ -84,15 +82,17 @@ def compile_binary(root: Path = ROOT) -> CompiledBinary:
                 raise ValueError("Go build source must be a regular file")
             digest.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
         return digest.hexdigest()
-    expected_source = source_digest()
+    # The content address of the build inputs is the only source identity; a
+    # git commit would change the bundle SHA on every docs or Runtime commit.
+    revision = source_digest()
     with tempfile.TemporaryDirectory(prefix="aiql-host-build-") as directory:
         output = Path(directory) / BINARY
         subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
                         "-ldflags=-X main.sourceRevision=" + revision, "-o", str(output),
                         "./cmd/quant-paper-control"], cwd=root, env=environment, check=True)
-        if source_digest() != expected_source:
+        if source_digest() != revision:
             raise ValueError("source changed while building Host control")
-        value = CompiledBinary(output.read_bytes(), revision, expected_source)
+        value = CompiledBinary(output.read_bytes(), revision)
     validate_binary(value)
     return value
 
@@ -110,7 +110,7 @@ def build_bundle(root: Path = ROOT, *, binary: CompiledBinary | None = None) -> 
             raise ValueError("Host artifact source must be a regular file: " + name)
         contents[name] = path.read_bytes().replace(b"\r\n", b"\n")
     manifest = {"host_control_build_schema_version": 1, "target": "linux/arm64",
-                "source_revision": binary.source_revision, "source_hash": binary.source_hash,
+                "source_revision": binary.source_revision,
                 "binary_sha256": hashlib.sha256(binary.content).hexdigest(),
                 "files": {name: hashlib.sha256(contents[name]).hexdigest()
                           for name in FILES if name not in {BUILD, "install-control"}}}
@@ -133,11 +133,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    raw = build_bundle()
+    binary = compile_binary()
+    raw = build_bundle(binary=binary)
     with args.output.open("xb") as output:
         output.write(raw)
     checksum = hashlib.sha256(raw).hexdigest()
     print(json.dumps({"sha256": checksum, "bytes": len(raw), "target": "linux/arm64",
+                      "source_revision": binary.source_revision,
                       "object_key": "infrastructure/host-control/" + checksum + ".tar.gz"}))
 
 if __name__ == "__main__":

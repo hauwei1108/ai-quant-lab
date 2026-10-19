@@ -28,7 +28,6 @@ type Installer struct {
 type InstallResult struct {
 	Status               string `json:"status"`
 	SourceRevision       string `json:"source_revision,omitempty"`
-	SourceHash           string `json:"source_hash,omitempty"`
 	BinarySHA256         string `json:"binary_sha256,omitempty"`
 	UnitsInstalled       int    `json:"units_installed"`
 	RetiredRemoved       int    `json:"retired_removed"`
@@ -57,11 +56,13 @@ type installIntent struct {
 	DesiredDirectory installDirectoryPermissions  `json:"desired_directory"`
 	PairedRequest    string                       `json:"paired_request_sha256,omitempty"`
 }
+
+// installBuild.SourceRevision is the SHA-256 content address of the Go build
+// inputs (never a git commit), so docs-only commits keep one bundle SHA.
 type installBuild struct {
 	Version        int               `json:"host_control_build_schema_version"`
 	Target         string            `json:"target"`
 	SourceRevision string            `json:"source_revision"`
-	SourceHash     string            `json:"source_hash"`
 	BinarySHA      string            `json:"binary_sha256"`
 	Files          map[string]string `json:"files"`
 }
@@ -132,7 +133,7 @@ func (i *Installer) InstallBundle(ctx context.Context, bundleRoot, configSource 
 		return InstallResult{}, err
 	}
 	result, err := i.install(ctx, "bundle", files, units)
-	result.SourceRevision, result.SourceHash, result.BinarySHA256 = build.SourceRevision, build.SourceHash, build.BinarySHA
+	result.SourceRevision, result.BinarySHA256 = build.SourceRevision, build.BinarySHA
 	return result, err
 }
 func (i *Installer) bundleReplacementFiles(ctx context.Context, bundleRoot, configSource string) (map[string]UnitReplacement, map[string]UnitReplacement, installBuild, error) {
@@ -197,7 +198,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	if err != nil {
 		return nil, build, err
 	}
-	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/arm64" || len(build.SourceRevision) != 40 || !recoverySHA.MatchString(build.SourceRevision+build.SourceRevision[:24]) || !recoverySHA.MatchString(build.SourceHash) || !recoverySHA.MatchString(build.BinarySHA) {
+	if json.Unmarshal(raw, &build) != nil || build.Version != 1 || build.Target != "linux/arm64" || !recoverySHA.MatchString(build.SourceRevision) || !recoverySHA.MatchString(build.BinarySHA) {
 		return nil, build, fail("install_build_metadata_invalid")
 	}
 	binaryPath := filepath.Join(root, "aiql-agent-paper")

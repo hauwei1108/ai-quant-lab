@@ -20,6 +20,8 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontrol"
 )
 
+// sourceRevision is set at link time by deploy/aws/prepare-host-control.py to
+// the SHA-256 content address of the Go build inputs, never the git commit.
 var sourceRevision = "unbuilt"
 
 func main() {
@@ -156,7 +158,7 @@ func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, 
 }
 
 func validRevision(value string) bool {
-	if len(value) != 40 {
+	if len(value) != 64 {
 		return false
 	}
 	for _, r := range value {

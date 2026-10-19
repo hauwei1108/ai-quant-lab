@@ -515,7 +515,7 @@ report_market_input_diagnostics() {
   fi
   if test -f "$recovery" && test ! -L "$recovery"; then
     check=$(timeout 3s "$recovery" self-check 2>/dev/null) || check='{}'
-    revision=$(printf '%s' "$check" | jq -er 'select(.status == "ok" and .os == "linux" and .arch == "arm64" and .transaction_authority == false and .live_effect == "none") | .source_revision | select(test("^[a-f0-9]{40}$"))') || revision=unknown
+    revision=$(printf '%s' "$check" | jq -er 'select(.status == "ok" and .os == "linux" and .arch == "arm64" and .transaction_authority == false and .live_effect == "none") | .source_revision | select(test("^[a-f0-9]{64}$"))') || revision=unknown
     if test "$revision" = unknown; then
       echo 'portfolio-recovery helper=invalid implementation=go source_revision=unknown'
     else
