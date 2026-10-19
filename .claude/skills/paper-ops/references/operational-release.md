@@ -21,7 +21,7 @@
 - 單純延長固定策略，或在同一 TMF 日盤與既有硬風險邊界內從已驗證 Paper 名單開盤前選一個策略，不自動升級成正式 Strategy Qualification。
 - 文件、報告、研究、成本紀錄、純測試重構、交接格式與無交易副作用的流程調整，不因提到 Paper、Risk 或 Broker 就進入本流程。
 - 只改 Image 的 Log 或觀察性、不改上列行為的發布，依 `deploy` skill 的「依變更分類」處理。
-- 安全路徑上確定不改變上列任何行為的修改（例如純重構、補測試、Log 或觀察性），依 SKILL.md 獨立檢查對照表的「一般安全路徑」處理；無法確定時視為命中。
+- 安全路徑上確定不改變上列任何行為的修改（例如純重構、補測試、Log 或觀察性），依 SKILL.md 獨立檢查對照表的「Risk、Broker、Execution、Reconciliation 或 Paper 控制的修改」那一列處理；無法確定時視為命中。
 
 ## Exposure Scope
 
@@ -67,7 +67,7 @@
 
 - QA 的 `failed`、blocking `unknown` 或已驗證的 Incident，用 `.github/ISSUE_TEMPLATE/qa-finding.yml` 開 issue；先 `gh issue list --search` 依根因鍵去重，已有就更新既有 issue。
 - 修復的 Agent 可以留言，但不得自行關閉 qa-finding issue、不得選擇 QA 結果、不得宣告 Release 放行。
-- 關閉前要有對照表中算數的獨立檢查結論與範本「關閉條件」的回歸：P0／P1 Finding 依 SKILL.md 的獨立檢查對照表，屬完整 Operational Release 層級的需要寫程式那個 session 以外的檢查。Owner 只說「更新」不等於授權「關閉」。
+- 關閉前要有對照表中算數的獨立檢查結論與範本「關閉條件」的回歸：P0／P1 Finding 依 SKILL.md 的獨立檢查對照表；只有 Live 相關與 Go Paper 首次接手需要寫程式那個 session 以外的檢查。Owner 只說「更新」不等於授權「關閉」。
 - 建立 issue 或留言不代表修復、commit、Release QA、Runtime QA 或 `operational_ready` 已完成；Frozen／retired Release 不因 issue 更新而原地修改或恢復權限。
 - 不得為了寫 issue 讀取 quarantine、raw token 或 `non_qualifying` Evidence 的原文，只引用 SHA-256、commit SHA 與安全 Artifact 路徑；issue 不含秘密、Claim Token、帳號或收件地址。
 

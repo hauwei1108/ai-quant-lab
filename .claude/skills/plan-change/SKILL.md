@@ -1,6 +1,6 @@
 ---
 name: plan-change
-description: 新需求、範圍或設計變更（平台、Tool、Runtime、治理、部署、研究批次）動手前使用，Owner 要估工時也用。先查 Git 與既有能力，依後果決定方案深度，在 plan mode 交 Owner 核准。
+description: 大變更（新功能、架構或共享契約、部署或 Paper 切換、交易／Risk／Broker 行為、新研究批次）動手前使用，Owner 要估工時也用。先查 Git 與既有能力，依後果決定方案深度，在 plan mode 交 Owner 核准。
 effort: xhigh
 allowed-tools:
   - Bash(git status *)
@@ -25,8 +25,8 @@ allowed-tools:
 
 ## 何時跑、何時不跑
 
-- 跑：Owner 提出新需求、實質改變範圍或設計、要求估工時；在提方案、追問、大量讀檔、外部研究、長測試或修改之前。
-- 不跑：一般問答、唯讀調查、已核准的例行作業、同一已核准方案內的下一步與實作細節。不因分批、模型成本或文件要求重問同一授權。
+- 跑：大變更，也就是新功能、架構或共享契約變更、部署或 Paper 切換、交易／Risk／Broker 行為改變、新研究批次；Owner 要求估工時也跑。在提方案、追問、大量讀檔、外部研究、長測試或修改之前。
+- 不跑：小修正、文件、測試、既有契約內的重構與可重現的有界 Debug（直接做，回報時說明改了什麼）；一般問答、唯讀調查、已核准的例行作業、同一已核准方案內的下一步與實作細節。不因分批、模型成本或文件要求重問同一授權。
 
 ## 1. 固定目標
 
@@ -61,9 +61,9 @@ allowed-tools:
 
 | 後果 | 例子 | 方案 | 驗證 |
 | --- | --- | --- | --- |
-| 低 | README、文字整理、無行為變更文件；Dashboard UI、唯讀 API | 一兩句：目標、完成條件、改哪裡 | 一組目標檢查 |
-| 一般 | 已定契約內的程式、測試、Refactor；可重現的有界 Debug | 短方案：write set、不納入項目、目標測試、估時 | `development` 階段 |
-| 高 | Risk、Broker、Execution、Reconciliation、Paper 控制、Live、部署／回滾、排程、Secret、權限、Migration、共享 Contract／Seam | 完整 BA → SA | 目標回歸、`safety-reviewer`，並依下方「獨立檢查」與 `references/verification-stages.md` |
+| 低 | README、文字整理、無行為變更文件；Dashboard UI、唯讀 API | 不另提方案，直接做 | 一組目標檢查 |
+| 一般 | 已定契約內的程式、測試、Refactor；可重現的有界 Debug | 不另提方案，直接做；回報寫 write set 與測試 | `development` 階段 |
+| 高 | 新功能、架構、共享 Contract／Seam、Migration、部署／回滾、Paper 切換、排程、Risk、Broker、Execution、Reconciliation、Paper 控制、Live、Secret、權限、新研究批次 | 完整 BA → SA，plan mode 核准 | 目標回歸；Risk／Broker／Execution／Paper 控制另跑 `safety-reviewer`，並依下方「獨立檢查」與 `references/verification-stages.md` |
 
 Dashboard、CRUD 或 API 只要涉及認證、權限、Secret、寫入 Runtime 或交易狀態，就依實際高風險部分算「高」。
 
@@ -95,7 +95,7 @@ Dashboard、CRUD 或 API 只要涉及認證、權限、Secret、寫入 Runtime �
 
 ## 8. 交付核准
 
-- 「一般」與「高」後果：在 plan mode 整理方案，用 ExitPlanMode 交 Owner 核准；核准就是方案確認，不另建表單。「低」後果：Owner 已明確指定就直接做，否則在對話用一句話確認。
+- 「高」後果（大變更）：在 plan mode 整理方案，用 ExitPlanMode 交 Owner 核准；核准就是方案確認，不另建表單。「低」與「一般」後果直接做，不先問；做到一半發現其實是大變更，就停下改走 plan mode。
 - Owner 已明確指定並授權的完整方案視為已確認。
 - 方案核准不取代交易、部署與安全權限；guard 與 settings 的 ask 照常生效。
 
@@ -125,10 +125,11 @@ Dashboard、CRUD 或 API 只要涉及認證、權限、Secret、寫入 Runtime �
 
 ## 獨立檢查
 
-依 Owner 2026-10-18 決定（`workspace/decisions/2026-10-18-claude-code-harness.md` 第 7 項）：
+依 Owner 2026-10-19 決定（`workspace/decisions/2026-10-19-lighter-harness.md`，修訂 2026-10-18 決定第 7 項）：
 
-- 有界的 Paper 修復與一般安全路徑修改（Risk、Broker、Execution、Reconciliation、Paper 控制、部署／回滾、GitHub Actions workflow、Secret，且不命中完整 Operational Release 的觸發條件；觸發條件只在 `paper-ops` 的 operational-release reference「何時適用」）：`safety-reviewer` 子 Agent 的檢查即算獨立檢查。它在全新 context 中唯讀審查，不能 commit 或部署；回報完成前執行，並附上結論。
-- 完整 Operational Release、正式 Strategy Qualification 與任何 Live 相關工作：需要寫程式這個 session 以外的檢查，也就是 Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`）。`safety-reviewer` 仍要跑，但不能取代這一層。
+- Risk、Broker、Execution、Reconciliation 或 Paper 控制的修改（含有界 Paper 修復與完整 Operational Release）：回報完成前跑 `safety-reviewer` 子 Agent，並附上結論。它在全新 context 中唯讀審查，不能 commit 或部署；它的檢查即算獨立檢查。
+- 任何 Live 相關工作與 Go Paper 首次接手：另需寫程式這個 session 以外的檢查，也就是 Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`）。`safety-reviewer` 仍要跑，但不能取代這一層。
+- 其他變更靠目標測試，不另找審查。
 - 本 session 的自評、implementer 的回報都不算獨立檢查。Paper 快速通道各情況的對應以 `paper-ops` 為準。
 
 ## 完成核對

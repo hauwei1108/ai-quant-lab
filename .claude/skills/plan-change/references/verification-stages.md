@@ -48,7 +48,7 @@
 ## operational_release
 
 - 先完成上面的 Paper 分流判定。符合有界修復或 Experimental Paper 入口的，照該分流做，不宣稱 `operational_ready`。
-- 其餘依 `paper-ops` 的完整 Operational Release 程序：除 milestone_verification 外，還要正式控制面的 Runtime 驗證、該 Release 實際 Exposure 的 E2E，以及寫程式這個 session 以外的獨立檢查（plan-change 的「獨立檢查」）。
+- 其餘依 `paper-ops` 的完整 Operational Release 程序：除 milestone_verification 外，還要正式控制面的 Runtime 驗證、該 Release 實際 Exposure 的 E2E，以及 plan-change「獨立檢查」要求的檢查（`safety-reviewer`；Live 相關與 Go Paper 首次接手另需寫程式這個 session 以外的審查）。
 - 任何較低階段的結果都不得冒充 `operational_ready` 或 Live 批准。Live 一律由 Owner 本人批准。
 
 ## 升級條件

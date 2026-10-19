@@ -56,4 +56,4 @@ hooks:
 - 證據用途與資料重用的判定；
 - 沒有證據的部分寫 `not_observed` 或 `UNKNOWN`，不推定通過。
 
-最後一行固定寫明：本結論不單獨構成正式 Strategy Qualification（`paper-ops` 分流表中需要完整 Operational Release 的那一列）；依 Owner 決定 7，正式 Strategy Qualification 仍需要寫程式那個 session 以外的檢查。Mandate 下由 Agent 自主建立的 Experimental Paper Qualification 不在此限。
+最後一行固定寫明：本結論是正式 Strategy Qualification 的獨立證據檢查，但不單獨構成 Qualification（仍需 AWS 正式重跑與 `paper-ops` 分流表中完整 Operational Release 那一列）。依 Owner 2026-10-19 決定（`workspace/decisions/2026-10-19-lighter-harness.md`），寫程式那個 session 以外的檢查只用於 Live 相關判斷與 Go Paper 首次接手。

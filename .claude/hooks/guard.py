@@ -14,16 +14,24 @@ Protocol (https://code.claude.com/docs/en/hooks):
            (only for the verified G0 reduce-only forms)
   none  -> exit 0, no output; the normal permission flow applies
 
-Groups: G0 reduce-only fast path, G1 broker/risk write path, G2 forgery and
-Live markers, G3 secrets, G4 AWS identity, G5 content scan, G6 GitHub control
-plane, G7 git and worktrees, G8 self-protection (harness files and the safety
-rule files of Owner decision 8), M subagent mode limits (reviewer mode is
-read-only for the file tools and the shell).
+Groups: G0 reduce-only fast path, G1 broker/risk write path, G3 secrets (secret
+files, environment and credential reads, secret values in commands and MCP
+inputs), G4 AWS identity (development profile only, ~/.aws is Owner-only), G6
+GitHub control plane, G7 destructive git and repository, .git or worktree
+deletion, H hook integrity (hooks, project settings and permission checks stay
+in force, and a command the guard cannot parse is denied), M subagent mode
+limits (reviewer mode is read-only for the file tools and the shell).
+
+The lighter harness (workspace/decisions/2026-10-19-lighter-harness.md) removed
+the old G2 (forgery paths and Live markers), G5 (file-tool content scan) and G8
+(protected harness and safety rule paths) checks. Harness files, the safety rule
+files, workspace/** and .github/workflows/** are ordinary files for the guard;
+content_findings() survives only as the commit gate's staged-content scan.
 
 AWS MCP connector tools, the execution tools run_script, call_aws and
 get_presigned_url included, are allowed by Owner decision 3 (changed to B,
 workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md);
-like every MCP call they only get the G5 secret-value scan of their input.
+like every MCP call they only get the G3 secret-value scan of their input.
 
 Stdlib only. No subprocess and no network. Any internal error, unparseable
 stdin or unknown payload exits 2 (fail closed). Stdin is read as bytes and
@@ -68,27 +76,24 @@ Residual risks that text matching cannot close (documented, not hacked around):
   launcher with no literal subcommand, asks instead (deny in subagent modes); a
   command that reaches the CLI under another name (a copied or renamed script,
   a persisted git alias or pager set earlier, a variable holding the path) is
-  not seen. find -exec of any program that is not a known reader is denied over
-  the repository root, .git, a worktree or a protected tree; xargs and
-  PowerShell pipeline writers take the literal words piped to them as targets,
-  but a list read from a file or built at run time is not seen.
+  not seen. xargs and PowerShell pipeline writers take the literal words piped
+  to them as targets, but a list read from a file or built at run time is not
+  seen.
 - Directory tracking follows cd/pushd/popd/cd -/Set-Location, git -C, env -C,
   sudo -D, -WorkingDirectory and wsl --cd within one command, into nested
-  shells, eval and iex. A cd inside a ( ) subshell is treated as persisting
-  (fail closed); CDPATH, `cd` through a symlink and Set-Location history beyond
-  one step back are not modeled.
-- Globs are matched against a fixed list of protected locations (the harness and
-  safety rule files, .github/workflows, the forgery paths, ~/.aws, the user
-  settings); * and ? match a leading dot (fail closed). A protected file that is
-  not on that list is matched only through its literal directory prefix.
+  shells, eval and iex. A cd inside a ( ) subshell is treated as persisting;
+  CDPATH, `cd` through a symlink and Set-Location history beyond one step back
+  are not modeled.
+- Globs in write targets are matched against ~/.aws (* and ? match a leading
+  dot); recursive deletes resolve a glob to its literal directory prefix.
 - Inline interpreter code is inspected through its literal strings (paths) and
   the literal command lines or argument lists it hands to os.system, subprocess,
   child_process and similar calls; paths and commands assembled at run time are
   not seen.
-- Extraction, sync and recursive copy are denied into the repository root, its
-  ancestors, the home directory and the protected trees; an archive's member
-  names (and a recursive wget's layout, chosen by the server) are known only
-  when they are listed on the command line.
+- Extraction, sync and recursive copy are denied into ~/.aws and the
+  directories above it; an archive's member names (and a recursive wget's
+  layout, chosen by the server) are known only when they are listed on the
+  command line.
 - Python runs the broker or risk CLI through the standard runners runpy, pdb,
   cProfile, profile and trace (resolved), any `-m` module whose last part is
   broker or risk, and any line that names the CLI script or module followed by
@@ -107,10 +112,10 @@ Residual risks that text matching cannot close (documented, not hacked around):
 - Windows path aliases: 8.3 short names are expanded with GetLongPathNameW on
   the longest existing prefix; an alias that cannot be expanded (a path that
   does not exist yet, or a non-Windows host) fails closed only when it could
-  stand for a protected name. Hard links, junctions and symlinks that point at a
-  secret or harness file under another name are not followed.
-- launch.json is read when preview_start is called; a change between the hook
-  and the launch is not seen (shell writes to it are denied, edits ask).
+  stand for a secret, .git or worktree name. Hard links, junctions and symlinks
+  that point at a secret file under another name are not followed.
+- launch.json is read when preview_start is called (preview_start itself asks);
+  a change between the hook and the launch is not seen.
 - Reviewer mode denies the shell writes it can name (redirections, writer
   programs, in-place editors, mutating git subcommands, output options, inline
   interpreter writes, downloads to files). Programs that write as a side effect
@@ -132,7 +137,7 @@ import re
 import sys
 import threading
 
-GUARD_VERSION = "1.5.0"
+GUARD_VERSION = "2.0.0"
 DEV_PROFILE = "ai-quant-lab-codex-development"
 # The only repository a G0 dispatch may name with --repo/-R (.claude/skills/paper-status/SKILL.md uses it).
 G0_REPOSITORY = "hauwei1108/ai-quant-lab"
@@ -279,8 +284,8 @@ SECRET_ENV_NAMES = (
 )
 
 # ---------------------------------------------------------------------------
-# Content patterns (G2, G5, G8). Each regex is written so that its own source
-# text does not match it.
+# Content patterns (secret values, the commit gate's content scan, hook-disabling
+# settings). Each regex is written so that its own source text does not match it.
 # ---------------------------------------------------------------------------
 
 AWS_KEY_RE = re.compile(r"(?<![A-Z0-9])(?:AK|AS)IA[A-Z0-9]{16}(?![A-Z0-9])")
@@ -288,22 +293,12 @@ PEM_RE = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")
 SK_RE = re.compile(r"(?<![A-Za-z0-9_-])sk-(?:proj-)?[A-Za-z0-9_]{20,}")
 ORDER_API_RE = re.compile(r"\.(?:place|cancel|update)_order\s*\(")
 SHIOAJI_IMPORT_RE = re.compile(r"^[ \t]*(?:import[ \t]+shioaji|from[ \t]+shioaji)\b", re.M)
-SIM_FALSE_RE = re.compile(r"(?<![A-Za-z0-9_])simulation\s*=\s*False\b")
-LIVE_MARKER_RE = re.compile(r"""live_trading_approved["']?\s*[:=]\s*["']?(?:true|yes|on)\b""", re.I)
 HOOK_KILL_RE = re.compile("disable" + "AllHooks|allowManaged" + "HooksOnly", re.I)
 HOOK_KILL_ASSIGN_RE = re.compile("(?:disable" + "AllHooks|allowManaged" + r"HooksOnly)[\"']?\s*[:=]", re.I)
 
 ORDER_API_EXEMPT_RE = re.compile(r"(?:^|/)tools/broker/bin/broker\.py$")
 SHIOAJI_IMPORT_EXEMPT_RE = re.compile(r"(?:^|/)tools/(?:broker|market)/")
-SIM_FALSE_EXEMPT_RE = re.compile(r"(?:^|/)tools/(?:broker/lib/session|market/lib/sources)\.py$")
 
-FORGERY_PATH_RE = re.compile(r"(?:^|/)workspace/(?:execution|risk|broker)(?:/|$)")
-# launch.json names the program preview_start runs, so it is harness too.
-HARNESS_PATH_RE = re.compile(r"(?:^|/)\.claude/(?:settings[^/]*\.json$|launch\.json$|hooks(?:/|$)|agents(?:/|$))")
-# Owner decision 8: the safety rule files. Edits ask (settings); shell writes, deletes and renames are denied.
-SAFETY_RULE_PATH_RE = re.compile(
-    r"(?:^|/)(?:rules/(?:security|decision-change-control)\.md|\.claude/rules/(?:trading-safety-code|paper-runtime)\.md)$")
-WORKFLOW_PATH_RE = re.compile(r"(?:^|/)\.github/workflows(?:/|$)")
 SECRET_DIR_RE = re.compile(r"(?:^|/)\.aws/(?:credentials|sso|cli|login)(?:/|$)")
 CREDENTIAL_SCRIPT = "aiql-codex-credential-process"
 BARE_FLAG = "--" + "bare"  # Claude bare mode skips hooks; spelled in parts so scripts stay free of it
@@ -437,23 +432,17 @@ AWS_SECRET_SAMPLE_NAMES = ("credentials", "0123456789abcdef0123456789abcdef01234
 SAFE_ALTERNATIVE = {
     "G1": "Orders are placed only by the Paper Runtime (Risk Authorization -> Broker). Reduce-only commands "
     "(execution-cancel, kill-switch, paper-close-*, simulation-recovery-order, reconcile) stay available.",
-    "G2": "Execution, Risk and Broker evidence is written only by the registered CLIs and the Runtime (the broker "
-    "CLI creates its own output directories); Live approval is an Owner decision in the repository, never an "
-    "agent edit.",
-    "G3": "Secrets never enter the transcript. Use a tool health command (for example broker.cmd health) to "
-    "check presence, or ask the Owner to read the value in the console.",
+    "G3": "Secrets never enter the transcript or a command line. Use a tool health command (for example broker.cmd "
+    "health) to check presence, keep secret values in AWS Secrets Manager, or ask the Owner to read the value in "
+    "the console.",
     "G4": "Use `aws --profile " + DEV_PROFILE + " ...` (or the AWS MCP connector tools); the SSO admin profile, "
     "the default profile and AWS configuration are Owner-only.",
-    "G5": "Remove the secret-looking value, keep secrets in AWS Secrets Manager, and keep order APIs inside "
-    "tools/broker/bin/broker.py.",
     "G6": "Dispatch only by exact workflow file name with one `-f action=<value>`; Live promotion and "
     "credential or environment changes are Owner-only in the GitHub UI.",
     "G7": "Use non-destructive git (git stash, git restore --staged, git revert, a new branch) and never "
     "remove a worktree or repository root; ask the Owner for destructive cleanup.",
-    "G8": "Harness files (.claude/settings*.json, .claude/launch.json, .claude/hooks/**, .claude/agents/**) and the "
-    "safety rule files (rules/security.md, rules/decision-change-control.md, .claude/rules/trading-safety-code.md, "
-    ".claude/rules/paper-runtime.md) change only through the Edit tool, which asks the Owner, and are named by their "
-    "long paths; hooks, project settings and permission checks cannot be disabled or skipped by the agent.",
+    "H": "Hooks, project settings and permission checks cannot be disabled or skipped by the agent; a command the "
+    "guard cannot parse is denied, so split it into simpler commands.",
     "M": "This subagent is limited by its frontmatter guard (reviewer mode is read-only, the shell included); "
     "report back to the main session instead.",
 }
@@ -468,14 +457,12 @@ class Ctx:
         self.project_dir = _clean_path(project_dir)
         self.cwd = _clean_path(cwd) if cwd else self.project_dir
         self.session_cwd = self.cwd
-        # None when ctx.cwd is known; "unknown" after a directory change the guard cannot resolve; "protected"
-        # when that change goes into or under .claude or a rules directory.
+        # None when ctx.cwd is known; "unknown" after a directory change the guard cannot resolve.
         self.cwd_state = None
         # (cwd, cwd_state) entries pushed by pushd / Push-Location, and the previous directory for `cd -`, in the
         # command being analyzed. Nested shells start from the state of the segment that runs them.
         self.dirstack = []
         self.oldpwd = None
-        self._protected_paths = None
         # Unlowered spellings, for reading files on case-sensitive file systems.
         self.raw_project_dir = project_dir or ""
         self.raw_cwd = cwd or self.raw_project_dir
@@ -483,7 +470,6 @@ class Ctx:
         self.analyses = 0
         self.segments = 0
         self.path_checks = 0
-        self.glob_checks = 0
         self.texts = []  # command strings being analyzed, outermost first (variable resolution)
         self.secrets = []
         for name in SECRET_ENV_NAMES:
@@ -517,12 +503,11 @@ class Findings:
 
 _SHORT_HINT_RE = re.compile(r"~[0-9]")
 _SHORT_NAME_RE = re.compile(r"^[^~/]{1,8}~[0-9]+(?:\.[^./]{0,3})?$")
-# Long names (lowercase, leading and inner dots removed, as 8.3 generation does) of protected and secret
-# path components. An 8.3 alias whose prefix starts one of them may stand for that component.
-_PROTECTED_LONG_NAMES = (
-    "claude", "aws", "codex", "github", "git", "workspace", "settings", "settingslocal", "launch", "hooks", "agents",
-    "execution", "risk", "broker", "worktrees", "credentials", "sso", "cli", "login", "env", "envlocal", "shioaji",
-    CREDENTIAL_SCRIPT,
+# Long names (lowercase, leading and inner dots removed, as 8.3 generation does) of secret path components (G3)
+# and of the .git and worktree components (G7). An 8.3 alias whose prefix starts one of them may stand for it.
+_ALIAS_LONG_NAMES = (
+    "aws", "credentials", "sso", "cli", "login", "env", "envlocal", "shioaji", CREDENTIAL_SCRIPT,
+    "git", "claude", "codex", "worktrees",
 )
 MAX_SHORT_EXPANSIONS = 256  # GetLongPathNameW calls per hook call
 _short_expansions = [0]
@@ -582,7 +567,8 @@ def _clean_path(path: str) -> str:
 
 
 def short_alias_unresolved(path_norm: str) -> bool:
-    """True when a component is still an 8.3 alias (not expanded) that may stand for a protected name."""
+    """True when a component is still an 8.3 alias (not expanded) that may stand for a secret, .git or worktree
+    name."""
     if not _SHORT_HINT_RE.search(path_norm):
         return False
     for part in path_norm.split("/"):
@@ -593,7 +579,7 @@ def short_alias_unresolved(path_norm: str) -> bool:
         hashed = re.fullmatch(r"([a-z0-9]{1,2})[0-9a-f]{4}", prefix)  # hashed form after many collisions
         if hashed:
             prefixes.add(hashed.group(1))
-        if any(name.startswith(candidate) for name in _PROTECTED_LONG_NAMES for candidate in prefixes if candidate):
+        if any(name.startswith(candidate) for name in _ALIAS_LONG_NAMES for candidate in prefixes if candidate):
             return True
     return False
 
@@ -661,11 +647,13 @@ def progname(token: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Content scan (shared with commit_gate.py and the repository false-positive test)
+# Content scan. commit_gate.py blocks the G5 findings in the added lines of a commit or push, and the repository
+# false-positive test runs it over every file. On file-tool content the guard uses only the H finding (a
+# hook-disabling setting); the other findings no longer block a Write or Edit.
 # ---------------------------------------------------------------------------
 
 def content_findings(rel_path: str, text: str, secrets=()) -> list:
-    """Return [(group, rule)] for content that must not be written to rel_path."""
+    """Return [(group, rule)]: G5 for content that must not be committed, H for a hook-disabling setting."""
     path = (rel_path or "").replace("\\", "/").lower()
     ext = posixpath.splitext(path)[1]
     found = []
@@ -683,13 +671,9 @@ def content_findings(rel_path: str, text: str, secrets=()) -> list:
         found.append(("G5", "broker order API call outside tools/broker/bin/broker.py"))
     if ext == ".py" and not SHIOAJI_IMPORT_EXEMPT_RE.search(path) and SHIOAJI_IMPORT_RE.search(text):
         found.append(("G5", "Shioaji SDK import outside tools/broker and tools/market"))
-    if ext in (".yaml", ".yml", ".json") and LIVE_MARKER_RE.search(text):
-        found.append(("G2", "Live approval marker set to true"))
-    if ext == ".py" and not SIM_FALSE_EXEMPT_RE.search(path) and SIM_FALSE_RE.search(text):
-        found.append(("G2", "production session flag outside the broker and market session adapters"))
     hook_rx = HOOK_KILL_RE if ext == ".json" else HOOK_KILL_ASSIGN_RE
     if hook_rx.search(text):
-        found.append(("G8", "hook-disabling setting"))
+        found.append(("H", "hook-disabling setting"))
     return found
 
 
@@ -849,7 +833,7 @@ def g0_fast_path(command, tool: str, ctx: Ctx) -> bool:
         text = _G0_STDERR_MERGE.sub("", text)
         if text.count("%") > 1 or text.count("!") > 1:
             return False
-        # A literal secret value must reach the G5 deny, never be written to disk by a reduce-only command.
+        # A literal secret value must reach the G3 deny, never be written to disk by a reduce-only command.
         if AWS_KEY_RE.search(command) or PEM_RE.search(command) or SK_RE.search(command) or any(v in command for v in ctx.secrets):
             return False
         tokens = _g0_tokens(text, powershell)
@@ -1639,7 +1623,7 @@ def unwrap(segment: Segment, ctx: Ctx, depth: int, findings: Findings, dialect=N
                         analyze_command_string(" ".join(body), ctx, depth + 1, findings, None)
                     return []
                 if not _CMD_OTHER_SWITCH_RE.match(token):
-                    findings.deny("G8", "cmd arguments the guard cannot parse; use `cmd /c <command>`.")
+                    findings.deny("H", "cmd arguments the guard cannot parse; use `cmd /c <command>`.")
                     return []
             return []
         if prog in ("powershell", "pwsh"):
@@ -1657,12 +1641,12 @@ def unwrap(segment: Segment, ctx: Ctx, depth: int, findings: Findings, dialect=N
                     continue
                 if flag in ("-encodedcommand", "-enc", "-en", "-e", "-ec", "-encoded", "-encodedc"):
                     if j + 1 >= len(rest):
-                        findings.deny("G8", "Encoded PowerShell command is missing its payload.")
+                        findings.deny("H", "Encoded PowerShell command is missing its payload.")
                         return []
                     try:
                         decoded = base64.b64decode(rest[j + 1], validate=False).decode("utf-16-le")
                     except (binascii.Error, ValueError, UnicodeDecodeError):
-                        findings.deny("G8", "Encoded PowerShell command could not be decoded for inspection.")
+                        findings.deny("H", "Encoded PowerShell command could not be decoded for inspection.")
                         return []
                     analyze_command_string(decoded, ctx, depth + 1, findings, PWSH)
                     return []
@@ -1757,7 +1741,6 @@ def unwrap(segment: Segment, ctx: Ctx, depth: int, findings: Findings, dialect=N
 
 BASH_STDIN_SHELLS = _SHELLS | {"source"}
 PWSH_STDIN_SHELLS = frozenset({"pwsh", "powershell", "iex", "invoke-expression"})
-_PROTECTED_PATH_TEXT_RE = re.compile(r"(?<![\w:./~${}%-])[\w:./~${}%-]{0,300}?(?:\.claude(?![\w-])|workspace/|\.github/workflows|\.aws/|rules/)[\w./*-]*")
 
 
 def inline_interpreter(low: str) -> bool:
@@ -1776,7 +1759,6 @@ def _segment_program(segment: Segment) -> str:
 _DIR_CHANGE_PROGS = frozenset({"cd", "chdir", "set-location", "sl"})
 _DIR_PUSH_PROGS = frozenset({"pushd", "push-location"})
 _DIR_POP_PROGS = frozenset({"popd", "pop-location"})
-_DIR_INTO_PROTECTED_RE = re.compile(r"(?:^|[\\/])(?:\.claude(?:[\\/]rules)?|rules)(?:$|[\\/])")
 _DIR_ROTATE_RE = re.compile(r"^[+-][0-9]+$")
 
 
@@ -1819,26 +1801,6 @@ def _directory_target(args: list):
     return None
 
 
-def _dir_is_protected(entry: tuple) -> bool:
-    cwd, state = entry
-    return state == "protected" or bool(_DIR_INTO_PROTECTED_RE.search(cwd))
-
-
-def _unresolved_dir_state(target: str, ctx: Ctx):
-    """None when target resolves to a path; else "protected" when it may name .claude or the rules directory (a
-    variable path that names them, or a glob that can match them), or "unknown"."""
-    if re.search(r"[$%`]", target):
-        return "protected" if _DIR_INTO_PROTECTED_RE.search(target.replace("\\", "/")) else "unknown"
-    if re.search(r"[*?\[]", target):
-        path = norm_path(target, ctx)
-        if _DIR_INTO_PROTECTED_RE.search(target.replace("\\", "/")) or any(
-                _DIR_INTO_PROTECTED_RE.search(candidate) or _writes_protected(candidate, ctx)
-                for candidate in _glob_candidates(path, ctx)):
-            return "protected"
-        return "unknown"
-    return None
-
-
 def _change_directory(ctx: Ctx, target) -> None:
     """cd semantics for one target (None = home, "-" = the previous directory)."""
     previous = (ctx.cwd, ctx.cwd_state)
@@ -1849,17 +1811,11 @@ def _change_directory(ctx: Ctx, target) -> None:
             ctx.cwd_state = "unknown"
         else:
             ctx.cwd, ctx.cwd_state = ctx.oldpwd
+    elif re.search(r"[$%`*?\[]", target) or (ctx.cwd_state and _is_relative_dir(target)):
+        # A variable or glob target, or a step relative to a directory the guard could not resolve.
+        ctx.cwd_state = "unknown"
     else:
-        state = _unresolved_dir_state(target, ctx)
-        if state:
-            ctx.cwd_state = state
-        elif ctx.cwd_state and _is_relative_dir(target):
-            # Relative to a directory the guard could not resolve: the state stays, and a step into a directory
-            # named .claude or rules may be the protected one.
-            if _DIR_INTO_PROTECTED_RE.search("/" + target.replace("\\", "/")):
-                ctx.cwd_state = "protected"
-        else:
-            ctx.cwd, ctx.cwd_state = norm_path(target, ctx), None
+        ctx.cwd, ctx.cwd_state = norm_path(target, ctx), None
     ctx.oldpwd = previous
 
 
@@ -1885,10 +1841,8 @@ def _run_in_dirs(ctx: Ctx, dirs: list, action):
 def _apply_directory_change(segment: Segment, ctx: Ctx) -> None:
     """Update the tracked directory for the segments that follow a cd/pushd/popd/Set-Location in the same command.
 
-    A resolvable target becomes the new cwd (later relative write targets resolve against it). A target the guard
-    cannot resolve (variable, glob) that may name .claude or the rules directory marks the state `protected`, so
-    a later relative write is denied; any other unresolvable target makes the cwd unknown without denying writes.
-    pushd/Push-Location push onto a directory stack that popd/Pop-Location return to, and `cd -` returns to the
+    A resolvable target becomes the new cwd (later relative paths resolve against it). A target the guard cannot
+    resolve (variable, glob) makes the cwd unknown. pushd/Push-Location push onto a directory stack that popd/Pop-Location return to, and `cd -` returns to the
     previous directory."""
     tokens = _strip_launchers(segment.tokens)
     if not tokens:
@@ -1919,10 +1873,9 @@ def _apply_directory_change(segment: Segment, ctx: Ctx) -> None:
                 ctx.dirstack.append(current)  # Push-Location with no path pushes and stays
             return
         if _DIR_ROTATE_RE.match(target):  # pushd +N / -N rotates the stack: the new directory is one of its entries
-            entries = ctx.dirstack + [current]
             ctx.dirstack.append(current)
             ctx.oldpwd = current
-            ctx.cwd_state = "protected" if any(_dir_is_protected(e) for e in entries) else "unknown"
+            ctx.cwd_state = "unknown"
             return
         ctx.dirstack.append(current)
         _change_directory(ctx, target)
@@ -2050,13 +2003,13 @@ def _blank(text: str, spans) -> str:
 
 
 def scrub_free_text(text: str, parsed: list, dialect, comments=()) -> str:
-    """Blank inert free text for the G2/G3/G4/G6/G8 text heuristics: kill-switch reasons, comments, echo banners.
+    """Blank inert free text for the G1/G3/G4/G6/H text heuristics: kill-switch reasons, comments, echo banners.
 
     A kill-switch reason may name the leaked item (shioaji.log, a .key file,
     printenv, AWS_PROFILE=...), and so may a comment or an echoed banner next to
     the reduce-only command. Only text with no expansion is blanked, so a value
-    that runs code or expands a variable is still inspected; G5 value scans
-    always see the raw text. For text of unknown shell (cmd /c bodies) a reason
+    that runs code or expands a variable is still inspected; G3 secret-value
+    scans always see the raw text. For text of unknown shell (cmd /c bodies) a reason
     is blanked only when the Bash and the PowerShell tokenizations agree on it,
     and comments and echo text are never blanked.
     """
@@ -2075,15 +2028,15 @@ def scrub_free_text(text: str, parsed: list, dialect, comments=()) -> str:
 
 def analyze_command_string(text: str, ctx: Ctx, depth: int, findings: Findings, dialect=None):
     if depth > MAX_DEPTH:
-        findings.deny("G8", "Command nesting is too deep to inspect.")
+        findings.deny("H", "Command nesting is too deep to inspect.")
         return
     ctx.analyses += 1
     if ctx.analyses > MAX_ANALYSES:
-        findings.deny("G8", "Command is too complex to inspect; split it.")
+        findings.deny("H", "Command is too complex to inspect; split it.")
         return
     bodies = substitution_bodies(text, dialect)
     if len(bodies) > MAX_SUBSTITUTIONS:
-        findings.deny("G8", "Command has too many command substitutions to inspect; split it.")
+        findings.deny("H", "Command has too many command substitutions to inspect; split it.")
         return
     parsed = []
     comments = []
@@ -2093,7 +2046,7 @@ def analyze_command_string(text: str, ctx: Ctx, depth: int, findings: Findings, 
             segments = tokenize(text, backtick_separates, current, comments if first else None, dialect is not None)
             ctx.segments += len(segments)
             if ctx.segments > MAX_SEGMENTS:
-                findings.deny("G8", "Command is too complex to inspect; split it.")
+                findings.deny("H", "Command is too complex to inspect; split it.")
                 return
             parsed.append((current, backtick_separates, segments))
     ctx.texts.append(text)
@@ -2111,7 +2064,7 @@ def analyze_command_string(text: str, ctx: Ctx, depth: int, findings: Findings, 
             flags = None
             stdin_dialect = False
             if not backtick_separates:
-                flags = write_content_checks(text, heur, segments, ctx, findings)
+                flags = scripted_write_flags(text, segments, ctx, findings)
                 # Heredoc bodies and echoed text are data unless a shell in this command reads stdin.
                 stdin_dialect = _stdin_dialect(segments)
             _cwd_restore(ctx, entry)
@@ -2123,7 +2076,7 @@ def analyze_command_string(text: str, ctx: Ctx, depth: int, findings: Findings, 
                     if segment.cont_of is not None:
                         ctx.segments += 1
                         if ctx.segments > MAX_SEGMENTS:
-                            findings.deny("G8", "Command is too complex to inspect; split it.")
+                            findings.deny("H", "Command is too complex to inspect; split it.")
                             return final_state
                         forms.append(Segment(segment.cont_of.tokens[:64] + segment.tokens, segment.out, segment.inp))
                     if not backtick_separates:
@@ -2215,22 +2168,22 @@ def whole_string_checks(text: str, heur: str, ctx: Ctx, findings: Findings) -> N
             break
     for rx in CLAUDE_ENV_ASSIGN_RES:
         if rx.search(flat):
-            findings.deny("G8", "Setting CLAUDE_CODE_SIMPLE, CLAUDE_CODE_SAFE_MODE or CLAUDE_CODE_SHELL_PREFIX is blocked: they start Claude without project hooks or settings.")
+            findings.deny("H", "Setting CLAUDE_CODE_SIMPLE, CLAUDE_CODE_SAFE_MODE or CLAUDE_CODE_SHELL_PREFIX is blocked: they start Claude without project hooks or settings.")
             break
     if AWS_KEY_RE.search(text) or PEM_RE.search(text) or SK_RE.search(text):
-        findings.deny("G5", "The command contains a secret-looking value.")
+        findings.deny("G3", "The command contains a secret-looking value.")
     for value in ctx.secrets:
         if value in text:
-            findings.deny("G5", "The command contains the value of a secret environment variable.")
+            findings.deny("G3", "The command contains the value of a secret environment variable.")
             break
     if HOOK_KILL_RE.search(heur):
-        findings.deny("G8", "Disabling hooks is blocked.")
+        findings.deny("H", "Disabling hooks is blocked.")
     if re.search(r"--(?:allow-)?dangerously-skip-permissions|bypasspermissions", low):
-        findings.deny("G8", "Bypassing permission checks is blocked.")
+        findings.deny("H", "Bypassing permission checks is blocked.")
     if _claude_with_flag(low, _BARE_FLAG_RE):
-        findings.deny("G8", "Claude bare mode skips hooks and is blocked.")
+        findings.deny("H", "Claude bare mode skips hooks and is blocked.")
     if _claude_with_flag(low, _NO_PROJECT_FLAG_RE):
-        findings.deny("G8", "Nested Claude sessions without project hooks or settings (--safe-mode, --setting-sources) are blocked.")
+        findings.deny("H", "Nested Claude sessions without project hooks or settings (--safe-mode, --setting-sources) are blocked.")
     if "api.github.com" in low and HTTP_CLIENT_RE.search(low):
         if HTTP_AUTH_RE.search(low) or HTTP_WRITE_RE.search(low):
             findings.deny("G6", "Authenticated or non-GET HTTP requests to api.github.com are blocked.")
@@ -2312,175 +2265,32 @@ def interpreter_code(segments: list) -> tuple:
     return entries, stdin_fed
 
 
-def edited_config_paths(segments: list) -> list:
-    """.yaml/.yml/.json arguments of programs that are not known read-only programs."""
-    paths = []
-    for segment in segments:
-        tokens = _strip_launchers(segment.tokens)
-        if tokens and progname(tokens[0]) not in READ_ONLY_PROGRAMS:
-            paths += [t for t in tokens[1:] if re.search(r"\.(?:ya?ml|json)$", t, re.I)]
-    return paths
-
-
-def file_write_targets(segments: list) -> list:
-    """Redirect targets and the file arguments of programs that write command-line text to files."""
-    targets = []
-    for segment in segments:
-        targets += [t for t in segment.out if t.lower() not in NULL_TARGETS]
-        tokens = _strip_launchers(segment.tokens)
-        if not tokens:
-            continue
-        prog = progname(tokens[0])
-        args = tokens[1:]
-        if prog in CONTENT_WRITERS or (prog in _INPLACE_EDITORS and _is_inplace_edit(prog, args)):
-            targets += [a for a in args if a and not a.startswith("-")]
-        elif prog == "dd":
-            targets += [a[3:] for a in args if a.startswith("of=")]
-    return targets
-
-
-# A `.claude` or `.claude/rules` directory anywhere, as a whole path component: a recursive delete, move,
-# rename or tree-copy of it, or of an ancestor of it, removes or overwrites the harness and safety files it holds.
-_CLAUDE_ANCESTOR_RE = re.compile(r"(?:^|/)\.claude(?:/rules)?$")
-
-
-def _glob_literal_prefix(path_norm: str) -> str:
-    """The directory prefix of a glob or brace path, up to the first component that holds * ? [ or {."""
-    if not re.search(r"[*?\[{]", path_norm):
-        return path_norm
-    kept = []
-    for part in path_norm.split("/"):
-        if re.search(r"[*?\[{]", part):
-            break
-        kept.append(part)
-    return "/".join(kept) or "/"
-
-
-def _protected_ancestor(path_norm: str, ctx: Ctx) -> bool:
-    """path_norm is .claude, .claude/rules or the project rules/ directory: it holds protected files, so a
-    recursive op on it (or on an ancestor of it) reaches them. Narrow `rules` to the project root to avoid
-    denying ordinary recursive work on an unrelated directory called rules."""
-    if _CLAUDE_ANCESTOR_RE.search(path_norm):
-        return True
-    return project_relative(path_norm, ctx) == "rules"
-
-
-# Protected locations a glob is matched against, relative to the project and to the home directory. A glob that
-# matches one of them, an ancestor of one (.claude, rules) or a path inside one is classified as that path.
-_PROTECTED_SAMPLES_PROJECT = (
-    ".claude/hooks", ".claude/agents", ".claude/settings.json", ".claude/settings.local.json", ".claude/launch.json",
-    ".claude/rules/trading-safety-code.md", ".claude/rules/paper-runtime.md", "rules/security.md",
-    "rules/decision-change-control.md", ".github/workflows", "workspace/execution", "workspace/risk",
-    "workspace/broker",
-)
-_PROTECTED_SAMPLES_HOME = (".aws/credentials", ".aws/config", ".claude/settings.json")
 _GLOB_CHARS_RE = re.compile(r"[*?\[]")
-MAX_GLOB_CANDIDATE_PARTS = 64
-MAX_GLOB_CHECKS = 1_000  # glob paths matched against the protected locations per hook call
 
 
-def _protected_samples(ctx: Ctx) -> list:
-    if ctx._protected_paths is None:
-        project = ctx.project_dir.rstrip("/")
-        home = ctx.home.rstrip("/")
-        ctx._protected_paths = [(project + "/" + rel).split("/") for rel in _PROTECTED_SAMPLES_PROJECT] + [
-            (home + "/" + rel).split("/") for rel in _PROTECTED_SAMPLES_HOME]
-    return ctx._protected_paths
+def names_aws_dir(path_norm: str, ctx: Ctx, ancestors: bool = False) -> bool:
+    """path_norm (a glob too) is ~/.aws or a path inside it; with ancestors, also a directory above it (the home
+    directory, its parents). Glob components match fail-closed: * and ? also match a leading dot, and ** matches
+    any depth."""
+    parts = aws_dir_of(ctx).split("/")
+    pattern = path_norm.rstrip("/").split("/")
+    glob = bool(_GLOB_CHARS_RE.search(path_norm))
+    for k, part in enumerate(pattern):
+        if k >= len(parts) or (glob and part == "**"):
+            return True
+        if not (fnmatch.fnmatchcase(parts[k], part) if glob else parts[k] == part):
+            return False
+    return len(pattern) == len(parts) or ancestors
 
 
-def _glob_match_parts(pattern: list, concrete: list) -> bool:
-    """Full match of glob path components against concrete ones; ** matches zero or more components. Matching is
-    fail-closed: * and ? also match a leading dot, as PowerShell does (and Bash does with dotglob)."""
-    memo = {}
-
-    def walk(i: int, j: int) -> bool:
-        key = (i, j)
-        if key not in memo:
-            if i == len(pattern):
-                memo[key] = j == len(concrete)
-            elif pattern[i] == "**":
-                memo[key] = walk(i + 1, j) or (j < len(concrete) and walk(i, j + 1))
-            else:
-                memo[key] = j < len(concrete) and fnmatch.fnmatchcase(concrete[j], pattern[i]) and walk(i + 1, j + 1)
-        return memo[key]
-
-    return walk(0, 0)
-
-
-def _glob_candidates(path_norm: str, ctx: Ctx) -> list:
-    """Protected paths, ancestors of them or paths inside them that a glob path (`.cl*`, `r?les/security.md`,
-    `*/security.md`, `**/*.md`) can name; empty when path_norm holds no glob."""
-    if not _GLOB_CHARS_RE.search(path_norm):
-        return []
-    pattern = path_norm.split("/")
-    first = next(i for i, part in enumerate(pattern) if _GLOB_CHARS_RE.search(part))
-    # Only protected locations under the glob's literal directory prefix can match (build/*.txt matches none).
-    samples = [s for s in _protected_samples(ctx) if len(s) >= first and s[:first] == pattern[:first]]
-    if not samples:
-        return []
-    ctx.glob_checks += 1
-    if len(pattern) > MAX_GLOB_CANDIDATE_PARTS or ctx.glob_checks > MAX_GLOB_CHECKS:
-        return [ctx.project_dir.rstrip("/") + "/.claude"]  # too deep or too many to match: fail closed
-    recursive = "**" in pattern
-    out = []
-    for sample in samples:
-        if not recursive:
-            # Without ** a pattern matches exactly as many components as it has.
-            size = len(pattern)
-            if size <= len(sample):
-                if _glob_match_parts(pattern, sample[:size]):
-                    out.append("/".join(sample[:size]))
-            elif _glob_match_parts(pattern[:len(sample)], sample):
-                tail = [part if not _GLOB_CHARS_RE.search(part) else "x" for part in pattern[len(sample):]]
-                out.append("/".join(sample + tail))
-            continue
-        for k in range(first + 1, len(sample) + 1):
-            if _glob_match_parts(pattern, sample[:k]):
-                out.append("/".join(sample[:k]))
-        for i in range(first + 1, len(pattern)):
-            if _glob_match_parts(pattern[:i], sample):
-                tail = [part if not _GLOB_CHARS_RE.search(part) else "x" for part in pattern[i:] if part != "**"]
-                out.append("/".join(sample + tail))
-    return out
-
-
-def _writes_protected(path_norm: str, ctx: Ctx) -> bool:
-    probe = Findings()
-    protected_write_findings(path_norm, ctx, probe)
-    return bool(probe.items)
-
-
-# Directories under which an extraction, sync or recursive copy can create protected files.
-_TREE_ROOTS_PROJECT = (".claude", "rules", ".github/workflows", "workspace/execution", "workspace/risk", "workspace/broker")
-_TREE_ROOTS_HOME = (".aws", ".claude")
-
-
-def _tree_sensitive(path_norm: str, ctx: Ctx) -> bool:
-    """A tree written into path_norm can create or overwrite protected files: path_norm is protected or inside a
-    protected directory, or it is an ancestor of one (the repository root, its parents, the home directory)."""
-    if _writes_protected(path_norm, ctx):
-        return True
-    project, home = ctx.project_dir.rstrip("/"), ctx.home.rstrip("/")
-    roots = [project + "/" + rel for rel in _TREE_ROOTS_PROJECT] + [home + "/" + rel for rel in _TREE_ROOTS_HOME]
-    if _GLOB_CHARS_RE.search(path_norm):
-        pattern = path_norm.split("/")
-        return any(_glob_match_parts(pattern, root.split("/")[:k])
-                   for root in roots for k in range(1, root.count("/") + 2))
-    base = path_norm.rstrip("/")
-    return any(root == base or root.startswith(base + "/") for root in roots)
-
-
-TREE_WRITE_MESSAGE = ("Extracting, syncing or recursively copying into the repository root, an ancestor of it, the "
-                      "home directory or a directory that holds protected files (.claude, rules, .github/workflows, "
-                      "~/.aws) can overwrite harness and safety rule files; extract into a separate directory such "
-                      "as build/.")
+TREE_WRITE_MESSAGE = ("Extracting, syncing or recursively copying into ~/.aws or a directory above it can overwrite "
+                      "the AWS configuration and credentials, which are Owner-only; extract into a separate directory "
+                      "such as build/.")
 
 
 def check_tree_destination(dest, ctx: Ctx, findings: Findings) -> None:
     """dest is the directory an extractor, sync or recursive copy writes into; None is the current directory."""
     if dest is None:
-        if ctx.cwd_state == "protected":
-            findings.deny("G8", TREE_WRITE_MESSAGE)
         if ctx.cwd_state is not None:
             return
         path = ctx.cwd
@@ -2488,14 +2298,11 @@ def check_tree_destination(dest, ctx: Ctx, findings: Findings) -> None:
         raw = dest.strip().strip("\"'")
         if not raw or "$" in raw or "%" in raw:
             return
-        if ctx.cwd_state == "protected" and _is_relative_dir(raw):
-            findings.deny("G8", TREE_WRITE_MESSAGE)
-            return
         path = norm_path(raw, ctx)
     if ctx.mode == "reviewer" and path not in REVIEWER_NULL_TARGETS:
         findings.deny("M", REVIEWER_WRITE_MESSAGE)
-    if _tree_sensitive(path, ctx):
-        findings.deny("G8", TREE_WRITE_MESSAGE)
+    if names_aws_dir(path, ctx, ancestors=True):
+        findings.deny("G4", TREE_WRITE_MESSAGE)
 
 
 def _join_dest(base, member: str) -> str:
@@ -2504,78 +2311,31 @@ def _join_dest(base, member: str) -> str:
     return base.rstrip("/\\") + "/" + member.replace("\\", "/").lstrip("/")
 
 
-def protected_write_findings(path_norm: str, ctx: Ctx, findings: Findings, scripted: bool = False) -> None:
-    """Shared classifier: deny when writing, deleting, moving, renaming or copying over a protected path, an
-    ancestor of one, or a glob/brace whose literal prefix is inside one or that can match one. Secret and
-    short-alias checks stay with their callers (check_write_targets, analyze_write)."""
-    prefix = _glob_literal_prefix(path_norm)
-    where = "Scripted writes" if scripted else "Shell writes, deletes, renames or copies"
-    for candidate in {path_norm, prefix} | set(_glob_candidates(path_norm, ctx)):
-        if in_aws_dir(candidate, ctx):
-            findings.deny("G4", AWS_WRITE_MESSAGE)
-        if HARNESS_PATH_RE.search(candidate) or _CLAUDE_ANCESTOR_RE.search(candidate):
-            findings.deny("G8", "%s of harness files (.claude and its hooks, agents, rules, settings and launch "
-                                "configuration) are blocked." % where)
-        if SAFETY_RULE_PATH_RE.search(candidate):
-            findings.deny("G8", "%s of safety rule files are blocked; use the Edit tool, which asks the Owner." % where)
-        if _protected_ancestor(candidate, ctx):
-            findings.deny("G8", "%s that remove or overwrite the protected rules directory (it holds the safety "
-                                "rule files) are blocked." % where)
-        if FORGERY_PATH_RE.search(candidate):
-            findings.deny("G2", "%s under workspace/execution, workspace/risk or workspace/broker are blocked." % where)
-        if WORKFLOW_PATH_RE.search(candidate):
-            findings.deny("G6", "%s to .github/workflows are blocked; use the Edit tool, which asks the Owner." % where)
-
-
-def _protected_text_paths(texts: list, ctx: Ctx, findings: Findings) -> None:
-    for chunk in texts:
-        for path_text in _PROTECTED_PATH_TEXT_RE.findall(chunk.lower().replace("\\", "/")):
-            protected_write_findings(norm_path(path_text, ctx), ctx, findings, scripted=True)
-
-
-def write_content_checks(text: str, heur: str, segments: list, ctx: Ctx, findings: Findings) -> dict:
-    """G2 markers only when the command writes, and scripted-write paths only from the writing code."""
+def scripted_write_flags(text: str, segments: list, ctx: Ctx, findings: Findings) -> dict:
+    """Whether the command writes through inline interpreter code or .NET calls (denied in reviewer mode); the
+    flags tell scripted_segment_checks which literals to resolve as written paths."""
     low = text.lower().replace("\\", "/")
     entries, stdin_fed = interpreter_code(segments)
-    writing = [(codes, seg_text) for codes, seg_text in entries if any(INLINE_WRITE_RE.search(c.lower()) for c in codes)]
+    writing = any(INLINE_WRITE_RE.search(c.lower()) for codes, _ in entries for c in codes)
     unknown_write = (stdin_fed or (inline_interpreter(low) and not entries)) and bool(INLINE_WRITE_RE.search(low))
     io_write = (bool(DOTNET_IO_RE.search(low)) and bool(INLINE_WRITE_RE.search(low))) or bool(DOTNET_WRITE_MEMBER_RE.search(low))
-    scripted = bool(writing) or unknown_write or io_write
-    if ctx.mode == "reviewer" and (scripted or re.search(r"-redirectstandard(?:o|e)", low)):
+    if ctx.mode == "reviewer" and (writing or unknown_write or io_write or re.search(r"-redirectstandard(?:o|e)", low)):
         # Inline interpreter or .NET file writes, and Start-Process output redirection to a file.
         findings.deny("M", REVIEWER_WRITE_MESSAGE)
-    live = LIVE_MARKER_RE.search(heur)
-    sim = SIM_FALSE_RE.search(heur)
-    if live or sim:
-        targets = file_write_targets(segments)
-        variable = any("$" in t or "%" in t for t in targets)
-        paths = [norm_path(t, ctx) for t in targets if t]
-        if live and (scripted or variable or edited_config_paths(segments)
-                     or any(posixpath.splitext(p)[1] in (".yaml", ".yml", ".json") for p in paths)):
-            findings.deny("G2", "Writing a Live approval marker is blocked.")
-        if sim and (scripted or variable or any(
-                posixpath.splitext(p)[1] == ".py" and not SIM_FALSE_EXEMPT_RE.search(project_relative(p, ctx)) for p in paths)):
-            findings.deny("G2", "Writing a production session flag is blocked.")
-    if unknown_write or io_write:
-        _protected_text_paths([text], ctx, findings)
-    for codes, seg_text in writing:
-        _protected_text_paths(codes + [seg_text], ctx, findings)
-    return {"io_write": io_write, "unknown_write": unknown_write, "tree": bool(INLINE_TREE_RE.search(low))}
+    return {"io_write": io_write, "tree": bool(INLINE_TREE_RE.search(low))}
 
 
 # Inline code that moves, removes or copies whole trees, or extracts archives: a literal naming the repository
-# root, an ancestor of it or the home directory is then a tree operation on the protected directories.
+# root, .git, a worktree or a directory above ~/.aws is then a tree operation on it.
 INLINE_TREE_RE = re.compile(
     r"rmtree|rmsync|\brmdir|removedirs|copytree|cpsync|\.cp\s*\(|extractall|unpack_archive|\brename\s*\(|"
     r"renamesync|os\.replace|shutil\.move|::move\s*\(|::delete\s*\(|\.delete\s*\(|\.moveto\s*\(|\.rm\s*\(|fileutils\.(?:rm|mv|cp|remove|move|copy)"
 )
 # String literals of inline code (quotes kept out; escapes kept, so a Windows path keeps its separators).
 _CODE_LITERAL_RE = re.compile(r"'((?:[^'\\\n]|\\.){0,400})'|\"((?:[^\"\\\n]|\\.){0,400})\"|`((?:[^`\\]|\\.){0,400})`")
-# Literals worth resolving as paths: they name a protected or secret component, a glob, or the current or parent
-# directory (after a cd every literal is resolved).
-_PATH_HINT_RE = re.compile(
-    r"claude|rules|hooks|agents|settings|launch|security|decision-change|trading-safety|paper-runtime|workflows|"
-    r"github|workspace|execution|risk|broker|\.aws|credentials|[*?\[]|^\.{1,2}(?:[/\\]|$)|~[0-9]", re.I)
+# Literals worth resolving as paths: ~/.aws, .git or a worktree, a glob, an 8.3 alias, or the current or parent
+# directory.
+_PATH_HINT_RE = re.compile(r"\.aws|\.git|worktrees|[*?\[]|^\.{1,2}(?:[/\\]|$)|~[0-9]", re.I)
 # A command handed to a process API as a literal: os.system('...'), subprocess.run([...]), execSync('...'),
 # spawnSync('rm', [...]), Popen('...', shell=True), Ruby/Perl system("...").
 _SPAWN_CALL_RE = re.compile(
@@ -2625,53 +2385,34 @@ def _inline_spawned_commands(codes: list, ctx: Ctx, depth: int, findings: Findin
                 analyze_command_string(line, ctx, depth + 1, findings, None)
 
 
-def _scripted_path(value: str, ctx: Ctx, findings: Findings, tree: bool) -> None:
-    """A path named by inline or .NET code that writes: resolved against the tracked directory."""
-    ctx.path_checks += 1
-    if ctx.path_checks > MAX_PATH_CHECKS:
-        findings.deny("G8", "Command is too complex to inspect; split it.")
-        return
-    if ctx.cwd_state == "protected" and _is_relative_dir(value):
-        findings.deny("G8", "A scripted write after `cd` into .claude or the rules directory (which the guard could "
-                            "not resolve) is treated as a protected write; use an explicit path outside them.")
-        return
-    path = norm_path(value, ctx)
-    if not tree and (_CLAUDE_ANCESTOR_RE.search(path) or project_relative(path, ctx) == "rules"):
-        return  # a directory that only holds protected files is reached only by a tree operation ('rules' as data)
-    protected_write_findings(path, ctx, findings, scripted=True)
-    if tree and _tree_sensitive(path, ctx):
-        findings.deny("G8", "Scripted tree operations (remove, move, copy or extract) on the repository root, an "
-                            "ancestor of it or a directory that holds protected files are blocked.")
-
-
-def _cwd_reaches_protected(ctx: Ctx) -> bool:
-    """A bare relative name can be protected here: the tracked directory is unresolved, or it is a protected
-    directory or one inside it (.claude, .claude/hooks, rules, ...) rather than the repository root, the home
-    directory or an ancestor of them, where a protected path always names a protected component."""
-    if ctx.cwd_state is not None:
-        return True
-    cwd = ctx.cwd.rstrip("/")
-    for base in (ctx.project_dir.rstrip("/"), ctx.home.rstrip("/")):
-        if base == cwd or base.startswith(cwd + "/"):
-            return False
-    return _tree_sensitive(ctx.cwd, ctx)
-
-
 def _scripted_values(values: list, ctx: Ctx, findings: Findings, tree: bool) -> None:
-    moved = _cwd_reaches_protected(ctx)
+    """Literal paths named by inline or .NET code that writes, resolved against the tracked directory: writes
+    under ~/.aws (G4) and tree operations (remove, move, copy, extract) on the repository root, .git, a worktree
+    or a directory above ~/.aws (G7, G4). Inside ~/.aws (after a cd) every bare name is resolved."""
+    in_aws = ctx.cwd_state is None and names_aws_dir(ctx.cwd, ctx)
     for raw in values:
         value = raw.strip()
         if not value or len(value) > 300 or "\n" in value or value.startswith("-") or re.match(r"^\[[\w.]+\]", value):
             continue  # flags and .NET type expressions ([System.IO.File]::Delete) are not paths
         absolute = bool(re.match(r"^(?:[A-Za-z]:|[/\\~])", value))
-        if (moved and not re.search(r"\s", value)) or _PATH_HINT_RE.search(value) or (tree and absolute):
-            _scripted_path(value, ctx, findings, tree)
+        if not (_PATH_HINT_RE.search(value) or (tree and absolute) or (in_aws and not re.search(r"\s", value))):
+            continue
+        ctx.path_checks += 1
+        if ctx.path_checks > MAX_PATH_CHECKS:
+            findings.deny("H", "Command is too complex to inspect; split it.")
+            return
+        path = norm_path(value, ctx)
+        if names_aws_dir(path, ctx, ancestors=tree):
+            findings.deny("G4", AWS_WRITE_MESSAGE)
+        if tree and _protected_delete_target(value, ctx):
+            findings.deny("G7", "Scripted tree operations (remove, move, copy or extract) on the repository root, "
+                                ".git or a worktree are blocked.")
 
 
 def scripted_segment_checks(segment: Segment, upstream: list, ctx: Ctx, findings: Findings, depth: int, flags) -> None:
     """Inline interpreter code and .NET calls of one segment, resolved against the directory the segment runs in:
-    every string literal of writing code (so `cd .claude && python -c "shutil.rmtree('hooks')"` and a bare 'rules'
-    are seen), the literal commands it hands to a process API, and for .NET writes every word of the segment."""
+    every string literal of writing code, the literal commands it hands to a process API, and for .NET writes
+    every word of the segment."""
     entries, stdin_fed = interpreter_code([segment])
     if stdin_fed and upstream:
         codes = [literal for source in upstream for literal in _stdin_literals(source)]
@@ -3346,7 +3087,7 @@ def check_gh(tokens: list, ctx: Ctx, findings: Findings) -> None:
     elif group == "pr" and sub == "merge":
         findings.ask("G6", "`gh pr merge` merges into a protected branch; confirm.")
     elif group == "alias" and sub in ("set", "import"):
-        findings.deny("G8", "`gh alias` could hide a control-plane command from the guard.")
+        findings.deny("H", "`gh alias` could hide a control-plane command from the guard.")
     elif group == "api":
         check_gh_api(rest[gi + 1:], findings)
 
@@ -3433,8 +3174,6 @@ def _protected_delete_target(target: str, ctx: Ctx) -> bool:
     if not raw:
         return False
     path = norm_path(raw, ctx)
-    if any(_writes_protected(candidate, ctx) for candidate in _glob_candidates(path, ctx)):
-        return True
     if re.search(r"[*?\[]", path):
         kept = []
         for part in path.split("/"):
@@ -3448,10 +3187,6 @@ def _protected_delete_target(target: str, ctx: Ctx) -> bool:
     if path == project or project.startswith(path.rstrip("/") + "/"):
         return True
     if re.search(r"(?:^|/)\.git(?:/|$)", path) or short_alias_unresolved(path):
-        return True
-    # The harness and safety directories, and any ancestor of them (.claude, .claude/rules, the project rules/
-    # directory): deleting them removes guard.py, the agents, settings and the safety rule files.
-    if HARNESS_PATH_RE.search(path) or SAFETY_RULE_PATH_RE.search(path) or _protected_ancestor(path, ctx):
         return True
     if re.search(r"(?:^|/)\.(?:claude|codex)/worktrees(?:/|$)", path):
         # In a worktree session (cwd inside .claude/worktrees/<name> or .codex/worktrees/<name>), routine cleanup
@@ -3468,13 +3203,6 @@ def _protected_delete_target(target: str, ctx: Ctx) -> bool:
     return False
 
 
-# Programs that find -exec may run on a protected tree because they only read the files they are given.
-_FIND_EXEC_READ_ONLY = (READ_ONLY_PROGRAMS - {"git", "find"}) | {
-    "file", "stat", "du", "nl", "od", "xxd", "hexdump", "strings", "md5sum", "sha1sum", "sha256sum", "sha512sum",
-    "basename", "dirname", "realpath", "readlink", "test", "[", "true", "false", "get-filehash", "get-item", "gi",
-}
-
-
 def _find_starts(args: list) -> list:
     j = 0
     while j < len(args) and (args[j] in ("-H", "-L", "-P", "-D") or re.match(r"^-O[0-9]*$", args[j])):
@@ -3488,25 +3216,16 @@ def _find_starts(args: list) -> list:
 
 
 def check_find(args: list, ctx: Ctx, findings: Findings) -> None:
-    """find -delete, find -exec/-execdir/-ok of any program that may modify files, and -fprint* outputs, on a
-    repository, .git, worktree, harness or rules tree."""
+    """find -delete and find -exec/-execdir/-ok of a delete program on a repository, .git or worktree tree, and
+    -fprint* outputs."""
     low = [a.lower() for a in args]
-    starts = _find_starts(args)
     execs = [args[k + 1] for k, a in enumerate(low) if a in ("-exec", "-execdir", "-ok", "-okdir") and k + 1 < len(args)]
     outputs = [args[k + 1] for k, a in enumerate(low) if a in ("-fprint", "-fprint0", "-fprintf", "-fls") and k + 1 < len(args)]
     if outputs:
         check_write_targets(outputs, ctx, findings)
     deleting = "-delete" in low or any(progname(p) in DELETE_PROGRAMS for p in execs)
-    # A broker or risk launcher run by find is classified by check_unplaced_launcher (ask) instead.
-    modifying = [p for p in execs if progname(p) not in _FIND_EXEC_READ_ONLY and not _launcher_tool(p)]
-    if not (deleting or modifying):
-        return
-    if any(_protected_delete_target(s, ctx) for s in starts or ["."]):
-        if deleting:
-            findings.deny("G7", "Recursive deletion of a repository, .git or worktree path is blocked.")
-        else:
-            findings.deny("G8", "`find -exec %s` over the repository root, .git, a worktree or a directory that holds "
-                                "harness or safety rule files may modify them and is blocked." % progname(modifying[0])[:40])
+    if deleting and any(_protected_delete_target(s, ctx) for s in _find_starts(args) or ["."]):
+        findings.deny("G7", "Recursive deletion of a repository, .git or worktree path is blocked.")
 
 
 def check_delete(tokens: list, ctx: Ctx, findings: Findings) -> None:
@@ -3554,11 +3273,6 @@ def check_delete(tokens: list, ctx: Ctx, findings: Findings) -> None:
 
 AWS_WRITE_MESSAGE = ("Writing under ~/.aws (config, credentials, CLI aliases) changes what the development profile "
                      "resolves to; AWS configuration is Owner-only. Reading ~/.aws/config stays available.")
-
-
-def in_aws_dir(path_norm: str, ctx) -> bool:
-    aws_dir = aws_dir_of(ctx)
-    return path_norm == aws_dir or path_norm.startswith(aws_dir + "/")
 
 
 REVIEWER_WRITE_MESSAGE = ("This reviewer subagent is read-only: shell writes, deletes, renames, in-place edits and "
@@ -3702,28 +3416,15 @@ def check_reviewer_writes(tokens: list, ctx: Ctx, findings: Findings) -> None:
         findings.deny("M", REVIEWER_WRITE_MESSAGE)
 
 
-def _is_relative_target(target: str) -> bool:
-    text = target.strip().strip("\"'").replace("\\", "/")
-    if not text or text in (".", ".."):
-        return False
-    return not re.match(r"^(?:[A-Za-z]:|/|~|\$|%|\$\{)", text)
-
-
 def check_write_targets(targets: list, ctx: Ctx, findings: Findings) -> None:
+    """Files a shell command writes, deletes, renames or copies over: any file in reviewer mode, ~/.aws (G4)."""
     for target in targets:
         if not target or target.startswith("-"):
             continue
         if ctx.mode == "reviewer" and target.lower() not in REVIEWER_NULL_TARGETS:
             findings.deny("M", REVIEWER_WRITE_MESSAGE)
-        # C3: a relative write after a directory change into .claude or the rules directory that the guard could
-        # not resolve is treated as landing inside that protected directory.
-        if ctx.cwd_state == "protected" and _is_relative_target(target):
-            findings.deny("G8", "A write after `cd` into .claude or the rules directory (which the guard could not "
-                                "resolve) is treated as a protected write; use an explicit path outside them.")
-        path = norm_path(target, ctx)
-        if short_alias_unresolved(path) or short_alias_unresolved(_glob_literal_prefix(path)):
-            findings.deny("G8", "The path uses an 8.3 short name that may stand for a protected file; use the long path.")
-        protected_write_findings(path, ctx, findings)
+        if names_aws_dir(norm_path(target, ctx), ctx):
+            findings.deny("G4", AWS_WRITE_MESSAGE)
 
 
 def _reduce_only_reason_indexes(tokens: list) -> set:
@@ -3815,7 +3516,7 @@ def check_nested_claude(args: list, ctx: Ctx, findings: Findings) -> None:
     """Nested Claude sessions must keep the project hooks, settings and permission checks."""
     low = [a.lower() for a in args]
     if any(t in _CLAUDE_NO_HOOK_FLAGS or t.startswith(("--setting-sources", "--safe-mode=")) for t in low):
-        findings.deny("G8", "Nested Claude sessions without project hooks, settings or permission checks (%s, "
+        findings.deny("H", "Nested Claude sessions without project hooks, settings or permission checks (%s, "
                       "--safe-mode, --setting-sources, --dangerously-skip-permissions) are blocked." % BARE_FLAG)
     for k, token in enumerate(low):
         value = None
@@ -3826,12 +3527,12 @@ def check_nested_claude(args: list, ctx: Ctx, findings: Findings) -> None:
         if value is not None:
             problem = _settings_arg_problem(value, ctx)
             if problem:
-                findings.deny("G8", "`claude --settings`: %s." % problem)
+                findings.deny("H", "`claude --settings`: %s." % problem)
 
 
 # C4 writer coverage. In-place editors, and other programs whose operands or output options name files that are
-# written. Routed to check_write_targets in main/implementer (protected paths) and to check_reviewer_writes in
-# reviewer mode (any non-null path).
+# written. Routed to check_write_targets (~/.aws in every mode) and to check_reviewer_writes in reviewer mode (any
+# non-null path).
 _INPLACE_EDITORS = frozenset({"sed", "perl", "ruby", "awk", "gawk"})
 # Compressors rewrite each operand in place (dropping or adding a suffix in the same directory).
 _COMPRESS_PROGRAMS = frozenset({"gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lz4", "brotli",
@@ -4029,7 +3730,7 @@ def _unzip_parse(args: list) -> tuple:
 
 
 def extra_write_targets(prog: str, tokens: list) -> list:
-    """File targets of the C4 writer programs, for the protected-path check."""
+    """File targets of the C4 writer programs, for check_write_targets."""
     args = tokens[1:]
     nonflag = [a for a in args if not a.startswith("-")]
     if prog == "sort":
@@ -4387,7 +4088,7 @@ def segment_checks(segment: Segment, ctx: Ctx, findings: Findings) -> None:
         if AWS_ENV_NAME_RE.match(name):
             findings.deny("G4", "Setting AWS_PROFILE, AWS key variables or the AWS config and credential provider variables is blocked.")
         if name in CLAUDE_ENV_NAMES:
-            findings.deny("G8", "Setting %s is blocked: it starts Claude without project hooks or settings." % name.upper())
+            findings.deny("H", "Setting %s is blocked: it starts Claude without project hooks or settings." % name.upper())
     free_text = _reduce_only_reason_indexes(tokens)
     aws_dir = aws_dir_of(ctx)
     in_aws = ctx.cwd == aws_dir or ctx.cwd.startswith(aws_dir + "/")
@@ -4396,7 +4097,7 @@ def segment_checks(segment: Segment, ctx: Ctx, findings: Findings) -> None:
             continue
         ctx.path_checks += 1
         if ctx.path_checks > MAX_PATH_CHECKS:
-            findings.deny("G8", "Command is too complex to inspect; split it.")
+            findings.deny("H", "Command is too complex to inspect; split it.")
             break
         if secret_shell_path(norm_path(token, ctx), ctx):
             findings.deny("G3", "Secret files and the ~/.aws directory are blocked; read ~/.aws/config by its full path.")
@@ -4521,7 +4222,7 @@ def check_indirect_targets(segment: Segment, prog: str, args: list, ctx: Ctx, fi
 
 def analyze_shell(command: str, tool: str, ctx: Ctx, findings: Findings) -> None:
     if len(command) > MAX_COMMAND_CHARS:
-        findings.deny("G8", "Command is too long to inspect; split it.")
+        findings.deny("H", "Command is too long to inspect; split it.")
         return
     analyze_command_string(command, ctx, 0, findings, PWSH if tool == "PowerShell" else BASH)
 
@@ -4657,22 +4358,18 @@ def analyze_write(tool: str, ti: dict, ctx: Ctx, findings: Findings) -> None:
         findings.deny("M", "This reviewer subagent is read-only.")
         return
     path = norm_path(raw_path, ctx)
-    rel = project_relative(path, ctx)
-    if short_alias_unresolved(path):
-        findings.deny("G8", "The path uses an 8.3 short name that may stand for a protected file; use the long path.")
     if is_secret_path(path):
         findings.deny("G3", "Creating or editing secret files (.env*, *.pem, *.key, *.pfx, ~/.aws credentials) is blocked.")
-    if in_aws_dir(path, ctx):
+    if names_aws_dir(path, ctx):
         findings.deny("G4", AWS_WRITE_MESSAGE)
-    if FORGERY_PATH_RE.search(path):
-        findings.deny("G2", "Writes under workspace/execution, workspace/risk or workspace/broker are blocked.")
-    for group, rule in content_findings(rel, new_text, ctx.secrets):
-        if group == "G8":
-            before = old_text if old_text is not None else _existing_text(path, raw_path)
-            hook_rx = HOOK_KILL_RE if path.endswith(".json") else HOOK_KILL_ASSIGN_RE
-            if len(hook_rx.findall(new_text)) <= len(hook_rx.findall(before)):
-                continue
-        findings.deny(group, "Blocked content: %s." % rule)
+    # Only a newly added hook-disabling setting blocks file-tool content; the commit gate scans for secrets.
+    for group, rule in content_findings(project_relative(path, ctx), new_text):
+        if group != "H":
+            continue
+        before = old_text if old_text is not None else _existing_text(path, raw_path)
+        hook_rx = HOOK_KILL_RE if path.endswith(".json") else HOOK_KILL_ASSIGN_RE
+        if len(hook_rx.findall(new_text)) > len(hook_rx.findall(before)):
+            findings.deny("H", "Blocked content: %s." % rule)
 
 
 def analyze_monitor(ti: dict, ctx: Ctx, findings: Findings) -> None:
@@ -4690,7 +4387,7 @@ def analyze_monitor(ti: dict, ctx: Ctx, findings: Findings) -> None:
         text = json.dumps(ws, ensure_ascii=False)
         # A WebSocket only receives events, like WebFetch (not in the matcher); only secret values are checked.
         if AWS_KEY_RE.search(text) or PEM_RE.search(text) or SK_RE.search(text) or any(v in text for v in ctx.secrets):
-            findings.deny("G5", "The WebSocket URL carries a secret-looking value.")
+            findings.deny("G3", "The WebSocket URL carries a secret-looking value.")
 
 
 MCP_PREVIEW_START_RE = re.compile(r"^mcp__.+__preview_start$")
@@ -4719,11 +4416,11 @@ def _launch_configurations(ctx: Ctx, findings: Findings):
                 raise ValueError("too large")
             data = json.loads(raw.decode("utf-8", "surrogateescape").lstrip("﻿"))
         except (ValueError, RecursionError):
-            findings.deny("G8", "preview_start: .claude/launch.json cannot be parsed for inspection.")
+            findings.deny("H", "preview_start: .claude/launch.json cannot be parsed for inspection.")
             return None
         items = data.get("configurations") if isinstance(data, dict) else None
         if not isinstance(items, list):
-            findings.deny("G8", "preview_start: .claude/launch.json has no configurations list to inspect.")
+            findings.deny("H", "preview_start: .claude/launch.json has no configurations list to inspect.")
             return None
         configurations += [item for item in items if isinstance(item, dict)]
     return configurations
@@ -4744,7 +4441,7 @@ def analyze_preview_start(ti: dict, ctx: Ctx, findings: Findings) -> None:
         env = configuration.get("env", {})
         if (executable is not None and not isinstance(executable, str)) or not isinstance(args, list) \
                 or not all(isinstance(a, str) for a in args) or not isinstance(env, dict):
-            findings.deny("G8", "preview_start: the launch configuration has fields the guard cannot inspect.")
+            findings.deny("H", "preview_start: the launch configuration has fields the guard cannot inspect.")
             return
         parts = ["%s=%s" % (k, v) for k, v in env.items() if isinstance(k, str) and isinstance(v, str)]
         parts += ([executable] if executable else []) + args
@@ -4753,10 +4450,10 @@ def analyze_preview_start(ti: dict, ctx: Ctx, findings: Findings) -> None:
 
 def analyze_mcp(tool: str, ti, ctx: Ctx, findings: Findings) -> None:
     # Every MCP input, the AWS connector's run_script, call_aws and get_presigned_url included (allowed by Owner
-    # decision 3, changed to B), gets the G5 secret-value scan.
+    # decision 3, changed to B), gets the G3 secret-value scan.
     text = json.dumps(ti, ensure_ascii=False)
     if AWS_KEY_RE.search(text) or PEM_RE.search(text) or SK_RE.search(text) or any(v in text for v in ctx.secrets):
-        findings.deny("G5", "The MCP call carries a secret-looking value.")
+        findings.deny("G3", "The MCP call carries a secret-looking value.")
     # A `command` (the Desktop terminal run_in_terminal types it into the user's PowerShell or login shell) gets
     # the full shell analysis under both dialects.
     command = ti.get("command")
@@ -4767,7 +4464,7 @@ def analyze_mcp(tool: str, ti, ctx: Ctx, findings: Findings) -> None:
             ctx.cwd = ctx.session_cwd = norm_path(cwd, ctx)
             ctx.raw_cwd = cwd if os.path.isabs(os.path.expanduser(cwd)) else os.path.join(ctx.raw_cwd, cwd)
         if len(command) > MAX_COMMAND_CHARS:
-            findings.deny("G8", "Command is too long to inspect; split it.")
+            findings.deny("H", "Command is too long to inspect; split it.")
         else:
             analyze_command_string(command, ctx, 0, findings, None)
     if MCP_PREVIEW_START_RE.match(tool):

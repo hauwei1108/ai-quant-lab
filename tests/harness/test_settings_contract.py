@@ -99,25 +99,13 @@ CLI_LAUNCHERS = {
     "risk": ("risk.cmd", "./risk.cmd", "python tools/risk/bin/risk.py", "python -m tools.risk.bin.risk"),
 }
 PS_ONLY_LAUNCHERS = {"broker": (".\\broker.cmd",), "risk": (".\\risk.cmd",)}
-# Environment variables whose assignment is denied by anchored rules (guard G4 and G8 cover every spelling).
+# Environment variables whose assignment is denied by anchored rules (guard G4 and H cover every spelling).
 ENV_DENY_NAMES = ("AWS_PROFILE", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_ROLE_ARN",
                   "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
                   "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
                   "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SHELL_PREFIX")
 
 REQUIRED_ASK = [
-    "Edit(/CLAUDE.md)",
-    "Edit(/.claude/settings*.json)",
-    "Edit(/.claude/hooks/**)",
-    "Edit(/.claude/agents/**)",
-    "Edit(/rules/experimental-paper-entry.md)",
-    "Edit(/rules/experimental-paper-fast-path.md)",
-    "Edit(/rules/tmf-multi-day-paper-1.0.0.yaml)",
-    "Edit(/rules/*risk-policy*)",
-    "Edit(/rules/paper-broker-policy*)",
-    "Edit(/workspace/context/**)",
-    "Edit(/workspace/releases/**)",
-    "Edit(/.github/workflows/**)",
     "Bash(gh workflow run cloud-deploy*)",
     "Bash(gh workflow run paper-release*)",
     "Bash(gh workflow run dashboard-release*)",
@@ -131,12 +119,16 @@ REQUIRED_ASK = [
     "mcp__Claude_Browser__preview_start",
 ]
 
-# Owner decision 8 (workspace/decisions/2026-10-18-claude-code-harness.md): editing the safety rule files asks.
-# Shell writes, deletes and renames of the same files are denied by guard G8 (tests/harness/test_guard.py).
-SAFETY_RULE_FILES = ("/rules/security.md", "/rules/decision-change-control.md",
-                     "/.claude/rules/trading-safety-code.md", "/.claude/rules/paper-runtime.md")
+# Owner-approved lighter harness (workspace/decisions/2026-10-19-lighter-harness.md): these file-edit ask rules
+# were retired on purpose and stay retired.
 FILE_EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
-REQUIRED_ASK += ["%s(%s)" % (tool, path) for path in SAFETY_RULE_FILES for tool in FILE_EDIT_TOOLS]
+REMOVED_ASK_PATHS = (
+    "/CLAUDE.md", "/.claude/settings*.json", "/.claude/hooks/**", "/.claude/agents/**", "/.claude/managed/**",
+    "/rules/experimental-paper-entry.md", "/rules/experimental-paper-fast-path.md",
+    "/rules/tmf-multi-day-paper-1.0.0.yaml", "/rules/*risk-policy*", "/rules/paper-broker-policy*",
+    "/rules/security.md", "/rules/decision-change-control.md", "/.claude/rules/trading-safety-code.md",
+    "/.claude/rules/paper-runtime.md", "/workspace/context/**", "/workspace/releases/**", "/.github/workflows/**",
+)
 
 # Owner decision 3 changed to B (workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md): the
 # AWS MCP connector execution tools are allowed, so no deny or ask rule may name them.
@@ -551,15 +543,17 @@ class SettingsContractTests(unittest.TestCase):
                 for tool in AWS_MCP_EXECUTION_TOOLS:
                     self.assertNotRegex(tool, pattern, "%s rule %s names an allowed AWS MCP tool" % (kind, rule))
 
-    def test_safety_rule_files_ask_for_every_file_edit_tool(self):
+    def test_lighter_harness_removed_the_file_edit_ask_rules(self):
         ask = self.permissions["ask"]
-        for path in SAFETY_RULE_FILES:
-            self.assertTrue((REPO / path.lstrip("/")).is_file(), path)
+        for path in REMOVED_ASK_PATHS:
             for tool in FILE_EDIT_TOOLS:
-                self.assertIn("%s(%s)" % (tool, path), ask)
-            for kind in ("deny", "allow"):
-                for rule in self.permissions[kind]:
-                    self.assertNotIn(path, rule, "%s rule %s also names %s" % (kind, rule, path))
+                self.assertNotIn("%s(%s)" % (tool, path), ask)
+        # The remaining file-edit ask rule guards the program preview_start runs.
+        file_rules = [rule for rule in ask if rule.startswith(tuple(tool + "(" for tool in FILE_EDIT_TOOLS))]
+        self.assertEqual(file_rules, ["Edit(/.claude/launch.json)"])
+        # Broker and Risk evidence paths keep their deny rules.
+        for rule in ("Edit(/**/workspace/execution/**)", "Edit(/**/workspace/risk/**)", "Edit(/**/workspace/broker/**)"):
+            self.assertIn(rule, self.permissions["deny"])
 
     def g0_samples(self) -> list:
         """(tool, command) pairs the guard allows or never objects to: G0 forms, chained run lookups, reads."""

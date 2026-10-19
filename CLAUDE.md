@@ -1,4 +1,4 @@
-<!-- 每條規則的理由與執行者：workspace/decisions/2026-10-18-claude-code-harness.md。行數、字數與禁用字由 tests/harness 強制；新教訓改成 hook、測試、skill 或 path rule，不在本檔加段落。 -->
+<!-- 每條規則的理由與執行者：workspace/decisions/2026-10-18-claude-code-harness.md 與 2026-10-19-lighter-harness.md。行數、字數與禁用字由 tests/harness 強制；新教訓改成 hook、測試、skill 或 path rule，不在本檔加段落。 -->
 
 # AI Quant Lab
 
@@ -19,7 +19,7 @@ Owner 個人的台指期量化交易平台：Go Runtime 在 AWS，Python CLI 在
 ## 工作方式
 
 - 開工先用一句話定下目標、對象與可觀察的完成條件，完成只對照原目標，不得事後改寫。編譯、測試、綠燈只證明各自那一層；沒走過的層寫 `not_observed`；證據不足或矛盾寫 `UNKNOWN`。
-- 非瑣碎的修改、建置、部署或新研究批次：先用 `plan-change` 在 plan mode 提方案，Owner 核准後才動手；核准範圍內的細節不重問。
+- 大變更先用 `plan-change` 在 plan mode 提方案，Owner 核准後才動手：新功能、架構或共享契約變更、部署或 Paper 切換、交易／Risk／Broker 行為改變、新研究批次。小修正、文件、測試與既有契約內的重構直接做；核准範圍內的細節不重問。
 - 只做「不做就達不到完成條件」的工作。出現整段新工作、設計改變或明顯超時，先停相依部分再問。旁支問題開 GitHub issue。
 - 問 Owner：白話、一次一題，說明為什麼問、各答案的差別與你的建議；看不懂就用具體情境重問。Repo、Git、工具查得到的不要問。
 - Owner 決定：市場／商品範圍、資金與 Risk 上限、Paper／Live 權限、Broker、外部契約、正式部署、排程、重大架構、不可逆遷移（`rules/decision-change-control.md`）。
@@ -34,7 +34,7 @@ Owner 個人的台指期量化交易平台：Go Runtime 在 AWS，Python CLI 在
 - 不得混入、覆寫、reset 或刪除他人、其他 Agent 或排程的並行變更。
 - `rules/` 是 Runtime 讀取的政策資料；其中 `experimental-paper-entry.md`、`experimental-paper-fast-path.md`、`tmf-multi-day-paper-1.0.0.yaml` 綁定 SHA，只隨新 Paper Release 修改。
 - Owner 指令：`/deploy`、`/live-readiness`、`/standards-spec-review`。
-- 改到 Risk、Broker、執行、Paper 控制、部署路徑、GitHub workflow 或秘密時，回報完成前先跑 `safety-reviewer` 子 Agent；有界 Paper 修復與一般安全路徑以它算獨立檢查。完整 Operational Release、正式 Strategy Qualification 與 Live 相關工作，需要寫程式 session 以外的檢查（Owner 本人或 Owner 啟動的獨立審查），對照見 `paper-ops`。
+- 改到 Risk、Broker、Execution 或 Paper 控制時，回報完成前先跑 `safety-reviewer` 子 Agent。寫程式 session 以外的檢查（Owner 本人或 Owner 啟動的獨立審查）只用於 Live 相關工作與 Go Paper 首次接手；其他變更靠測試。對照見 `paper-ops`。
 
 ## 指令
 

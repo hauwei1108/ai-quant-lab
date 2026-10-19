@@ -40,5 +40,5 @@
 
 - 歷史 Validation 通過不等於 Experimental Paper 資格。進入 Paper 依 `rules/experimental-paper-entry.md`、`rules/experimental-paper-fast-path.md` 與 `paper-ops` skill；`rejected` 或 `needs_revision` 不得進入。`provisional_paper` 准入不是 Qualification。
 - Experimental Paper Qualification 另需授權資本、實際候選契約、確定性 Signal Runtime、Paper Broker 與對帳能力，由 Validation 與 Portfolio 依活動 Mandate 及全部 Tool Gate 共同建立；Validation 不得單獨批准 Paper。它在 Mandate 下由 Agent 自主建立（`rules/strategy-lifecycle.md`），不是正式 Strategy Qualification，不需要寫程式那個 session 以外的檢查。
-- 正式 Strategy Qualification（`paper-ops` 分流表中需要完整 Operational Release 的那一列）依 Owner 決定 7（`workspace/decisions/2026-10-18-claude-code-harness.md`），還需要寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查。`strategy-validator` 的結論是這項檢查的輸入，不單獨構成正式 Strategy Qualification。
+- 正式 Strategy Qualification（`paper-ops` 分流表中需要完整 Operational Release 的那一列）的獨立證據檢查由 `strategy-validator` 子 Agent 執行，對照見 `paper-ops`；依 Owner 2026-10-19 決定（`workspace/decisions/2026-10-19-lighter-harness.md`），寫程式那個 session 以外的檢查只用於 Live 相關判斷與 Go Paper 首次接手。`strategy-validator` 的結論不單獨構成正式 Strategy Qualification。
 - Validation 不決定資金或委託。Live Evidence Sufficiency 與就緒判定由 Owner 以 `/live-readiness` 執行；Validation 只能共同提出 `recommend_first_live` 建議，不得批准或啟用 Live、入金或提高絕對風險上限。

@@ -28,17 +28,19 @@ effort: xhigh
 - 不得加重流程：已知但不突破五條安全線的問題、通知送達 `UNKNOWN`、非相關測試失敗、非本策略 Exposure 的平台能力，都不擋 Paper；記錄後繼續。
 - 上述兩份 rules 檔綁定 SHA，只隨新 Paper Release 修改。本 skill 不重述其條文，衝突時以它們為準。
 
-## 獨立檢查對照（Owner 2026-10-18 決定 7）
+## 獨立檢查對照（Owner 2026-10-19 決定，修訂 2026-10-18 決定 7）
 
-`rules/experimental-paper-fast-path.md` 所稱「未修改受測物的獨立人員／Agent」，以及安全路徑修改需要的獨立檢視，一律依下表：
+`rules/experimental-paper-fast-path.md` 所稱「未修改受測物的獨立人員／Agent」，以及安全路徑修改需要的獨立檢視，一律依下表（理由見 `workspace/decisions/2026-10-19-lighter-harness.md`）：
 
 | 變更 | 算數的獨立檢查 |
 | --- | --- |
 | 既有範圍內的有界 Paper 修復，包含取消、歸零、對帳、冪等或安全證據 | `safety-reviewer` 子 Agent |
-| 一般安全路徑修改：Risk、Broker、Execution、Reconciliation、Paper 控制、部署／回滾、GitHub workflow、秘密，而且不命中 [operational-release.md](references/operational-release.md)「何時適用」任一條件。改變正式排程、Runtime 身分、部署或恢復行為的修改屬於下一列，除非它符合第一列的有界修復 | `safety-reviewer` 子 Agent |
-| 完整 Operational Release | 寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`） |
-| 正式 Strategy Qualification（不含 Mandate 下由 Agent 自主建立的 Experimental Paper Qualification，見 `rules/strategy-lifecycle.md`） | 同上 |
+| Risk、Broker、Execution、Reconciliation 或 Paper 控制的修改（含部署、回滾、排程與恢復 Paper 的路徑） | `safety-reviewer` 子 Agent |
+| 完整 Operational Release | `safety-reviewer` 子 Agent（Go Paper 首次接手除外，見下列） |
+| 正式 Strategy Qualification（不含 Mandate 下由 Agent 自主建立的 Experimental Paper Qualification，見 `rules/strategy-lifecycle.md`） | `strategy-validator` 子 Agent 的證據檢查；涉及 Paper 控制程式時另加 `safety-reviewer` |
+| Go Paper 首次接手 | 寫程式那個 session 以外的檢查：Owner 本人，或 Owner 另外啟動的獨立審查（例如 `/code-review ultra`） |
 | 任何 Live 相關工作 | 同上；Live 最終批准由 Owner 親自執行 |
+| 其他變更（文件、測試、一般程式與工具） | 目標測試，不另找審查 |
 | 單日 Trial 候選（`ops paper-trial prepare --builder … --qa-owner …`） | `--builder` 填建置候選的 session；`--qa-owner` 填實際核對 `paper-candidate-verify` 六情境結果並執行 `qa-finalize` 的一方：`safety-reviewer`（附其審查紀錄）或 Owner 本人。只把同一 session 換個名稱填入不算獨立 |
 
 - 交給 `safety-reviewer` 的只有：diff 範圍、目標與完成條件、已跑測試的原始結果。不得替它選結論、降低門檻或要求忽略失敗情境。
