@@ -118,8 +118,8 @@ AWS 批次依序收集隔離 native lifecycle、唯讀真實 Broker Snapshot、�
 
 手動 `paper-portfolio invalidate-review-source` 會返回原覆盤及後續最多四份覆盤的修訂 ID、缺證與 `notification_due`；執行者須檢查並向 Owner 回報這份輸出。這項手動更正不自行寄送 SNS；例行 07:45 覆盤的缺證與重複疑點仍由 Host 的既有 SNS 通知處理。沒有活動選擇、夜盤觀察、時窗內 ledger 變動或持倉的安全停用日會略過，不每天製造缺證告警。
 
-正式 Portfolio Program 與新 Runtime exact digest 一起切換成功後，`paper-review-enable` 才能啟用獨立 review timer。Host 在啟用前核對指定 Release、活動 Program、Paper health、無待處理委託與 Live stopped；失敗保持 timer 關閉。這個固定 SSM 動作只啟用覆盤，不變更交易 timers 或交易權限。
-計畫性 `paper-daily-migrate` 在替換映像前暫停 review timer；成功後由 `paper-review-enable` 明確恢復。若切換失敗並回滾，遷移流程先恢復原映像與 Context，再恢復原 review timer 的 `enabled`／`active` 或 `disabled`／`inactive` 狀態。一般安全停用仍保留 review timer，讓次晨可產生缺證覆盤。
+正式 Portfolio Program 與新 Runtime exact digest 一起切換成功後，`paper-review-enable` 才能啟用獨立 review timer。Host 在啟用前核對指定 Release、活動 Program、Paper health、無待處理委託與 Live stopped；失敗保持 timer 關閉。這個固定 SSM 動作只啟用覆盤，不變更交易 timers 或交易權限。Go 控制器尚未實作 `review-enable`，在移植完成前此路由 fail closed，review timer 保持關閉。
+計畫性 `paper-daily-migrate` 與原本在跑的成對 Upgrade 在替換映像前暫停 review timer；成功後不自動恢復，只能由 `paper-review-enable` 明確恢復（`internal/papercontrol/migration.go`、`deployment_upgrade.go`）。`KeepPaused` 成功與已知失敗的回滾，會恢復原 review timer 的 `enabled`／`active` 或 `disabled`／`inactive` 狀態。一般安全停用仍保留 review timer，讓次晨可產生缺證覆盤。
 每日盤前 Selector 依 `tmf-daily-2.1.0`，只用前一完整 TX 日盤建立 TMF 的 Bull／Bear／Sideway 與 Low／Normal／High 狀態，再於原有 frozen roster 與各策略硬 Gate 內選一個策略或 cash。TX 資料缺漏、過期、衝突、不是精確前一交易日或沒有策略符合時一律 cash；盤中不得換策略，Risk、Broker、成本、停損與 Live 邊界不變。
 
 盤前選擇被正式接受後，獨立且可重試的 one-shot worker 以同一 `tmf-daily-2.1.0` 做 deterministic audit。Worker 先以已接受 proposal 的原始 bytes 綁定 canonical Runtime SQLite，再把 `market.regime-shadow` 鏡像至 Operation Log；重試只重用同一 canonical Evidence。原接受命令不等待 audit；沒有新增 timer 或排程。Audit 的 `observed`／`not_observed` 都不修改已接受決策、策略資格、Risk、Broker、委託、部位、歸零、對帳或 Live。
@@ -139,7 +139,7 @@ Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broke
 
 ## 按需基礎設施變更
 
-需要修改 `deploy/aws/template.yaml` 時，Agent 只使用開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO。超出開發用憑證權限的變更，在全自動 OIDC 基礎設施 workflow 落地前沒有可用路徑，一律 fail closed（`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）：
+需要修改 `deploy/aws/template.yaml` 時，Agent 只使用開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO。超出開發用憑證權限的變更，在全自動 OIDC 基礎設施 workflow 落地前沒有可用路徑，一律 fail closed（`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）。唯一例外是首次 Go 接管的成對 change set，由 Owner 在 AWS Console 執行（`workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1，見文末「首次 Go 接管」段落）：
 
 1. 確認開發用憑證身分、目標 Region、主 Stack 狀態與工作樹版本。
 2. 以 AWS CLI 驗證 Template，建立具唯一名稱的 CloudFormation change set；不得直接跳過預覽更新 Stack。
@@ -217,10 +217,14 @@ Paper 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；
 
 `component=host-control` 只驗證並產生可重現包。正式發布先上傳 `infrastructure/host-control/<sha>.tar.gz`，再以同 SHA 的 `HostControlBundleSHA256` 建立、檢查 CloudFormation change set。Installer 保存原 bytes、模式、owner 及不存在狀態，替換失敗復原；完全相同 bytes／unit 的後續 association 不得再次暫停活動 Paper。
 
-首次 Go 接管須同時更新 Host 與 Runtime。先準備 exact image、同權限 candidate、隔離驗證與原活動 binding，再把固定七欄位升級請求上傳 `paper-controls/<request>.json`，由 `PairedPaperUpgradeRequestKey`／`PairedPaperUpgradeRequestSHA256`／`PairedPaperUpgradeMode=apply` 綁定同一 change set。請求包含 `paper_upgrade_schema_version=1`、`expected_before`、`target`、`host_bundle_sha256`、`issued_at`、`expires_at`、`night_input_date`；兩個 binding 均含 Release／image／Context／Program，apply 效期最多三十分鐘。
+首次 Go 接管須同時更新 Host 與 Runtime。先準備 exact image、同權限 candidate、隔離驗證與原活動 binding，再把固定七欄位升級請求上傳 `paper-controls/<request>.json`，由 `PairedPaperUpgradeRequestKey`／`PairedPaperUpgradeRequestSHA256`／`PairedPaperUpgradeMode=apply` 綁定同一 change set。請求包含 `paper_upgrade_schema_version=1`、`expected_before`、`target`、`host_bundle_sha256`、`issued_at`、`expires_at`、`night_input_date`；兩個 binding 均含 Release／image／Context／Program，apply 效期最多三十分鐘，而且整個 Upgrade 必須在效期內完成，逾期視為已知失敗並回復。Go 實作是 `internal/papercontrol` 的 `deployment_upgrade.go`（apply）、`deployment_activation.go`、`install_paired.go` 與 `deployment_recover.go`（recover）。
 
-此成對 change set **必須以 `aws cloudformation execute-change-set --disable-rollback` 執行**。Go transaction 負責已知失敗的成對回復；CloudFormation 不得在未知 mutation 後自動覆蓋新 Host。未知時維持失敗 Stack、Gate 與原 pending，使用同一原請求及 `PairedPaperUpgradeMode=recover` 查核原程序／容器世代已停止後安全收尾，不重送 create／admit／activate。恢復可能只得到 `paused`，仍須依原 `paper_was_active` 完成安全 resume。一般 release、daily migration 與 Trial switch 的未知結果用 Owner main 的 `paper-release-recover`，`object_key` 為該原 pending 的 exact digest；不得藉此建立新 Context 或權限。一般同入口重試不能繞過尚未提交的 mutation，只能由正式恢復查核收尾。
+這個 change set 會更新 SSM Association 與 Document，超出開發用憑證邊界。依 `workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1，Agent 準備請求、建立並檢查 change set 與操作手冊；Owner 在 AWS Console 執行 apply 與 cleanup，只有需要復原時才執行 recover。Agent 不以開發用憑證執行、回滾或取消主 Stack 的更新。
 
-啟用前完成的 Go 恢復證據及正式 commit 邊界必須可持久判別。啟用後只剩備份清理失敗時，保留已驗證 target 的風控，不因清理失敗切回舊版；後續僅清理自有備份，不能恢復 Owner 後來手動暫停的 timer。成功後移除短期請求與已不再被 Stack 引用的暫存物，清空 paired request parameters；保留目前正式 Host bundle。
+此成對 change set **必須停用自動回滾執行**（CLI 的 `aws cloudformation execute-change-set --disable-rollback`，Console 的「保留成功佈建的資源」）。Go transaction 負責已知失敗的成對回復；CloudFormation 不得在未知 mutation 後自動覆蓋新 Host。未知時維持失敗 Stack、Gate 與原 pending，使用同一原請求及 `PairedPaperUpgradeMode=recover` 查核原程序／容器世代已停止後安全收尾，不重送 create／admit／activate。恢復可能只得到 `paused`，仍須依原 `paper_was_active` 完成安全 resume。一般 release、daily migration 與 Trial switch 的未知結果用 Owner main 的 `paper-release-recover`，`object_key` 為該原 pending 的 exact digest；不得藉此建立新 Context 或權限。一般同入口重試不能繞過尚未提交的 mutation，只能由正式恢復查核收尾。
+
+Upgrade 以 `paper_was_active` 決定終態：原本在跑時成功後啟用目標的完整 timer set；原本已暫停（包括 Owner 手動暫停）時保持暫停。成功的 Upgrade 不恢復 review timer，要另經 `paper-review-enable`。
+
+啟用前完成的 Go 恢復證據及正式 commit 邊界必須可持久判別。啟用後只剩備份清理失敗時，保留已驗證 target 的風控，不因清理失敗切回舊版；後續僅清理自有備份，不能恢復 Owner 後來手動暫停的 timer。切換是單向的：成功後 Go 清除自己的復原身分，`recover` 不能再執行，沒有退回舊 Bash Host 的路徑；舊 bundle 與 image 保留在 AWS，但不是自動退回路徑（決定 4）。成功後移除短期請求與已不再被 Stack 引用的暫存物，清空 paired request parameters；保留目前正式 Host bundle。
 
 人工指定單日不交易：`paper-strategy-switch` 使用 `selection_mode=manual`、`strategy=cash` 與目標 `trial_date`，08:15 前寫入 SQLite；當日跳過 AI 與 Signal 計算，翌日恢復預設 AI 選擇。

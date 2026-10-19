@@ -214,6 +214,9 @@ CLOUD_OPERATIONS_ACTIONS = {
     "agent-paper-rehearse": ASK,
     "paper-portfolio-rehearse": ASK,
     "paper-portfolio-recover": ASK,
+    # Go `recover-release <exact digest>`: finishes one unknown release/migration/Trial-switch result;
+    # the workflow itself requires the Owner as actor and main as ref.
+    "paper-release-recover": ASK,
     "paper-daily-prepare": ASK,
     "paper-daily-migrate": ASK,
     "paper-strategy-switch": ASK,
@@ -222,10 +225,6 @@ CLOUD_OPERATIONS_ACTIONS = {
     "paper-candidate-verify": ASK,
     "paper-candidate-finalize": ASK,
     "agent-paper-trial-deactivate": G0,
-    "agent-paper-prepare-release": ASK,
-    "agent-paper-rehearse-premarket-input": ASK,
-    "agent-paper-rehearse-intraday-input": ASK,
-    "agent-paper-activate": ASK,
     "agent-paper-deactivate": G0,
     "agent-paper-safe-close": G0,
     "agent-paper-prepare-premarket-input": ASK,
@@ -265,7 +264,8 @@ INLINE_CLI_ASK_RE = re.compile(r"['\"](?:%s)['\"]" % "|".join(sorted(
     re.escape(k) for table in (BROKER_SUBCOMMANDS, RISK_SUBCOMMANDS) for k, v in table.items() if v == ASK)))
 INLINE_CLI_ANY_RE = re.compile(r"['\"](?:%s)['\"]" % "|".join(sorted(
     re.escape(k) for table in (BROKER_SUBCOMMANDS, RISK_SUBCOMMANDS) for k in table)))
-# deploy/host/aiql-agent-paper accepts only one exact Replay order id for the cancel-only recovery.
+# The Go Host (internal/papercontrol/replay.go, replayClientID) accepts only one exact Replay order id
+# for the cancel-only recovery.
 RECOVERY_ORDER_ACTION = "agent-paper-recovery-order"
 RECOVERY_ORDER_KEY_RE = re.compile(r"agent-paper-replay-[0-9]{8}-[a-z0-9]{6,24}-(?:entry|exit)")
 

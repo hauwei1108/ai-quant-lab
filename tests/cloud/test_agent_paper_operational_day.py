@@ -101,8 +101,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertEqual(current_scope["authority"]["maximum_switches_per_day"], 0)
         self.assertIn("agent_strategy_selection", current_scope["out_of_scope"])
 
-        # This test also runs inside the image build, where .claude is
-        # dockerignored, so it may only read files present in that context.
+        # Runtime policy lives in rules/; the development harness (.claude,
+        # dockerignored from the image) is never the source for these checks.
         for path in (
             "rules/README.md",
             "rules/experimental-paper-entry.md",

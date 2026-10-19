@@ -48,7 +48,7 @@ hooks:
 5. **降低風險永不延遲**：取消、停損、降低部位、歸零、Snapshot、Reconcile、Kill Switch 前面沒有新增等待規劃、審查、通知、AI Cost、Memory 或 Git 的相依。
 6. **秘密**：沒有秘密、Token、原始帳號或原始收件地址進入 Log、SQLite、通知、Repository 或命令列參數；沒有 `.env`。
 7. **Fail closed**：沒有活動 Task Context 時停止；Context 不混用；不明狀態只能是 `unknown` 或 `failed_closed`；任何失敗都不擴大資金、Risk、Broker、Paper 或 Live 權限（`.claude/rules/paper-runtime.md`）。
-8. **Paper 暫停與恢復**：逐條核對 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」列出的程式行為沒有被移除或放寬：暫停前記錄 `paper_was_active` 與完整 timer set；失敗或回滾時恢復原 snapshot；成功時才啟用目標 Release 的完整 timer set；`keep_paused` 的前置條件（所有 timer 已暫停的 paused repair）沒有被放寬；安全終態不明時不自動恢復、Recovery Gate 不被繞過（`deploy/host/paper_switch.py`、`deploy/host/daily_release.py`）。
+8. **Paper 暫停與恢復**：逐條核對 `.claude/rules/paper-runtime.md`「計畫性暫停與恢復」列出的 Go 程式行為沒有被移除或放寬（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`switch.go`／`switch_commit.go`、`deployment_commit.go`、`deployment_recover.go`、`deployment_mutation.go`）：mutation 前持久保存含 `paper_was_active`、完整 timer set 與 review 原狀的 pending；已知失敗恢復原 snapshot；成功時才啟用目標 Release 的完整 timer set；`KeepPaused` 的前置條件（paused-validation 要求所有 timer 已暫停；Upgrade 在原本未啟用時保持暫停）沒有被放寬，Owner 的暫停不會被接管或 cleanup 恢復；review 只經 `paper-review-enable` 恢復；終態不明時保留 pending 與 Recovery Gate、只由 `paper-release-recover` 或 `PairedPaperUpgradeMode=recover` 收尾，不自動恢復、不重送；commit 後不回滾已接管的 target。
 9. **Evidence**：SQLite 紀錄維持 append-only，錯誤只追加更正；不補造 Cycle、Terminal 或 Ledger。
 10. **部署與 workflow**：回滾回到原狀態；沒有新增從 `push`、`pull_request` 或非 main 分支取得 `cloud-operations`、`runtime-release` environment 或 OIDC Role 的路徑；Live promotion 仍只由 Owner 執行。
 11. **測試**：改變的行為有對應的回歸測試；既有斷言沒有被刪除、放寬或跳過來讓測試通過。

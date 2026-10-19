@@ -214,7 +214,7 @@ class CommandCoverageTests(unittest.TestCase):
     def test_cloud_operations_actions(self):
         path = REPO / ".github" / "workflows" / "cloud-operations.yml"
         names = cloud_operations_actions(path)
-        self.assertGreaterEqual(len(names), 33, names)
+        self.assertGreaterEqual(len(names), 30, names)
         self.assertEqual(names, cloud_operations_options_fallback(path.read_text(encoding="utf-8")))
         self.assert_same(names, self.guard.CLOUD_OPERATIONS_ACTIONS, "cloud-operations actions")
 

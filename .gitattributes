@@ -51,7 +51,7 @@ tests/cloud/test_agent_paper_handoff.py -text
 cmd/quant-cloud-runtime/main.go -text
 deploy/container/Dockerfile -text
 deploy/aws/template.yaml -text
-deploy/host/aiql-agent-paper text eol=lf
+deploy/host/aiql-paper-tools text eol=lf
 deploy/host-broker/gateway.py -text
 go.mod -text
 go.sum -text

@@ -12,7 +12,7 @@
 
 - 送單、取消、成交、持倉、停損、強制歸零或 Reconciliation 行為改變。
 - Risk Policy、Authorization 或 Broker Adapter 行為改變。
-- 正式 Scheduler、Runtime 身分、部署或恢復行為改變（例如改變 `deploy/host/daily_release.py`、`deploy/host/paper_switch.py` 的暫停、恢復或回滾行為，或新增、啟用正式排程）。
+- 正式 Scheduler、Runtime 身分、部署或恢復行為改變（例如改變 Go 編排器 `internal/papercontrol` 的暫停、切版、恢復或回滾行為，或新增、啟用正式排程）。
 - Paper／Live 權限或資金風險改變。
 - 正式 Strategy Qualification、未單獨完成 Paper 的策略、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限或任何 Live 相關工作。這些不得使用 Experimental Paper 例外。
 
