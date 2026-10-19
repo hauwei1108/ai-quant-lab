@@ -93,28 +93,23 @@ type TimerSpec struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 
-// Timers is derived from the approved Plan; deploy/aws/template.yaml must not
-// carry a second hand-written schedule.
+// Timers renders only the retained single-day Trial schedule. Normal Paper
+// callers must use PortfolioTimers; retired normal timers cannot be generated.
 func (p Plan) Timers() ([]TimerSpec, error) {
-	if err := p.validate(p.trial); err != nil {
+	if !p.trial {
+		return nil, ErrPlanInvalid
+	}
+	if err := p.validate(true); err != nil {
 		return nil, err
 	}
 	clock := func(value ClockTime) string {
 		return fmt.Sprintf("Mon..Fri *-*-* %02d:%02d:00 Asia/Taipei", value.Hour, value.Minute)
 	}
 	units := []string{
-		"aiql-agent-paper-decision-premarket",
-		"aiql-agent-paper-session",
-		"aiql-agent-paper-decision-intraday",
-		"aiql-agent-paper-eod",
-	}
-	if p.trial {
-		units = []string{
-			"aiql-qualified-paper-trial-decision-premarket",
-			"aiql-qualified-paper-trial-session",
-			"aiql-qualified-paper-trial-decision-intraday",
-			"aiql-qualified-paper-trial-eod",
-		}
+		"aiql-qualified-paper-trial-decision-premarket",
+		"aiql-qualified-paper-trial-session",
+		"aiql-qualified-paper-trial-decision-intraday",
+		"aiql-qualified-paper-trial-eod",
 	}
 	sessionMinutes := (p.Phases.Close.IndependentSafetyAt.Hour*60 + p.Phases.Close.IndependentSafetyAt.Minute) - (p.Phases.Session.StartAt.Hour*60 + p.Phases.Session.StartAt.Minute) + p.Operation.SessionTimeoutGraceMinutes
 	return []TimerSpec{

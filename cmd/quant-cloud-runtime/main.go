@@ -51,6 +51,9 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 }
 
 func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer) (exitCode int) {
+	if len(arguments) > 0 && arguments[0] == "paper-control" {
+		return runPaperControl(arguments[1:], stdin, stdout, stderr)
+	}
 	if len(arguments) == 0 {
 		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|paper-day <action>|paper-portfolio <action>")
 		return 2
@@ -76,7 +79,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		arguments = append([]string{command}, arguments[2:]...)
 	} else if command == "paper-portfolio" {
-		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-session": true, "status": true, "observe-night-signal": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
+		actions := map[string]bool{"exchange-date": true, "rehearse-open": true, "open": true, "open-daily": true, "recover": true, "reconcile": true, "poll-risk": true, "close-day": true, "close-all": true, "flat-proof": true, "close-session": true, "status": true, "observe-night-session": true, "invalidate-review-source": true, "daily-review": true, "record-night-diagnostic": true}
 		if len(arguments) < 2 || !actions[arguments[1]] {
 			fmt.Fprintln(stderr, "Paper portfolio action is invalid")
 			return 2
@@ -133,9 +136,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	portfolioSelectionContext := flags.String("selection-context", "", "active daily strategy selection Context JSON")
 	portfolioSession := flags.String("session", "", "portfolio trading session: day or night")
 	portfolioCloseReason := flags.String("close-reason", "", "strategy_exit, session_end, or safety_flatten")
-	portfolioSignalSide := flags.String("signal-side", "", "validated night signal: flat, long, or short")
-	portfolioSignalDate := flags.String("signal-date", "", "physical date of the night signal")
-	portfolioSourceSHA := flags.String("source-sha256", "", "SHA-256 of the validated night signal")
 	portfolioResultSHA := flags.String("result-sha256", "", "SHA-256 of a successful session result")
 	portfolioSourceEventHash := flags.String("source-event-hash", "", "canonical event hash to invalidate for research review")
 	portfolioCorrectionReason := flags.String("correction-reason", "", "bounded research source correction reason")
@@ -147,7 +147,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 	var operationSQLite *operationlog.SQLiteRecorder
 	var operationFailure error
 	operationRecorder := operationlog.Recorder(operationlog.NewJSONRecorder(stderr))
-	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
+	logPortfolio := command == "paper-portfolio" && dispatchCommand != "portfolio-status" && dispatchCommand != "flat-proof" && dispatchCommand != "exchange-date" && dispatchCommand != "rehearse-open" && dispatchCommand != "record-night-diagnostic"
 	if (command == "paper-day" && dispatchCommand != "timeline" || logPortfolio) && *environment == cloudruntime.EnvironmentPaper {
 		path := *operationLogPath
 		if path == "" {
@@ -232,9 +232,6 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 				return 2
 			}
 			activeRegime, proposalBytes = proposal.Regime, raw
-		} else if *environment == cloudruntime.EnvironmentPaper {
-			fmt.Fprintln(stderr, "Regime shadow requires the accepted premarket proposal")
-			return 2
 		}
 		var shadow paperday.RegimeShadowObservation
 		canonicalReplay := false
@@ -243,6 +240,21 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			if openErr != nil {
 				fmt.Fprintln(stderr, "Regime shadow canonical SQLite is unavailable")
 				return 1
+			}
+			if *proposalPath == "" {
+				accepted, found, readErr := store.AcceptedDailyDecision(ctx, *tradingDateValue, agentpaper.PhasePremarket)
+				var proposal agentpaper.DailyProposal
+				decoder := json.NewDecoder(bytes.NewReader(accepted.ProposalBytes))
+				decoder.DisallowUnknownFields()
+				var trailing any
+				if readErr != nil || !found || len(accepted.ProposalBytes) == 0 || len(accepted.ProposalBytes) > 32*1024 || decoder.Decode(&proposal) != nil || decoder.Decode(&trailing) != io.EOF || proposal.SchemaVersion != 1 || proposal.TradingDate != *tradingDateValue || proposal.Phase != agentpaper.PhasePremarket {
+					_ = store.Close()
+					fmt.Fprintln(stderr, "Regime shadow accepted premarket proposal is unavailable or invalid")
+					return 1
+				}
+				// Keep the canonical bytes; re-encoding would change the proposal
+				// hash used by DailyRegimeShadow/RecordDailyRegimeShadow.
+				activeRegime, proposalBytes = proposal.Regime, accepted.ProposalBytes
 			}
 			canonicalObservation, found, readErr := store.DailyRegimeShadow(ctx, *tradingDateValue, proposalBytes)
 			openErr = readErr
@@ -315,6 +327,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "portfolio open failed:", err)
+			writeNotSubmittedTerminal(stdout, err)
 			return 1
 		}
 		return encode(stdout, stderr, result)
@@ -327,10 +340,22 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
+			writeNotSubmittedTerminal(stdout, err)
 			return 1
 		}
 		return encode(stdout, stderr, result)
-	case "recover", "reconcile", "poll-risk", "close-day", "close-session", "portfolio-status":
+	case "flat-proof":
+		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *initializeIfMissing {
+			return 2
+		}
+		result, err := portfolioFlatProof(ctx, *dbPath)
+		if err != nil {
+			operationFailure = err
+			fmt.Fprintln(stderr, "Portfolio flat proof unavailable")
+			return 1
+		}
+		return encode(stdout, stderr, result)
+	case "recover", "reconcile", "poll-risk", "close-day", "close-all", "close-session", "portfolio-status":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *repositoryRoot == "" || *dbPath == "" || *taskContextPath == "" || *initializeIfMissing {
 			fmt.Fprintln(stderr, "active portfolio configuration is incomplete")
 			return 2
@@ -347,6 +372,8 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			result, err = pollPortfolioRisk(ctx, config)
 		case "close-day":
 			result, err = closePortfolioDay(ctx, config)
+		case "close-all":
+			result, err = closePortfolioAll(ctx, config)
 		case "close-session":
 			result, err = closePortfolioSession(ctx, config)
 		case "portfolio-status":
@@ -543,7 +570,10 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		}
 		switch *phaseValue {
 		case "timer-specs":
-			timers, timerErr := plan.Timers()
+			timers, timerErr := plan.PortfolioTimers()
+			if plan.ValidateTrial() == nil {
+				timers, timerErr = plan.Timers()
+			}
 			if timerErr != nil {
 				fmt.Fprintln(stderr, "Paper day timer plan is invalid")
 				return 1
@@ -763,12 +793,12 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 			operationRecorder.Record(operationlog.Event{Mode: "paper", TradingDate: receipt.TradingDate, CycleID: decision.CycleID, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: runtimeNow().In(paperday.Taipei()), Details: map[string]any{"phase": receipt.Phase, "action": receipt.Action, "side": decision.Side, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version, "rationale": decision.Rationale, "model": "gpt-5.6-sol", "prompt_version": prompt.Version, "prompt_sha256": promptSHA, "decision_sha256": decisionSHA, "input_sha256": receipt.InputSHA256}})
 		}
 		return encode(stdout, stderr, map[string]any{"status": "accepted", "receipt": receipt, "plan_sha256": planSHA, "simulation": true, "live_effect": "none"})
-	case "observe-night-signal", "observe-night-session", "invalidate-review-source", "daily-review":
+	case "observe-night-session", "invalidate-review-source", "daily-review":
 		if command != "paper-portfolio" || *environment != cloudruntime.EnvironmentPaper || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" && dispatchCommand != "daily-review" && dispatchCommand != "invalidate-review-source" {
 			fmt.Fprintln(stderr, "Portfolio review observation requires active Paper Program and SQLite")
 			return 2
 		}
-		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, SignalDate: *portfolioSignalDate, SignalSide: *portfolioSignalSide, SignalSHA: *portfolioSourceSHA, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, StrategyID: *selectionStrategy, StrategyVersion: *selectionVersion, Now: runtimeNow})
+		result, reviewErr := runPortfolioReviewCommand(ctx, portfolioReviewCommandConfig{Action: dispatchCommand, RepositoryRoot: *repositoryRoot, DBPath: *dbPath, ProgramPath: *taskContextPath, TradingDate: *tradingDateValue, ResultSHA: *portfolioResultSHA, TargetEventHash: *portfolioSourceEventHash, CorrectionReason: *portfolioCorrectionReason, Now: runtimeNow})
 		if reviewErr != nil {
 			fmt.Fprintln(stderr, "Portfolio review observation failed:", reviewErr)
 			return 1

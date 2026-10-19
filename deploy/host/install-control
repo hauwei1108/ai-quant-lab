@@ -1,128 +1,29 @@
 #!/bin/bash
 set -euo pipefail
-test "$#" -eq 1 && test -f "$1"
-config_source="$1"
+test "$#" -ge 1 && test "$#" -le 3 && test -f "$1" && test ! -L "$1"
 bundle_root=$(cd -- "$(dirname -- "$0")" && pwd -P)
-install -d -m 0755 /var/lib/aiql-host /etc/aiql
-exec 9>/var/lib/aiql-host/install-control.lock
-flock -x 9
-work=$(mktemp -d /var/lib/aiql-host/control-install.XXXXXX)
-names=(host-control.conf aiql-host aiql-agent-paper market_input_diagnostics.py portfolio_recovery.py portfolio_repair.py paper_configuration.py paper_switch.py daily_release.py historical_market.py paper_signal_evidence.py aiql-watchdog aiql-watchdog.service aiql-watchdog.timer aiql-daily-review.service aiql-daily-review.timer)
-targets=(/etc/aiql/host-control.conf /usr/local/bin/aiql-host /usr/local/bin/aiql-agent-paper /usr/local/bin/market_input_diagnostics.py /usr/local/bin/portfolio_recovery.py /usr/local/bin/portfolio_repair.py /usr/local/bin/paper_configuration.py /usr/local/bin/paper_switch.py /usr/local/bin/daily_release.py /usr/local/bin/historical_market.py /usr/local/bin/paper_signal_evidence.py /usr/local/bin/aiql-watchdog /etc/systemd/system/aiql-watchdog.service /etc/systemd/system/aiql-watchdog.timer /etc/systemd/system/aiql-daily-review.service /etc/systemd/system/aiql-daily-review.timer)
-staged=()
-present=()
-changed=false
-complete=false
-was_enabled=false
-was_active=false
-review_was_enabled=false
-review_was_active=false
-before_state=""
-finish() {
-  local code=$? i target restore rollback=true
-  trap - EXIT
-  set +e
-  if test "$complete" != true && test "$changed" = true; then
-    for i in "${!names[@]}"; do
-      target="${targets[$i]}"
-      if test "${present[$i]}" = true; then
-        if ! cmp -s "$work/${names[$i]}" "$target"; then
-          restore=$(mktemp "$(dirname "$target")/.aiql-restore.XXXXXX") || { rollback=false; continue; }
-          cp -p "$work/${names[$i]}" "$restore" && mv -f "$restore" "$target" || rollback=false
-          rm -f "$restore"
-        fi
-        cmp -s "$work/${names[$i]}" "$target" || rollback=false
-      else
-        rm -f "$target" || rollback=false
-        test ! -e "$target" && test ! -L "$target" || rollback=false
-      fi
-    done
-    systemctl daemon-reload || rollback=false
-    if test "$was_enabled" = true; then
-      systemctl enable aiql-watchdog.timer >/dev/null && systemctl is-enabled --quiet aiql-watchdog.timer || rollback=false
-    else
-      systemctl disable aiql-watchdog.timer >/dev/null 2>&1
-      if systemctl is-enabled --quiet aiql-watchdog.timer; then rollback=false; fi
-    fi
-    if test "$was_active" = true; then
-      systemctl start aiql-watchdog.timer && systemctl is-active --quiet aiql-watchdog.timer || rollback=false
-    else
-      systemctl stop aiql-watchdog.timer >/dev/null 2>&1
-      if systemctl is-active --quiet aiql-watchdog.timer; then rollback=false; fi
-    fi
-    restored_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState) || rollback=false
-    test "$restored_state" = "$before_state" || rollback=false
-    if test "$review_was_enabled" = true; then
-      systemctl enable aiql-daily-review.timer >/dev/null && systemctl is-enabled --quiet aiql-daily-review.timer || rollback=false
-    else
-      systemctl disable aiql-daily-review.timer >/dev/null 2>&1 || true
-      if systemctl is-enabled --quiet aiql-daily-review.timer; then rollback=false; fi
-    fi
-    if test "$review_was_active" = true; then
-      systemctl start aiql-daily-review.timer && systemctl is-active --quiet aiql-daily-review.timer || rollback=false
-    else
-      systemctl stop aiql-daily-review.timer >/dev/null 2>&1 || true
-      if systemctl is-active --quiet aiql-daily-review.timer; then rollback=false; fi
-    fi
-    printf 'host_control_install_failed rollback=%s\n' "$rollback" >&2
+binary="$bundle_root/aiql-agent-paper"
+# Binary bytes are never text-normalized or sourced. Reject the wrong CPU
+# before execution; installation policy lives in the Go module.
+python3 -B - "$binary" <<'ELF_CHECK'
+import pathlib, struct, sys
+path = pathlib.Path(sys.argv[1])
+if path.is_symlink() or not path.is_file():
+    raise SystemExit("Host control executable is not a regular file")
+with path.open("rb") as stream:
+    raw = stream.read(64)
+if (len(raw) != 64 or raw[:7] != b"\x7fELF\x02\x01\x01"
+        or struct.unpack_from("<H", raw, 16)[0] not in (2, 3)
+        or struct.unpack_from("<H", raw, 18)[0] != 183):
+    raise SystemExit("Host control executable must target Linux ARM64")
+ELF_CHECK
+"$binary" self-check | python3 -B -c 'import json,sys; v=json.load(sys.stdin); assert v.get("status")=="ok" and v.get("os")=="linux" and v.get("arch")=="arm64" and v.get("transaction_authority") is False and v.get("live_effect")=="none"'
+if test "$#" -ge 2; then
+  test -f "$2" && test ! -L "$2"
+  if test "$#" -eq 3; then
+    test "$3" = recover
+    exec "$binary" upgrade-paper --recover --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"
   fi
-  for target in "${staged[@]}"; do rm -f "$target"; done
-  if test "$rollback" = true; then
-    for target in "${names[@]}"; do rm -f "$work/$target"; done
-    rmdir "$work"
-  else
-    printf 'host_control_recovery_source=%s\n' "$work" >&2
-  fi
-  exit "$code"
-}
-trap finish EXIT
-before_state=$(systemctl show aiql-watchdog.timer --property=UnitFileState --property=ActiveState)
-case "$before_state" in *UnitFileState=enabled*) was_enabled=true ;; esac
-case "$before_state" in *ActiveState=active*) was_active=true ;; esac
-if systemctl is-enabled --quiet aiql-daily-review.timer; then review_was_enabled=true; fi
-if systemctl is-active --quiet aiql-daily-review.timer; then review_was_active=true; fi
-# Validate and stage every file before changing either program or its config.
-for i in "${!names[@]}"; do
-  name="${names[$i]}"
-  target="${targets[$i]}"
-  source="$bundle_root/$name"
-  mode=0644
-  case "$name" in
-    host-control.conf) source="$config_source"; bash -n "$source" ;;
-    aiql-host|aiql-agent-paper|aiql-watchdog) mode=0755; bash -n "$source" ;;
-    *.py) python3 -B -c 'import ast,pathlib,sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$source" ;;
-  esac
-  test ! -L "$target"
-  present[$i]=false
-  if test -e "$target"; then
-    test -f "$target"
-    cp -p "$target" "$work/$name"
-    present[$i]=true
-  fi
-  temporary=$(mktemp "$(dirname "$target")/.aiql-install.XXXXXX")
-  staged+=("$temporary")
-  install -m "$mode" "$source" "$temporary"
-done
-changed=true
-for i in "${!names[@]}"; do
-  mv -f "${staged[$i]}" "${targets[$i]}"
-done
-systemctl daemon-reload
-systemctl enable --now aiql-watchdog.timer
-systemctl is-enabled --quiet aiql-watchdog.timer
-systemctl is-active --quiet aiql-watchdog.timer
-if test "$review_was_enabled" = true; then
-  systemctl enable aiql-daily-review.timer >/dev/null
-  systemctl is-enabled --quiet aiql-daily-review.timer
-else
-  systemctl disable aiql-daily-review.timer >/dev/null 2>&1 || true
-  ! systemctl is-enabled --quiet aiql-daily-review.timer
+  exec "$binary" upgrade-paper --bundle-root "$bundle_root" --config-source "$1" --request-file "$2"
 fi
-if test "$review_was_active" = true; then
-  systemctl start aiql-daily-review.timer
-  systemctl is-active --quiet aiql-daily-review.timer
-else
-  systemctl stop aiql-daily-review.timer >/dev/null 2>&1 || true
-  ! systemctl is-active --quiet aiql-daily-review.timer
-fi
-complete=true
+exec "$binary" install-host-control --bundle-root "$bundle_root" --config-source "$1"

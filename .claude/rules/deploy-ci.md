@@ -4,7 +4,7 @@ paths:
   - ".github/workflows/**"
   - ".dockerignore"
   - "scripts/release-scope.py"
-  - "tests/cloud/test_agent_paper_operational_day.py"
+  - "tests/cloud/test_trial_input_adapter.py"
 ---
 
 # 部署與 CI
@@ -17,7 +17,7 @@ paths:
 - 同類失敗重複出現或耗時超出預估時，停下來重估最短路徑，並回報主目標還差什麼；逾時不算完成。
 - `live-runtime-promotion.yml` 只由 Owner 親自執行，guard 會擋下 Agent 的 dispatch。不得修改 workflow 或 environment 設定來削弱這道限制。
 - 排程（timer）變更的程序見 `deploy` skill 的 `references/schedules.md`。改變排程時間或頻率是 Owner 決定。
-- 部署過程需要暫停 Paper 時，依 `paper-ops` skill 記錄 `paper_was_active` 並在同一任務恢復 Paper；Host 程式在成功、失敗與 `keep_paused` 時的實際行為見 `.claude/rules/paper-runtime.md`。
+- 部署過程需要暫停 Paper 時，依 `paper-ops` skill 記錄 `paper_was_active` 並在同一任務恢復 Paper；Go 編排器（`internal/papercontrol`）在成功、已知失敗、終態不明與 `KeepPaused` 時的實際行為見 `.claude/rules/paper-runtime.md`。
 
 ## Workflow 與 OIDC
 
@@ -29,6 +29,6 @@ paths:
 ## 映像與開發治理分離
 
 - `.dockerignore` 排除 `.claude`；Dockerfile 不得 COPY `CLAUDE.md` 或 `.claude`。Runtime 不得依賴開發治理文字。`tests/harness/test_image_separation.py` 會檢查這一點。
-- Dockerfile 建置階段在 `COPY . .` 之後執行 `tests/cloud/test_agent_paper_operational_day.py`，所以這個測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`。
-- 其中 `AgentPaperCleanupTest` 由 `tools/ops/lib/trial_qa.py` 在 Runtime 映像內執行，只能讀取 Runtime 階段 COPY 進去的檔案。
+- Dockerfile 建置階段在 `COPY . .` 之後執行 `tests.cloud.test_trial_input_adapter`，所以這個測試只能讀取建置 context 內的檔案（Repository 扣掉 `.dockerignore`），不得讀取 `.claude/`。
+- 其中 `AgentPaperInputAdapterTest` 由 `tools/ops/lib/trial_qa.py` 在 Runtime 映像內執行，只能讀取 Runtime 階段 COPY 進去的檔案。
 - `scripts/release-scope.py` 把 `.claude/` 與 `CLAUDE.md` 歸為 `documentation_or_test`；不得改回或引入 `.agents/`。

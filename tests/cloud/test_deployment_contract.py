@@ -56,10 +56,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.live_promotion_workflow_path = ROOT / ".github/workflows/live-runtime-promotion.yml"
         cls.operations_workflow_path = ROOT / ".github/workflows/cloud-operations.yml"
         cls.agent_runtime_definition = yaml.safe_load(
-            (ROOT / "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml").read_bytes()
+            (ROOT / "workspace/automation/definitions/paper-day-plan-3.0.0.yaml").read_bytes()
         )
         cls.agent_paper_installer = cls.resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
-        cls.agent_paper_script = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        cls.agent_paper_script = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
 
     def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
         ami = self.template["Parameters"]["LatestAmiId"]
@@ -150,7 +150,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", host_control)
         association = self.resources["HostControlAssociation"]
         self.assertEqual(association["Type"], "AWS::SSM::Association")
-        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 600)
+        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 3600)
         self.assertSetEqual(
             set(association["DependsOn"]),
             {"RuntimeLayoutAssociation", "ShioajiValidationAssociation"},
@@ -163,6 +163,36 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertNotIn("install -d -m 0700 /run/aiql-secrets", host_control)
 
+    @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
+    def test_watchdog_heal_only_restarts_the_current_paper_runtime(self) -> None:
+        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
+        heal = source[source.index("heal_paper() {"):source.index("install_agent_paper_host_control() {")]
+        dispatch = source[source.index('action="$1"'):]
+        default = dispatch[dispatch.index("  *)\n"):dispatch.index("esac")]
+        self.assertIn("acquire_control_lock", default)
+        self.assertIn('test -e "$RECOVERY_GATE"', default)
+        self.assertIn("  heal-paper)\n", dispatch)
+        self.assertNotIn("aiql-agent-paper", heal)
+        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
+        image = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/aiql@sha256:" + "a" * 64
+        for running, expected in ((image, ["systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]), ("other@sha256:" + "b" * 64, []), ("", [])):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                (root / "deployments").mkdir()
+                (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
+                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"\n'
+                script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
+                script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; echo "$RUNNING"; else echo "docker $*" >>"$TRACE"; fi; }\n'
+                script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; }\nwait_healthy() { echo "wait_healthy $*" >>"$TRACE"; }\n'
+                script += heal.replace("/srv/aiql/", root.as_posix() + "/") + "\nheal_paper\n"
+                path = root / "heal.sh"
+                path.write_text(script, encoding="utf-8", newline="\n")
+                trace = root / "trace.txt"
+                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
+                self.assertEqual(calls, expected)
+
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
         self.assertEqual(data_volume["Type"], "AWS::EC2::Volume")
@@ -171,8 +201,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("SnapshotId", data_volume["Properties"])
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
-        self.assertIn("aiql-watchdog.timer", self.host_control_script)
-        self.assertIn("aiql-host deploy paper", self.host_control_script)
+        self.assertIn("aiql-watchdog.timer", (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8"))
+        watchdog = (ROOT / "deploy/host/aiql-watchdog").read_text(encoding="utf-8")
+        self.assertIn("/usr/local/bin/aiql-host heal-paper", watchdog)
+        self.assertNotIn("deploy paper", watchdog)
         self.assertIn('test "$(cat "$current")" != "$image"', self.host_control_script)
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
         self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
@@ -263,9 +295,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_runtime_release_waits_for_the_full_bounded_ssm_operation(self) -> None:
         self.assertNotIn("aws ssm wait command-executed", self.deploy_workflow)
-        self.assertIn("for attempt in $(seq 1 180)", self.deploy_workflow)
+        self.assertIn("for attempt in $(seq 1 380)", self.deploy_workflow)
         self.assertIn('case "$state" in', self.deploy_workflow)
-        self.assertIn("Success|Cancelled|Cancelling|Failed|TimedOut) break", self.deploy_workflow)
+        self.assertIn("Success|Cancelled|Failed|TimedOut) break", self.deploy_workflow)
         self.assertIn('.response_code == 0', self.deploy_workflow)
 
     def test_cloud_operations_waits_for_terminal_status_without_redispatch(self) -> None:
@@ -289,7 +321,7 @@ aws() {
     count=$(cat polls)
     count=$((count + 1))
     echo "$count" >polls
-    if test "$count" -le "$FAKE_PENDING_POLLS"; then echo InProgress; else echo "$FAKE_TERMINAL"; fi
+    if test "$count" -le "$FAKE_PENDING_POLLS"; then echo "${FAKE_PENDING_STATUS:-InProgress}"; else echo "$FAKE_TERMINAL"; fi
   else
     count=$(cat polls)
     state="$FAKE_TERMINAL"
@@ -299,16 +331,16 @@ aws() {
 }
 sleep() { return 0; }
 ''' + script
-        for pending, terminal, response_code, success in ((12, "Success", 0, True), (2, "Failed", 1, False), (2, "Success", 1, False), (1000, "Success", 0, False)):
+        for pending, terminal, response_code, success, intermediate in ((12, "Success", 0, True, "InProgress"), (2, "Failed", 1, False, "InProgress"), (2, "Success", 1, False, "InProgress"), (1000, "Success", 0, False, "InProgress"), (3, "Cancelled", -1, False, "Cancelling")):
             with self.subTest(pending=pending, terminal=terminal, response_code=response_code), tempfile.TemporaryDirectory() as directory:
                 path = pathlib.Path(directory)
                 (path / "polls").write_text("0", encoding="utf-8")
-                env = dict(os.environ, FAKE_PENDING_POLLS=str(pending), FAKE_TERMINAL=terminal, FAKE_RESPONSE_CODE=str(response_code))
+                env = dict(os.environ, FAKE_PENDING_POLLS=str(pending), FAKE_TERMINAL=terminal, FAKE_RESPONSE_CODE=str(response_code), FAKE_PENDING_STATUS=intermediate)
                 env.update({name: "test" for name in ("ACTION", "REQUEST", "RUNTIME_ENVIRONMENT", "LINES", "RELATIVE_PATH", "OBJECT_KEY", "INSTANCE_ID", "DOCUMENT_NAME")})
                 result = subprocess.run([bash, "-s"], input=harness, text=True, capture_output=True, cwd=directory, env=env, timeout=30)
                 self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
                 self.assertEqual((path / "dispatches").read_text().splitlines(), ["dispatch"])
-                self.assertEqual(int((path / "polls").read_text()), min(pending + 1, 120))
+                self.assertEqual(int((path / "polls").read_text()), min(pending + 1, 200))
 
     def test_portfolio_operations_require_exact_host_and_terminal_receipts(self) -> None:
         workflow = yaml.safe_load((ROOT / ".github/workflows/cloud-operations.yml").read_text(encoding="utf-8"))
@@ -358,7 +390,7 @@ sleep() { return 0; }
         self.assertIn("docker image prune --all --force", reclaim)
         self.assertNotIn("docker container prune", reclaim)
         self.assertNotIn("/srv/aiql", reclaim)
-        release = script.split("release_paper_candidate()", 1)[1].split("action=", 1)[0]
+        release = script.split("apply_paper_image()", 1)[1].split("\n}\n", 1)[0]
         self.assertLess(
             release.index("reclaim_unused_docker_images"),
             release.index('validate_shioaji_candidate "$image"'),
@@ -534,39 +566,6 @@ sleep() { return 0; }
             self.assertEqual(by_sid[sid]["Effect"], "Deny", sid)
             self.assertIn("NotResource", by_sid[sid], sid)
         self.assertEqual(by_sid["Floor4DenyScratchTagForgery"]["Effect"], "Deny")
-
-    def test_release_rolls_back_or_stops_and_alerts(self) -> None:
-        host_control = self.host_control_script
-        self.assertIn("release_paper_candidate", host_control)
-        self.assertIn("validate-shioaji", host_control)
-        self.assertIn("transaction_authority=false live_effect=none", host_control)
-        self.assertIn("rollback succeeded", host_control)
-        self.assertIn("automatic rollback failed; paper stopped", host_control)
-        self.assertIn("aws sns publish", host_control)
-        self.assertIn('docker rm -f "$(container_name paper)"', host_control)
-
-    def test_paper_release_refuses_to_interrupt_active_services(self) -> None:
-        script = self.host_control_script
-        self.assertIn("require_paper_services_idle()", script)
-        guard = script.split("require_paper_services_idle()", 1)[1].split("seed_workspace_state()", 1)[0]
-        for unit in (
-            "aiql-agent-paper-decision-premarket.service",
-            "aiql-agent-paper-decision-intraday.service",
-            "aiql-agent-paper-session.service",
-            "aiql-agent-paper-failure-safety.service",
-            "aiql-agent-paper-eod.service",
-        ):
-            self.assertIn(unit, guard)
-        release = script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
-        self.assertGreaterEqual(release.count("require_paper_services_idle"), 2)
-        self.assertLess(release.index("require_paper_services_idle"), release.index("deploy_container paper"))
-        self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', script)
-        self.assertIn('CONTROL_LOCK=/var/lib/aiql-host/control.lock', self.agent_paper_script)
-        session_guard = self.agent_paper_script.split('case "$action" in', 1)[1].split('esac', 1)[0]
-        self.assertIn("run-session|trial-run-session)", session_guard)
-        self.assertIn('acquire_control_lock', session_guard)
-        wrapper = self.agent_paper_script.split("cat >/usr/local/bin/aiql-agent-paper-service", 1)[1].split("AGENT_PAPER_SERVICE", 2)[1]
-        self.assertNotIn("control.lock", wrapper)
 
     def test_paper_and_live_are_separate_services_and_live_is_inert(self) -> None:
         script = self.host_control_script
@@ -846,13 +845,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         # literals and may evolve without a second variable-name registry.
         self.assertLessEqual(
             {value for value in re.findall(r"\$\{([^}]+)\}", self.host_bootstrap_script) if not value.startswith("!")},
-            {
-                "AWS::Region",
-                "AlertTopic",
-                "ArtifactBucket",
-                "ProjectName",
-                "HostControlBundleSHA256",
-            },
+            set(self.template["Parameters"]) | set(self.resources) | {"AWS::Region"},
         )
 
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
@@ -871,29 +864,19 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
             user_data,
         )
-        start_watchdog = user_data.index("systemctl start aiql-watchdog.timer")
-        clear_gate = user_data.index('rm -f "$RECOVERY_GATE"')
-        self.assertLess(start_watchdog, clear_gate)
+        self.assertIn('exec /usr/local/bin/aiql-agent-paper complete-recovery', user_data)
+        self.assertNotIn('rm -f "$RECOVERY_GATE"', user_data)
 
-    def test_simulation_recovery_gate_allows_only_safe_paused_release_repair(self) -> None:
+
+    def test_paper_image_adapter_is_only_reachable_through_go_authorization(self) -> None:
         script = self.host_control_script
-        self.assertIn("paper_daily_schedule_safe_paused()", script)
-        release = script.split("release_paper_candidate()", 1)[1].split("stage_live_from_paper()", 1)[0]
-        self.assertIn('if test -e "$RECOVERY_GATE"; then', release)
-        self.assertIn("paper_daily_schedule_safe_paused", release)
-        self.assertIn("Live must remain stopped during Paper recovery release", release)
-        dispatch = script.split('action="$1"', 1)[1].split('case "$action" in', 2)[1]
-        self.assertIn("run-host-tool)", dispatch)
-        self.assertIn('HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1")', dispatch)
-        self.assertIn('acquire_host_tool_lock "$HOST_TOOL_ROUTE"', dispatch)
-        self.assertIn("recover-agent-paper-context|release)", dispatch)
-        locks = script.split("acquire_host_tool_lock()", 1)[1].split("run_read_only_historical_market_tool()", 1)[0]
-        self.assertIn('market-read-control.lock', locks)
-        self.assertIn('legacy)\n      acquire_control_lock try', locks)
-        self.assertIn(
-            "recovery in progress; only status, logs, release repair, and complete-recovery are allowed",
-            script,
-        )
+        self.assertIn('exec /usr/local/bin/aiql-agent-paper release "$1"', script)
+        adapter = script.split('apply_paper_image() {', 1)[1].split('\n}\n', 1)[0]
+        self.assertLess(adapter.index('authorize-paper-image'), adapter.index('deploy_container paper'))
+        self.assertNotIn('systemctl', adapter)
+        self.assertNotIn('rm -f "$RECOVERY_GATE"', adapter)
+        self.assertIn('HOST_TOOL_ROUTE=$(python3 -B /usr/local/bin/historical_market.py --route "$1")', script)
+        self.assertIn('acquire_host_tool_lock "$HOST_TOOL_ROUTE"', script)
         self.assertIn('if test "$action" = start && test "$1" = paper && test -e "$RECOVERY_GATE"; then', script)
 
     def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
@@ -964,278 +947,55 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn('"broker": {', self.host_gateway)
         self.assertIn('"market": {"quote", "contracts", "opening-observation", "session-evidence"}', self.host_gateway)
 
-    def test_agent_paper_host_path_is_paper_bounded_and_shared_non_root(self) -> None:
+    def test_data_model_adapter_keeps_broker_and_secret_isolation(self) -> None:
         script = self.agent_paper_script
-        self.assertIn("require_healthy_paper", script)
-        self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", script)
-        self.assertIn("quant-cloud-runtime paper-day session", script)
-        self.assertIn("quant-cloud-runtime paper-day eod-safety", script)
-        self.assertIn("quant-cloud-runtime paper-day accept-decision", script)
-        self.assertIn("--premarket-decision", script)
-        self.assertNotIn("quant-cloud-tool", script)
-        self.assertIn("User=aiql-broker", self.validation_script)
-        self.assertIn("Group=aiql-runtime", self.validation_script)
-        self.assertIn("SupplementaryGroups=aiql-broker", self.validation_script)
-
-    def test_agent_paper_runs_inside_aws_without_interactive_login(self) -> None:
-        script = self.agent_paper_script + "\n" + self.agent_paper_installer
-        self.assertIn("aiql-agent-paper-session.service", script)
-        self.assertIn("aiql-agent-paper-eod.timer", script)
-        self.assertIn("aiql-agent-paper-decision-premarket.timer", script)
-        self.assertIn("aiql-agent-paper-decision-intraday.timer", script)
-        self.assertIn("quant-cloud-runtime paper-day plan", script)
-        self.assertIn("--phase timer-specs", script)
-        self.assertIn("--phase trial-timer-specs", script)
-        self.assertIn("aiql-qualified-paper-trial-session", script)
-        self.assertIn("__AIQL_TRIAL_SESSION_TIMEOUT_SECONDS__", script)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Taipei", script)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 11:00:00 Asia/Taipei", script)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
-        self.assertNotIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertEqual(script.count("Persistent=false"), 5)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
-        self.assertIn("aiql-qualified-paper-trial-session.timer", script)
-        self.assertIn('disable_trial_paper_runtime || return 1', self.agent_paper_script)
-        self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
-        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session", script)
-        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod eod-safety", script)
-        self.assertIn("aws sns publish --region", script)
-        self.assertIn("quant-cloud-runtime paper-day notification", script)
-        self.assertIn("--notification-operation check", script)
-        self.assertIn("--notification-operation mark", script)
-        self.assertIn("OnFailure=aiql-agent-paper-failure-safety.service", script)
-        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod failure-safety", script)
-        self.assertIn("ExecStopPost=", script)
-        self.assertIn('SAFETY_LOCK=/var/lib/aiql-host/agent-paper-safety.lock', script)
-        self.assertIn('flock -x 7', script)
-        self.assertIn("ensure_agent_paper_host_broker() {", script)
-        self.assertIn('test -S /run/aiql-broker/broker.sock', script)
-        self.assertIn('/usr/local/bin/aiql-install-host-broker "$image"', script)
-        self.assertIn('PAPER_CONTAINER=$(/usr/local/bin/aiql-host container-name paper)', script)
-        self.assertIn('docker exec "$PAPER_CONTAINER" test -S /run/aiql-broker/broker.sock', script)
-        self.assertIn('docker restart "$PAPER_CONTAINER"', script)
-        self.assertIn("ensure_agent_paper_host_broker\n", script)
-        self.assertEqual(script.count("quant-cloud-runtime paper-day eod-safety"), 1)
-        self.assertIn(".timeout_seconds", script)
-        self.assertIn("TimeoutStartSec=__AIQL_SESSION_TIMEOUT_SECONDS__s", script)
-        self.assertNotIn("run-session|eod-safety)", script)
-        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
-        self.assertNotIn("aws sso login", script)
-        self.assertNotIn("--profile ai-quant-lab", script)
-
-        self.assertIn("RuntimeDirectoryPreserve=yes", self.validation_script)
-
-    def test_agent_paper_uses_local_validated_inbox_and_starts_disabled(self) -> None:
-        script = self.agent_paper_script
-        self.assertIn('target="$inbox_root/$trading_date/$phase.json"', script)
-        self.assertIn("run_decision_container", script)
-        self.assertNotIn("paper-decisions/$trading_date/$phase.json", script)
-        self.assertIn("quant-cloud-runtime paper-day eod-safety", script)
-        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
-        self.assertNotIn(".auto_pause == true", script)
-        self.assertIn("eod-safety)\n", script)
-        self.assertIn("failure-safety)\n", script)
-        self.assertGreaterEqual(script.count("disable_agent_paper_runtime"), 4)
-        self.assertNotIn("SHIOAJI_API_KEY", script)
-        self.assertNotIn("SHIOAJI_SECRET_KEY", script)
+        self.assertNotIn('quant-cloud-tool', script)
+        self.assertNotIn('SHIOAJI_API_KEY', script)
+        self.assertNotIn('SHIOAJI_SECRET_KEY', script)
+        self.assertNotIn('aws sso login', script)
+        self.assertIn('User=aiql-broker', self.validation_script)
+        self.assertIn('Group=aiql-runtime', self.validation_script)
+        self.assertIn('SupplementaryGroups=aiql-broker', self.validation_script)
+        self.assertIn('RuntimeDirectoryPreserve=yes', self.validation_script)
 
     def test_agent_control_is_owned_by_the_host_bundle(self) -> None:
-        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("recover_stale_agent_paper_context()", 1)[0]
+        installer = self.host_control_script.split("install_agent_paper_host_control()", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("/usr/local/bin/aiql-agent-paper install", installer)
         self.assertNotIn("docker cp", installer)
         self.assertIn("aiql-agent-paper", (ROOT / "deploy/aws/prepare-host-control.py").read_text())
 
-    def test_agent_paper_install_preserves_only_a_complete_daily_activation(self) -> None:
-        renderer = self.agent_paper_script.split("install_paper_systemd_units() {", 1)[1].split("install_systemd() {", 1)[0]
-        install = self.agent_paper_script.split("install_systemd() {", 1)[1].split('CONTROL_OBJECT_KEY=""', 1)[0]
-        self.assertIn("install_paper_systemd_units", install)
-        self.assertIn('preserve_paper_schedule=paused', renderer)
-        self.assertIn('portfolio_paper_runtime_fully_active', renderer)
-        self.assertIn('preserve_paper_schedule=legacy', renderer)
-        self.assertIn('preserve_paper_schedule=portfolio', renderer)
-        for unit in (
-            "aiql-agent-paper-decision-premarket.timer",
-            "aiql-agent-paper-decision-intraday.timer",
-            "aiql-agent-paper-session.timer",
-            "aiql-agent-paper-eod.timer",
-        ):
-            self.assertIn(unit, self.agent_paper_script)
-        active_check = self.agent_paper_script.split("agent_paper_runtime_fully_active() {", 1)[1].split("rollback_agent_paper_activation()", 1)[0]
-        self.assertIn('test -s "$RUNTIME_CONTEXT_HOST"', active_check)
-        self.assertIn('systemctl is-enabled --quiet "$unit"', active_check)
-        self.assertIn('systemctl is-active --quiet "$unit"', active_check)
-        self.assertIn('systemctl enable --now "${AGENT_PAPER_TIMER_UNITS[@]}"', renderer)
-        self.assertIn('systemctl enable --now "${PORTFOLIO_PAPER_TIMER_UNITS[@]}"', renderer)
-        self.assertIn('if ! disable_agent_paper_runtime; then', renderer)
-        self.assertIn('touch "$RECOVERY_GATE"', renderer)
-        self.assertIn('timer restoration could not prove safe-paused state', renderer)
-        self.assertIn("else\n    disable_agent_paper_runtime", renderer)
-
-    def test_paper_install_owns_logging_and_timers_but_not_dashboard(self) -> None:
-        script = self.agent_paper_script
-        logging_at = script.index("install_agent_paper_logging() {")
-        renderer_at = script.index("install_paper_systemd_units() {")
-        outer_at = script.index("install_systemd() {")
-        self.assertLess(logging_at, renderer_at)
-        self.assertLess(renderer_at, outer_at)
-        outer = script[outer_at:script.index('CONTROL_OBJECT_KEY=""', outer_at)]
-        self.assertIn("install_paper_systemd_units", outer)
-        self.assertNotIn("aiql-dashboard", script)
-
     def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
-        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
-        allowed = operations["parameters"]["Action"]["allowedValues"]
-        self.assertIn("runtime-complete-recovery", allowed)
-        self.assertIn(
-            "runtime-complete-recovery) sudo /usr/local/bin/aiql-host complete-recovery",
-            str(operations),
-        )
-        for action in (
-            "agent-paper-status",
-            "agent-paper-recovery-status",
-            "agent-paper-rehearse",
-            "paper-portfolio-rehearse",
-            "agent-paper-trial-deactivate",
-            "agent-paper-rehearse-premarket-input",
-            "agent-paper-rehearse-intraday-input",
-            "agent-paper-activate",
-            "agent-paper-deactivate",
-            "agent-paper-safe-close",
-        ):
+        operations = self.resources['CloudOperationsDocument']['Properties']['Content']
+        allowed = operations['parameters']['Action']['allowedValues']
+        workflow = self.operations_workflow_path.read_text(encoding='utf-8')
+        for action,command in {
+            'agent-paper-status':'status', 'agent-paper-recovery-status':'recovery-status',
+            'agent-paper-rehearse':'rehearse', 'paper-portfolio-rehearse':'portfolio-rehearse',
+            'agent-paper-trial-deactivate':'trial-deactivate', 'agent-paper-deactivate':'deactivate',
+            'agent-paper-safe-close':'safe-close', 'agent-paper-replay-entry':'replay-entry',
+            'agent-paper-recovery-order':'recovery-order', 'paper-release-recover':'recover-release',
+        }.items():
             self.assertIn(action, allowed)
-            self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
+            self.assertIn(action, workflow)
+            self.assertIn(f'{action}) sudo /usr/local/bin/aiql-agent-paper {command}', str(operations))
+        for retired in ('agent-paper-prepare-release','agent-paper-activate','agent-paper-rehearse-premarket-input','agent-paper-rehearse-intraday-input'):
+            self.assertNotIn(retired,allowed)
+            self.assertNotIn(retired,workflow)
+        portfolio = self.agent_paper_script.split('run_portfolio_rehearsal() {',1)[1].split('\n}\n',1)[0]
+        for guard in ('paper-portfolio rehearse-open','--initialize-if-missing','.broker_order_created == false','.transaction_authority == false','.pending_order == false'):
+            self.assertIn(guard,portfolio)
+        self.assertIn('paper-release-recover',workflow)
+        self.assertIn('test "$WORKFLOW_REF" = refs/heads/main',workflow)
 
-        self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close", str(operations))
-        self.assertIn("paper-portfolio-rehearse) sudo /usr/local/bin/aiql-agent-paper portfolio-rehearse", str(operations))
-
-        script = self.agent_paper_script
-        portfolio = script.split("run_portfolio_rehearsal() {", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("portfolio-rehearsal-signal.pending.json", portfolio)
-        self.assertIn("/rehearsals/portfolio-", portfolio)
-        self.assertIn("paper-portfolio rehearse-open", portfolio)
-        self.assertIn("--initialize-if-missing", portfolio)
-        self.assertIn("portfolio_rehearsal_stage=context_sha_mismatch", portfolio)
-        self.assertIn("portfolio_rehearsal_stage=paper_image_mismatch", portfolio)
-        self.assertIn("portfolio_rehearsal_stage=runtime_failed", portfolio)
-        self.assertIn('.broker_order_created == false', portfolio)
-        self.assertIn('.transaction_authority == false', portfolio)
-        self.assertIn('.pending_order == false', portfolio)
-
-        self.assertIn(
-            "agent-paper-recovery-status) sudo /usr/local/bin/aiql-agent-paper recovery-status",
-            str(operations),
-        )
-        self.assertIn(
-            "agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context",
-            str(operations),
-        )
-        self.assertIn("agent-paper-recovery-cleanup-context", allowed)
-
-        script = self.agent_paper_script
-        self.assertIn("paper-controls/", script)
-        self.assertIn("quant-cloud-runtime paper-day rehearse-control", script)
-        self.assertIn(
-            'rehearse_agent_paper_decision "$2" "$CONTROL_CONTEXT" "$CONTROL_CONTEXT_HOST" "$release_id"',
-            script,
-        )
-        self.assertIn("quant-cloud-runtime paper-day activate", script)
-        self.assertIn("release activate-experimental-paper", script)
-        self.assertNotIn("release activate-canary", script)
-        self.assertIn("systemctl enable --now aiql-agent-paper-decision-premarket.timer aiql-agent-paper-decision-intraday.timer", script)
-        self.assertIn('systemctl disable --now "${ALL_PAPER_TIMER_UNITS[@]}"', script)
-        self.assertIn("aws s3api delete-object", script)
-        self.assertIn("Agent Paper timer activation rolled back", script)
-        self.assertEqual(self.agent_paper_script.count("Persistent=true"), 4)
-        self.assertIn('systemctl disable --now "${TRIAL_PAPER_TIMER_UNITS[@]}"', self.agent_paper_script)
-
-    def test_host_control_commands_keep_strict_purpose_specific_shapes(self) -> None:
-        script = self.agent_paper_script
-        self.assertNotIn("load_control() {", script)
-        for function_name in (
-            "load_rehearsal_command()",
-            "load_prepare_command()",
-            "load_activate_command()",
-            "load_replay_command()",
-        ):
-            self.assertIn(function_name, script)
-
-    def test_agent_paper_recovery_status_is_read_only_and_keeps_gate(self) -> None:
-        script = self.agent_paper_script
-        self.assertIn("recovery_status()", script)
-        self.assertIn("require_agent_paper_runtime_safe_paused", script)
-        self.assertIn('"simulation-snapshot"', script)
-        self.assertIn("current_total_contracts == 0", script)
-        self.assertIn("production_accessed == false", script)
-        self.assertIn("sed -n '/^{/,$p'", script)
-        self.assertIn('trap cleanup_recovery_status EXIT', script)
-        self.assertIn('rm -f "$recovery_context" "$snapshot"', script)
-        self.assertIn("task_id: agent-paper-recovery-status", script)
-        self.assertIn("-simulation-[0-9]{8}T[0-9]{6}[.]json' -delete", script)
-        recovery_function = script.split("recovery_status()", 1)[1].split("run_safety()", 1)[0]
-        self.assertNotIn('rm -f "$RECOVERY_GATE"', recovery_function)
-        self.assertNotIn("systemctl enable", recovery_function)
-
-    def test_stale_agent_paper_context_cleanup_requires_safe_pause_and_zero_position(self) -> None:
-        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
-        allowed = operations["parameters"]["Action"]["allowedValues"]
-        self.assertIn("agent-paper-recovery-cleanup-context", allowed)
-        self.assertIn(
-            "agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context",
-            str(operations),
-        )
-        self.assertIn(
-            "agent-paper-recovery-cleanup-context",
-            self.operations_workflow_path.read_text(encoding="utf-8"),
-        )
-
-        host = self.host_control_script
-        cleanup_start = host.index("recover_stale_agent_paper_context() {")
-        cleanup_end = host.index("release_alert() {", cleanup_start)
-        cleanup = host[cleanup_start:cleanup_end]
-        for guard in (
-            'test "$enabled_state" = disabled',
-            'test "$active_state" = inactive',
-            'test ! -e /srv/aiql/paper/runtime/agent-paper-runtime-context.json',
-            '.mode == "simulation"',
-            '.test_only == true',
-            '.products == ["TMF"]',
-            '"simulation-snapshot"',
-            '.data.production_accessed == false',
-            '.data.current_total_contracts == 0',
-            '.data.position_count == 0',
-            '"--check-orders"',
-            '.data.orders_verified == true',
-            '.data.active_order_count == 0',
-            '.data.unknown_order_count == 0',
-        ):
-            self.assertIn(guard, cleanup)
-        removal = 'rm -f "$context" "$market_context" "$snapshot"'
-        self.assertIn(removal, cleanup)
-        self.assertLess(cleanup.index(".data.current_total_contracts == 0"), cleanup.index(removal))
-        self.assertNotIn("systemctl enable", cleanup)
-        self.assertNotIn("aiql-live", cleanup)
-
-    def test_agent_paper_recovery_can_cancel_only_one_exact_replay_order(self) -> None:
-        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
-        allowed = operations["parameters"]["Action"]["allowedValues"]
-        self.assertIn("agent-paper-recovery-order", allowed)
-        self.assertIn(
-            'agent-paper-recovery-order) sudo /usr/local/bin/aiql-agent-paper recovery-order "$SSM_ObjectKey"',
-            str(operations),
-        )
-        self.assertIn("agent-paper-recovery-order", self.operations_workflow_path.read_text(encoding="utf-8"))
-        script = self.agent_paper_script
-        self.assertIn("recovery_order()", script)
-        recovery = script.split("recovery_order()", 1)[1].split("run_safety()", 1)[0]
-        self.assertIn("simulation-recovery-order", recovery)
-        self.assertIn("--confirm-simulation", recovery)
-        self.assertIn("external_state_verified == true", recovery)
-        self.assertIn("production_accessed == false", recovery)
-        self.assertNotIn("systemctl enable", recovery)
+    def test_stale_context_cleanup_is_bound_to_go_recovery(self) -> None:
+        operations = self.resources['CloudOperationsDocument']['Properties']['Content']
+        self.assertIn('agent-paper-recovery-cleanup-context', operations['parameters']['Action']['allowedValues'])
+        self.assertIn('agent-paper-recovery-cleanup-context) sudo /usr/local/bin/aiql-host recover-agent-paper-context',str(operations))
+        self.assertIn('exec /usr/local/bin/aiql-agent-paper recover-stale-context',self.host_control_script)
 
     def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition
-        self.assertEqual(definition["paper_day_plan_schema_version"], 1)
+        self.assertEqual(definition["paper_day_plan_schema_version"], 2)
         self.assertEqual(definition["timezone"], "Asia/Taipei")
         self.assertEqual(definition["phases"]["session"]["start_at"], "08:35")
         self.assertNotIn("recovery_override", definition)

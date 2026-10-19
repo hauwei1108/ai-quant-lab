@@ -49,6 +49,10 @@ jobs:
             test "$SOURCE_RELEASE_ID" != "$RELEASE_ID"
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.5'
+          check-latest: false
       - name: Derive the exact Host control bundle expected by this source
         id: host
         run: |

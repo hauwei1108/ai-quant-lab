@@ -46,16 +46,20 @@ paths:
 
 ## 計畫性暫停與恢復
 
-暫停與恢復已由程式強制（`deploy/host/paper_switch.py`、`deploy/host/daily_release.py`）。程式的實際行為如下，修改這段程式時不得移除：
+暫停、切版與恢復由 Go 編排器強制（`internal/papercontrol` 的 `migration.go`、`deployment_upgrade.go`、`deployment_release.go`、`switch.go`／`switch_commit.go`、`deployment_commit.go`、`deployment_recover.go`）。程式的實際行為如下，修改這段程式時不得移除：
 
-- 暫停前記錄 `paper_was_active` 與完整 timer set（snapshot）。
-- 失敗或回滾時恢復暫停前的原 snapshot。Recovery Gate 存在或 Live 隔離不明時不自動恢復，改為保留 Recovery Gate。
-- 成功時啟用目標 Release 的完整 timer set（Portfolio 由 `daily_release.py` 的 `matches()` 核對，Trial 由 `paper_switch.py` 核對），不看暫停前的 `paper_was_active`。
-- 只有帶 `keep_paused` 才在成功後保持暫停；只有 Portfolio 的 `daily_release.py` 支援，Trial 的 `paper_switch.py` 沒有這個選項。它只由 `paper-daily-migrate` 的 `object_key=<release-id>/paused-validation-YYYY-MM-DD` 觸發，屬於 paused repair，要求暫停前所有 Paper timers 已是 disabled／inactive（`require_paused_repair`），而且只在 Owner 明確要求保持暫停時使用。
-- Paper 原本在跑、Owner 要求部署後保持暫停時，不能直接用 `keep_paused`：先以 `cloud-operations.yml` 的 `agent-paper-safe-close`（取消、歸零、對帳後停用交易 timers）安全暫停並確認終態，再走上述 paused-validation（safe-close 移除活動 Context 後的候選準備見 `docs/operations/aws-cloud-runtime.md`）。
+- 任何 mutation 前先持久保存 pending：暫停前的 snapshot（`paper_was_active`、完整 timer set、Context、image）、review timer 原狀、執行程序身分與目標。
+- **Migrate**（`paper-daily-migrate`，以及有 Portfolio Context 時換 image 的 Paper release）：成功時啟用目標 Release 的完整 Portfolio timer set（`migrationMatches()`），不看暫停前的 `paper_was_active`。只有 `object_key=<release-id>/paused-validation-YYYY-MM-DD` 會設 `KeepPaused`：要求暫停前所有 Paper timers 已是 disabled／inactive（`deploymentRequirePausedRepair()`），成功後交易 timers 保持 disabled／inactive；只在 Owner 明確要求保持暫停時使用。Paper 原本已暫停時，image release 會自動改走 paused-validation。
+- **Upgrade**（Host 與 Runtime 成對接管，`PairedPaperUpgradeMode=apply`）：`KeepPaused = paper_was_active != true`。原本在跑時，成功後啟用目標的完整 timer set；原本已暫停（包括 Owner 手動暫停）時保持暫停，接管不會替 Owner 恢復。它要求空手、無 Gate、無 pending、服務閒置、沒有活動 Trial，而且整個 apply 必須在請求效期（最多 30 分鐘）內完成，逾期視為已知失敗並回滾。
+- **Trial switch**（`paper-trial-install`）：成功時啟用 Trial 的完整 timer set，沒有 `KeepPaused` 選項。
+- **review timer**：Migrate 與原本在跑的 Upgrade 先暫停 review，成功後不恢復；review 只能經 `paper-review-enable` 恢復（`ReviewEnable()`：先核對 Release、Program、Paper health、無待處理委託與 Live stopped，失敗讓 timer 回到關閉且不建立 Recovery Gate）。只有不經 Migrate 的 image release、`KeepPaused` 成功與已知失敗的回滾，會把 review 恢復成原狀。
+- **已知失敗**：同一個 transaction 內恢復原 image、Context、Host 檔案、暫停前的 timer set 與 review 原狀（`restoreMigration()`、`rollbackUpgrade()`）。Recovery Gate 存在或 Live 隔離不明時不自動恢復，改為保留 Recovery Gate。
+- **終態不明**（Runtime mutation、容器命令或服務終態不明）：保留 pending 與 Recovery Gate（`holdOperation()`），不重送、不切回舊版。只能由正式恢復入口收尾：Migrate、image release 與 Trial switch 用 Owner 在 main 執行的 `paper-release-recover`（`RecoverRelease()`，`object_key` 是原 pending 的 exact digest）；Upgrade 用同一份原請求加 `PairedPaperUpgradeMode=recover`（`RecoverUpgrade()`）。恢復先證明原程序與容器世代已終止、Gate 沒有被其他安全動作取代，結果一律是 paused（`resume_required` 依原 `paper_was_active`），之後另走 verify／resume。
+- **成功後不回滾**：commit 證據（`commit_proof`）持久化後，即使只剩清理失敗，也不回滾已接管的 target。清理只完成自有備份，不改 timers、Gate、Broker 或 Context，並保留 Owner 之後的手動暫停（`cleanupCommitted()`）。Upgrade 成功時 `clearPending()` 會移除自己的復原身分，`RecoverUpgrade()` 無法再執行，沒有退回舊 Bash Host 的路徑（`workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 4）。
+- Paper 原本在跑、Owner 要求部署後保持暫停時，不能直接用 paused-validation：先以 `cloud-operations.yml` 的 `agent-paper-safe-close`（取消、歸零、對帳後停用交易 timers）安全暫停並確認終態，再走 paused-validation（safe-close 移除活動 Context 後的候選準備見 `docs/operations/aws-cloud-runtime.md`）。
 - Broker、Risk、委託、部位、歸零或對帳的安全終態不明時保持暫停，先做 Snapshot、Reconcile 與 Recovery Gate。
 
-操作程序與回報方式見 `paper-ops` skill。驗收的觀察值是：目標 Release 的完整 timer set 都是 enabled／active（帶 `keep_paused` 時都是 disabled／inactive）、exact image 一致、Live stopped。
+操作程序與回報方式見 `paper-ops` skill。驗收的觀察值是：目標 Release 的完整 timer set 都是 enabled／active（`KeepPaused` 時都是 disabled／inactive）、exact image 與 Context／Program 一致、Live stopped；review timer 的狀態另外記錄。
 
 ## 完成回報
 
@@ -64,5 +68,5 @@ paths:
 ## 邊界
 
 - Runtime 的秘密注入與 OpenAI key 邊界以 `rules/security.md` 為準。
-- AWS 決策容器（`internal/paperday`、`deploy/host/aiql-agent-paper`）裡的 Codex 是 Runtime 元件，不要改名。它的 prompt 由 Release 綁定 SHA，要改就建立新版本檔，隨新的 Paper Release 生效。
+- AWS 決策容器（`internal/paperday`、`internal/papercontrol` 的 `run-model`，經 `deploy/host/aiql-paper-tools` 啟動）裡的 Codex 是 Runtime 元件，不要改名。它的 prompt 由 Release 綁定 SHA，要改就建立新版本檔，隨新的 Paper Release 生效。
 - 改到 Paper 控制、排程、恢復或部署路徑時，回報完成前執行 `safety-reviewer`。

@@ -38,17 +38,17 @@ func TestResolveUsesTheNormalRecurringWindowOnEveryTradingDate(t *testing.T) {
 }
 
 func TestTimersAreRenderedFromPlan(t *testing.T) {
-	timers, err := validTestPlan(t).Timers()
+	daily, _, err := LoadDaily(repositoryRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"aiql-agent-paper-decision-premarket": "Mon..Fri *-*-* 08:15:00 Asia/Taipei", "aiql-agent-paper-session": "Mon..Fri *-*-* 08:35:00 Asia/Taipei", "aiql-agent-paper-decision-intraday": "Mon..Fri *-*-* 11:00:00 Asia/Taipei", "aiql-agent-paper-eod": "Mon..Fri *-*-* 13:44:00 Asia/Taipei"}
-	if len(timers) != len(want) {
-		t.Fatalf("timers=%v", timers)
-	}
-	for _, timer := range timers {
-		if timer.Calendar != want[timer.Unit] {
-			t.Fatalf("timer %s=%s", timer.Unit, timer.Calendar)
+	for _, plan := range []Plan{validTestPlan(t), daily} {
+		if _, err := plan.Timers(); !errors.Is(err, ErrPlanInvalid) {
+			t.Fatalf("normal Plan generated retired timers: %v", err)
+		}
+		timers, err := plan.PortfolioTimers()
+		if err != nil || len(timers) != 1 || timers[0].Unit != "aiql-portfolio-paper-tick" || timers[0].Persistent || timers[0].TimeoutSeconds != 600 {
+			t.Fatalf("Portfolio timers=%+v err=%v", timers, err)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import re
 import select
 import socket
 import socketserver
+import stat
 import subprocess
 import sys
 from typing import Any, Callable
@@ -95,11 +96,13 @@ class Gateway:
         paper_root: pathlib.Path = pathlib.Path("/srv/aiql/paper"),
         secret_root: pathlib.Path = pathlib.Path("/run/aiql-secrets"),
         runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None,
+        recovery_gate: pathlib.Path = pathlib.Path("/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"),
     ) -> None:
         self.release_root = release_root.resolve()
         self.paper_root = paper_root.resolve()
         self.secret_root = secret_root.resolve()
         self._runner = runner
+        self._recovery_gate = recovery_gate
         self._snapshot_reader = SnapshotReader(self.release_root)
 
     def close(self) -> None:
@@ -109,6 +112,11 @@ class Gateway:
         try:
             tool, arguments = self._validate_request(request)
             translated = self._translate_arguments(arguments)
+            # Host control owns this single Gate. Check at the Broker boundary
+            # as well: a paused in-flight producer cannot create fresh exposure.
+            # Risk reduction and read-only reconciliation deliberately bypass it.
+            if tool == "broker" and arguments[0] == "execution-submit":
+                self._require_submission_admission(translated)
             if self._runner is not None:
                 exit_code, stdout, stderr = self._runner(tool, translated)
             else:
@@ -119,6 +127,7 @@ class Gateway:
                 "stdout": stdout,
                 "stderr": stderr,
             }
+
         except ProtocolError as exc:
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -133,6 +142,54 @@ class Gateway:
                 "stdout": "",
                 "stderr": "host Broker Tool gateway failed safely\n",
             }
+
+    def _require_entry_admission(self) -> None:
+        try:
+            before = self._recovery_gate.parent.lstat()
+            if not stat.S_ISDIR(before.st_mode):
+                raise ProtocolError("Paper control root is unknown")
+        except OSError:
+            raise ProtocolError("Paper control root is unknown") from None
+        try:
+            self._recovery_gate.lstat()
+        except FileNotFoundError:
+            try:
+                after = self._recovery_gate.parent.lstat()
+                if not stat.S_ISDIR(after.st_mode) or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+                    raise ProtocolError("Paper control root changed")
+            except OSError:
+                raise ProtocolError("Paper control root is unknown") from None
+            return
+        except OSError:
+            raise ProtocolError("Paper recovery gate state is unknown") from None
+        raise ProtocolError("Paper recovery gate blocks new exposure")
+
+    def _require_submission_admission(self, arguments: list[str]) -> None:
+        try:
+            self._require_entry_admission()
+            return
+        except ProtocolError:
+            # An ID suffix is not an order effect. Only an explicit Close in
+            # the existing immutable Risk authorization may bypass a Gate.
+            # The Broker Tool still verifies all authorization/hash/Risk facts.
+            options = self._options(arguments[1:])
+            if not (options.get("--client-order-id") or "").endswith("-exit"):
+                raise
+        try:
+            path = pathlib.Path(options["--authorization"])
+            before = path.lstat()
+            if not stat.S_ISREG(before.st_mode) or before.st_size > 131072:
+                raise ValueError("invalid authorization")
+            with path.open("rb") as source:
+                opened = os.fstat(source.fileno())
+                raw = source.read(131073)
+            if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino) or len(raw) > 131072:
+                raise ValueError("authorization changed")
+            authorization = json.loads(raw)
+            if authorization.get("order", {}).get("position_effect") != "Close":
+                raise ValueError("not a closing authorization")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            raise ProtocolError("Paper recovery gate rejects unverified closing request") from None
 
     def _validate_request(self, request: Any) -> tuple[str, list[str]]:
         if not isinstance(request, dict) or set(request) != {

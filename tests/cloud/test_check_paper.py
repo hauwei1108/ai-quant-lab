@@ -15,6 +15,29 @@ SPEC.loader.exec_module(check)
 
 
 class PaperBatchCollectorTests(unittest.TestCase):
+    def test_native_named_safety_tests_must_actually_run_and_pass(self):
+        for json_mode in (False,True):
+            for last in ("pass","fail","skip","not_run"):
+                with self.subTest(json_mode=json_mode,last=last):
+                    lines=[]
+                    for index,name in enumerate(check.NATIVE_REQUIRED_TESTS):
+                        verdict=last if index==len(check.NATIVE_REQUIRED_TESTS)-1 else "pass"
+                        if verdict=="not_run":continue
+                        lines.append(json.dumps({"Action":verdict,"Test":name}) if json_mode else f"--- {verdict.upper()}: {name} (0.01s)")
+                    got=check.native_test_verdicts("\n".join(lines))
+                    self.assertEqual(got[check.NATIVE_REQUIRED_TESTS[-1]],last)
+
+    def test_old_green_native_batch_cannot_hide_missing_safety_or_risk_proof(self):
+        for missing in ('TestPortfolioCloseAllCLI','TestPortfolioRiskRejectionCLI'):
+            with self.subTest(missing=missing):
+                output='PAPER_VALIDATION_PLAN '+json.dumps(check.REQUIRED_SCENARIOS)+'\n'
+                output+='\n'.join('PAPER_VALIDATION_CASE '+json.dumps({'scenario_id':name,'status':'passed'}) for name in check.REQUIRED_SCENARIOS)+'\n'
+                output+='\n'.join(f'--- PASS: {name} (0.01s)' for name in check.NATIVE_REQUIRED_TESTS if name!=missing)
+                with patch.object(check.subprocess,'run',return_value=subprocess.CompletedProcess([],0,output,'')):
+                    result=check.run_group('portfolio_lifecycle',['fixture'],replay=True)
+                self.assertEqual(result['reason'],'native_test_failed_or_not_run')
+                self.assertEqual(result['required_tests'][missing],'not_run')
+
     def test_old_or_incomplete_green_batch_is_rejected(self):
         text = 'PAPER_VALIDATION_PLAN ["cash_full_day"]\nPAPER_VALIDATION_CASE {"scenario_id":"cash_full_day","status":"passed"}\n'
         result=check.parse_replay(text,0,check.REQUIRED_SCENARIOS)
@@ -46,14 +69,15 @@ class PaperBatchCollectorTests(unittest.TestCase):
     def test_invalid_first_group_does_not_prevent_later_groups(self):
         outputs=[subprocess.CompletedProcess([],0,'PAPER_VALIDATION_PLAN [{}]\n',''),
                  subprocess.CompletedProcess([],0,'','Ran 3 tests\nOK\n'),
-                 subprocess.CompletedProcess([],0,'','Ran 2 tests\nOK\n')]
+                 subprocess.CompletedProcess([],0,'','Ran 2 tests\nOK\n'),
+                 subprocess.CompletedProcess([],0,'\n'.join(json.dumps({'Action':'pass','Test':name}) for name in check.HOST_TESTS),'')]
         stream=io.StringIO()
         with patch.object(sys,"argv",["check-paper.py","--json"]),patch.object(check.subprocess,"run",side_effect=outputs) as run,contextlib.redirect_stdout(stream):
             code=check.main()
         self.assertEqual(code,1)
-        self.assertEqual(run.call_count,3)
+        self.assertEqual(run.call_count,4)
         result=json.loads(stream.getvalue())
-        self.assertEqual([group["status"] for group in result["groups"]],["failed","passed","passed"])
+        self.assertEqual([group["status"] for group in result["groups"]],["failed","passed","passed","passed"])
         self.assertEqual(result["real_dependencies"],"not_observed")
 
     def test_skipped_required_linux_checks_are_not_passed(self):

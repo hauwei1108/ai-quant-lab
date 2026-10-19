@@ -108,6 +108,30 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
             # A blocked recorder remains best effort and does not overwrite logs.
             self.assertFalse(self.recorder.queue_event(self.event(), paths[0]))
 
+    def test_control_record_loads_the_installed_uploader_and_go_nanoseconds(self):
+        # On the Host the uploader is installed without a .py suffix, so the
+        # plain import fails; Go emits nine fractional digits.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            installed = root / "aiql-agent-paper-log-uploader"
+            installed.write_bytes((ROOT / "deploy/host/agent_paper_log_uploader.py").read_bytes())
+            spool = root / "spool"
+            event = {"stage": "portfolio.runtime.reconcile", "status": "failed", "error_code": "broker_snapshot_failed",
+                     "occurred_at": "2026-10-19T14:05:00.123456789+08:00",
+                     "details": {"failure_stage": "orders_refresh", "account": "PRIVATE_ACCOUNT"}}
+            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
+                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
+                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(installed)):
+                self.assertEqual(self.recorder.record_control(json.dumps(event)), 0)
+                self.assertEqual(self.recorder.record_control(json.dumps({**event, "occurred_at": "2026-10-19T06:05:00.1Z"})), 0)
+            records = sorted(json.loads(json.loads(path.read_text())[0]["message"])["occurred_at"] for path in spool.glob("*.json"))
+            self.assertEqual(records, ["2026-10-19T06:05:00.100000+00:00", "2026-10-19T14:05:00.123456+08:00"])
+            self.assertNotIn("PRIVATE_", "".join(path.read_text() for path in spool.glob("*.json")))
+            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
+                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
+                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(root / "missing")):
+                self.assertEqual(self.recorder.record_control(json.dumps(event)), 1)
+
     def test_rehearsal_records_are_explicitly_distinguished_from_paper(self):
         event = self.event(source_mode="historical-rehearsal")
         self.assertEqual(event["mode"], "replay")
@@ -115,7 +139,7 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
 
     @unittest.skipUnless(BASH, "Bash required")
     def test_real_command_wrapper_preserves_exit_code_and_discards_sensitive_diagnostics(self):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
@@ -150,9 +174,9 @@ printf 'original-command-exit=%s\n' "$result"
 
     @unittest.skipUnless(BASH and shutil.which("jq"), "Bash and jq required")
     def test_real_prepare_input_distinguishes_archive_failure_from_rejected_market_roots(self):
-        source = (ROOT / "deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+        source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         helpers = source[source.index("paper_market_stage() {"):source.index("sync_agent_market_roots() {")]
-        prepare = source[source.index("prepare_input() {"):source.index("rehearse_agent_paper_decision() {")]
+        prepare = source[source.index("capture_inputs() {"):source.index("rehearse_agent_paper_decision() {")]
         archive = source[source.index("archive_agent_market_roots() {"):source.index("agent_market_root_available() {")]
         for archive_failure, missing_roots, validate_code in ((True, False, 0), (False, True, 0), (False, False, 5)):
             with self.subTest(archive_failure=archive_failure, missing_roots=missing_roots, validate_code=validate_code), tempfile.TemporaryDirectory() as folder:
@@ -189,7 +213,7 @@ docker() {
   *) return 1;;
  esac
 }
-''' + functions + "\nprepare_input premarket\n"
+''' + functions + "\ncapture_inputs premarket\n"
                 env = dict(os.environ, TEST_ROOT=root.as_posix(), TEST_PYTHON=Path(sys.executable).as_posix(),
                            ARCHIVE_FAILURE=str(archive_failure).lower(), VALIDATE_CODE=str(validate_code),
                            SNAPSHOT=json.dumps(fixture), PYTHONPATH=root.as_posix(),

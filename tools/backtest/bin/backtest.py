@@ -19710,6 +19710,7 @@ def evaluate_price_shock_intraday_signal(
         "prior_atr": shock.get("prior_atr"),
         "true_range_atr_ratio": shock.get("true_range_atr_ratio"),
         "signal_contract_eligible": shock["signal_contract_eligible"],
+        "ohlc_complete": shock["ohlc_complete"],
         "reference_ready": shock["reference_ready"],
         "shock_triggered": shock_triggered,
         "true_range_filter_passed": range_filter_passed,

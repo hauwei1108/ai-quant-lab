@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 )
 
 const portfolioNightSignalEvent = "paper.portfolio_night_signal_observed"
@@ -17,16 +19,17 @@ const portfolioReviewSourceInvalidatedEvent = "paper.portfolio_review_source_inv
 // These observations document a validated Host signal and a completed session.
 // They are never read by Portfolio, Risk, Broker, or Execution.
 type PortfolioNightSignalObservation struct {
-	SchemaVersion   int       `json:"portfolio_night_signal_schema_version"`
-	TradingDate     string    `json:"trading_date"`
-	SignalDate      string    `json:"signal_date"`
-	ReleaseID       string    `json:"release_id"`
-	ProgramSHA256   string    `json:"program_sha256"`
-	StrategyID      string    `json:"strategy_id"`
-	StrategyVersion string    `json:"strategy_version"`
-	RawSignal       string    `json:"raw_signal"`
-	SourceSHA256    string    `json:"source_sha256"`
-	ObservedAt      time.Time `json:"observed_at"`
+	SchemaVersion   int                             `json:"portfolio_night_signal_schema_version"`
+	TradingDate     string                          `json:"trading_date"`
+	SignalDate      string                          `json:"signal_date"`
+	ReleaseID       string                          `json:"release_id"`
+	ProgramSHA256   string                          `json:"program_sha256"`
+	StrategyID      string                          `json:"strategy_id"`
+	StrategyVersion string                          `json:"strategy_version"`
+	RawSignal       string                          `json:"raw_signal"`
+	SourceSHA256    string                          `json:"source_sha256"`
+	ObservedAt      time.Time                       `json:"observed_at"`
+	SignalEvidence  *agentpaper.NightSignalEvidence `json:"signal_evidence,omitempty"`
 }
 
 type PortfolioNightSessionObservation struct {
@@ -51,8 +54,27 @@ func (s *Store) RecordPortfolioNightSignal(ctx context.Context, value PortfolioN
 	if err := s.VerifyPortfolioRelease(ctx, value.ReleaseID); err != nil {
 		return err
 	}
+	if value.SignalEvidence != nil {
+		observation, err := value.SignalEvidence.Observation(agentpaper.NightSignalBinding{StrategyID: value.StrategyID, StrategyVersion: value.StrategyVersion, SignalDate: value.SignalDate})
+		if err != nil || observation.RawSignal != value.RawSignal || value.SourceSHA256 != value.SignalEvidence.EnvelopeSHA256 {
+			return ErrConflict
+		}
+	}
 	value.SchemaVersion = 1
 	return s.recordUniquePortfolioObservation(ctx, portfolioNightSignalEvent, value.ReleaseID, value.TradingDate, value, value.ObservedAt)
+}
+
+// RecordPortfolioNightSignalEvidence is the new producer entry. The old method
+// remains for historic schema-1 rows; new callers must supply exact evidence.
+func (s *Store) RecordPortfolioNightSignalEvidence(ctx context.Context, value PortfolioNightSignalObservation, evidence agentpaper.NightSignalEvidence) error {
+	observation, err := evidence.Observation(agentpaper.NightSignalBinding{StrategyID: value.StrategyID, StrategyVersion: value.StrategyVersion, SignalDate: value.SignalDate})
+	if err != nil || observation.OHLCComplete == nil || value.RawSignal != observation.RawSignal || value.SourceSHA256 != evidence.EnvelopeSHA256 {
+		return ErrConflict
+	}
+	copy := evidence
+	copy.EnvelopeBytes = append([]byte(nil), evidence.EnvelopeBytes...)
+	value.SignalEvidence = &copy
+	return s.RecordPortfolioNightSignal(ctx, value)
 }
 
 func (s *Store) RecordPortfolioNightSession(ctx context.Context, value PortfolioNightSessionObservation) error {
@@ -77,8 +99,8 @@ func (s *Store) recordUniquePortfolioObservation(ctx context.Context, eventType,
 	}
 	defer tx.Rollback()
 	key := eventType + ":" + day
-	var raw string
-	err = tx.QueryRowContext(ctx, `SELECT payload_json FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence DESC LIMIT 1`, eventType, key).Scan(&raw)
+	var raw, sourceHash string
+	err = tx.QueryRowContext(ctx, `SELECT payload_json,event_hash FROM runtime_events WHERE event_type=? AND schedule_id=? ORDER BY event_sequence DESC LIMIT 1`, eventType, key).Scan(&raw, &sourceHash)
 	encoded, encodeErr := canonicalJSON(value)
 	if encodeErr != nil {
 		return encodeErr
@@ -87,6 +109,28 @@ func (s *Store) recordUniquePortfolioObservation(ctx context.Context, eventType,
 		var prior map[string]json.RawMessage
 		if json.Unmarshal([]byte(raw), &prior) != nil || len(prior["observation"]) == 0 {
 			return ErrConflict
+		}
+		if eventType == portfolioNightSessionEvent {
+			var original PortfolioNightSessionObservation
+			current, ok := value.(PortfolioNightSessionObservation)
+			if !ok || json.Unmarshal(prior["observation"], &original) != nil {
+				return ErrConflict
+			}
+			var invalidated int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM runtime_events WHERE event_type=? AND schedule_id=?`, portfolioReviewSourceInvalidatedEvent, "portfolio-review-invalidated:"+sourceHash).Scan(&invalidated); err != nil {
+				return err
+			}
+			if invalidated != 0 || current.CompletedAt.Before(original.CompletedAt) {
+				return ErrConflict
+			}
+			if current.LedgerRevision > original.LedgerRevision {
+				if err := nightSessionReconciliationRetry(ctx, tx, original, current); err != nil {
+					return err
+				}
+				// Later close-session calls may only add fresh flat reconciliation.
+				// Keep the first actual close's exact revision, hash and timestamp.
+				return tx.Commit()
+			}
 		}
 		var normalized any
 		if json.Unmarshal(prior["observation"], &normalized) != nil {
@@ -105,6 +149,11 @@ func (s *Store) recordUniquePortfolioObservation(ctx context.Context, eventType,
 		delete(priorMap, "completed_at")
 		delete(currentMap, "observed_at")
 		delete(currentMap, "completed_at")
+		if eventType == portfolioNightInputCashEvent {
+			// Keep the original proof; a retry may have a newer flat snapshot.
+			delete(priorMap, "ledger_revision")
+			delete(currentMap, "ledger_revision")
+		}
 		priorJSON, jsonErr := canonicalJSON(priorMap)
 		currentJSON, currentErr := canonicalJSON(currentMap)
 		if jsonErr != nil || currentErr != nil || priorJSON != currentJSON {
@@ -119,6 +168,39 @@ func (s *Store) recordUniquePortfolioObservation(ctx context.Context, eventType,
 		return err
 	}
 	return tx.Commit()
+}
+
+func nightSessionReconciliationRetry(ctx context.Context, tx *sql.Tx, original, current PortfolioNightSessionObservation) error {
+	if original.SchemaVersion != 1 || original.ReleaseID != current.ReleaseID || original.ProgramSHA256 != current.ProgramSHA256 || original.TradingDate != current.TradingDate || !sha256Pattern.MatchString(original.ResultSHA256) || original.LedgerRevision == 0 || original.CompletedAt.IsZero() {
+		return ErrConflict
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT release_id,cycle_id,payload_json FROM runtime_events WHERE event_type=? AND json_extract(payload_json,'$.ledger.revision')>? AND json_extract(payload_json,'$.ledger.revision')<=? ORDER BY event_sequence`, portfolioLedgerEvent, original.LedgerRevision, current.LedgerRevision)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	next := original.LedgerRevision + 1
+	for rows.Next() {
+		var release, cycle, raw string
+		if err := rows.Scan(&release, &cycle, &raw); err != nil {
+			return err
+		}
+		var row struct {
+			Reason string          `json:"reason"`
+			Ledger PortfolioLedger `json:"ledger"`
+		}
+		if json.Unmarshal([]byte(raw), &row) != nil || release != current.ReleaseID || cycle != "agent-paper-"+timeDateCompact(current.TradingDate) || row.Reason != "verified_account_snapshot" || row.Ledger.Revision != next || row.Ledger.Pending != nil || row.Ledger.State.Validate() != nil || row.Ledger.State.Book().Day != nil {
+			return ErrConflict
+		}
+		next++
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if next != current.LedgerRevision+1 {
+		return ErrConflict
+	}
+	return nil
 }
 
 func timeDateCompact(day string) string { return day[:4] + day[5:7] + day[8:10] }

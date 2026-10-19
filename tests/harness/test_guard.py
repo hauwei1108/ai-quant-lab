@@ -515,7 +515,11 @@ class G6GithubTests(GuardCase):
             ("deny", shell("gh workflow run cloud-operations.yml -f action=does-not-exist")),
             ("deny", shell("gh workflow run cloud-deploy.yml --json")),
             ("ask", shell("gh workflow run cloud-operations.yml -f action=paper-strategy-switch -f strategy=x@1.0.0")),
-            ("ask", shell("gh workflow run cloud-operations.yml -f action=agent-paper-activate")),
+            ("ask", shell("gh workflow run cloud-operations.yml -f action=paper-release-recover -f object_key=sha256:" + "a" * 64)),
+            ("ask", shell("gh workflow run cloud-operations.yml -f action=paper-release-recover", "PowerShell")),
+            # Retired with the Bash Host orchestrator: unknown actions are denied.
+            ("deny", shell("gh workflow run cloud-operations.yml -f action=agent-paper-activate")),
+            ("deny", shell("gh workflow run cloud-operations.yml -f action=agent-paper-prepare-release")),
             ("ask", shell("gh workflow run cloud-deploy.yml -f component=paper -f image_digest=x")),
             ("ask", shell("gh workflow run cloud-runtime.yml")),
             ("ask", shell("gh workflow run paper-release.yml")),

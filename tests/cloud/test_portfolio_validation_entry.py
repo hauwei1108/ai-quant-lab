@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE=(ROOT/"deploy/host/aiql-agent-paper").read_text(encoding="utf-8")
+SOURCE=(ROOT/"deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
 
 
 def definition(name):
@@ -20,6 +20,19 @@ def definition(name):
 
 @unittest.skipUnless(os.name=="posix","Host entry runs on Linux")
 class PortfolioValidationEntryTests(unittest.TestCase):
+    def test_isolated_rehearsal_cleanup_never_removes_another_control_intent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            owned=[root/name for name in ('envelope','signal','rehearsal.sqlite3','rehearsal.sqlite3-wal','rehearsal.sqlite3-shm')]
+            foreign=[root/name for name in ('control-context','trial-context','replay-decision')]
+            for path in owned+foreign:path.write_text('retain identity')
+            variables={"CONTROL_ENVELOPE":owned[0],"PORTFOLIO_SIGNAL_HOST":owned[1],"PORTFOLIO_REHEARSAL_DB_HOST":owned[2],"CONTROL_CONTEXT_HOST":foreign[0],"TRIAL_CONTROL_CONTEXT_HOST":foreign[1],"TRIAL_CONTROL_CONTEXT":foreign[1],"REPLAY_DECISION_HOST":foreign[2]}
+            script='set -euo pipefail\n'+'\n'.join(key+'='+shlex.quote(str(value)) for key,value in variables.items())+'\n'+definition('cleanup_control')+'\ncleanup_control\n'
+            result=subprocess.run(['bash','-s'],input=script,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertTrue(all(not path.exists() for path in owned))
+            self.assertTrue(all(path.read_text()=='retain identity' for path in foreign))
+
     def run_batch(self, *, failure="", retained_context=True):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
@@ -32,7 +45,7 @@ class PortfolioValidationEntryTests(unittest.TestCase):
             if retained_context:context.write_text('{"invalid":true}' if failure=="invalid_context" else '{"operational_release_id":"fixture"}')
             trace=root/"trace"
             functions="\n".join(definition(name) for name in ("portfolio_validation_native","require_portfolio_validation_paused","require_portfolio_validation_broker_image","portfolio_validation_snapshot","rehearsal_failure_code","rehearsal_capture_stage","portfolio_validation_batch"))
-            functions=functions.replace("/srv/aiql/paper",str(root/"paper")).replace("/srv/aiql/deployments",str(root/"deployments")).replace("/opt/aiql/host-broker",str(root/"host"))
+            functions=functions.replace("/usr/local/bin/aiql-agent-paper", "go_control").replace("/srv/aiql/paper",str(root/"paper")).replace("/srv/aiql/deployments",str(root/"deployments")).replace("/opt/aiql/host-broker",str(root/"host"))
             script=f'''set -euo pipefail
 TEST_ROOT={shlex.quote(str(root))}
 TRACE={shlex.quote(str(trace))}
@@ -45,6 +58,18 @@ PAPER_CONTAINER=aiql-paper
 ALL_PAPER_TIMER_UNITS=(daily.timer portfolio.timer)
 TRIAL_PAPER_TIMER_UNITS=(trial.timer)
 require_healthy_paper() {{ return 0; }}
+# The safety implementation is covered by Go's real command/SQLite seams.
+# This adapter test isolates only the transport and result aggregation.
+go_control() {{
+  printf 'go-control %s\\n' "$*" >>"$TRACE"
+  case "$1" in
+    assert-paused) test "$FAIL" != active_timer && test "$FAIL" != active_service || return 17
+      printf '%s\\n' '{{"status":"verified_paused"}}' ;;
+    validation-snapshot) test "$FAIL" != snapshot || return 18
+      printf '%s\\n' '{{"status":"passed","scope":"real_read_only_snapshot","orders_verified":true,"current_total_contracts":0,"active_order_count":0,"unknown_order_count":0}}' ;;
+    *) return 19 ;;
+  esac
+}}
 systemctl() {{
   case "$1" in
     is-enabled) if test "$FAIL" = active_timer; then printf enabled; else printf disabled; fi ;;
@@ -66,14 +91,6 @@ docker() {{
     inspect) if test "$3" = '{{{{.Config.Image}}}}'; then printf '%s' "$IMAGE"; elif [[ "$3" = *State.Health* ]]; then printf 'running healthy'; else printf created; fi ;;
     run) test "$FAIL" != native || return 17
       printf '%s\\n' '{{"status":"passed","scope":"isolated_native_lifecycle","external_orders_submitted":false,"paper_changed":false,"live_effect":"none"}}' ;;
-    exec) test "$FAIL" != snapshot || return 18
-      python3 -B - "${{@: -1}}" "$TEST_ROOT" <<'FAKE_SNAPSHOT'
-import base64,datetime,json,sys
-value=sys.argv[1]; request=json.loads(base64.urlsafe_b64decode(value+"="*((-len(value))%4)))
-arguments=request["arguments"]; output=arguments[arguments.index("--output")+1].replace("/opt/aiql/workspace",sys.argv[2]+"/paper/workspace")
-with open(output,"w") as stream:json.dump({{"verified":True,"simulation":True,"production_accessed":False,"test_fixture":False,"identifiers_redacted":True,"orders_verified":True,"as_of":datetime.datetime.now(datetime.timezone.utc).isoformat(),"current_total_contracts":0,"active_order_count":0,"unknown_order_count":0}},stream)
-FAKE_SNAPSHOT
-      ;;
     *) return 19 ;;
   esac
 }}

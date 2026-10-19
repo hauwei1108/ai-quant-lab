@@ -44,7 +44,7 @@ Paper／Live 與營運修復的回報分開寫明下列四欄，並標明哪些�
 - `runtime_started`
 - `full_cycle_completed`
 
-- Host 程式（`deploy/host/daily_release.py`、`deploy/host/paper_switch.py`）的輸出把部署當下尚未觀察到的 `runtime_started`、`full_cycle_completed` 寫成 `not_observed`。引用時照原值，意思與「未證實」相同，不得改寫成 `true`。
+- Go 編排器（`internal/papercontrol` 的 `deploymentMigrationResult()` 等切版結果）把部署當下尚未觀察到的 `runtime_started`、`full_cycle_completed` 寫成 `not_observed`。引用時照原值，意思與「未證實」相同，不得改寫成 `true`。
 - 上一節未實際走過的委託、成交、持倉、停損、歸零或對帳層，另外逐層標 `not_observed`；它描述哪一層沒走過，不取代這四欄。
 
 不得把歷史成功、cash 或局部測試冒充目前正常運作。

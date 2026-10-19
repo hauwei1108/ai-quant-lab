@@ -431,3 +431,34 @@ export interface TradingSessionView {
   timeline: TimelineEvent[];
   unknown_fields: string[];
 }
+
+export interface PaperSessionObservation {
+  evidence: {
+    trading_date: string;
+    session: string;
+    observed_at: string;
+    open_at: string;
+    close_at: string;
+    selection_action: string;
+    cash_category: string;
+    decision_reason: string;
+    risk?: {
+      status: "rejected";
+      allowed: false;
+      reason_code: string;
+      state: string;
+      observed_at: string;
+    };
+    entry_fill_count: number;
+    exit_fill_count: number;
+    session_closed: boolean;
+  };
+  outcome: string;
+  schedule_state: string;
+  services_completed: boolean;
+  account_reconciled: boolean;
+  full_cycle_completed: boolean;
+  unknowns: string[];
+  transaction_authority: false;
+  live_effect: "none";
+}

@@ -201,7 +201,10 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 	} else {
 		observation.ScheduleTimers = host.Timers
 		observation.Services = host.Services
-		timers, _ := p.Timers()
+		timers, timerErr := p.PortfolioTimers()
+		if p.trial {
+			timers, timerErr = p.Timers()
+		}
 		known, enabled := 0, 0
 		for _, timer := range timers {
 			if active, ok := host.Timers[timer.Unit+".timer"]; ok {
@@ -210,6 +213,26 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 					enabled++
 				}
 			}
+		}
+		// Independent decision workers no longer own normal timers. Their
+		// terminal results still matter; changing the wake-up topology must
+		// not turn a failed worker into a successful operating day.
+		type serviceRequirement struct {
+			Action Action
+			Unit   string
+		}
+		services := []serviceRequirement{
+			{ActionSession, "aiql-portfolio-paper-tick"},
+			{ActionPremarketDecision, "aiql-agent-paper-decision-premarket"},
+			{ActionIntradayDecision, "aiql-agent-paper-decision-intraday"},
+		}
+		if p.trial {
+			services = nil
+			for _, timer := range timers {
+				services = append(services, serviceRequirement{timer.Action, timer.Unit})
+			}
+		}
+		for _, timer := range services {
 			service, ok := host.Services[timer.Unit+".service"]
 			current := ok && !service.StartedAt.IsZero() && !service.StartedAt.After(now) && service.StartedAt.In(Taipei()).Format(time.DateOnly) == day
 			finished := current && !service.FinishedAt.Before(service.StartedAt) && !service.FinishedAt.After(now)
@@ -232,7 +255,7 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 				}
 			}
 		}
-		if known != len(timers) {
+		if timerErr != nil || len(timers) == 0 || known != len(timers) {
 			observation.Unknowns = append(observation.Unknowns, "systemd_timers")
 		} else if enabled == len(timers) {
 			observation.ScheduleState = "enabled_active"
@@ -242,7 +265,7 @@ func (p Plan) Observe(now time.Time, release opsruntime.AgentPaperControlStatus,
 			observation.ScheduleState = "partial"
 		}
 		for name, service := range host.Services {
-			if name == "aiql-agent-paper-failure-safety.service" || name == "aiql-qualified-paper-trial-failure-safety.service" {
+			if name == "aiql-portfolio-paper-failure-safety.service" || name == "aiql-agent-paper-failure-safety.service" || name == "aiql-qualified-paper-trial-failure-safety.service" {
 				if !service.StartedAt.IsZero() && !service.StartedAt.After(now) && service.StartedAt.In(Taipei()).Format(time.DateOnly) == day && (service.ActiveState == "failed" || service.Result != "success" || service.ExitStatus != 0) {
 					serviceFailed = true
 				}

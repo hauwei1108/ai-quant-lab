@@ -17,7 +17,9 @@ class ReleaseScopeTests(unittest.TestCase):
     def test_component_changes_select_the_existing_targets(self):
         cases = {
             "internal/agentpaperexecution/portfolio_runtime.go": "runtime_image",
-            "deploy/host/daily_release.py": "host_control_bundle",
+            "internal/papercontrol/controller.go": "host_control_bundle",
+            "cmd/quant-paper-control/main.go": "host_control_bundle",
+            "deploy/host/paper_candidate.py": "host_control_bundle",
             "workspace/automation/selector/paper-selector-2.0.0.json": "selector_update",
             "frontend/src/page.tsx": "dashboard_image",
             "tools/backtest/lib/candidate.py": "development_only",

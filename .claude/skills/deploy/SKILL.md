@@ -12,24 +12,25 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 
 - `rules/decision-change-control.md`
 - `workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`
+- `workspace/decisions/2026-10-17-go-paper-orchestration.md`、`workspace/decisions/2026-10-19-go-paper-takeover.md`（Go Host 成對升級與一次性 Owner Console 例外）
 - `workspace/decisions/2026-08-11-aws-host-native-shioaji-broker.md`
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`、`deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`、`cloud-deploy.yml`、`cloud-operations.yml`、`paper-release.yml`
-- `deploy/aws/prepare-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 `deploy/host/aiql-host`、`deploy/host/aiql-watchdog`。
+- `deploy/aws/prepare-host-control.py` 與 `deploy/host/install-control`；修改 Host 行為時才讀 Go 編排器 `cmd/quant-paper-control`／`internal/papercontrol`，以及 Adapter `deploy/host/aiql-host`、`deploy/host/aiql-paper-tools`、`deploy/host/aiql-watchdog`。
 - 排程變更：[references/schedules.md](references/schedules.md)
 
 ## 不可突破的邊界
 
 - 只發布 ECR immutable exact digest，不使用 `latest` 或可移動 tag。
 - GitHub 只用 OIDC 短期身分，不設定長期 AWS Key。唯一的長期 Key 是開發用憑證 `ai-quant-lab-codex-development`，grant 與 permissions boundary 都由 `deploy/aws/codex-development-access.yaml` 限制。
-- Agent 只用 `--profile ai-quant-lab-codex-development`，不用 `ai-quant-lab`（SSO）或 `default`，也不要求 Owner 做 SSO 或裝置授權。超出開發用憑證權限的基礎設施變更（底線見 2026-10-18 AWS 決策與 `rules/security.md`），在 GitHub Actions OIDC 自動化落地前沒有可用路徑：回報 blocker 並 fail closed，不臨時擴權。
+- Agent 只用 `--profile ai-quant-lab-codex-development`，不用 `ai-quant-lab`（SSO）或 `default`，也不要求 Owner 做 SSO 或裝置授權。超出開發用憑證權限的基礎設施變更（底線見 2026-10-18 AWS 決策與 `rules/security.md`），在 GitHub Actions OIDC 自動化落地前沒有可用路徑：回報 blocker 並 fail closed，不臨時擴權。唯一例外是 `2026-10-19-go-paper-takeover.md` 決定 1：這次 Go Host 接管的 change set 由 Owner 在 AWS Console 執行，Agent 只準備，不新增長期權限。
 - 保持 `transaction_authority=false`、`live_effect=none`。Image 發布不是 Paper／Live、Risk、Broker 或 Execution 的批准。
 - Development 不得取得 Shioaji Secrets 或 Broker Socket。
 - Shioaji 候選驗證固定 production read-only、`subscribe_trade=false`、無 CA、無委託，只走已登錄的 Tool。
 - Container、Host Gateway 與 wheelhouse 來自同一 exact digest。
 - ARM64 child image 的 Critical 或 High finding 非零時停止發布。
-- Paper Release 失敗時保持舊版；已切換則自動回復。回復不健康時停止 Paper 與 Host Broker、建立 Reconciliation Gate，並由 SNS／CloudWatch 告警。
+- Paper Release 的已知失敗由 Go transaction 成對恢復原 image／Context。Runtime mutation、容器命令或服務終態不明時，保留 pending 與 Recovery Gate；先證明原程序與容器世代已停止，再走正式恢復入口，不能盲目重送或覆蓋舊版。
 - Live promotion（`live-runtime-promotion.yml`）只由 Owner 在 GitHub 親自執行，Agent 不 dispatch。它要同時通過 `live-release` Environment、`main` branch policy、原始 `github.actor` 與重跑的 `github.triggering_actor` 都等於 `github.repository_owner`，以及固定的人工確認字串，用目前 Paper exact digest 建立停止、零權限、不掛 Broker／Secret 的 Live skeleton；不重建 Image、不啟動 Live。私人 Repository 方案不支援 required reviewer，所以不得刪除 Owner-only actor／triggering actor 與確認字串的 Gate。
 
 ## 修改與驗證
@@ -66,13 +67,26 @@ Dispatch 前依 tracked diff 分類；分類邏輯不塞進 Workflow。
 3. Development 與 Dashboard 只變更自己的版本與程序，失敗時恢復原目標，並核對 Paper 的 image、Context、timers、Broker 與 Live 狀態不變。它們不需要 Paper 暫停、Broker 驗證或交易週期。
 4. Paper 先做隔離候選的 Runtime health，再取得 Paper 發布鎖，執行真實 Shioaji 唯讀驗證與 Paper exact-digest health。這項健康檢查不代替指定策略的完整安全驗證。Paper 發布不替換 Development。
 5. Portfolio Paper 的新 Release 走 `paper-release.yml`：`expected_sha` 必須是 main 上的精確 commit，流程依序是 `paper-switch-check`、`status`、建置、`paper-daily-prepare`、`paper-daily-migrate`、`status`。
-6. 失敗時確認 Workflow 為 failed、舊 Paper exact digest 仍 healthy；rollback 也失敗時，確認 Paper stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
+6. 失敗時確認 Workflow 與 SSM 的實際退出碼，分辨已安全回復、仍在執行與終態不明。只有已知回復完成，才宣稱舊 Paper exact digest healthy；終態不明時核對 Gate 與 pending，改用固定恢復入口（`paper-release-recover`，`object_key` 為原 pending 的 exact digest），不能因 Workflow 結束就重送。
 
 失敗後的重試規則（不盲目重新部署）以 `.claude/rules/deploy-ci.md` 為準。
 
 ## Host control 更新
 
 用 `deploy/aws/prepare-host-control.py` 從版本化 Source 產生可重現的包，先上傳到 artifact bucket 的 `infrastructure/host-control/<sha>.tar.gz`，再把該 SHA 傳入同一次 CloudFormation change set 的 `HostControlBundleSHA256`。確認短 bootstrap 先驗包的 SHA，再執行原子 installer。不把控制程式塞回 SSM 參數，也不為了 Host 程式包重建 Paper 映像。保留仍被活動 Stack 引用的包。
+
+正式 Host 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`aiql-host`、`aiql-paper-tools`、SDK、模型與資料 Adapter 只承接固定外部能力，不另外維持編排規則。Host ARM64 binary 與私有 Host QA binary 不得進交易 Runtime image。
+
+### Go 控制程式與 Runtime 成對升級
+
+依 `docs/operations/aws-cloud-runtime.md` 的固定七欄位 paired request 與 `PairedPaperUpgradeMode=apply|recover` 執行，Go 端實作是 `internal/papercontrol/deployment_upgrade.go`、`deployment_activation.go`、`install_paired.go` 與 `deployment_recover.go`。
+
+- 先記錄原活動 binding、完整 timer set 與 `paper_was_active`，完成候選準備與驗證，再建立同時綁定 bundle SHA 與 request SHA 的 change set。
+- 這個 change set 會更新 SSM Association 與 Document，超出開發用憑證邊界。依 `2026-10-19-go-paper-takeover.md` 決定 1，Agent 準備請求、建立並檢查 change set、寫操作手冊；Owner 在 AWS Console 執行 apply 與 cleanup，只有需要復原時才執行 recover。Agent 不以任何身分執行、回滾或取消主 Stack 的更新。
+- 執行時必須停用自動回滾（CLI 的 `--disable-rollback`，Console 的「保留成功佈建的資源」）：Go 負責已知失敗的成對恢復，CloudFormation 不能在終態不明的 Runtime mutation 後自動換回舊 Host。
+- 終態不明時保留失敗的 Stack、Gate 與 pending，以同一原請求進入 `recover`；不得重送 create／admit／activate。
+- 成功是單向的（決定 4）：Go 會清除自己的復原紀錄，沒有退回舊 Bash Host 的路徑。成功後只剩清理失敗時，不關閉既有風控、不回滾已接管的 target，只驗證並清理自有備份，保留 Owner 當下的暫停狀態。成功的 active Upgrade 不恢復 review timer，要另外經 `paper-review-enable` 啟用。
+- 切換或安全恢復若停在 paused，原本活動 Paper 的同任務恢復責任仍未完成（`paper-ops`）。完成後清空短期 paired request parameters 與自有暫存請求，再驗證 timer set、exact image／Context／Program、Paper／Broker、Live 與實際服務終態。
 
 ## 雲端操作
 

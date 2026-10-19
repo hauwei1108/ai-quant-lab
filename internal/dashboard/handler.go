@@ -36,6 +36,20 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	tradingDate := request.URL.Query().Get("trading_date")
 	switch request.URL.Path {
+	case "/paper/session":
+		for key := range request.URL.Query() {
+			if key != "trading_date" && key != "session" {
+				writeError(writer, http.StatusBadRequest, "unsupported_query_parameter")
+				return
+			}
+		}
+		query, ok := h.query.(PaperSessionQuery)
+		if !ok {
+			writeError(writer, http.StatusServiceUnavailable, "paper_observation_unavailable")
+			return
+		}
+		value, err := query.PaperSession(request.Context(), tradingDate, request.URL.Query().Get("session"))
+		h.writeResult(writer, value, err)
 	case "/today":
 		value, err := h.query.Today(request.Context(), tradingDate)
 		h.writeResult(writer, value, err)

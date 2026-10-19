@@ -83,13 +83,49 @@ class HostBrokerGatewayTest(unittest.TestCase):
         (self.paper / "workspace/data").mkdir(parents=True)
         (self.paper / "workspace/broker").mkdir(parents=True)
         (self.paper / "runtime").mkdir(parents=True)
+        self.gate = root / "control" / "RECOVERY_REQUIRES_RECONCILIATION"
+        self.gate.parent.mkdir()
         self.calls: list[tuple[str, list[str]]] = []
         self.gateway = gateway_module.Gateway(
             self.release,
             self.paper,
             root / "secrets",
             runner=self._run,
+            recovery_gate=self.gate,
         )
+
+    def test_control_gate_blocks_new_entry_but_not_close_or_cancel(self):
+        def request(command, suffix):
+            client = "agent-paper-20261013-" + suffix
+            args = [command, "--context", "/opt/aiql/workspace/automation/agent-paper-broker-context.json", "--client-order-id", client, "--confirm-simulation", "--format", "json"]
+            if command == "execution-submit":
+                args += ["--authorization", f"/opt/aiql/workspace/execution/authorizations/{client}.json"]
+            return {"schema_version": 1, "tool": "broker", "arguments": args}
+        authorization = self.paper / "workspace/execution/authorizations/agent-paper-20261013-exit.json"
+        authorization.parent.mkdir(parents=True)
+        authorization.write_text('{"order":{"position_effect":"Close"}}', encoding="utf-8")
+        self.gate.write_text("safety in progress", encoding="utf-8")
+        denied = self.gateway.execute(request("execution-submit", "entry"))
+        self.assertEqual(denied["exit_code"], 2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.gateway.execute(request("execution-submit", "exit"))["exit_code"], 0)
+        self.assertEqual(self.gateway.execute(request("execution-cancel", "entry"))["exit_code"], 0)
+        for invalid in ('{"order":{"position_effect":"Open"}}', '{"order":{}}'):
+            authorization.write_text(invalid, encoding="utf-8")
+            before = len(self.calls)
+            self.assertEqual(self.gateway.execute(request("execution-submit", "exit"))["exit_code"], 2)
+            self.assertEqual(len(self.calls), before)
+        self.gate.unlink()
+        self.assertEqual(self.gateway.execute(request("execution-submit", "entry"))["exit_code"], 0)
+        self.gate.mkdir()
+        self.assertEqual(self.gateway.execute(request("execution-submit", "entry"))["exit_code"], 2)
+        self.gate.rmdir()
+        with mock.patch.object(self.gateway, "_recovery_gate") as gate:
+            gate.parent = self.gate.parent
+            gate.lstat.side_effect = PermissionError("PRIVATE_SENTINEL")
+            unknown = self.gateway.execute(request("execution-submit", "entry"))
+        self.assertNotEqual(unknown["exit_code"], 0)
+        self.assertNotIn("PRIVATE_SENTINEL", str(unknown))
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
