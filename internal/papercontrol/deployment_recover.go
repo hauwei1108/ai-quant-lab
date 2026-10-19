@@ -49,18 +49,20 @@ func (d *Deployment) RecoverUpgrade(ctx context.Context, bundleRoot, configSourc
 	if len(operation) == 0 || operation["request_sha256"] != request.sha || operation["host_bundle_sha256"] != request.bundle {
 		return nil, fail("paper_upgrade_recovery_identity_invalid")
 	}
-	metadata, err := d.dailyMetadata(recoveryString(request.target, "release_id"))
+	metadata, target, err := d.upgradeTarget(request)
 	if err != nil {
 		return nil, err
 	}
-	target := recoveryObject{"release_id": metadata["release_id"], "image_digest": metadata["image_digest"], "context_sha256": recoveryMap(metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(metadata["portfolio_program_reference"])["sha256"]}
-	if !upgradeBindingMatches(request.target, target) {
-		return nil, fail("paper_upgrade_target_mismatch")
-	}
+	var result DeploymentResult
 	if d.committed(pending) {
-		return d.cleanupCommitted(ctx, pending, installer, request.sha, metadata, expectedHost)
+		result, err = d.cleanupCommitted(ctx, pending, installer, request.sha, metadata, expectedHost)
+	} else {
+		result, err = d.recoverOperation(ctx, pending, installer, bundleRoot, configSource, request.sha, metadata, expectedHost)
 	}
-	return d.recoverOperation(ctx, pending, installer, bundleRoot, configSource, request.sha, metadata, expectedHost)
+	if err != nil {
+		return result, err
+	}
+	return upgradeEcho(result, target), nil
 }
 func (d *Deployment) RecoverRelease(ctx context.Context, image string) (DeploymentResult, error) {
 	if !recoveryImage.MatchString(image) {

@@ -45,7 +45,7 @@ func TestPairedRecoveryResolvesExpiredRequestWithoutReplayingUnknownMutation(t *
 			p.f.now = p.f.now.Add(time.Hour)
 			start := len(p.f.calls)
 			result, err := p.d.RecoverUpgrade(context.Background(), host.bundle, host.config, raw)
-			if err != nil || result["status"] != "paper_upgrade_recovered_paused" || result["resume_required"] != true || result["target_retained"] != (stage == "paper-day activate") {
+			if err != nil || result["status"] != "paper_upgrade_recovered_paused" || result["resume_required"] != true || result["target_retained"] != (stage == "paper-day activate") || !recoveryEqual(result["target"], upgradeDerivedTarget(p)) {
 				t.Fatal(result, err)
 			}
 			if recoveryExists(p.d.pendingPath) || recoveryExists(p.d.gate) || recoveryExists(filepath.Join(p.d.cfg.StateDir, "host-control-install.pending.json")) {
@@ -59,6 +59,30 @@ func TestPairedRecoveryResolvesExpiredRequestWithoutReplayingUnknownMutation(t *
 				}
 			}
 		})
+	}
+}
+func TestPairedRecoveryRefusesUnverifiedDerivedTargetWithoutTouchingHeldOperation(t *testing.T) {
+	p, host, raw := newUpgradeFixture(t)
+	loseUpgradeResponse(p, "release create")
+	if _, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw); err == nil {
+		t.Fatal("missing lost response")
+	}
+	p.d.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	// Every artifact still verifies, but prepared.json names other Context bytes.
+	p.metadata["context_reference"] = recoveryObject{"path": recoveryMap(p.metadata["context_reference"])["path"], "sha256": strings.Repeat("e", 64)}
+	if err := repairWrite(filepath.Join(p.d.dailyCandidates, "daily-test/prepared.json"), recoveryCanonical(p.metadata)); err != nil {
+		t.Fatal(err)
+	}
+	releases, calls := p.releases, len(p.f.calls)
+	_, err := p.d.RecoverUpgrade(context.Background(), host.bundle, host.config, raw)
+	recoveryWantCode(t, err, "paper_daily_reference_changed")
+	if p.releases != releases || !recoveryExists(p.d.gate) || !recoveryExists(p.d.pendingPath) {
+		t.Fatal("refused recovery touched the held operation")
+	}
+	for _, c := range p.f.calls[calls:] {
+		if c.Name == "docker" || c.Name == p.d.cfg.HostControl || c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
+			t.Fatal("refused recovery ran a mutation", c.Name, c.Args)
+		}
 	}
 }
 func TestPairedRecoveryRejectsReplacementGateWithSameBytesAndMtime(t *testing.T) {

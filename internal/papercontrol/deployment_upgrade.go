@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// upgradeRequestValidityCap bounds expires_at-issued_at. The whole apply,
+// including the final check before resume, must finish inside it; an overrun
+// is a known failure that restores the original pair.
+const upgradeRequestValidityCap = 30 * time.Minute
+
 type upgradeRequest struct {
 	before, target     recoveryObject
 	bundle, night, sha string
@@ -23,11 +28,16 @@ func (d *Deployment) parseUpgradeRequest(raw []byte, recoveryOnly bool) (upgrade
 	if err != nil || len(body) != 7 || !ok || version != 1 || len(raw) > 8192 {
 		return request, fail("paper_upgrade_request_invalid")
 	}
+	// expected_before is the exact active binding. target names only the
+	// prepared Release and image: its Context and Program are derived from the
+	// SHA-verified prepared.json (upgradeTarget), never taken from the request.
 	request.before, request.target = recoveryMap(body["expected_before"]), recoveryMap(body["target"])
-	for _, b := range []recoveryObject{request.before, request.target} {
-		if len(b) != 4 || !recoveryID.MatchString(recoveryString(b, "release_id")) || !recoverySHA.MatchString(recoveryString(b, "context_sha256")) || !recoverySHA.MatchString(recoveryString(b, "program_sha256")) || !recoveryImage.MatchString(recoveryString(b, "image_digest")) {
-			return request, fail("paper_upgrade_binding_invalid")
-		}
+	b := request.before
+	if len(b) != 4 || !recoveryID.MatchString(recoveryString(b, "release_id")) || !recoverySHA.MatchString(recoveryString(b, "context_sha256")) || !recoverySHA.MatchString(recoveryString(b, "program_sha256")) || !recoveryImage.MatchString(recoveryString(b, "image_digest")) {
+		return request, fail("paper_upgrade_binding_invalid")
+	}
+	if len(request.target) != 2 || !repairIdent.MatchString(recoveryString(request.target, "release_id")) || !recoveryImage.MatchString(recoveryString(request.target, "image_digest")) {
+		return request, fail("paper_upgrade_binding_invalid")
 	}
 	request.bundle = recoveryString(body, "host_bundle_sha256")
 	if !recoverySHA.MatchString(request.bundle) {
@@ -35,7 +45,7 @@ func (d *Deployment) parseUpgradeRequest(raw []byte, recoveryOnly bool) (upgrade
 	}
 	issued, e1 := time.Parse(time.RFC3339Nano, recoveryString(body, "issued_at"))
 	expires, e2 := time.Parse(time.RFC3339Nano, recoveryString(body, "expires_at"))
-	if e1 != nil || e2 != nil || d.recovery.now().Before(issued) || (!recoveryOnly && !d.recovery.now().Before(expires)) || expires.Sub(issued) <= 0 || expires.Sub(issued) > 30*time.Minute {
+	if e1 != nil || e2 != nil || d.recovery.now().Before(issued) || (!recoveryOnly && !d.recovery.now().Before(expires)) || expires.Sub(issued) <= 0 || expires.Sub(issued) > upgradeRequestValidityCap {
 		return request, fail("paper_upgrade_request_expired")
 	}
 	request.expires = expires
@@ -51,6 +61,40 @@ func (d *Deployment) parseUpgradeRequest(raw []byte, recoveryOnly bool) (upgrade
 	}
 	request.sha = recoveryHash(raw)
 	return request, nil
+}
+
+// upgradeTarget derives the exact four-field target binding from the prepared
+// candidate. dailyMetadata verifies every artifact; the Context and Program
+// references are re-read here so both Upgrade and RecoverUpgrade (which has no
+// repairPlan) bind and echo only hashes of the bytes on disk.
+func (d *Deployment) upgradeTarget(request upgradeRequest) (recoveryObject, recoveryObject, error) {
+	metadata, err := d.dailyMetadata(recoveryString(request.target, "release_id"))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, key := range []string{"context_reference", "portfolio_program_reference"} {
+		if _, err = d.dailyReference(metadata, recoveryMap(metadata[key])); err != nil {
+			return nil, nil, err
+		}
+	}
+	target := recoveryObject{"release_id": metadata["release_id"], "image_digest": metadata["image_digest"], "context_sha256": recoveryMap(metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(metadata["portfolio_program_reference"])["sha256"]}
+	if target["release_id"] != request.target["release_id"] || target["image_digest"] != request.target["image_digest"] {
+		return nil, nil, fail("paper_upgrade_target_mismatch")
+	}
+	return metadata, target, nil
+}
+
+// upgradeEcho is the derived binding returned to the Owner, so the observed
+// Context and Program can be compared with the active binding after apply.
+func upgradeEcho(result DeploymentResult, target recoveryObject) DeploymentResult {
+	if result != nil {
+		echo := recoveryObject{}
+		for _, key := range repairBindingKeys {
+			echo[key] = target[key]
+		}
+		result["target"] = echo
+	}
+	return result
 }
 func upgradeBindingMatches(expected, actual recoveryObject) bool {
 	for _, key := range repairBindingKeys {
@@ -85,13 +129,9 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 	if err != nil {
 		return nil, err
 	}
-	metadata, err := d.dailyMetadata(recoveryString(request.target, "release_id"))
+	metadata, target, err := d.upgradeTarget(request)
 	if err != nil {
 		return nil, err
-	}
-	target := recoveryObject{"release_id": metadata["release_id"], "image_digest": metadata["image_digest"], "context_sha256": recoveryMap(metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(metadata["portfolio_program_reference"])["sha256"]}
-	if !upgradeBindingMatches(request.target, target) {
-		return nil, fail("paper_upgrade_target_mismatch")
 	}
 	unlock, err := d.lock(ctx)
 	if err != nil {
@@ -112,13 +152,13 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 	if err != nil {
 		return nil, err
 	}
-	if upgradeBindingMatches(request.target, binding) {
+	if upgradeBindingMatches(target, binding) {
 		installedPath, _ := installer.target("/etc/aiql/host-control.conf")
 		installed, readErr := ReadHostConfiguration(installedPath)
 		if readErr != nil || installed["CONTROL_BUNDLE_SHA256"] != request.bundle || !installer.filesMatch(expectedHost) {
 			return nil, fail("paper_upgrade_host_binding_mismatch")
 		}
-		return DeploymentResult{"status": "already_applied", "idempotent_replay": true, "transaction_authority": false, "live_effect": "none"}, nil
+		return upgradeEcho(DeploymentResult{"status": "already_applied", "idempotent_replay": true, "transaction_authority": false, "live_effect": "none"}, target), nil
 	}
 	if !upgradeBindingMatches(request.before, binding) {
 		return nil, fail("paper_upgrade_source_mismatch")
@@ -201,7 +241,7 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 			err = d.clearPending()
 		}
 		if err == nil {
-			return DeploymentResult{"status": "paper_upgrade_applied", "paper_was_active": before["paper_was_active"], "timers_enabled_active": before["paper_was_active"], "host_bundle_sha256": request.bundle, "release_id": target["release_id"], "image_digest": target["image_digest"], "idempotent_replay": false, "transaction_authority": false, "live_effect": "none"}, nil
+			return upgradeEcho(DeploymentResult{"status": "paper_upgrade_applied", "paper_was_active": before["paper_was_active"], "timers_enabled_active": before["paper_was_active"], "host_bundle_sha256": request.bundle, "release_id": target["release_id"], "image_digest": target["image_digest"], "idempotent_replay": false, "transaction_authority": false, "live_effect": "none"}, target), nil
 		}
 		if pending, _ := d.pending(); d.committed(pending) {
 			return committedCleanupResult("paper_upgrade_committed_cleanup_required"), fail("paper_committed_cleanup_required")

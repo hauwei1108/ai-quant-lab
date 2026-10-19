@@ -12,7 +12,23 @@ import (
 )
 
 func newUpgradeFixture(t *testing.T) (*deploymentFixture, *installFixture, []byte) {
+	return newUpgradeFixtureAt(t, time.Time{}, "")
+}
+
+// newUpgradeFixtureAt rebuilds the time-bound Contexts around now when a
+// clock is given, so a weekend or holiday Upgrade runs against valid bindings.
+func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deploymentFixture, *installFixture, []byte) {
 	p := newDeploymentFixture(t)
+	if !now.IsZero() {
+		p.f.now = now
+		current, err := repairObject(p.f.r.contextPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current["not_before"], current["expires_at"] = now.Add(-24*time.Hour).Format(time.RFC3339), now.Add(72*time.Hour).Format(time.RFC3339)
+		p.f.write("paper/runtime/agent-paper-runtime-context.json", recoveryCanonical(current))
+		p.prepareDaily()
+	}
 	upgradeScopeFixture(t, p)
 	host := newInstallFixture(t)
 	root := p.f.r.cfg.Root
@@ -129,9 +145,14 @@ func newUpgradeFixture(t *testing.T) (*deploymentFixture, *installFixture, []byt
 	for _, key := range repairBindingKeys {
 		expected[key] = binding[key]
 	}
-	target := recoveryObject{"release_id": p.metadata["release_id"], "image_digest": p.metadata["image_digest"], "context_sha256": recoveryMap(p.metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(p.metadata["portfolio_program_reference"])["sha256"]}
-	raw := recoveryCanonical(recoveryObject{"paper_upgrade_schema_version": 1, "expected_before": expected, "target": target, "host_bundle_sha256": strings.Repeat("c", 64), "issued_at": p.f.now.Format(time.RFC3339), "expires_at": p.f.now.Add(25 * time.Minute).Format(time.RFC3339), "night_input_date": ""})
+	// The request names only the prepared Release and image; Upgrade derives
+	// Context and Program from the SHA-verified prepared.json.
+	target := recoveryObject{"release_id": p.metadata["release_id"], "image_digest": p.metadata["image_digest"]}
+	raw := recoveryCanonical(recoveryObject{"paper_upgrade_schema_version": 1, "expected_before": expected, "target": target, "host_bundle_sha256": strings.Repeat("c", 64), "issued_at": p.f.now.Format(time.RFC3339), "expires_at": p.f.now.Add(25 * time.Minute).Format(time.RFC3339), "night_input_date": night})
 	return p, host, raw
+}
+func upgradeDerivedTarget(p *deploymentFixture) recoveryObject {
+	return recoveryObject{"release_id": p.metadata["release_id"], "image_digest": p.metadata["image_digest"], "context_sha256": recoveryMap(p.metadata["context_reference"])["sha256"], "program_sha256": recoveryMap(p.metadata["portfolio_program_reference"])["sha256"]}
 }
 func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 	t.Helper()
@@ -183,8 +204,12 @@ func upgradeScopeFixture(t *testing.T, p *deploymentFixture) {
 func TestPairedUpgradePreservesOldActiveStateAndReplayDoesNotResumeOwnerPause(t *testing.T) {
 	p, host, raw := newUpgradeFixture(t)
 	result, err := p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
-	if err != nil || result["status"] != "paper_upgrade_applied" || result["paper_was_active"] != true {
+	if err != nil || result["status"] != "paper_upgrade_applied" || result["paper_was_active"] != true || !recoveryEqual(result["target"], upgradeDerivedTarget(p)) {
 		t.Fatal(result, err)
+	}
+	binding, _, err := p.d.recovery.bindings(context.Background())
+	if err != nil || !upgradeBindingMatches(upgradeDerivedTarget(p), binding) {
+		t.Fatal("echoed target differs from the active binding", binding, err)
 	}
 	for name, active := range p.timers {
 		if active != (name == "aiql-portfolio-paper-tick") {
@@ -194,7 +219,7 @@ func TestPairedUpgradePreservesOldActiveStateAndReplayDoesNotResumeOwnerPause(t 
 	p.paused()
 	p.f.calls = nil
 	result, err = p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
-	if err != nil || result["status"] != "already_applied" {
+	if err != nil || result["status"] != "already_applied" || !recoveryEqual(result["target"], upgradeDerivedTarget(p)) {
 		t.Fatal(result, err)
 	}
 	for _, c := range p.f.calls {
@@ -247,15 +272,38 @@ func TestPairedUpgradeUnknownMutationRetainsHostBackupAndNeverReplays(t *testing
 	}
 }
 func TestPairedUpgradeRejectsExpiredOrChangedBindingBeforeAnyPause(t *testing.T) {
-	for _, field := range []string{"expires_at", "expected_before", "target", "host_bundle_sha256"} {
+	for _, field := range []string{"expires_at", "validity_over_cap", "expected_before", "target", "target_release", "target_legacy_hashes", "prepared_context_changed", "prepared_reference_hash_differs", "host_bundle_sha256"} {
 		t.Run(field, func(t *testing.T) {
 			p, host, raw := newUpgradeFixture(t)
 			body, _ := recoveryJSON(raw)
 			switch field {
 			case "expires_at":
 				body[field] = p.f.now.Format(time.RFC3339)
+			case "validity_over_cap":
+				body["expires_at"] = p.f.now.Add(upgradeRequestValidityCap + time.Second).Format(time.RFC3339)
 			case "host_bundle_sha256":
 				body[field] = strings.Repeat("f", 64)
+			case "target_release":
+				recoveryMap(body["target"])["release_id"] = "fixture-release"
+			case "target_legacy_hashes":
+				// The former four-field target is not a second accepted contract.
+				target := recoveryMap(body["target"])
+				for key, value := range upgradeDerivedTarget(p) {
+					target[key] = value
+				}
+			case "prepared_context_changed":
+				ref := recoveryMap(p.metadata["context_reference"])
+				source := filepath.Join(p.d.dailyCandidates, "daily-test/runtime-control", strings.TrimPrefix(recoveryString(ref, "path"), "workspace/automation/runtime-control/"))
+				if err := repairWrite(source, []byte("{\"changed\":true}\n")); err != nil {
+					t.Fatal(err)
+				}
+			case "prepared_reference_hash_differs":
+				// Every artifact still verifies, but the Context reference names
+				// other bytes; the derived hash must never be echoed unverified.
+				p.metadata["context_reference"] = recoveryObject{"path": recoveryMap(p.metadata["context_reference"])["path"], "sha256": strings.Repeat("e", 64)}
+				if err := repairWrite(filepath.Join(p.d.dailyCandidates, "daily-test/prepared.json"), recoveryCanonical(p.metadata)); err != nil {
+					t.Fatal(err)
+				}
 			default:
 				binding := recoveryMap(body[field])
 				binding["image_digest"] = strings.Replace(recoveryTestImage, strings.Repeat("a", 64), strings.Repeat("f", 64), 1)
