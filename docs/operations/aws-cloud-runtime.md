@@ -118,7 +118,7 @@ AWS 批次依序收集隔離 native lifecycle、唯讀真實 Broker Snapshot、�
 
 手動 `paper-portfolio invalidate-review-source` 會返回原覆盤及後續最多四份覆盤的修訂 ID、缺證與 `notification_due`；執行者須檢查並向 Owner 回報這份輸出。這項手動更正不自行寄送 SNS；例行 07:45 覆盤的缺證與重複疑點仍由 Host 的既有 SNS 通知處理。沒有活動選擇、夜盤觀察、時窗內 ledger 變動或持倉的安全停用日會略過，不每天製造缺證告警。
 
-正式 Portfolio Program 與新 Runtime exact digest 一起切換成功後，`paper-review-enable` 才能啟用獨立 review timer。Host 在啟用前核對指定 Release、活動 Program、Paper health、無待處理委託與 Live stopped；失敗保持 timer 關閉。這個固定 SSM 動作只啟用覆盤，不變更交易 timers 或交易權限。Go 控制器尚未實作 `review-enable`，在移植完成前此路由 fail closed，review timer 保持關閉。
+正式 Portfolio Program 與新 Runtime exact digest 一起切換成功後，`paper-review-enable` 才能啟用獨立 review timer。Host 在啟用前核對指定 Release、活動 Program、Paper health、無待處理委託與 Live stopped；失敗保持 timer 關閉。這個固定 SSM 動作只啟用覆盤，不變更交易 timers 或交易權限。Go 控制器由 `internal/papercontrol/review_enable.go` 的 `ReviewEnable()` 執行 `review-enable`；前置條件不符或有 Recovery Gate、待處理 Runtime 命令及其他 Host 操作時拒絕，review timer 保持關閉。
 計畫性 `paper-daily-migrate` 與原本在跑的成對 Upgrade 在替換映像前暫停 review timer；成功後不自動恢復，只能由 `paper-review-enable` 明確恢復（`internal/papercontrol/migration.go`、`deployment_upgrade.go`）。`KeepPaused` 成功與已知失敗的回滾，會恢復原 review timer 的 `enabled`／`active` 或 `disabled`／`inactive` 狀態。一般安全停用仍保留 review timer，讓次晨可產生缺證覆盤。
 每日盤前 Selector 依 `tmf-daily-2.1.0`，只用前一完整 TX 日盤建立 TMF 的 Bull／Bear／Sideway 與 Low／Normal／High 狀態，再於原有 frozen roster 與各策略硬 Gate 內選一個策略或 cash。TX 資料缺漏、過期、衝突、不是精確前一交易日或沒有策略符合時一律 cash；盤中不得換策略，Risk、Broker、成本、停損與 Live 邊界不變。
 

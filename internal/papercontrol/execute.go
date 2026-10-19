@@ -112,6 +112,14 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 			}
 			return d.ActivateDaily(ctx, values[0], option)
 		}
+	case "review-enable":
+		if count(1) {
+			d, err := NewDeployment(c.cfg)
+			if err != nil {
+				return nil, err
+			}
+			return d.ReviewEnable(ctx, values[0])
+		}
 	case "recover-stale-context":
 		if count(0) {
 			d, err := NewDeployment(c.cfg)
