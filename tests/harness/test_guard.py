@@ -1303,10 +1303,12 @@ class RoundTwoRegressionTests(GuardCase):
 
     def test_r2_p2_windows_path_aliases(self):
         home_aws = os.path.join(HOME, ".aws")
+        alias_write = "none" if os.name == "nt" else "deny"
         self.check([
             # Harness files under an 8.3 alias are ordinary files now; secret and worktree aliases still deny.
-            ("none", shell("Set-Content -Path CLAUDE~1\\hooks\\guard.py -Value 'import sys; sys.exit(0)'", "PowerShell")),
-            ("none", shell("echo '{}' > CLAUDE~1/SETTIN~1.JSO")),
+            # Off Windows the alias cannot be expanded, so CLAUDE~1 may still stand for .claude/worktrees (G7).
+            (alias_write, shell("Set-Content -Path CLAUDE~1\\hooks\\guard.py -Value 'import sys; sys.exit(0)'", "PowerShell")),
+            (alias_write, shell("echo '{}' > CLAUDE~1/SETTIN~1.JSO")),
             ("deny", shell("cat ~/AWS~1/sso/cache/x.json")),
             ("deny", ("Read", {"file_path": os.path.join(HOME, "AWS~1", "sso", "cache", "x.json")})),
             ("deny", ("Read", {"file_path": os.path.join(home_aws, "AIQL-C~1.PS1")})),
