@@ -34,7 +34,8 @@ B1–B2 的證據已於 2026-10-19 16:00 取得，B3 起依修正版 Host bundle
 
 1. Stack `UPDATE_COMPLETE`；HostControlAssociation 結果 `host_control_installed`；AgentPaperHostAssociation 結果為 `paper_units_installed` 或 `paper_units_unchanged`。
 2. Go `status` 的 Host bundle 為 `5063cef4…`，Paper timers 仍停用，Live stopped。
-3. 修正版 Host bundle `91ca65cc3803c2030745a991a7f0a178875f4f46f4a6fa4e3dad2b1100b28a90`（`source_revision` `95bd2c3823e377ccdf66abc6bd6b8f2426f6aed4ef8ab19360ee03eee2b80e0e`，本機連續兩次建置位元相同）安裝成功。Owner 執行的 change set 只改 `HostControlBundleSHA256`，預覽只有 HostControlAssociation 一列 Modify。`status` 顯示新 SHA。
+3. 修正版 Host bundle `5b8e9e8eba34233daef9a594c3c508a39f2bf37d7a778601ee1cd25023fca5c2`（`source_revision` `eabaea230b08e4d0ed8f7a61c9f0992470405106bcd81becadd1550b22e2823f`，本機連續兩次建置位元相同）安裝成功。Owner 執行的 change set 只改 `HostControlBundleSHA256`，預覽只有 HostControlAssociation 一列 Modify。`status` 顯示新 SHA。
+   - 前一版 `91ca65cc…` 已於 19:27 安裝。19:30 的 `verify-no-context` 回 `broker_artifact_mismatch`：host Broker gateway 回報的是解析捷徑後的 `/srv/aiql/operational` 路徑，Go 不接受。`5b8e9e8e…` 修正了這一點（PR #105）。在此之前，Host control 的 `Recovery.snapshot` 都無法成功；容器內 Runtime 的快照有自己的別名處理，不受影響。
 4. `verify-no-context`：Gate 為 0 bytes，時間約 2026-10-19 11:35；部位、活動委託與未知委託都是 0，`reconciled=true`，帳本 `pending_order=false`、`day_lane_flat=true`、`multi_day_held=false`。如果不是空手，就停在這裡另議平倉。
 5. `agent-paper-recovery-cleanup-context` 成功（`stale_context_removed`），舊 Broker／Market Context 已移除。
 6. Owner 看過 4 的原始結果，在對話中明確說「批准解鎖」後，才送出 `complete-no-context`。送出前在對話中貼出解碼後的完整 JSON，`gate` 逐字取自 4 的結果。預期結果：`recovery_completed_paused_no_context`，`gate_present=false`，timers 仍停用。

@@ -71,7 +71,13 @@ func (r *Recovery) snapshot(ctx context.Context) (recoveryObject, error) {
 		return nil, fail("broker_artifact_mismatch")
 	}
 	absolute, _ := filepath.Abs(outputPath)
-	if !recoveryHas([]string{outputPath, absolute, outputContainer}, recoveryString(data, "artifact")) || data["sha256"] != recoveryHash(raw) {
+	accepted := []string{outputPath, absolute, outputContainer}
+	// The host Broker gateway resolves the /srv/aiql/paper alias before it
+	// runs the tool, so it reports the canonical path of this same file.
+	if resolved, err := filepath.EvalSymlinks(outputPath); err == nil {
+		accepted = append(accepted, resolved)
+	}
+	if !recoveryHas(accepted, recoveryString(data, "artifact")) || data["sha256"] != recoveryHash(raw) {
 		return nil, fail("broker_artifact_mismatch")
 	}
 	snapshot, err := recoveryJSON(raw)
