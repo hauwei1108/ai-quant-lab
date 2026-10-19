@@ -45,6 +45,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	contextHost := filepath.Join(d.runtime, "agent-paper-control-context.pending.json")
+	// aiql-paper-tools accepts only the fixed /srv/aiql/paper alias, never the
+	// canonical storage path, so the tools receive the alias of the same file.
+	toolContextHost := filepath.Join(d.cfg.Root, "paper", "runtime", "agent-paper-control-context.pending.json")
 	contextContainer := "/var/lib/aiql/agent-paper-control-context.pending.json"
 	if recoveryExists(contextHost) {
 		return unsafeDeployment("paper_control_context_busy")
@@ -53,6 +56,11 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return err
 	}
 	defer os.Remove(contextHost)
+	written, canonicalErr := os.Stat(contextHost)
+	alias, aliasErr := os.Stat(toolContextHost)
+	if canonicalErr != nil || aliasErr != nil || !os.SameFile(written, alias) {
+		return fail("paper_control_context_alias_invalid")
+	}
 	if _, err = d.ops(ctx, nil, "release", "create", "--manifest", recoveryString(metadata, "manifest_path")); err != nil {
 		return err
 	}
@@ -76,9 +84,9 @@ func (d *Deployment) activateDaily(ctx context.Context, metadata recoveryObject,
 		return fail("paper_capability_unavailable")
 	}
 	offsession := request.NightInputDate != "" && request.NightInputDate != d.recovery.now().Format(time.DateOnly)
-	args := []string{d.cfg.Tools, "rehearse-selector", contextContainer, contextHost, request.Release}
+	args := []string{d.cfg.Tools, "rehearse-selector", contextContainer, toolContextHost, request.Release}
 	if offsession {
-		args = []string{d.cfg.Tools, "rehearse-offsession", contextHost, request.Release, request.NightInputDate}
+		args = []string{d.cfg.Tools, "rehearse-offsession", toolContextHost, request.Release, request.NightInputDate}
 	}
 	raw, err := d.call(ctx, args, nil, "paper_selector_rehearsal_failed", true)
 	if err != nil {

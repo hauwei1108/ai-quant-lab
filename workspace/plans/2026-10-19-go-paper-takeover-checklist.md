@@ -30,16 +30,22 @@ Owner 改選直接安裝：先以只更換 Host bundle 的 change set 安裝 Go 
 
 ## B. 安裝後、啟用前（Owner 判定）
 
+B1–B2 的證據已於 2026-10-19 16:00 取得，B3 起依修正版 Host bundle 執行（`workspace/decisions/2026-10-19-go-paper-no-context-gate-recovery.md`）。
+
 1. Stack `UPDATE_COMPLETE`；HostControlAssociation 結果 `host_control_installed`；AgentPaperHostAssociation 結果為 `paper_units_installed` 或 `paper_units_unchanged`。
 2. Go `status` 的 Host bundle 為 `5063cef4…`，Paper timers 仍停用，Live stopped。
-3. Go `agent-paper-recovery-status`：模擬帳戶零部位、零活動委託、零未知委託，對帳一致；Gate 的成因與時間有證據，或明確標示 `unknown`。
-4. 3 成立後，Owner 明確批准才執行 `runtime-complete-recovery` 清除 Gate。
-5. `paper-daily-prepare` 用新映像產生 `paper-go-takeover-20261020-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
+3. 修正版 Host bundle `91ca65cc3803c2030745a991a7f0a178875f4f46f4a6fa4e3dad2b1100b28a90`（`source_revision` `95bd2c3823e377ccdf66abc6bd6b8f2426f6aed4ef8ab19360ee03eee2b80e0e`，本機連續兩次建置位元相同）安裝成功。Owner 執行的 change set 只改 `HostControlBundleSHA256`，預覽只有 HostControlAssociation 一列 Modify。`status` 顯示新 SHA。
+4. `verify-no-context`：Gate 為 0 bytes，時間約 2026-10-19 11:35；部位、活動委託與未知委託都是 0，`reconciled=true`，帳本 `pending_order=false`、`day_lane_flat=true`、`multi_day_held=false`。如果不是空手，就停在這裡另議平倉。
+5. `agent-paper-recovery-cleanup-context` 成功（`stale_context_removed`），舊 Broker／Market Context 已移除。
+6. Owner 看過 4 的原始結果，在對話中明確說「批准解鎖」後，才送出 `complete-no-context`。送出前在對話中貼出解碼後的完整 JSON，`gate` 逐字取自 4 的結果。預期結果：`recovery_completed_paused_no_context`，`gate_present=false`，timers 仍停用。
+
+B4 到 B6 之間不要執行 deactivate、safe-close、portfolio-safety 等會 touch Gate 的動作，否則 Gate 身分會改變，解鎖會 fail closed。
+7. `paper-daily-prepare` 用新映像與 `source_release_id=paper-safety-20261016-26634aa5` 產生 `paper-go-takeover-20261020-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
 
 ## C. 切到新 Release 後（Owner 判定）
 
 1. `paper-daily-migrate` 結果 `portfolio_paper_configured`，Release／image 等於綁定，`timers_enabled_active=true`。
-2. 同 Runtime 演練證據存在（交易日 13:45 後執行為 `active_selector_rehearsal` 與 `regime_shadow_rehearsal`；清晨為 `offsession_selector_replay` 與 `night_input_rehearsal`）。
+2. 同 Runtime 演練證據存在：只帶 Release ID 的切版不論幾點都走 `active_selector_rehearsal` 與 `regime_shadow_rehearsal`。演練工具收到的設定檔路徑是 `/srv/aiql/paper/runtime/...`。
 3. `aiql-portfolio-paper-tick.timer` 為 enabled／active；舊的 premarket、intraday、session、eod timer 都不是 enabled／active；Trial timers 未啟用。
 4. Paper 與 Host Broker healthy，Live stopped，沒有 Recovery Gate。
 5. 判定通過後才以 `paper-review-enable` 恢復 review timer。

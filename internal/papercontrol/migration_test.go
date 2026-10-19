@@ -2,6 +2,8 @@ package papercontrol
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,6 +233,108 @@ func TestDeploymentUnknownAdmissionAndContextTerminalNeverRollsBackOrReplays(t *
 				if call.Name == "docker" && len(call.Args) > 0 && call.Args[0] == "exec" {
 					t.Fatal("unknown Runtime mutation replayed", call.Args)
 				}
+			}
+		})
+	}
+}
+
+// aiql-paper-tools only accepts the fixed <root>/paper alias. After the
+// storage alias is canonicalized, the tools must still receive that alias
+// for the very file the activation wrote.
+func TestDeploymentActivationPassesToolsThePaperAlias(t *testing.T) {
+	for _, alias := range []bool{false, true} {
+		for _, request := range []string{"daily-test", "daily-test/paused-night-repair-2026-09-30"} {
+			t.Run(fmt.Sprintf("alias=%t/%s", alias, request), func(t *testing.T) {
+				p := newDeploymentFixture(t)
+				root := p.d.cfg.Root
+				if alias {
+					target := filepath.Join(root, "operational")
+					if err := os.Rename(p.d.paper, target); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, p.d.paper); err != nil {
+						t.Skipf("directory symlinks unavailable: %v", err)
+					}
+				}
+				action, index := "rehearse-selector", 2
+				if strings.Contains(request, "paused-night-repair") {
+					p.paused()
+					action, index = "rehearse-offsession", 1
+				}
+				want := filepath.Join(root, "paper", "runtime", "agent-paper-control-context.pending.json")
+				contextRaw, err := os.ReadFile(filepath.Join(p.d.dailyCandidates, "daily-test", "runtime-control", "contexts", "daily-test.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				seen := 0
+				previous := p.f.override
+				p.f.override = func(c Command) (CommandResult, bool) {
+					if c.Name == p.d.cfg.Tools && len(c.Args) > index && strings.HasPrefix(c.Args[0], "rehearse-") && c.Args[0] != "rehearse-night" {
+						raw, readErr := os.ReadFile(c.Args[index])
+						if c.Args[0] != action || c.Args[index] != want || readErr != nil || string(raw) != string(contextRaw) {
+							t.Fatalf("%s received %q (read error %v)", c.Args[0], c.Args[index], readErr)
+						}
+						seen++
+					}
+					return previous(c)
+				}
+				result, err := p.d.Migrate(context.Background(), request)
+				if err != nil || seen != 1 {
+					t.Fatal(result, err, seen)
+				}
+				if alias && p.d.runtime != filepath.Join(root, "operational", "runtime") {
+					t.Fatal("storage alias was not canonicalized", p.d.runtime)
+				}
+				if recoveryExists(want) {
+					t.Fatal("control context left behind")
+				}
+			})
+		}
+	}
+}
+
+func TestDeploymentActivationRefusesAControlContextAliasMismatch(t *testing.T) {
+	// alias_other_file: both paths exist but name different files, so only
+	// os.SameFile can refuse; that foreign file is never removed.
+	for _, foreign := range []bool{false, true} {
+		t.Run(map[bool]string{false: "alias_missing", true: "alias_other_file"}[foreign], func(t *testing.T) {
+			p := newDeploymentFixture(t)
+			// The canonical runtime directory no longer names the same file as the
+			// fixed alias the tools receive. The original Context moves with it so the
+			// refusal can still restore the original pair.
+			p.d.runtime = filepath.Join(p.d.cfg.Root, "relocated", "runtime")
+			original, err := os.ReadFile(p.f.r.contextPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = repairWrite(filepath.Join(p.d.runtime, deploymentContexts[0]), original); err != nil {
+				t.Fatal(err)
+			}
+			alias := filepath.Join(p.d.cfg.Root, "paper", "runtime", "agent-paper-control-context.pending.json")
+			foreignRaw := []byte(`{"foreign":true}`)
+			if foreign {
+				if err = repairWrite(alias, foreignRaw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := p.d.Migrate(context.Background(), "daily-test")
+			var failure *Failure
+			if !errors.As(err, &failure) || failure.Code != "paper_control_context_alias_invalid" || deploymentUnsafeError(err) || result["original_restored"] != true {
+				t.Fatal(result, err)
+			}
+			for _, c := range p.f.calls {
+				if c.Name == p.d.cfg.Tools || strings.Contains(strings.Join(c.Args, " "), "release create") {
+					t.Fatal("activation continued past the alias mismatch", c.Args)
+				}
+			}
+			if recoveryExists(filepath.Join(p.d.runtime, "agent-paper-control-context.pending.json")) {
+				t.Fatal("control context left behind")
+			}
+			if raw, readErr := os.ReadFile(alias); foreign && (readErr != nil || string(raw) != string(foreignRaw)) || !foreign && recoveryExists(alias) {
+				t.Fatal("alias path changed", foreign, readErr)
+			}
+			if restored, _ := os.ReadFile(filepath.Join(p.d.runtime, deploymentContexts[0])); string(restored) != string(original) {
+				t.Fatal("original Context not restored")
 			}
 		})
 	}
