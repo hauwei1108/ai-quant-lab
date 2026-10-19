@@ -44,35 +44,7 @@ func (r *Recovery) bindings(ctx context.Context) (recoveryObject, recoveryObject
 	if !recoveryImage.MatchString(image) || c["exact_image_digest"] != image {
 		return nil, nil, fail("portfolio_image_invalid")
 	}
-	observed, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", r.cfg.Paper}, "recovery_command_failed", 5*time.Second)
-	if err != nil {
-		return nil, nil, err
-	}
-	if string(observed) != "running|healthy|"+image {
-		return nil, nil, fail("paper_not_healthy_exact_image")
-	}
-	live, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}", "aiql-live"}, "recovery_command_failed", 5*time.Second)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !recoveryHas([]string{"created", "exited"}, string(live)) {
-		return nil, nil, fail("live_not_stopped")
-	}
-	active, err := r.command(ctx, []string{"systemctl", "is-active", "aiql-host-broker.service"}, "recovery_command_failed", 5*time.Second)
-	if err != nil {
-		return nil, nil, err
-	}
-	if string(active) != "active" {
-		return nil, nil, fail("broker_not_active")
-	}
-	broker, err := r.command(ctx, []string{"readlink", "-f", "/opt/aiql/host-broker/current"}, "recovery_command_failed", 5*time.Second)
-	if err != nil {
-		return nil, nil, err
-	}
-	if filepath.Base(string(broker)) != image[strings.LastIndex(image, ":")+1:] {
-		return nil, nil, fail("broker_image_mismatch")
-	}
-	if _, err = r.command(ctx, []string{"docker", "exec", r.cfg.Paper, "test", "-S", "/run/aiql-broker/broker.sock"}, "broker_socket_unavailable", 5*time.Second); err != nil {
+	if err = r.runtimeIsolation(ctx, image); err != nil {
 		return nil, nil, err
 	}
 	status, err := r.runtimeCode(ctx, "status", "portfolio_program_invalid")
@@ -90,6 +62,43 @@ func (r *Recovery) bindings(ctx context.Context) (recoveryObject, recoveryObject
 		}
 	}
 	return recoveryObject{"release_id": release, "context_sha256": recoveryHash(raw), "program_sha256": status["program_sha256"], "program_file_sha256": programHash, "image_digest": image, "context_not_before": nb.Format(time.RFC3339Nano), "context_expires_at": ex.Format(time.RFC3339Nano), "broker_context_sha256": brokerHash}, status, nil
+}
+
+// runtimeIsolation proves the exact healthy Paper image, stopped Live and the
+// matching Host Broker. It reads no Portfolio Context.
+func (r *Recovery) runtimeIsolation(ctx context.Context, image string) error {
+	observed, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", r.cfg.Paper}, "recovery_command_failed", 5*time.Second)
+	if err != nil {
+		return err
+	}
+	if string(observed) != "running|healthy|"+image {
+		return fail("paper_not_healthy_exact_image")
+	}
+	live, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}", "aiql-live"}, "recovery_command_failed", 5*time.Second)
+	if err != nil {
+		return err
+	}
+	if !recoveryHas([]string{"created", "exited"}, string(live)) {
+		return fail("live_not_stopped")
+	}
+	active, err := r.command(ctx, []string{"systemctl", "is-active", "aiql-host-broker.service"}, "recovery_command_failed", 5*time.Second)
+	if err != nil {
+		return err
+	}
+	if string(active) != "active" {
+		return fail("broker_not_active")
+	}
+	broker, err := r.command(ctx, []string{"readlink", "-f", "/opt/aiql/host-broker/current"}, "recovery_command_failed", 5*time.Second)
+	if err != nil {
+		return err
+	}
+	if filepath.Base(string(broker)) != image[strings.LastIndex(image, ":")+1:] {
+		return fail("broker_image_mismatch")
+	}
+	if _, err = r.command(ctx, []string{"docker", "exec", r.cfg.Paper, "test", "-S", "/run/aiql-broker/broker.sock"}, "broker_socket_unavailable", 5*time.Second); err != nil {
+		return err
+	}
+	return nil
 }
 func (r *Recovery) containerPath(path string) string {
 	return filepath.Join(r.paper, filepath.FromSlash(strings.TrimPrefix(path, "/opt/aiql/")))

@@ -17,6 +17,7 @@ func PublicError(err error, value any) *Failure {
 		result.Details = failure.PublicDetails()
 	case errors.As(err, &unsafe):
 		result.Code = unsafe.code
+		result.Details = (&Failure{Details: unsafe.details}).PublicDetails()
 	case errors.Is(err, context.DeadlineExceeded):
 		result.Code = "control_deadline"
 	case errors.Is(err, context.Canceled):

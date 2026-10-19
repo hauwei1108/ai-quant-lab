@@ -149,6 +149,9 @@ func (r *Recovery) Execute(ctx context.Context, encoded string) (RecoveryResult,
 	if mode == "recover-repair" {
 		return r.recoverRepair(ctx, encoded)
 	}
+	if mode == "verify-no-context" || mode == "complete-no-context" {
+		return r.executeWithoutContext(ctx, mode, encoded)
+	}
 	if mode != "verify" && mode != "resume" {
 		return nil, fail("recovery_mode_invalid")
 	}

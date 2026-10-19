@@ -30,7 +30,13 @@ type Deployment struct {
 	idleWait, idlePoll                                                                                              time.Duration
 }
 type DeploymentResult map[string]any
-type deploymentUnsafe struct{ code string }
+
+// deploymentUnsafe carries only classified diagnostics; PublicError filters
+// details through Failure.PublicDetails before they leave the module.
+type deploymentUnsafe struct {
+	code    string
+	details map[string]any
+}
 
 func (e *deploymentUnsafe) Error() string { return e.code }
 func unsafeDeployment(code string) error  { return &deploymentUnsafe{code: code} }
@@ -403,7 +409,7 @@ func (d *Deployment) restoreReview(ctx context.Context, value any) error {
 func (d *Deployment) verifyFlat(ctx context.Context) error {
 	snapshot, err := d.recovery.snapshot(ctx)
 	if err != nil || snapshot["safe_for_resume"] != true {
-		return unsafeDeployment("paper_broker_terminal_unknown")
+		return &deploymentUnsafe{code: "paper_broker_terminal_unknown", details: deploymentFlatDetails(snapshot, err)}
 	}
 	return nil
 }
@@ -421,9 +427,33 @@ func (d *Deployment) requireFlatBeforePause(ctx context.Context) error {
 		return fail("paper_flat_precheck_unavailable")
 	}
 	if snapshot["safe_for_resume"] != true {
-		return fail("paper_not_flat_before_pause")
+		return &Failure{Code: "paper_not_flat_before_pause", Details: deploymentFlatDetails(snapshot, nil)}
 	}
 	return nil
+}
+
+// snapshotCountKeys are the account counts a Simulation snapshot reports.
+var snapshotCountKeys = []string{"current_total_contracts", "position_count", "order_count", "active_order_count", "unknown_order_count"}
+
+// deploymentFlatDetails keeps a failed flat check's snapshot classification or
+// its counts, so a refusal says why without exposing Broker text.
+func deploymentFlatDetails(snapshot recoveryObject, err error) map[string]any {
+	if err != nil {
+		var failure *Failure
+		if !errors.As(err, &failure) {
+			return map[string]any{"snapshot_error_code": "unknown"}
+		}
+		details := recoveryFailureDetails(recoveryObject(failure.Details))
+		details["snapshot_error_code"] = failure.Code
+		return details
+	}
+	details := map[string]any{}
+	for _, key := range snapshotCountKeys {
+		if value, ok := recoveryInt(snapshot[key]); ok {
+			details[key] = value
+		}
+	}
+	return details
 }
 func (d *Deployment) liveStopped(ctx context.Context) error {
 	raw, err := d.call(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}", "aiql-live"}, nil, "paper_live_state_unknown", false)

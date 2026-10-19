@@ -12,6 +12,9 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 )
 
+// publicCodePattern admits only module-owned snake_case classifications.
+var publicCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
 type Binding = papercontract.RuntimeBinding
 
 // Command is an argument vector, never a caller-supplied shell program.
@@ -86,6 +89,14 @@ func (f *Failure) PublicDetails() map[string]any {
 	}
 	for _, key := range []string{"original_restored", "recovery_required"} {
 		if value, ok := f.Details[key].(bool); ok {
+			result[key] = value
+		}
+	}
+	if value, ok := f.Details["snapshot_error_code"].(string); ok && publicCodePattern.MatchString(value) {
+		result["snapshot_error_code"] = value
+	}
+	for _, key := range snapshotCountKeys {
+		if value, ok := recoveryInt(f.Details[key]); ok && value >= 0 && value <= 10000 {
 			result[key] = value
 		}
 	}

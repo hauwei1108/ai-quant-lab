@@ -520,3 +520,51 @@ func TestDeploymentDefaultsTheToolsAdapter(t *testing.T) {
 		t.Fatalf("tools=%q err=%v", d.cfg.Tools, err)
 	}
 }
+
+// A failed flat check names its cause in the public error without exposing
+// Broker text: the snapshot classification or the account counts.
+func TestDeploymentFlatChecksPublishSnapshotCause(t *testing.T) {
+	t.Run("not_flat", func(t *testing.T) {
+		p := newDeploymentFixture(t)
+		p.f.positions, p.f.activeOrders = 1, 2
+		want := map[string]int64{"current_total_contracts": 1, "position_count": 1, "order_count": 0, "active_order_count": 2, "unknown_order_count": 0}
+		for _, check := range []struct {
+			code string
+			err  error
+		}{{"paper_not_flat_before_pause", p.d.requireFlatBeforePause(context.Background())}, {"paper_broker_terminal_unknown", p.d.verifyFlat(context.Background())}} {
+			public := PublicError(check.err, nil)
+			if public.Code != check.code || len(public.Details) != len(want) {
+				t.Fatal(check.code, public)
+			}
+			for key, value := range want {
+				if public.Details[key] != value {
+					t.Fatal(check.code, key, public.Details)
+				}
+			}
+		}
+		if !deploymentUnsafeError(p.d.verifyFlat(context.Background())) || deploymentUnsafeError(p.d.requireFlatBeforePause(context.Background())) {
+			t.Fatal("flat checks changed their unsafe classification")
+		}
+	})
+	t.Run("snapshot_error", func(t *testing.T) {
+		p := newDeploymentFixture(t)
+		p.f.brokerFailure = &Failure{Code: "broker_timeout", Details: map[string]any{"failure_stage": "positions_read", "message": "PRIVATE_SECRET"}}
+		precheck := PublicError(p.d.requireFlatBeforePause(context.Background()), nil)
+		verify := PublicError(p.d.verifyFlat(context.Background()), nil)
+		if precheck.Code != "broker_timeout" || precheck.Details["failure_stage"] != "positions_read" {
+			t.Fatal(precheck)
+		}
+		if verify.Code != "paper_broker_terminal_unknown" || verify.Details["snapshot_error_code"] != "broker_timeout" || verify.Details["failure_stage"] != "positions_read" || len(verify.Details) != 2 {
+			t.Fatal(verify)
+		}
+		if strings.Contains(string(recoveryCanonical([]any{precheck, verify})), "PRIVATE") {
+			t.Fatal("Broker text escaped")
+		}
+	})
+	if details := deploymentFlatDetails(nil, errors.New("opaque")); len(details) != 1 || details["snapshot_error_code"] != "unknown" {
+		t.Fatal(details)
+	}
+	if public := PublicError(&deploymentUnsafe{code: "x", details: map[string]any{"snapshot_error_code": "Bad Text", "position_count": int64(-1), "message": "PRIVATE"}}, nil); len(public.Details) != 0 {
+		t.Fatal("unclassified details crossed PublicError", public.Details)
+	}
+}
