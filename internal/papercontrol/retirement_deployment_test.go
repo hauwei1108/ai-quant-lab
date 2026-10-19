@@ -124,10 +124,11 @@ func TestDeploymentRetirementUnknownBrokerCannotBeRetriedAsFlat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.f.positions = 1
+	restore := p.positionAtPause()
 	if _, err = p.d.Migrate(context.Background(), "daily-test"); err == nil {
 		t.Fatal("unsafe first observation accepted")
 	}
+	restore()
 	p.f.positions = 0
 	_, err = p.d.Migrate(context.Background(), "daily-test")
 	after, readErr := os.ReadFile(p.f.r.contextPath)

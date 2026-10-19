@@ -27,6 +27,7 @@ type Deployment struct {
 	installerFactory                                                                                                func(Config) (*Installer, error)
 	pendingWrite                                                                                                    func(string, []byte) error
 	pendingRemove                                                                                                   func(string) error
+	idleWait, idlePoll                                                                                              time.Duration
 }
 type DeploymentResult map[string]any
 type deploymentUnsafe struct{ code string }
@@ -69,7 +70,7 @@ func NewDeployment(cfg Config) (*Deployment, error) {
 		systemd = "/etc/systemd/system"
 	}
 	paper := filepath.Join(cfg.Root, "paper")
-	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), candidates: filepath.Join(cfg.Root, "candidates"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, pointer: filepath.Join(cfg.Root, "deployments/paper.configuration"), selector: filepath.Join(cfg.Root, "paper-selector/current.json"), systemd: systemd, processStopped: deploymentProcessStopped}, nil
+	return &Deployment{cfg: cfg, recovery: r, paper: paper, runtime: filepath.Join(paper, "runtime"), mirror: mirror, deployments: filepath.Join(cfg.Root, "deployments"), candidates: filepath.Join(cfg.Root, "candidates"), dailyCandidates: filepath.Join(cfg.Root, "daily-candidates"), pendingPath: filepath.Join(cfg.StateDir, "paper-switch.pending.json"), gate: r.gate, pointer: filepath.Join(cfg.Root, "deployments/paper.configuration"), selector: filepath.Join(cfg.Root, "paper-selector/current.json"), systemd: systemd, processStopped: deploymentProcessStopped, idleWait: 90 * time.Second, idlePoll: 2 * time.Second}, nil
 }
 func (d *Deployment) canonicalize() error {
 	info, err := os.Lstat(d.paper)
@@ -164,6 +165,9 @@ func (d *Deployment) call(ctx context.Context, args []string, input []byte, code
 		timeout = 15 * time.Minute
 	}
 	command := Command{Name: args[0], Args: args[1:], Input: input, Timeout: timeout}
+	if args[0] == d.cfg.Tools {
+		command.Env = adapterEnvironment(d.cfg)
+	}
 	if files, ok := d.cfg.Locks.(interface{ Files() []*os.File }); ok {
 		command.ExtraFiles = files.Files()
 	}
@@ -275,7 +279,20 @@ func (d *Deployment) pause(ctx context.Context) error {
 			return err
 		}
 	}
-	if err = d.idle(ctx); err != nil {
+	// Disabling a timer never interrupts an already-running oneshot tick.
+	// Give it a bounded chance to finish before reporting it as running.
+	for deadline := time.Now().Add(d.idleWait); ; {
+		err = d.idle(ctx)
+		if deploymentCode(err) != "paper_service_running" || !time.Now().Before(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(d.idlePoll):
+		}
+	}
+	if err != nil {
 		return err
 	}
 	for _, unit := range recoveryAllTimers() {
@@ -387,6 +404,24 @@ func (d *Deployment) verifyFlat(ctx context.Context) error {
 	snapshot, err := d.recovery.snapshot(ctx)
 	if err != nil || snapshot["safe_for_resume"] != true {
 		return unsafeDeployment("paper_broker_terminal_unknown")
+	}
+	return nil
+}
+
+// requireFlatBeforePause refuses a deployment while a position or an
+// active/unknown order exists, before any timer, Gate or pending mutation.
+// The post-pause verifyFlat remains the authoritative unsafe check.
+func (d *Deployment) requireFlatBeforePause(ctx context.Context) error {
+	snapshot, err := d.recovery.snapshot(ctx)
+	var failure *Failure
+	if errors.As(err, &failure) {
+		return failure
+	}
+	if err != nil {
+		return fail("paper_flat_precheck_unavailable")
+	}
+	if snapshot["safe_for_resume"] != true {
+		return fail("paper_not_flat_before_pause")
 	}
 	return nil
 }

@@ -60,9 +60,6 @@ func NewController(cfg Config) (*Controller, error) {
 	if cfg.Paper == "" {
 		cfg.Paper = "aiql-operational"
 	}
-	if cfg.Tools == "" {
-		cfg.Tools = "/usr/local/bin/aiql-paper-tools"
-	}
 	if cfg.HostControl == "" {
 		cfg.HostControl = "/usr/local/bin/aiql-host"
 	}
@@ -70,6 +67,7 @@ func NewController(cfg Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg.Tools = r.cfg.Tools
 	return &Controller{cfg: cfg, recovery: r}, nil
 }
 
@@ -299,10 +297,14 @@ func (c *Controller) capability(ctx context.Context, name string, timeout time.D
 	return result, nil
 }
 
-func (c *Controller) adapterEnvironment() []string {
-	result := []string{"AIQL_PAPER_CONTAINER=" + c.cfg.Paper}
+func (c *Controller) adapterEnvironment() []string { return adapterEnvironment(c.cfg) }
+
+// adapterEnvironment is the one Host configuration mapping every
+// aiql-paper-tools invocation receives, whichever control path calls it.
+func adapterEnvironment(cfg Config) []string {
+	result := []string{"AIQL_PAPER_CONTAINER=" + cfg.Paper}
 	for _, name := range []string{"REGION", "ARTIFACT_BUCKET", "ALERT_TOPIC", "LOG_GROUP", "OPENAI_SECRET"} {
-		if value := c.cfg.Configuration[name]; value != "" {
+		if value := cfg.Configuration[name]; value != "" {
 			result = append(result, name+"="+value)
 		}
 	}

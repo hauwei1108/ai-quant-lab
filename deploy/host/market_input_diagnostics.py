@@ -191,19 +191,47 @@ def main() -> int:
     return 0 if queue_event(event, spool) else 1
 
 
+INSTALLED_UPLOADER = "/usr/local/bin/aiql-agent-paper-log-uploader"
+
+
+def _sanitize_details():
+    """The Host installs the uploader without a .py suffix next to this file."""
+    try:
+        from agent_paper_log_uploader import sanitize_details
+        return sanitize_details
+    except ImportError:
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        loader = SourceFileLoader("agent_paper_log_uploader", INSTALLED_UPLOADER)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module.sanitize_details
+
+
+def _parse_occurred_at(text: str) -> datetime.datetime:
+    """Go emits RFC 3339 with up to 9 fractional digits; Python 3.9 takes 6."""
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})", text)
+    if match is None:
+        raise ValueError("occurred_at")
+    fraction = "." + (match.group(2) or "")[:6].ljust(6, "0")
+    zone = "+00:00" if match.group(3) == "Z" else match.group(3)
+    return datetime.datetime.fromisoformat(match.group(1) + fraction + zone)
+
+
 def record_control(raw: str) -> int:
     """Mechanical sink for a finite Go control failure; never provider text."""
-    from agent_paper_log_uploader import sanitize_details
     if not raw or len(raw.encode("utf-8")) > 4096:
         return 1
     try:
+        sanitize_details = _sanitize_details()
         value = json.loads(raw)
         if not isinstance(value, dict) or value.get("status") != "failed":
             return 1
         for key in ("stage", "error_code"):
             if not isinstance(value.get(key), str) or re.fullmatch(r"[a-z][a-z0-9_.-]{0,127}", value[key]) is None:
                 return 1
-        at = datetime.datetime.fromisoformat(value["occurred_at"].replace("Z", "+00:00"))
+        at = _parse_occurred_at(value["occurred_at"])
         if at.tzinfo is None:
             return 1
         details = value.get("details", {})
@@ -214,7 +242,7 @@ def record_control(raw: str) -> int:
                  "batch_id": "portfolio-recovery-" + uuid.uuid4().hex, "component": "portfolio-recovery",
                  "stage": value["stage"], "status": "failed", "error_code": value["error_code"],
                  "occurred_at": at.isoformat(), "details": sanitize_details(fields)}
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ImportError, OSError, SyntaxError, ValueError, KeyError, TypeError, AttributeError):
         return 1
     spool = Path(os.environ.get("AIQL_AGENT_PAPER_LOG_SPOOL_DIR", "/var/lib/aiql-host/agent-paper-log-spool"))
     return 0 if queue_event(event, spool) else 1

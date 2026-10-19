@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -378,5 +379,144 @@ func (p *deploymentFixture) assertNoRisk(t *testing.T) {
 		if active {
 			t.Fatal("risk timer remained active")
 		}
+	}
+}
+
+func TestDeploymentToolsCallsReceiveTheAdapterEnvironment(t *testing.T) {
+	p := newDeploymentFixture(t)
+	p.d.cfg.Configuration["REGION"] = "ap-northeast-1"
+	p.d.cfg.Configuration["LOG_GROUP"] = "/aiql/paper"
+	p.d.cfg.Configuration["OPENAI_SECRET"] = "secret-name"
+	var seen []string
+	previous := p.f.override
+	p.f.override = func(c Command) (CommandResult, bool) {
+		if c.Name == p.d.cfg.Tools && len(c.Args) > 0 && c.Args[0] == "rehearse-night" {
+			seen = c.Env
+			return CommandResult{Stdout: []byte(`{"status":"ok"}`)}, true
+		}
+		return previous(c)
+	}
+	if _, err := p.d.call(context.Background(), []string{p.d.cfg.Tools, "rehearse-night", "2026-10-01"}, nil, "paper_night_rehearsal_failed", true); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"AIQL_PAPER_CONTAINER=aiql-operational", "REGION=ap-northeast-1", "LOG_GROUP=/aiql/paper", "OPENAI_SECRET=secret-name"}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("env=%q", seen)
+	}
+}
+
+// positionAtPause makes a position appear only once timers are being paused,
+// i.e. after the pre-mutation flat check has passed.
+func (p *deploymentFixture) positionAtPause() func() {
+	previous := p.f.override
+	p.f.override = func(c Command) (CommandResult, bool) {
+		if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "disable" {
+			p.f.positions = 1
+		}
+		return previous(c)
+	}
+	return func() { p.f.override = previous }
+}
+
+func TestDeploymentRefusesNonFlatAccountBeforeAnyPause(t *testing.T) {
+	for _, operation := range []string{"migrate", "switch", "release", "upgrade"} {
+		t.Run(operation, func(t *testing.T) {
+			var p *deploymentFixture
+			var run func() (DeploymentResult, error)
+			switch operation {
+			case "migrate":
+				p = newDeploymentFixture(t)
+				run = func() (DeploymentResult, error) { return p.d.Migrate(context.Background(), "daily-test") }
+			case "switch":
+				p = newDeploymentFixture(t)
+				run = func() (DeploymentResult, error) {
+					return p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
+				}
+			case "release":
+				p, _, _ = newUpgradeFixture(t)
+				run = func() (DeploymentResult, error) { return p.d.Release(context.Background(), recoveryTestImage) }
+			case "upgrade":
+				var host *installFixture
+				var raw []byte
+				p, host, raw = newUpgradeFixture(t)
+				run = func() (DeploymentResult, error) {
+					return p.d.Upgrade(context.Background(), host.bundle, host.config, raw)
+				}
+			}
+			timers := map[string]bool{}
+			for name, active := range p.timers {
+				timers[name] = active
+			}
+			original, _ := os.ReadFile(p.f.r.contextPath)
+			p.f.positions = 1
+			paused := false
+			previous := p.f.override
+			p.f.override = func(c Command) (CommandResult, bool) {
+				if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "disable" {
+					paused = true
+				}
+				return previous(c)
+			}
+			_, err := run()
+			var failure *Failure
+			if !errors.As(err, &failure) || failure.Code != "paper_not_flat_before_pause" || deploymentUnsafeError(err) {
+				t.Fatalf("want plain paper_not_flat_before_pause, got %v", err)
+			}
+			if paused || recoveryExists(p.d.gate) || recoveryExists(p.d.pendingPath) || p.releases != 0 || p.applies != 0 {
+				t.Fatal("non-flat account mutated timers, Gate, pending state or image")
+			}
+			for name, active := range timers {
+				if p.timers[name] != active {
+					t.Fatal("timer changed", name)
+				}
+			}
+			current, _ := os.ReadFile(p.f.r.contextPath)
+			if string(current) != string(original) {
+				t.Fatal("context changed")
+			}
+		})
+	}
+}
+
+func TestDeploymentPauseWaitsBoundedForARunningTick(t *testing.T) {
+	for _, scenario := range []string{"finishes", "stuck"} {
+		t.Run(scenario, func(t *testing.T) {
+			p := newDeploymentFixture(t)
+			p.d.idleWait, p.d.idlePoll = 200*time.Millisecond, time.Millisecond
+			running := 3
+			if scenario == "stuck" {
+				running = 1 << 30
+			}
+			disabled := false
+			previous := p.f.override
+			p.f.override = func(c Command) (CommandResult, bool) {
+				if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "disable" {
+					disabled = true
+				}
+				result, ok := previous(c)
+				if disabled && ok && c.Name == "systemctl" && c.Args[0] == "show" && recoveryHas(c.Args, "aiql-portfolio-paper-tick.service") && running > 0 {
+					running--
+					result.Stdout = []byte(strings.Replace(string(result.Stdout), "Id=aiql-portfolio-paper-tick.service\nLoadState=loaded\nUnitFileState=disabled\nActiveState=inactive", "Id=aiql-portfolio-paper-tick.service\nLoadState=loaded\nUnitFileState=disabled\nActiveState=active", 1))
+				}
+				return result, ok
+			}
+			err := p.d.pause(context.Background())
+			if scenario == "finishes" && (err != nil || running != 0) {
+				t.Fatalf("pause did not wait for the tick: %v running=%d", err, running)
+			}
+			if scenario == "stuck" && deploymentCode(err) != "paper_service_running" {
+				t.Fatalf("stuck tick must stay refused after the bound: %v", err)
+			}
+		})
+	}
+}
+
+func TestDeploymentDefaultsTheToolsAdapter(t *testing.T) {
+	f := newRecoveryFixture(t)
+	cfg := f.r.cfg
+	cfg.Tools = ""
+	d, err := NewDeployment(cfg)
+	if err != nil || d.cfg.Tools != "/usr/local/bin/aiql-paper-tools" {
+		t.Fatalf("tools=%q err=%v", d.cfg.Tools, err)
 	}
 }

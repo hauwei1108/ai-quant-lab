@@ -248,6 +248,11 @@ func (d *Deployment) recoverOperation(ctx context.Context, pending recoveryObjec
 			}
 		}
 	} else {
+		// The saved snapshot uses the canonical /srv/aiql/operational paths; a
+		// fresh recovery process must resolve the /srv/aiql/paper alias first.
+		if err = d.canonicalize(); err != nil {
+			return nil, err
+		}
 		if err = d.rollbackReleasePaused(ctx, before, recoveryMap(pending["installed_units"])); err != nil {
 			return nil, err
 		}

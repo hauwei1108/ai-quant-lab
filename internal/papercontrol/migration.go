@@ -205,6 +205,9 @@ func (d *Deployment) Migrate(ctx context.Context, value string) (DeploymentResul
 	if err = d.idle(ctx); err != nil {
 		return nil, err
 	}
+	if err = d.requireFlatBeforePause(ctx); err != nil {
+		return nil, err
+	}
 	saved := repairWithout(before)
 	saved["daily_target"] = target
 	process, err := deploymentCurrentProcess()

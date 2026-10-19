@@ -233,7 +233,7 @@ func runPaperControl(arguments []string, stdin io.Reader, stdout, stderr io.Writ
 		return fail("binding_mismatch", 1)
 	}
 	if action == "plan" {
-		calendar, err := tradingcalendar.Load(filepath.Join(f.root, "rules", "calendars", "taifex-"+now.Format("2006")+".json"))
+		calendar, err := tradingcalendar.Load(filepath.Join(f.root, "rules", "calendars", "taifex-"+paperday.PortfolioCalendarDate(now).Format("2006")+".json"))
 		if err != nil {
 			return fail("calendar_unavailable", 1)
 		}

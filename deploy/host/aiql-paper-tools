@@ -1049,7 +1049,8 @@ run_decision_container() {
   container_name="aiql-paper-decision-$AIQL_PAPER_OPERATION"
   proxy_name="aiql-paper-proxy-$AIQL_PAPER_OPERATION"
   # The Go owner removes containers by verified immutable ID on every terminal.
-  # This adapter never removes a caller-controlled Docker name.
+  # The adapter additionally stops only its own operation-scoped proxy on
+  # return so the background docker client cannot outlive this tool.
   install -d -o 10001 -g 10001 -m 0700 "$output_root"
   rm -f "$output_root/paper-decision.json" "$output_root/codex-result.json"
   docker_args=(run --rm --name "$container_name"
@@ -1102,9 +1103,10 @@ run_decision_container() {
         --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 --read-only --network bridge \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
         --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-openai-proxy-$phase" \
-        "$image" codex-responses-api-proxy --port 8080 >/dev/null
-    ) &
+        "$image" codex-responses-api-proxy --port 8080
+    ) >/dev/null 2>&1 &
     proxy_pid=$!
+    trap 'docker rm -f "$proxy_name" >/dev/null 2>&1 || true; wait "$proxy_pid" 2>/dev/null || true; trap - RETURN' RETURN
     unset secret_value
     for proxy_attempt in $(seq 1 20); do
       test "$(docker inspect --format '{{.State.Running}}' "$proxy_name" 2>/dev/null || true)" = true && break

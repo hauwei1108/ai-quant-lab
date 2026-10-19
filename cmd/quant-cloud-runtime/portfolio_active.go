@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,15 +41,41 @@ func openPortfolio(ctx context.Context, config portfolioActiveConfig) (map[strin
 	})
 }
 
+// portfolioNotSubmittedError marks an open failure that provably happened
+// before the Broker order call. The Host may then clear its command intent
+// instead of treating the result as unknown; it never authorizes a resend.
+type portfolioNotSubmittedError struct {
+	code string
+	err  error
+}
+
+func (e *portfolioNotSubmittedError) Error() string { return e.err.Error() }
+func (e *portfolioNotSubmittedError) Unwrap() error { return e.err }
+
+func notSubmitted(code string, err error) error {
+	return &portfolioNotSubmittedError{code: code, err: err}
+}
+
+// writeNotSubmittedTerminal prints the explicit pre-submission terminal only
+// for a proven pre-submission failure; any other failure prints nothing and
+// the Host keeps treating it as unknown.
+func writeNotSubmittedTerminal(stdout io.Writer, err error) {
+	var failure *portfolioNotSubmittedError
+	if !errors.As(err, &failure) {
+		return
+	}
+	_ = json.NewEncoder(stdout).Encode(map[string]any{"status": "rejected", "code": failure.code, "order_submission_attempted": false, "transaction_authority": false, "simulation": true, "live_effect": "none"})
+}
+
 func openPortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
 	program, err := loadActivePortfolioConfig(config)
 	if err != nil || config.SignalPath == "" || newBroker == nil {
-		return nil, activePortfolioError(err)
+		return nil, notSubmitted("program_unavailable", activePortfolioError(err))
 	}
 	now := config.Now().In(portfolioTaipei())
 	strategy, signal, err := agentpaperexecution.LoadPortfolioSignalForProgram(config.SignalPath, program, now)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("signal_invalid", err)
 	}
 	return executePortfolioOpen(ctx, config, program, strategy, signal, newBroker)
 }
@@ -62,44 +89,44 @@ func openDailyPortfolio(ctx context.Context, config portfolioActiveConfig) (map[
 func openDailyPortfolioWithBroker(ctx context.Context, config portfolioActiveConfig, newBroker portfolioBrokerFactory) (map[string]any, error) {
 	program, err := loadActivePortfolioConfig(config)
 	if err != nil || config.SelectionContextPath == "" || config.TradingDate == "" || newBroker == nil {
-		return nil, activePortfolioError(err)
+		return nil, notSubmitted("program_unavailable", activePortfolioError(err))
 	}
 	selection, contextSHA, err := agentpaper.LoadExecutionContext(config.SelectionContextPath, config.RepositoryRoot, program.ExactImageDigest, config.Now())
 	if err != nil || !selection.IsDailySelection() || selection.ReleaseID() != program.OperationalReleaseID {
-		return nil, fmt.Errorf("daily selection Context differs from the active portfolio program")
+		return nil, notSubmitted("selection_context_invalid", fmt.Errorf("daily selection Context differs from the active portfolio program"))
 	}
 	store, err := opsruntime.OpenReadOnly(ctx, config.DBPath)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("database_unavailable", err)
 	}
 	accepted, found, err := store.AcceptedDailyDecision(ctx, config.TradingDate, agentpaper.PhasePremarket)
 	_ = store.Close()
 	if err != nil || !found || len(accepted.ProposalBytes) == 0 {
-		return nil, fmt.Errorf("accepted daily selection is unavailable")
+		return nil, notSubmitted("selection_unavailable", fmt.Errorf("accepted daily selection is unavailable"))
 	}
 	var decision agentpaper.Decision
 	var input agentpaper.InputSnapshot
 	var proposal agentpaper.DailyProposal
 	if json.Unmarshal(accepted.DecisionBytes, &decision) != nil || json.Unmarshal(accepted.InputBytes, &input) != nil || json.Unmarshal(accepted.ProposalBytes, &proposal) != nil {
-		return nil, fmt.Errorf("accepted daily selection is invalid")
+		return nil, notSubmitted("selection_invalid", fmt.Errorf("accepted daily selection is invalid"))
 	}
 	inputDigest := sha256.Sum256(accepted.InputBytes)
 	inputSHA := hex.EncodeToString(inputDigest[:])
 	decisionDigest := sha256.Sum256(accepted.DecisionBytes)
 	decisionSHA := hex.EncodeToString(decisionDigest[:])
 	if agentpaper.ValidateInputSnapshotForContext(config.RepositoryRoot, input, selection, input.IssuedAt) != nil || proposal.Validate(input, inputSHA) != nil || agentpaper.ValidateDecisionInput(input, inputSHA, decision) != nil || selection.ValidateDecision(config.RepositoryRoot, contextSHA, decision, decision.IssuedAt) != nil {
-		return nil, fmt.Errorf("accepted daily selection failed exact revalidation")
+		return nil, notSubmitted("selection_revalidation_failed", fmt.Errorf("accepted daily selection failed exact revalidation"))
 	}
 	if decision.Action == agentpaper.ActionCash {
 		return map[string]any{"status": "cash", "release_id": program.OperationalReleaseID, "program_sha256": program.SHA256(), "trading_date": config.TradingDate, "broker_order_created": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}, nil
 	}
 	strategy, ok := program.Strategy(decision.Strategy.ID, decision.Strategy.Version)
 	if !ok {
-		return nil, fmt.Errorf("selected daily strategy is absent from the active portfolio program")
+		return nil, notSubmitted("selection_strategy_absent", fmt.Errorf("selected daily strategy is absent from the active portfolio program"))
 	}
 	signal, err := agentpaperexecution.PortfolioSignalFromDailySelection("sqlite://agent-paper/"+decision.CycleID+"/premarket", decisionSHA, strategy, decision, input, proposal)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("signal_invalid", err)
 	}
 	return executePortfolioOpen(ctx, config, program, strategy, signal, newBroker)
 }
@@ -107,25 +134,27 @@ func openDailyPortfolioWithBroker(ctx context.Context, config portfolioActiveCon
 func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, strategy agentpaperexecution.PortfolioRuntimeContext, signal agentpaperexecution.PortfolioSignal, newBroker portfolioBrokerFactory) (map[string]any, error) {
 	calendar, err := loadPortfolioCalendar(config.RepositoryRoot, signal.TradingDate)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("calendar_unavailable", err)
 	}
 	cycleID, err := portfolioCycleID(signal.TradingDate)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("cycle_invalid", err)
 	}
 	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("runtime_unavailable", err)
 	}
 	defer store.Close()
 	entry, err := agentpaperexecution.ObservePortfolioEntry(ctx, broker, strategy.ExecutionSession, signal.TradingDate, signal.ContractID, config.Now)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("entry_quote_unavailable", err)
 	}
 	request, err := strategy.OpenRequest(signal, entry.PricePoints)
 	if err != nil {
-		return nil, err
+		return nil, notSubmitted("open_request_invalid", err)
 	}
+	// Every failure from here on may follow a Broker order call and stays
+	// unknown to the Host.
 	result, err := runtime.Open(ctx, agentpaperexecution.PortfolioOpenCommand{ClientOrderID: portfolioOrderID(cycleID, strategy.Lane, strategy.ExecutionSession, true), TradingDate: signal.TradingDate, Calendar: &calendar, Risk: request})
 	if err != nil {
 		return nil, err

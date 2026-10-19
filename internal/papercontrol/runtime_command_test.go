@@ -68,6 +68,51 @@ func TestRuntimeCommandRetainsEveryUnknownTerminalAndTargetsCapturedID(t *testin
 	}
 }
 
+func TestRuntimeCommandClearsOnlyAnExplicitPreSubmissionFailure(t *testing.T) {
+	for _, kind := range []string{"not_submitted", "zero_exit", "attempted", "killed", "transport"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newDecisionFixture(t)
+			id := strings.Repeat("c", 64)
+			f.c.cfg.Runner = recoveryTestRunner(func(_ context.Context, cmd Command) (CommandResult, error) {
+				if cmd.Name == "docker" && cmd.Args[0] == "inspect" {
+					return CommandResult{Stdout: []byte(id)}, nil
+				}
+				terminal := map[string]any{"status": "rejected", "code": "entry_quote_unavailable", "order_submission_attempted": false, "transaction_authority": false, "simulation": true, "live_effect": "none"}
+				if kind == "attempted" {
+					terminal["order_submission_attempted"] = true
+				}
+				r := recoveryTestObject(terminal)
+				r.ExitCode = 1
+				switch kind {
+				case "zero_exit":
+					r.ExitCode = 0
+				case "killed":
+					r.ExitCode = -1
+				case "transport":
+					return r, fail("control_command_timeout")
+				}
+				return r, nil
+			})
+			cmd := Command{Name: "docker", Args: []string{"exec", f.c.cfg.Paper, "/opt/aiql/bin/entrypoint", "quant-cloud-runtime", "paper-portfolio", "open-daily"}, Timeout: time.Minute}
+			_, err := f.c.runTrackedRuntime(context.Background(), "open-daily", cmd)
+			_, _, found, e := runtimeCommandObservation(f.c.runtimeCommandPath())
+			if e != nil || err == nil {
+				t.Fatal(err, e)
+			}
+			if kind == "not_submitted" {
+				if safeReason(err, "") != "portfolio_open_not_submitted" || found || recoveryExists(f.c.recovery.gate) {
+					t.Fatalf("pre-submission failure became unknown: err=%v intent=%v", err, found)
+				}
+				return
+			}
+			raw, _ := os.ReadFile(f.c.recovery.gate)
+			if safeReason(err, "") != "runtime_command_terminal_unknown" || !found || !strings.Contains(string(raw), "portfolio_runtime_unknown") {
+				t.Fatalf("%s must stay unknown: err=%v intent=%v", kind, err, found)
+			}
+		})
+	}
+}
+
 func TestSafetyCannotClearGateAfterProducerDiesBeforeRuntimeReply(t *testing.T) {
 	f := newDecisionFixture(t)
 	f.c.cfg.Runner = recoveryTestRunner(func(_ context.Context, cmd Command) (CommandResult, error) {

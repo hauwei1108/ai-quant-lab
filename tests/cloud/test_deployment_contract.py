@@ -163,6 +163,36 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertNotIn("install -d -m 0700 /run/aiql-secrets", host_control)
 
+    @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
+    def test_watchdog_heal_only_restarts_the_current_paper_runtime(self) -> None:
+        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
+        heal = source[source.index("heal_paper() {"):source.index("install_agent_paper_host_control() {")]
+        dispatch = source[source.index('action="$1"'):]
+        default = dispatch[dispatch.index("  *)\n"):dispatch.index("esac")]
+        self.assertIn("acquire_control_lock", default)
+        self.assertIn('test -e "$RECOVERY_GATE"', default)
+        self.assertIn("  heal-paper)\n", dispatch)
+        self.assertNotIn("aiql-agent-paper", heal)
+        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
+        image = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/aiql@sha256:" + "a" * 64
+        for running, expected in ((image, ["systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]), ("other@sha256:" + "b" * 64, []), ("", [])):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                (root / "deployments").mkdir()
+                (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
+                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"\n'
+                script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
+                script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; echo "$RUNNING"; else echo "docker $*" >>"$TRACE"; fi; }\n'
+                script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; }\nwait_healthy() { echo "wait_healthy $*" >>"$TRACE"; }\n'
+                script += heal.replace("/srv/aiql/", root.as_posix() + "/") + "\nheal_paper\n"
+                path = root / "heal.sh"
+                path.write_text(script, encoding="utf-8", newline="\n")
+                trace = root / "trace.txt"
+                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
+                self.assertEqual(calls, expected)
+
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
         self.assertEqual(data_volume["Type"], "AWS::EC2::Volume")
@@ -172,7 +202,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8"))
-        self.assertIn("aiql-host deploy paper", self.host_control_script)
+        watchdog = (ROOT / "deploy/host/aiql-watchdog").read_text(encoding="utf-8")
+        self.assertIn("/usr/local/bin/aiql-host heal-paper", watchdog)
+        self.assertNotIn("deploy paper", watchdog)
         self.assertIn('test "$(cat "$current")" != "$image"', self.host_control_script)
         self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
         self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)

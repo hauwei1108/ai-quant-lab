@@ -87,6 +87,9 @@ func (d *Deployment) Switch(ctx context.Context, raw []byte) (DeploymentResult, 
 		return nil, err
 	}
 	before["review_timer"] = review
+	if err = d.requireFlatBeforePause(ctx); err != nil {
+		return nil, err
+	}
 	process, err := deploymentCurrentProcess()
 	if err != nil {
 		return nil, err

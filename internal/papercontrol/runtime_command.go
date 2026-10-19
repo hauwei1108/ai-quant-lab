@@ -222,6 +222,17 @@ func (c *Controller) runTrackedRuntime(ctx context.Context, action string, comma
 		valid = valid && session["end_of_day_flat"] == true && session["reconciled"] == true && session["intraday_rechecked"] == true
 	} else {
 		valid = valid && knownOpenTerminal(terminal)
+		// The open CLI exited on its own with an explicit proof that it
+		// failed before the Broker order call. Nothing can be pending, so
+		// the intent is cleared and the failure stays plain. Anything else
+		// (no terminal, attempted submission, killed) remains unknown.
+		if err == nil && result.ExitCode > 0 && terminal["simulation"] == true && terminal["live_effect"] == "none" && terminal["status"] == "rejected" && terminal["order_submission_attempted"] == false {
+			if err = c.finishRuntimeCommand(raw, owned); err != nil {
+				_ = c.markRuntimeUnknown(intent, "result_unknown")
+				return CommandResult{ExitCode: 1}, err
+			}
+			return CommandResult{ExitCode: 1}, fail("portfolio_open_not_submitted")
+		}
 	}
 	if err != nil || result.ExitCode != 0 || !valid {
 		reason := "result_unknown"

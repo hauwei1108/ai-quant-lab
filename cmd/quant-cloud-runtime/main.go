@@ -327,6 +327,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "portfolio open failed:", err)
+			writeNotSubmittedTerminal(stdout, err)
 			return 1
 		}
 		return encode(stdout, stderr, result)
@@ -339,6 +340,7 @@ func runWithInput(arguments []string, stdin io.Reader, stdout, stderr io.Writer)
 		if err != nil {
 			operationFailure = err
 			fmt.Fprintln(stderr, "daily portfolio open failed:", err)
+			writeNotSubmittedTerminal(stdout, err)
 			return 1
 		}
 		return encode(stdout, stderr, result)

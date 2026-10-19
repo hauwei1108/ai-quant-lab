@@ -73,6 +73,9 @@ func (d *Deployment) Release(ctx context.Context, image string) (DeploymentResul
 		return nil, err
 	}
 	before["review_timer"] = review
+	if err = d.requireFlatBeforePause(ctx); err != nil {
+		return nil, err
+	}
 	saved := repairWithout(before)
 	process, err := deploymentCurrentProcess()
 	if err != nil {

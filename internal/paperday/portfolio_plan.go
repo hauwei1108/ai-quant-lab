@@ -21,6 +21,16 @@ type PortfolioWork struct {
 
 const PortfolioTickTimeout = 10 * time.Minute
 
+// PortfolioCalendarDate is the physical session date whose calendar year a
+// Portfolio tick needs: 00:00-04:59 belongs to the previous day's night.
+func PortfolioCalendarDate(now time.Time) time.Time {
+	now = now.In(Taipei())
+	if now.Hour() < 5 {
+		return now.AddDate(0, 0, -1)
+	}
+	return now
+}
+
 // PortfolioWork is the sole executable schedule policy for the Portfolio.
 // A normal timer is only a wake-up. It cannot make a missed entry valid.
 func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([]PortfolioWork, error) {
@@ -28,7 +38,7 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 		return nil, err
 	}
 	now = now.In(Taipei())
-	if now.Year() != calendar.Year() {
+	if PortfolioCalendarDate(now).Year() != calendar.Year() {
 		return nil, fmt.Errorf("Portfolio calendar year unavailable")
 	}
 	minute := now.Truncate(time.Minute)
@@ -91,7 +101,9 @@ func (p Plan) PortfolioWork(calendar tradingcalendar.Calendar, now time.Time) ([
 	}
 	day, err := calendar.ExchangeTradingDateAt(now, "night")
 	if err != nil {
-		return nil, err
+		// A closed night or a trading date beyond the loaded calendar year
+		// (Dec 31 into an unloaded year) is no night work, never a failed tick.
+		return work, nil
 	}
 	window, err := calendar.Window(day, "night")
 	if err != nil {

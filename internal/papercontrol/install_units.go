@@ -36,7 +36,13 @@ func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) 
 		if action != "regime-shadow" {
 			cleanup = "ExecStopPost=/usr/local/bin/aiql-agent-paper finish-service " + action + " ${INVOCATION_ID}\nTimeoutStopSec=15s\n"
 		}
-		raw := fmt.Sprintf("# Canonical-Plan-SHA256=%s\n[Unit]\nDescription=AI Quant Lab Go Paper %s\nAfter=docker.service network-online.target\nWants=network-online.target\n%s[Service]\nType=oneshot\nExecStart=/usr/local/bin/aiql-agent-paper %s\nTimeoutStartSec=%s\n%sNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\n", sha, action, onFailure, action, timeout, cleanup)
+		// An empty timeout keeps systemd's unbounded oneshot start, so a
+		// flatten/reconcile safety action is never killed mid-way.
+		timeoutLine := ""
+		if timeout != "" {
+			timeoutLine = "TimeoutStartSec=" + timeout + "\n"
+		}
+		raw := fmt.Sprintf("# Canonical-Plan-SHA256=%s\n[Unit]\nDescription=AI Quant Lab Go Paper %s\nAfter=docker.service network-online.target\nWants=network-online.target\n%s[Service]\nType=oneshot\nExecStart=/usr/local/bin/aiql-agent-paper %s\n%s%sNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\n", sha, action, onFailure, action, timeoutLine, cleanup)
 		result[name+".service"] = UnitReplacement{Content: []byte(raw), Mode: 0644}
 	}
 	timer := func(spec paperday.TimerSpec, sha string) {
@@ -76,8 +82,11 @@ func RenderUnits(dailyRaw, trialRaw []byte) (map[string]UnitReplacement, error) 
 			timeout = fmt.Sprintf("%ds", spec.TimeoutSeconds)
 			safety = "aiql-qualified-paper-trial-failure-safety"
 		case paperday.ActionEODSafety:
+			// The EOD flatten keeps its failure-safety fallback and is
+			// never killed by a start timeout, as the retired unit was.
 			action = "trial-eod-safety"
-			timeout = "5m"
+			timeout = ""
+			safety = "aiql-qualified-paper-trial-failure-safety"
 		}
 		service(spec.Unit, action, timeout, safety, trialSHA)
 	}

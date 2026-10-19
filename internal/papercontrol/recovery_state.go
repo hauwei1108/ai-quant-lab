@@ -394,7 +394,11 @@ func (r *Recovery) resumeIntent(ctx context.Context, binding recoveryObject) (re
 	if err != nil {
 		return nil, fail("recovery_gate_present")
 	}
-	if strings.TrimSpace(string(raw)) == "go_paper_safety_in_progress" {
+	// Deployment.hold writes an empty Gate. Only the Owner-approved
+	// complete-recovery path (paused, flat and reconciled below) may remove
+	// it, as the retired Bash complete-recovery did; resume still refuses it.
+	text := strings.TrimSpace(string(raw))
+	if text == "go_paper_safety_in_progress" || text == "" && r.completingRecovery {
 		if len(r.runtimeUnknownIDs) > 0 {
 			generation, err := r.proveRuntimeGeneration(ctx, r.runtimeUnknownIDs)
 			if err != nil {

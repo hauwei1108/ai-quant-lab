@@ -217,6 +217,16 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		}
 	case "portfolio-rehearse":
 		if count(1) {
+			// Like the retired wrapper: exclusive control and a verified
+			// safe pause before the isolated rehearsal adapter runs.
+			unlock, err := c.recovery.lock(ctx, "control.lock")
+			if err != nil {
+				return nil, err
+			}
+			defer unlock()
+			if _, err = c.validationPaused(ctx); err != nil {
+				return nil, err
+			}
 			return c.capabilityObject(ctx, "rehearse-portfolio", 15*time.Minute, values[0])
 		}
 	case "run-model":
@@ -443,7 +453,8 @@ func (c *Controller) Safety(ctx context.Context) (Outcome, error) {
 		out.Status = "safety_pending"
 		out.Reason = safeReason(err, "safety_failed")
 		_ = c.markUnsafe()
-		_ = c.Pause(ctx, false)
+		// A cancelled or expired safety context must still pause trading.
+		_ = c.Pause(context.WithoutCancel(ctx), false)
 	}
 	out.Session, out.TradingDate = session, day
 	return out, err

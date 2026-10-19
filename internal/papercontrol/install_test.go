@@ -284,6 +284,10 @@ func TestInstallUnitsDeriveOneNormalTimerAndRetainIndependentSafety(t *testing.T
 	if strings.Contains(safety, "decision-") || !strings.Contains(safety, "portfolio-safety") {
 		t.Fatal(safety)
 	}
+	eod := string(units["aiql-qualified-paper-trial-eod.service"].Content)
+	if !strings.Contains(eod, "ExecStart=/usr/local/bin/aiql-agent-paper trial-eod-safety\n") || !strings.Contains(eod, "OnFailure=aiql-qualified-paper-trial-failure-safety.service\n") || strings.Contains(eod, "TimeoutStartSec=") {
+		t.Fatal("trial EOD flatten lost its failure-safety fallback or gained a start kill", eod)
+	}
 	if !units["aiql-agent-paper-decision-premarket.timer"].Remove || !units["aiql-agent-paper-session.service"].Remove {
 		t.Fatal("legacy timer retained")
 	}

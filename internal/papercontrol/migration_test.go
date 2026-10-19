@@ -105,7 +105,7 @@ func TestDeploymentUnknownBrokerAndReleaseTimeoutNeverRollBackRisk(t *testing.T)
 			old, _ := os.ReadFile(p.f.r.contextPath)
 			switch failure {
 			case "broker":
-				p.f.positions = 1
+				p.positionAtPause()
 			case "timeout":
 				p.releaseTimeout = true
 			case "foreign_unit":

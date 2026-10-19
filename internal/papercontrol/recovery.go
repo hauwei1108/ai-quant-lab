@@ -202,7 +202,9 @@ func (r *Recovery) execute(ctx context.Context, mode, encoded string) (RecoveryR
 				return nil, err
 			}
 		}
+		r.completingRecovery = mode == "complete"
 		interrupted, err = r.resumeIntent(ctx, before)
+		r.completingRecovery = false
 	}
 	if err != nil {
 		return nil, err

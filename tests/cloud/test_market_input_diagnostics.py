@@ -108,6 +108,30 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
             # A blocked recorder remains best effort and does not overwrite logs.
             self.assertFalse(self.recorder.queue_event(self.event(), paths[0]))
 
+    def test_control_record_loads_the_installed_uploader_and_go_nanoseconds(self):
+        # On the Host the uploader is installed without a .py suffix, so the
+        # plain import fails; Go emits nine fractional digits.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            installed = root / "aiql-agent-paper-log-uploader"
+            installed.write_bytes((ROOT / "deploy/host/agent_paper_log_uploader.py").read_bytes())
+            spool = root / "spool"
+            event = {"stage": "portfolio.runtime.reconcile", "status": "failed", "error_code": "broker_snapshot_failed",
+                     "occurred_at": "2026-10-19T14:05:00.123456789+08:00",
+                     "details": {"failure_stage": "orders_refresh", "account": "PRIVATE_ACCOUNT"}}
+            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
+                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
+                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(installed)):
+                self.assertEqual(self.recorder.record_control(json.dumps(event)), 0)
+                self.assertEqual(self.recorder.record_control(json.dumps({**event, "occurred_at": "2026-10-19T06:05:00.1Z"})), 0)
+            records = sorted(json.loads(json.loads(path.read_text())[0]["message"])["occurred_at"] for path in spool.glob("*.json"))
+            self.assertEqual(records, ["2026-10-19T06:05:00.100000+00:00", "2026-10-19T14:05:00.123456+08:00"])
+            self.assertNotIn("PRIVATE_", "".join(path.read_text() for path in spool.glob("*.json")))
+            with patch.dict(sys.modules, {"agent_paper_log_uploader": None}), \
+                    patch.dict(os.environ, {"AIQL_AGENT_PAPER_LOG_SPOOL_DIR": str(spool)}), \
+                    patch.object(self.recorder, "INSTALLED_UPLOADER", str(root / "missing")):
+                self.assertEqual(self.recorder.record_control(json.dumps(event)), 1)
+
     def test_rehearsal_records_are_explicitly_distinguished_from_paper(self):
         event = self.event(source_mode="historical-rehearsal")
         self.assertEqual(event["mode"], "replay")

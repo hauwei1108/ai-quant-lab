@@ -60,6 +60,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 				return emit(nil, err)
 			}
 			cfg.Configuration = configuration
+			configureEvents(&cfg, out)
 			info, err := os.Lstat(*requestFile)
 			if err != nil || !info.Mode().IsRegular() || info.Size() > 8192 {
 				return emit(nil, &papercontrol.Failure{Code: "paper_upgrade_request_invalid"})
@@ -131,8 +132,7 @@ func emitResult(out io.Writer, value any, err error) int {
 // runConfigured is shared by the fixed production configuration and isolated
 // CLI integration tests. It adds no production flags or alternate host roots.
 func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, out io.Writer) int {
-	sink := papercontrol.DiagnosticSink(cfg)
-	cfg.Emit = func(event papercontrol.Event) { sink(event); _ = json.NewEncoder(out).Encode(event) }
+	sink := configureEvents(&cfg, out)
 	controller, err := papercontrol.NewController(cfg)
 	if err != nil {
 		return emitResult(out, nil, err)
@@ -155,6 +155,14 @@ func runConfigured(ctx context.Context, args []string, cfg papercontrol.Config, 
 		papercontrol.NotifyDeploymentResult(cfg, args[0], value, err)
 	}
 	return code
+}
+
+// configureEvents streams every control event to the diagnostic sink and the
+// caller's output. It returns the sink for terminal failure records.
+func configureEvents(cfg *papercontrol.Config, out io.Writer) func(papercontrol.Event) {
+	sink := papercontrol.DiagnosticSink(*cfg)
+	cfg.Emit = func(event papercontrol.Event) { sink(event); _ = json.NewEncoder(out).Encode(event) }
+	return sink
 }
 
 func validRevision(value string) bool {

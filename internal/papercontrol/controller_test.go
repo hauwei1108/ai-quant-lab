@@ -68,6 +68,29 @@ func TestTickDispatchesDecisionWithoutWaitingOrHoldingSafetyLock(t *testing.T) {
 	}
 }
 
+func TestSafetyFailureStillPausesWhenItsContextIsCancelled(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.active = true
+	cfg := f.r.cfg
+	base := cfg.Runner
+	cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		if ctx.Err() != nil {
+			return CommandResult{}, ctx.Err()
+		}
+		return base.Run(ctx, cmd)
+	})
+	c, err := NewController(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := c.Safety(ctx)
+	if err == nil || out.Status != "safety_pending" || !recoveryExists(c.recovery.gate) || f.active {
+		t.Fatalf("cancelled safety left trading timers active: %+v %v active=%t", out, err, f.active)
+	}
+}
+
 func TestSafetyReconcilesLostCloseResponseAndPreservesGate(t *testing.T) {
 	f := newRecoveryFixture(t)
 	c, err := NewController(f.r.cfg)

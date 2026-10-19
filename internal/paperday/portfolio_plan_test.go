@@ -46,6 +46,24 @@ func TestPortfolioScheduleNeverReplaysAnExpiredEntry(t *testing.T) {
 	}
 }
 
+func TestPortfolioNightIntoAnUnloadedYearIsNoWork(t *testing.T) {
+	p := validTestPlan(t)
+	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot(t), "rules/calendars/taifex-2026.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stamp := range []string{"2026-12-31T15:00:00+08:00", "2027-01-01T00:30:00+08:00"} {
+		at, _ := time.Parse(time.RFC3339, stamp)
+		if got := PortfolioCalendarDate(at).Year(); got != 2026 {
+			t.Fatalf("%s needs calendar year %d", stamp, got)
+		}
+		work, err := p.PortfolioWork(calendar, at)
+		if err != nil || len(work) != 0 {
+			t.Fatalf("%s: work=%+v err=%v", stamp, work, err)
+		}
+	}
+}
+
 func TestPortfolioDecisionWorkDoesNotOwnTheRiskWorker(t *testing.T) {
 	p := validTestPlan(t)
 	calendar, err := tradingcalendar.Load(filepath.Join(repositoryRoot(t), "rules/calendars/taifex-2026.json"))

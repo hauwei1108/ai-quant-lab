@@ -63,7 +63,7 @@ func TestDeploymentSwitchFailureRestoresCompleteOldTimerSet(t *testing.T) {
 func TestDeploymentSwitchUnsafeBrokerRetainsExitContextAndGate(t *testing.T) {
 	p := newDeploymentFixture(t)
 	original, _ := os.ReadFile(p.f.r.contextPath)
-	p.f.positions = 1
+	p.positionAtPause()
 	result, err := p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
 	if err == nil || result["status"] != "recovery_required" || !recoveryExists(p.d.gate) || !recoveryExists(p.d.pendingPath) {
 		t.Fatal(result, err)
@@ -76,6 +76,38 @@ func TestDeploymentSwitchUnsafeBrokerRetainsExitContextAndGate(t *testing.T) {
 	if p.applies != 0 {
 		t.Fatal("applied before zero proof")
 	}
+}
+func TestDeploymentReleaseRecoveryResolvesStorageAliasInAFreshProcess(t *testing.T) {
+	p := newDeploymentFixture(t)
+	alias, target := p.d.paper, filepath.Join(p.d.cfg.Root, "operational")
+	if err := os.Rename(alias, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, alias); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	p.crash = "record"
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected crash")
+			}
+		}()
+		_, _ = p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
+	}()
+	// A new Host invocation starts from the configured alias, not from the
+	// crashed process's canonicalized paths.
+	fresh, err := NewDeployment(p.d.cfg)
+	if err != nil || fresh.paper != alias {
+		t.Fatal(err)
+	}
+	fresh.processStopped = func(recoveryObject) (bool, error) { return true, nil }
+	p.d = fresh
+	result, err := fresh.RecoverRelease(context.Background(), recoveryTestImage)
+	if err != nil || result["original_restored"] != true || recoveryExists(fresh.pendingPath) {
+		t.Fatal(result, err)
+	}
+	p.assertNoRisk(t)
 }
 func TestDeploymentSwitchResponseLossRequiresRecoveryWithoutReplayingAudit(t *testing.T) {
 	p := newDeploymentFixture(t)

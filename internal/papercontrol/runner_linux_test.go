@@ -176,6 +176,17 @@ func TestExecRunnerLinuxTimeoutKillsGroupAndReleasesLocks(t *testing.T) {
 	t.Log("real child and inherited-lock grandchild killed as one process group; separate process reacquired all four locks")
 }
 
+func TestExecRunnerLinuxOrphanedPipeHolderDoesNotBlockRun(t *testing.T) {
+	started := time.Now()
+	result, e := (ExecRunner{}).Run(context.Background(), Command{Name: "sh", Args: []string{"-c", "sleep 30 & exit 0"}, Timeout: time.Minute})
+	if e != nil || result.ExitCode != 0 {
+		t.Fatalf("exit=%d err=%v", result.ExitCode, e)
+	}
+	if elapsed := time.Since(started); elapsed > commandWaitDelay+5*time.Second {
+		t.Fatalf("Run waited %s for an orphaned pipe holder", elapsed)
+	}
+}
+
 func TestExecRunnerLinuxBorrowedTimeoutPreservesParent(t *testing.T) {
 	dir := t.TempDir()
 	l := NewFileLocker()

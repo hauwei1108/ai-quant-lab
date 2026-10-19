@@ -194,6 +194,9 @@ func (d *Deployment) Upgrade(ctx context.Context, bundleRoot, configSource strin
 		return nil, err
 	}
 	before["review_timer"] = review
+	if err = d.requireFlatBeforePause(ctx); err != nil {
+		return nil, err
+	}
 	saved := repairWithout(before)
 	process, err := deploymentCurrentProcess()
 	if err != nil {

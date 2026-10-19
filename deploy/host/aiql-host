@@ -359,6 +359,27 @@ wait_healthy() {
   return 1
 }
 
+# Watchdog-only repair of the already-approved Paper runtime. It never goes
+# through a release, never changes the image and does nothing unless the
+# existing container already runs exactly paper.current; anything else is left
+# to the PaperContainerHealthy alarm. The caller holds the control lock and
+# has refused an existing Recovery Gate.
+heal_paper() {
+  local image paper_container running_image
+  test -s /srv/aiql/deployments/paper.current || return 0
+  image=$(cat /srv/aiql/deployments/paper.current)
+  require_image_digest "$image"
+  paper_container=$(container_name paper)
+  running_image=$(docker inspect --format '{{.Config.Image}}' "$paper_container" 2>/dev/null || true)
+  if test -z "$running_image" || test "$running_image" != "$image"; then
+    echo "Paper container is missing or not on paper.current; heal skipped" >&2
+    return 0
+  fi
+  systemctl restart aiql-host-broker.service
+  docker restart "$paper_container" >/dev/null
+  wait_healthy paper
+}
+
 install_agent_paper_host_control() {
   # The trusted Host bundle owns this program independently of the Paper image.
   test -x /usr/local/bin/aiql-agent-paper || return 1
@@ -1090,6 +1111,12 @@ case "$action" in
   install-agent-paper)
     test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
     install_agent_paper_host_control optional
+    ;;
+  heal-paper)
+    # The default dispatch branch above holds the control lock and refuses
+    # an existing Recovery Gate before this runs.
+    test "$#" -eq 0 || { echo "usage: aiql-host heal-paper" >&2; exit 2; }
+    heal_paper
     ;;
   recover-agent-paper-context)
     test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }

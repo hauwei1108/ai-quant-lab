@@ -49,7 +49,9 @@ func repairObject(path string) (recoveryObject, error) {
 	return o, nil
 }
 func repairWrite(path string, raw []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	// New workspace directories must stay traversable by container uid 10001,
+	// matching the retired Python writer; the file itself remains 0600.
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fail("repair_file_invalid")
 	}
 	if info, e := os.Lstat(path); e == nil && info.Mode()&os.ModeSymlink != 0 {

@@ -12,6 +12,7 @@ import (
 )
 
 const commandOutputLimit = 4 * 1024 * 1024
+const commandWaitDelay = 5 * time.Second
 
 type boundedOutput struct {
 	buffer   bytes.Buffer
@@ -51,9 +52,15 @@ func (r ExecRunner) Run(parent context.Context, c Command) (CommandResult, error
 		command.ExtraFiles = r.Files()
 	}
 	configureProcess(command)
+	// An orphaned descendant that inherited the output pipes must not hold
+	// Run open after the tool itself has exited.
+	command.WaitDelay = commandWaitDelay
 	var stdout, stderr boundedOutput
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && command.ProcessState != nil {
+		err = nil
+	}
 	result := CommandResult{Stdout: stdout.buffer.Bytes(), Stderr: stderr.buffer.Bytes()}
 	if command.ProcessState != nil {
 		result.ExitCode = command.ProcessState.ExitCode()

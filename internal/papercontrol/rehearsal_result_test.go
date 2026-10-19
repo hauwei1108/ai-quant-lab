@@ -3,9 +3,42 @@ package papercontrol
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestPortfolioRehearsalRequiresControlLockAndSafePause(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(map[bool]string{false: "paused", true: "active"}[active], func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			f.active = active
+			c, err := NewController(f.r.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			invoked, lockedDuringRun := false, false
+			f.override = func(cmd Command) (CommandResult, bool) {
+				if cmd.Name == c.cfg.Tools && len(cmd.Args) > 0 && cmd.Args[0] == "rehearse-portfolio" {
+					invoked = true
+					lockedDuringRun = f.locks.Owned(filepath.Join(f.r.host, "control.lock"))
+					return CommandResult{Stdout: []byte(`{"status":"passed"}`)}, true
+				}
+				return CommandResult{}, false
+			}
+			_, _ = c.Execute(context.Background(), []string{"portfolio-rehearse", "e30"})
+			if active && invoked {
+				t.Fatal("rehearsal ran while Paper timers were active")
+			}
+			if !active && (!invoked || !lockedDuringRun) {
+				t.Fatalf("paused rehearsal invoked=%t locked=%t", invoked, lockedDuringRun)
+			}
+			if f.locks.Owned(filepath.Join(f.r.host, "control.lock")) {
+				t.Fatal("control lock leaked")
+			}
+		})
+	}
+}
 
 func TestRehearsalPublicEntryNeverConvertsUnknownOutputToSuccess(t *testing.T) {
 	for _, raw := range []string{"", "PRIVATE_TRACE", `{}`, `{"status":"passed","live_effect":"none"}`, `{"status":"night_input_rehearsal_passed","orders_submitted":1,"canonical_decision_changed":false,"simulation":true,"live_effect":"none"}`} {

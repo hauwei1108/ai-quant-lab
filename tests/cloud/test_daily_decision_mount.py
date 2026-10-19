@@ -26,7 +26,10 @@ class DecisionWorkerMountTests(unittest.TestCase):
     def test_failed_source_with_stale_directory_is_hidden_from_worker(self):
         self.check_worker(market_present=True, daily=True, failed=True)
 
-    def check_worker(self, *, market_present, daily, failed=False):
+    def test_codex_proxy_is_detached_and_stopped_when_the_worker_returns(self):
+        self.check_worker(market_present=True, daily=True, codex=True)
+
+    def check_worker(self, *, market_present, daily, failed=False, codex=False):
         source = (ROOT / "deploy/host/aiql-paper-tools").read_text(encoding="utf-8")
         helper = source[source.index("add_daily_roster_mount() {"):source.index("\ncase ")]
         availability = source[source.index("agent_market_root_available() {"):source.index("capture_inputs() {")]
@@ -75,8 +78,46 @@ docker() {
             if failed:
                 script += 'read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); AGENT_MARKET_AVAILABLE_ROOTS=(); }\n'
             script += (availability + helper).replace("/srv/aiql/", root.as_posix() + "/").replace("/usr/local/bin/aiql-host configuration-mounts", "host_configuration")
-            script += '\nrun_decision_container premarket fallback "$ROOT/input.json" "$ROOT/output" "$ROOT/unused.json" "$ROOT/context.json"\n'
-            result = subprocess.run([BASH, "-c", script, "test", root.as_posix()], capture_output=True, text=True, timeout=10)
+            if codex:
+                # The proxy client keeps running (and writing) until it is
+                # removed; it must neither hold the tool's pipes nor outlive it.
+                script += r'''
+OPENAI_SECRET=test
+aws() { printf 'secret\n'; }
+sleep() { :; }
+decision_docker() {
+  case "$1" in
+    inspect) echo true; return 0 ;;
+    rm) printf '%s\n' "$*" >>"$ROOT/docker-rm.txt"; touch "$ROOT/proxy-removed"; return 0 ;;
+  esac
+  local argument
+  for argument in "$@"; do
+    if test "$argument" = codex-responses-api-proxy; then
+      cat >/dev/null
+      local attempt
+      for attempt in $(seq 1 300); do
+        test ! -e "$ROOT/proxy-removed" || return 0
+        echo proxy-output; echo proxy-error >&2
+        command sleep 0.1
+      done
+      return 0
+    fi
+  done
+  fallback_docker "$@"
+}
+eval "fallback_$(declare -f docker)"
+docker() { decision_docker "$@"; }
+'''
+            mode = "codex" if codex else "fallback"
+            script += '\nrun_decision_container premarket ' + mode + ' "$ROOT/input.json" "$ROOT/output" "$ROOT/unused.json" "$ROOT/context.json"\n'
+            script_path = root / "worker.sh"
+            script_path.write_text(script, encoding="utf-8", newline="\n")
+            result = subprocess.run([BASH, script_path.as_posix(), root.as_posix()], capture_output=True, text=True, timeout=20)
+            if codex:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("proxy-output", result.stdout)
+                self.assertNotIn("proxy-error", result.stderr)
+                self.assertEqual((root / "docker-rm.txt").read_text().split(), ["rm", "-f", "aiql-paper-proxy-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
             if not daily and not market_present:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse((root / "output/paper-decision.json").exists())

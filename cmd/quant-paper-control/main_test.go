@@ -6,7 +6,23 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontrol"
 )
+
+func TestConfigureEventsStreamsDeploymentEvents(t *testing.T) {
+	var output bytes.Buffer
+	cfg := papercontrol.Config{}
+	configureEvents(&cfg, &output)
+	if cfg.Emit == nil {
+		t.Fatal("upgrade-paper events would be dropped")
+	}
+	cfg.Emit(papercontrol.Event{Stage: "deployment.upgrade", Status: "started"})
+	var event map[string]any
+	if json.Unmarshal(output.Bytes(), &event) != nil || event["stage"] != "deployment.upgrade" {
+		t.Fatal(output.String())
+	}
+}
 
 func TestSelfCheckNeedsNoHostConfigurationAndBindsSource(t *testing.T) {
 	old := sourceRevision

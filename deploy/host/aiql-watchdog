@@ -11,13 +11,10 @@ if mountpoint -q /srv/aiql && test -s /srv/aiql/deployments/paper.current; then
   metric=1
   state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
   if ! test -e "$recovery_gate"; then
-    if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
-      image=$(cat /srv/aiql/deployments/paper.current)
-      /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
-    fi
-    if test "$state" != "running healthy"; then
-      image=$(cat /srv/aiql/deployments/paper.current)
-      /usr/local/bin/aiql-host deploy paper "$image" >/dev/null 2>&1 || true
+    # heal-paper only restarts the existing runtime when it already runs
+    # paper.current; it never releases, so it cannot be refused as unhealthy.
+    if test "$state" != "running healthy" || { test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; }; then
+      /usr/local/bin/aiql-host heal-paper >/dev/null 2>&1 || true
       for attempt in $(seq 1 18); do
         sleep 5
         state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)

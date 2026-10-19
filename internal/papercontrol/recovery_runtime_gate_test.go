@@ -165,7 +165,7 @@ func TestRecoveryReadSurfacesNeverCallPendingRuntimeSafe(t *testing.T) {
 }
 
 func TestCompleteRecoveryClearsOnlyOwnedProofAndLeavesTradingPaused(t *testing.T) {
-	for _, kind := range []string{"safety", "runtime_unknown", "marker_only", "foreign", "active", "same_generation", "repair_pending"} {
+	for _, kind := range []string{"safety", "runtime_unknown", "marker_only", "foreign", "active", "same_generation", "repair_pending", "empty_hold", "whitespace_hold", "empty_hold_active"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newRecoveryFixture(t)
 			if kind == "runtime_unknown" || kind == "marker_only" || kind == "same_generation" {
@@ -174,12 +174,20 @@ func TestCompleteRecoveryClearsOnlyOwnedProofAndLeavesTradingPaused(t *testing.T
 				f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("go_paper_safety_in_progress\n"))
 			}
 			if kind == "foreign" {
+				f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte("human_pause\n"))
+			}
+			// Deployment.hold leaves an empty Gate; complete-recovery is its
+			// Owner-approved removal once paused, flat and reconciled.
+			if kind == "empty_hold" || kind == "empty_hold_active" {
+				f.write("host/RECOVERY_REQUIRES_RECONCILIATION", nil)
+			}
+			if kind == "whitespace_hold" {
 				f.write("host/RECOVERY_REQUIRES_RECONCILIATION", []byte(" \n"))
 			}
 			if kind == "repair_pending" {
 				f.write("host/portfolio-repair.pending.json", []byte("{}"))
 			}
-			f.active = kind == "active"
+			f.active = kind == "active" || kind == "empty_hold_active"
 			original := f.override
 			watchdog := false
 			f.override = func(c Command) (CommandResult, bool) {
@@ -193,7 +201,7 @@ func TestCompleteRecoveryClearsOnlyOwnedProofAndLeavesTradingPaused(t *testing.T
 				return CommandResult{}, false
 			}
 			result, err := f.r.CompleteRecovery(context.Background())
-			allowed := kind == "safety" || kind == "runtime_unknown" || kind == "marker_only"
+			allowed := kind == "safety" || kind == "runtime_unknown" || kind == "marker_only" || kind == "empty_hold" || kind == "whitespace_hold"
 			if allowed {
 				if err != nil || result["status"] != "recovery_completed_paused" || result["timers_enabled_active"] != false || result["transaction_authority"] != false || !watchdog || recoveryExists(f.r.gate) || recoveryExists(filepath.Join(f.r.host, "runtime-command.pending.json")) {
 					t.Fatal(result, err, watchdog)
