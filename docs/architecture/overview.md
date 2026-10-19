@@ -17,7 +17,7 @@
 │ AI / Agent Control Plane                   │
 │ Research / Market / Portfolio / Review     │
 │ Memory / Governance / Execution authority  │
-│ Skills / Workflows / Decisions             │
+│ Skills / Prompts / Decisions               │
 └─────────────────────┬───────────────────────┘
                       │
           Context / Policy / Decision
@@ -60,7 +60,7 @@ Agent 適合處理非確定性工作：
 - 決定是否維持現金、建立 Candidate、進入下一生命週期或要求人類批准。
 - 產生 Runtime 可執行的版本化 Context、Policy、Decision、Manifest 或其他治理輸入。
 
-Agent 不是常駐交易迴圈的同義詞。Workflow 描述 Agent 與組織的工作順序，不代表所有營運步驟都必須由 LLM 持續輪詢執行。
+Agent 不是常駐交易迴圈的同義詞。Skill 與決策 prompt 描述 Agent 的工作程序，不代表所有營運步驟都必須由 LLM 持續輪詢執行。
 
 ## 3. Runtime Plane：Go 負責持續且可恢復地執行
 
@@ -152,11 +152,11 @@ Development 或離線測試通過，不代表 `operational_ready`。
 | Alert | 判讀／決策 | 觸發／持續監測 | Report／通知能力 |
 | Release / QA | 治理與獨立 QA | 被驗證對象 | Evidence／Ops 支援 |
 
-## 7. Workflow 與 Runtime 的關係
+## 7. Agent 工作程序與 Runtime 的關係
 
-研究、治理與投資決策仍由 `skills/`、`agents/`、`workflows/` 描述。
+互動式開發 Agent 的研究、治理與投資工作程序寫在 `CLAUDE.md` 與 `.claude/`（skills、子 Agent、path-scoped rules）；AWS 決策容器的投資判斷依 Release 綁定的版本化 prompt（`workspace/automation/prompts/`）。
 
-當 Workflow 進入需要持續營運的階段時，不應把文件中的每一個步驟解讀為「LLM Agent 必須永遠常駐並逐步執行」。已批准的 Go Runtime 可以承接確定性的持續執行，但不能擴張 Workflow、Context 或 Policy 所授予的權限。
+當工作進入需要持續營運的階段時，不應把程序文件中的每一個步驟解讀為「LLM Agent 必須永遠常駐並逐步執行」。已批准的 Go Runtime 可以承接確定性的持續執行，但不能擴張 Release、Context 或 Policy 所授予的權限。
 
 簡化理解：
 
@@ -175,8 +175,8 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 不同問題應讀不同來源：
 
 - 整體責任邊界：本文件。
-- Agent 行為：`AGENTS.md`、`agents/`、`skills/`。
-- 工作順序：`workflows/`。
+- 互動式開發 Agent 的行為與工作程序：`CLAUDE.md`、`.claude/skills/`、`.claude/agents/`、`.claude/rules/`。
+- Runtime 決策 Agent 的行為：Release 綁定的 `workspace/automation/prompts/`。
 - Tool 能力與驗證狀態：`tools/REGISTRY.yaml` 與 `tools/*/CLI.md`。
 - Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；雲端操作方式見 `docs/operations/aws-cloud-runtime.md`。
 - 本次允許範圍：活動 Context／Policy／Decision。

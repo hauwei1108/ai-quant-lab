@@ -200,15 +200,11 @@ RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
 
 WORKDIR /opt/aiql
 RUN ln -s /opt/aiql /src
-COPY --chown=aiql:aiql AGENTS.md ./AGENTS.md
 COPY --chown=aiql:aiql .gitattributes ./.gitattributes
 COPY --chown=aiql:aiql tools ./tools
 COPY --chown=aiql:aiql strategies ./strategies
 COPY --chown=aiql:aiql workspace ./workspace
 COPY --chown=aiql:aiql rules ./rules
-COPY --chown=aiql:aiql agents ./agents
-COPY --chown=aiql:aiql skills ./skills
-COPY --chown=aiql:aiql workflows ./workflows
 COPY --chown=aiql:aiql tests/cloud/test_agent_paper_operational_day.py ./tests/cloud/test_agent_paper_operational_day.py
 COPY --chown=root:root scripts/check-paper.py ./scripts/check-paper.py
 COPY --chown=root:root deploy/host-broker/gateway.py deploy/host-broker/snapshot_worker.py deploy/host-broker/requirements.txt /opt/aiql/host-broker/

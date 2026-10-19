@@ -1,6 +1,7 @@
 package paperday
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -81,7 +82,17 @@ func TestTrialPromptIsConcentratedInTheExecutionProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if prompt.Name != "agent-paper-trial-intraday-1.0.0.md" || prompt.Version != "1.0.0" {
+	if prompt.Name != "agent-paper-trial-intraday-1.1.0.md" || prompt.Version != "1.1.0" {
 		t.Fatalf("prompt=%+v", prompt)
+	}
+	for _, phase := range []agentpaper.Phase{agentpaper.PhasePremarket, agentpaper.PhaseIntraday} {
+		spec, specErr := profile.Prompt(phase)
+		if specErr != nil {
+			t.Fatal(specErr)
+		}
+		path := filepath.Join("..", "..", "workspace", "automation", "prompts", spec.Name)
+		if info, statErr := os.Stat(path); statErr != nil || !info.Mode().IsRegular() {
+			t.Fatalf("trial prompt %s is not a regular file: %v", spec.Name, statErr)
+		}
 	}
 }

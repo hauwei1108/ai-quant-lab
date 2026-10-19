@@ -1,0 +1,315 @@
+"""Every broker and risk subcommand, cloud-operations action and workflow file
+must be classified in the guard table, and every table entry must still exist.
+
+Sources of truth are read directly: the real argparse parser returned by each
+CLI's build_parser() (introspected in a subprocess, aliases and nested
+subparsers included, with an AST scan as a cross-check), the
+cloud-operations.yml workflow_dispatch action options (PyYAML when available,
+otherwise a comment-tolerant parser), and the workflow directory listing. A
+new command, action or workflow fails CI until it is classified in
+.claude/hooks/guard.py.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+VALID_CLASSES = {"G0", "PASS", "ASK", "DENY"}
+
+# Runs in a separate interpreter so CLI module side effects never reach the test process.
+INTROSPECT = r"""
+import argparse, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("aiql_cli_introspect", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+names = []
+def walk(parser, prefix):
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, sub in action.choices.items():
+                names.append((prefix + " " + name).strip())
+                walk(sub, (prefix + " " + name).strip())
+parser = module.build_parser()
+walk(parser, "")
+top_options = [option for action in parser._actions
+               if action.option_strings and not isinstance(action, argparse._HelpAction)
+               for option in action.option_strings]
+sys.stdout.write(json.dumps({"names": names, "top_options": top_options, "shioaji": "shioaji" in sys.modules}))
+"""
+
+
+def load_guard():
+    spec = importlib.util.spec_from_file_location("aiql_guard_coverage", REPO / ".claude" / "hooks" / "guard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def argparse_subcommands(path: Path) -> list:
+    """Names passed to <subparsers>.add_parser(...) inside build_parser()."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    build = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "build_parser")
+    holders = set()
+    for node in ast.walk(build):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Attribute) and func.attr == "add_subparsers":
+                holders.update(target.id for target in node.targets if isinstance(target, ast.Name))
+    names = []
+    for node in ast.walk(build):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_parser"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in holders
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            names.append(node.args[0].value)
+    return names
+
+
+def introspect(path: Path) -> dict:
+    """Subcommand names and top-level options of the parser that build_parser() really returns."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("SHIOAJI_", "FINMIND_", "OPENAI_", "AWS_"))}
+    env.update({"SHIOAJI_API_KEY": "fake-introspection-key", "SHIOAJI_SECRET_KEY": "fake-introspection-secret",
+                "FINMIND_TOKEN": "fake-introspection-token"})
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", INTROSPECT, str(path)], capture_output=True,
+                            env=env, timeout=120, cwd=str(REPO))
+    if result.returncode != 0:
+        raise AssertionError("introspecting %s failed: %s" % (path.name, result.stderr.decode("utf-8", "replace")[-2000:]))
+    data = json.loads(result.stdout.decode("utf-8"))
+    if data["shioaji"]:
+        raise AssertionError("%s imported the Shioaji SDK at build_parser() time" % path.name)
+    return data
+
+
+def introspected_subcommands(path: Path) -> list:
+    """Every subcommand name of the parser that build_parser() really returns."""
+    return introspect(path)["names"]
+
+
+# Keys that let a workflow change a deployed system or reach credentials. A workflow the guard classifies PASS
+# (dispatched without objection) must have none of them (round 3, R3-COV-3).
+_SECRET_REF_RE = re.compile(r"\$\{\{[^}]*\bsecrets\b|^\s*secrets\s*:", re.M)
+_REUSABLE_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*['\"]?([^'\"\s#]+)", re.M)
+
+
+def pass_workflow_problems(text: str, workflows: dict) -> list:
+    """Why a workflow cannot be classified PASS (read-only), or [] when it is read-only."""
+    problems = []
+    if _SECRET_REF_RE.search(text):
+        problems.append("references secrets")
+    if re.search(r"(?im)^\s*id-token\s*:\s*['\"]?write", text):
+        problems.append("requests an OIDC token (id-token: write)")
+    if re.search(r"(?im)^\s*permissions\s*:\s*['\"]?write-all", text) or re.search(
+            r"(?im)^\s*(?:actions|attestations|checks|contents|deployments|discussions|issues|packages|pages|"
+            r"pull-requests|repository-projects|security-events|statuses)\s*:\s*['\"]?write", text):
+        problems.append("requests a write permission")
+    for target in _REUSABLE_RE.findall(text):
+        if ".github/workflows/" in target:
+            name = target.rsplit("/", 1)[-1].split("@", 1)[0]
+            if not target.startswith("./.github/workflows/") or workflows.get(name) != "PASS":
+                problems.append("calls the workflow %s" % target)
+    try:
+        import yaml  # repo-guard.yml installs PyYAML 6.0.2
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        doc = yaml.safe_load(text) or {}
+        for name, job in (doc.get("jobs") or {}).items():
+            if isinstance(job, dict) and job.get("environment") is not None:
+                problems.append("job %s uses a deployment environment" % name)
+    elif re.search(r"(?m)^ {4}environment\s*:", text):
+        problems.append("a job uses a deployment environment")
+    return problems
+
+
+def cloud_operations_options_fallback(text: str) -> list:
+    """workflow_dispatch.inputs.action.options without PyYAML.
+
+    Skips comment and blank lines, and stops only when the indentation drops back
+    to the `options:` key or above, so a comment between options cannot hide one.
+    """
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if re.match(r"^\s*workflow_dispatch:\s*$", line))
+    action = next(i for i in range(start, len(lines)) if re.match(r"^\s+action:\s*$", lines[i]))
+    options = next(i for i in range(action, len(lines)) if re.match(r"^\s+options:", lines[i]))
+    inline = re.match(r"^\s+options:\s*\[(.*)\]\s*$", lines[options])
+    if inline:
+        return [item.strip().strip("'\"") for item in inline.group(1).split(",") if item.strip()]
+    key_indent = len(lines[options]) - len(lines[options].lstrip())
+    found = []
+    for line in lines[options + 1:]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if len(line) - len(line.lstrip()) < key_indent or (len(line) - len(line.lstrip()) == key_indent and not stripped.startswith("-")):
+            break
+        match = re.match(r"^-\s+['\"]?([^'\"\s#]+)", stripped)
+        if not match:
+            break
+        found.append(match.group(1))
+    return found
+
+
+def cloud_operations_actions(path: Path) -> list:
+    """The workflow_dispatch `action` choice options."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        import yaml  # repo-guard.yml installs PyYAML 6.0.2
+    except ImportError:
+        return cloud_operations_options_fallback(text)
+    doc = yaml.safe_load(text)
+    on = doc.get("on", doc.get(True))
+    return [str(option) for option in on["workflow_dispatch"]["inputs"]["action"]["options"]]
+
+
+class CommandCoverageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.guard = load_guard()
+
+    def assert_same(self, source: list, table: dict, label: str):
+        self.assertEqual(len(source), len(set(source)), "%s has duplicate names" % label)
+        missing = sorted(set(source) - set(table))
+        stale = sorted(set(table) - set(source))
+        self.assertFalse(missing, "%s not classified in guard.py: %s" % (label, missing))
+        self.assertFalse(stale, "guard.py classifies %s that no longer exist: %s" % (label, stale))
+
+    def check_cli(self, path: Path, table: dict, label: str, expected_count=None):
+        names = introspected_subcommands(path)
+        self.assertFalse([n for n in names if " " in n], "%s has nested subcommands the guard cannot classify" % label)
+        if expected_count is not None:
+            self.assertEqual(len(names), expected_count, names)
+        self.assert_same(names, table, label)
+        # Cross-check: every literal add_parser name inside build_parser() is also in the real parser.
+        self.assertFalse(sorted(set(argparse_subcommands(path)) - set(names)), "%s AST and parser disagree" % label)
+
+    def test_broker_subcommands(self):
+        self.check_cli(REPO / "tools" / "broker" / "bin" / "broker.py", self.guard.BROKER_SUBCOMMANDS, "broker subcommands", 27)
+
+    def test_risk_subcommands(self):
+        self.check_cli(REPO / "tools" / "risk" / "bin" / "risk.py", self.guard.RISK_SUBCOMMANDS, "risk subcommands")
+
+    def test_r3_cov_2_no_top_level_options(self):
+        # The guard reads the first word after the launcher as the subcommand and treats any option before it as
+        # unparseable. A top-level option that takes a value would shift the subcommand, so it must not exist.
+        for path in (REPO / "tools" / "broker" / "bin" / "broker.py", REPO / "tools" / "risk" / "bin" / "risk.py"):
+            with self.subTest(cli=path.name):
+                self.assertEqual(introspect(path)["top_options"], [], "%s gained top-level options; teach "
+                                 "guard.cli_invocation to skip them before classifying the subcommand" % path.name)
+
+    def test_cloud_operations_actions(self):
+        path = REPO / ".github" / "workflows" / "cloud-operations.yml"
+        names = cloud_operations_actions(path)
+        self.assertGreaterEqual(len(names), 33, names)
+        self.assertEqual(names, cloud_operations_options_fallback(path.read_text(encoding="utf-8")))
+        self.assert_same(names, self.guard.CLOUD_OPERATIONS_ACTIONS, "cloud-operations actions")
+
+    def test_action_fallback_parser_survives_comments(self):
+        text = (
+            "on:\n  workflow_dispatch:\n    inputs:\n      action:\n        type: choice\n        options:\n"
+            "          - status\n\n          # live\n          - agent-paper-live-enable\n"
+            "      environment:\n        type: string\n"
+        )
+        self.assertEqual(cloud_operations_options_fallback(text), ["status", "agent-paper-live-enable"])
+
+    def test_workflow_files(self):
+        directory = REPO / ".github" / "workflows"
+        names = sorted(path.name for path in directory.iterdir() if path.suffix in (".yml", ".yaml"))
+        self.assert_same(names, self.guard.WORKFLOWS, "workflow files")
+
+    def test_r3_cov_3_pass_workflows_are_read_only(self):
+        directory = REPO / ".github" / "workflows"
+        passing = sorted(name for name, cls in self.guard.WORKFLOWS.items() if cls == "PASS")
+        self.assertTrue(passing)
+        for name in passing:
+            with self.subTest(workflow=name):
+                problems = pass_workflow_problems((directory / name).read_text(encoding="utf-8"), self.guard.WORKFLOWS)
+                self.assertEqual(problems, [], "%s is classified PASS but %s; classify it ASK in guard.py" % (name, problems))
+
+    def test_r3_cov_3_pass_check_catches_a_deploying_job(self):
+        base = (REPO / ".github" / "workflows" / "dashboard-check.yml").read_text(encoding="utf-8")
+        mutations = (
+            "  promote:\n    uses: ./.github/workflows/cloud-deploy.yml\n    secrets: inherit\n",
+            "  promote:\n    uses: ./.github/workflows/cloud-deploy.yml\n",
+            "  promote:\n    uses: other/repo/.github/workflows/x.yml@main\n",
+            "  promote:\n    runs-on: ubuntu-latest\n    environment: paper-release\n    steps:\n      - run: echo x\n",
+            "  promote:\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: echo x\n",
+            "  promote:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.AWS_ROLE }}\n",
+            "  promote:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n    steps:\n      - run: echo x\n",
+        )
+        self.assertEqual(pass_workflow_problems(base, self.guard.WORKFLOWS), [])
+        for mutation in mutations:
+            with self.subTest(mutation=mutation.splitlines()[1]):
+                self.assertTrue(pass_workflow_problems(base.rstrip("\n") + "\n" + mutation, self.guard.WORKFLOWS))
+        self.assertEqual(pass_workflow_problems(
+            base.rstrip("\n") + "\n  again:\n    uses: ./.github/workflows/paper-switch-check.yml\n", self.guard.WORKFLOWS), [])
+
+    def test_class_values(self):
+        for table in (self.guard.BROKER_SUBCOMMANDS, self.guard.RISK_SUBCOMMANDS, self.guard.CLOUD_OPERATIONS_ACTIONS):
+            for name, cls in table.items():
+                self.assertIn(cls, VALID_CLASSES, name)
+        for name, cls in self.guard.WORKFLOWS.items():
+            self.assertIn(cls, VALID_CLASSES | {"CLOUD_OPS"}, name)
+        self.assertNotIn("G0", self.guard.RISK_SUBCOMMANDS.values())
+
+    def test_required_classifications(self):
+        broker = self.guard.BROKER_SUBCOMMANDS
+        self.assertEqual(broker["execution-submit"], "DENY")
+        self.assertEqual(broker["simulation-test-futures-order"], "DENY")
+        self.assertEqual(broker["simulation-recovery-order"], "G0")
+        self.assertEqual(broker["simulation-instrument"], "PASS")
+        self.assertEqual(broker["paper-aggregate-snapshots"], "G0")
+        for name in ("kill-switch", "execution-cancel", "paper-close-eod", "paper-close-session", "paper-risk-exit",
+                     "reconcile", "execution-reconcile", "execution-status", "snapshot", "paper-snapshot"):
+            self.assertEqual(broker[name], "G0", name)
+        self.assertEqual(self.guard.RISK_SUBCOMMANDS["authorize-execution"], "DENY")
+        actions = self.guard.CLOUD_OPERATIONS_ACTIONS
+        for name in ("run-tool", "run-host-tool", "upload-artifact", "agent-paper-replay-entry"):
+            self.assertEqual(actions[name], "DENY", name)
+        for name in ("status", "logs", "agent-paper-status", "agent-paper-timeline", "agent-paper-recovery-status",
+                     "agent-paper-safe-close", "agent-paper-deactivate", "agent-paper-trial-deactivate",
+                     "agent-paper-recovery-order"):
+            self.assertEqual(actions[name], "G0", name)
+        workflows = self.guard.WORKFLOWS
+        self.assertEqual(workflows["live-runtime-promotion.yml"], "DENY")
+        self.assertEqual(workflows["cloud-runtime.yml"], "ASK")
+        self.assertEqual(workflows["cloud-operations.yml"], "CLOUD_OPS")
+        for name in ("dashboard-check.yml", "paper-switch-check.yml", "repo-guard.yml"):
+            self.assertEqual(workflows[name], "PASS", name)
+        for name in ("cloud-deploy.yml", "paper-release.yml", "dashboard-release.yml", "paper-validation.yml",
+                     "runtime-security-probe.yml", "threads-research.yml"):
+            self.assertEqual(workflows[name], "ASK", name)
+
+    def test_g0_repository_matches_the_harness_text(self):
+        # The G0 dispatch fast path accepts `--repo` only for the repository the skills and agents dispatch to.
+        repos = set()
+        for directory in (REPO / ".claude" / "skills", REPO / ".claude" / "agents", REPO / ".claude" / "rules"):
+            for path in directory.rglob("*.md"):
+                repos.update(re.findall(r"(?:--repo|-R) +([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", path.read_text(encoding="utf-8")))
+        self.assertTrue(repos)
+        self.assertEqual(repos, {self.guard.G0_REPOSITORY})
+
+    def test_kill_switch_cannot_deactivate(self):
+        source = (REPO / "tools" / "broker" / "bin" / "broker.py").read_text(encoding="utf-8")
+        match = re.search(r'kill_switch\.add_argument\(\s*"--action",.*?choices=\(([^)]*)\)', source, re.S)
+        self.assertIsNotNone(match, "kill-switch --action choices not found")
+        choices = {c.strip().strip("'\"") for c in match.group(1).split(",") if c.strip()}
+        self.assertEqual(choices, {"status", "activate"}, "kill-switch is G0 only while it cannot deactivate")
+
+
+if __name__ == "__main__":
+    unittest.main()

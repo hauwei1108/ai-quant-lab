@@ -878,7 +878,6 @@ tools:
             candidate_profile_artifact_parity: exact
             failed_gates: empty
       repeated_history_independent_oos_claim: forbidden
-      workflow: workflows/research/autonomous-funnel.md
   backtest:
     contract: tools/backtest/CLI.md
     trial_history:

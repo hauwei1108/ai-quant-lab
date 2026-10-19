@@ -1,47 +1,47 @@
-# 規則層
+# rules/ 資料索引
 
-規則只定義不可繞過的安全與可信度要求。Agent 依任務風險讀取相關規則，不需要每次讀取整個 `rules/`。
+`rules/` 是 Runtime 與 CLI 讀取的政策資料，整個目錄會複製進 Runtime 映像。各檔的狀態以檔內 `status` 與讀取它的程式為準，本索引只負責導覽。開發 Agent 的工作規則放在 `CLAUDE.md` 與 `.claude/`，不放在這裡。
 
-## 所有任務
+維護規則：
 
-- `core-principles.md`
-- `authority.md`
-- `security.md`
-- `tool-boundaries.md`
-- 本次 Task Context 與直接相關的 CLI 契約
+- 綁定 SHA 的檔案不得原地修改；要改就建立新版本檔，隨新的 Paper Release 生效。
+- Risk 與 Broker 檔案不得靠推測刪除，條件以 `.claude/rules/trading-safety-code.md`「刪除與政策檔」為準。
 
-## 研究、回測與策略 Qualification
+## Paper 進場與名單
 
-- `strategy-lifecycle.md`
-- `research-sample-recency.md` 定義舊資料壓力測試、近期滾動 OOS 與最後未看樣本的分工
-- `active-validation-policy.yaml` 指向的活動 Validation Policy
-- 實際 Signal、Execution、Holding、Exit Exposure 涉及的資料與策略規格
+- `experimental-paper-entry.md`：唯一可阻止上 Paper 的五條安全線與最小進場檢查（綁定 SHA）。
+- `experimental-paper-fast-path.md`：固定策略、有界 Paper 策略名單與既有範圍內有界修復的最短流程（綁定 SHA）。
+- `tmf-multi-day-paper-1.0.0.yaml`：TMF 多日 Portfolio 政策（綁定 SHA）。
+- `provisional-paper-admission-1.0.0.yaml`：暫定 Paper 候選的准入條件，由 `ops provisional-paper-assess` 使用。
 
-純日盤歸零策略不需要夜盤 Evidence；跨 Session 持倉策略才需要相應夜盤、跨午夜、跳空、流動性、成本、保證金、監控與退出證據。
+## Risk 與 Broker
 
-## Paper、Risk、Broker 與 Runtime
+- `risk-policy.yaml`：Context 沒有引用 Risk Policy 時的保守 fallback。
+- `risk-policy-1.3.0.yaml`：Experimental Paper Context 使用的 Risk Policy（Release 綁定）。
+- `risk-policy-1.1.0.yaml`、`risk-policy-1.2.0.yaml`：`tools/risk/tests` 使用的相容性 fixture。
+- `paper-trial-risk-policy-tmf-1.0.0.yaml`：單日 Trial 線的 Risk Policy。
+- `paper-broker-policy-tmf-1.2.0.yaml`：TMF Paper Broker 政策（Release 綁定）。
+- `paper-broker-policy-tmf-1.1.0.yaml`：Context 沒有引用時 `broker.py` 的 TMF 預設，已被 1.2.0 取代。
+- `paper-broker-policy-tmf-1.0.0.yaml`：已被取代，沒有程式讀取。
+- `paper-broker-policy.yaml`：`broker.py` 的 TX 預設。
 
-- 活動 Risk Policy 與 Paper Broker Policy
-- `transaction-safety-and-async-governance.md`
-- `runtime-cycle-integrity.md`
-- `experimental-paper-entry.md` 定義五條安全線及既有固定策略入口
-- `experimental-paper-fast-path.md` 定義固定策略與有界 Paper 策略名單的最短流程
-- `provisional-paper-admission-1.0.0.yaml` 定義未來暫定 Paper 候選與最多五條名單；目前預設關閉
-- `tmf-multi-day-paper-1.0.0.yaml` 定義未來 TMF 多日策略路線；目前預設關閉
-- 適用的 Operational Release 與 QA 規則
+## 選擇器與政策
 
-## 平台開發
+- `active-validation-policy.yaml` → `validation-policy-2.1.0.yaml`：新策略的 Validation Policy。`backtest validate` 目前只支援 2.0.0。
+- `active-model-routing-policy.yaml` → `model-routing-policy-1.7.0.yaml`：Codex 時代的團隊模型路由（含已刪除的 be_agent 等角色），綁定 SHA。只供 `tools/report` 的 `ai-cost` 指令與其 audit 讀取；不管互動式開發 harness，也不管 AWS 決策容器（其模型由 Runtime 程式與 selector 固定）。退役列在 `workspace/decisions/2026-10-18-claude-code-harness.md` 的「範圍外、留待另案」。
+- `active-ai-cost-policy.yaml` → `ai-cost-policy-1.5.0.yaml`：AI Cost 政策，由 `tools/report` 讀取。
+- `active-market-source-reconciliation-policy.yaml` → `market-source-reconciliation-policy-1.0.0.yaml`：行情來源對帳政策。
 
-- `platform-development-verification-stages.md`
-- 重大方向變更時才讀取 `human-decision-and-implementation-choice.md`與`decision-change-control.md`
-- 只有會產生交易副作用或正式部署時，才讀取 Operational Release 規則
+## 市場與商品
 
-## 優先序
+- `calendars/taifex-<年>.json`：交易日曆，目前只有 2026；缺少下一年的檔案時，依日曆的 Paper 路徑會 fail closed。
+- `market-regime/`：`tmf-daily-1.0.0.yaml`、`tmf-daily-2.1.0.yaml`、`tx-daily-1.0.0.yaml`，由 Strategy Version 與 Runtime 綁定。
+- `product-specs/`：`tmf-1.0.0.json`、`tx-1.0.0.json` 商品規格。
+- `execution-profiles/`：`tmf-night-direct-1.1.0.yaml`、`tmf-day-foreign-positioning-1.0.0.yaml`，經 Readiness Plan 以路徑加 SHA 載入。
 
-1. Risk、Broker、Secret、交易安全與 Live 不可覆寫規則
-2. 使用者本次明確指示
-3. 通過驗證的 Task Context、Policy 與 Strategy Version
-4. 直接相關 Workflow
-5. Agent 與 Skill 的預設作法
+## 治理文字
 
-目前工作樹只保留仍有活動 caller、仍屬安全邊界或作為明確相容性測試 fixture 的規則。歷史版本由 Git 保存，不得被新工作當成活動入口。
+- `decision-change-control.md`：Owner 決定的項目、Agent 自主範圍與重大 Decision 的影響檢查。
+- `security.md`：Runtime 秘密注入、開發用憑證與禁止事項。
+- `strategy-lifecycle.md`：策略生命週期。
+- `research-sample-recency.md`：研究樣本的新舊分工與升級邊界。

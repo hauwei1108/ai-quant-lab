@@ -94,34 +94,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertFalse(path.exists() and any(item.is_file() for item in path.rglob("*")), retired_path)
         self.assertNotIn("quant-runtime-service", self.dockerfile)
 
-    def test_planned_paper_pause_must_restore_previous_active_state(self) -> None:
-        policy = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("計畫性 Paper 暫停必須同任務恢復鐵律", policy)
-        self.assertIn("paper_was_active", policy)
-        self.assertIn("完整 Paper timer set", policy)
-        self.assertIn("不得宣稱任務完成", policy)
-        self.assertIn("Broker、Risk、委託、部位、歸零或對帳", policy)
-
-    def test_operational_completion_covers_the_full_affected_chain(self) -> None:
-        context = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
-        policy = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("端到端營運完成（End-to-end Operational Completion）", context)
-        self.assertIn("受影響端到端範圍與完成鐵律", policy)
-        for boundary in (
-            "Scheduler／Trigger",
-            "service 最終 Result 與 exit code",
-            "Agent／Decision",
-            "Risk／Broker／Order／Fill／Position",
-            "取消／停損／歸零／Reconciliation",
-            "SQLite／Operation Log／Alert／Dashboard",
-            "Rollback／Recovery／後續排程",
-            "Live 隔離",
-            "不得宣稱主目標完成",
-            "not_observed",
-        ):
-            self.assertIn(boundary, policy)
-        self.assertIn("只驗證受影響鏈", policy)
-
     def test_disabled_multi_day_core_is_tested_in_the_release_image_build(self) -> None:
         self.assertIn("./internal/multidaypaper", self.dockerfile)
 
@@ -418,55 +390,150 @@ sleep() { return 0; }
         ):
             self.assertFalse((ROOT / retired_path).exists(), retired_path)
 
-        decision_path = ROOT / "workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md"
-        decision = yaml.safe_load(
-            decision_path.read_text(encoding="utf-8").split("---", 2)[1]
-        )
-        self.assertEqual(decision["status"], "approved")
-        self.assertEqual(decision["runtime_release_trigger"], "explicit_dispatch")
-        self.assertEqual(decision["infrastructure_deployment"], "bounded_codex_long_term_access_or_short_lived_sso")
-        self.assertEqual(decision["codex_development_credential"], "approved_bounded_long_term_access_key")
-        self.assertFalse(decision["risk_approval"])
-        self.assertFalse(decision["execution_authorization"])
-        self.assertEqual(decision["live_effect"], "none")
+        decision = (
+            ROOT / "workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md"
+        ).read_text(encoding="utf-8")
+        for statement in (
+            "本決定取代 `workspace/decisions/2026-08-24-bounded-codex-development-aws-access.md`",
+            "IAM User `ai-quant-lab-codex-development` 及其唯一一把長期 Access Key 繼續有效",
+            "`credential_process` 在程序記憶體中取用",
+            "互動式開發 Agent 只能使用 `--profile ai-quant-lab-codex-development`",
+            "Runtime Release 仍然是明確 dispatch、GitHub OIDC 短期身分與 exact digest",
+            "本決定不授予 Paper、Live、Risk、Broker 或 Execution 權限",
+            "`transaction_authority=false`、`live_effect=none`",
+            "## Owner 憑證交付例外：廢除",
+        ):
+            self.assertIn(statement, decision)
 
     def test_codex_development_access_is_long_lived_but_hard_bounded(self) -> None:
         template = self.codex_access_template
+        self.assertNotIn("TargetStackName", template.get("Parameters", {}))
         resources = template["Resources"]
         user = resources["CodexDevelopmentUser"]
         boundary = resources["CodexDevelopmentBoundary"]
 
+        self.assertEqual(boundary["Type"], "AWS::IAM::ManagedPolicy")
         self.assertEqual(user["Type"], "AWS::IAM::User")
         self.assertEqual(user["Properties"]["UserName"], "ai-quant-lab-codex-development")
         self.assertEqual(
             user["Properties"]["PermissionsBoundary"],
             {"Ref": "CodexDevelopmentBoundary"},
         )
-        self.assertIn({"Ref": "CodexDevelopmentBoundary"}, user["Properties"]["ManagedPolicyArns"])
+        self.assertEqual(user["Properties"]["ManagedPolicyArns"], [{"Ref": "CodexDevelopmentBoundary"}])
         self.assertFalse(any(resource["Type"] == "AWS::IAM::AccessKey" for resource in resources.values()))
 
-        statements = boundary["Properties"]["PolicyDocument"]["Statement"]
-        denied_actions = {
-            action
-            for statement in statements
-            if statement["Effect"] == "Deny"
-            for action in statement["Action"]
-        }
-        for action in (
-            "iam:*",
-            "kms:Decrypt",
-            "secretsmanager:GetSecretValue",
-            "ssm:SendCommand",
-            "sts:AssumeRole",
-        ):
-            self.assertIn(action, denied_actions)
+        def as_list(value: object) -> list[str]:
+            if value is None:
+                return []
+            return [value] if isinstance(value, str) else list(value)
 
-        rendered = str(statements)
-        self.assertIn("stack/${TargetStackName}/*", rendered)
-        self.assertIn("cloudformation:CreateChangeSet", rendered)
-        self.assertIn("cloudformation:ExecuteChangeSet", rendered)
-        self.assertNotIn("cloudformation:*", rendered)
-        self.assertNotIn("secretsmanager:*", rendered)
+        statements = boundary["Properties"]["PolicyDocument"]["Statement"]
+        by_sid = {statement["Sid"]: statement for statement in statements}
+        self.assertEqual(len(by_sid), len(statements))
+
+        allow = [statement for statement in statements if statement["Effect"] == "Allow"]
+        self.assertEqual(
+            allow,
+            [{"Sid": "AllowByDefault", "Effect": "Allow", "Action": "*", "Resource": "*"}],
+        )
+
+        def denied(*sids: str) -> set[str]:
+            actions: set[str] = set()
+            for sid in sids:
+                statement = by_sid[sid]
+                self.assertEqual(statement["Effect"], "Deny", sid)
+                self.assertNotIn("NotAction", statement, sid)
+                actions.update(as_list(statement.get("Action")))
+            return actions
+
+        floor1 = denied("Floor1DenySecretValues", "Floor1DenyDirectKeyUse", "Floor1DenyHostControl")
+        for action in (
+            "secretsmanager:*GetSecretValue",
+            "secretsmanager:PutSecretValue",
+            "ssm:GetParameter*",
+            "kms:Decrypt",
+            "kms:GenerateDataKey*",
+            "ssm:SendCommand",
+            "ssm:*Session",
+            "ssm:Start*",
+            "ec2-instance-connect:*",
+        ):
+            self.assertIn(action, floor1)
+        self.assertEqual(
+            by_sid["Floor1DenyDirectKeyUse"]["Condition"],
+            {"StringNotEquals": {"kms:ViaService": "ec2.${AWS::Region}.amazonaws.com"}},
+        )
+
+        floor2 = denied("Floor2DenyIdentityAndEscalation")
+        for action in (
+            "iam:Create*",
+            "iam:Attach*",
+            "iam:Put*",
+            "iam:PassRole",
+            "iam:Update*",
+            "sts:AssumeRole",
+            "sts:GetFederationToken",
+            "sts:GetSessionToken",
+            "organizations:*",
+            "cloudtrail:StopLogging",
+        ):
+            self.assertIn(action, floor2)
+
+        access_stack = by_sid["Floor2DenyAccessStackChanges"]
+        self.assertEqual(access_stack["Effect"], "Deny")
+        self.assertNotIn("Action", access_stack)
+        self.assertEqual(
+            sorted(as_list(access_stack["NotAction"])),
+            ["cloudformation:Describe*", "cloudformation:Get*", "cloudformation:List*"],
+        )
+        self.assertEqual(
+            as_list(access_stack["Resource"]),
+            [
+                "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}"
+                ":stack/${AWS::StackName}/*"
+            ],
+        )
+
+        live = by_sid["Floor3DenyLiveStaging"]
+        self.assertEqual(live["Effect"], "Deny")
+        self.assertEqual(as_list(live["Action"]), ["ssm:*"])
+        self.assertEqual(
+            as_list(live["Resource"]),
+            [
+                "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}"
+                ":document/${ProjectName}-stage-live-runtime"
+            ],
+        )
+
+        floor4 = denied(
+            "Floor4DenyIrreversibleDeletion",
+            "Floor4DenyExternalExposure",
+            "Floor4DenyProductionComputeChanges",
+        )
+        for action in (
+            "cloudformation:DeleteStack",
+            "cloudformation:SetStackPolicy",
+            "cloudformation:UpdateTerminationProtection",
+            "cloudwatch:DeleteAlarms",
+            "ecr:BatchDeleteImage",
+            "logs:DeleteLogGroup",
+            "s3:PutBucketPolicy",
+            "s3:PutBucketPublicAccessBlock",
+            "ec2:TerminateInstances",
+            "ec2:StopInstances",
+        ):
+            self.assertIn(action, floor4)
+        self.assertEqual(
+            by_sid["Floor4DenyProductionComputeChanges"]["Condition"],
+            {"StringNotEquals": {"aws:ResourceTag/aiql-agent-scratch": "true"}},
+        )
+        for sid in (
+            "Floor4DenyBucketLifecycleOutsideScratch",
+            "Floor4DenyObjectDeletionOutsideDevelopment",
+        ):
+            self.assertEqual(by_sid[sid]["Effect"], "Deny", sid)
+            self.assertIn("NotResource", by_sid[sid], sid)
+        self.assertEqual(by_sid["Floor4DenyScratchTagForgery"]["Effect"], "Deny")
 
     def test_release_rolls_back_or_stops_and_alerts(self) -> None:
         host_control = self.host_control_script
