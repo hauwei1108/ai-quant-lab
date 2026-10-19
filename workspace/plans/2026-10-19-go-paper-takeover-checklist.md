@@ -21,7 +21,11 @@ Owner 改選直接安裝：先以只更換 Host bundle 的 change set 安裝 Go 
 
 1. `status`：Host bundle `28463d2f…`、Paper 容器健康、Live stopped，全部 Paper timers 都不是 active。
 2. 新映像 ARM64 弱點掃描 Critical／High 為 0（cloud-runtime run 39207389110）。
-3. change set 的「變更」剛好 4 列，動作都是 Modify、Replacement 都是 False：HostControlAssociation 與 AgentPaperHostAssociation（AWS::SSM::Association）、CloudOperationsDocument 與 RuntimeReleaseDocument（AWS::SSM::Document）。不得有 Add／Remove；RuntimeInstance、ShioajiValidationAssociation、IAM、EBS 不得出現。參數：bundle `5063cef4…`、`PairedPaperUpgradeRequestKey` 與 `PairedPaperUpgradeRequestSHA256` 空白、mode `apply`，其餘 11 個沿用原值。
+3. change set `go-host-install-20261019` 的「變更」剛好 6 列，動作都是 Modify，不得有 Add／Remove；RuntimeInstance、ShioajiValidationAssociation、EBS 不得出現。
+   - HostControlAssociation、AgentPaperHostAssociation（AWS::SSM::Association）：Replacement False。
+   - CloudOperationsDocument、RuntimeReleaseDocument（AWS::SSM::Document）：Replacement 顯示 Conditional。兩者都設 `UpdateMethod: NewVersion`，實際是原名稱新增版本、不取代；預覽無法事先判斷才顯示 Conditional。
+   - GitHubDeployRole、GitHubOperationsRole（AWS::IAM::Role）：Replacement False，原因是 Dynamic 的 ResourceReference（政策引用上面兩份文件的名稱）。文件不取代，政策內容就不變。
+   - 參數：bundle `5063cef4…`、`PairedPaperUpgradeRequestKey` 與 `PairedPaperUpgradeRequestSHA256` 空白、mode `apply`，其餘 11 個沿用原值（`InstanceType` 仍是 t4g.small，不會觸及 RuntimeInstance）。
 4. Owner 以「保留成功佈建的資源」執行。AWS 文件說明這個選項仍會把失敗的資源退回舊設定，也就是重跑舊安裝程式；Go 安裝失敗時會先自行還原，所以重跑舊版是冪等的。
 
 ## B. 安裝後、啟用前（Owner 判定）
