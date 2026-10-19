@@ -7,7 +7,7 @@ AI Quant Lab 以 GitHub 與 AWS 作為正式開發及 Runtime 路徑；互動式
 - `ap-east-2` 單一 ARM Linux EC2；Paper Container 常駐，Live Container 是預設停止且零權限的獨立骨架，Development Container 按需啟動。
 - Shioaji 只在同機 Linux Paper Host Broker Gateway 執行，Paper Container 經 Unix Socket 呼叫；Live Container 不掛載該 Socket 或任何交易 Secret。
 - SQLite 與工作資料位於保留的加密 EBS；交換資料使用 S3；映像使用 ECR immutable exact digest。
-- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。互動式 Agent 的 CloudFormation 開發只使用 DPAPI 保護的開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO；超出其邊界的 IAM、Secret、SSM remote control 或其他高權限變更，在全自動 OIDC 基礎設施 workflow 落地前一律 fail closed。`ai-quant-lab` SSO profile 只供 Owner 自行使用。
+- EC2 不開 inbound、不設 SSH Key；Runtime Workflow 只以 GitHub OIDC 短期身分呼叫固定 SSM Document。互動式 Agent 的 CloudFormation 開發只使用 DPAPI 保護的開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO；主 Stack 的高權限變更（含 IAM、刪除與取代）只走 OIDC workflow `infrastructure-change-set.yml`；其他超出開發用憑證邊界的 IAM、Secret、SSM remote control 或高權限變更一律 fail closed。`ai-quant-lab` SSO profile 只供 Owner 自行使用。
 - CloudWatch 與 SNS 負責健康監控和告警。Repository 不含秘密、Runtime DB、log 或逐次 Evidence。
 
 ## 按需發布
@@ -144,17 +144,56 @@ Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broke
 
 ## 按需基礎設施變更
 
-需要修改 `deploy/aws/template.yaml` 時，Agent 只使用開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO。超出開發用憑證權限的變更，在全自動 OIDC 基礎設施 workflow 落地前沒有可用路徑，一律 fail closed（`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）。唯一例外是首次 Go 接管的成對 change set，由 Owner 在 AWS Console 執行（`workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1，見文末「首次 Go 接管」段落）：
+需要修改 `deploy/aws/template.yaml` 時，Agent 只使用開發用憑證 profile `ai-quant-lab-codex-development`，不使用短期 SSO。主 Stack 的 change set 一律走 `infrastructure-change-set.yml`（見下方「主 Stack change set workflow」）；開發用憑證只能讀主 Stack，其他超出開發用憑證權限的變更沒有可用路徑，一律 fail closed（`workspace/decisions/2026-10-19-infrastructure-change-set.md`、`workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md`）。唯一例外是首次 Go 接管的成對 change set，由 Owner 在 AWS Console 執行（`workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1，見文末「首次 Go 接管」段落）：
 
-1. 確認開發用憑證身分、目標 Region、主 Stack 狀態與工作樹版本。
-2. 以 AWS CLI 驗證 Template，建立具唯一名稱的 CloudFormation change set；不得直接跳過預覽更新 Stack。
-3. 讀取完整 change set，確認 Logical ID、Action、Replacement 與目標資源都符合本次任務。涉及刪除、替換、IAM、Secret、交易 Runtime 或不可逆變更時，先取得精確的人類決定。
-4. 執行同一個 change set，等待 CloudFormation 完成；失敗時確認 rollback，成功後核對 Stack 狀態、直接受影響資源與 Runtime 安全邊界。
-5. 清除本次暫存 Template／change set；Repository 不保存部署輸出、帳號資訊或 Runtime evidence。
+1. 以開發用憑證唯讀確認主 Stack 狀態，必要時 `validate-template`；template 修改經 PR 合併到 `main`。
+2. dispatch `infrastructure-change-set.yml` 的 `dry-run`，讀 step summary 的每一列（動作、取代、刪除、Paper 主機）是否符合本次任務。
+3. 影響 Paper 主機時，先依 `paper-ops` 暫停 Paper 並確認空手，再以同一個 `expected_sha` 與輸入 dispatch `execute`。
+4. 確認 Stack `UPDATE_COMPLETE`、直接受影響的資源與 Runtime 安全邊界；失敗時 Stack 停在失敗狀態（不自動回滾），先查 CloudFormation 事件，再修正後重跑。
+5. Repository 不保存部署輸出、帳號資訊或 Runtime evidence。
 
 專用長期憑證由獨立 `ai-quant-lab-codex-development-access` Stack 依 `deploy/aws/codex-development-access.yaml` 管理 IAM User、grant 與 permissions boundary；Access Key 本身不進 CloudFormation。Key 只存 Windows Credential Manager／DPAPI，AWS CLI profile 只保存不含秘密的 `credential_process` 與 Region。權限模型是「預設允許、明確拒絕」，以 explicit deny 強制 4 條底線：秘密、永久入口與提權、Live、不可回復的刪除或對外暴露；細節以 `rules/security.md` 為準。開發用憑證不能修改自己的權限，新模型由 Owner 在 AWS Console 套用一次，套用前舊白名單繼續有效。DPAPI 或驗證失敗時立即刪除新 Key；同時最多一把 Active；輪替與撤銷由 Owner 手動執行。
 
-未完成的 infrastructure-change Lambda Broker 路徑已退役。它不再需要 Lambda 配額、GitHub infrastructure environments 或額外控制 Stack。此簡化不授予 Paper、Broker、Risk、Execution 或 Live 權限。
+未完成的 infrastructure-change Lambda Broker 路徑已退役，不再需要 Lambda 配額。此簡化不授予 Paper、Broker、Risk、Execution 或 Live 權限。
+
+### 主 Stack change set workflow
+
+`.github/workflows/infrastructure-change-set.yml` 是全自動 OIDC 基礎設施變更的實作。主 Stack 的變更不需要 Owner 開 Console，包含 IAM、刪除與取代。
+
+- **觸發：** 只有 Owner 帳號在 `main` dispatch，`expected_sha` 必須仍是 `main` 最新版。輸入：
+  - `mode`：`dry-run`／`execute`；
+  - `template`：`previous` 沿用已部署的 template，`main` 用這個 commit 的 `deploy/aws/template.yaml`；
+  - `parameters`：要改的參數 JSON，其餘沿用現值。
+- **建置：** `build` job 沒有 OIDC 權限，負責跑檢查程式的測試、建置 Host bundle、放置 template，再以 artifact 交給 `change_set` job。`change_set` job 重驗 SHA，不安裝任何套件。
+  - 參數改了 `HostControlBundleSHA256` 時，`execute` 只接受這次建置的 bundle；`dry-run` 可以預覽 S3 上已有的 bundle。
+- **建立與檢查：** template 與 bundle 以 SHA 命名上傳到 `infrastructure/templates/`／`infrastructure/host-control/`，不覆寫既有物件。接著以 CloudFormation 執行身分建立 `gh-infra-<run>-<attempt>`，之後每一步只認這次的 ChangeSetId。
+  - `deploy/aws/infrastructure-change-set.py` 的 `preflight` 檢查 Stack 狀態、參數，以及有沒有殘留的成對 Upgrade 請求。
+  - `analyze` 逐列拒絕：
+    - Live 資源或內容；
+    - 信任 GitHub 卻不是 `runtime-release`／`cloud-operations` 的 IAM Role，或信任任意帳號與其他服務；
+    - IAM User／Access Key；
+    - 授予 `*`、`iam`／`sts`／Organizations／CloudFormation 權限、以排除法授權或掛清單外 managed policy 的身分；
+    - 讀秘密值不在 `RuntimeInstanceRole`、送 SSM 指令不在兩個既有 GitHub Role 的權限；
+    - Import、巢狀 Stack、drift 還原；
+    - 與請求不符的參數。
+  - 刪除、取代與會影響 Paper 主機的列會寫進 step summary。
+- **結束：** `dry-run` 刪除 change set。`execute` 以 `--disable-rollback` 執行並等完成；有換 bundle 時，以 `cloud-operations.yml` 的 `status` 驗證主機 SHA。沒有變更的請求以 `no_changes` 結束；未執行的 change set 在失敗或取消時也會刪除。
+- **Paper：** Host 安裝程式要求 Paper 已暫停且閒置。影響主機的變更執行前，依 `paper-ops` 讓 Paper 暫停且空手，並在同任務恢復。
+- **殘餘風險：** 從 `main` 進到主機的程式（Host bundle、association 指令、user data）以 root 執行，能讀主機上的秘密與執行主機指令。權限設計擋不住這一點，守住它的是 `main` 的審查與 dispatch 時的 guard 確認。Live 字樣的比對只是提醒，不是 Live 的邊界。
+
+身分由獨立 Stack `ai-quant-lab-infrastructure-automation`（`deploy/aws/infrastructure-automation.yaml`）管理，由 Owner 在 Console 建立一次：
+
+- **`ai-quant-lab-github-infrastructure`（GitHub OIDC）：**
+  - Trust 在 AWS 端綁定 Repository／Owner ID、`refs/heads/main`、environment `infrastructure-change-set`、workflow 檔與 Owner 的 `actor_id`。
+  - 只能對主 Stack 跑 `gh-infra-*` change set，而且必須使用下面的執行身分；只能放置 template 與 bundle 物件，不能直接呼叫其他 AWS API。
+- **`ai-quant-lab-cloudformation-execution`（只給 CloudFormation 用）：** 預設允許，以 explicit deny 保留底線：
+  - 秘密值與直接控制主機；
+  - 永久身分、提權，以及主 Stack `ai-quant-lab-*` 以外的身分；Role 只能交給 EC2／DLM，managed policy 只能掛允許清單內的；
+  - 本 Stack、開發用憑證與其邊界；
+  - Live 文件與 Live Promotion Role；
+  - 對外公開；
+  - 刪除主 Stack。
+- **開發用憑證的新禁止：** 只能讀取主 Stack 與本 Stack。主 Stack 掛上執行身分後，任何能操作它的人都等於借用該身分，所以基礎設施變更只走 PR → `main` → workflow。
 
 Secrets Manager 的 FinMind、Shioaji 與專用 OpenAI Paper key，以及 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。OpenAI key 必須以純文字 SecretString（不是 JSON key/value）寫入 `/ai-quant-lab/paper-decision/OPENAI_API_KEY`，只可在 AWS Console 或經短期 SSO 的 Secrets Manager 寫入，不得經 GitHub input 傳遞。
 
@@ -220,11 +259,11 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 
 Paper 編排 Source 是 `cmd/quant-paper-control` 與 `internal/papercontrol`；`internal/paperday` 提供唯一 Plan 與共用觀察模型。`aiql-host`、`aiql-paper-tools`、SDK、模型與日誌 uploader 只承接固定外部能力。Host 控制 binary 以 Linux ARM64 編譯並驗 source revision／hash，絕不進交易 Runtime image；真 systemd 測試使用另一個私有 Host test binary，Runtime QA binary 也不能匯入 privileged Host package。
 
-`component=host-control` 只驗證並產生可重現包。正式發布先上傳 `infrastructure/host-control/<sha>.tar.gz`，再以同 SHA 的 `HostControlBundleSHA256` 建立、檢查 CloudFormation change set。Installer 保存原 bytes、模式、owner 及不存在狀態，替換失敗復原；完全相同 bytes／unit 的後續 association 不得再次暫停活動 Paper。
+`component=host-control` 只驗證並產生可重現包。正式發布由 `infrastructure-change-set.yml` 從 main 重建同一包、上傳 `infrastructure/host-control/<sha>.tar.gz`，再以參數 `{"HostControlBundleSHA256":"<sha>"}` 建立、檢查並執行 CloudFormation change set（見「主 Stack change set workflow」）。Installer 保存原 bytes、模式、owner 及不存在狀態，替換失敗復原；完全相同 bytes／unit 的後續 association 不得再次暫停活動 Paper。
 
 首次 Go 接管須同時更新 Host 與 Runtime。先準備 exact image、同權限 candidate、隔離驗證與原活動 binding，再把固定七欄位升級請求上傳 `paper-controls/<request>.json`，由 `PairedPaperUpgradeRequestKey`／`PairedPaperUpgradeRequestSHA256`／`PairedPaperUpgradeMode=apply` 綁定同一 change set。請求包含 `paper_upgrade_schema_version=1`、`expected_before`、`target`、`host_bundle_sha256`、`issued_at`、`expires_at`、`night_input_date`；`expected_before` 含 Release／image／Context／Program；`target` 只含 `release_id` 與 `image_digest`，Context／Program 由 Host 從 SHA 驗證過的 `prepared.json` 推導並回傳在結果中，切換後須與活動 binding 比對。請求由 `scripts/paper-upgrade-request.py` 產生，apply 效期最多三十分鐘，而且整個 Upgrade 必須在效期內完成，逾期視為已知失敗並回復。Go 實作是 `internal/papercontrol` 的 `deployment_upgrade.go`（apply）、`deployment_activation.go`、`install_paired.go` 與 `deployment_recover.go`（recover）。
 
-這個 change set 會更新 SSM Association 與 Document，超出開發用憑證邊界。依 `workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1，Agent 準備請求、建立並檢查 change set 與操作手冊；Owner 在 AWS Console 執行 apply 與 cleanup，只有需要復原時才執行 recover。Agent 不以開發用憑證執行、回滾或取消主 Stack 的更新。
+這個 change set 會更新 SSM Association 與 Document，超出開發用憑證邊界。Go 接管時依 `workspace/decisions/2026-10-19-go-paper-takeover.md` 決定 1 由 Owner 在 Console 執行；之後的 apply、cleanup 與 recover 都經 `infrastructure-change-set.yml`，以參數帶 bundle SHA 與三個 `PairedPaperUpgrade*` 值，先 `dry-run` 再 `execute`。Agent 不以開發用憑證執行、回滾或取消主 Stack 的更新。
 
 此成對 change set **必須停用自動回滾執行**（CLI 的 `aws cloudformation execute-change-set --disable-rollback`，Console 的「保留成功佈建的資源」）。Go transaction 負責已知失敗的成對回復；CloudFormation 不得在未知 mutation 後自動覆蓋新 Host。未知時維持失敗 Stack、Gate 與原 pending，使用同一原請求及 `PairedPaperUpgradeMode=recover` 查核原程序／容器世代已停止後安全收尾，不重送 create／admit／activate。恢復可能只得到 `paused`，仍須依原 `paper_was_active` 完成安全 resume。一般 release、daily migration 與 Trial switch 的未知結果用 Owner main 的 `paper-release-recover`，`object_key` 為該原 pending 的 exact digest；不得藉此建立新 Context 或權限。一般同入口重試不能繞過尚未提交的 mutation，只能由正式恢復查核收尾。
 

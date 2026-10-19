@@ -112,6 +112,7 @@ REQUIRED_ASK = [
     "Bash(gh workflow run paper-validation*)",
     "Bash(gh workflow run runtime-security-probe*)",
     "Bash(gh workflow run cloud-runtime*)",
+    "Bash(gh workflow run infrastructure-change-set*)",
     "Bash(gh pr merge *)",
     # Round 2 (R2-P1): tools that run commands outside the Bash and PowerShell tools.
     "Edit(/.claude/launch.json)",

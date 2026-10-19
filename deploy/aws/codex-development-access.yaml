@@ -4,9 +4,10 @@ Description: Broad long-term AWS development identity for AI Quant Lab (default 
 # Owner decision 2026-10-18 (workspace/decisions/2026-10-18-aws-access-and-infrastructure-automation.md):
 # allow by default and enforce four floors with explicit deny, which no allow can override:
 #   1 secrets, 2 permanent identities and privilege escalation, 3 Live, 4 irreversible deletion or exposure.
-# The same managed policy is both the grant and the permissions boundary. The main stack has no
-# CloudFormation service role and iam:PassRole is denied, so the floors also hold for changes
-# executed through CloudFormation.
+# The same managed policy is both the grant and the permissions boundary. iam:PassRole is denied.
+# The main stack runs its change sets as the CloudFormation execution role of
+# deploy/aws/infrastructure-automation.yaml, which also attaches a policy that lets this user only
+# read the main stack, so the user cannot borrow that role (decision 2026-10-19-infrastructure-change-set).
 
 Parameters:
   ProjectName:
