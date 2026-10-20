@@ -213,8 +213,7 @@ def check_identity_permissions(after: dict, logical: str, kind: str) -> None:
         check_grants(document, logical)
 
 
-def analyze(change_set: dict, expected: dict[str, str], name: str, change_set_id: str, execution_role: str,
-            github_prefix: str) -> dict:
+def analyze(change_set: dict, expected: dict[str, str], name: str, change_set_id: str, github_prefix: str) -> dict:
     """Reject what the hard limits keep out and summarize every row by action."""
     require(re.fullmatch(r"gh-infra-[0-9]{1,20}-[0-9]{1,5}", name or "") is not None, "unexpected change set name")
     arn = r"arn:aws[a-z-]*:cloudformation:[a-z0-9-]+:[0-9]{12}:changeSet/%s/[0-9a-f-]{36}" % re.escape(name)
@@ -224,7 +223,9 @@ def analyze(change_set: dict, expected: dict[str, str], name: str, change_set_id
     require(change_set.get("Status") == "CREATE_COMPLETE" and change_set.get("ExecutionStatus") == "AVAILABLE",
             "change set is not ready to execute")
     require(not change_set.get("NextToken"), "change set was read only partially")
-    require(change_set.get("RoleARN") == execution_role, "change set does not run as the execution role")
+    # DescribeChangeSet does not return the service role (run 39360393827). The role is enforced when the change set
+    # is created: the OIDC role's IAM denies CreateChangeSet without exactly the execution role, and the ChangeSetId
+    # check above binds this analysis to the change set this run created.
     for key in ("IncludeNestedStacks", "ImportExistingResources", "ParentChangeSetId", "RootChangeSetId",
                 "DeploymentMode", "NotificationARNs"):
         require(not change_set.get(key), "change set sets %s" % key)
@@ -287,7 +288,6 @@ def main(argv: list[str] | None = None) -> int:
     second.add_argument("--expected", type=Path, required=True)
     second.add_argument("--change-set-name", required=True)
     second.add_argument("--change-set-id", required=True)
-    second.add_argument("--execution-role", required=True)
     second.add_argument("--github-prefix", required=True)
     args = parser.parse_args(argv)
     try:
@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
                 json.dump(expected, stream)
         else:
             result = analyze(load(args.change_set), load(args.expected), args.change_set_name, args.change_set_id,
-                             args.execution_role, args.github_prefix)
+                             args.github_prefix)
     except (Rejected, ValueError, OSError) as error:
         print(json.dumps({"status": "rejected", "reason": str(error)}), file=sys.stderr)
         return 1

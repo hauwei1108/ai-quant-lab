@@ -74,7 +74,7 @@ def row(logical, kind, action="Modify", replacement="False", before=None, after=
 
 def change_set(*rows, **parameters):
     return {"ChangeSetName": NAME, "ChangeSetId": CHANGE_SET_ID, "StackName": "ai-quant-lab", "Status": "CREATE_COMPLETE",
-            "ExecutionStatus": "AVAILABLE", "RoleARN": EXECUTION_ROLE, "Capabilities": ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
+            "ExecutionStatus": "AVAILABLE", "Capabilities": ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
             "NotificationARNs": [], "IncludeNestedStacks": False, "ParentChangeSetId": None, "RootChangeSetId": None,
             "ImportExistingResources": None, "DeploymentMode": None, "Parameters": listed(values(**parameters)),
             "Changes": list(rows) or [row("HostControlAssociation", "AWS::SSM::Association")]}
@@ -136,7 +136,7 @@ class PreflightTest(unittest.TestCase):
 
 class AnalyzeTest(unittest.TestCase):
     def analyze(self, value, **parameters):
-        return checker.analyze(value, values(**parameters), NAME, CHANGE_SET_ID, EXECUTION_ROLE, PREFIX)
+        return checker.analyze(value, values(**parameters), NAME, CHANGE_SET_ID, PREFIX)
 
     def rejects(self, value):
         with self.assertRaises(checker.Rejected):
@@ -272,8 +272,6 @@ class AnalyzeTest(unittest.TestCase):
             "other stack": mutated(StackName="ai-quant-lab-infrastructure-automation"),
             "not ready": mutated(ExecutionStatus="UNAVAILABLE"),
             "partial read": mutated(NextToken="next"),
-            "own credentials": mutated(RoleARN=None),
-            "other role": mutated(RoleARN="arn:aws:iam::681311246911:role/admin"),
             "nested stacks": mutated(IncludeNestedStacks=True),
             "import": mutated(ImportExistingResources=True),
             "drift revert": mutated(DeploymentMode="REVERT_DRIFT"),
@@ -289,7 +287,7 @@ class AnalyzeTest(unittest.TestCase):
             with self.subTest(label):
                 self.rejects(value)
         with self.assertRaises(checker.Rejected):
-            checker.analyze(change_set(), values(), "go-host-artifact-fix-20261019", CHANGE_SET_ID, EXECUTION_ROLE, PREFIX)
+            checker.analyze(change_set(), values(), "go-host-artifact-fix-20261019", CHANGE_SET_ID, PREFIX)
 
 
 class CommandLineTest(unittest.TestCase):
@@ -314,7 +312,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertNotIn("example.com", out)
             arguments = ["analyze", "--change-set", str(directory / "change-set.json"), "--expected",
                          str(directory / "expected.json"), "--change-set-name", NAME, "--change-set-id", CHANGE_SET_ID,
-                         "--execution-role", EXECUTION_ROLE, "--github-prefix", PREFIX]
+                         "--github-prefix", PREFIX]
             code, out, _ = self.run_main(*arguments)
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)["status"], "change_set_analyzed")

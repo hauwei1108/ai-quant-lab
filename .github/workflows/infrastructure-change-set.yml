@@ -305,7 +305,7 @@ jobs:
             --output json >"$RUNNER_TEMP/change-set.json"
           python -B deploy/aws/infrastructure-change-set.py analyze --change-set "$RUNNER_TEMP/change-set.json" \
             --expected "$RUNNER_TEMP/expected.json" --change-set-name "$NAME" --change-set-id "$ID" \
-            --execution-role "$EXECUTION_ROLE" --github-prefix "$GITHUB_PREFIX" >"$RUNNER_TEMP/analysis.json"
+            --github-prefix "$GITHUB_PREFIX" >"$RUNNER_TEMP/analysis.json"
           jq -r '"rows=\(.row_count) destructive=\(.destructive | join(",")) paper_host=\(.paper_host | join(","))",
                  (.rows[] | "\(.action) \(.resource) \(.type) replacement=\(.replacement)")' "$RUNNER_TEMP/analysis.json" |
             tee -a "$GITHUB_STEP_SUMMARY"
