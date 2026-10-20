@@ -285,10 +285,18 @@ export function formatDate(value: string | null | undefined): string {
   return Number.isNaN(parsed.getTime()) ? value : dateFormatter.format(parsed);
 }
 
+// ICU versions disagree on the separator between date and time (a space in ICU 77,
+// a thin space U+2009 in ICU 78), so the minute format is assembled from its parts.
+function formatMinute(instant: Date): string {
+  const part: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
+  for (const { type, value } of instantFormatter("minute").formatToParts(instant)) part[type] = value;
+  return `${part.year}/${part.month}/${part.day} ${part.hour}:${part.minute}`;
+}
+
 export function formatTime(value: string | null | undefined): string {
   if (!value) return "—";
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "—" : instantFormatter("minute").format(parsed);
+  return Number.isNaN(parsed.getTime()) ? "—" : formatMinute(parsed);
 }
 
 // Time of day in the display time zone; used for axis ticks and notices.
@@ -304,7 +312,7 @@ export function formatEventTime(value: string | null | undefined, now: number = 
   if (!value) return "—";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "—";
-  const day = (instant: Date) => instantFormatter("minute").format(instant).slice(0, 10);
+  const day = (instant: Date) => formatMinute(instant).slice(0, 10);
   return day(parsed) === day(new Date(now)) ? formatClock(parsed) : formatTime(value);
 }
 
