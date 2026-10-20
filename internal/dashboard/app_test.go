@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +155,15 @@ func TestGoogleLoginCreatesOwnerSessionAndServesFixedModePage(t *testing.T) {
 	}
 	if !strings.Contains(response.Header.Get("Content-Security-Policy"), "style-src 'self'") || strings.Contains(response.Header.Get("Content-Security-Policy"), "unsafe-inline") {
 		t.Fatalf("page CSP permits unsafe inline content: %q", response.Header.Get("Content-Security-Policy"))
+	}
+	// The browser CSP test serves the built page under this file, so the page the server really
+	// sends (not only the header helper) must match it.
+	contractPolicy, err := os.ReadFile(filepath.Join("..", "..", "frontend", "contract", "content-security-policy.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := response.Header.Get("Content-Security-Policy"); got != strings.TrimRight(string(contractPolicy), "\r\n") {
+		t.Fatalf("served page CSP differs from frontend/contract/content-security-policy.txt: %q", got)
 	}
 	cssResponse, err := http.Get(server.URL + "/dashboard.css")
 	if err != nil {

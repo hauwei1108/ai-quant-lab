@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -36,12 +36,56 @@ export function runSteps(steps, execute, report = console.log) {
 }
 
 function execute(step) {
+  // In-process steps report failure through the same shape as a spawned command.
+  if (step.run) {
+    try { step.run(); return { status: 0 }; } catch (error) { return { status: 1, error }; }
+  }
   return spawnSync(step.command, step.args, { cwd: step.cwd ?? root, env: { ...process.env, ...step.env }, stdio: "inherit", windowsHide: true });
 }
 function capture(command, args) {
   const result = spawnSync(command, args, { cwd: root, encoding: "utf8", windowsHide: true });
   if (result.error || result.status !== 0) throw new Error(command + " failed: " + (result.error?.message ?? result.stderr));
   return result.stdout.trim();
+}
+
+const committedWeb = join(root, "internal", "dashboard", "web");
+
+// internal/dashboard/web is embedded by Go and must be exactly what the current source builds.
+// All three files are text; a Windows checkout with core.autocrlf may rewrite LF to CRLF,
+// which is not drift, so line endings are normalised before comparing.
+const lineFeedBytes = (path) => Buffer.from(readFileSync(path, "utf8").replaceAll("\r\n", "\n"), "utf8");
+export function artifactDrift(freshDirectory, committedDirectory) {
+  const fresh = readdirSync(freshDirectory).sort();
+  const committed = readdirSync(committedDirectory).sort();
+  const problems = [];
+  for (const name of new Set([...fresh, ...committed])) {
+    if (!fresh.includes(name)) problems.push(name + " is committed but a fresh build does not produce it");
+    else if (!committed.includes(name)) problems.push(name + " is produced by a fresh build but not committed");
+    else if (!lineFeedBytes(join(freshDirectory, name)).equals(lineFeedBytes(join(committedDirectory, name)))) problems.push(name + " differs from a fresh build");
+  }
+  return problems;
+}
+
+export function requireCurrentArtifact(freshDirectory, committedDirectory = committedWeb) {
+  const problems = artifactDrift(freshDirectory, committedDirectory);
+  if (problems.length) throw new Error("internal/dashboard/web is out of date (" + problems.join("; ") + "); run node scripts/dashboard.mjs build and commit the result");
+}
+
+// The browser tests serve the production build, so the build runs before them.
+export function checkSteps(temporary) {
+  const env = { AIQL_DASHBOARD_WEB_OUT_DIR: join(temporary, "web"), AIQL_UI_TEST_OUTPUT: join(temporary, "browser") };
+  const node = (name, pkg, binary, params) => ({ name, command: process.execPath, args: [bin(pkg, binary), ...params], cwd: frontend, env });
+  return [
+    { name: "delivery runner", command: process.execPath, args: ["--test", "scripts/dashboard.test.mjs"] },
+    node("types", "typescript", "tsc", ["--noEmit"]),
+    node("contract", "tsx", "tsx", ["contract/verify-dashboard-contract.ts"]),
+    node("production build", "vite", "vite", ["build"]),
+    { name: "production artifact", command: process.execPath, args: ["frontend/scripts/verify-dashboard-artifact.mjs"], env },
+    { name: "committed artifact", run: () => requireCurrentArtifact(env.AIQL_DASHBOARD_WEB_OUT_DIR) },
+    node("browser", "@playwright/test", "playwright", ["test"]),
+    { name: "Dashboard API", command: "go", args: ["test", "./internal/dashboard", "./cmd/aiql-dashboard"] },
+    { name: "diff", command: "git", args: ["diff", "--check"] },
+  ];
 }
 
 export function releaseArguments(ref, sha, id) {
@@ -117,22 +161,19 @@ export async function main(args) {
     if (result.status !== 0) throw new Error("Preview stopped with exit " + result.status);
     return;
   }
-  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|release [--ref branch]");
+  if (command === "build" && args.length === 1) {
+    // Regenerates the web files Go embeds; commit the result with the source change.
+    runSteps([
+      { name: "web build", command: process.execPath, args: [bin("vite", "vite"), "build"], cwd: frontend },
+      { name: "web artifact", command: process.execPath, args: ["frontend/scripts/verify-dashboard-artifact.mjs"] },
+    ], execute);
+    return;
+  }
+  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|release [--ref branch]");
   const start = performance.now();
   const temporary = mkdtempSync(join(tmpdir(), "aiql-dashboard-check-"));
-  const env = { AIQL_DASHBOARD_WEB_OUT_DIR: join(temporary, "web"), AIQL_UI_TEST_OUTPUT: join(temporary, "browser") };
-  const node = (name, pkg, binary, params) => ({ name, command: process.execPath, args: [bin(pkg, binary), ...params], cwd: frontend, env });
   try {
-    runSteps([
-      { name: "delivery runner", command: process.execPath, args: ["--test", "scripts/dashboard.test.mjs"] },
-      node("types", "typescript", "tsc", ["--noEmit"]),
-      node("contract", "tsx", "tsx", ["contract/verify-dashboard-contract.ts"]),
-      node("browser", "@playwright/test", "playwright", ["test"]),
-      { name: "Dashboard API", command: "go", args: ["test", "./internal/dashboard", "./cmd/aiql-dashboard"] },
-      node("production build", "vite", "vite", ["build"]),
-      { name: "production artifact", command: process.execPath, args: ["frontend/scripts/verify-dashboard-artifact.mjs"], env },
-      { name: "diff", command: "git", args: ["diff", "--check"] },
-    ], execute);
+    runSteps(checkSteps(temporary), execute);
     console.log("Dashboard check passed: " + ((performance.now() - start) / 1000).toFixed(2) + "s; no AWS or trading operation");
   } finally {
     // Delete only the temporary directory this invocation created.

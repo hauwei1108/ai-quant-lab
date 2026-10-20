@@ -5,6 +5,7 @@ import {
   formatNumber,
   formatTime,
   humanize,
+  pnlClass,
   statusTone,
 } from "../../format";
 import type { HistoricalTrade } from "../../types";
@@ -90,9 +91,9 @@ export function TradeDialog({
                 "出場",
                 `${formatTime(trade.exit_at)} · ${formatNumber(trade.exit_price_twd)}`,
               ],
-              ["已實現損益", formatMoney(trade.realized_pnl_twd)],
+              ["已實現損益", <span className={pnlClass(trade.realized_pnl_twd)}>{formatMoney(trade.realized_pnl_twd)}</span>],
               ["費用", formatMoney(trade.fee_twd, false)],
-              ["扣費後淨損益", formatMoney(trade.net_pnl_twd)],
+              ["扣費後淨損益", <span className={pnlClass(trade.net_pnl_twd)}>{formatMoney(trade.net_pnl_twd)}</span>],
               ["資料來源", humanize(trade.source)],
             ]}
           />

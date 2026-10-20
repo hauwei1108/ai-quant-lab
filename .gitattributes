@@ -152,3 +152,6 @@ strategies/state/tmf-securities-lending-fee-sideway-rebound-provisional/0.1.0.js
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+
+# The embedded Dashboard build is byte-compared with a fresh build; keep it out of line-ending conversion.
+internal/dashboard/web/** -text -diff

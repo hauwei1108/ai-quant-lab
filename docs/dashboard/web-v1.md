@@ -5,6 +5,39 @@ separate strategy results, execution failures, verified positions, and missing
 data. Browser pages cannot place orders, change risk, select a trading strategy,
 or activate Paper/Live.
 
+## Shell, routes and display settings
+
+The page is a FreqUI-style shell: top bar (brand, a persistent
+"PAPER · SIMULATION" badge, refresh, logout, navigation) over a fixed 12-column
+grid that is 6 columns under 980px and 1 column under 640px. The layout is not
+draggable and has no control buttons.
+
+Go serves the page only at `/`, so routes are URL hashes and only the active
+route's page is mounted: `#/` (today), `#/day/YYYY-MM-DD`, `#/performance`,
+`#/trades`, `#/strategies`, `#/logs`, `#/settings`. Unknown or malformed hashes
+open home. Google OAuth returns to `/`, so a login always lands on home; open the
+hash route again afterwards.
+
+Settings are stored only in the browser (`localStorage`, every access guarded):
+theme (dark by default, light, or follow the system) and display time zone
+(Asia/Taipei by default, UTC, or the browser's). The theme is applied before the
+first render because CSP forbids inline scripts. The time zone changes instants
+(fills, decisions, events); trading dates are always the Taipei exchange date.
+Profit is red and loss is green (Taiwan convention) through the `--pnl-up` and
+`--pnl-down` variables, and the +/- sign is always shown as well.
+
+Charts use Apache ECharts 6.0.0 (tree-shaken, canvas, richText tooltips so no
+inline style is needed under `style-src 'self'`). `src/charts/echart.tsx` is the
+only component that touches ECharts. `frontend/contract/content-security-policy.txt`
+must equal the policy in `internal/dashboard/app.go`; a Go test enforces it and the
+browser check runs the production bundle under that exact policy.
+
+`internal/dashboard/web/` is the committed build output. `node scripts/dashboard.mjs
+check` fails if it differs from a fresh build; regenerate it with
+`node scripts/dashboard.mjs build`. The artifact stays exactly `index.html`,
+`dashboard.js` and `dashboard.css`; `dashboard.js` has a 1,100,000 byte budget and
+must keep the ECharts Apache-2.0 notice.
+
 ## Current pages
 
 - Trading overview combines the former Overview and Trading Session pages:
@@ -13,8 +46,10 @@ or activate Paper/Live.
   Regime/Selector choice, final execution decision and separate intraday AI
   advice. Selector choice and final execution are distinct: a selected strategy
   can still remain cash when its frozen Signal gate has no eligible signal.
-  Price charts appear only when observations exist;
-  risk, orders and detailed stages are progressively disclosed.
+  Price charts appear only when observations exist. Order on the page: status,
+  position, P&L and system summary first, then Decision, Stage Timeline, Risk,
+  orders/fills, the intraday price chart, Performance and Recent Trades;
+  Paper session evidence and the daily review follow.
 - Performance presents evidenced net realized P&L, costs, realized-P&L drawdown,
   complete/partial trade counts and daily observation counts. Win rate,
   profit factor and average wins/losses use known fees. This is not account
@@ -25,7 +60,7 @@ or activate Paper/Live.
   lifecycle state, Paper statistics, and the latest retained Development
   research summaries. Research product, sample, cost assumptions and point units
   are separate from Paper TWD results. No comparison grants trading eligibility.
-- Operations is the technical drill-down, including failed input preparation
+- Logs (`#/logs`, still the `/history/operations` data) is the technical drill-down, including failed input preparation
   and session events. Daily selection acceptance, deterministic Regime audit and
   broker P&L observation are visible without renaming their append-only source
   events. Safety reconciliation is distinct from daily completion.
