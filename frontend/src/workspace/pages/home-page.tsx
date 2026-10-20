@@ -1,31 +1,36 @@
 import { useEffect, useState } from "react";
 import { ErrorBlock, LoadingBlock, Panel, Tabs } from "../../components";
-import { formatEventTime, formatShortDate } from "../../format";
+import { formatEventTime, formatShortDate, positionKind } from "../../format";
 import { routeHash } from "../../router";
-import { PageFrame, phoneQuery, type PageStatusInput } from "../page-primitives";
+import { PageFrame, useIsPhone, type PageStatusInput } from "../page-primitives";
 import { useHomeData, type HomeData } from "../use-dashboard-data";
 import { DaysTab, GeneralTab, ReviewTab, RiskTab, runTone, StatusBlock, TodayTab, type OverviewTab } from "./home-overview";
-import { DetailDialog } from "./trade-detail";
-import { defaultSubject, PositionPanel, PriceChartPanel, RecentTradesPanel, TradeDetail, TradeDetailPanel, type DetailSubject } from "./trading-details";
+import { defaultSubject, DetailDialog, TradeDetail, type DetailSubject } from "./trade-detail";
+import { PositionPanel, PriceChartPanel, PriceFrame, RecentTradesPanel, TradeDetailPanel } from "./trading-details";
+
+const positionLabels = { unknown: "部位 UNKNOWN", unverified: "部位未核對", flat: "空手", open: "持倉中" } as const;
 
 // The navbar pill and tab title come from this page's own read: the position as
-// last reconciled and the time of the newest event, not the time of the read.
+// last reconciled and the time of the newest event, not the time of the read. An
+// unverified zero is not a count of 0: the title shows (—).
 function homeStatus(data: HomeData, date: string, today: string): PageStatusInput {
-  const contracts = data.day.position.position.contracts;
-  const label = contracts === null ? "部位 UNKNOWN" : contracts === 0 ? "空手" : "持倉中";
+  const position = data.day.position.position;
+  const kind = positionKind(position);
+  const label = positionLabels[kind];
   return {
     tone: runTone(data),
     label: date === today ? label : formatShortDate(date) + " " + label,
     eventLabel: "事件截至",
     eventText: data.day.evidence_as_of ? formatEventTime(data.day.evidence_as_of) : null,
-    ...(date === today ? { openCount: contracts === null ? null : Math.abs(contracts) } : {}),
+    ...(date === today ? { openCount: kind === "flat" ? 0 : kind === "open" ? Math.abs(position.contracts ?? 0) : null } : {}),
   };
 }
 
-// FreqUI's trade page. Left 3 columns, 總覽 (full height, scrolling inside): the four
-// status lines the 2026-08-28 decision puts first, then the tabs. Right 9 columns:
-// price chart, open position, trade detail and recent trades. 6-column screens stack
-// both columns at full width; phones are one column with natural heights.
+// FreqUI's trade page. Left 3 columns (4 under 1280px), 總覽: the window's height,
+// staying in view while the right column scrolls, scrolling inside; the four status
+// lines the 2026-08-28 decision puts first, then the tabs. Right 9 (8) columns: price
+// chart, open position, trade detail and recent trades. 6-column screens stack both
+// columns at full width; phones are one column with natural heights.
 // The overview stays mounted while another date loads, so the tab and the date
 // picker keep their state and focus.
 export function HomePage({ date, today, refreshNonce }: { date: string; today: string; refreshNonce: number }) {
@@ -55,7 +60,7 @@ export function HomePage({ date, today, refreshNonce }: { date: string; today: s
       </Panel>
       <div className="home-main span-9">
         {data ? <HomeMain key={date} data={data} isToday={isToday} prefix={prefix} />
-          : state.error ? <ErrorBlock message={state.error} /> : <LoadingBlock />}
+          : <PriceFrame>{state.error ? <ErrorBlock message={state.error} /> : <LoadingBlock />}</PriceFrame>}
       </div>
     </div>
   </PageFrame>;
@@ -67,18 +72,19 @@ function HomeMain({ data, isToday, prefix }: { data: HomeData; isToday: boolean;
   const session = day.session;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const isPhone = useIsPhone();
   // A selection that a refresh no longer lists falls back to the default.
   const selected = trades.find((trade) => trade.id === selectedId);
   const subject: DetailSubject = selected ? { kind: "trade", trade: selected } : defaultSubject(trades, session);
   return <>
     <PriceChartPanel session={session} decision={day.today.decision} trades={trades} tradingDate={day.trading_date} isToday={isToday} />
-    <PositionPanel session={session} onOpenDetail={() => setDialogOpen(true)} />
+    <PositionPanel session={session} dayLabel={prefix} onOpenDetail={() => setDialogOpen(true)} />
     <TradeDetailPanel subject={subject} session={session} dayLabel={prefix} />
     <RecentTradesPanel trades={trades} date={day.trading_date} dayLabel={prefix} failed={day.today.status === "failed"}
       selectedId={subject.kind === "trade" ? subject.trade.id : null}
       onSelect={(trade) => {
         setSelectedId(trade.id);
-        if (window.matchMedia(phoneQuery).matches) setDialogOpen(true);
+        if (isPhone) setDialogOpen(true);
       }} />
     <DetailDialog open={dialogOpen} title="交易明細" onClose={() => setDialogOpen(false)}>
       <TradeDetail subject={subject} session={session} dayLabel={prefix} />

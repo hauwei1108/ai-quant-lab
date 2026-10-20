@@ -1,4 +1,4 @@
-import type { HistoryDataStatus } from "./types";
+import type { HistoryDataStatus, PositionView } from "./types";
 
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
@@ -201,6 +201,43 @@ export function strategyName(id: string): string {
   if (id === "tmf-foreign-options-agreement-only") return "外資期貨與選擇權同向策略";
   if (id === "tmf-sector-relative-sideway-reversal-provisional") return "產業相對強弱盤整反轉策略";
   return id;
+}
+
+/** A strategy as "name · version" everywhere it is listed; — when the record has no strategy. */
+export function strategyLabel(id: string | null | undefined, version?: string | null): string {
+  if (!id) return "—";
+  return strategyName(id) + (version ? " · " + version : "");
+}
+
+/** +1 for a long (buy) side, −1 for a short (sell) side, null when the side is unknown. */
+export function sideSign(side: string | null | undefined): 1 | -1 | null {
+  const value = (side ?? "").toLowerCase();
+  if (value === "buy" || value === "long") return 1;
+  if (value === "sell" || value === "short") return -1;
+  return null;
+}
+
+/** 多單 or 空單 for a side; null when the side is unknown (never guessed as long). */
+export function sideName(side: string | null | undefined): "多單" | "空單" | null {
+  const sign = sideSign(side);
+  return sign === 1 ? "多單" : sign === -1 ? "空單" : null;
+}
+
+/** Gross index points (before fees) from entry to exit for a direction (+1 long, −1 short); null when any input is unknown. */
+export function grossPoints(direction: 1 | -1 | null, entry: number | null | undefined, exit: number | null | undefined): number | null {
+  if (direction === null || entry === null || entry === undefined || exit === null || exit === undefined) return null;
+  return (exit - entry) * direction;
+}
+
+/**
+ * What a reconciled position says. A zero that is not verified (the account is not
+ * reconciled, or an order is pending) is not flat: it is "unverified", shown as such.
+ */
+export type PositionKind = "unknown" | "unverified" | "flat" | "open";
+export function positionKind(position: Pick<PositionView, "contracts" | "verified">): PositionKind {
+  if (position.contracts === null) return "unknown";
+  if (position.contracts === 0) return position.verified ? "flat" : "unverified";
+  return "open";
 }
 
 export function humanize(value: string | null | undefined): string {

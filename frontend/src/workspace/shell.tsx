@@ -31,6 +31,8 @@ function NavIcon({ route }: { route: NavRoute }) {
 }
 
 // Event time and read time stay separate: a page that reads fine can still show old evidence.
+// The pill sits in the navbar row; on phones the same pill is a row under the sticky bar
+// that scrolls away (styles.css shows one of the two).
 function StatusPill({ status }: { status: PageStatus | null }) {
   const tone = status?.tone ?? "unknown";
   const read = status?.readAt ? formatClock(status.readAt) : "—";
@@ -111,6 +113,7 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
         event.preventDefault();
         document.getElementById("main-content")?.focus();
       }}>跳到主要內容</a>
+      {/* Sticky at every width: the PAPER badge is the only Paper/Live cue and never scrolls away. */}
       <header className="navbar">
         <div className="navbar-brand">
           <h1 className="wordmark"><a href={routeHash({ name: "home" })}>AI Quant Lab</a></h1>
@@ -129,10 +132,10 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
             );
           })}
         </nav>
-        <ThemeToggle className="desktop-only" />
+        <ThemeToggle className="wide-only" />
         <div className="navbar-status">
           <StatusPill status={status} />
-          <span className="auto-refresh desktop-only">每分鐘自動更新</span>
+          <span className="auto-refresh">每分鐘自動更新</span>
         </div>
         <div className="navbar-actions">
           <button id="refresh" className="nav-icon-button" type="button" onClick={onRefresh} disabled={!refreshable}
@@ -142,18 +145,19 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
           <div className="account-menu" ref={menu}>
             <button ref={menuButton} id="account-menu-button" type="button" className="account-button" aria-label="選單"
               aria-expanded={menuOpen} aria-controls={menuOpen ? "account-menu" : undefined} onClick={() => setMenuOpen((open) => !open)}>
-              <span className="desktop-only account-avatar" aria-hidden="true">AQ</span>
-              <span className="desktop-only" aria-hidden="true">▾</span>
-              <span className="mobile-only menu-glyph" aria-hidden="true">≡</span>
+              <span className="wide-only account-avatar" aria-hidden="true">AQ</span>
+              <span className="wide-only" aria-hidden="true">▾</span>
+              <span className="compact-only menu-glyph" aria-hidden="true">≡</span>
             </button>
             {menuOpen && (
               <div id="account-menu" className="account-menu-panel">
-                <div className="mobile-only menu-status">
+                {/* What the navbar has no room for at this width (all of it on phones). */}
+                <div className="menu-status">
                   <p><span className={"status-light tone-" + (status?.tone ?? "unknown")} aria-hidden="true" /> {status?.label ?? "讀取中"}</p>
                   {status?.eventLabel && <p>{status.eventLabel} {status.eventText ?? "—"}</p>}
                   <p>讀取 {status?.readAt ? formatClock(status.readAt) : "—"} · 每分鐘自動更新</p>
                   <p>Runtime 在線：UNKNOWN（需要 Phase 2a）</p>
-                  <ThemeToggle className="menu-theme" withText />
+                  <ThemeToggle className="menu-theme compact-only" withText />
                 </div>
                 <a className="menu-item" href={routeHash({ name: "settings" })} onClick={() => setMenuOpen(false)}>設定</a>
                 <a className="menu-item" href="/auth/logout">登出</a>
@@ -162,6 +166,7 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
           </div>
         </div>
       </header>
+      <div className="phone-status"><StatusPill status={status} /></div>
       <main id="main-content" tabIndex={-1}>{children}</main>
     </div>
   );

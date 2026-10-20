@@ -15,12 +15,13 @@ import {
   humanize,
   pnlClass,
   statusTone,
+  strategyLabel,
 } from "./format";
 import type { StatusTone } from "./workspace/page-status";
 
 export type GridSpan = 3 | 4 | 6 | 8 | 12;
 /** Fixed panel height in 50px units, as in FreqUI's grid; omit to follow the content. */
-export type PanelHeight = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 12;
+export type PanelHeight = 5 | 6 | 7 | 8 | 10;
 
 // FreqUI panel chrome: a centred grey title bar over a 1px frame. On wide screens
 // a fixed height keeps rows aligned and the content scrolls inside the frame;
@@ -63,7 +64,8 @@ export function Panel({
           <h3 id={titleId}>{title}</h3>
           {info && (
             <button type="button" className="info-button" aria-label={"說明：" + title} aria-expanded={infoOpen}
-              aria-controls={infoOpen ? infoId : undefined} title={info} onClick={() => setInfoOpen((open) => !open)}>ⓘ</button>
+              aria-controls={infoOpen ? infoId : undefined} title={info} onClick={() => setInfoOpen((open) => !open)}
+              onKeyDown={(event) => closeOnEscape(event, infoOpen, () => setInfoOpen(false))}>ⓘ</button>
           )}
         </div>
         {action && <div className="panel-action">{action}</div>}
@@ -76,6 +78,15 @@ export function Panel({
   );
 }
 
+// Escape on an open ⓘ closes only that explanation: it must not also close a dialog
+// around it (the dialog's own Escape is the keydown's default action).
+function closeOnEscape(event: KeyboardEvent, open: boolean, close: () => void) {
+  if (event.key !== "Escape" || !open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  close();
+}
+
 // An inline ⓘ for a longer explanation: hover shows it (title); a click, tap, Enter
 // or Space opens it below the line and Escape closes it. The text is a sibling of
 // the button, so in a wrapping flex line it takes a row of its own.
@@ -86,7 +97,7 @@ export function InfoTip({ text, label = "說明" }: { text: string; label?: stri
     <>
       <button type="button" className="info-button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
         title={text} onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>ⓘ</button>
+        onKeyDown={(event) => closeOnEscape(event, open, () => setOpen(false))}>ⓘ</button>
       {open && <span id={id} className="info-text">{text}</span>}
     </>
   );
@@ -294,23 +305,9 @@ export function TimelineSteps({
   );
 }
 
-function selectable<T>(item: T, onSelect?: (item: T) => void) {
-  if (!onSelect) return {};
-  return {
-    tabIndex: 0,
-    onClick: () => onSelect(item),
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onSelect(item);
-      }
-    },
-  };
-}
-
 // A trade result is not a session state: "flat" here means it broke even.
 const resultLabels: Record<string, string> = { win: "獲利", loss: "虧損", flat: "持平" };
-export function tradeResultLabel(result: string | null): string {
+function tradeResultLabel(result: string | null): string {
   return result && resultLabels[result] ? resultLabels[result] : humanize(result);
 }
 
@@ -323,7 +320,10 @@ export function TradeResult({ trade }: { trade: HistoricalTrade }) {
 }
 
 // FreqUI trade table: centred, flush to the panel frame, the selected row in light
-// teal; on phones each row becomes a card (labels come from data-label).
+// teal. A selectable row is clicked anywhere; for the keyboard its date is a button
+// that says which row is current. In a narrow frame (phones) each row becomes a
+// two-line card (styles.css places the cells by data-col). A record without an exit
+// says so rather than passing for a closed trade.
 export function HistoricalTradeTable({
   trades,
   compact = false,
@@ -337,7 +337,7 @@ export function HistoricalTradeTable({
 }) {
   if (trades.length === 0) return <EmptyBlock message="這段期間沒有交易資料" />;
   return (
-    <table className={`data-table ${compact ? "compact-table" : "trades-table"}`} aria-label={compact ? "最近交易" : "歷史交易"}>
+    <table className={`data-table trade-table ${compact ? "compact-table" : "trades-table"}`} aria-label={compact ? "最近交易" : "歷史交易"}>
       <thead>
         <tr>
           <th>日期</th>
@@ -351,30 +351,31 @@ export function HistoricalTradeTable({
         </tr>
       </thead>
       <tbody>
-        {trades.map((trade) => (
-          <tr
-            className={"clickable-row" + (trade.id === selectedId ? " is-selected" : "")}
-            key={trade.id}
-            aria-selected={onSelect ? trade.id === selectedId : undefined}
-            {...selectable(trade, onSelect)}
-          >
-            <td data-label="日期">{formatDate(trade.trading_date)}</td>
-            {!compact && (
-              <td data-label="策略">
-                {trade.strategy_id ? `${trade.strategy_id}${trade.strategy_version ? ` · ${trade.strategy_version}` : ""}` : "—"}
+        {trades.map((trade) => {
+          const selected = trade.id === selectedId;
+          const noExit = trade.exit_at === null && trade.exit_price_twd === null;
+          return (
+            <tr className={(onSelect ? "clickable-row" : "") + (selected ? " is-selected" : "")} key={trade.id}
+              onClick={onSelect ? () => onSelect(trade) : undefined}>
+              <td data-label="日期" data-col="date">
+                {onSelect
+                  // The button's click (also from Enter and Space) reaches the row's handler.
+                  ? <button type="button" className="row-select" aria-current={selected ? "true" : undefined}>{formatDate(trade.trading_date)}</button>
+                  : formatDate(trade.trading_date)}
               </td>
-            )}
-            <td data-label={compact ? "商品" : "商品／合約"}>
-              {trade.product ?? "—"}
-              {!compact && trade.contract ? ` · ${trade.contract}` : ""}
-            </td>
-            <td data-label="方向">{humanize(trade.direction ?? trade.side)}</td>
-            {!compact && <td data-label="進場">{formatNumber(trade.entry_price_twd)}</td>}
-            {!compact && <td data-label="出場">{formatNumber(trade.exit_price_twd)}</td>}
-            <td data-label="淨損益"><PnlTag value={trade.net_pnl_twd} /></td>
-            <td data-label="結果"><TradeResult trade={trade} /></td>
-          </tr>
-        ))}
+              {!compact && <td data-label="策略" data-col="strategy">{strategyLabel(trade.strategy_id, trade.strategy_version)}</td>}
+              <td data-label={compact ? "商品" : "商品／合約"} data-col="product">
+                {trade.product ?? "—"}
+                {!compact && trade.contract ? ` · ${trade.contract}` : ""}
+              </td>
+              <td data-label="方向" data-col="side">{humanize(trade.direction ?? trade.side)}</td>
+              {!compact && <td data-label="進場" data-col="entry">{formatNumber(trade.entry_price_twd)}</td>}
+              {!compact && <td data-label="出場" data-col="exit">{noExit ? <>— <span className="no-exit">未記錄出場</span></> : formatNumber(trade.exit_price_twd)}</td>}
+              <td data-label="淨損益" data-col="pnl"><PnlTag value={trade.net_pnl_twd} /></td>
+              <td data-label="結果" data-col="result"><TradeResult trade={trade} /></td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

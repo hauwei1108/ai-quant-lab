@@ -1,14 +1,26 @@
-import { useEffect, type ReactNode } from "react";
-import { formatClock } from "../format";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { dataStatusLabel, formatClock } from "../format";
 import { useSettings } from "../settings";
 import type { HistoryDataStatus, HistoryRange } from "../types";
 import { publishPageStatus, type StatusTone } from "./page-status";
 import type { AsyncState } from "./types";
 
-// The phone breakpoint in styles.css: there a trade's detail opens as a dialog instead of a panel.
-export const phoneQuery = "(max-width: 639.98px)";
+// The phone breakpoint in styles.css: there a trade's detail opens as a dialog instead
+// of a panel, and lists show fewer rows.
+const phoneQuery = "(max-width: 639.98px)";
 
-export const rangeOptions: Array<[HistoryRange, string]> = [
+function subscribePhone(listener: () => void): () => void {
+  const query = window.matchMedia(phoneQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+
+/** True on phone widths; re-renders when the window crosses the breakpoint. */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(subscribePhone, () => window.matchMedia(phoneQuery).matches);
+}
+
+const rangeOptions: Array<[HistoryRange, string]> = [
   ["all", "全部"],
   ["today", "今日"],
   ["7d", "7 天"],
@@ -19,7 +31,7 @@ export const rangeOptions: Array<[HistoryRange, string]> = [
 
 // The page's read for screen readers (and tests): the visible equivalent is the
 // navbar status pill, so this line is not drawn.
-export function FetchNotice({ state }: { state: AsyncState<unknown> }) {
+function FetchNotice({ state }: { state: AsyncState<unknown> }) {
   const { displayTimeZone } = useSettings();
   const text = state.loading
     ? "正在讀取最新資料…"
@@ -41,7 +53,7 @@ export interface PageStatusInput {
 // A history read's own evidence status (the routes without a position).
 export function historyStatus(data: { data_status: HistoryDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
   if (!data) return undefined;
-  const label = data.data_status === "complete" ? "資料完整" : data.data_status === "partial" ? "部分資料" : "沒有資料";
+  const label = dataStatusLabel(data.data_status);
   const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" ? "warn" : "unknown";
   return { tone, label, eventLabel: "資料至", eventText: data.available_to };
 }
@@ -64,13 +76,15 @@ function usePublishedStatus(page: string, state: AsyncState<unknown> | undefined
 
 // One routed page: only the active route's PageFrame is mounted. FreqUI has no
 // page header, so the heading is for assistive technology only and the controls
-// sit in a one-line toolbar above the panels.
+// sit in a one-line toolbar above the panels. A `fill` page (trades, logs) ends at
+// the bottom of the window on wide screens: its last grid row takes the space left.
 export function PageFrame({
   page,
   title,
   toolbar,
   state,
   status,
+  fill = false,
   children,
 }: {
   page: string;
@@ -79,12 +93,13 @@ export function PageFrame({
   /** The page's data request; omit for pages without one (Settings). */
   state?: AsyncState<unknown>;
   status?: PageStatusInput;
+  fill?: boolean;
   children: ReactNode;
 }) {
   usePublishedStatus(page, state, status);
   const headingId = `page-${page}-title`;
   return (
-    <section id={`page-${page}`} className="page" data-page={page} aria-labelledby={headingId}>
+    <section id={`page-${page}`} className={"page" + (fill ? " page-fill-layout" : "")} data-page={page} aria-labelledby={headingId}>
       <h2 id={headingId} className="sr-only" tabIndex={-1}>{title}</h2>
       {state && <FetchNotice state={state} />}
       {toolbar && <div className="page-toolbar">{toolbar}</div>}

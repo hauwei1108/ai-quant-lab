@@ -20,6 +20,11 @@
   --nav-bg: #006c80;
   --nav-ink: #ffffff;
   --nav-ink-muted: #d8f3f7;
+  /* The navbar is the same teal in both themes, so its lights keep these colours. */
+  --nav-ok: #5fd6e8;
+  --nav-warn: #f2b233;
+  --nav-bad: #ff8a3d;
+  --nav-unknown: #b8b8b8;
   --paper-bg: #f2b233;
   --paper-ink: #201400;
   --ok: #2bb3c8;
@@ -39,6 +44,10 @@
   --chart-zoom: rgba(43, 179, 200, .18);
   --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  /* Layout: the sticky navbar, the phone and tablet bottom bar, and the page margin. */
+  --navbar-h: 50px;
+  --bottom-bar-h: 58px;
+  --gap: 6px;
 }
 
 :root[data-theme="light"] {
@@ -80,6 +89,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 code { font-family: var(--font-mono); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.nowrap { white-space: nowrap; }
 
 /* Colour semantics. P&L only uses pnl-*; status uses text-* and tones. */
 .pnl-up { color: var(--pnl-up); }
@@ -88,59 +98,71 @@ code { font-family: var(--font-mono); }
 .text-ok { color: var(--ok); }
 .text-bad { color: var(--bad); }
 
-/* Navbar */
+/* Navbar: one row, sticky at every width, so the PAPER badge never leaves the screen.
+   What does not fit at a width moves into the AQ / ≡ menu (see the media queries). */
 .skip-link { position: fixed; z-index: 40; top: -4rem; left: 1rem; padding: .5rem .8rem; border-radius: 4px; background: var(--ink); color: var(--surface); text-decoration: none; }
 .skip-link:focus { top: .5rem; }
-.navbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-height: 50px; padding: 6px 12px; background: var(--nav-bg); color: var(--nav-ink); }
+.navbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: nowrap; gap: 14px; height: var(--navbar-h); padding: 0 12px; background: var(--nav-bg); color: var(--nav-ink); }
 .navbar :focus-visible { outline-color: #ffffff; }
-.navbar-brand { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
-.wordmark { margin: 0; font-size: 1.36rem; font-weight: 500; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; }
+.navbar-brand { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; min-width: 0; }
+.wordmark { overflow: hidden; margin: 0; font-size: 1.36rem; font-weight: 500; letter-spacing: -.01em; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .wordmark a { color: inherit; text-decoration: none; }
-.mode-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 3px; background: var(--paper-bg); color: var(--paper-ink); font-size: .86rem; font-weight: 800; letter-spacing: .05em; line-height: 1.3; white-space: nowrap; }
+.mode-badge { display: inline-flex; flex: none; align-items: center; padding: 3px 9px; border-radius: 3px; background: var(--paper-bg); color: var(--paper-ink); font-size: .86rem; font-weight: 800; letter-spacing: .05em; line-height: 1.3; white-space: nowrap; }
 .mode-live { background: var(--bad); color: #1a0800; }
 .mode-unknown { background: #bdbdbd; color: #111111; }
-.navbar-nav { display: flex; align-items: center; gap: 2px; }
-.nav-link { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 9px; border-bottom: 2px solid transparent; color: var(--nav-ink-muted); font-size: 1.07rem; text-decoration: none; white-space: nowrap; }
-.nav-link:hover { color: var(--nav-ink); }
-.nav-link.is-active { border-bottom-color: var(--nav-ink); color: var(--nav-ink); font-weight: 600; }
+.navbar-nav { display: flex; flex: none; align-items: center; gap: 2px; }
+/* FreqUI's links: plain text, the current one only brighter. */
+.nav-link { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 8px; color: rgba(255, 255, 255, .74); font-size: 1.07rem; text-decoration: none; white-space: nowrap; }
+.nav-link:hover, .nav-link.is-active { color: var(--nav-ink); }
+.nav-link.is-active { font-weight: 600; }
 .nav-icon, .nav-label-short { display: none; }
 .nav-icon-button { display: grid; flex: none; width: 32px; height: 32px; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, .4); border-radius: 4px; background: rgba(0, 0, 0, .18); color: var(--nav-ink); font-size: 1.15rem; line-height: 1; }
 .nav-icon-button:hover { background: rgba(0, 0, 0, .32); }
 .nav-icon-button:disabled { opacity: .45; cursor: not-allowed; }
-.navbar-status { display: flex; align-items: center; gap: 10px; min-width: 0; margin-left: auto; }
-.status-pill { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 6px; min-height: 30px; min-width: 0; padding: 3px 10px; border-radius: 4px; background: rgba(0, 0, 0, .3); color: var(--nav-ink); font-size: .93rem; }
-.pill-label { font-weight: 700; }
-.pill-part { white-space: nowrap; }
+/* The theme switch is a plain icon, as in FreqUI. */
+.navbar > .theme-toggle { border-color: transparent; background: transparent; }
+.navbar > .theme-toggle:hover { background: rgba(255, 255, 255, .14); }
+.navbar-status { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; min-width: 0; margin-left: auto; }
+/* FreqUI's bot pill: light on the teal bar. */
+.status-pill { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0 6px; height: 30px; min-width: 0; padding: 0 10px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .42); border-radius: 4px; background: rgba(255, 255, 255, .16); color: var(--nav-ink); font-size: .93rem; white-space: nowrap; }
+.pill-label { min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
+.pill-part { flex: none; }
 .pill-part::before { margin-right: 6px; opacity: .7; content: "·"; }
 .pill-runtime { color: var(--nav-ink-muted); }
-.auto-refresh { color: var(--nav-ink-muted); font-size: .93rem; white-space: nowrap; }
-.navbar-actions { display: flex; align-items: center; gap: 6px; }
+.auto-refresh { flex: none; color: var(--nav-ink-muted); font-size: .93rem; white-space: nowrap; }
+.navbar-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .account-menu { position: relative; }
 .account-button { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--nav-ink); }
 .account-button:hover { background: rgba(0, 0, 0, .2); }
 .account-avatar { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 4px; background: rgba(255, 255, 255, .22); font-size: .86rem; font-weight: 700; }
 .menu-glyph { font-size: 1.5rem; line-height: 1; }
-.account-menu-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 170px; padding: 4px 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-raised); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .35); }
+.account-menu-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: max-content; min-width: 170px; max-width: min(320px, calc(100vw - 20px)); padding: 4px 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-raised); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .35); }
 .menu-item { display: block; padding: 8px 14px; color: var(--ink); text-decoration: none; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--selected); }
 .menu-status { display: grid; gap: 2px; margin-bottom: 4px; padding: 6px 14px 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .menu-status p { display: flex; align-items: center; gap: 6px; margin: 0; }
-.menu-status .theme-toggle { display: inline-flex; width: auto; gap: 6px; margin-top: 6px; padding: 0 10px; border-color: var(--line-strong); background: var(--surface); color: var(--ink); font-size: 1rem; justify-self: start; }
+.menu-status .theme-toggle { width: auto; gap: 6px; margin-top: 6px; padding: 0 10px; border-color: var(--line-strong); background: var(--surface); color: var(--ink); font-size: 1rem; justify-self: start; }
+.menu-status .theme-toggle.compact-only { display: inline-flex; }
+/* On phones the status pill is a row under the sticky bar that scrolls away. */
+.phone-status { display: none; }
 
 /* Status lights: never green. */
 .status-light { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--unknown); }
 .tone-ok > .status-light, .status-light.tone-ok { background: var(--ok); }
 .tone-warn > .status-light, .status-light.tone-warn { background: var(--warn); }
 .tone-error > .status-light, .status-light.tone-error { background: var(--bad); }
-.navbar .status-light { box-shadow: 0 0 0 2px rgba(255, 255, 255, .9); }
+.status-pill > .status-light { background: var(--nav-unknown); box-shadow: 0 0 0 2px rgba(255, 255, 255, .9); }
+.status-pill.tone-ok > .status-light { background: var(--nav-ok); }
+.status-pill.tone-warn > .status-light { background: var(--nav-warn); }
+.status-pill.tone-error > .status-light { background: var(--nav-bad); }
 
 /* Page and fixed grid: 12 columns, 6 under 980px, 1 under 640px. Not draggable. */
-main { padding: 6px; }
+main { padding: var(--gap); }
 #main-content:focus { outline: none; }
-.page-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; min-height: 36px; margin-bottom: 6px; padding: 0 2px; }
+.page-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; min-height: 36px; margin-bottom: var(--gap); padding: 0 2px; }
 .toolbar-note { color: var(--muted); }
 .toolbar-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
 .grid > * { grid-column: 1 / -1; min-width: 0; }
 .grid > .span-3 { grid-column: span 3; }
 .grid > .span-4 { grid-column: span 4; }
@@ -148,21 +170,15 @@ main { padding: 6px; }
 .grid > .span-8 { grid-column: span 8; }
 .grid > .span-9 { grid-column: span 9; }
 /* A stack of panels inside one grid area (the performance page's 8 + 4 columns). */
-.page-column { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
-/* Pages that fill the window like FreqUI's: the navbar, toolbar and evidence line take about 140px. */
-.panel.page-fill { height: max(480px, calc(100vh - 140px)); }
+.page-column { display: flex; min-width: 0; flex-direction: column; gap: var(--gap); }
 
 /* Panels: centred ~30px grey title bar, 1px frame, content scrolls inside a fixed height. */
 .panel { display: flex; min-width: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
-.panel.h-3 { height: 150px; }
-.panel.h-4 { height: 200px; }
 .panel.h-5 { height: 250px; }
 .panel.h-6 { height: 300px; }
 .panel.h-7 { height: 350px; }
 .panel.h-8 { height: 400px; }
-.panel.h-9 { height: 450px; }
 .panel.h-10 { height: 500px; }
-.panel.h-12 { height: 600px; }
 .panel-bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 30px; padding: 3px 8px; border-bottom: 1px solid var(--line-strong); background: var(--surface-raised); }
 .panel-title { display: flex; grid-column: 2; align-items: center; gap: 4px; min-width: 0; }
 .panel-title h2, .panel-title h3 { overflow: hidden; margin: 0; font-size: 1rem; font-weight: 500; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
@@ -191,14 +207,14 @@ main { padding: 6px; }
 .strategy-facts .fact-value { font-weight: 500; }
 
 /* P&L tag: ▲▼ plus a 2px border in the P&L colour; the sign is in the text. */
-.pnl-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 7px 0 6px; border: 2px solid var(--line-strong); border-radius: 3px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.pnl-tag { display: inline-flex; align-items: center; gap: 5px; min-height: 20px; padding: 0 6px; border: 2px solid var(--line-strong); border-radius: 3px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .pnl-tag.pnl-up { border-color: var(--pnl-up); }
 .pnl-tag.pnl-down { border-color: var(--pnl-down); }
 .pnl-tag.pnl-up::before { width: 0; height: 0; border-style: solid; border-width: 0 .4em .65em; border-color: transparent transparent currentColor; content: ""; }
 .pnl-tag.pnl-down::before { width: 0; height: 0; border-style: solid; border-width: .65em .4em 0; border-color: currentColor transparent transparent; content: ""; }
 
 /* Status tags */
-.status-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--muted); font-size: .9rem; line-height: 1.3; white-space: nowrap; }
+.status-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--muted); font-size: .9rem; line-height: 1.3; white-space: nowrap; }
 .status-positive { border-color: var(--ok); color: var(--ok); }
 .status-negative { border-color: var(--bad); color: var(--bad); }
 .status-warning { border-color: var(--warn); color: var(--warn); }
@@ -213,14 +229,16 @@ input:hover, select:hover { border-color: var(--accent); }
 .button-primary:hover { border-color: var(--brand); background: #005261; }
 .button-small { min-height: 28px; padding: 2px 10px; font-size: .93rem; }
 .button-group { display: inline-flex; flex-wrap: wrap; }
-.button-group button { min-height: 32px; margin-left: -1px; padding: 4px 11px; border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); }
-.button-group button:first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
-.button-group button:last-child { border-radius: 0 4px 4px 0; }
+.button-group button, .button-group-current { min-height: 32px; margin-left: -1px; padding: 4px 11px; border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); }
+.button-group > :first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
+.button-group > :last-child { border-radius: 0 4px 4px 0; }
 .button-group button:hover { background: var(--surface-subtle); }
-.button-group button[aria-pressed="true"] { position: relative; border-color: var(--brand); background: var(--brand); color: #ffffff; }
+/* The pressed choice of a toggle group, and a label for the only choice shown (not a button). */
+.button-group button[aria-pressed="true"], .button-group-current { position: relative; border-color: var(--brand); background: var(--brand); color: #ffffff; }
+.button-group-current { display: inline-flex; align-items: center; }
 .button-group button:disabled { color: var(--faint); cursor: not-allowed; }
-.button-group-small button { min-height: 26px; padding: 1px 10px; }
-.text-link { display: inline-block; border: 0; background: transparent; color: var(--accent); text-decoration: none; }
+.button-group-small button, .button-group-small .button-group-current { min-height: 26px; padding: 1px 10px; }
+.text-link { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: none; }
 .text-link:hover { text-decoration: underline; }
 .date-control { display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
 .custom-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -251,19 +269,22 @@ input:hover, select:hover { border-color: var(--accent); }
 .data-complete { border-left-color: var(--ok); }
 .data-partial { border-left-color: var(--warn); }
 
-/* Tables: FreqUI style, centred and flush to the frame; the selected row is light teal. */
+/* Tables: FreqUI style, centred and flush to the frame, about 31px a row; the selected
+   row is light teal. */
 .data-table { width: 100%; border-collapse: collapse; }
-.data-table th, .data-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.data-table th, .data-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
 .data-table th { position: sticky; z-index: 1; top: 0; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line-strong); font-weight: 700; white-space: nowrap; }
 .data-table td { overflow-wrap: anywhere; }
 .data-table tbody tr:hover { background: var(--surface-subtle); }
 .data-table tbody tr.is-selected, .data-table tbody tr.is-selected:hover { background: var(--selected); }
-.trades-table { min-width: 860px; }
 .compact-table { min-width: 480px; }
 .session-orders-table { min-width: 760px; }
 .position-table { min-width: 940px; }
 .research-table { min-width: 720px; }
 .clickable-row { cursor: pointer; }
+/* The keyboard handle of a selectable row: the date, drawn as plain text. */
+.row-select { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.no-exit { color: var(--muted); font-size: .9rem; white-space: nowrap; }
 .order-id { font-family: var(--font-mono); font-size: .9rem; }
 .table-footnote { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 6px 10px; }
 /* A table that scrolls inside its frame above a pager (FreqUI: bottom right). */
@@ -277,12 +298,18 @@ input:hover, select:hover { border-color: var(--accent); }
 /* Charts: ECharts draws on canvas; size comes from these classes (no inline style). */
 .echart { width: 100%; min-width: 0; height: 280px; }
 .panel-column > .echart { flex: 1 1 auto; height: auto; min-height: 180px; }
-/* FreqUI's chart pane: a toolbar line, then the canvas (legend, chart, sub-chart, slider). */
-.panel.price-panel { height: max(640px, calc(100vh - 56px)); }
-/* A date without price marks keeps the toolbar and one line, not a tall empty frame. */
-.panel.price-panel:has(.chart-empty) { height: auto; }
+/* FreqUI's chart pane: the window's height under the navbar (at least 640px), on a day
+   without price marks too; a toolbar line, then the canvas (legend, chart, sub-chart,
+   slider) or one centred line. */
+.panel.price-panel { height: max(640px, calc(100vh - var(--navbar-h) - var(--gap))); }
+.price-panel .state-block { flex: 1 1 auto; }
+/* Without data (loading, a read failure) the pane is the only panel: it ends inside the window. */
+.panel.price-panel:has(> .panel-body > .state-block) { height: max(400px, calc(100vh - var(--navbar-h) - 2 * var(--gap))); }
 .chart-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.chart-toolbar-sep { color: var(--faint); }
+/* Each toolbar item carries the separator before it, so "｜" never ends a line. */
+.toolbar-item { white-space: nowrap; }
+.toolbar-item-wrap { white-space: normal; }
+.chart-toolbar-sep { margin-right: 6px; color: var(--faint); }
 .period-switch { justify-content: space-between; gap: 4px 10px; padding: 5px 10px; }
 .chart-toolbar-note { color: var(--muted); font-size: .93rem; }
 .chart-note { flex: none; margin: 0; padding: 4px 12px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: .93rem; }
@@ -294,7 +321,7 @@ input:hover, select:hover { border-color: var(--accent); }
 .timeline-step:not(:last-child)::after { position: absolute; top: 26px; bottom: -4px; left: 11px; width: 1px; background: var(--line-strong); content: ""; }
 .timeline-dot { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: .86rem; }
 .timeline-step.is-complete .timeline-dot { border-color: var(--ok); color: var(--ok); }
-.timeline-step-label { font-weight: 600; overflow-wrap: anywhere; }
+.timeline-step-label { font-weight: 600; word-break: keep-all; overflow-wrap: anywhere; }
 .timeline-step-status { color: var(--muted); font-size: .9rem; text-align: right; }
 
 /* Dialog */
@@ -307,11 +334,11 @@ input:hover, select:hover { border-color: var(--accent); }
 /* The home trade detail brings its own tab strip and padding. */
 .dialog-body:has(> .tabs) { padding: 0 0 8px; }
 
-/* Home: FreqUI's trade page. 總覽 (3 columns) runs the full height of the right
-   column (chart, position, trade detail, recent trades) and scrolls inside; size
-   containment keeps its own content from making the row taller. */
-.home-main { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
-.panel.home-overview { contain: size; min-height: max(640px, calc(100vh - 62px)); }
+/* Home: FreqUI's trade page. 總覽 (3 columns) is the window's height and stays in view
+   while the right column (chart, position, trade detail, recent trades) scrolls; its
+   own content scrolls inside. */
+.home-main { display: flex; min-width: 0; flex-direction: column; gap: var(--gap); }
+.panel.home-overview { position: sticky; top: calc(var(--navbar-h) + var(--gap)); align-self: start; height: calc(100vh - var(--navbar-h) - 2 * var(--gap)); min-height: 400px; }
 
 /* The four status lines first: one bold conclusion, the evidence line under it. */
 .status-block { display: grid; flex: none; gap: 7px; margin: 0; padding: 8px 12px 10px; border-bottom: 1px solid var(--line-strong); }
@@ -324,7 +351,7 @@ input:hover, select:hover { border-color: var(--accent); }
 .status-value { display: inline; margin: 0; font-size: inherit; font-weight: 700; }
 .status-line > .pnl-tag { vertical-align: 1px; }
 .status-note { margin: 1px 0 0 17px; color: var(--muted); font-size: .93rem; overflow-wrap: anywhere; }
-.status-note strong { color: var(--ink); }
+.status-note strong, .risk-reason { color: var(--ink); }
 .status-note .pnl-up { color: var(--pnl-up); }
 .status-note .pnl-down { color: var(--pnl-down); }
 .status-note .pnl-flat { color: var(--muted); }
@@ -349,7 +376,7 @@ input:hover, select:hover { border-color: var(--accent); }
 .candidate-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; }
 .candidate-list small { grid-column: 1 / -1; color: var(--muted); }
 .day-list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
-.day-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.day-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .day-row:hover { background: var(--surface-subtle); }
 .day-row.is-selected, .day-row.is-selected:hover { background: var(--selected); }
 .day-date { flex: 1 1 auto; }
@@ -361,8 +388,10 @@ input:hover, select:hover { border-color: var(--accent); }
 .detail-empty { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .detail-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; color: var(--muted); }
 .detail-note { margin: 8px 0 0; color: var(--muted); }
-.missing-fields { display: flex; flex: none; flex-wrap: wrap; gap: 2px 4px; margin: 0; padding: 6px 12px; border-top: 1px solid var(--line-strong); }
+/* The missing fields flow as text (keep-all: names are not split), so "、" never starts a line. */
+.missing-fields { flex: none; margin: 0; padding: 6px 12px; border-top: 1px solid var(--line-strong); word-break: keep-all; overflow-wrap: anywhere; }
 .missing-label { color: var(--muted); }
+.orders-note { margin: 0; padding-bottom: 4px; }
 
 .selection-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .expand-detail summary, .source-detail summary, .evidence-detail summary { color: var(--accent); cursor: pointer; }
@@ -396,31 +425,37 @@ input:hover, select:hover { border-color: var(--accent); }
 .strategy-row-name { font-weight: 600; overflow-wrap: anywhere; }
 .strategy-row-meta { grid-column: 1; color: var(--muted); font-size: .9rem; }
 .select-row > .status-badge { grid-column: 2; grid-row: 1 / span 2; }
-.strategy-main { display: grid; min-width: 0; grid-template-columns: repeat(9, minmax(0, 1fr)); align-content: start; gap: 6px; }
+.strategy-main { display: grid; min-width: 0; grid-template-columns: repeat(9, minmax(0, 1fr)); align-content: start; gap: var(--gap); }
 .strategy-main > .strategy-rules { grid-column: span 5; }
 .strategy-main > .strategy-paper { grid-column: span 4; }
 .strategy-main > .strategy-research { grid-column: 1 / -1; }
 .strategy-meta { margin: 0 0 4px; color: var(--muted); }
 .source-detail { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
 
-/* Logs: FreqUI's log viewer, monospace lines in a frame of the window height − 140px,
-   reload and scroll-to-newest outside it on the right. */
-.log-pane { display: flex; min-width: 0; align-items: flex-start; gap: 6px; }
-.log-pane > .panel { flex: 1 1 auto; min-width: 0; }
-.panel.log-panel { height: max(320px, calc(100vh - 140px)); }
+/* Logs: FreqUI's log viewer, monospace lines in a frame that ends at the bottom of the
+   window; reload and scroll-to-newest outside it on the right. Message words are not
+   split across lines (keep-all). */
+.log-pane { display: flex; min-width: 0; min-height: 0; align-items: flex-start; gap: var(--gap); }
+.log-pane > .panel { flex: 1 1 auto; min-width: 0; align-self: stretch; }
 .log-lines { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 8px 20px; font-family: var(--font-mono); font-size: .93rem; line-height: 1.55; }
 .log-lines:focus-visible { outline-offset: -2px; }
-.log-line { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-line { color: var(--muted); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .log-time { color: var(--faint); }
 .log-failed .log-status { color: var(--bad); font-weight: 700; }
 .log-message { color: var(--ink); }
 .log-actions { display: flex; flex: none; flex-direction: column; gap: 4px; }
 .log-actions .button { width: 32px; padding: 0; font-size: 1.07rem; }
 
+/* Breakpoint helpers: phone 640px (mobile-only / desktop-only: dialogs and cards),
+   compact 980px (compact-only / wide-only: the navbar and its menu). */
 @media (min-width: 640px) {
   .mobile-only { display: none !important; }
 }
+@media (min-width: 980px) {
+  .compact-only, .menu-status .theme-toggle.compact-only { display: none !important; }
+}
 
+/* Wide screens. */
 @media (min-width: 980px) {
   .grid > .settings-panel { grid-column: 4 / span 6; }
   /* The last panel of a column takes the rest of the row; size containment keeps its own
@@ -431,16 +466,54 @@ input:hover, select:hover { border-color: var(--accent); }
   .facts-columns .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
   .trade-detail-panel .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .trade-detail-panel .detail-facts .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+  /* Pages that end at the bottom of the window (trades, logs): the page is a column whose
+     last grid row takes the height left under the toolbar and the evidence line. */
+  main:has(> .page-fill-layout) { display: flex; height: max(560px, calc(100vh - var(--navbar-h))); flex-direction: column; }
+  .page-fill-layout { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
+  .page-fill-layout > .grid { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
 }
 
+/* Laptops: the navbar keeps one row by moving the Runtime part, the auto-refresh note
+   and then the event time into the AQ menu; the home overview takes 4 columns. */
+@media (max-width: 1365.98px) {
+  .pill-runtime, .auto-refresh { display: none; }
+}
+@media (min-width: 1366px) {
+  .menu-status { display: none; }
+}
+@media (max-width: 1199.98px) {
+  .pill-event { display: none; }
+  .navbar { gap: 10px; }
+  .nav-link { padding: 0 6px; }
+}
+@media (min-width: 980px) and (max-width: 1279.98px) {
+  .home-grid > .home-overview { grid-column: span 4; }
+  .home-grid > .home-main { grid-column: span 8; }
+}
+
+/* Under 980px: one sticky row (wordmark, PAPER, the short status, ↻ and ≡) and a fixed
+   bottom bar of icons for the five routes; every panel takes the full row. */
 @media (max-width: 979.98px) {
+  .wide-only { display: none !important; }
+  body { padding-bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom)); }
+  .navbar { gap: 8px; padding: 0 10px; }
+  .navbar-nav { position: fixed; z-index: 25; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 2px 0 env(safe-area-inset-bottom); border-top: 1px solid rgba(255, 255, 255, .25); background: var(--nav-bg); }
+  .nav-link { flex-direction: column; justify-content: center; gap: 1px; min-height: 54px; padding: 2px 0; border-top: 2px solid transparent; font-size: .86rem; }
+  .nav-link.is-active { border-top-color: var(--nav-ink); }
+  .nav-icon { display: block; }
+  .nav-label-long { display: none; }
+  .nav-label-short { display: inline; }
+  .account-menu-panel { width: min(300px, calc(100vw - 20px)); }
+  /* The dialog stays clear of the bottom bar. */
+  .detail-dialog { margin: 12px auto calc(var(--bottom-bar-h) + 12px + env(safe-area-inset-bottom)); max-height: calc(100vh - var(--bottom-bar-h) - 24px - env(safe-area-inset-bottom)); }
+
   .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   /* Spans wider than 3 would create implicit columns; they take the full row instead. */
   .grid > .span-4, .grid > .span-6, .grid > .span-8, .grid > .span-9 { grid-column: 1 / -1; }
-  .navbar { position: static; }
   /* Home: 總覽 and the right column each take the full row; 總覽 follows its content. */
   .grid > .home-overview { grid-column: 1 / -1; }
-  .panel.home-overview { contain: none; min-height: 0; }
+  .panel.home-overview { position: static; height: auto; min-height: 0; }
+  .panel.page-fill, .panel.log-panel { height: max(480px, calc(100vh - var(--navbar-h) - 130px)); }
   .panel.trade-detail-side { height: 400px; }
   .strategy-main { grid-template-columns: minmax(0, 1fr); }
   .strategy-main > .strategy-rules, .strategy-main > .strategy-paper { grid-column: 1 / -1; }
@@ -448,38 +521,30 @@ input:hover, select:hover { border-color: var(--accent); }
 
 @media (max-width: 639.98px) {
   .desktop-only { display: none !important; }
-  body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .grid > .span-3 { grid-column: 1 / -1; }
 
-  /* Phone top bar: wordmark, PAPER, ↻ and ≡, with the short status below. */
-  .navbar { display: grid; grid-template-areas: "brand actions" "status status"; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 8px 10px; }
-  .navbar-brand { grid-area: brand; gap: 4px 8px; }
+  /* Phone top bar: wordmark, PAPER, ↻ and ≡; the status pill is the row under it. */
+  .navbar .navbar-status { display: none; }
+  .navbar-brand { gap: 6px; }
   .wordmark { font-size: 1.14rem; }
   .mode-badge { padding: 2px 6px; font-size: .78rem; }
-  .navbar-actions { grid-area: actions; }
-  .navbar-status { grid-area: status; margin-left: 0; }
-  .status-pill { width: 100%; }
+  .phone-status { display: flex; padding: 0 10px 8px; background: var(--nav-bg); }
+  .phone-status .status-pill { width: 100%; }
   .pill-event, .pill-runtime { display: none; }
-  .account-menu-panel { width: min(300px, calc(100vw - 20px)); }
 
-  /* Fixed bottom icon bar for the five routes. */
-  .navbar-nav { position: fixed; z-index: 25; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 2px 0 env(safe-area-inset-bottom); border-top: 1px solid rgba(255, 255, 255, .25); background: var(--nav-bg); }
-  .nav-link { flex-direction: column; justify-content: center; gap: 1px; min-height: 54px; padding: 2px 0; border-top: 2px solid transparent; border-bottom: 0; font-size: .86rem; }
-  .nav-link.is-active { border-top-color: var(--nav-ink); }
-  .nav-icon { display: block; }
-  .nav-label-long { display: none; }
-  .nav-label-short { display: inline; }
-
-  /* Phones: panels follow their content instead of scrolling inside a fixed frame. */
-  main { padding: 6px 6px 10px; }
-  .panel.h-3, .panel.h-4, .panel.h-5, .panel.h-6, .panel.h-7, .panel.h-8, .panel.h-9, .panel.h-10, .panel.h-12,
-  .panel.page-fill, .panel.log-panel, .panel.trade-detail-side { height: auto; }
-  .panel-body, .table-scroll, .log-lines { overflow: visible; }
+  /* Phones: panels follow their content instead of scrolling inside a fixed frame;
+     the log frame is the exception, so its page does not run to thousands of pixels. */
+  main { padding: var(--gap) var(--gap) 10px; }
+  .panel.h-5, .panel.h-6, .panel.h-7, .panel.h-8, .panel.h-10, .panel.page-fill, .panel.trade-detail-side { height: auto; }
+  .panel.log-panel { height: max(320px, calc(100vh - 340px)); height: max(320px, calc(100dvh - 340px)); }
+  .panel-body, .table-scroll { overflow: visible; }
+  .log-panel > .panel-body { overflow: hidden; }
   .phase-note { min-height: 0; }
-  .panel-bar { grid-template-columns: minmax(0, 1fr) auto; }
-  .panel-title { grid-column: 1; }
-  .panel-action { grid-column: 2; }
+  /* A long action (a count, a note) wraps under the title instead of cutting it. */
+  .panel-bar { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .panel-title { flex: 0 1 auto; max-width: 100%; }
+  .panel-action { flex: 1 1 auto; justify-content: flex-end; white-space: normal; text-align: right; }
   .panel-column > .echart, .echart { flex: none; height: 280px; }
   .panel.price-panel { height: auto; }
   .panel-column > .echart-lg, .echart-lg { height: 360px; }
@@ -488,23 +553,59 @@ input:hover, select:hover { border-color: var(--accent); }
   .filter-row input, .filter-row select { flex: 1; min-width: 0; }
   .fact { grid-template-columns: minmax(0, 1fr); }
   .tab-panel { overflow: visible; }
-  /* Home on phones: 總覽, the chart, the position card and the last three trades. */
-  .recent-trades tbody tr:nth-child(n + 4) { display: none; }
-
+  /* Performance on phones: the summary and both charts before the lists. */
+  [data-page="performance"] .page-column { display: contents; }
+  [data-page="performance"] [data-section="performance-summary"] { order: 1; }
+  [data-page="performance"] [data-section="pnl-trend"] { order: 2; }
+  [data-page="performance"] [data-section="cumulative"] { order: 3; }
+  [data-page="performance"] [data-section="closed-trades"] { order: 4; }
+  [data-page="performance"] [data-section="periods"] { order: 5; }
+  [data-page="performance"] [data-section="equity"] { order: 6; }
+  [data-page="performance"] [data-section="distribution"] { order: 7; }
 }
 
 /* In a narrow frame (phones, a 4-column panel, the dialog) tables become cards; each cell
-   carries its column name. */
+   carries its column name. Trade tables get a two-line card and the position table a
+   grid of name-over-value cells instead (below). */
 .dialog-body { container-type: inline-size; }
 @container (max-width: 699.98px) {
-  .data-table, .trades-table, .compact-table, .session-orders-table, .position-table, .research-table { min-width: 0; }
-  .data-table:not(.keep-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .data-table:not(.keep-table), .data-table:not(.keep-table) tbody, .data-table:not(.keep-table) tr, .data-table:not(.keep-table) td { display: block; }
-  .data-table:not(.keep-table) tr { margin: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 3px; }
-  .data-table:not(.keep-table) td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; text-align: right; }
-  .data-table:not(.keep-table) td::before { color: var(--muted); text-align: left; content: attr(data-label); }
+  .data-table, .compact-table, .session-orders-table, .research-table { min-width: 0; }
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)), .data-table:where(:not(.keep-table, .trade-table, .position-table)) tbody,
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)) tr, .data-table:where(:not(.keep-table, .trade-table, .position-table)) td { display: block; }
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)) tr { margin: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 3px; }
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)) td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; text-align: right; }
+  .data-table:where(:not(.keep-table, .trade-table, .position-table)) td::before { color: var(--muted); text-align: left; content: attr(data-label); }
   /* A short table (a few narrow columns) stays a table; only its cells tighten. */
-  .keep-table th, .keep-table td { padding: 5px 4px; }
+  .keep-table th, .keep-table td { padding: 4px; }
+
+  /* A trade as a card: date, direction, strategy and net P&L; then product, entry → exit
+     and the result. The recent-trades card is one line (it has no strategy or prices). */
+  .trade-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .trade-table, .trade-table tbody { display: block; }
+  .trade-table tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "date side strategy pnl" "product entry exit result"; align-items: center; gap: 2px 8px; margin: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 3px; }
+  .trade-table.compact-table tr { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "date side product pnl result"; }
+  .trade-table td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .trade-table td[data-col="date"] { grid-area: date; }
+  .trade-table td[data-col="side"] { grid-area: side; }
+  .trade-table td[data-col="strategy"] { overflow: hidden; grid-area: strategy; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+  .trade-table td[data-col="pnl"] { grid-area: pnl; justify-self: end; }
+  .trade-table td[data-col="product"] { grid-area: product; color: var(--muted); }
+  .trade-table td[data-col="entry"] { grid-area: entry; color: var(--muted); }
+  .trade-table td[data-col="exit"] { grid-area: exit; color: var(--muted); }
+  .trade-table td[data-col="exit"]::before { content: "→ "; }
+  .trade-table td[data-col="result"] { grid-area: result; justify-self: end; }
+}
+
+/* The position table as cards when its frame is narrower than the table (laptops,
+   tablets, phones): each cell is its column name over its value, several to a row. */
+@container (max-width: 939.98px) {
+  .position-table { min-width: 0; }
+  .position-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .position-table, .position-table tbody { display: block; }
+  .position-table tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .position-table td { display: flex; flex-direction: column; align-items: flex-start; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+  .position-table td::before { color: var(--muted); font-size: .86rem; font-weight: 400; content: attr(data-label); }
 }
 
 @media (prefers-reduced-motion: reduce) {

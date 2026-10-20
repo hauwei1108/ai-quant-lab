@@ -8,7 +8,10 @@ export interface ChartPalette {
   muted: string;
   line: string;
   lineStrong: string;
+  /** Tooltips and pointer labels: one step above the panel. */
   surface: string;
+  /** The panel itself, behind labels drawn over the plot. */
+  panel: string;
   /** Teal: decision signals and the selected range; never a P&L colour. */
   accent: string;
   price: string;
@@ -23,6 +26,8 @@ export interface ChartPalette {
   bandNight: string;
   holding: string;
   zoomFill: string;
+  /** The page's sans-serif stack (no web fonts under the CSP). */
+  font: string;
 }
 
 const variables: Record<keyof ChartPalette, string> = {
@@ -31,6 +36,7 @@ const variables: Record<keyof ChartPalette, string> = {
   line: "--line",
   lineStrong: "--line-strong",
   surface: "--surface-raised",
+  panel: "--surface",
   accent: "--accent",
   price: "--chart-price",
   warn: "--warn",
@@ -42,6 +48,7 @@ const variables: Record<keyof ChartPalette, string> = {
   bandNight: "--chart-band-night",
   holding: "--chart-holding",
   zoomFill: "--chart-zoom",
+  font: "--font-sans",
 };
 
 // Used only if the stylesheet did not load (an empty variable would draw invisible
@@ -52,6 +59,7 @@ const fallback: ChartPalette = {
   line: "#2c2c2c",
   lineStrong: "#454545",
   surface: "#1f1f1f",
+  panel: "#121212",
   accent: "#2bb3c8",
   price: "#d4d4d4",
   warn: "#e0a526",
@@ -63,6 +71,7 @@ const fallback: ChartPalette = {
   bandNight: "rgba(255, 255, 255, 0.07)",
   holding: "rgba(43, 179, 200, 0.075)",
   zoomFill: "rgba(43, 179, 200, 0.18)",
+  font: "system-ui, sans-serif",
 };
 
 export function readPalette(): ChartPalette {
@@ -78,4 +87,10 @@ export function useChartPalette(): ChartPalette {
   const { resolvedTheme } = useSettings();
   // resolvedTheme is the cache key: the data-theme attribute is already applied.
   return useMemo(readPalette, [resolvedTheme]);
+}
+
+/** Taiwan convention: profit red, loss green; zero or unknown stays neutral. */
+export function pnlColor(palette: ChartPalette, value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value) || value === 0) return palette.muted;
+  return value > 0 ? palette.pnlUp : palette.pnlDown;
 }

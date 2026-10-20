@@ -4,12 +4,12 @@ import type { ChartPalette } from "../palette";
 
 // FreqUI's chart frame, shared by every chart: the category or time axis on top,
 // the value axis on the right with whole-number ticks and solid horizontal grid
-// lines, a crosshair whose labels carry the values, mouse-wheel zoom plus a slider
-// underneath, a plain legend at the top right and a grouped tooltip. Everything is
-// drawn on the canvas (richText tooltip), so the CSP needs no inline style.
-
-// The page's sans-serif stack (no web fonts under the CSP); numbers use tabular figures there.
-export const chartFont = 'system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, Arial, sans-serif';
+// lines, a crosshair whose labels carry the values, a plain legend at the top right
+// and a grouped tooltip. Only the price chart zooms (mouse wheel plus a slider
+// underneath); the performance charts are small panels without zoom, so the wheel
+// keeps scrolling the page. Everything is drawn on the canvas (richText tooltip),
+// so the CSP needs no inline style. Fonts come from the palette (the page's
+// --font-sans), so charts and page use one stack.
 
 type Component<K extends keyof ChartOption> = Exclude<ChartOption[K], unknown[] | undefined>;
 type Axis = Component<"xAxis">;
@@ -22,9 +22,11 @@ type Legend = Component<"legend">;
 // the right margin holds the value-axis labels.
 export const plotLeft = 10;
 export const plotRight = 68;
+/** Charts narrower than this (phones) get a tighter legend. */
+export const narrowChartWidth = 560;
 
-export function pointerLabel(palette: ChartPalette) {
-  return { backgroundColor: palette.lineStrong, color: palette.ink, fontFamily: chartFont, fontSize: 11, padding: [2, 4] as [number, number] };
+function pointerLabel(palette: ChartPalette) {
+  return { backgroundColor: palette.lineStrong, color: palette.ink, fontFamily: palette.font, fontSize: 11, padding: [2, 4] as [number, number] };
 }
 
 /** The axis along the top of the plot (time or trading dates). */
@@ -66,15 +68,14 @@ export function tooltipFrame(palette: ChartPalette, formatter: (params: unknown)
     borderColor: palette.lineStrong,
     borderWidth: 1,
     padding: [7, 10],
-    textStyle: { color: palette.ink, fontFamily: chartFont, fontSize: 12 },
+    textStyle: { color: palette.ink, fontFamily: palette.font, fontSize: 12 },
     axisPointer: { type: "cross", snap: true, lineStyle: crosshair, crossStyle: crosshair, label: pointerLabel(palette) },
     formatter: formatter as Tooltip["formatter"],
   };
 }
 
-/** Mouse-wheel zoom and drag inside the plot, plus FreqUI's slider underneath. */
-// The slider labels get the axis value and, on a category axis, the category text.
-export function zoomControls(palette: ChartPalette, xAxisIndex: number | number[], labelFormatter: (value: number, text: string) => string): Zoom[] {
+/** Mouse-wheel zoom and drag inside the plot, plus FreqUI's slider underneath (time axes). */
+export function zoomControls(palette: ChartPalette, xAxisIndex: number | number[], labelFormatter: (value: number) => string): Zoom[] {
   return [
     { type: "inside", xAxisIndex, filterMode: "filter", zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false },
     {
@@ -85,34 +86,35 @@ export function zoomControls(palette: ChartPalette, xAxisIndex: number | number[
       handleStyle: { color: palette.surface, borderColor: palette.muted },
       moveHandleStyle: { color: palette.lineStrong, opacity: 1 },
       emphasis: { handleStyle: { borderColor: palette.accent }, moveHandleStyle: { color: palette.accent } },
-      textStyle: { color: palette.muted, fontFamily: chartFont, fontSize: 11 },
-      labelFormatter: (value: number, text: string) => labelFormatter(value, text),
+      textStyle: { color: palette.muted, fontFamily: palette.font, fontSize: 11 },
+      labelFormatter: (value: number) => labelFormatter(value),
     },
   ] as Zoom[];
 }
 
+const narrowLegend = { legend: { itemGap: 8, textStyle: { fontSize: 11 } } };
+
 // Narrow charts (phones): the legend tightens and wraps, and touch drags scroll the
 // page instead of panning the chart; the slider still zooms. `extra` moves the plot
-// down to make room for a wrapped legend.
+// to make room for a wrapped legend.
 export function narrowMedia(extra: Record<string, unknown> = {}) {
-  return [{ query: { maxWidth: 560 }, option: { legend: { itemGap: 8, textStyle: { fontSize: 11 } }, dataZoom: [{ disabled: true }, {}], ...extra } }];
+  return [{ query: { maxWidth: narrowChartWidth }, option: { ...narrowLegend, dataZoom: [{ disabled: true }, {}], ...extra } }];
 }
 
-// The performance page's small charts (FreqUI's dashboard panels) have no zoom, so the
-// wheel keeps scrolling the page; on narrow screens only the legend tightens.
+// The performance page's small charts have no zoom; on narrow screens only the legend tightens.
 export function compactMedia() {
-  return [{ query: { maxWidth: 560 }, option: { legend: { itemGap: 8, textStyle: { fontSize: 11 } } } }];
+  return [{ query: { maxWidth: narrowChartWidth }, option: narrowLegend }];
 }
 
 /** A trading date with its weekday, for tooltips and pointer labels. */
 export const longDay = (date: string) => formatDate(date) + " " + formatWeekday(date);
 
-export type LegendEntry =string | { name: string; icon?: string; itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown> };
+export type LegendEntry = string | { name: string; icon?: string; itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown> };
 
 export function legendFrame(palette: ChartPalette, data: LegendEntry[]): Legend {
   return {
     type: "plain", top: 6, right: 12, itemWidth: 16, itemHeight: 9, itemGap: 14,
-    textStyle: { color: palette.muted, fontFamily: chartFont, fontSize: 12 },
+    textStyle: { color: palette.muted, fontFamily: palette.font, fontSize: 12 },
     inactiveColor: palette.lineStrong, data,
   } as Legend;
 }
@@ -135,13 +137,13 @@ export function markersOf(params: unknown): Record<string, string> {
 const nameColumn = 8;
 const widthOf = (text: string) => [...text].reduce((width, character) => width + (character.charCodeAt(0) < 0x2e80 ? 0.5 : 1), 0);
 // A missing dot keeps the dot's width (10px plus two spaces).
-const noMarker = "\u2003 ";
+const noMarker = "  ";
 // Rich-text markup uses { } and |; data never needs them.
 const plain = (text: string) => text.replace(/[{}|]/g, "");
 
 export function tooltipRow(marker: string | undefined, name: string, value: string, note?: string): string {
   const pad = Math.max(nameColumn - widthOf(name), 1);
-  return (marker || noMarker) + plain(name) + "\u3000".repeat(Math.floor(pad)) + (pad % 1 ? "\u2002" : "") + plain(value) + (note ? "  " + plain(note) : "");
+  return (marker || noMarker) + plain(name) + "　".repeat(Math.floor(pad)) + (pad % 1 ? " " : "") + plain(value) + (note ? "  " + plain(note) : "");
 }
 
 /** The axis value under the crosshair, from an axis-trigger tooltip's params. */

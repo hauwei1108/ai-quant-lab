@@ -1,8 +1,8 @@
 import { dataStatusLabel, formatAxisNumber, formatMoney, formatNumber, formatShortDate, formatSignedNumber } from "../../format";
 import type { PerformancePoint } from "../../types";
 import type { ChartOption } from "../echarts";
-import type { ChartPalette } from "../palette";
-import { chartFont, compactMedia, legendFrame, longDay, markersOf, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis } from "./frame";
+import { pnlColor, type ChartPalette } from "../palette";
+import { compactMedia, legendFrame, longDay, markersOf, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis } from "./frame";
 
 export const trendSeriesName = "淨損益";
 export const countSeriesName = "完整交易筆數";
@@ -13,6 +13,8 @@ export function recordedDays(points: PerformancePoint[]): PerformancePoint[] {
 }
 
 const known = (value: number | null | undefined): value is number => value !== null && value !== undefined;
+/** Room on the left for the trade-count axis labels. */
+const countAxisWidth = 34;
 
 // FreqUI's profit-over-time chart for the recorded days: the net P&L line (dots in the
 // Taiwan colours) over grey bars of the day's complete trades on a second axis. A day
@@ -20,12 +22,11 @@ const known = (value: number | null | undefined): value is number => value !== n
 // bar; neither is drawn as 0.
 export function pnlTrendOption(points: PerformancePoint[], palette: ChartPalette): ChartOption {
   const days = recordedDays(points);
-  const tone = (value: number) => (value > 0 ? palette.pnlUp : value < 0 ? palette.pnlDown : palette.muted);
   return {
     animation: false,
-    textStyle: { fontFamily: chartFont, color: palette.muted },
+    textStyle: { fontFamily: palette.font, color: palette.muted },
     legend: legendFrame(palette, [trendSeriesName, { name: countSeriesName, icon: "rect" }]),
-    grid: { left: 34, right: plotRight, top: 54, bottom: 14 },
+    grid: { left: countAxisWidth, right: plotRight, top: 54, bottom: 14 },
     tooltip: tooltipFrame(palette, (params: unknown) => {
       const first = Array.isArray(params) ? params[0] : params;
       const day = days[(first as { dataIndex?: number } | undefined)?.dataIndex ?? -1];
@@ -65,7 +66,7 @@ export function pnlTrendOption(points: PerformancePoint[], palette: ChartPalette
         id: "net",
         name: trendSeriesName,
         type: "line",
-        data: days.map((day) => (known(day.net_realized_pnl_twd) ? { value: day.net_realized_pnl_twd, itemStyle: { color: tone(day.net_realized_pnl_twd) } } : null)),
+        data: days.map((day) => (known(day.net_realized_pnl_twd) ? { value: day.net_realized_pnl_twd, itemStyle: { color: pnlColor(palette, day.net_realized_pnl_twd) } } : null)),
         connectNulls: false,
         // Every dot is drawn: a reliable day between two unknown ones is only a dot.
         showAllSymbol: true,

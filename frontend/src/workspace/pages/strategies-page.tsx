@@ -33,7 +33,7 @@ function strategyEntries(data: HistoricalStrategiesResponse): StrategyEntry[] {
 }
 
 // FreqUI's left selector column. Left 3 columns: the strategies (the selected one is
-// the teal row) with their stage tags. Right 9 columns: its rules (5) and its Paper
+// the teal row, aria-current) with their stage tags. Right 9 columns: its rules (5) and its Paper
 // performance (4), then its recorded backtests (9).
 export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
@@ -50,7 +50,7 @@ export function StrategiesPage({ refreshNonce }: { refreshNonce: number }) {
         {entries.length ? <ul className="select-list" aria-label="策略清單">
           {entries.map(item => (
             <li key={item.key}>
-              <button type="button" className={"select-row strategy-row" + (item === selected ? " is-selected" : "")} aria-pressed={item === selected} onClick={() => setSelectedKey(item.key)}>
+              <button type="button" className={"select-row strategy-row" + (item === selected ? " is-selected" : "")} aria-current={item === selected ? "true" : undefined} onClick={() => setSelectedKey(item.key)}>
                 <span className="strategy-row-name">{strategyName(item.id)}</span>
                 <span className="strategy-row-meta">{item.version ?? "版本未知"}{item.profile ? ` · ${item.profile.product} · ${humanize(item.profile.session)}` : ""}</span>
                 <StatusBadge>{item.tag}</StatusBadge>

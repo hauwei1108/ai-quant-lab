@@ -7,15 +7,19 @@ import { DataStatusNotice, EmptyBlock, ErrorBlock, Facts, HistoricalTradeTable, 
 import { dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatWeekday } from "../../format";
 import { routeHash } from "../../router";
 import type { HistoricalPerformanceResponse, HistoricalTradesResponse, HistoryRange, PerformancePoint } from "../../types";
-import { historyStatus, PageFrame, RangeControls } from "../page-primitives";
+import { historyStatus, PageFrame, RangeControls, useIsPhone } from "../page-primitives";
 import { usePerformanceData } from "../use-dashboard-data";
 
-const tradesPerPage = 10;
+// Trades a page and per-day rows shown before "顯示全部": phones show fewer, so the
+// charts are not pushed to the bottom of a long page.
+const tradesPerPage = { wide: 10, phone: 5 };
+const phoneDayRows = 7;
 
 // FreqUI's Dashboard for the Paper record. Toolbar: the period and its day counts.
-// Left 8 columns: the summary as "name: value" rows, the closed trades (paged at the
-// bottom right) and the per-day table. Right 4 columns: the P&L trend and the
-// cumulative step line, then the two panels that need Phase 2a data.
+// Left 8 columns: the summary as "name: value" rows, the trades (paged at the bottom
+// right) and the per-day table. Right 4 columns: the P&L trend and the cumulative
+// step line, then the two panels that need Phase 2a data. Phones put the summary and
+// the two charts first (styles.css orders the panels).
 export function PerformancePage({ today, refreshNonce }: { today: string; refreshNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
   const [from, setFrom] = useState(today);
@@ -31,7 +35,12 @@ export function PerformancePage({ today, refreshNonce }: { today: string; refres
         <RangeControls range={range} setRange={setRange} includeCustom />
         {range === "custom" && <div className="custom-range"><label>從 <input id="performance-from" type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>到 <input id="performance-to" type="date" value={to} onChange={event => setTo(event.target.value)} /></label></div>}
       </div>
-      {performance && <span className="toolbar-note" data-testid="performance-counts">{performance.requested_from || "—"} — {performance.requested_to || "—"} · 有紀錄日 {performance.observations.observed_days} · 部分資料 {days.filter(day => day.data_status === "partial").length} 日</span>}
+      {performance && <span className="toolbar-note" data-testid="performance-counts">
+        {/* Each phrase stays on one line; the lines break only at the spaces between them. */}
+        <span className="nowrap">{performance.requested_from || "—"} — {performance.requested_to || "—"}</span>
+        {" "}<span className="nowrap">· 有紀錄日 {performance.observations.observed_days}</span>
+        {" "}<span className="nowrap">· 部分資料 {days.filter(day => day.data_status === "partial").length} 日</span>
+      </span>}
     </>}>
     {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data && performance ? <div className="grid">
       <DataStatusNotice status={performance.data_status} message={performance.data_message} missingDates={performance.missing_dates} />
@@ -61,12 +70,13 @@ export function PerformancePage({ today, refreshNonce }: { today: string; refres
   </PageFrame>;
 }
 
-// 日｜週｜月 inside the chart frame, as in FreqUI. Only recorded days exist today.
+// 日｜週｜月 inside the chart frame, as in FreqUI. Only recorded days exist today, so
+// 日 is a label of what is shown (not a toggle) and 週, 月 are disabled.
 function PeriodSwitch() {
   return (
     <div className="chart-toolbar period-switch">
       <div className="button-group button-group-small" role="group" aria-label="彙總期間">
-        <button type="button" aria-pressed="true">日</button>
+        <span className="button-group-current" aria-current="true">日</span>
         <button type="button" disabled title="週彙總需要 Phase 2a">週</button>
         <button type="button" disabled title="月彙總需要 Phase 2a">月</button>
       </div>
@@ -100,18 +110,20 @@ function SummaryPanel({ performance }: { performance: HistoricalPerformanceRespo
   );
 }
 
+// The period's trades; a record without an exit says so and is not called closed.
 function ClosedTradesPanel({ trades, scope }: { trades: HistoricalTradesResponse | null; scope: string }) {
   const rows = trades?.trades ?? [];
-  const [page, setPage] = usePage(rows.length, tradesPerPage, scope);
+  const pageSize = useIsPhone() ? tradesPerPage.phone : tradesPerPage.wide;
+  const [page, setPage] = usePage(rows.length, pageSize, scope + "|" + pageSize);
   const capped = trades && trades.total_records !== null && trades.total_records > rows.length;
   return (
-    <Panel title="已平倉交易" height={10} flush section="closed-trades"
-      action={<a className="text-link" href={routeHash({ name: "trades" })}>交易紀錄 →</a>}>
-      {!trades ? <p className="panel-line"><strong>已平倉交易讀取失敗</strong><span>請重新整理；不顯示成沒有交易。</span></p> : <>
-        <div className="table-scroll"><HistoricalTradeTable trades={rows.slice(page * tradesPerPage, (page + 1) * tradesPerPage)} /></div>
+    <Panel title="交易紀錄" height={10} flush section="closed-trades"
+      action={<a className="text-link" href={routeHash({ name: "trades" })}>全部 →</a>}>
+      {!trades ? <p className="panel-line"><strong>交易紀錄讀取失敗</strong><span>請重新整理；不顯示成沒有交易。</span></p> : <>
+        <div className="table-scroll"><HistoricalTradeTable trades={rows.slice(page * pageSize, (page + 1) * pageSize)} /></div>
         <div className="table-footer">
           {capped && <span className="table-footnote-text">只列出最近 {rows.length} 筆，共 {formatNumber(trades.total_records)} 筆</span>}
-          <Pager label="已平倉交易分頁" page={page} pageSize={tradesPerPage} total={rows.length} onPage={setPage} />
+          <Pager label="交易紀錄分頁" page={page} pageSize={pageSize} total={rows.length} onPage={setPage} />
         </div>
       </>}
     </Panel>
@@ -122,14 +134,16 @@ function ClosedTradesPanel({ trades, scope }: { trades: HistoricalTradesResponse
 // is not a row (the evidence line counts those), and an unknown P&L is —, never 0.
 function PeriodPanel({ days, today }: { days: PerformancePoint[]; today: string }) {
   const rows = [...days].reverse();
+  const [expanded, setExpanded] = useState(false);
+  const shown = useIsPhone() && !expanded ? rows.slice(0, phoneDayRows) : rows;
   return (
-    <Panel title="逐日明細" flush section="periods" className="panel-stretch h-8"
+    <Panel title="逐日明細" height={8} flush section="periods" className="panel-stretch"
       action={<span className="panel-note">有紀錄日 {rows.length}</span>}>
-      {rows.length === 0 ? <EmptyBlock message="這段期間沒有有紀錄的交易日" /> : (
+      {rows.length === 0 ? <EmptyBlock message="這段期間沒有有紀錄的交易日" /> : <>
         <table className="data-table keep-table" aria-label="逐日明細">
           <thead><tr><th>日期</th><th>淨損益</th><th>筆數</th><th>資料狀態</th></tr></thead>
           <tbody>
-            {rows.map(day => (
+            {shown.map(day => (
               <tr key={day.trading_date}>
                 <td data-label="日期"><a className="text-link" href={routeHash(day.trading_date === today ? { name: "home" } : { name: "day", date: day.trading_date })}>{formatShortDate(day.trading_date)} {formatWeekday(day.trading_date)}</a></td>
                 <td data-label="淨損益"><PnlTag value={day.net_realized_pnl_twd} /></td>
@@ -139,7 +153,10 @@ function PeriodPanel({ days, today }: { days: PerformancePoint[]; today: string 
             ))}
           </tbody>
         </table>
-      )}
+        {shown.length < rows.length && <p className="table-footnote">
+          <button type="button" className="text-link" onClick={() => setExpanded(true)}>顯示全部 {rows.length} 日 ↓</button>
+        </p>}
+      </>}
     </Panel>
   );
 }

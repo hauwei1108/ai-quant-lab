@@ -31,7 +31,9 @@ function App() {
   // changes, so formatTime callers need no subscription of their own.
   useSettings();
   const [today, setToday] = useState(todayInTaipei);
+  // Every read: the minute tick and ↻. Manual: ↻ only (for reads of a past day).
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [manualNonce, setManualNonce] = useState(0);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -54,7 +56,10 @@ function App() {
   }, [page]);
 
   const homeDate = route.name === "day" ? route.date : today;
-  const refresh = () => setRefreshNonce((value) => value + 1);
+  const refresh = () => {
+    setRefreshNonce((value) => value + 1);
+    setManualNonce((value) => value + 1);
+  };
 
   return (
     <Shell route={route} onRefresh={refresh}>
@@ -63,7 +68,7 @@ function App() {
       ) : route.name === "performance" ? (
         <PerformancePage today={today} refreshNonce={refreshNonce} />
       ) : route.name === "trades" ? (
-        <TradesPage refreshNonce={refreshNonce} />
+        <TradesPage today={today} refreshNonce={refreshNonce} manualNonce={manualNonce} />
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (

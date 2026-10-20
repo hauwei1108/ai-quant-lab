@@ -1,21 +1,44 @@
 import { CodeLabel, CodeWithLabel, Facts, InfoTip, PnlTag, StatusBadge, StatusLight, TimelineSteps } from "../../components";
-import { dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, strategyName } from "../../format";
+import {
+  codeLabel, dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, positionKind, sideName, strategyLabel, strategyName,
+} from "../../format";
 import { navigate, routeHash } from "../../router";
-import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, SelectionSummary } from "../../types";
+import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, PositionView, SelectionSummary } from "../../types";
 import type { StatusTone } from "../page-status";
 import type { HomeData } from "../use-dashboard-data";
 import { RiskLimits } from "./trading-details";
 
 export type OverviewTab = "today" | "days" | "risk" | "review" | "general";
 
-function positionText(contracts: number | null, direction: string | null): string {
-  if (contracts === null) return "未確認";
-  if (contracts === 0) return "0 口 · 空手";
-  return Math.abs(contracts) + " 口 · " + (direction === "short" ? "空單" : "多單");
+// The position line. Only a reconciled zero is 空手; an unverified one says so in words,
+// not only by the light's colour.
+function positionText(position: PositionView): string {
+  const kind = positionKind(position);
+  if (kind === "unknown") return "未確認";
+  if (kind === "unverified") return "0 口 · 未核對";
+  if (kind === "flat") return "0 口 · 空手";
+  return Math.abs(position.contracts ?? 0) + " 口 · " + (sideName(position.direction) ?? "方向未確認") + (position.verified ? "" : " · 未核對");
 }
 
+function positionNote(position: PositionView): string {
+  const at = position.as_of ? formatTime(position.as_of) : null;
+  if (positionKind(position) === "unverified") return "不能當成空手" + (at ? " · " + at + " 回報" : "");
+  if (!at) return "尚無部位核對時間";
+  return at + (position.verified ? " 核對" : " 回報");
+}
+
+// A cash category's own label; "not_cash" or an unfamiliar one is not given a meaning.
 function cashLabel(category?: string): string {
-  return ({ normal_cash: "策略條件未達，維持空手", data_insufficient_cash: "資料不足，維持空手", tool_failure_cash: "工具故障，維持空手", fallback_cash: "備援決策，維持空手" } as Record<string, string>)[category ?? ""] ?? "空手原因尚待核對";
+  return (category && category !== "not_cash" && codeLabel(category)) || "空手原因尚待核對";
+}
+
+type RiskRefusal = NonNullable<PaperSessionObservation["evidence"]["risk"]>;
+
+/** The day's Risk refusal, day session first, with the session it was recorded in. */
+function riskRefusal(sessions: HomeData["sessions"]): { session: "日盤" | "夜盤"; risk: RiskRefusal } | null {
+  if (sessions.day?.evidence.risk) return { session: "日盤", risk: sessions.day.evidence.risk };
+  if (sessions.night?.evidence.risk) return { session: "夜盤", risk: sessions.night.evidence.risk };
+  return null;
 }
 
 export function runTone({ day }: HomeData): StatusTone {
@@ -33,7 +56,8 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
   const position = day.position.position;
   const pnl = day.pnl;
   const failed = today.status === "failed";
-  const runTitle = today.status === "cash" ? sessions.day?.evidence.risk ? "風控拒絕進場" : cashLabel(sessions.day?.evidence.cash_category) : humanize(today.status);
+  const refusal = riskRefusal(sessions);
+  const runTitle = today.status === "cash" ? refusal ? "風控拒絕進場" : cashLabel(sessions.day?.evidence.cash_category) : humanize(today.status);
   const reasons = day.system_status.reasons;
   return (
     <div className="status-block">
@@ -43,16 +67,22 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
           <span>{prefix}執行：</span>
           <h4 className="status-value">{runTitle}</h4>
         </div>
-        <p className="status-note">{today.execution.message} <a className="text-link" href={routeHash({ name: "logs" })}>執行原因 →</a></p>
+        {/* A refusal's reason is the run's cause; the Runtime's cash message would contradict it. */}
+        <p className="status-note">
+          {refusal && <span className="risk-reason">風控原因（{refusal.session}）：<CodeLabel code={refusal.risk.reason_code} /></span>}
+          {refusal && today.status !== "cash" && " · "}
+          {(!refusal || today.status !== "cash") && today.execution.message}
+          {" "}<a className="text-link" href={routeHash({ name: "logs" })}>執行原因 →</a>
+        </p>
       </section>
       <div className="status-item" data-section="position" data-metric="position">
         <div className="status-line">
           <StatusLight tone={position.contracts === null ? "unknown" : position.verified ? "ok" : "warn"} />
           <span>部位：</span>
-          <strong className="status-value">{positionText(position.contracts, position.direction)}</strong>
+          <strong className="status-value">{positionText(position)}</strong>
           {position.contracts ? " " + (position.contract ?? position.product ?? "") : null}
         </div>
-        <p className="status-note">{position.as_of ? formatTime(position.as_of) + " 核對" : "尚無部位核對時間"}</p>
+        <p className="status-note">{positionNote(position)}</p>
       </div>
       <div className="status-item" data-section="pnl" data-metric="today-net">
         <div className="status-line">
@@ -83,8 +113,7 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
 }
 
 function decisionText(decision: DecisionSummary): string {
-  const side = (decision.side ?? "").toLowerCase();
-  const direction = side === "buy" || side === "long" ? "多單" : side === "sell" || side === "short" ? "空單" : "";
+  const direction = sideName(decision.side) ?? "";
   if (decision.action === "enter") return "進場" + direction;
   if (decision.action === "hold") return "維持" + direction;
   return humanize(decision.action);
@@ -104,7 +133,7 @@ export function TodayTab({ data }: { data: HomeData }) {
         <h4 className="overview-heading">決策</h4>
         <Facts className="overview-facts" rows={[
           { name: "最終執行", value: decision ? decisionText(decision) : "—",
-            note: decision ? `${decision.strategy_id ? strategyName(decision.strategy_id) + (decision.strategy_version ? " " + decision.strategy_version : "") : "策略身分未確認"} · ${formatTime(decision.at)}`
+            note: decision ? `${decision.strategy_id ? strategyLabel(decision.strategy_id, decision.strategy_version) : "策略身分未確認"} · ${formatTime(decision.at)}`
               : failed ? "沒有有效決策紀錄；執行失敗與策略主動選擇空手是不同結果。" : "沒有有效決策紀錄；資料尚未齊備，不能判斷策略選擇。" },
           { name: "盤前 Selector", value: selection ? selectedText(selection) : "—",
             note: selection ? `Selector ${selection.selector_version ?? "版本未知"} · ${humanize(selection.source)} · ${formatTime(selection.accepted_at)}` : "沒有 Selector 紀錄；不能從最終 cash 反推是否曾選過策略。" },
@@ -116,7 +145,7 @@ export function TodayTab({ data }: { data: HomeData }) {
           <p><strong>決策理由</strong>　{decision?.rationale || "未保存決策理由"}</p>
           {selection && <p><strong>Selector 理由</strong>　{selection.rationale}</p>}
           {selection && <ul className="candidate-list" aria-label="凍結候選">{selection.candidates.map(candidate =>
-            <li key={`${candidate.strategy_id}@${candidate.strategy_version}`}><span>{strategyName(candidate.strategy_id)} · {candidate.strategy_version}</span>
+            <li key={`${candidate.strategy_id}@${candidate.strategy_version}`}><span>{strategyLabel(candidate.strategy_id, candidate.strategy_version)}</span>
               <StatusBadge tone={candidate.eligible ? "positive" : "warning"}>{candidate.eligible ? "可評估" : "不符合"}</StatusBadge>
               {candidate.reason && <small><CodeLabel code={candidate.reason} /></small>}</li>)}</ul>}
           <p><strong>AI 盤中建議</strong>　{today.advice
@@ -157,7 +186,7 @@ function PerformanceRows({ performance }: { performance: HistoricalPerformanceRe
   const traded = (metrics.verified_trades ?? 0) > 0;
   return (
     <Facts className="overview-facts" rows={[
-      { name: "累計淨損益", value: <PnlTag className="desk-pnl-value" value={metrics.net_realized_pnl_twd} />, note: `${performance.requested_from || "—"} 至 ${performance.requested_to || "—"} · 已實現 − 費用` },
+      { name: "累計淨損益", metric: "period-net", value: <PnlTag value={metrics.net_realized_pnl_twd} />, note: `${performance.requested_from || "—"} 至 ${performance.requested_to || "—"} · 已實現 − 費用` },
       { name: "完整交易", value: metrics.verified_trades === null ? "—" : `${formatNumber(metrics.verified_trades)} 筆`, note: `勝率 ${traded ? formatPercent(metrics.win_rate) : "—"} · 部分紀錄 ${formatNumber(metrics.partial_records)} 筆另列` },
       { name: "最大已實現回撤", value: formatMoney(metrics.max_realized_drawdown_twd, false), note: "只計已實現損益，不是帳戶權益回撤" },
       { name: "觀察日", metric: "observations", value: `${observations.completed_days} 已完成日盤 · ${observations.cash_days} 完整空手日 · ${observations.failed_days} 執行失敗日`, note: `有紀錄日 ${observations.observed_days}` },
@@ -250,7 +279,7 @@ function DailyReviewSummary({ review }: { review: DailyResearchReview }) {
   return <div className="daily-review-body">
     <div className="daily-review-head"><strong>{review.trading_date} · Portfolio 覆盤</strong><StatusBadge tone={review.status === "complete" ? "positive" : "warning"}>{review.status === "complete" ? "證據已核對" : "證據尚未齊全"}</StatusBadge></div>
     {review.subjects.map((subject, index) => <section key={`${subject.kind}-${subject.position_id ?? index}`} className="daily-review-checks" aria-label={subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"}>
-      <div className="daily-review-head"><strong>{subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"} · {subject.exchange_trading_date} · {subject.strategy_id ? `${strategyName(subject.strategy_id)} ${subject.strategy_version ?? ""}` : subject.result === "cash" ? "Cash／未選策略" : "選擇未知"}</strong><span>{subject.result === "cash" ? "空手" : subject.result === "realized" ? <>已平倉 <PnlTag value={subject.realized_net_pnl_twd} /></> : subject.result === "not_observed" ? "退出尚未觀察" : "結果待核對"}</span></div>
+      <div className="daily-review-head"><strong>{subject.kind === "multiday_position" ? "跨日持倉" : subject.session === "day" ? "日盤" : "夜盤"} · {subject.exchange_trading_date} · {subject.strategy_id ? strategyLabel(subject.strategy_id, subject.strategy_version) : subject.result === "cash" ? "Cash／未選策略" : "選擇未知"}</strong><span>{subject.result === "cash" ? "空手" : subject.result === "realized" ? <>已平倉 <PnlTag value={subject.realized_net_pnl_twd} /></> : subject.result === "not_observed" ? "退出尚未觀察" : "結果待核對"}</span></div>
       {subject.position_id && <p className="tab-note">部位：{subject.position_id}</p>}
       {subject.checks.map(check => <div key={check.code} className="daily-review-check">
         <span className="selection-badges"><StatusBadge tone={check.outcome === "supported" ? "positive" : "warning"}>{check.outcome === "supported" ? "符合" : check.outcome === "questioned" ? "待研究" : check.outcome === "not_observed" ? "尚未觀察" : "待補證據"}</StatusBadge></span>

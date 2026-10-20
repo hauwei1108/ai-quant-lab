@@ -24,6 +24,8 @@ function message(event: HistoricalOperation): string {
 // API before Phase 2a): one monospace line per event, oldest first and scrolled to the
 // newest, with a grey time, the coloured state (failures orange, the rest grey) and
 // "source - message". Reload and scroll-to-newest sit outside the frame on the right.
+// The frame ends at the bottom of the window (on phones it is a fixed-height frame
+// too), so the lines scroll inside it and the page itself does not grow.
 export function LogsPage({ refreshNonce, onRefresh }: { refreshNonce: number; onRefresh: () => void }) {
   const [range, setRange] = useState<HistoryRange>("all");
   const [filter, setFilter] = useState<StatusFilter>("all");
@@ -38,17 +40,13 @@ export function LogsPage({ refreshNonce, onRefresh }: { refreshNonce: number; on
     if (atBottom.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [lines]);
   const toNewest = () => {
-    const element = box.current;
-    if (!element) return;
     atBottom.current = true;
-    // On phones the frame does not scroll by itself, so the page scrolls to the last line.
-    if (element.scrollHeight > element.clientHeight) element.scrollTop = element.scrollHeight;
-    else element.lastElementChild?.scrollIntoView({ block: "end" });
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
   };
   const total = data?.total_records ?? null;
   const filterName = filters.find(([value]) => value === filter)?.[1] ?? "";
   return (
-    <PageFrame page="logs" title="執行日誌" state={state} status={historyStatus(data)}
+    <PageFrame page="logs" title="執行日誌" state={state} status={historyStatus(data)} fill
       toolbar={<>
         <div className="filter-row">
           <label htmlFor="logs-range">期間<SelectRange id="logs-range" value={range} setValue={setRange} /></label>

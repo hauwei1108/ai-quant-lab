@@ -1,9 +1,9 @@
-import { formatClock, formatMoney, formatNumber, formatSignedNumber, formatTime } from "../../format";
+import { formatClock, formatMoney, formatNumber, formatSignedNumber, formatTime, grossPoints, sideSign } from "../../format";
 import type { DecisionSummary, HistoricalTrade, SessionOrderView, SessionPricePoint } from "../../types";
 import type { ChartOption } from "../echarts";
-import type { ChartPalette } from "../palette";
+import { pnlColor, type ChartPalette } from "../palette";
 import {
-  axisValueOf, chartFont, legendFrame, markersOf, narrowMedia, plotLeft, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis, zoomControls,
+  axisValueOf, legendFrame, markersOf, narrowMedia, plotLeft, plotRight, rightValueAxis, tooltipFrame, tooltipRow, topAxis, zoomControls,
   type LegendEntry,
 } from "./frame";
 
@@ -56,20 +56,16 @@ const instant = (value: string | null | undefined) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-function sideSign(side: string | null | undefined): Direction | null {
-  const value = (side ?? "").toLowerCase();
-  if (value === "buy" || value === "long") return 1;
-  if (value === "sell" || value === "short") return -1;
-  return null;
-}
-
 const directionLabel = (direction: Direction | null) => (direction === 1 ? "多單" : direction === -1 ? "空單" : "方向未確認");
 
 // TAIFEX sessions in exchange time (UTC+8, no daylight saving): day 08:45-13:45,
 // night 15:00-05:00. A band is drawn only where a mark was recorded inside it, so a
 // closed day never gets one.
-const taipeiOffset = 8 * 3_600_000;
-const day = 24 * 3_600_000;
+const hour = 3_600_000;
+const taipeiOffset = 8 * hour;
+const day = 24 * hour;
+/** The night session runs 15:00 to 05:00 the next morning. */
+const nightSessionLength = 14 * hour;
 const exchangeDate = (at: number) => new Date(at + taipeiOffset).toISOString().slice(0, 10);
 const exchangeTime = (date: string, clock: string) => Date.parse(`${date}T${clock}+08:00`);
 
@@ -80,7 +76,7 @@ function sessionBands(prices: Array<[number, number]>, start: number, end: numbe
     const date = exchangeDate(cursor);
     for (const [kind, open, close] of [["day", "08:45:00", "13:45:00"], ["night", "15:00:00", null]] as const) {
       const from = exchangeTime(date, open);
-      const to = close ? exchangeTime(date, close) : from + 14 * 3_600_000;
+      const to = close ? exchangeTime(date, close) : from + nightSessionLength;
       if (seen.has(from) || !prices.some(([at]) => at >= from && at < to)) continue;
       seen.add(from);
       bands.push({ from: Math.max(from, start), to: Math.min(to, end), kind });
@@ -115,7 +111,7 @@ function orderFills(orders: SessionOrderView[], trades: HistoricalTrade[]): Fill
     const entryPrice = open?.price ?? trade?.entry_price_twd ?? null;
     const direction = (side === null ? null : (-side as Direction)) ?? open?.direction ?? sideSign(trade?.direction ?? trade?.side);
     open = null;
-    return { at, price, effect, direction, points: entryPrice === null || direction === null ? null : (price - entryPrice) * direction };
+    return { at, price, effect, direction, points: grossPoints(direction, entryPrice, price) };
   });
 }
 
@@ -186,7 +182,7 @@ export function sessionChartModel(input: SessionPriceInput): SessionChartModel {
 // on either side gets a small dot, since a line cannot show a single point.
 type LineItem = Point | { value: Point; symbol: string; symbolSize: number };
 
-export function lineData(series: Point[]): LineItem[] {
+function lineData(series: Point[]): LineItem[] {
   const broken: Point[] = [];
   for (const [index, point] of series.entries()) {
     const previous = series[index - 1];
@@ -202,7 +198,7 @@ export function lineData(series: Point[]): LineItem[] {
 // The unrealized P&L line in Taiwan colours: the part above zero red, below zero green.
 // Where it crosses zero between two marks both halves meet at the crossing; a zero
 // mark joins the half (or halves) of its neighbours, and a lone zero stays one dot.
-export function splitBySign(series: Point[]): { up: Point[]; down: Point[] } {
+function splitBySign(series: Point[]): { up: Point[]; down: Point[] } {
   const up: Point[] = [];
   const down: Point[] = [];
   for (const [index, [at, value]] of series.entries()) {
@@ -280,6 +276,15 @@ export function describeSessionPrice(model: SessionChartModel): string {
 
 const legendOrder = ["價格", "決策訊號", "成交（多單）", "成交（空單）", "成交（方向未確認）", "停損", "持倉期間", "券商回報未實現"];
 
+// The pane's vertical layout in pixels: the legend, the main chart, the P&L sub-chart
+// (a strip under the main chart, as FreqUI's volume and indicator rows) and the slider.
+const layout = { mainTop: 58, subHeight: 90, subGap: 26, sliderSpace: 42 };
+const narrowLayout = { mainTop: 76, subHeight: 60, subGap: 24, sliderSpace: 42 };
+const grids = ({ mainTop, subHeight, subGap, sliderSpace }: typeof layout) => [
+  { top: mainTop, bottom: sliderSpace + subHeight + subGap },
+  { height: subHeight, bottom: sliderSpace },
+];
+
 // Time axis labels, the crosshair and the tooltip follow the display time zone via formatClock.
 export function sessionPriceOption(model: SessionChartModel, palette: ChartPalette): ChartOption {
   const { start, end } = model;
@@ -309,13 +314,10 @@ export function sessionPriceOption(model: SessionChartModel, palette: ChartPalet
   });
   return {
     animation: false,
-    textStyle: { fontFamily: chartFont, color: palette.muted },
+    textStyle: { fontFamily: palette.font, color: palette.muted },
     legend: legendFrame(palette, legend),
     axisPointer: { link: [{ xAxisIndex: "all" }] },
-    grid: [
-      { left: plotLeft, right: plotRight, top: 58, bottom: "30%" },
-      { left: plotLeft, right: plotRight, top: "75%", bottom: 42 },
-    ],
+    grid: grids(layout).map((grid) => ({ left: plotLeft, right: plotRight, ...grid })),
     tooltip: tooltipFrame(palette, (params) => {
       const value = Number(axisValueOf(params));
       return Number.isFinite(value) ? sessionTooltip(model, value, markersOf(params)) : "";
@@ -339,7 +341,7 @@ export function sessionPriceOption(model: SessionChartModel, palette: ChartPalet
         lineStyle: { color: palette.price, width: 1.5 }, itemStyle: { color: palette.price }, emphasis: { disabled: true } },
       // Exchange sessions behind everything; an invisible carrier series as in FreqUI.
       { id: "sessions", type: "scatter", symbol: "none", silent: true, data: [], tooltip: { show: false },
-        markArea: { silent: true, z: 0, label: { position: "insideTop", color: palette.muted, fontSize: 11, fontFamily: chartFont },
+        markArea: { silent: true, z: 0, label: { position: "insideTop", color: palette.muted, fontSize: 11, fontFamily: palette.font },
           data: model.sessions.map((band) => [
             { xAxis: band.from, name: band.kind === "day" ? "日盤" : "夜盤", itemStyle: { color: band.kind === "day" ? palette.bandDay : palette.bandNight } },
             { xAxis: band.to }]) } },
@@ -350,7 +352,7 @@ export function sessionPriceOption(model: SessionChartModel, palette: ChartPalet
         lineStyle: { color: palette.warn, width: 1.5, type: "solid" as const }, itemStyle: { color: palette.warn }, emphasis: { disabled: true },
         // The label rides the visible end of the line, so it stays on screen when zoomed.
         endLabel: { show: true, formatter: stopLabel, distance: -6, align: "right" as const, verticalAlign: stopLabelBelow ? "top" as const : "bottom" as const,
-          padding: [3, 0], color: palette.warn, fontWeight: 700, fontSize: 12, fontFamily: chartFont },
+          padding: [3, 0], color: palette.warn, fontWeight: 700, fontSize: 12, fontFamily: palette.font },
       }] : []),
       ...(model.signals.length ? [{
         id: "signals", name: "決策訊號", type: "scatter" as const, symbol: "triangle", symbolSize: 12, z: 6, itemStyle: { color: palette.accent },
@@ -368,15 +370,18 @@ export function sessionPriceOption(model: SessionChartModel, palette: ChartPalet
           symbolRotate: fill.effect === "entry" ? 0 : 180,
           symbolOffset: [0, fill.effect === "entry" ? "-50%" : "50%"],
           label: fill.effect === "exit" && fill.points !== null
-            // The label sits on the side with room: left of an exit late in the chart.
-            ? { show: true, position: (fill.at > (start + end) / 2 ? "left" : "right") as "left" | "right", distance: 6, formatter: pointsText(fill.points), fontWeight: 700, fontSize: 12, fontFamily: chartFont,
-              color: fill.points > 0 ? palette.pnlUp : fill.points < 0 ? palette.pnlDown : palette.muted, backgroundColor: palette.surface, padding: [2, 4] }
+            // The label sits beside the hanging pin, below the price line, on the side
+            // with room (left of an exit late in the chart), on the panel colour with a
+            // frame in the P&L colour so the line behind it never runs through the text.
+            ? { show: true, position: (fill.at > (start + end) / 2 ? "left" : "right") as "left" | "right", distance: 4, offset: [0, 16],
+              formatter: pointsText(fill.points), fontWeight: 700, fontSize: 12, fontFamily: palette.font,
+              color: pnlColor(palette, fill.points), backgroundColor: palette.panel, borderColor: pnlColor(palette, fill.points), borderWidth: 1, borderRadius: 2, padding: [2, 5] }
             : { show: false },
         })),
       })),
       pnlLine("pnl-up", pnl.up, palette.pnlUp),
       pnlLine("pnl-down", pnl.down, palette.pnlDown),
     ],
-    media: narrowMedia({ grid: [{ top: 76 }, {}] }),
+    media: narrowMedia({ grid: grids(narrowLayout) }),
   } as ChartOption;
 }
