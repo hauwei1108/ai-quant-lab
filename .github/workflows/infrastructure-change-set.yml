@@ -249,7 +249,8 @@ jobs:
             --execution-role "$EXECUTION_ROLE" --parameters-out "$RUNNER_TEMP/parameters.json" --expected-out "$RUNNER_TEMP/expected.json"
           printf 'name=gh-infra-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-      # Runs are serialized and only this workflow may create gh-infra-* change sets, so any found here is stale.
+      # The gh-infra- prefix is reserved for this workflow and runs are serialized, so any such change set that was
+      # never executed is stale. Failed executions stay as the record of what was attempted.
       - name: Remove change sets earlier runs left unexecuted
         env:
           NAME: ${{ steps.preflight.outputs.name }}
@@ -257,10 +258,10 @@ jobs:
           set -euo pipefail
           aws cloudformation list-change-sets --stack-name "$STACK_NAME" --output json |
             jq -r --arg name "$NAME" '.Summaries[] | select((.ChangeSetName | startswith("gh-infra-")) and .ChangeSetName != $name
-              and .ExecutionStatus != "EXECUTE_IN_PROGRESS" and .ExecutionStatus != "EXECUTE_COMPLETE") | .ChangeSetName' |
+              and (.ExecutionStatus == "AVAILABLE" or .ExecutionStatus == "UNAVAILABLE" or .ExecutionStatus == "OBSOLETE")) | .ChangeSetName' |
             while read -r stale; do
               aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$stale"
-              printf 'removed_stale_change_set=%s\n' "$stale"
+              printf 'removed_stale_change_set=%s\n' "$stale" | tee -a "$GITHUB_STEP_SUMMARY"
             done
 
       - name: Create the change set as the execution role
@@ -337,9 +338,11 @@ jobs:
           BUNDLE: ${{ steps.objects.outputs.bundle }}
         run: |
           set -euo pipefail
-          current_id=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --query ChangeSetId --output text)
-          current_state=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --query ExecutionStatus --output text)
-          test "$current_id" = "$ID" && test "$current_state" = AVAILABLE
+          # Separate commands: under errexit a failing test inside an && list would not stop the step.
+          current=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" \
+            --query '[ChangeSetId, ExecutionStatus]' --output json)
+          test "$(jq -r '.[0]' <<<"$current")" = "$ID"
+          test "$(jq -r '.[1]' <<<"$current")" = AVAILABLE
           aws cloudformation execute-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --disable-rollback
           printf 'executed=true\n' >> "$GITHUB_OUTPUT"
           status=UPDATE_IN_PROGRESS

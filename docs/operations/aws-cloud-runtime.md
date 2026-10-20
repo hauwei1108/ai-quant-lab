@@ -166,7 +166,10 @@ Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broke
   - `parameters`：要改的參數 JSON，其餘沿用現值。
 - **建置：** `build` job 沒有 OIDC 權限，負責跑檢查程式的測試、建置 Host bundle、放置 template，再以 artifact 交給 `change_set` job。`change_set` job 重驗 SHA，不安裝任何套件。
   - 參數改了 `HostControlBundleSHA256` 時，`execute` 只接受這次建置的 bundle；`dry-run` 可以預覽 S3 上已有的 bundle。
-- **建立與檢查：** template 與 bundle 以 SHA 命名上傳到 `infrastructure/templates/`／`infrastructure/host-control/`，不覆寫既有物件。接著以 CloudFormation 執行身分建立 `gh-infra-<run>-<attempt>`，之後每一步只認這次的 ChangeSetId。
+- **建立與檢查：** template 與 bundle 以 SHA 命名上傳到 `infrastructure/templates/`／`infrastructure/host-control/`，不覆寫既有物件。接著以 CloudFormation 執行身分建立 `gh-infra-<run>-<attempt>`。
+  - `gh-infra-` 前綴保留給 workflow，其他人建立的 change set 不得使用這個前綴。之前 run 留下、從未執行的同前綴 change set 會先被刪除。
+  - 所有呼叫都用 Stack 名稱加 change set 名稱。IAM 只在呼叫帶名稱時才看得到 `cloudformation:ChangeSetName`，用 ARN 呼叫會被拒絕（run 39346243278 實測）。
+  - `analyze` 與執行前都會核對這次 create 回傳的 ChangeSetId，不符就拒絕。
   - `deploy/aws/infrastructure-change-set.py` 的 `preflight` 檢查 Stack 狀態、參數，以及有沒有殘留的成對 Upgrade 請求。
   - `analyze` 逐列拒絕：
     - Live 資源或內容；
