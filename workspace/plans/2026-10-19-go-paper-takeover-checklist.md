@@ -13,7 +13,7 @@ Owner 改選直接安裝：先以只更換 Host bundle 的 change set 安裝 Go 
 - Source：`main` @ `07175ab0` 加上本分支的 heal-paper 修正（Runtime image 不受影響，只有 Host bundle 改變）
 - Host bundle SHA-256：`5063cef4e56d41bbdd6bf3d350fec690bdd215c7390378d33d7b40e5ebb4ffea`（`source_revision` `a6a02349e569ae81a0fe4814376a3e7aa208d0b168c5856236eb9cc95d71d2e3`，S3 `infrastructure/host-control/5063cef4….tar.gz`，本機連續兩次建置位元相同）
 - Runtime image（OCI index）：`681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:740f8fbd818be077beb8b1483db627c4a4ee07a326b0536697d8e0f143d9dfd4`（arm64 子映像 `sha256:8a851f615c03ac2d05746566d00d6447e52e496bd776ca686395322d9737fb75`）
-- 目標 Release ID：`paper-go-takeover-20261021-07175ab0`（2026-10-20 14:00 後準備，`starts_on` 為 2026-10-21；失敗後重來必須用新 ID）。原定的 `paper-go-takeover-20261020-07175ab0` 從未準備：10-19 22:01 走完 B5 後流程停下，10-20 日盤時間內 migrate 不允許，所以改在 10-20 14:00 後準備。Runtime image 不變。
+- 目標 Release ID：`paper-go-takeover-20261020-07175ab0`（`starts_on` 為 2026-10-20；失敗後重來必須用新 ID）。10-19 22:01 走完 B5 後流程停下，這個 ID 沒有準備；10-20 由 Owner 批准走當日暫停修復，11:08 準備、11:12 以 `paused-repair-2026-10-20` 切版（`docs/operations/aws-cloud-runtime.md`「當日暫停修復」）。Runtime image 不變。
 - Template：`07175ab0:deploy/aws/template.yaml`，SHA-256 `27dfd62143ca4e51d2201b3dd24f0d8a997ed4d07bf4ff820073cf8af878b510`，以 S3 `infrastructure/templates/27dfd621….yaml` 建立 change set
 - 切換前狀態（2026-10-19 15:07–15:43 實測）：Host bundle `28463d2f…`；host-broker digest `cb72d99b…`；Paper 容器以 `cb72d99b…` 健康執行（recovery release）；全部 Paper timers 停用（`safe_paused=true`）；Recovery Gate 存在；活動 Portfolio Context 不存在；Live stopped；`paper_was_active=false`；daily-review timer enabled／active；EC2 為 t4g.medium（Stack 參數仍是 t4g.small，本次不處理）
 
@@ -49,9 +49,16 @@ B3–B6 實測（時間為台北時間）：
 - B4：10-19 22:00 `verify-no-context` 為 `verified_no_context_gate_retained`（run 39264971937）。隔夜後 10-20 10:03 重跑結果相同（run 39356825149）：Gate 身分 `5be498ca…` 未變，部位、委託、未知委託都是 0，`reconciled=true`，`stale_broker_context_present=false`。
 - B5：10-19 22:01 `stale_context_removed`。
 - B6：Owner 看過 10-20 10:03 的原始結果後，在對話中說「批准解鎖」。10:09 `complete-no-context` 結果為 `recovery_completed_paused_no_context`、`gate_removed=true`、`watchdog_started=true`、`timers_enabled_active=false`（run 39357317430）。
-7. `paper-daily-prepare` 用新映像與 `source_release_id=paper-safety-20261016-26634aa5` 產生 `paper-go-takeover-20261021-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
+7. `paper-daily-prepare` 用新映像與 `source_release_id=paper-safety-20261016-26634aa5` 產生 `paper-go-takeover-20261020-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
 
 ## C. 切到新 Release 後（Owner 判定）
+
+B7 與 C1–C4 實測（2026-10-20，時間為台北時間）：
+- B7：11:08 `portfolio_candidate_prepared`，`starts_on=2026-10-20`，image `740f8fbd…`，5 個策略，`paper_changed=false`（run 39362736676）。
+- C1、C2：11:19 `paper-daily-migrate`（`object_key=paper-go-takeover-20261020-07175ab0/paused-repair-2026-10-20`）結果為 `portfolio_paper_configured`、`timers_enabled_active=true`，並記錄 `active_selector_rehearsal`（`decision_action=cash`，1 個候選因 FinMind HTTP 400 資料不可用）與 `regime_shadow_rehearsal`（Sideway／Normal，兩者都 match）（run 39363060948）。
+- C3、C4：11:21 `status` 顯示 host-broker digest `740f8fbd…`；`aiql-portfolio-paper-tick.timer` enabled／active，tick 服務 11:21 結束且 exit 0；舊 premarket、intraday、session、eod timer 都是 not-found；Paper healthy；Live stopped；review timer disabled（run 39363876062）。
+- C5：等待 Owner 判定後執行 `paper-review-enable`。
+
 
 1. `paper-daily-migrate` 結果 `portfolio_paper_configured`，Release／image 等於綁定，`timers_enabled_active=true`。
 2. 同 Runtime 演練證據存在：只帶 Release ID 的切版不論幾點都走 `active_selector_rehearsal` 與 `regime_shadow_rehearsal`。演練工具收到的設定檔路徑是 `/srv/aiql/paper/runtime/...`。
