@@ -13,7 +13,7 @@ Owner 改選直接安裝：先以只更換 Host bundle 的 change set 安裝 Go 
 - Source：`main` @ `07175ab0` 加上本分支的 heal-paper 修正（Runtime image 不受影響，只有 Host bundle 改變）
 - Host bundle SHA-256：`5063cef4e56d41bbdd6bf3d350fec690bdd215c7390378d33d7b40e5ebb4ffea`（`source_revision` `a6a02349e569ae81a0fe4814376a3e7aa208d0b168c5856236eb9cc95d71d2e3`，S3 `infrastructure/host-control/5063cef4….tar.gz`，本機連續兩次建置位元相同）
 - Runtime image（OCI index）：`681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:740f8fbd818be077beb8b1483db627c4a4ee07a326b0536697d8e0f143d9dfd4`（arm64 子映像 `sha256:8a851f615c03ac2d05746566d00d6447e52e496bd776ca686395322d9737fb75`）
-- 目標 Release ID：`paper-go-takeover-20261020-07175ab0`（2026-10-19 14:00 後準備，`starts_on` 為 2026-10-20；失敗後重來必須用新 ID）
+- 目標 Release ID：`paper-go-takeover-20261021-07175ab0`（2026-10-20 14:00 後準備，`starts_on` 為 2026-10-21；失敗後重來必須用新 ID）。原定的 `paper-go-takeover-20261020-07175ab0` 從未準備：10-19 22:01 走完 B5 後流程停下，10-20 日盤時間內 migrate 不允許，所以改在 10-20 14:00 後準備。Runtime image 不變。
 - Template：`07175ab0:deploy/aws/template.yaml`，SHA-256 `27dfd62143ca4e51d2201b3dd24f0d8a997ed4d07bf4ff820073cf8af878b510`，以 S3 `infrastructure/templates/27dfd621….yaml` 建立 change set
 - 切換前狀態（2026-10-19 15:07–15:43 實測）：Host bundle `28463d2f…`；host-broker digest `cb72d99b…`；Paper 容器以 `cb72d99b…` 健康執行（recovery release）；全部 Paper timers 停用（`safe_paused=true`）；Recovery Gate 存在；活動 Portfolio Context 不存在；Live stopped；`paper_was_active=false`；daily-review timer enabled／active；EC2 為 t4g.medium（Stack 參數仍是 t4g.small，本次不處理）
 
@@ -41,7 +41,13 @@ B1–B2 的證據已於 2026-10-19 16:00 取得，B3 起依修正版 Host bundle
 6. Owner 看過 4 的原始結果，在對話中明確說「批准解鎖」後，才送出 `complete-no-context`。送出前在對話中貼出解碼後的完整 JSON，`gate` 逐字取自 4 的結果。預期結果：`recovery_completed_paused_no_context`，`gate_present=false`，timers 仍停用。
 
 B4 到 B6 之間不要執行 deactivate、safe-close、portfolio-safety 等會 touch Gate 的動作，否則 Gate 身分會改變，解鎖會 fail closed。
-7. `paper-daily-prepare` 用新映像與 `source_release_id=paper-safety-20261016-26634aa5` 產生 `paper-go-takeover-20261020-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
+
+B3–B6 實測（時間為台北時間）：
+- B3：10-19 21:51 `status` 顯示 `5b8e9e8e…`；10-20 10:01 再以 `expected_host_bundle_sha256` 確認（run 39356680206）。
+- B4：10-19 22:00 `verify-no-context` 為 `verified_no_context_gate_retained`（run 39264971937）。隔夜後 10-20 10:03 重跑結果相同（run 39356825149）：Gate 身分 `5be498ca…` 未變，部位、委託、未知委託都是 0，`reconciled=true`，`stale_broker_context_present=false`。
+- B5：10-19 22:01 `stale_context_removed`。
+- B6：Owner 看過 10-20 10:03 的原始結果後，在對話中說「批准解鎖」。10:09 `complete-no-context` 結果為 `recovery_completed_paused_no_context`、`gate_removed=true`、`watchdog_started=true`、`timers_enabled_active=false`（run 39357317430）。
+7. `paper-daily-prepare` 用新映像與 `source_release_id=paper-safety-20261016-26634aa5` 產生 `paper-go-takeover-20261021-07175ab0` 的 `prepared.json`（schema 2，image 等於上方 index digest）。
 
 ## C. 切到新 Release 後（Owner 判定）
 
