@@ -77,10 +77,11 @@ func TestPortfolioProjectionMatchesPerDateLedgerFold(t *testing.T) {
 // Saturday, late (repair) ledger events, undecodable ledger payloads, a broken
 // Runtime chain, and a history without any ledger events.
 func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
-	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
-		t.Run(variant, func(t *testing.T) {
-			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
+	for _, name := range []string{"full", "no_ledger", "broken_chain", "full/cached", "no_ledger/cached", "broken_chain/cached"} {
+		t.Run(name, func(t *testing.T) {
+			variant, cached := strings.CutSuffix(name, "/cached")
+			reader := openEquivalenceReader(t, historyEquivalenceStore(t, variant), cached)
+			reference, err := reader.loadEvidenceUncached(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,13 +126,13 @@ func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
 	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
 		t.Run(variant, func(t *testing.T) {
 			reader := historyEquivalenceReader(t, variant)
-			full, err := reader.loadEvidence(context.Background(), "")
+			full, err := reader.loadEvidenceUncached(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			for day := time.Date(2026, 8, 24, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 26, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
 				date := day.Format(time.DateOnly)
-				daily, err := reader.loadEvidence(context.Background(), date)
+				daily, err := reader.loadEvidenceUncached(context.Background(), date)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -152,11 +153,11 @@ func TestProjectDayMatchesPerDateReference(t *testing.T) {
 	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
 		t.Run(variant, func(t *testing.T) {
 			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
+			reference, err := reader.loadEvidenceUncached(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			current, err := reader.loadEvidence(context.Background(), "")
+			current, err := reader.loadEvidenceUncached(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -396,6 +397,22 @@ func assertHistoryEvidenceInvariants(t *testing.T, handler http.Handler, variant
 
 func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 	t.Helper()
+	return openEquivalenceReader(t, historyEquivalenceStore(t, variant), false)
+}
+
+// equivalenceStore is a Runtime and Operation Log fixture on disk, with the
+// writer that produced it so tests can keep appending to it.
+type equivalenceStore struct {
+	root, runtimePath, operationPath string
+	writer                           *equivalenceWriter
+	now                              func() time.Time
+	// badTimestamps makes appendRound add a Runtime row whose created_at
+	// is not RFC 3339.
+	badTimestamps bool
+}
+
+func historyEquivalenceStore(t *testing.T, variant string) equivalenceStore {
+	t.Helper()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +439,13 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 		}
 		db.Close()
 	}
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: path, OperationLogDBPath: operationPath, RepositoryRoot: root, Now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }})
+	w.flushed()
+	return equivalenceStore{root: root, runtimePath: path, operationPath: operationPath, writer: w, now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }}
+}
+
+func openEquivalenceReader(t *testing.T, store equivalenceStore, cached bool) *Reader {
+	t.Helper()
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now, enableEvidenceCache: cached})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,10 +456,13 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 type equivalenceWriter struct {
 	t           *testing.T
 	selectorSHA string
-	events      []runtimeEvent
-	operations  []operationlog.Event
-	revision    uint64
-	state       multidaypaper.Ledger
+	// written counts the events already flushed, so appended event ids stay
+	// unique.
+	written    int
+	events     []runtimeEvent
+	operations []operationlog.Event
+	revision   uint64
+	state      multidaypaper.Ledger
 }
 
 func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
@@ -448,12 +474,18 @@ func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
 	return &equivalenceWriter{t: t, selectorSHA: hex.EncodeToString(digest[:])}
 }
 
+// flushed forgets the events and operations write has persisted.
+func (w *equivalenceWriter) flushed() {
+	w.written += len(w.events)
+	w.events, w.operations = nil, nil
+}
+
 func equivalenceAt(day, hour, minute int) time.Time {
 	return time.Date(2026, 9, day, hour, minute, 0, 0, taipei)
 }
 
 func (w *equivalenceWriter) raw(eventType, cycleID, payload string, at time.Time) {
-	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
+	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", w.written+len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
 }
 
 func (w *equivalenceWriter) event(eventType, cycleID string, payload any, at time.Time) {

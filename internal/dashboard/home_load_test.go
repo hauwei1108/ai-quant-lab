@@ -41,6 +41,11 @@ import (
 //	AIQL_DASHBOARD_LOAD_UNCAPPED_LIMIT=120s  deadline for the uncapped (direct Reader) measurement
 //	AIQL_DASHBOARD_LOAD_DIR=/path            keep generated fixtures between runs (default: t.TempDir)
 //	AIQL_DASHBOARD_LOAD_PROCS=1              GOMAXPROCS during the measurement (default 1)
+//	AIQL_DASHBOARD_LOAD_CACHE=1              serve from the Evidence cache (evidence_cache.go); a cold
+//	                                         line then times the first request and the heap it retains
+//	AIQL_DASHBOARD_LOAD_VERIFY=0             skip the fixture check (opsruntime Recover and two full
+//	                                         session observations, unbounded in memory); verify once
+//	                                         outside a memory-limited cgroup instead
 //
 // Timings are wall time on the test machine. The production container runs
 // with --cpus 0.5, so roughly double them, or run the compiled test binary in
@@ -149,14 +154,26 @@ func TestDashboardHomeLoad(t *testing.T) {
 				count := fixture.stats.ByType[name]
 				t.Logf("  %-44s %7d events, avg payload %5d B", name, count, fixture.stats.BytesByType[name]/count)
 			}
-			reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: fixture.runtimeDB, OperationLogDBPath: fixture.operationDB, RepositoryRoot: root, Now: func() time.Time { return homeLoadNow }})
+			cached := os.Getenv("AIQL_DASHBOARD_LOAD_CACHE") == "1"
+			emptyHeap := liveHeapAfterGC()
+			reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: fixture.runtimeDB, OperationLogDBPath: fixture.operationDB, RepositoryRoot: root, Now: func() time.Time { return homeLoadNow }, enableEvidenceCache: cached})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer reader.Close()
-			verifyHomeLoadFixture(t, fixture, reader)
+			if os.Getenv("AIQL_DASHBOARD_LOAD_VERIFY") != "0" {
+				verifyHomeLoadFixture(t, fixture, reader)
+			}
 			routes := homeLoadRoutes(homeLoadToday.Format(time.DateOnly))
 			handler := Handler(reader)
+			if cached {
+				// The first request builds the generation (Runtime chain and,
+				// for a history route, the Operation Log); the routes below are
+				// then served warm.
+				result := serveHomeLoad(handler, homeLoadRoute{name: "cold", path: "/history/bounds"})
+				retained := liveHeapAfterGC()
+				t.Logf("cold     bounds         status=%d elapsed=%8s alloc=%7.1f MiB; live heap after GC %.1f MiB (+%.1f MiB over the empty Reader)", result.status, result.elapsed.Round(time.Millisecond), float64(result.alloc)/(1<<20), float64(retained)/(1<<20), (float64(retained)-float64(emptyHeap))/(1<<20))
+			}
 			if modes["serial"] {
 				for _, route := range routes {
 					result := serveHomeLoad(handler, route)
@@ -295,6 +312,14 @@ func serveHomeLoad(handler http.Handler, route homeLoadRoute) homeLoadResult {
 	elapsed := time.Since(started)
 	runtime.ReadMemStats(&after)
 	return homeLoadResult{route: route.name, status: response.Code, elapsed: elapsed, alloc: after.TotalAlloc - before.TotalAlloc, bytes: response.Body.Len()}
+}
+
+// liveHeapAfterGC is the heap still reachable after a full collection.
+func liveHeapAfterGC() uint64 {
+	runtime.GC()
+	samples := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(samples)
+	return samples[0].Value.Uint64()
 }
 
 // sampleHeap tracks the live heap without stopping the world; the returned

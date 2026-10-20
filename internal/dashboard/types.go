@@ -37,6 +37,14 @@ type Config struct {
 	// Config, so a Reader reopened after a failure queues behind requests
 	// still running on the previous one. Open makes a private one otherwise.
 	evidenceSlots chan struct{}
+	// enableEvidenceCache serves Runtime and Operation Log Evidence from a
+	// verified generation kept across requests (evidence_cache.go) instead of
+	// reading and verifying every row per request. It is off by default.
+	enableEvidenceCache bool
+	// evidenceCache, when set, is shared by every Reader opened from this
+	// Config, like evidenceSlots, so a reopened Reader keeps the verified
+	// generation. Open makes a private one when the cache is enabled.
+	evidenceCache *evidenceCache
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.

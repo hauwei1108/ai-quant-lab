@@ -51,15 +51,11 @@ type strategyUse struct {
 // persisted Runtime or Operation Log evidence. It deliberately does not
 // infer market-open dates or manufacture zero-value days.
 func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoryBoundsResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoryBoundsResponse{}, err
-	}
 	dates := snapshot.observedDates()
 	meta := snapshot.boundsMeta(dates)
 	return HistoryBoundsResponse{
@@ -75,15 +71,11 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 // account drawdown are intentionally absent from this contract because the
 // current Runtime has no such Evidence contract.
 func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalPerformanceResponse{}, err
-	}
 	return r.historicalPerformance(ctx, snapshot, request)
 }
 
@@ -214,15 +206,11 @@ func performanceUnknownFields(metrics PerformanceMetrics) []string {
 // in the requested inclusive date range. Pagination limits the response but
 // total_records remains the count of the filtered range.
 func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (HistoricalTradesResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalTradesResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalTradesResponse{}, err
-	}
 	return r.historicalTrades(ctx, snapshot, request)
 }
 
@@ -267,15 +255,11 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 		// copies, which can differ from what Paper runs; report unavailable instead.
 		return HistoricalStrategiesResponse{}, fmt.Errorf("%w: strategy configuration", ErrDatabaseUnavailable)
 	}
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalStrategiesResponse{}, err
-	}
 	return r.historicalStrategies(ctx, snapshot, request)
 }
 
@@ -401,15 +385,11 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 // separate from Overview-facing responses so internal error codes and source
 // details remain an Operations concern.
 func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
 	return r.historicalOperations(ctx, snapshot, request)
 }
 
@@ -451,15 +431,11 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalDayResponse{}, err
-	}
 	return r.historicalDay(ctx, snapshot, date)
 }
 
