@@ -58,9 +58,20 @@ const notices = [
 for (const notice of notices) {
   if (!scriptText.includes(notice)) throw new Error("dashboard.js lost the third-party license notice: " + notice);
 }
-// Tree-shaking guard besides the size budget: only the registered chart types may be present.
-for (const unused of ["series.bar", "series.pie", "series.candlestick", "series.heatmap", "series.graph", "series.map"]) {
-  if (scriptText.includes(unused)) throw new Error("dashboard.js bundles an ECharts chart type that is not used: " + unused);
+// Tree-shaking guard besides the size budget: the ECharts series and components in the
+// bundle must be exactly the ones src/charts/echarts.ts registers. Each registered model
+// and view keeps its type string (`X.type="dataZoom.slider"`) through minification.
+const registeredEcharts = [
+  "series.bar", "series.line", "series.scatter", "grid", "xAxis", "yAxis", "tooltip", "axisPointer",
+  "legend.plain", "dataZoom", "dataZoom.inside", "dataZoom.slider", "marker", "markArea",
+];
+const optionalEcharts = /^(series\..+|legend.*|dataZoom.*|mark.+|marker|toolbox.*|visualMap.*|brush|timeline.*|title|dataset|graphic|calendar|polar|radiusAxis|angleAxis|radar|geo|parallel.*|singleAxis|aria|matrix|thumbnail)$/;
+const bundledEcharts = new Set([...scriptText.matchAll(/(?:\.|static )type="([A-Za-z.]+)"/g)].map((match) => match[1]).filter((type) => optionalEcharts.test(type) || registeredEcharts.includes(type)));
+for (const type of registeredEcharts) {
+  if (!bundledEcharts.has(type)) throw new Error("dashboard.js is missing a registered ECharts feature: " + type);
+}
+for (const type of bundledEcharts) {
+  if (!registeredEcharts.includes(type)) throw new Error("dashboard.js bundles an ECharts feature that is not registered for use: " + type);
 }
 
 for (const name of required) {
