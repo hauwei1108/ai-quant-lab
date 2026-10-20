@@ -249,6 +249,21 @@ jobs:
             --execution-role "$EXECUTION_ROLE" --parameters-out "$RUNNER_TEMP/parameters.json" --expected-out "$RUNNER_TEMP/expected.json"
           printf 'name=gh-infra-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
+      # The gh-infra- prefix is reserved for this workflow and runs are serialized, so any such change set that was
+      # never executed is stale. Failed executions stay as the record of what was attempted.
+      - name: Remove change sets earlier runs left unexecuted
+        env:
+          NAME: ${{ steps.preflight.outputs.name }}
+        run: |
+          set -euo pipefail
+          aws cloudformation list-change-sets --stack-name "$STACK_NAME" --output json |
+            jq -r --arg name "$NAME" '.Summaries[] | select((.ChangeSetName | startswith("gh-infra-")) and .ChangeSetName != $name
+              and (.ExecutionStatus == "AVAILABLE" or .ExecutionStatus == "UNAVAILABLE" or .ExecutionStatus == "OBSOLETE")) | .ChangeSetName' |
+            while read -r stale; do
+              aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$stale"
+              printf 'removed_stale_change_set=%s\n' "$stale" | tee -a "$GITHUB_STEP_SUMMARY"
+            done
+
       - name: Create the change set as the execution role
         id: create
         env:
@@ -264,10 +279,11 @@ jobs:
             --role-arn "$EXECUTION_ROLE" --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --description "Infrastructure $MODE of $EXPECTED_SHA (run $GITHUB_RUN_ID)" --query Id --output text)
           printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
-          # Every later call uses this exact ARN: a same-name change set recreated by anyone else has another ID.
+          # IAM sees the change set name only when calls name it, so calls use stack and name; analyze and execute
+          # then require this exact ChangeSetId, so a same-name change set recreated by anyone else is refused.
           [[ "$id" =~ ^arn:aws:cloudformation:[a-z0-9-]+:[0-9]{12}:changeSet/${NAME}/[0-9a-f-]{36}$ ]]
-          if ! aws cloudformation wait change-set-create-complete --change-set-name "$id"; then
-            reason=$(aws cloudformation describe-change-set --change-set-name "$id" --query StatusReason --output text)
+          if ! aws cloudformation wait change-set-create-complete --stack-name "$STACK_NAME" --change-set-name "$NAME"; then
+            reason=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --query StatusReason --output text)
             case "$reason" in
               *"didn't contain changes"*|*"No updates are to be performed"*)
                 printf 'no_changes=true\n' >> "$GITHUB_OUTPUT"
@@ -285,7 +301,8 @@ jobs:
           ID: ${{ steps.create.outputs.id }}
         run: |
           set -euo pipefail
-          aws cloudformation describe-change-set --change-set-name "$ID" --include-property-values --output json >"$RUNNER_TEMP/change-set.json"
+          aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --include-property-values \
+            --output json >"$RUNNER_TEMP/change-set.json"
           python -B deploy/aws/infrastructure-change-set.py analyze --change-set "$RUNNER_TEMP/change-set.json" \
             --expected "$RUNNER_TEMP/expected.json" --change-set-name "$NAME" --change-set-id "$ID" \
             --execution-role "$EXECUTION_ROLE" --github-prefix "$GITHUB_PREFIX" >"$RUNNER_TEMP/analysis.json"
@@ -300,9 +317,9 @@ jobs:
           ID: ${{ steps.create.outputs.id }}
         run: |
           set -euo pipefail
-          aws cloudformation delete-change-set --change-set-name "$ID"
+          aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME"
           for attempt in $(seq 1 30); do
-            if ! aws cloudformation describe-change-set --change-set-name "$ID" >/dev/null 2>"$RUNNER_TEMP/gone.err"; then
+            if ! aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" >/dev/null 2>"$RUNNER_TEMP/gone.err"; then
               grep -q ChangeSetNotFound "$RUNNER_TEMP/gone.err"
               printf 'dry_run=created_analyzed_deleted change_set=%s\n' "$NAME" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
@@ -321,7 +338,12 @@ jobs:
           BUNDLE: ${{ steps.objects.outputs.bundle }}
         run: |
           set -euo pipefail
-          aws cloudformation execute-change-set --change-set-name "$ID" --disable-rollback
+          # Separate commands: under errexit a failing test inside an && list would not stop the step.
+          current=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" \
+            --query '[ChangeSetId, ExecutionStatus]' --output json)
+          test "$(jq -r '.[0]' <<<"$current")" = "$ID"
+          test "$(jq -r '.[1]' <<<"$current")" = AVAILABLE
+          aws cloudformation execute-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --disable-rollback
           printf 'executed=true\n' >> "$GITHUB_OUTPUT"
           status=UPDATE_IN_PROGRESS
           for attempt in $(seq 1 450); do
@@ -347,9 +369,7 @@ jobs:
           ID: ${{ steps.create.outputs.id }}
         run: |
           set -euo pipefail
-          target=(--change-set-name "$ID")
-          if test -z "$ID"; then target=(--stack-name "$STACK_NAME" --change-set-name "$NAME"); fi
-          if ! aws cloudformation delete-change-set "${target[@]}" 2>"$RUNNER_TEMP/cleanup.err"; then
+          if ! aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" 2>"$RUNNER_TEMP/cleanup.err"; then
             grep -q ChangeSetNotFound "$RUNNER_TEMP/cleanup.err"
           fi
 

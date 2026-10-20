@@ -482,8 +482,21 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
                       'test "$GITHUB_SHA" = "$EXPECTED_SHA"', 'test "$head" = "$EXPECTED_SHA"',
                       '--role-arn "$EXECUTION_ROLE"', "--disable-rollback", "--include-property-values",
                       "infrastructure-change-set.py preflight", "infrastructure-change-set.py analyze",
-                      "printf 'name=gh-infra-%s-%s\\n'", "--if-none-match '*'", 'execute-change-set --change-set-name "$ID"'):
+                      "printf 'name=gh-infra-%s-%s\\n'", "--if-none-match '*'", '--change-set-id "$ID"',
+                      '''test "$(jq -r '.[0]' <<<"$current")" = "$ID"''',
+                      '''test "$(jq -r '.[1]' <<<"$current")" = AVAILABLE''',
+                      'execute-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --disable-rollback'):
             self.assertIn(check, text)
+        # Under errexit only the last command of an && list stops the step, so a guard written as `test a && test b`
+        # would let execute run on a wrong ID.
+        self.assertIsNone(re.search(r"^\s*test [^\n]*&&", text, re.M))
+        # IAM evaluates cloudformation:ChangeSetName only when a call names the change set (observed in run 39346243278),
+        # so no change set call may address it by ARN alone.
+        self.assertIsNone(re.search(r'--change-set-name "\$(?:ID|id)"', text))
+        calls = re.findall(r"aws cloudformation (?:wait change-set-create-complete|(?:describe|delete|execute)-change-set)[^\n]*", text)
+        self.assertGreaterEqual(len(calls), 7)
+        for call in calls:
+            self.assertIn('--stack-name "$STACK_NAME"', call)
         for forbidden in ("secrets.", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "--template-body", "update-stack",
                           "delete-stack", "continue-update-rollback", "rollback-stack", "cancel-update-stack",
                           "set-stack-policy", "update-termination-protection", "send-command", "pull_request", "workflow_call"):
