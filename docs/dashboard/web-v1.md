@@ -7,10 +7,19 @@ or activate Paper/Live.
 
 ## Shell, routes and display settings
 
-The page is a FreqUI-style shell: top bar (brand, a persistent
-"PAPER · SIMULATION" badge, refresh, logout, navigation) over a fixed 12-column
-grid that is 6 columns under 980px and 1 column under 640px. The layout is not
-draggable and has no control buttons.
+The page is a FreqUI-style shell over a fixed 12-column grid that is 6 columns
+under 980px and 1 column under 640px. The layout is not draggable and has no
+control buttons. The teal navbar is one 50px row and sticky at every width, so the
+"PAPER · SIMULATION" badge (the only Paper/Live cue; both modes use the same teal)
+never scrolls off the screen. From 1366px it holds the wordmark, the badge, five
+text links, the theme icon, the status pill (state · event time · read time ·
+Runtime UNKNOWN), "每分鐘自動更新", ↻ and the AQ ▾ menu (settings, logout). Narrower
+laptops move the Runtime part, the auto-refresh note and then (under 1200px) the
+event time into the AQ menu. Under 980px the links become a fixed bottom bar of
+icons and the top row keeps the wordmark, the badge, the short status, ↻ and ≡;
+on phones the status pill is a row under it that scrolls away. Status lights are
+never green: teal, amber, orange or grey (the navbar's lights keep their dark-theme
+colours in both themes, since the bar is teal in both).
 
 Go serves the page only at `/`, so routes are URL hashes and only the active
 route's page is mounted: `#/` (today), `#/day/YYYY-MM-DD`, `#/performance`,
@@ -35,35 +44,103 @@ browser check runs the production bundle under that exact policy.
 `internal/dashboard/web/` is the committed build output. `node scripts/dashboard.mjs
 check` fails if it differs from a fresh build; regenerate it with
 `node scripts/dashboard.mjs build`. The artifact stays exactly `index.html`,
-`dashboard.js` and `dashboard.css`; `dashboard.js` has a 1,100,000 byte budget and
-must keep the ECharts Apache-2.0 notice.
+`dashboard.js` and `dashboard.css`; `dashboard.js` has a 1,100,000 byte budget,
+must keep the ECharts Apache-2.0 notice, and must bundle exactly the ECharts series
+and components that `src/charts/echarts.ts` registers (bar, line, scatter, grid,
+tooltip with its axis pointer, plain legend, inside and slider data zoom, mark area).
+
+Every chart uses FreqUI's frame (`src/charts/options/frame.ts`): the time or date
+axis on top, the value axis on the right with whole-number ticks and solid grid
+lines, a crosshair with value labels, a legend at the top right and a grouped
+richText tooltip. Only the price chart zooms (mouse wheel plus a slider
+underneath); the performance charts are small panels without zoom. The minute
+refresh and a theme change keep the viewer's zoom (`src/charts/zoom.ts`); another
+date starts from the full view. The chart element's `data-zoom` attribute names the
+window shown.
 
 ## Current pages
 
-- Trading overview combines the former Overview and Trading Session pages:
-  daily execution result and cause, last verified position/time, realized and
-  unrealized P&L, available complete trades, observation counts, accepted
-  Regime/Selector choice, final execution decision and separate intraday AI
-  advice. Selector choice and final execution are distinct: a selected strategy
-  can still remain cash when its frozen Signal gate has no eligible signal.
-  Price charts appear only when observations exist. Order on the page: status,
-  position, P&L and system summary first, then Decision, Stage Timeline, Risk,
-  orders/fills, the intraday price chart, Performance and Recent Trades;
-  Paper session evidence and the daily review follow.
-- Performance presents evidenced net realized P&L, costs, realized-P&L drawdown,
-  complete/partial trade counts and daily observation counts. Win rate,
-  profit factor and average wins/losses use known fees. This is not account
-  equity, account return, or an equity-based Sharpe ratio.
-- Trades shows observed fields and missing fields without promoting partial
-  records to complete trades. Exit price never falls back to entry price.
-- Strategy research shows the deployed version's library definitions/current
-  lifecycle state, Paper statistics, and the latest retained Development
-  research summaries. Research product, sample, cost assumptions and point units
-  are separate from Paper TWD results. No comparison grants trading eligibility.
-- Logs (`#/logs`, still the `/history/operations` data) is the technical drill-down, including failed input preparation
-  and session events. Daily selection acceptance, deterministic Regime audit and
-  broker P&L observation are visible without renaming their append-only source
-  events. Safety reconciliation is distinct from daily completion.
+- Trading overview (`#/`, `#/day/<date>`) has FreqUI's trade-page layout
+  (2026-10-20 Owner decision `workspace/decisions/2026-10-20-dashboard-frequi-layout.md`).
+  The left 3 columns (4 under 1280px) are 總覽: the window's height, staying in
+  view while the right column scrolls, its content scrolling inside.
+  Its top is four bold status lines, the first things on the page (2026-08-28
+  decision 5): the day's run result and cause, the last reconciled position and
+  its time, the day's net P&L with realized/fees/unrealized and the one-line P&L
+  evidence, and the system state with its reasons and Host/Gate UNKNOWN. Below
+  are tabs: 今日 (當日 for another date; default) with the decision (final
+  execution, Selector choice, TX Regime whose confidence is labelled as not a
+  win probability; AI advice, rationales and the frozen candidates under
+  展開), the vertical stage timeline and four performance rows for the Paper
+  period; 交易日 with the date picker and the recorded days (net P&L tags, the
+  selected day teal, a click switches the page); 風險 with the system-level
+  limits only (contracts, daily loss, EOD flat, broker connection); 覆盤 with
+  the Paper day/night evidence and the daily review; 一般 with the mode,
+  strategy version, contract, Paper period and data sources. The right 9 (8)
+  columns are the price chart (viewport height − 56, at least 640px, on a day
+  without marks too), 目前部位 (250px; UNKNOWN, an unverified zero, a reconciled
+  zero and an open position are distinct: only a reconciled zero is 空手, and an
+  unverified one reads "0 口 · 未核對，不能當成空手" in the pill, the tab title
+  "(—)" and the panel; a frame narrower than the table shows cells as cards),
+  交易明細 (300px: 一般 | 停損 with the distance to the stop | 委託 [n], opening on
+  the date's newest trade, else the open position) and 最近交易 (300px, the date's
+  trades, five rows, "全部 →"). When the day or night session recorded a Risk
+  refusal, the run line names it and its reason (風控原因（日盤）：…) without
+  opening a tab. Recent trades are the selected date's: a cross-day list
+  would add a fifth full history read to every home refresh. Under 980px both
+  columns take the full row; phones show 總覽, the chart (360px), the position
+  card and the last three trade cards, and a trade opens its detail as a
+  dialog. UNKNOWN, — and each one-line evidence status are always visible;
+  longer explanations open from ⓘ (a button with aria-expanded; click, tap,
+  Enter or Space, Escape closes). Selector choice and final execution are
+  distinct: a selected strategy can still remain cash when its frozen Signal
+  gate has no eligible signal.
+  The price chart pane always shows its toolbar (strategy version, contract,
+  decision-signal and fill counts). It draws the 60-second marks recorded while a
+  position is held, breaking the line where marks are more than 2 minutes apart;
+  the decision signal as a teal ▲ (long) or ▼ (short); fills as blue (long) or
+  purple (short) pins, an exit labelled with its signed gross points; the stop as
+  an amber solid line from the entry; holding and day/night session shading; and a
+  sub-chart of broker-reported unrealized P&L, where 0 may mean the broker did not
+  report; it is a 90px strip under the main chart. An exit's points label sits on
+  the panel colour in a frame of its P&L colour, beside the pin. A position carried
+  in from an earlier day is named in the toolbar ("進場 … @ price（不在本日圖內）").
+  A date without marks keeps the full pane and shows one centred line instead of a
+  chart.
+- Performance (`#/performance`, FreqUI's Dashboard) has a toolbar with the period
+  and its day counts. The left 8 columns are the summary as "name: value" rows
+  (evidenced net realized P&L, costs, realized-P&L drawdown, complete/partial trade
+  counts, daily observation counts; win rate, profit factor and average wins/losses
+  use known fees; this is not account equity, account return or an equity-based
+  Sharpe ratio), the period's trades (10 a page) and the per-day table. The right
+  4 columns are the P&L trend (line over grey trade-count bars; 日 only, 週 and 月
+  need Phase 2a), the cumulative step line and two Phase 2a placeholders. The
+  cumulative line runs across weekends (TAIFEX never trades then) and breaks at a
+  weekday without reliable P&L; when the broker reports an unrealized P&L a dotted
+  tail adds it. Phones show the summary and both charts first, then five trades
+  and seven days ("顯示全部" for the rest).
+- Trades (`#/trades`): the trades (20 a page) in 8 columns and the selected
+  trade's detail in 4, both ending at the bottom of the window. Observed and
+  missing fields are shown without promoting partial records to complete trades;
+  a record without an exit reads "未記錄出場" rather than passing for a closed
+  trade, and a partial record that lists no missing field says "未列出". Exit price
+  never falls back to entry price. The detail's orders are the trade's own (inside
+  its entry-to-exit window) and say so when others of the day are left out. The
+  selected trade's day is read again every minute only when it is today. On phones
+  a trade is a two-line card and opens the detail as a dialog.
+- Strategy research (`#/strategies`) shows the deployed version's library
+  definitions/current lifecycle state, Paper statistics, and the latest retained
+  Development research summaries in FreqUI's selector layout (list 3 columns, rules
+  and Paper 5 + 4, backtests 9). Research product, sample, cost assumptions and
+  point units are separate from Paper TWD results. No comparison grants trading
+  eligibility.
+- Logs (`#/logs`, still the `/history/operations` data) is FreqUI's log viewer:
+  one monospace frame ending at the bottom of the window (a fixed frame on phones),
+  oldest first and scrolled to the newest, failures orange. It is the technical
+  drill-down, including failed input preparation and session events. Daily
+  selection acceptance, deterministic Regime audit and broker P&L observation are
+  visible without renaming their append-only source events. Safety reconciliation
+  is distinct from daily completion.
 
 ## Freshness and outcome
 

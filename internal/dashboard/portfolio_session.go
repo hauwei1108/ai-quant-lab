@@ -55,6 +55,13 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 	unknown := func(code string) (paperday.PortfolioSessionObservation, error) {
 		return paperday.ObservePortfolioSession(now, opsruntime.PortfolioSessionEvidence{TradingDate: day, Session: session, ObservedAt: now, SelectionAction: "not_observed", CashCategory: "unknown", DecisionReason: "not_observed", Unknowns: []string{code}, LiveEffect: "none"}, nil), nil
 	}
+	// The read-only Store verifies the whole Runtime chain for every session
+	// observation, so it shares the Evidence slot with the history projections.
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return paperday.PortfolioSessionObservation{}, err
+	}
+	defer release()
 	store, err := opsruntime.OpenReadOnly(ctx, r.runtimeDBPath)
 	if err != nil {
 		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable

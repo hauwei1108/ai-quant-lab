@@ -54,6 +54,8 @@ export interface HomeData {
   day: HistoricalDayResponse;
   performance: HistoricalPerformanceResponse | null;
   sessions: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
+  // A Paper session read failed, so the day's Risk refusal (only in the sessions) is unknown.
+  sessionReadFailed: boolean;
 }
 
 // The day response is required; the other reads degrade to null (shown as unknown).
@@ -71,6 +73,7 @@ async function loadHome(tradingDate: string, signal: AbortSignal): Promise<HomeD
     day: day.value,
     performance: settled(performance),
     sessions: { day: settled(daySession), night: settled(nightSession) },
+    sessionReadFailed: daySession.status === "rejected" || nightSession.status === "rejected",
   };
 }
 
@@ -78,20 +81,32 @@ export function useHomeData(tradingDate: string, refreshNonce: number): AsyncSta
   return useRemote((signal) => loadHome(tradingDate, signal), [tradingDate, refreshNonce], tradingDate);
 }
 
-export function usePerformanceData(
-  range: HistoryRange,
-  from: string,
-  to: string,
-  refreshNonce: number,
-): AsyncState<HistoricalPerformanceResponse> {
-  return useRemote(
-    (signal) => loadPerformance(range, range === "custom" ? from : undefined, range === "custom" ? to : undefined, signal),
-    [range, from, to, refreshNonce],
-  );
+export interface PerformanceData {
+  performance: HistoricalPerformanceResponse;
+  /** The closed trades of the same period; null when only that read failed (shown as such, not as no trades). */
+  trades: HistoricalTradesResponse | null;
+}
+
+// The performance response is required; the closed-trades table degrades to its own failure line.
+async function loadPerformancePage(range: HistoryRange, from: string | undefined, to: string | undefined, signal: AbortSignal): Promise<PerformanceData> {
+  const [performance, trades] = await Promise.allSettled([loadPerformance(range, from, to, signal), loadTrades(range, from, to, undefined, signal)]);
+  if (performance.status === "rejected") throw performance.reason;
+  return { performance: performance.value, trades: trades.status === "fulfilled" ? trades.value : null };
+}
+
+export function usePerformanceData(range: HistoryRange, from: string, to: string, refreshNonce: number): AsyncState<PerformanceData> {
+  const custom = range === "custom";
+  return useRemote((signal) => loadPerformancePage(range, custom ? from : undefined, custom ? to : undefined, signal), [range, from, to, refreshNonce]);
 }
 
 export function useTradesData(range: HistoryRange, strategyID: string, refreshNonce: number): AsyncState<HistoricalTradesResponse> {
   return useRemote((signal) => loadTrades(range, undefined, undefined, strategyID, signal), [range, strategyID, refreshNonce]);
+}
+
+// The trading day of the trade selected on the trades page: its session holds the stop
+// and the orders. Nothing is read until a trade is selected.
+export function useTradeDayData(tradingDate: string | null, refreshNonce: number): AsyncState<HistoricalDayResponse | null> {
+  return useRemote((signal) => (tradingDate ? loadDay(tradingDate, signal) : Promise.resolve(null)), [tradingDate, refreshNonce], tradingDate ?? "");
 }
 
 export function useStrategiesData(range: HistoryRange, refreshNonce: number): AsyncState<HistoricalStrategiesResponse> {

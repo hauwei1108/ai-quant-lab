@@ -43,6 +43,7 @@ func NewLazyReader(config Config, retry time.Duration, log io.Writer) (*LazyRead
 	if now == nil {
 		now = time.Now
 	}
+	config.evidenceSlots = make(chan struct{}, evidenceAcquisitionSlots)
 	return &LazyReader{config: config, retry: retry, now: now, log: log}, nil
 }
 

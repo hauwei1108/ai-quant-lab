@@ -619,6 +619,10 @@ sleep() { return 0; }
         self.assertIn("--env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com", runner)
         self.assertIn("--env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3", runner)
         self.assertIn("--env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3", runner)
+        # The Go heap is held under the 256 MiB container limit, leaving room for
+        # SQLite and runtime memory outside it, so GC tightens before an OOM kill.
+        self.assertIn("--memory 256m", runner)
+        self.assertIn("--env GOMEMLIMIT=192MiB", runner)
         self.assertIn("--mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly", runner)
         self.assertIn('/usr/local/bin/aiql-host container-name paper', runner)
         self.assertIn('sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)', runner)

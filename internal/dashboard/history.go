@@ -51,6 +51,11 @@ type strategyUse struct {
 // persisted Runtime or Operation Log evidence. It deliberately does not
 // infer market-open dates or manufacture zero-value days.
 func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoryBoundsResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoryBoundsResponse{}, err
@@ -70,10 +75,19 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 // account drawdown are intentionally absent from this contract because the
 // current Runtime has no such Evidence contract.
 func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoricalPerformanceResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
 	}
+	return r.historicalPerformance(ctx, snapshot, request)
+}
+
+func (r *Reader) historicalPerformance(ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalPerformanceResponse, error) {
 	window, err := r.resolveHistoryWindow(snapshot, request)
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
@@ -200,10 +214,19 @@ func performanceUnknownFields(metrics PerformanceMetrics) []string {
 // in the requested inclusive date range. Pagination limits the response but
 // total_records remains the count of the filtered range.
 func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (HistoricalTradesResponse, error) {
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoricalTradesResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalTradesResponse{}, err
 	}
+	return r.historicalTrades(ctx, snapshot, request)
+}
+
+func (r *Reader) historicalTrades(ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalTradesResponse, error) {
 	window, err := r.resolveHistoryWindow(snapshot, request)
 	if err != nil {
 		return HistoricalTradesResponse{}, err
@@ -244,10 +267,19 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 		// copies, which can differ from what Paper runs; report unavailable instead.
 		return HistoricalStrategiesResponse{}, fmt.Errorf("%w: strategy configuration", ErrDatabaseUnavailable)
 	}
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoricalStrategiesResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
+	return r.historicalStrategies(ctx, snapshot, request)
+}
+
+func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalStrategiesResponse, error) {
 	window, err := r.resolveHistoryWindow(snapshot, request)
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
@@ -369,10 +401,19 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 // separate from Overview-facing responses so internal error codes and source
 // details remain an Operations concern.
 func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoricalOperationsResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
 	}
+	return r.historicalOperations(ctx, snapshot, request)
+}
+
+func (r *Reader) historicalOperations(ctx context.Context, snapshot evidenceSnapshot, request HistoryRequest) (HistoricalOperationsResponse, error) {
 	window, err := r.resolveHistoryWindow(snapshot, request)
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
@@ -410,10 +451,19 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return HistoricalDayResponse{}, err
+	}
+	defer release()
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
+	return r.historicalDay(ctx, snapshot, date)
+}
+
+func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, date string) (HistoricalDayResponse, error) {
 	data := snapshot.forDate(date)
 	today, position, pnl, timeline, system := composeDailyViews(data)
 	session := data.tradingSession(pnl)
@@ -510,22 +560,24 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 			schedules = append(schedules, schedule)
 		}
 	}
-	operations := make([]operationEvent, 0)
-	for _, event := range s.operationEvents {
-		if operationEventDate(event) == date {
-			operations = append(operations, event)
-		}
+	index := s.evidenceIndex()
+	if s.canceled() {
+		return dashboardData{}
+	}
+	operations := make([]operationEvent, 0, len(index.operationsByDate[date]))
+	for _, position := range index.operationsByDate[date] {
+		operations = append(operations, s.operationEvents[position])
 	}
 	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	data.agent = extractAgentData(ctx, s.runtimeEvents, operations, date)
+	data.agent = extractAgentDataFrom(ctx, s.dayRuntimeEvents(index, date), operations, date, index.portfolio)
 	if s.canceled() {
 		return dashboardData{}
 	}
-	data.selection = dailySelection(ctx, s.runtimeEvents, date, s.repositoryRoot)
+	data.selection = dailySelection(ctx, s.selectionEvents(index, date), date, s.repositoryRoot)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	if s.cache != nil && !s.canceled() {
@@ -1050,12 +1102,14 @@ func (s evidenceSnapshot) cycleDate(cycleID string, at *time.Time) string {
 }
 
 func (s evidenceSnapshot) projectDay(date string, rows []HistoricalTrade) historyDayProjection {
-	data := s.forDate(date)
 	verified, partial := countTradeCompleteness(rows)
 	projection := historyDayProjection{date: date, status: HistoryDataEmpty, message: "這段期間沒有可用資料", trades: rows}
+	// A date without persisted Evidence stays empty; it never needs the
+	// per-date projection (weekends and holidays in range=all).
 	if !s.hasObservedDate(date) {
 		return projection
 	}
+	data := s.forDate(date)
 	projection.status = HistoryDataComplete
 	projection.message = "資料完整"
 	if partial > 0 || !s.runtimeChainValid || !s.operationAvailable {
