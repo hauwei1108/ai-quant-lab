@@ -13,7 +13,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const frontend = join(root, "frontend");
 const require = createRequire(join(frontend, "package.json"));
 
-export const dashboardInputs = ["frontend", "internal/dashboard", "cmd/aiql-dashboard", "internal/operationlog", "internal/opsruntime", "tools/ops/migrations", "strategies", "scripts/dashboard.mjs", "scripts/dashboard.test.mjs", ".github/workflows", "deploy/container/Dockerfile", "deploy/host/aiql-dashboard-paper-run", "deploy/host/aiql-dashboard.service", "go.mod", "go.sum"];
+export const dashboardInputs = ["frontend", "internal/dashboard", "cmd/aiql-dashboard", "internal", "tools/ops/migrations", "strategies", "rules/calendars", "scripts/dashboard.mjs", "scripts/dashboard.test.mjs", ".github/workflows", "deploy/container/Dockerfile", "deploy/host/aiql-dashboard-paper-run", "deploy/host/aiql-dashboard.service", "go.mod", "go.sum"];
 export function requireCommittedDashboard(captureCommand) {
   const pending = captureCommand("git", ["status", "--porcelain", "--untracked-files=all", "--", ...dashboardInputs]);
   if (pending) throw new Error("Commit and push Dashboard inputs before releasing; use --ref only to select an explicit committed version");

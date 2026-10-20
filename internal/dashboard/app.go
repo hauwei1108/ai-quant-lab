@@ -25,14 +25,29 @@ func NewApp(query DashboardReadModel, config AppConfig) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &dashboardApp{query: query, authenticator: authenticator, mode: config.Mode}
+	configuration := config.Configuration
+	if configuration == "" {
+		configuration = ConfigurationAvailable
+	}
+	if configuration != ConfigurationAvailable && configuration != ConfigurationUnavailable {
+		return nil, ErrInvalidConfig
+	}
+	app := &dashboardApp{query: query, authenticator: authenticator, mode: config.Mode, configuration: configuration}
 	return app, nil
 }
+
+// The Host runner reports whether the read-only Program/strategy configuration
+// mounts were available; without them the Dashboard still serves Evidence.
+const (
+	ConfigurationAvailable   = "available"
+	ConfigurationUnavailable = "unavailable"
+)
 
 type dashboardApp struct {
 	query         DashboardReadModel
 	authenticator *dashboardAuthenticator
 	mode          Mode
+	configuration string
 }
 
 func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -51,7 +66,7 @@ func (a *dashboardApp) ServeHTTP(writer http.ResponseWriter, request *http.Reque
 			writeAppJSONError(writer, http.StatusMethodNotAllowed, "method_not_allowed")
 			return
 		}
-		writeAppHealth(writer, a.mode)
+		a.writeHealth(writer, request)
 		return
 	case "/auth/google":
 		if request.Method != http.MethodGet {
@@ -171,8 +186,14 @@ func setSecurityHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 }
 
-func writeAppHealth(writer http.ResponseWriter, mode Mode) {
-	writeAppJSON(writer, http.StatusOK, map[string]any{"status": "ok", "mode": mode, "read_only": true})
+// writeHealth stays "ok" while the server is up so the release health wait does
+// not depend on Paper; data_source shows whether the Runtime store is readable.
+func (a *dashboardApp) writeHealth(writer http.ResponseWriter, request *http.Request) {
+	dataSource := "available"
+	if status, ok := a.query.(DataSourceStatus); ok && !status.DataSourceAvailable(request.Context()) {
+		dataSource = "unavailable"
+	}
+	writeAppJSON(writer, http.StatusOK, map[string]any{"status": "ok", "mode": a.mode, "read_only": true, "data_source": dataSource, "configuration": a.configuration})
 }
 
 func writeAppJSONError(writer http.ResponseWriter, status int, code string) {

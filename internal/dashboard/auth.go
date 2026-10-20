@@ -43,6 +43,8 @@ type AppConfig struct {
 	AllowedEmail       string
 	CookieSecure       bool
 	HTTPClient         *http.Client
+	// Configuration is ConfigurationAvailable (the default) or ConfigurationUnavailable.
+	Configuration string
 
 	// Endpoint overrides are test seams. Production uses Google's official
 	// endpoints and does not need to set them.

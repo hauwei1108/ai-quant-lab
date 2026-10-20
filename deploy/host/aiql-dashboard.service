@@ -1,7 +1,9 @@
 [Unit]
 Description=AI Quant Lab Paper read-only Dashboard
 After=docker.service network-online.target cloudflared.service
-Wants=network-online.target
+Wants=network-online.target docker.service
+StartLimitIntervalSec=15min
+StartLimitBurst=30
 
 [Service]
 Type=simple
@@ -10,8 +12,6 @@ ExecStart=/usr/local/bin/aiql-dashboard-paper-run
 ExecStop=-/usr/bin/docker stop -t 10 aiql-dashboard-paper
 Restart=on-failure
 RestartSec=10s
-StartLimitIntervalSec=60s
-StartLimitBurst=5
 TimeoutStartSec=90s
 TimeoutStopSec=30s
 NoNewPrivileges=true

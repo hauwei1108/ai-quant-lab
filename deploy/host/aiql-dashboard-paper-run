@@ -6,6 +6,7 @@ readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
 readonly RUNTIME_DIR=/srv/aiql/paper/runtime
 readonly RUNTIME_DB_CONTAINER=/var/lib/aiql/runtime.sqlite3
 readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
+readonly PIN_CONTAINER=aiql-dashboard-image-pin
 export AWS_PAGER=""
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
@@ -14,15 +15,36 @@ image=$(cat "$DASHBOARD_IMAGE_FILE")
 test -d "$RUNTIME_DIR" || exit 1
 test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
 
+# The release pulls the exact digest as root. This unit keeps ProtectHome, which
+# hides the ECR credential helper, so a pull from here could only fail; stop with
+# a reason the Host status already classifies (path_missing) instead.
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  echo "aiql-dashboard-runner: the dashboard image is not present locally (No such file or directory); re-run the dashboard release" >&2
+  exit 1
+fi
+
+# A never-started container keeps the image referenced, so a Host image prune
+# during a Paper release cannot delete it while the Dashboard is down.
+pinned=$(docker inspect --format '{{.Config.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
+if test "$pinned" != "$image"; then
+  docker rm -f "$PIN_CONTAINER" >/dev/null 2>&1 || true
+  if ! docker create --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then
+    echo "aiql-dashboard-runner: the image pin could not be created; a Host image prune may remove the dashboard image" >&2
+  fi
+fi
+
 # A read-only SQLite client can consume a live WAL only when its shared-memory
 # sidecar already exists.  The Paper container owns the writable Runtime mount;
 # establish that read structure there before the Dashboard receives the same
 # directory read-only.  This query cannot migrate or change trading evidence.
-paper_container=$(/usr/local/bin/aiql-host container-name paper)
-[[ "$paper_container" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || exit 1
-docker exec "$paper_container" /opt/venv/bin/python -c \
+# Without a running Paper container the Dashboard still starts and retries the
+# store itself, reporting data_source=unavailable until it opens.
+paper_container=$(/usr/local/bin/aiql-host container-name paper 2>/dev/null || true)
+if ! [[ "$paper_container" =~ ^[A-Za-z0-9._-]{1,128}$ ]] || ! docker exec "$paper_container" /opt/venv/bin/python -c \
   'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(); db.close()' \
-  "$RUNTIME_DB_CONTAINER"
+  "$RUNTIME_DB_CONTAINER"; then
+  echo "aiql-dashboard-runner: the Paper container is not reachable; the Dashboard starts and retries its read-only store" >&2
+fi
 
 # Optional research summaries contain no account or execution capabilities.
 # The source remains in Development; do not copy it into the Paper database.
@@ -34,13 +56,23 @@ fi
 
 # Consume the same immutable Program/strategy configuration as Paper, read-only.
 # The Dashboard receives neither the Broker socket nor a Host control binary.
+# Without it the Dashboard still serves Evidence and reports configuration=unavailable.
 configuration_args=()
-configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts)
-while IFS='|' read -r source target; do
-  test -n "$source" || continue
-  configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")
-done <<<"$configuration_lines"
+configuration_status=available
+if configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts); then
+  while IFS='|' read -r source target; do
+    test -n "$source" || continue
+    configuration_args+=(--mount "type=bind,src=$source,dst=$target,readonly")
+  done <<<"$configuration_lines"
+else
+  configuration_args=()
+  configuration_status=unavailable
+  echo "aiql-dashboard-runner: the Paper configuration mounts are unavailable; strategy configuration is reported as unavailable" >&2
+fi
 
+# The secret travels only through the pipe. aws keeps its own stderr in the
+# journal (it never contains the SecretString) so the Host can classify failures.
+set +e
 aws secretsmanager get-secret-value \
   --region "$REGION" \
   --secret-id "$SECRET_NAME" \
@@ -63,7 +95,15 @@ aws secretsmanager get-secret-value \
     --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
     --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \
+    --env "AIQL_DASHBOARD_CONFIGURATION=$configuration_status" \
     "${research_args[@]}" \
     "${configuration_args[@]}" \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
     "$image"
+statuses=("${PIPESTATUS[@]}")
+set -e
+if test "${statuses[0]}" -ne 0; then
+  echo "aiql-dashboard-runner: reading the OAuth secret failed (aws exit ${statuses[0]})" >&2
+  exit "${statuses[0]}"
+fi
+exit "${statuses[1]}"

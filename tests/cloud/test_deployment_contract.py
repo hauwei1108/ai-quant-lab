@@ -629,6 +629,17 @@ sleep() { return 0; }
         self.assertIn("ExecStart=/usr/local/bin/aiql-dashboard-paper-run", unit)
         self.assertIn("After=docker.service network-online.target cloudflared.service", unit)
         self.assertNotIn("0.0.0.0:8088", unit)
+        # Issue #102: keep the sandbox, bound restarts in [Unit], never pull at run time,
+        # and keep the image referenced across Host image prunes.
+        unit_section, service_section = unit.split("[Service]", 1)
+        self.assertIn("ProtectHome=true", service_section)
+        self.assertIn("StartLimitIntervalSec=15min", unit_section)
+        self.assertIn("StartLimitBurst=30", unit_section)
+        self.assertNotIn("StartLimit", service_section)
+        self.assertNotIn("docker pull", runner)
+        self.assertIn("docker image inspect", runner)
+        self.assertIn("aiql-dashboard-image-pin", runner)
+        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=", runner)
         self.assertIn("aiql-dashboard-health endpoint=127.0.0.1:8088", self.host_control_script)
         self.assertIn("aiql-dashboard-files runner=", self.host_control_script)
         self.assertIn("root_avail_kib=", self.host_control_script)

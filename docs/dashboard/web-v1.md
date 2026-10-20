@@ -60,7 +60,19 @@ remain unchanged; the reader does not mark a changing database immutable.
 Before the Dashboard starts, the runner performs one mode=ro schema probe inside
 the writable Paper container so SQLite can establish the live Runtime WAL shared
 memory sidecar. The Dashboard itself still receives only the read-only mount;
-the probe does not migrate or write trading evidence.
+the probe does not migrate or write trading evidence. When the Paper container
+is not running the probe is skipped with a journal line and the Dashboard still
+starts: it opens the store lazily, retries every 15 seconds, answers data routes
+with dashboard_unavailable and reports `data_source=unavailable` on /healthz
+until the store opens (issue #102). If the Program/strategy configuration mounts
+are unavailable, /healthz reports `configuration=unavailable`.
+
+The release pulls the exact image as root. The unit keeps ProtectHome, so the
+runner never pulls: a missing image stops it with a path_missing journal reason
+until the next dashboard release. A never-started `aiql-dashboard-image-pin`
+container keeps the image referenced so a Host image prune during a Paper release
+cannot remove it while the Dashboard is down. The restart limit lives in [Unit]
+(30 starts per 15 minutes).
 
 When the existing Development research-trials.sqlite3 file is available,
 only that file is mounted read-only at /var/lib/aiql-research/. Its summaries
