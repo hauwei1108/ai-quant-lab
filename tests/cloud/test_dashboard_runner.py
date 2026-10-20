@@ -97,6 +97,16 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=available", run["args"])
         self.assertNotIn("broker", " ".join(run["args"]))
 
+    def test_go_memory_limit_stays_below_the_container_memory_limit(self):
+        result, observed = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        args = run["args"]
+        memory = args[args.index("--memory") + 1]
+        limits = [args[i + 1] for i, arg in enumerate(args) if arg == "--env" and args[i + 1].startswith("GOMEMLIMIT=")]
+        self.assertEqual((memory, limits), ("256m", ["GOMEMLIMIT=192MiB"]))
+        self.assertLess(int(limits[0].removeprefix("GOMEMLIMIT=").removesuffix("MiB")), int(memory.removesuffix("m")))
+
     def test_unavailable_configuration_mounts_are_reported_not_fatal(self):
         result, observed = self.run_runner(configuration_fails=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
