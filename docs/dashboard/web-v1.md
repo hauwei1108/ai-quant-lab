@@ -48,12 +48,35 @@ theme change keep the viewer's zoom; another date or range starts from the full 
 
 ## Current pages
 
-- Trading overview combines the former Overview and Trading Session pages:
-  daily execution result and cause, last verified position/time, realized and
-  unrealized P&L, available complete trades, observation counts, accepted
-  Regime/Selector choice, final execution decision and separate intraday AI
-  advice. Selector choice and final execution are distinct: a selected strategy
-  can still remain cash when its frozen Signal gate has no eligible signal.
+- Trading overview (`#/`, `#/day/<date>`) has FreqUI's trade-page layout
+  (2026-10-20 Owner decision `workspace/decisions/2026-10-20-dashboard-frequi-layout.md`).
+  The left 3 columns are 總覽: as tall as the right column, scrolling inside.
+  Its top is four bold status lines, the first things on the page (2026-08-28
+  decision 5): the day's run result and cause, the last reconciled position and
+  its time, the day's net P&L with realized/fees/unrealized and the one-line P&L
+  evidence, and the system state with its reasons and Host/Gate UNKNOWN. Below
+  are tabs: 今日 (當日 for another date; default) with the decision (final
+  execution, Selector choice, TX Regime whose confidence is labelled as not a
+  win probability; AI advice, rationales and the frozen candidates under
+  展開), the vertical stage timeline and four performance rows for the Paper
+  period; 交易日 with the date picker and the recorded days (net P&L tags, the
+  selected day teal, a click switches the page); 風險 with the system-level
+  limits only (contracts, daily loss, EOD flat, broker connection); 覆盤 with
+  the Paper day/night evidence and the daily review; 一般 with the mode,
+  strategy version, contract, Paper period and data sources. The right 9
+  columns are the price chart (viewport height − 56, at least 640px), 目前部位
+  (250px; flat and UNKNOWN are one line each, never conflated), 交易明細 (300px:
+  一般 | 停損 with the distance to the stop | 委託 [n], opening on the date's
+  newest trade, else the open position) and 最近交易 (300px, the date's trades,
+  five rows, "全部 →"). Recent trades are the selected date's: a cross-day list
+  would add a fifth full history read to every home refresh. Under 980px both
+  columns take the full row; phones show 總覽, the chart (360px), the position
+  card and the last three trade cards, and a trade opens its detail as a
+  dialog. UNKNOWN, — and each one-line evidence status are always visible;
+  longer explanations open from ⓘ (a button with aria-expanded; click, tap,
+  Enter or Space, Escape closes). Selector choice and final execution are
+  distinct: a selected strategy can still remain cash when its frozen Signal
+  gate has no eligible signal.
   The price chart pane always shows its toolbar (strategy version, contract,
   decision-signal and fill counts). It draws the 60-second marks recorded while a
   position is held, breaking the line where marks are more than 2 minutes apart;
@@ -61,10 +84,7 @@ theme change keep the viewer's zoom; another date or range starts from the full 
   purple (short) pins, an exit labelled with its signed gross points; the stop as
   an amber solid line from the entry; holding and day/night session shading; and a
   sub-chart of broker-reported unrealized P&L, where 0 may mean the broker did not
-  report. A date without marks shows one line instead of a chart. Order on the page: status,
-  position, P&L and system summary first, then Decision, Stage Timeline, Risk,
-  orders/fills, the intraday price chart, Performance and Recent Trades;
-  Paper session evidence and the daily review follow.
+  report. A date without marks shows one line instead of a chart.
 - Performance presents evidenced net realized P&L, costs, realized-P&L drawdown,
   complete/partial trade counts and daily observation counts. Win rate,
   profit factor and average wins/losses use known fees. This is not account

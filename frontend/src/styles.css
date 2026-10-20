@@ -139,13 +139,13 @@ main { padding: 6px; }
 #main-content:focus { outline: none; }
 .page-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; min-height: 36px; margin-bottom: 6px; padding: 0 2px; }
 .toolbar-note { color: var(--muted); }
-.toolbar-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
 .grid > * { grid-column: 1 / -1; min-width: 0; }
 .grid > .span-3 { grid-column: span 3; }
 .grid > .span-4 { grid-column: span 4; }
 .grid > .span-6 { grid-column: span 6; }
 .grid > .span-8 { grid-column: span 8; }
+.grid > .span-9 { grid-column: span 9; }
 
 /* Panels: centred ~30px grey title bar, 1px frame, content scrolls inside a fixed height. */
 .panel { display: flex; min-width: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
@@ -166,7 +166,6 @@ main { padding: 6px; }
 .panel-pad { padding: 8px 12px; }
 .panel-column { display: flex; flex-direction: column; }
 .panel-note { color: var(--muted); font-size: .93rem; }
-.info-tip { display: inline; }
 .info-button { display: inline-grid; width: 20px; height: 20px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1rem; line-height: 1; vertical-align: middle; cursor: help; }
 .info-button:hover, .info-button[aria-expanded="true"] { color: var(--accent); }
 .info-text { display: block; margin: 4px 0; padding: 5px 8px; border-left: 2px solid var(--accent); background: var(--surface-subtle); color: var(--muted); font-size: .93rem; font-weight: 400; white-space: normal; }
@@ -185,14 +184,6 @@ main { padding: 6px; }
 .fact-note { display: block; color: var(--muted); font-size: .93rem; font-weight: 400; }
 .facts-table { padding: 0 12px; }
 .strategy-facts .fact-value { font-weight: 500; }
-.plain-list { margin: 0; padding-left: 18px; }
-.lead { margin-bottom: 2px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
-.lead-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
-.lead-name { color: var(--muted); }
-.lead-value { margin: 0; font-size: 1.07rem; font-weight: 700; }
-.lead-note { margin: 2px 0 0; color: var(--muted); }
-.lead-sentence { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 6px; font-weight: 600; }
-.lead-sentence .fact-note { flex-basis: 100%; }
 
 /* P&L tag: ▲▼ plus a 2px border in the P&L colour; the sign is in the text. */
 .pnl-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 7px 0 6px; border: 2px solid var(--line-strong); border-radius: 3px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
@@ -249,12 +240,6 @@ input:hover, select:hover { border-color: var(--accent); }
 .evidence-empty { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; color: var(--muted); }
 .evidence-empty strong { color: var(--ink); }
 .compact-empty { padding: 12px; color: var(--muted); }
-.data-footnote { display: block; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: .93rem; }
-.pnl-evidence-banner { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-top: 8px; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--unknown); border-radius: 3px; background: var(--surface-subtle); }
-.pnl-evidence-banner small { grid-column: 1 / -1; color: var(--muted); }
-.pnl-evidence-observed { border-left-color: var(--ok); }
-.pnl-evidence-partial { border-left-color: var(--warn); }
-.pnl-evidence-unavailable { border-left-color: var(--bad); }
 
 /* Tables: FreqUI style, centred and flush to the frame; the selected row is light teal. */
 .data-table { width: 100%; border-collapse: collapse; }
@@ -286,43 +271,82 @@ input:hover, select:hover { border-color: var(--accent); }
 .chart-note { flex: none; margin: 0; padding: 4px 12px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: .93rem; }
 .chart-empty { display: grid; flex: 1 1 auto; min-height: 120px; place-items: center; margin: 0; padding: 20px 12px; color: var(--muted); text-align: center; }
 
-/* Stage timeline */
-.timeline-steps { display: grid; grid-auto-columns: minmax(70px, 1fr); grid-auto-flow: column; margin: 0; padding: 0; list-style: none; }
-.timeline-step { position: relative; min-width: 0; padding: 2px 4px 0; text-align: center; }
-.timeline-step:not(:last-child)::after { position: absolute; top: 13px; right: calc(-50% + 13px); left: calc(50% + 13px); height: 1px; background: var(--line-strong); content: ""; }
-.timeline-dot { display: grid; width: 22px; height: 22px; place-items: center; margin: 0 auto 3px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: .86rem; }
+/* Stage timeline: the standard stages top to bottom, as in the overview column. */
+.timeline-steps { display: grid; margin: 0; padding: 0; list-style: none; }
+.timeline-step { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; }
+.timeline-step:not(:last-child)::after { position: absolute; top: 26px; bottom: -4px; left: 11px; width: 1px; background: var(--line-strong); content: ""; }
+.timeline-dot { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: .86rem; }
 .timeline-step.is-complete .timeline-dot { border-color: var(--ok); color: var(--ok); }
-.timeline-step-label { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.timeline-step-status { display: block; color: var(--muted); font-size: .9rem; }
+.timeline-step-label { font-weight: 600; overflow-wrap: anywhere; }
+.timeline-step-status { color: var(--muted); font-size: .9rem; text-align: right; }
 
 /* Dialog */
-.trade-dialog { width: min(calc(100% - 24px), 560px); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); color: var(--ink); }
-.trade-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.detail-dialog { width: min(calc(100% - 24px), 560px); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); color: var(--ink); }
+.detail-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .dialog-bar { position: sticky; z-index: 2; top: 0; }
 .dialog-close { width: 26px; height: 26px; border-color: var(--line-strong); background: transparent; color: var(--ink); }
 .dialog-close:hover { background: var(--surface-subtle); }
 .dialog-body { padding: 8px 12px 12px; }
-.dialog-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; color: var(--muted); }
-.dialog-note { margin: 8px 0 0; color: var(--muted); }
+/* The home trade detail brings its own tab strip and padding. */
+.dialog-body:has(> .tabs) { padding: 0 0 8px; }
 
-/* Home: decision, review, evidence */
-.decision-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.step-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: .9rem; }
-.strategy-title { margin: 0 0 6px; font-size: 1.07rem; }
-.decision-line { display: flex; align-items: center; gap: 10px; color: var(--muted); }
-.decision-rationale { margin: 8px 0; }
-.advice-note { margin-top: 8px; }
-.advice-note p { margin: 0 0 4px; }
-.advice-note small { color: var(--muted); }
-.selection-flow { display: grid; border: 1px solid var(--line); border-radius: 3px; }
-.selection-step { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; }
-.selection-step + .selection-step { border-top: 1px solid var(--line); }
-.selection-step > small, .selection-step > p { margin: 0; color: var(--muted); }
+/* Home: FreqUI's trade page. 總覽 (3 columns) runs the full height of the right
+   column (chart, position, trade detail, recent trades) and scrolls inside; size
+   containment keeps its own content from making the row taller. */
+.home-main { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.panel.home-overview { contain: size; min-height: max(640px, calc(100vh - 62px)); }
+
+/* The four status lines first: one bold conclusion, the evidence line under it. */
+.status-block { display: grid; flex: none; gap: 7px; margin: 0; padding: 8px 12px 10px; border-bottom: 1px solid var(--line-strong); }
+.status-pending { color: var(--muted); }
+.status-item { min-width: 0; }
+.status-line { margin: 0; font-size: 1.07rem; line-height: 1.6; }
+.status-line > .status-light { margin-right: 8px; vertical-align: 1px; }
+.status-line > .info-button { margin-left: 4px; }
+.status-line > .info-text { font-size: .87rem; line-height: 1.5; }
+.status-value { display: inline; margin: 0; font-size: inherit; font-weight: 700; }
+.status-line > .pnl-tag { vertical-align: 1px; }
+.status-note { margin: 1px 0 0 17px; color: var(--muted); font-size: .93rem; overflow-wrap: anywhere; }
+.status-note strong { color: var(--ink); }
+.status-note .pnl-up { color: var(--pnl-up); }
+.status-note .pnl-down { color: var(--pnl-down); }
+.status-note .pnl-flat { color: var(--muted); }
+
+/* FreqUI's tab strip: teal text links, the active tab framed and joined to its content. */
+.tabs { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
+.tab-list { display: flex; flex: none; flex-wrap: wrap; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line-strong); }
+.tab { margin-bottom: -1px; padding: 5px 10px; border: 1px solid transparent; border-radius: 3px 3px 0 0; background: transparent; color: var(--accent); line-height: 1.4; white-space: nowrap; }
+.tab:hover { border-color: var(--line) var(--line) transparent; }
+.tab[aria-selected="true"] { border-color: var(--line-strong) var(--line-strong) var(--surface); background: var(--surface); color: var(--ink); }
+.tab-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.tab-panel:focus-visible { outline-offset: -2px; }
+.tab-note { margin: 4px 0 0; color: var(--muted); font-size: .93rem; }
+.tab-line { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+
+/* Overview tabs */
+.overview-section + .overview-section { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.overview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; color: var(--muted); font-size: .93rem; font-weight: 600; }
+.expand-detail { margin-top: 6px; }
+.expand-detail p { margin: 6px 0 0; }
+.candidate-list { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.candidate-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; }
+.candidate-list small { grid-column: 1 / -1; color: var(--muted); }
+.day-list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.day-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.day-row:hover { background: var(--surface-subtle); }
+.day-row.is-selected, .day-row.is-selected:hover { background: var(--selected); }
+.day-date { flex: 1 1 auto; }
+.day-flag { color: var(--warn); font-size: .86rem; }
+
+/* Right column: one-line states, the trade detail's facts and notes. */
+.panel-line { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 12px; }
+.panel-line span, .detail-empty span { color: var(--muted); }
+.detail-empty { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.detail-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+.detail-note { margin: 8px 0 0; color: var(--muted); }
+
 .selection-badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.candidate-detail summary, .source-detail summary, .evidence-detail summary { color: var(--accent); cursor: pointer; }
-.candidate-detail ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-.candidate-detail li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-.candidate-detail li small { grid-column: 1 / -1; color: var(--muted); }
+.expand-detail summary, .source-detail summary, .evidence-detail summary { color: var(--accent); cursor: pointer; }
 .evidence-detail p { margin: 4px 0 0; color: var(--muted); }
 .risk-list { display: grid; margin: 0 0 4px; }
 .risk-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; border-bottom: 1px solid var(--line); }
@@ -355,14 +379,18 @@ input:hover, select:hover { border-color: var(--accent); }
 
 @media (min-width: 980px) {
   .grid > .settings-panel { grid-column: 4 / span 6; }
+  .trade-detail-panel .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .trade-detail-panel .detail-facts .fact:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
 }
 
 @media (max-width: 979.98px) {
   .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   /* Spans wider than 3 would create implicit columns; they take the full row instead. */
-  .grid > .span-4, .grid > .span-6, .grid > .span-8 { grid-column: 1 / -1; }
+  .grid > .span-4, .grid > .span-6, .grid > .span-8, .grid > .span-9 { grid-column: 1 / -1; }
   .navbar { position: static; }
-  .decision-body { grid-template-columns: minmax(0, 1fr); }
+  /* Home: 總覽 and the right column each take the full row; 總覽 follows its content. */
+  .grid > .home-overview { grid-column: 1 / -1; }
+  .panel.home-overview { contain: none; min-height: 0; }
 }
 
 @media (max-width: 639.98px) {
@@ -401,12 +429,12 @@ input:hover, select:hover { border-color: var(--accent); }
   .panel.price-panel { height: auto; }
   .panel-column > .echart-lg, .echart-lg { height: 360px; }
   .page-toolbar { align-items: flex-start; flex-direction: column; }
-  .toolbar-actions { margin-left: 0; }
   .filter-row label, .custom-range label { flex: 1 1 140px; }
   .filter-row input, .filter-row select { flex: 1; min-width: 0; }
   .fact { grid-template-columns: minmax(0, 1fr); }
-  .timeline-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; row-gap: 8px; }
-  .timeline-step::after { display: none; }
+  .tab-panel { overflow: visible; }
+  /* Home on phones: 總覽, the chart, the position card and the last three trades. */
+  .recent-trades tbody tr:nth-child(n + 4) { display: none; }
 
   /* Tables become cards; each cell carries its column name. */
   .data-table, .trades-table, .compact-table, .operations-table, .session-orders-table, .position-table, .research-table { min-width: 0; }

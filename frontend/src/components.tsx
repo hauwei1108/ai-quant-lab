@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type {
   HistoricalOperation,
   HistoricalTrade,
@@ -9,6 +9,7 @@ import type {
 import {
   codeLabel,
   dataStatusLabel,
+  formatClock,
   formatDate,
   formatMoney,
   formatNumber,
@@ -77,16 +78,61 @@ export function Panel({
   );
 }
 
-// An inline ⓘ: hover shows the text (title), a click or tap opens it below.
+// An inline ⓘ for a longer explanation: hover shows it (title); a click, tap, Enter
+// or Space opens it below the line and Escape closes it. The text is a sibling of
+// the button, so in a wrapping flex line it takes a row of its own.
 export function InfoTip({ text, label = "說明" }: { text: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <span className="info-tip">
+    <>
       <button type="button" className="info-button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
-        title={text} onClick={() => setOpen((value) => !value)}>ⓘ</button>
+        title={text} onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>ⓘ</button>
       {open && <span id={id} className="info-text">{text}</span>}
-    </span>
+    </>
+  );
+}
+
+export interface TabItem<T extends string> {
+  id: T;
+  label: ReactNode;
+}
+
+// FreqUI's tab strip (WAI-ARIA tabs with automatic activation): arrow keys, Home and
+// End move between tabs. Only the active tab's content is mounted.
+export function Tabs<T extends string>({ label, items, active, onSelect, className = "", children }: {
+  label: string;
+  items: Array<TabItem<T>>;
+  active: T;
+  onSelect: (id: T) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const prefix = useId();
+  const buttons = useRef(new Map<T, HTMLButtonElement | null>());
+  const move = (event: KeyboardEvent, index: number) => {
+    const target = event.key === "ArrowRight" ? (index + 1) % items.length
+      : event.key === "ArrowLeft" ? (index - 1 + items.length) % items.length
+      : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : -1;
+    if (target < 0) return;
+    event.preventDefault();
+    onSelect(items[target].id);
+    buttons.current.get(items[target].id)?.focus();
+  };
+  return (
+    <div className={("tabs " + className).trim()}>
+      <div className="tab-list" role="tablist" aria-label={label}>
+        {items.map((item, index) => (
+          <button key={item.id} ref={(element) => { buttons.current.set(item.id, element); }} type="button" role="tab" className="tab"
+            id={prefix + "tab-" + item.id} aria-selected={item.id === active} aria-controls={prefix + "panel"} tabIndex={item.id === active ? 0 : -1}
+            onClick={() => onSelect(item.id)} onKeyDown={(event) => move(event, index)}>{item.label}</button>
+        ))}
+      </div>
+      <div className="tab-panel" role="tabpanel" id={prefix + "panel"} aria-labelledby={prefix + "tab-" + active} tabIndex={0}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -224,6 +270,7 @@ const stageLabels: Record<TimelineStage, string> = {
   reconcile: "對帳",
 };
 
+// The standard stages top to bottom, each with its latest recorded status and time.
 export function TimelineSteps({
   expected,
   events,
@@ -237,19 +284,11 @@ export function TimelineSteps({
     <ol className="timeline-steps">
       {expected.map((stage) => {
         const event = latest.get(stage);
-        const complete = Boolean(event);
         return (
-          <li
-            className={`timeline-step ${complete ? "is-complete" : "is-pending"}`}
-            key={stage}
-          >
-            <span className="timeline-dot" aria-hidden="true">
-              {complete ? "✓" : "·"}
-            </span>
+          <li className={"timeline-step " + (event ? "is-complete" : "is-pending")} key={stage}>
+            <span className="timeline-dot" aria-hidden="true">{event ? "✓" : "·"}</span>
             <span className="timeline-step-label">{stageLabels[stage]}</span>
-            <span className="timeline-step-status">
-              {complete ? humanize(event?.status) : "等待資料"}
-            </span>
+            <span className="timeline-step-status">{event ? humanize(event.status) + " · " + formatClock(event.at) : "等待資料"}</span>
           </li>
         );
       })}
