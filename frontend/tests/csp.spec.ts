@@ -19,7 +19,8 @@ test("the production bundle draws ECharts canvases under the production CSP", as
     document.addEventListener("securitypolicyviolation", event => violations.push(event.violatedDirective + " " + event.blockedURI));
   });
 
-  const response = await page.goto("/?scenario=holding");
+  // The production bundle reads the real clock, so it opens the fixture's trading date explicitly.
+  const response = await page.goto("/?scenario=holding#/day/2026-08-26");
   expect(response?.headers()["content-security-policy"]).toBe(policy);
   // This is the built page, not the fixture dev server.
   await expect(page.locator("#fixture-preview")).toHaveCount(0);

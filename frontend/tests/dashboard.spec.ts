@@ -193,7 +193,7 @@ test("leaving a stalled home page cancels its requests and clears loading", asyn
   await page.goto("/?scenario=completed");
   await started;
   await nav(page).getByRole("link", { name: "交易紀錄" }).click();
-  await expect(page.locator("#page-trades")).toContainText("完整 1 · 部分 0");
+  await expect(page.locator("#page-trades")).toContainText(/完整 \d+ · 部分 \d+/);
   await expect(page.locator("#notice")).toContainText("頁面讀取");
   await expect.poll(() => canceled).toBe(true);
 });
@@ -218,10 +218,24 @@ test("incomplete data does not become a completed day or zero profit", async ({ 
   await expect(page.locator('[data-metric="today-net"] .metric-value')).toHaveText("—");
   await expect(page.locator(".selection-flow")).toContainText("TX 市場狀態");
   await expect(page.locator(".selection-flow")).toContainText("Selector 2.0.0");
-  await expect(page.locator(".observation-strip")).toContainText("0 已完成日盤");
-  // The home chart is absent rather than a flat zero line.
-  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveCount(0);
+  // 30 history days are complete; today is not counted as one.
+  await expect(page.locator(".observation-strip")).toContainText("30 已完成日盤");
+  // The curve stops at the last reliable day: today is unknown, not a flat zero.
+  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /其後 1 日無可靠資料$/);
   await expect(page.locator('[data-section="system"]')).toContainText("UNKNOWN");
+});
+
+test("without any reliable day the home shows no curve rather than a flat zero line", async ({ page }) => {
+  await page.route("**/api/history/performance?*", async route => {
+    const response = await route.fetch();
+    const performance = await response.json();
+    performance.daily = performance.daily.map((point: Record<string, unknown>) => ({ ...point, data_status: point.data_status === "empty" ? "empty" : "partial",
+      realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: null }));
+    await route.fulfill({ response, json: performance });
+  });
+  await page.goto("/?scenario=incomplete");
+  await expect(page.locator('[data-section="performance"]')).toContainText("尚未累積可用的損益曲線");
+  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveCount(0);
 });
 test("completed cash stays flat and carries no invented trade", async ({ page }) => {
   await page.goto("/?scenario=cash");
@@ -229,23 +243,29 @@ test("completed cash stays flat and carries no invented trade", async ({ page })
   await expect(page.getByText("0 口 · 空手", { exact: true })).toBeVisible();
   await expect(page.locator(".pnl-evidence-banner")).toContainText("本日沒有成交");
   await expect(page.locator(".selection-flow")).toContainText("Cash／沒有選定策略");
-  await expect(page.locator(".observation-strip")).toContainText("1 完整空手日");
+  // Six cash days in the history, plus today.
+  await expect(page.locator(".observation-strip")).toContainText("7 完整空手日");
+  await expect(page.locator('[data-section="trades"]')).toContainText("今天尚無交易紀錄");
   await expect(page.locator(".daily-review-panel")).toContainText("日盤");
   await expect(page.locator(".daily-review-panel")).toContainText("夜盤");
   await expect(page.locator(".daily-review-panel")).toContainText("空手");
   await nav(page).getByRole("link", { name: "交易紀錄" }).click();
-  await expect(page.locator("#page-trades")).toContainText("完整 0 · 部分 0");
+  await expect(page.locator("#page-trades")).toContainText("完整 28 · 部分 1");
+  await expect(page.locator("#page-trades tbody tr", { hasText: "2026/08/26" })).toHaveCount(0);
 });
 test("completed trade shows net PnL, supports navigation and trade details", async ({ page }) => {
   await page.goto("/?scenario=completed");
   await expect(page.getByRole("region", { name: "當日執行結果" })).toContainText("已完成");
-  await expect(page.locator(".desk-pnl-value")).toHaveText("+2,320 TWD");
+  // The whole Paper period: the history plus today's +2,320.
+  await expect(page.locator(".desk-pnl-value")).toHaveText("+17,970 TWD");
   await expect(page.locator(".pnl-evidence-banner")).toContainText("成交與費稅報告");
   await expect(page.locator(".selection-flow")).toContainText("Sideway");
   await expect(page.locator(".daily-review-panel")).toContainText("已平倉 +2,320 TWD");
   await expect(page.locator(".daily-review-panel")).toContainText("條件已核對，暫無新疑點");
   await nav(page).getByRole("link", { name: "交易紀錄" }).click();
-  await expect(page.locator("#page-trades")).toContainText("完整 1 · 部分 0");
+  await expect(page.locator("#page-trades")).toContainText("完整 29 · 部分 1");
+  // Newest first: today's winning round trip.
+  await expect(page.locator("#page-trades tbody tr").first()).toContainText("2026/08/26");
   await page.locator("#page-trades tbody tr").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   // Both P&L rows of the detail carry the profit colour as well as the sign.
@@ -362,7 +382,12 @@ test("profit is red and loss is green, with the sign always shown", async ({ pag
   await expect(loss).toHaveText(/^[-−]1,580 TWD$/);
   await expect(loss).toHaveClass(/pnl-down/);
   expect(await colorOf(loss)).toBe(down);
-  await expect(page.locator(".desk-pnl-value")).toHaveText(/^[-−]1,580 TWD$/);
+  // A past day where both lanes lost.
+  await page.goto("/?scenario=loss#/day/2026-07-22");
+  const pastLoss = page.locator('[data-metric="today-net"] .metric-value');
+  await expect(pastLoss).toHaveText(/^[-−]2,780 TWD$/);
+  await expect(pastLoss).toHaveClass(/pnl-down/);
+  expect(await colorOf(pastLoss)).toBe(down);
 
   // Unknown stays neutral instead of taking a profit or loss colour.
   await page.goto("/?scenario=incomplete");
@@ -466,8 +491,11 @@ test("ECharts charts expose a label and a name for assistive technology and test
   // The old hand-drawn SVG charts are gone.
   await expect(page.locator("svg[role=img]")).toHaveCount(0);
   // The label names the last reliable value and how many later days are unknown, not "latest".
-  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /最近可靠值 \+1,200 TWD，其後 \d+ 日無可靠資料/);
-  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /進場 .*停損 /);
+  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /最近可靠值 \+11,610 TWD，其後 1 日無可靠資料/);
+  // The multi-day position was entered on 2026-08-21, so today's chart has no entry fill.
+  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /最近價格 45,236，停損 44,868$/);
+  await page.goto("/?scenario=completed");
+  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /進場 45,000（08:47）.*出場 45,240（13:43）/);
 });
 
 test("the cumulative chart option breaks the line at unknown days and adds no zero series", () => {

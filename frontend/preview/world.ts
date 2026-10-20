@@ -1,0 +1,333 @@
+// Serves the history endpoints from per-date day records the way internal/dashboard/history.go
+// does: every calendar date of a window is a point (weekends and holidays are "empty" and
+// listed as missing), only complete round trips count as trades, and unknown values stay null.
+import type {
+  DailyResearchReview, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
+  HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryDataStatus, HistoryMeta, HistoryRange,
+  PaperSessionObservation, PerformanceMetrics, PerformancePoint, PositionView, ResearchTrial, StrategyPerformance, StrategyProfile,
+} from "../src/types";
+import { addDays, calendarDates, iso, sessionWindow, type Session } from "./market";
+
+export type SessionEvidence = PaperSessionObservation["evidence"];
+
+export interface DayRecord {
+  day: HistoricalDayResponse;
+  completed: boolean;
+  failed: boolean;
+  cash: boolean;
+  // Cycles with a known strategy identity (the strategy page's usage count).
+  cycles: Array<{ id: string; strategy_id: string; strategy_version: string; at: string }>;
+  sessions: Record<Session, SessionEvidence>;
+}
+
+export interface HistoryQuery { range: string; from?: string; to?: string; strategyID?: string; limit?: number; offset?: number }
+
+export class InvalidHistoryRequest extends Error {}
+
+export interface World {
+  day(date: string): HistoricalDayResponse;
+  performance(query: HistoryQuery): HistoricalPerformanceResponse;
+  trades(query: HistoryQuery): HistoricalTradesResponse;
+  strategies(query: HistoryQuery): HistoricalStrategiesResponse;
+  operations(query: HistoryQuery): HistoricalOperationsResponse;
+  session(date: string, session: Session): PaperSessionObservation;
+}
+
+export const expectedStages = ["decision", "gap_check", "risk", "order", "fill", "exit", "eod", "reconcile"] as const;
+const partialMessage = "部分資料不完整；統計只使用已驗證紀錄";
+const emptyMessage = "這段期間沒有可用資料";
+
+interface Projection { status: HistoryDataStatus; message: string; realized: number | null; fees: number | null; net: number | null; verified: number | null; partial: number | null }
+
+// history.go projectDay: complete round trips first, then the day's P&L evidence.
+export function projectDay(day: HistoricalDayResponse | undefined, rows: HistoricalTrade[]): Projection {
+  const empty: Projection = { status: "empty", message: emptyMessage, realized: null, fees: null, net: null, verified: null, partial: null };
+  if (!day) return empty;
+  const complete = rows.filter(row => row.completeness === "complete");
+  const partial = rows.length - complete.length;
+  const result: Projection = { ...empty, status: partial > 0 ? "partial" : "complete", message: partial > 0 ? partialMessage : "資料完整", verified: complete.length, partial };
+  const pnl = day.pnl;
+  if (complete.length > 0) {
+    result.realized = complete.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0);
+    result.fees = complete.reduce((sum, row) => sum + (row.fee_twd ?? 0), 0);
+  } else if (pnl.today_realized_pnl_twd !== null && pnl.today_fees_twd !== null) {
+    result.realized = pnl.today_realized_pnl_twd;
+    result.fees = pnl.today_fees_twd;
+    if (pnl.evidence_status === "partial") Object.assign(result, { status: "partial", message: pnl.evidence_message });
+  } else if (partial === 0) {
+    Object.assign(result, { status: "partial", message: "有執行紀錄，但目前沒有足夠的損益證據" });
+  }
+  if (result.realized !== null && result.fees !== null) result.net = result.realized - result.fees;
+  return result;
+}
+
+const tradeTime = (row: HistoricalTrade) => Date.parse(row.exit_at ?? row.entry_at ?? "1970-01-01T00:00:00Z");
+const newestFirst = (left: HistoricalTrade, right: HistoricalTrade) => tradeTime(right) - tradeTime(left) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0);
+
+function monthsBefore(date: string, months: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 - months, day)).toISOString().slice(0, 10);
+}
+
+function validDate(value: string | undefined): value is string {
+  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+}
+
+export function createWorld(records: DayRecord[], options: { today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[] }): World {
+  const byDate = new Map(records.map(record => [record.day.trading_date, record]));
+  const observed = [...byDate.keys()].sort();
+  const rows = records.flatMap(record => record.day.trades.trades).sort(newestFirst);
+  const { today } = options;
+
+  // finalize: the day's own status, and its trade list framed like a one-day history window.
+  for (const record of records) {
+    const day = record.day;
+    const projection = projectDay(day, day.trades.trades);
+    day.data_status = projection.status;
+    day.data_message = projection.message;
+    const meta = historyMeta("custom", day.trading_date, day.trading_date, [day.trading_date], (projection.partial ?? 0) > 0, []);
+    Object.assign(day.trades, meta, { total_records: day.trades.trades.length, verified_trades: projection.verified, partial_records: projection.partial });
+    if ((projection.partial ?? 0) > 0 && !day.unknown_fields.includes("history.partial_records")) day.unknown_fields.push("history.partial_records");
+  }
+
+  function historyMeta(range: HistoryRange, from: string, to: string, dates: string[], partialRecords: boolean, extra: string[]): HistoryMeta {
+    const missing = dates.filter(date => !byDate.has(date));
+    const anyObserved = dates.length > 0 && missing.length < dates.length;
+    const partial = missing.length > 0 || partialRecords;
+    const unknown = [...extra, ...(missing.length ? ["history.missing_dates"] : []), ...(partialRecords ? ["history.partial_records"] : [])];
+    return {
+      schema_version: 1, mode: "paper", range, requested_from: from, requested_to: to,
+      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
+      data_status: !anyObserved ? "empty" : partial ? "partial" : "complete",
+      data_message: !anyObserved ? emptyMessage : partial ? partialMessage : "資料完整",
+      missing_dates: missing, unknown_fields: [...new Set(unknown)],
+    };
+  }
+
+  function window(query: HistoryQuery): { range: HistoryRange; from: string; to: string; dates: string[] } {
+    const aliases: Record<string, HistoryRange> = { "": "all", "1w": "7d", "1month": "1m", "3month": "3m" };
+    const requested = query.range.trim().toLowerCase();
+    const range = (aliases[requested] ?? requested) as HistoryRange;
+    const span = (from: string, to: string) => ({ range, from, to, dates: from && to && from <= to ? calendarDates(from, to) : [] });
+    if (range === "all") return span(observed[0] ?? "", observed[observed.length - 1] ?? "");
+    if (range === "custom") {
+      if (!validDate(query.from) || !validDate(query.to) || query.from > query.to) throw new InvalidHistoryRequest("custom range");
+      return span(query.from, query.to);
+    }
+    const from = ({ today, "7d": addDays(today, -6), "1m": addDays(monthsBefore(today, 1), 1), "3m": addDays(monthsBefore(today, 3), 1), ytd: today.slice(0, 4) + "-01-01" } as Record<string, string>)[range];
+    if (!from) throw new InvalidHistoryRequest("range");
+    return span(from, today);
+  }
+
+  const matches = (row: HistoricalTrade, query: HistoryQuery) => !query.strategyID || row.strategy_id === query.strategyID;
+  const inWindow = (date: string, span: { from: string; to: string }) => date >= span.from && date <= span.to;
+  const page = <T,>(items: T[], query: HistoryQuery) => {
+    const limit = Math.min(query.limit && query.limit > 0 ? query.limit : 100, 500);
+    const offset = Math.min(Math.max(query.offset ?? 0, 0), items.length);
+    return items.slice(offset, offset + limit);
+  };
+  const dayRows = (date: string, query: HistoryQuery) => rows.filter(row => row.trading_date === date && matches(row, query));
+
+  return {
+    day: (date) => byDate.get(date)?.day ?? emptyDay(date, options.latestReview, historyMeta("custom", date, date, [date], false, [])),
+
+    performance(query) {
+      const span = window(query);
+      const points: PerformancePoint[] = [];
+      const observations = { observed_days: 0, completed_days: 0, failed_days: 0, cash_days: 0, known_pnl_days: 0 };
+      let verified = 0, partial = 0, realized = 0, fees = 0, cumulative = 0, knownDays = 0, partialDays = false;
+      for (const date of span.dates) {
+        const record = byDate.get(date);
+        const projection = projectDay(record?.day, dayRows(date, query));
+        if (record) {
+          observations.observed_days++;
+          if (record.completed) observations.completed_days++;
+          else if (record.failed) observations.failed_days++;
+          if (record.cash) observations.cash_days++;
+          if (projection.net !== null) observations.known_pnl_days++;
+        }
+        partialDays ||= projection.status === "partial";
+        verified += projection.verified ?? 0;
+        partial += projection.partial ?? 0;
+        if (projection.realized !== null) { knownDays++; realized += projection.realized; }
+        fees += projection.fees ?? 0;
+        if (projection.net !== null) cumulative += projection.net;
+        points.push({ trading_date: date, data_status: projection.status, realized_pnl_twd: projection.realized, fees_twd: projection.fees,
+          net_realized_pnl_twd: projection.net, cumulative_net_realized_pnl_twd: projection.net === null ? null : cumulative,
+          verified_trades: projection.verified, partial_records: projection.partial });
+      }
+      const windowRows = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
+      const metrics = performanceMetrics(points, windowRows, verified, partial, realized, fees, knownDays === span.dates.length && span.dates.length > 0);
+      const position: PositionView | undefined = span.to === today ? byDate.get(today)?.day.position.position : undefined;
+      if (position && position.contracts !== null && position.unrealized_pnl_twd !== null) metrics.current_unrealized_pnl_twd = position.unrealized_pnl_twd;
+      const unknown = ["performance.account_equity_twd", "performance.return_pct", "performance.sharpe", "performance.max_drawdown_twd",
+        ...(["realized_pnl_twd", "fees_twd", "net_realized_pnl_twd", "current_unrealized_pnl_twd", "win_rate", "profit_factor", "average_win_twd", "average_loss_twd", "realized_drawdown_twd"] as const)
+          .filter(key => metrics[key] === null).map(key => "performance." + key)];
+      return { ...historyMeta(span.range, span.from, span.to, span.dates, partial > 0 || partialDays, unknown), metrics, daily: points, observations };
+    },
+
+    trades(query) {
+      const span = window(query);
+      const filtered = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
+      const visible = page(filtered, query);
+      const partial = filtered.filter(row => row.completeness !== "complete").length;
+      const partialDays = partial > 0 || span.dates.some(date => projectDay(byDate.get(date)?.day, dayRows(date, query)).status === "partial");
+      const meta = historyMeta(span.range, span.from, span.to, span.dates, partialDays, visible.flatMap(row => row.unknown_fields));
+      const known = span.dates.length > 0 && meta.data_status !== "empty";
+      return { ...meta, trades: visible, total_records: known ? filtered.length : null, verified_trades: known ? filtered.length - partial : null, partial_records: known ? partial : null };
+    },
+
+    strategies(query) {
+      const span = window(query);
+      const windowRows = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
+      const groups = new Map<string, { id: string; version: string | null; usage: number; lastUsedAt: string | null; trades: HistoricalTrade[] }>();
+      const group = (id: string, version: string | null) => {
+        const key = id + "\u0000" + (version ?? "");
+        if (!groups.has(key)) groups.set(key, { id, version, usage: 0, lastUsedAt: null, trades: [] });
+        return groups.get(key)!;
+      };
+      for (const date of span.dates) for (const cycle of byDate.get(date)?.cycles ?? []) {
+        if (query.strategyID && cycle.strategy_id !== query.strategyID) continue;
+        const entry = group(cycle.strategy_id, cycle.strategy_version);
+        entry.usage++;
+        if (!entry.lastUsedAt || cycle.at > entry.lastUsedAt) entry.lastUsedAt = cycle.at;
+      }
+      let unknownStrategy = 0;
+      for (const row of windowRows) {
+        if (row.strategy_id === null) { unknownStrategy++; continue; }
+        const entry = group(row.strategy_id, row.strategy_version);
+        entry.trades.push(row);
+        const at = row.exit_at ?? row.entry_at;
+        if (at && (!entry.lastUsedAt || Date.parse(at) > Date.parse(entry.lastUsedAt))) entry.lastUsedAt = at;
+      }
+      const strategies: StrategyPerformance[] = [...groups.entries()].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, entry]) => strategyPerformance(entry));
+      const partialDays = windowRows.some(row => row.completeness !== "complete") || unknownStrategy > 0
+        || span.dates.some(date => projectDay(byDate.get(date)?.day, dayRows(date, query)).status === "partial");
+      const meta = historyMeta(span.range, span.from, span.to, span.dates, partialDays,
+        ["strategies.account_equity_twd", "strategies.formal_drawdown_twd", ...(unknownStrategy ? ["strategies.unknown_strategy"] : [])]);
+      return { ...meta, strategies, unknown_strategy_records: meta.data_status === "empty" ? null : unknownStrategy, library: options.library,
+        research: { status: "available", total_records: options.trials.length, trials: options.trials } };
+    },
+
+    operations(query) {
+      const span = window(query);
+      const events: HistoricalOperation[] = span.dates.flatMap(date => (byDate.get(date)?.day.timeline.events ?? []).map(event => ({
+        id: event.id, trading_date: date, cycle_id: event.cycle_id, stage: event.stage,
+        ...(event.original_stage ? { original_stage: event.original_stage } : {}), status: event.status, human_status: humanStatus(event.status),
+        ...(event.error_code ? { error_code: event.error_code } : {}), at: event.at, source: event.source,
+      })));
+      events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
+      const meta = historyMeta(span.range, span.from, span.to, span.dates, false, []);
+      return { ...meta, events: page(events, query), total_records: meta.data_status !== "empty" && span.dates.length > 0 ? events.length : null };
+    },
+
+    session(date, session) {
+      const evidence = byDate.get(date)?.sessions[session] ?? notObserved(date, session, options.now);
+      // The Dashboard never has a fresh Host snapshot, so a full cycle is never claimed.
+      return { evidence, outcome: "unknown", schedule_state: "unknown", services_completed: false, account_reconciled: false, full_cycle_completed: false,
+        unknowns: byDate.has(date) ? ["fresh_host_snapshot"] : ["review_binding"], transaction_authority: false, live_effect: "none" };
+    },
+  };
+}
+
+function notObserved(date: string, session: Session, now: string): SessionEvidence {
+  const window = sessionWindow(date, session);
+  return { trading_date: date, session, observed_at: now, open_at: iso(window.open), close_at: iso(window.close), selection_action: "not_observed",
+    cash_category: "unknown", decision_reason: "not_observed", entry_fill_count: 0, exit_fill_count: 0, session_closed: window.close <= Date.parse(now) };
+}
+
+function humanStatus(status: string): string {
+  const value = status.toLowerCase();
+  if (["succeeded", "success", "completed"].includes(value)) return "已完成";
+  if (["failed", "error"].includes(value)) return "執行失敗";
+  if (value === "skipped") return "已略過";
+  if (["started", "running"].includes(value)) return "進行中";
+  return "狀態未知";
+}
+
+const netOf = (row: HistoricalTrade) => (row.realized_pnl_twd === null || row.fee_twd === null ? null : row.realized_pnl_twd - row.fee_twd);
+
+// history.go performanceMetrics and realizedDrawdownFromPoints.
+function performanceMetrics(points: PerformancePoint[], trades: HistoricalTrade[], verified: number, partial: number, realized: number, fees: number, allDaysKnown: boolean): PerformanceMetrics {
+  const metrics: PerformanceMetrics = { realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_realized_pnl_twd: null, cumulative_fees_twd: null,
+    cumulative_net_realized_pnl_twd: null, current_unrealized_pnl_twd: null, total_trades: null, verified_trades: null, partial_records: null, winning_trades: null,
+    losing_trades: null, flat_trades: null, win_rate: null, profit_factor: null, average_win_twd: null, average_loss_twd: null, realized_drawdown_twd: null, max_realized_drawdown_twd: null };
+  if (verified + partial === 0 && !allDaysKnown) return metrics;
+  const nets = trades.filter(row => row.completeness === "complete").map(netOf).filter((value): value is number => value !== null);
+  const wins = nets.filter(value => value > 0);
+  const losses = nets.filter(value => value < 0);
+  Object.assign(metrics, { total_trades: verified, verified_trades: verified, partial_records: partial, winning_trades: wins.length, losing_trades: losses.length, flat_trades: nets.length - wins.length - losses.length });
+  if (verified === 0 && !allDaysKnown) return metrics;
+  Object.assign(metrics, { realized_pnl_twd: realized, fees_twd: fees, net_realized_pnl_twd: realized - fees, cumulative_realized_pnl_twd: realized, cumulative_fees_twd: fees, cumulative_net_realized_pnl_twd: realized - fees });
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  if (verified > 0) {
+    metrics.win_rate = wins.length / verified;
+    if (losses.length) metrics.profit_factor = sum(wins) / -sum(losses);
+    if (wins.length) metrics.average_win_twd = sum(wins) / wins.length;
+    if (losses.length) metrics.average_loss_twd = sum(losses) / losses.length;
+  }
+  let highWater = 0, current = 0, deepest = 0, known = false;
+  for (const point of points) {
+    if (point.cumulative_net_realized_pnl_twd === null) continue;
+    known = true;
+    current = point.cumulative_net_realized_pnl_twd;
+    highWater = Math.max(highWater, current);
+    deepest = Math.max(deepest, highWater - current);
+  }
+  if (known) Object.assign(metrics, { realized_drawdown_twd: highWater - current, max_realized_drawdown_twd: deepest });
+  return metrics;
+}
+
+function strategyPerformance(entry: { id: string; version: string | null; usage: number; lastUsedAt: string | null; trades: HistoricalTrade[] }): StrategyPerformance {
+  const complete = entry.trades.filter(row => row.completeness === "complete");
+  const dates = [...new Set(entry.trades.map(row => row.trading_date))].sort();
+  const trend = dates.map(date => {
+    const day = complete.filter(row => row.trading_date === date);
+    return { trading_date: date, verified_trades: day.length, realized_pnl_twd: day.length ? day.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0) : null };
+  });
+  const result: StrategyPerformance = { strategy_id: entry.id, strategy_version: entry.version, usage_count: entry.usage, verified_trades: complete.length,
+    partial_records: entry.trades.length - complete.length, realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, win_rate: null, profit_factor: null,
+    max_realized_drawdown_twd: null, last_used_at: entry.lastUsedAt, trend };
+  if (!complete.length) return result;
+  const realized = complete.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0);
+  const fees = complete.reduce((sum, row) => sum + (row.fee_twd ?? 0), 0);
+  const nets = complete.map(row => netOf(row) ?? 0);
+  const grossWins = nets.filter(value => value > 0).reduce((sum, value) => sum + value, 0);
+  const grossLosses = -nets.filter(value => value < 0).reduce((sum, value) => sum + value, 0);
+  let highWater = 0, cumulative = 0, deepest = 0;
+  for (const row of [...complete].sort((left, right) => (left.trading_date < right.trading_date ? -1 : left.trading_date > right.trading_date ? 1 : 0))) {
+    cumulative += row.realized_pnl_twd ?? 0;
+    highWater = Math.max(highWater, cumulative);
+    deepest = Math.max(deepest, highWater - cumulative);
+  }
+  return { ...result, realized_pnl_twd: realized, fees_twd: fees, net_realized_pnl_twd: realized - fees, win_rate: nets.filter(value => value > 0).length / complete.length,
+    profit_factor: grossLosses > 0 ? grossWins / grossLosses : null, max_realized_drawdown_twd: deepest };
+}
+
+// A date with no saved evidence (weekend, holiday, before Paper, or no record): everything unknown.
+function emptyDay(date: string, latestReview: DailyResearchReview | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
+  const meta = { schema_version: 1, mode: "paper" as const, trading_date: date, evidence_as_of: null };
+  const position: PositionView = { product: null, contract: null, direction: null, contracts: null, entry_price_twd: null, current_price_twd: null,
+    unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, verified: false, source: "unknown" };
+  const system = { status: "warning" as const, reasons: ["position_observation_unavailable", "pnl_observation_unavailable"] };
+  const pnlUnknown = ["pnl.today_realized_pnl_twd", "pnl.today_fees_twd", "pnl.current_unrealized_pnl_twd"];
+  const sessionUnknown = ["position.contracts", "session.state", "session.strategy", "session.eod_flat_at", "session.price_series"];
+  return {
+    ...meta, unknown_fields: ["position.contracts", ...pnlUnknown, ...sessionUnknown.slice(1), "history.day"],
+    data_status: "empty", data_message: emptyMessage, review: null, latest_review: latestReview,
+    today: { ...meta, unknown_fields: ["position.contracts"], status: null, status_source: "unknown", selection: null, position, system_status: system,
+      execution: { message: "尚無完整執行結果", failed_stage: null, error_code: null, as_of: null }, advice: null },
+    position: { ...meta, unknown_fields: ["position.contracts"], position },
+    pnl: { ...meta, unknown_fields: pnlUnknown, today_realized_pnl_twd: null, cumulative_realized_pnl_twd: null, today_fees_twd: null, cumulative_fees_twd: null,
+      today_net_pnl_twd: null, cumulative_pnl_twd: null, current_unrealized_pnl_twd: null, as_of: null, evidence_status: "unavailable",
+      evidence_message: "尚未取得可核對的損益 Evidence", source: "unknown" },
+    trades: { ...tradesMeta, trades: [], total_records: null, verified_trades: null, partial_records: null },
+    timeline: { ...meta, unknown_fields: [], expected_stages: [...expectedStages], missing_stages: [...expectedStages], events: [] },
+    system_status: { ...meta, unknown_fields: [], ...system },
+    session: { state: null, strategy: null, position, today_realized_pnl_twd: null, today_fees_twd: null, holding_since: null, eod_flat_at: null,
+      next_expected_action: null, distance_to_stop_points: null,
+      risk: { status: "unknown", position_contracts: null, maximum_contracts: null, maximum_planned_loss_twd: null, stop_active: null, daily_loss_within_limit: null,
+        eod_flat_armed: null, broker_connected: null, as_of: null },
+      orders: [], price_series: [], timeline: [], unknown_fields: sessionUnknown },
+  };
+}
