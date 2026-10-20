@@ -74,7 +74,7 @@ def row(logical, kind, action="Modify", replacement="False", before=None, after=
 
 def change_set(*rows, **parameters):
     return {"ChangeSetName": NAME, "ChangeSetId": CHANGE_SET_ID, "StackName": "ai-quant-lab", "Status": "CREATE_COMPLETE",
-            "ExecutionStatus": "AVAILABLE", "RoleARN": EXECUTION_ROLE, "Capabilities": ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
+            "ExecutionStatus": "AVAILABLE", "Capabilities": ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
             "NotificationARNs": [], "IncludeNestedStacks": False, "ParentChangeSetId": None, "RootChangeSetId": None,
             "ImportExistingResources": None, "DeploymentMode": None, "Parameters": listed(values(**parameters)),
             "Changes": list(rows) or [row("HostControlAssociation", "AWS::SSM::Association")]}
@@ -136,7 +136,7 @@ class PreflightTest(unittest.TestCase):
 
 class AnalyzeTest(unittest.TestCase):
     def analyze(self, value, **parameters):
-        return checker.analyze(value, values(**parameters), NAME, CHANGE_SET_ID, EXECUTION_ROLE, PREFIX)
+        return checker.analyze(value, values(**parameters), NAME, CHANGE_SET_ID, PREFIX)
 
     def rejects(self, value):
         with self.assertRaises(checker.Rejected):
@@ -272,8 +272,6 @@ class AnalyzeTest(unittest.TestCase):
             "other stack": mutated(StackName="ai-quant-lab-infrastructure-automation"),
             "not ready": mutated(ExecutionStatus="UNAVAILABLE"),
             "partial read": mutated(NextToken="next"),
-            "own credentials": mutated(RoleARN=None),
-            "other role": mutated(RoleARN="arn:aws:iam::681311246911:role/admin"),
             "nested stacks": mutated(IncludeNestedStacks=True),
             "import": mutated(ImportExistingResources=True),
             "drift revert": mutated(DeploymentMode="REVERT_DRIFT"),
@@ -289,7 +287,7 @@ class AnalyzeTest(unittest.TestCase):
             with self.subTest(label):
                 self.rejects(value)
         with self.assertRaises(checker.Rejected):
-            checker.analyze(change_set(), values(), "go-host-artifact-fix-20261019", CHANGE_SET_ID, EXECUTION_ROLE, PREFIX)
+            checker.analyze(change_set(), values(), "go-host-artifact-fix-20261019", CHANGE_SET_ID, PREFIX)
 
 
 class CommandLineTest(unittest.TestCase):
@@ -314,7 +312,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertNotIn("example.com", out)
             arguments = ["analyze", "--change-set", str(directory / "change-set.json"), "--expected",
                          str(directory / "expected.json"), "--change-set-name", NAME, "--change-set-id", CHANGE_SET_ID,
-                         "--execution-role", EXECUTION_ROLE, "--github-prefix", PREFIX]
+                         "--github-prefix", PREFIX]
             code, out, _ = self.run_main(*arguments)
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)["status"], "change_set_analyzed")
@@ -384,10 +382,13 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
             "iam:PassRole", "s3:GetObject", "s3:PutObject",
         ]))
         stack_arn = "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*"
-        for action in ("cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet", "cloudformation:DescribeStacks"):
+        for action in ("cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet", "cloudformation:DescribeStacks",
+                       "cloudformation:DescribeChangeSet"):
             self.assertEqual(allowed[action][0]["Resource"], stack_arn, action)
-        self.assertEqual(allowed["cloudformation:ExecuteChangeSet"][0]["Condition"]["StringLike"]["cloudformation:ChangeSetName"][0],
-                         "gh-infra-*")
+        # Only the writes are name-bound: a describe request carries no ChangeSetName (run 39358265394).
+        for action in ("cloudformation:CreateChangeSet", "cloudformation:DeleteChangeSet", "cloudformation:ExecuteChangeSet"):
+            self.assertEqual(allowed[action][0]["Condition"]["StringLike"]["cloudformation:ChangeSetName"][0], "gh-infra-*", action)
+        self.assertNotIn("Condition", allowed["cloudformation:DescribeChangeSet"][0])
         (pass_role,) = allowed["iam:PassRole"]
         self.assertEqual(pass_role["Resource"], "CloudFormationExecutionRole.Arn")
         self.assertEqual(pass_role["Condition"], {"StringEquals": {"iam:PassedToService": "cloudformation.amazonaws.com"}})
@@ -396,8 +397,13 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
             "arn:${AWS::Partition}:s3:::${ArtifactBucketName}/infrastructure/templates/*",
         ])
         conditions = [statement["Condition"] for statement in denied["cloudformation:CreateChangeSet"]]
-        self.assertIn({"Null": {"cloudformation:RoleArn": "true"}}, conditions)
-        self.assertIn({"StringNotEquals": {"cloudformation:RoleArn": "CloudFormationExecutionRole.Arn"}}, conditions)
+        # These two denies are the only place the execution role is enforced: DescribeChangeSet cannot show it.
+        by_sid = {statement.get("Sid"): statement for statement in denied["cloudformation:CreateChangeSet"]}
+        for sid, condition in (("DenyChangeSetWithoutExecutionRole", {"Null": {"cloudformation:RoleArn": "true"}}),
+                               ("DenyOtherServiceRole",
+                                {"StringNotEquals": {"cloudformation:RoleArn": "CloudFormationExecutionRole.Arn"}})):
+            self.assertEqual((by_sid[sid]["Effect"], by_sid[sid]["Action"], by_sid[sid]["Resource"], by_sid[sid]["Condition"]),
+                             ("Deny", "cloudformation:CreateChangeSet", "*", condition), sid)
         self.assertIn({"Null": {"cloudformation:ImportResourceTypes": "false"}}, conditions)
         template_url = next(condition for condition in conditions if "StringNotLike" in condition)
         self.assertEqual(template_url["Null"], {"cloudformation:TemplateUrl": "false"})
@@ -490,8 +496,8 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
         # Under errexit only the last command of an && list stops the step, so a guard written as `test a && test b`
         # would let execute run on a wrong ID.
         self.assertIsNone(re.search(r"^\s*test [^\n]*&&", text, re.M))
-        # IAM evaluates cloudformation:ChangeSetName only when a call names the change set (observed in run 39346243278),
-        # so no change set call may address it by ARN alone.
+        # The name-bound writes need cloudformation:ChangeSetName, which IAM sees only when a call names the change set
+        # (observed in run 39346243278), so no change set call may address it by ARN alone.
         self.assertIsNone(re.search(r'--change-set-name "\$(?:ID|id)"', text))
         calls = re.findall(r"aws cloudformation (?:wait change-set-create-complete|(?:describe|delete|execute)-change-set)[^\n]*", text)
         self.assertGreaterEqual(len(calls), 7)

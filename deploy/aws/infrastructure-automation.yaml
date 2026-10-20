@@ -88,9 +88,12 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # DescribeChangeSet is read-only. It sits here, without the name condition below, because a describe
+              # request carries no cloudformation:ChangeSetName even when it names the change set (run 39358265394).
               - Sid: ReadMainStack
                 Effect: Allow
                 Action:
+                  - cloudformation:DescribeChangeSet
                   - cloudformation:DescribeStackEvents
                   - cloudformation:DescribeStackResources
                   - cloudformation:DescribeStacks
@@ -109,10 +112,9 @@ Resources:
                 Action:
                   - cloudformation:CreateChangeSet
                   - cloudformation:DeleteChangeSet
-                  - cloudformation:DescribeChangeSet
                   - cloudformation:ExecuteChangeSet
                 Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-                # After creation the workflow names the change set by its ARN.
+                # The workflow names every change set by stack and name, so these requests carry the name.
                 Condition:
                   StringLike:
                     cloudformation:ChangeSetName:
