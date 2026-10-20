@@ -239,6 +239,11 @@ func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (
 // outcomes. A strategy with a known decision but no reliable result keeps its
 // usage count while its P&L metrics stay null.
 func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryRequest) (HistoricalStrategiesResponse, error) {
+	if r.configurationGone {
+		// Without Paper's frozen strategy files the library would show the image's
+		// copies, which can differ from what Paper runs; report unavailable instead.
+		return HistoricalStrategiesResponse{}, fmt.Errorf("%w: strategy configuration", ErrDatabaseUnavailable)
+	}
 	snapshot, err := r.loadEvidence(ctx, "")
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err

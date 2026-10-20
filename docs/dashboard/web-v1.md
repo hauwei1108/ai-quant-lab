@@ -71,8 +71,10 @@ The release pulls the exact image as root. The unit keeps ProtectHome, so the
 runner never pulls: a missing image stops it with a path_missing journal reason
 until the next dashboard release. A never-started `aiql-dashboard-image-pin`
 container keeps the image referenced so a Host image prune during a Paper release
-cannot remove it while the Dashboard is down. The restart limit lives in [Unit]
-(30 starts per 15 minutes).
+cannot remove it while the Dashboard is down. There is no start limit
+(StartLimitIntervalSec=0 in [Unit]); RestartSec=30s paces retries, so a hit limit
+can never block the next release's restart. The OAuth secret is read before the
+container starts, so a failed read keeps its reason as the last journal line.
 
 When the existing Development research-trials.sqlite3 file is available,
 only that file is mounted read-only at /var/lib/aiql-research/. Its summaries

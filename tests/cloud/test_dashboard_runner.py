@@ -104,10 +104,12 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
         self.assertFalse(any("/opt/aiql/strategies" in arg for arg in run["args"]))
 
-    def test_secret_failure_keeps_the_aws_reason_and_fails(self):
-        result, _ = self.run_runner(aws_fails=True)
-        self.assertEqual(result.returncode, 255)
+    def test_secret_failure_keeps_the_aws_reason_and_never_starts_the_dashboard(self):
+        result, observed = self.run_runner(aws_fails=True)
+        self.assertNotEqual(result.returncode, 0)
         self.assertIn("AccessDeniedException", result.stderr)  # aiql-host classifies secret_access_denied
+        # Starting with empty input would log "authentication configuration is invalid" last and mask it.
+        self.assertEqual(self.calls(observed, "docker", "run"), [])
 
     def test_dashboard_exit_status_is_the_runner_status(self):
         result, _ = self.run_runner(run_exit=1)

@@ -113,3 +113,39 @@ func TestHealthReportsDataSourceAndConfigurationWithoutFailing(t *testing.T) {
 		t.Fatalf("unknown configuration status accepted: %v", err)
 	}
 }
+
+func TestLazyReaderReportsAStoreThatStopsBeingReadableAndReopensIt(t *testing.T) {
+	path := newCanonicalRuntimeDB(t)
+	clock := fixedNow()
+	reader, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: path, Now: func() time.Time { return clock }}, 15*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if !reader.DataSourceAvailable(context.Background()) {
+		t.Fatal("store did not open")
+	}
+	// Simulate a connection that can no longer read the store.
+	_ = reader.reader.db.Close()
+	if reader.DataSourceAvailable(context.Background()) {
+		t.Fatal("an unreadable store was reported available")
+	}
+	if reader.reader != nil {
+		t.Fatal("the unreadable store was kept")
+	}
+	clock = clock.Add(15 * time.Second)
+	if !reader.DataSourceAvailable(context.Background()) {
+		t.Fatal("store was not reopened after the retry interval")
+	}
+}
+
+func TestStrategiesAreUnavailableWithoutPaperConfiguration(t *testing.T) {
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: newCanonicalRuntimeDB(t), ConfigurationUnavailable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if _, err = reader.HistoricalStrategies(context.Background(), HistoryRequest{Range: HistoryRangeAll}); !errors.Is(err, ErrDatabaseUnavailable) {
+		t.Fatalf("err=%v, want ErrDatabaseUnavailable", err)
+	}
+}

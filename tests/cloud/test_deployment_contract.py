@@ -633,9 +633,9 @@ sleep() { return 0; }
         # and keep the image referenced across Host image prunes.
         unit_section, service_section = unit.split("[Service]", 1)
         self.assertIn("ProtectHome=true", service_section)
-        self.assertIn("StartLimitIntervalSec=15min", unit_section)
-        self.assertIn("StartLimitBurst=30", unit_section)
+        self.assertIn("StartLimitIntervalSec=0", unit_section)
         self.assertNotIn("StartLimit", service_section)
+        self.assertIn("RestartSec=30s", service_section)
         self.assertNotIn("docker pull", runner)
         self.assertIn("docker image inspect", runner)
         self.assertIn("aiql-dashboard-image-pin", runner)

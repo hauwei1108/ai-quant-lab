@@ -34,6 +34,7 @@ type Reader struct {
 	operationLogDBPath string
 	repositoryRoot     string
 	researchDBPath     string
+	configurationGone  bool
 	mode               Mode
 	now                func() time.Time
 	closeOnce          sync.Once
@@ -63,7 +64,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, mode: config.Mode, now: now}, nil
+	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now}, nil
 }
 
 func (r *Reader) Close() error {

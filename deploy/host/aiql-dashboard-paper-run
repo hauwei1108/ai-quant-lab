@@ -70,14 +70,19 @@ else
   echo "aiql-dashboard-runner: the Paper configuration mounts are unavailable; strategy configuration is reported as unavailable" >&2
 fi
 
-# The secret travels only through the pipe. aws keeps its own stderr in the
-# journal (it never contains the SecretString) so the Host can classify failures.
-set +e
-aws secretsmanager get-secret-value \
+# The secret is read first, so a failed read stops here with the aws reason in
+# the journal (aws stderr never contains the SecretString) instead of starting
+# the Dashboard with empty input. It is held only in this shell and reaches the
+# container through stdin via the printf builtin, never through argv.
+if ! secret=$(aws secretsmanager get-secret-value \
   --region "$REGION" \
   --secret-id "$SECRET_NAME" \
   --query SecretString \
-  --output text |
+  --output text); then
+  echo "aiql-dashboard-runner: reading the OAuth secret failed" >&2
+  exit 1
+fi
+printf '%s' "$secret" |
   docker run --rm --interactive \
     --entrypoint /opt/aiql/bin/aiql-dashboard \
     --name aiql-dashboard-paper \
@@ -100,10 +105,3 @@ aws secretsmanager get-secret-value \
     "${configuration_args[@]}" \
     --mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly \
     "$image"
-statuses=("${PIPESTATUS[@]}")
-set -e
-if test "${statuses[0]}" -ne 0; then
-  echo "aiql-dashboard-runner: reading the OAuth secret failed (aws exit ${statuses[0]})" >&2
-  exit "${statuses[0]}"
-fi
-exit "${statuses[1]}"

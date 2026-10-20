@@ -30,6 +30,9 @@ type Config struct {
 	Now                func() time.Time
 	RepositoryRoot     string
 	ResearchDBPath     string
+	// ConfigurationUnavailable is set when the Host could not mount Paper's frozen
+	// Program/strategy files; the image's own copies may differ from what Paper runs.
+	ConfigurationUnavailable bool
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.

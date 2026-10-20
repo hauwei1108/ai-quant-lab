@@ -33,8 +33,8 @@ Owner 決定不修舊版，直接改版。
 - **不在 unit 內拉 image**：
   - unit 繼續保留 `ProtectHome=true`，執行期不嘗試 pull。
   - image 不在本機時，以主機已能分類的訊息結束，由下一次 dashboard release 以 root 重新拉取。
-- **設定掛載**：`configuration-mounts` 失敗改為非致命。runner 改傳 `AIQL_DASHBOARD_CONFIGURATION=unavailable`，`/healthz` 回報 `configuration`。
-- **重啟上限**：移到 `[Unit]` 並維持有界，為 15 分鐘內最多 30 次。
+- **設定掛載**：`configuration-mounts` 失敗改為非致命。runner 改傳 `AIQL_DASHBOARD_CONFIGURATION=unavailable`，`/healthz` 回報 `configuration`；策略頁此時回 `dashboard_unavailable`，不顯示 image 內可能與 Paper 不同的策略狀態。
+- **重啟節奏**：不設重啟上限（`[Unit]` 的 `StartLimitIntervalSec=0`），失敗後每 30 秒重試一次。設上限的話，一旦觸發，下一次 release 的 restart 會在時間窗內被拒（`release_dashboard` 不執行 `reset-failed`），所以不設。原本寫在 `[Service]` 的上限本來就沒有生效。
 - **不變的部分**：
   - 唯讀掛載、`--read-only`、`--cap-drop ALL`、資源上限；
   - 不掛 Broker socket；
@@ -55,6 +55,7 @@ Owner 決定不修舊版，直接改版。
 完成條件與各 Phase 範圍以本 session 核准的方案為準：
 
 - 正式環境兩次 `status` 至少相隔 30 分鐘，`active_enter` 不變，且 `aiql-dashboard-health status=ok`。
+- `/healthz` 回報 `data_source=available`，也就是 Dashboard 真的讀得到資料。只看 `status=ok` 不夠，因為資料庫讀不到時 status 仍然是 ok。
 - 下一次 Paper release 之後仍然健康；在那之前記為 `not_observed`。
 - 唯讀與 CSP 不變。
 - 首頁順序依 2026-08-28 決定 5。

@@ -68,9 +68,24 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 	return reader, nil
 }
 
+// DataSourceAvailable reads the store now: an opened store that stops being
+// readable is closed and reopened after the retry interval.
 func (l *LazyReader) DataSourceAvailable(ctx context.Context) bool {
-	_, err := l.current(ctx)
-	return err == nil
+	reader, err := l.current(ctx)
+	if err != nil {
+		return false
+	}
+	if verifyDashboardSchema(ctx, reader.db) == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.reader == reader {
+		_ = reader.Close()
+		l.reader = nil
+		l.nextAttempt = l.now().Add(l.retry)
+	}
+	return false
 }
 
 func (l *LazyReader) Close() error {
