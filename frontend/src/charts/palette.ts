@@ -9,11 +9,20 @@ export interface ChartPalette {
   line: string;
   lineStrong: string;
   surface: string;
+  /** Teal: decision signals and the selected range; never a P&L colour. */
   accent: string;
-  paper: string;
+  price: string;
+  /** Amber: the protective stop. */
   warn: string;
   pnlUp: string;
   pnlDown: string;
+  /** FreqUI's trade pins: blue for a long trade, purple for a short one. */
+  fillLong: string;
+  fillShort: string;
+  bandDay: string;
+  bandNight: string;
+  holding: string;
+  zoomFill: string;
 }
 
 const variables: Record<keyof ChartPalette, string> = {
@@ -23,10 +32,16 @@ const variables: Record<keyof ChartPalette, string> = {
   lineStrong: "--line-strong",
   surface: "--surface-raised",
   accent: "--accent",
-  paper: "--paper",
+  price: "--chart-price",
   warn: "--warn",
   pnlUp: "--pnl-up",
   pnlDown: "--pnl-down",
+  fillLong: "--fill-long",
+  fillShort: "--fill-short",
+  bandDay: "--chart-band-day",
+  bandNight: "--chart-band-night",
+  holding: "--chart-holding",
+  zoomFill: "--chart-zoom",
 };
 
 // Used only if the stylesheet did not load (an empty variable would draw invisible
@@ -38,10 +53,16 @@ const fallback: ChartPalette = {
   lineStrong: "#454545",
   surface: "#1f1f1f",
   accent: "#2bb3c8",
-  paper: "#f2b233",
+  price: "#d4d4d4",
   warn: "#e0a526",
   pnlUp: "#ff5c61",
   pnlDown: "#2ecc8f",
+  fillLong: "#4d8dff",
+  fillShort: "#c05cff",
+  bandDay: "rgba(255, 255, 255, 0.03)",
+  bandNight: "rgba(255, 255, 255, 0.07)",
+  holding: "rgba(43, 179, 200, 0.075)",
+  zoomFill: "rgba(43, 179, 200, 0.18)",
 };
 
 export function readPalette(): ChartPalette {

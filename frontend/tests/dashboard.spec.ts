@@ -1,9 +1,11 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { cumulativePnlOption } from "../src/charts/options/cumulative-pnl";
+import { sessionChartModel, sessionPriceOption, sessionTooltip, type SessionPriceInput } from "../src/charts/options/session-price";
 import type { ChartPalette } from "../src/charts/palette";
-import type { PerformancePoint } from "../src/types";
+import type { PerformancePoint, SessionOrderView } from "../src/types";
 
-const readPaletteForTest = (): ChartPalette => ({ ink: "#111", muted: "#222", line: "#333", lineStrong: "#444", surface: "#555", accent: "#666", paper: "#777", warn: "#888", pnlUp: "#f00", pnlDown: "#0f0" });
+const readPaletteForTest = (): ChartPalette => ({ ink: "#111", muted: "#222", line: "#333", lineStrong: "#444", surface: "#555", accent: "#0aa", price: "#777", warn: "#fa0",
+  pnlUp: "#f00", pnlDown: "#0f0", fillLong: "#06f", fillShort: "#a0f", bandDay: "#010101", bandNight: "#020202", holding: "#030303", zoomFill: "#040404" });
 
 const pageErrors = new WeakMap<Page, string[]>();
 
@@ -529,9 +531,9 @@ test("ECharts charts expose a label and a name for assistive technology and test
   // The label names the last reliable value and how many later days are unknown, not "latest".
   await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /最近可靠值 \+11,610 TWD，其後 1 日無可靠資料/);
   // The multi-day position was entered on 2026-08-21, so today's chart has no entry fill.
-  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /最近價格 45,236，停損 44,868$/);
+  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /最近價格 45,236，停損 44,868，券商回報未實現最近 \+[\d,]+ TWD$/);
   await page.goto("/?scenario=completed");
-  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /進場 45,000（08:47）.*出場 45,240（13:43）/);
+  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /決策訊號 進場多單（08:4\d）.*進場 45,000（08:47）.*出場 45,240（13:43） \+240 點/);
 });
 
 test("the cumulative chart option breaks the line at unknown days and adds no zero series", () => {
@@ -547,12 +549,209 @@ test("the cumulative chart option breaks the line at unknown days and adds no ze
     tooltip: { formatter: (params: unknown) => string };
   };
   // A solid zero line through unknown days would read as a flat result.
-  expect(option.series.map(series => series.name)).toEqual(["cumulative"]);
+  expect(option.series.map(series => series.name)).toEqual(["累計已實現淨損益"]);
   expect(option.series[0].connectNulls).toBe(false);
   for (const index of unknown) {
     expect(option.series[0].data[index]).toBeNull();
     expect(option.tooltip.formatter([{ dataIndex: index }])).toContain("— (無可靠資料)");
   }
+});
+
+// A synthetic session for the price chart option: marks every minute with a missed
+// poll, a long entry signal, fills, a stop and broker-reported P&L.
+const taipei = (clock: string) => `2026-08-26T${clock}:00+08:00`;
+const order = (effect: "entry" | "exit", side: string, clock: string, price: number): SessionOrderView => ({
+  client_order_id: "test-" + effect, effect, side, quantity: 1, price_type: "MKT", limit_price_twd: null, status: "filled",
+  submitted_at: taipei(clock), confirmed_at: taipei(clock), fill_price_twd: price, exit_reason: null,
+});
+function sessionInput(overrides: Partial<SessionPriceInput> = {}): SessionPriceInput {
+  const marks: Array<[string, number, number | null]> = [
+    ["08:47", 44800, 0], ["08:48", 44810, 50], ["08:49", 44790, -50], ["08:50", 44830, null],
+    // 08:51-08:54 were not polled: a four-minute silence.
+    ["08:55", 44900, 500], ["08:56", 45040, 1200],
+  ];
+  return {
+    points: marks.map(([clock, price, pnl]) => ({ at: taipei(clock), price_twd: price, unrealized_pnl_twd: pnl })),
+    stopPrice: 44608,
+    holdingSince: taipei("08:47"),
+    contracts: 0,
+    orders: [order("entry", "Buy", "08:47", 44800), order("exit", "Sell", "08:56", 45040)],
+    decision: { action: "enter", side: "buy", at: taipei("08:46"), source: "test" },
+    trades: [],
+    ...overrides,
+  };
+}
+type SeriesForTest = {
+  id: string; name?: string; type: string; xAxisIndex?: number; connectNulls?: boolean; symbol?: string; data: unknown[];
+  itemStyle?: { color?: string }; lineStyle?: { color?: string; type?: string }; endLabel?: { show?: boolean; formatter?: string };
+  markArea?: { data: Array<Array<{ xAxis: number; name?: string }>> };
+};
+type OptionForTest = {
+  xAxis: Array<{ type: string; position?: string; gridIndex?: number }>;
+  yAxis: Array<{ position: string; minInterval: number; splitLine: { lineStyle: { type: string } }; axisLabel: { formatter: (value: number) => string } }>;
+  grid: unknown[];
+  tooltip: { trigger: string; renderMode: string; axisPointer: { type: string } };
+  axisPointer: { link: unknown };
+  legend: { type: string; top: number; right: number; data: Array<string | { name: string }> };
+  dataZoom: Array<{ type: string; xAxisIndex: number[]; zoomOnMouseWheel?: boolean }>;
+  series: SeriesForTest[];
+};
+const seriesById = (option: OptionForTest, id: string) => option.series.find(series => series.id === id);
+const pointsOf = (series: SeriesForTest | undefined) => (series?.data ?? []).map(item => (Array.isArray(item) ? item : (item as { value: [number, number | null] }).value) as [number, number | null]);
+
+test("the session price option has FreqUI's frame: top time axis, right integer axis, crosshair, zoom, legend", () => {
+  const palette = readPaletteForTest();
+  const option = sessionPriceOption(sessionChartModel(sessionInput()), palette) as unknown as OptionForTest;
+  // Main chart and the P&L sub-chart share one time axis: two grids, the top axis labelled.
+  expect(option.grid).toHaveLength(2);
+  expect(option.xAxis.map(axis => [axis.type, axis.position ?? "bottom"])).toEqual([["time", "top"], ["time", "bottom"]]);
+  expect(option.axisPointer.link).toEqual([{ xAxisIndex: "all" }]);
+  for (const axis of option.yAxis) {
+    expect(axis.position).toBe("right");
+    expect(axis.minInterval).toBe(1);
+    expect(axis.splitLine.lineStyle.type).toBe("solid");
+  }
+  expect(option.yAxis[0].axisLabel.formatter(44850)).toBe("44,850");
+  expect(option.tooltip).toMatchObject({ trigger: "axis", renderMode: "richText", axisPointer: { type: "cross" } });
+  expect(option.dataZoom.map(zoom => zoom.type)).toEqual(["inside", "slider"]);
+  expect(option.dataZoom[0]).toMatchObject({ zoomOnMouseWheel: true, xAxisIndex: [0, 1] });
+  expect(option.dataZoom[1].xAxisIndex).toEqual([0, 1]);
+  expect(option.legend).toMatchObject({ type: "plain", top: 6, right: 12 });
+  expect(option.legend.data.map(item => (typeof item === "string" ? item : item.name))).toEqual(["價格", "決策訊號", "成交（多單）", "停損", "持倉期間", "券商回報未實現"]);
+});
+
+test("the session price option marks signals, fills, stop, holding and sessions, and breaks the line at missed polls", () => {
+  const palette = readPaletteForTest();
+  const model = sessionChartModel(sessionInput());
+  const option = sessionPriceOption(model, palette) as unknown as OptionForTest;
+
+  // A four-minute silence is a break, not a straight connection; 60-second steps stay joined.
+  const price = seriesById(option, "price")!;
+  expect(price.connectNulls).toBe(false);
+  const values = pointsOf(price).map(([, value]) => value);
+  expect(values).toEqual([44800, 44810, 44790, 44830, null, 44900, 45040]);
+
+  // The decision signal: a teal ▲ at the decision time (a long entry).
+  const signals = seriesById(option, "signals")!;
+  expect(signals).toMatchObject({ type: "scatter", symbol: "triangle", itemStyle: { color: palette.accent } });
+  expect(signals.data).toEqual([expect.objectContaining({ value: [Date.parse(taipei("08:46")), 44800], symbolRotate: 0 })]);
+
+  // Fills are blue pins for a long trade; the exit carries its points with the sign, in the profit colour.
+  const fills = seriesById(option, "fills-long")!;
+  expect(fills).toMatchObject({ symbol: "pin", itemStyle: { color: palette.fillLong } });
+  const [entry, exit] = fills.data as Array<{ value: [number, number]; label: { show: boolean; formatter?: string; color?: string } }>;
+  expect(entry.value).toEqual([Date.parse(taipei("08:47")), 44800]);
+  expect(entry.label.show).toBe(false);
+  expect(exit.value).toEqual([Date.parse(taipei("08:56")), 45040]);
+  expect(exit.label).toMatchObject({ show: true, formatter: "+240 點", color: palette.pnlUp });
+
+  // The stop: an amber solid line from the entry to the exit that closed the position, labelled with its price.
+  const stop = seriesById(option, "stop")!;
+  expect(stop.lineStyle).toMatchObject({ color: palette.warn, type: "solid" });
+  expect(stop.endLabel).toMatchObject({ show: true, formatter: "停損 44,608" });
+  const stopPoints = pointsOf(stop);
+  expect(stopPoints[0]).toEqual([Date.parse(taipei("08:47")), 44608]);
+  expect(stopPoints[stopPoints.length - 1]).toEqual([Date.parse(taipei("08:56")), 44608]);
+
+  // Holding period and the day session are shaded behind the line.
+  expect(seriesById(option, "holding")!.markArea!.data).toEqual([[{ xAxis: Date.parse(taipei("08:47")) }, { xAxis: Date.parse(taipei("08:56")) }]]);
+  const bands = seriesById(option, "sessions")!.markArea!.data;
+  expect(bands.map(([from]) => from.name)).toEqual(["日盤"]);
+
+  // Broker-reported unrealized P&L is a sub-chart on the second grid; an unreported mark stays blank.
+  const up = seriesById(option, "pnl-up")!;
+  const down = seriesById(option, "pnl-down")!;
+  expect([up.xAxisIndex, down.xAxisIndex]).toEqual([1, 1]);
+  expect([up.lineStyle?.color, down.lineStyle?.color]).toEqual([palette.pnlUp, palette.pnlDown]);
+  const at0850 = Date.parse(taipei("08:50"));
+  expect(pointsOf(up).find(([at]) => at === at0850)?.[1]).toBeNull();
+  expect(pointsOf(down).find(([at]) => at === at0850)?.[1]).toBeNull();
+
+  // The grouped tooltip: price, stop, the signal and the fill, then the sub-chart; 0 is flagged as possibly unreported.
+  const atEntry = sessionTooltip(model, Date.parse(taipei("08:47")));
+  expect(atEntry).toContain("價格");
+  expect(atEntry).toContain("停損");
+  expect(atEntry).toContain("▲ 進場多單");
+  expect(atEntry).toContain("進場多單 44,800");
+  expect(atEntry).toContain("0 可能是券商沒有回報");
+  expect(sessionTooltip(model, Date.parse(taipei("08:50")))).toContain("券商沒有回報");
+  expect(sessionTooltip(model, Date.parse(taipei("08:53")))).toContain("此時沒有價格紀錄");
+  expect(sessionTooltip(model, Date.parse(taipei("08:56")))).toContain("+240 點");
+});
+
+test("a short trade gets a ▼ signal and purple pins, and an open position's stop runs to the end", () => {
+  const palette = readPaletteForTest();
+  const model = sessionChartModel(sessionInput({
+    contracts: -1,
+    stopPrice: 45100,
+    orders: [order("entry", "Sell", "08:47", 44800)],
+    decision: { action: "enter", side: "sell", at: taipei("08:46"), source: "test" },
+  }));
+  const option = sessionPriceOption(model, palette) as unknown as OptionForTest;
+  expect(seriesById(option, "signals")!.data).toEqual([expect.objectContaining({ symbolRotate: 180 })]);
+  expect(seriesById(option, "fills-short")).toMatchObject({ name: "成交（空單）", symbol: "pin", itemStyle: { color: palette.fillShort } });
+  expect(seriesById(option, "fills-long")).toBeUndefined();
+  expect(model.stop).toEqual({ price: 45100, from: Date.parse(taipei("08:47")), to: model.end });
+  // A loss on a short shows its minus sign in the loss colour.
+  const closed = sessionPriceOption(sessionChartModel(sessionInput({
+    orders: [order("entry", "Sell", "08:47", 44800), order("exit", "Buy", "08:56", 45040)],
+    decision: null,
+  })), palette) as unknown as OptionForTest;
+  const exit = (seriesById(closed, "fills-short")!.data as Array<{ label: { formatter?: string; color?: string } }>)[1];
+  expect(exit.label.formatter).toMatch(/^[-−]240 點$/);
+  expect(exit.label.color).toBe(palette.pnlDown);
+});
+
+test("the price chart pane has the toolbar line, the sub-chart note, and one line on a day without marks", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  const toolbar = page.getByTestId("price-toolbar");
+  await expect(toolbar).toHaveText("策略 1.0.0｜TMF202609｜60 秒價格 · 決策訊號 1 · 成交 2");
+  await expect(page.locator('[data-chart="session-price"] canvas').first()).toBeVisible();
+  await expect(page.locator('[data-section="price"] .chart-note')).toContainText("0 可能代表券商沒有回報");
+
+  // A cash day keeps the toolbar and says so in one line; no chart, no fake line.
+  await page.goto("/?scenario=cash");
+  await expect(page.getByTestId("price-toolbar")).toContainText("決策訊號 0 · 成交 0");
+  await expect(page.getByTestId("price-empty")).toHaveText("今日沒有持倉期間的價格紀錄");
+  await expect(page.locator('[data-chart="session-price"]')).toHaveCount(0);
+});
+
+test("wheel zoom on the price chart survives a manual refresh", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  const chart = page.locator('[data-chart="session-price"]');
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await chart.scrollIntoViewIfNeeded();
+  const box = (await chart.boundingBox())!;
+  // Pixels of the chart canvas, kept in the page; differing() counts pixels that changed.
+  const capture = () => chart.locator("canvas").first().evaluate(element => {
+    const canvas = element as HTMLCanvasElement;
+    const store = window as unknown as { __frames?: Uint8ClampedArray[] };
+    store.__frames = [...(store.__frames ?? []), canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data];
+    return store.__frames.length - 1;
+  });
+  const differing = (left: number, right: number) => page.evaluate(([a, b]) => {
+    const frames = (window as unknown as { __frames: Uint8ClampedArray[] }).__frames;
+    let count = 0;
+    for (let index = 0; index < frames[a].length; index += 4) if (frames[a][index] !== frames[b][index] || frames[a][index + 1] !== frames[b][index + 1] || frames[a][index + 2] !== frames[b][index + 2]) count++;
+    return count;
+  }, [left, right]);
+  // The pointer leaves the canvas before each capture so no crosshair or tooltip is drawn.
+  const away = async () => { await page.mouse.move(box.x + box.width / 2, 1); await page.waitForTimeout(200); };
+  await away();
+  const full = await capture();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -200);
+  await away();
+  const zoomed = await capture();
+  const zoomChange = await differing(full, zoomed);
+  expect(zoomChange).toBeGreaterThan(10_000);
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/history/day");
+  await page.locator("#refresh").click();
+  await refreshed;
+  await page.waitForTimeout(500);
+  await away();
+  // The refreshed chart redraws the same window (a few anti-aliased pixels may differ), not the full day.
+  expect(await differing(zoomed, await capture())).toBeLessThan(zoomChange / 100);
 });
 
 test("the navbar pill keeps event time and read time apart, and Runtime online stays UNKNOWN", async ({ page }) => {

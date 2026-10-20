@@ -16,15 +16,24 @@ import {
   statusTone,
 } from "../../format";
 import type {
+  DecisionSummary,
+  HistoricalTrade,
   SessionOrderView,
   TradingSessionView,
 } from "../../types";
 
-export function PriceChartPanel({ session }: { session: TradingSessionView }) {
+// FreqUI's chart pane. It stays on a day without price marks, so the toolbar and the
+// one-line reason are visible instead of a missing panel.
+export function PriceChartPanel(props: {
+  session: TradingSessionView;
+  decision: DecisionSummary | null | undefined;
+  trades: HistoricalTrade[];
+  tradingDate: string;
+  isToday: boolean;
+}) {
   return (
-    <Panel title="盤中價格與交易位置" height={9} flush section="price" className="session-chart-panel"
-      action={<span className="panel-note">已保存的價格觀察</span>}>
-      <SessionPriceChart session={session} />
+    <Panel title="價格圖" flush section="price" className="price-panel">
+      <SessionPriceChart {...props} />
     </Panel>
   );
 }

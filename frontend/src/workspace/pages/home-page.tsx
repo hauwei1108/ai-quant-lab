@@ -56,11 +56,11 @@ export function HomePage({ date, today, refreshNonce, onSelectTrade, selectedTra
         </label>
       </div>
     </>}>
-    {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? <HomeContent {...data} onSelectTrade={onSelectTrade} selectedTradeId={selectedTradeId} /> : <EmptyBlock />}
+    {state.loading && !data ? <LoadingBlock /> : state.error ? <ErrorBlock message={state.error} /> : data ? <HomeContent {...data} isToday={date === today} onSelectTrade={onSelectTrade} selectedTradeId={selectedTradeId} /> : <EmptyBlock />}
   </PageFrame>;
 }
 
-function HomeContent({ day, performance, sessions, onSelectTrade, selectedTradeId }: HomeData & { onSelectTrade: (trade: HistoricalTrade) => void; selectedTradeId: string | null }) {
+function HomeContent({ day, performance, sessions, isToday, onSelectTrade, selectedTradeId }: HomeData & { isToday: boolean; onSelectTrade: (trade: HistoricalTrade) => void; selectedTradeId: string | null }) {
   const today = day.today;
   const position = day.position.position;
   const pnl = day.pnl;
@@ -131,7 +131,7 @@ function HomeContent({ day, performance, sessions, onSelectTrade, selectedTradeI
     </Panel>
     <RiskPanel session={session} />
     <OrdersPanel orders={session.orders} />
-    {session.price_series.length > 1 && <PriceChartPanel session={session} />}
+    <PriceChartPanel session={session} decision={today.decision} trades={day.trades.trades} tradingDate={day.trading_date} isToday={isToday} />
     <Panel title="累計交易成果" height={8} pad flush section="performance" className="desk-performance"
       action={<a className="text-link" href={routeHash({ name: "performance" })}>查看績效 →</a>}>
       <p className="lead-sentence">Paper 期間累計淨損益 <PnlTag className="desk-pnl-value" value={performance?.metrics.net_realized_pnl_twd} />

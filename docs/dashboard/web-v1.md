@@ -35,8 +35,16 @@ browser check runs the production bundle under that exact policy.
 `internal/dashboard/web/` is the committed build output. `node scripts/dashboard.mjs
 check` fails if it differs from a fresh build; regenerate it with
 `node scripts/dashboard.mjs build`. The artifact stays exactly `index.html`,
-`dashboard.js` and `dashboard.css`; `dashboard.js` has a 1,100,000 byte budget and
-must keep the ECharts Apache-2.0 notice.
+`dashboard.js` and `dashboard.css`; `dashboard.js` has a 1,100,000 byte budget,
+must keep the ECharts Apache-2.0 notice, and must bundle exactly the ECharts series
+and components that `src/charts/echarts.ts` registers (line, scatter, grid, tooltip
+with its axis pointer, plain legend, inside and slider data zoom, mark area).
+
+Every chart uses FreqUI's frame (`src/charts/options/frame.ts`): the time or date
+axis on top, the value axis on the right with whole-number ticks and solid grid
+lines, a crosshair with value labels, mouse-wheel zoom plus a slider underneath,
+a legend at the top right and a grouped richText tooltip. The minute refresh and a
+theme change keep the viewer's zoom; another date or range starts from the full view.
 
 ## Current pages
 
@@ -46,7 +54,14 @@ must keep the ECharts Apache-2.0 notice.
   Regime/Selector choice, final execution decision and separate intraday AI
   advice. Selector choice and final execution are distinct: a selected strategy
   can still remain cash when its frozen Signal gate has no eligible signal.
-  Price charts appear only when observations exist. Order on the page: status,
+  The price chart pane always shows its toolbar (strategy version, contract,
+  decision-signal and fill counts). It draws the 60-second marks recorded while a
+  position is held, breaking the line where marks are more than 2 minutes apart;
+  the decision signal as a teal ▲ (long) or ▼ (short); fills as blue (long) or
+  purple (short) pins, an exit labelled with its signed gross points; the stop as
+  an amber solid line from the entry; holding and day/night session shading; and a
+  sub-chart of broker-reported unrealized P&L, where 0 may mean the broker did not
+  report. A date without marks shows one line instead of a chart. Order on the page: status,
   position, P&L and system summary first, then Decision, Stage Timeline, Risk,
   orders/fills, the intraday price chart, Performance and Recent Trades;
   Paper session evidence and the daily review follow.

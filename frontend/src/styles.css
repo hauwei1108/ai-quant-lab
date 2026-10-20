@@ -28,6 +28,15 @@
   --unknown: #8c8c8c;
   --pnl-up: #ff5c61;
   --pnl-down: #2ecc8f;
+  /* Chart marks: FreqUI's blue (long) and purple (short) trade pins, a neutral price
+     line, and translucent session, holding and zoom shading. */
+  --chart-price: #d4d4d4;
+  --fill-long: #4d8dff;
+  --fill-short: #c05cff;
+  --chart-band-day: rgba(255, 255, 255, .03);
+  --chart-band-night: rgba(255, 255, 255, .07);
+  --chart-holding: rgba(43, 179, 200, .075);
+  --chart-zoom: rgba(43, 179, 200, .18);
   --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
@@ -51,6 +60,13 @@
   --unknown: #6e6e6e;
   --pnl-up: #d12d38;
   --pnl-down: #12805c;
+  --chart-price: #3d3d3d;
+  --fill-long: #0066ff;
+  --fill-short: #9b00e8;
+  --chart-band-day: rgba(0, 0, 0, .025);
+  --chart-band-night: rgba(0, 0, 0, .06);
+  --chart-holding: rgba(0, 120, 140, .06);
+  --chart-zoom: rgba(0, 120, 140, .14);
 }
 
 * { box-sizing: border-box; }
@@ -261,6 +277,14 @@ input:hover, select:hover { border-color: var(--accent); }
 /* Charts: ECharts draws on canvas; size comes from these classes (no inline style). */
 .echart { width: 100%; min-width: 0; height: 280px; }
 .panel-column > .echart { flex: 1 1 auto; height: auto; min-height: 180px; }
+/* FreqUI's chart pane: a toolbar line, then the canvas (legend, chart, sub-chart, slider). */
+.panel.price-panel { height: max(640px, calc(100vh - 56px)); }
+/* A date without price marks keeps the toolbar and one line, not a tall empty frame. */
+.panel.price-panel:has(.chart-empty) { height: auto; }
+.chart-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.chart-toolbar-sep { color: var(--faint); }
+.chart-note { flex: none; margin: 0; padding: 4px 12px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: .93rem; }
+.chart-empty { display: grid; flex: 1 1 auto; min-height: 120px; place-items: center; margin: 0; padding: 20px 12px; color: var(--muted); text-align: center; }
 
 /* Stage timeline */
 .timeline-steps { display: grid; grid-auto-columns: minmax(70px, 1fr); grid-auto-flow: column; margin: 0; padding: 0; list-style: none; }
@@ -374,6 +398,8 @@ input:hover, select:hover { border-color: var(--accent); }
   .panel-title { grid-column: 1; }
   .panel-action { grid-column: 2; }
   .panel-column > .echart, .echart { flex: none; height: 280px; }
+  .panel.price-panel { height: auto; }
+  .panel-column > .echart-lg, .echart-lg { height: 360px; }
   .page-toolbar { align-items: flex-start; flex-direction: column; }
   .toolbar-actions { margin-left: 0; }
   .filter-row label, .custom-range label { flex: 1 1 140px; }

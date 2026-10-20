@@ -16,6 +16,7 @@ export function CumulativePnlChart({ points }: { points: PerformancePoint[] }) {
   return (
     <EChart
       name="cumulative-pnl"
+      zoomKey={points.length ? points[0].trading_date + ".." + points[points.length - 1].trading_date : ""}
       label={"累計已實現淨損益曲線，共 " + points.length + " 個交易日，最近可靠值 " + formatMoney(points[lastKnown].cumulative_net_realized_pnl_twd) + (unknownAfter > 0 ? "，其後 " + unknownAfter + " 日無可靠資料" : "")}
       option={option}
     />
