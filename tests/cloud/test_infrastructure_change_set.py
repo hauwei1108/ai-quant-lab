@@ -397,8 +397,13 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
             "arn:${AWS::Partition}:s3:::${ArtifactBucketName}/infrastructure/templates/*",
         ])
         conditions = [statement["Condition"] for statement in denied["cloudformation:CreateChangeSet"]]
-        self.assertIn({"Null": {"cloudformation:RoleArn": "true"}}, conditions)
-        self.assertIn({"StringNotEquals": {"cloudformation:RoleArn": "CloudFormationExecutionRole.Arn"}}, conditions)
+        # These two denies are the only place the execution role is enforced: DescribeChangeSet cannot show it.
+        by_sid = {statement.get("Sid"): statement for statement in denied["cloudformation:CreateChangeSet"]}
+        for sid, condition in (("DenyChangeSetWithoutExecutionRole", {"Null": {"cloudformation:RoleArn": "true"}}),
+                               ("DenyOtherServiceRole",
+                                {"StringNotEquals": {"cloudformation:RoleArn": "CloudFormationExecutionRole.Arn"}})):
+            self.assertEqual((by_sid[sid]["Effect"], by_sid[sid]["Action"], by_sid[sid]["Resource"], by_sid[sid]["Condition"]),
+                             ("Deny", "cloudformation:CreateChangeSet", "*", condition), sid)
         self.assertIn({"Null": {"cloudformation:ImportResourceTypes": "false"}}, conditions)
         template_url = next(condition for condition in conditions if "StringNotLike" in condition)
         self.assertEqual(template_url["Null"], {"cloudformation:TemplateUrl": "false"})
