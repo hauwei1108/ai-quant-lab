@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +41,18 @@ type Reader struct {
 	now                func() time.Time
 	closeOnce          sync.Once
 	closeErr           error
+	// evidenceSlots bounds how many requests hold a full Evidence acquisition
+	// and its projections at once (see acquireEvidence).
+	evidenceSlots chan struct{}
 }
+
+// evidenceAcquisitionSlots is 1: every acquisition reads and decodes the whole
+// retained Evidence (CPU-bound, pure-Go SQLite and JSON), and the Paper
+// container has 0.5 CPU and 256 MiB. Running two at once only time-slices the
+// same CPU, so neither finishes sooner, while each holds its own full copy.
+// Serving them one at a time keeps the earlier requests fast and peak memory at
+// one copy.
+const evidenceAcquisitionSlots = 1
 
 // Open opens only existing SQLite files in SQLite's explicit read-only mode.
 // It does not run migrations, create directories, set persistent PRAGMAs, or
@@ -64,7 +77,35 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now}, nil
+	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: make(chan struct{}, evidenceAcquisitionSlots)}, nil
+}
+
+// acquireEvidence waits for an Evidence slot, or for the request to end. The
+// returned release must be called once the request no longer needs the
+// acquisition; calling it again is a no-op.
+//
+// A free slot is taken without consulting ctx, so an uncontended request ends
+// exactly as before the slot existed (an already-expired or canceled request
+// still fails in the SQLite acquisition as dashboard_unavailable). Only a
+// request that has to queue can end here, with ctx.Err().
+func (r *Reader) acquireEvidence(ctx context.Context) (func(), error) {
+	if ctx == nil {
+		return nil, ErrInvalidConfig
+	}
+	if r.evidenceSlots == nil {
+		return func() {}, nil
+	}
+	select {
+	case r.evidenceSlots <- struct{}{}:
+	default:
+		select {
+		case r.evidenceSlots <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	var once sync.Once
+	return func() { once.Do(func() { <-r.evidenceSlots }) }, nil
 }
 
 func (r *Reader) Close() error {
@@ -76,10 +117,11 @@ func (r *Reader) Close() error {
 }
 
 func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return TodayResponse{}, err
 	}
+	defer release()
 	pnl := data.pnl()
 	position := data.positionView()
 	status, source := data.todayStatus()
@@ -103,10 +145,11 @@ func (r *Reader) Today(ctx context.Context, tradingDate string) (TodayResponse, 
 }
 
 func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return PositionResponse{}, err
 	}
+	defer release()
 	return PositionResponse{
 		ResponseMeta: data.meta(positionUnknownFields(data.position)),
 		Position:     data.positionView(),
@@ -114,10 +157,11 @@ func (r *Reader) Position(ctx context.Context, tradingDate string) (PositionResp
 }
 
 func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (TradesResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return TradesResponse{}, err
 	}
+	defer release()
 	if limit <= 0 {
 		limit = 20
 	}
@@ -147,10 +191,11 @@ func (r *Reader) Trades(ctx context.Context, tradingDate string, limit int) (Tra
 }
 
 func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return PNLResponse{}, err
 	}
+	defer release()
 	pnl := data.pnl()
 	unknown := pnlUnknownFields(pnl)
 	return PNLResponse{
@@ -170,10 +215,11 @@ func (r *Reader) PNL(ctx context.Context, tradingDate string) (PNLResponse, erro
 }
 
 func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return TimelineResponse{}, err
 	}
+	defer release()
 	events := data.timeline()
 	seen := map[TimelineStage]bool{}
 	for _, event := range events {
@@ -198,10 +244,11 @@ func (r *Reader) Timeline(ctx context.Context, tradingDate string) (TimelineResp
 }
 
 func (r *Reader) SystemStatus(ctx context.Context, tradingDate string) (SystemStatusResponse, error) {
-	data, err := r.load(ctx, tradingDate)
+	data, release, err := r.load(ctx, tradingDate)
 	if err != nil {
 		return SystemStatusResponse{}, err
 	}
+	defer release()
 	pnl := data.pnl()
 	unknown := append([]string{}, systemUnknownFields(data)...)
 	return SystemStatusResponse{
@@ -249,20 +296,39 @@ type evidenceSnapshot struct {
 	operationAvailable bool
 }
 
-func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, error) {
+// load holds an Evidence slot until the caller calls release, so the daily
+// views are composed before another acquisition starts.
+func (r *Reader) load(ctx context.Context, tradingDate string) (dashboardData, func(), error) {
 	if ctx == nil {
-		return dashboardData{}, ErrInvalidConfig
+		return dashboardData{}, nil, ErrInvalidConfig
 	}
 	date, err := r.resolveTradingDate(tradingDate)
 	if err != nil {
-		return dashboardData{}, err
+		return dashboardData{}, nil, err
 	}
+	release, err := r.acquireEvidence(ctx)
+	if err != nil {
+		return dashboardData{}, nil, err
+	}
+	// Release on every path that does not hand the slot to the caller,
+	// including a panic while loading or projecting (net/http recovers it, and
+	// a held slot would make every later request wait for its deadline).
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
 	snapshot, err := r.loadEvidence(ctx, date)
 	if err != nil {
-		return dashboardData{}, err
+		return dashboardData{}, nil, err
 	}
 	data := snapshot.forDate(date)
-	return data, ctx.Err()
+	if err = ctx.Err(); err != nil {
+		return dashboardData{}, nil, err
+	}
+	handedOff = true
+	return data, release, nil
 }
 
 // loadEvidence is the one SQLite acquisition implementation for the
@@ -1462,6 +1528,13 @@ type agentEvent struct {
 }
 
 func extractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
+	return extractAgentDataFrom(ctx, slices.Values(events), operations, date, buildPortfolioProjection(ctx, events))
+}
+
+// extractAgentDataFrom projects one date. dayEvents must contain, in sequence
+// order, at least every Runtime event that belongs to date; the Portfolio
+// ledger comes from the acquisition-wide projection.
+func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
@@ -1470,7 +1543,7 @@ func extractAgentData(ctx context.Context, events []runtimeEvent, operations []o
 		}
 		agentEvents = append(agentEvents, agentEvent{id: event.eventID, cycleID: event.cycleID, stage: event.stage, status: event.status, at: event.at, source: "operation_log", details: event.details, sequence: event.sequence})
 	}
-	for _, event := range events {
+	for event := range dayEvents {
 		if ctx.Err() != nil {
 			return data
 		}
@@ -1533,7 +1606,7 @@ func extractAgentData(ctx context.Context, events []runtimeEvent, operations []o
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.collectPortfolio(ctx, events, date)
+	data.applyPortfolio(ctx, portfolio, date)
 	return data
 }
 

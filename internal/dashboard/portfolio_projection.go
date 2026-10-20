@@ -3,6 +3,8 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -28,95 +30,252 @@ type portfolioLedgerPayload struct {
 	Transition opsruntime.PortfolioLedgerUpdate `json:"transition"`
 }
 
-func (d *agentData) collectPortfolio(ctx context.Context, events []runtimeEvent, requestedDate string) {
-	var latest opsruntime.PortfolioLedger
-	var previous opsruntime.PortfolioLedger
-	var latestAccount *multidaypaper.AccountSnapshot
-	var baselineTotal *float64
-	var currentTotal *float64
-	latestDate, latestReason := "", ""
-	pnl := &portfolioPNL{}
-	found := false
-	for _, event := range events {
-		if ctx.Err() != nil {
-			return
-		}
-		if event.eventType != "paper.portfolio_ledger" {
-			continue
-		}
-		logicalDate := portfolioCycleDate(event.cycleID)
-		if logicalDate == "" || logicalDate > requestedDate {
-			continue
-		}
-		var payload portfolioLedgerPayload
-		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 || payload.Ledger.Revision == 0 || payload.Ledger.State.Validate() != nil {
-			continue
-		}
-		previous, latest = latest, payload.Ledger
-		latestDate, latestReason = logicalDate, payload.Reason
-		found = true
-		if logicalDate == requestedDate {
-			pnl.currentDayObserved = true
-			pnl.currentDayCompleted = pnl.currentDayCompleted || payload.Reason == "completed_trading_date"
-		}
-		if account := portfolioTransitionAccount(payload); account != nil && account.EquityVerified && account.Reconciled {
-			copy := *account
-			latestAccount = &copy
-		}
-		if payload.Reason == "confirmed_open" && payload.Transition.Open != nil && logicalDate == requestedDate {
-			d.trades = append(d.trades, portfolioOpenTrade(event, *payload.Transition.Open))
-			d.hasObservedFill = true
-		}
-		if payload.Reason == "confirmed_close" && payload.Transition.Close != nil {
-			if held, ok := portfolioClosedLot(previous, *payload.Transition.Close); ok {
-				gross, fees := portfolioClosedPNL(held, payload.Transition.Close.ExitPricePoints)
-				pnl.cumulativeRealized += gross
-				pnl.cumulativeFees += fees
-				if logicalDate == requestedDate {
-					pnl.todayRealized += gross
-					pnl.todayFees += fees
-					d.trades = append(d.trades, portfolioCloseTrade(event, held, *payload.Transition.Close, gross, fees))
-					d.hasObservedFill = true
-				}
-			}
-		}
-		if total, ok := portfolioTotalNet(latest, latestAccount); ok {
-			value := total
-			currentTotal = &value
-			if logicalDate < requestedDate {
-				baseline := total
-				baselineTotal = &baseline
-			}
-		}
-		if !event.createdAt.IsZero() {
-			pnl.asOf = timePtr(event.createdAt)
+// portfolioLedgerEntry is one decodable, schema-valid paper.portfolio_ledger
+// event with the exchange trading date its cycle belongs to.
+type portfolioLedgerEntry struct {
+	event   *runtimeEvent
+	date    string
+	payload portfolioLedgerPayload
+}
+
+func decodePortfolioLedgerEntry(event *runtimeEvent) (portfolioLedgerEntry, bool) {
+	if event.eventType != "paper.portfolio_ledger" {
+		return portfolioLedgerEntry{}, false
+	}
+	logicalDate := portfolioCycleDate(event.cycleID)
+	if logicalDate == "" {
+		return portfolioLedgerEntry{}, false
+	}
+	var payload portfolioLedgerPayload
+	if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 || payload.Ledger.Revision == 0 || payload.Ledger.State.Validate() != nil {
+		return portfolioLedgerEntry{}, false
+	}
+	return portfolioLedgerEntry{event: event, date: logicalDate, payload: payload}, true
+}
+
+// portfolioCumulative is the part of the ledger fold that does not depend on
+// the requested date: only on which entries were folded, in sequence order.
+type portfolioCumulative struct {
+	latest, previous                   opsruntime.PortfolioLedger
+	latestAccount                      *multidaypaper.AccountSnapshot
+	currentTotal                       *float64
+	cumulativeRealized, cumulativeFees float64
+	asOf                               *time.Time
+	latestDate, latestReason           string
+	found                              bool
+}
+
+// portfolioStep carries what folding one entry produced for the date-dependent
+// part of the fold.
+type portfolioStep struct {
+	closed      bool
+	held        multidaypaper.FilledPosition
+	gross, fees float64
+	totalOK     bool
+	total       float64
+}
+
+func (c *portfolioCumulative) advance(entry *portfolioLedgerEntry) portfolioStep {
+	var step portfolioStep
+	payload := &entry.payload
+	c.previous, c.latest = c.latest, payload.Ledger
+	c.latestDate, c.latestReason = entry.date, payload.Reason
+	c.found = true
+	if account := portfolioTransitionAccount(*payload); account != nil && account.EquityVerified && account.Reconciled {
+		copy := *account
+		c.latestAccount = &copy
+	}
+	if payload.Reason == "confirmed_close" && payload.Transition.Close != nil {
+		if held, ok := portfolioClosedLot(c.previous, *payload.Transition.Close); ok {
+			gross, fees := portfolioClosedPNL(held, payload.Transition.Close.ExitPricePoints)
+			c.cumulativeRealized += gross
+			c.cumulativeFees += fees
+			step.closed, step.held, step.gross, step.fees = true, held, gross, fees
 		}
 	}
-	if !found {
+	if total, ok := portfolioTotalNet(c.latest, c.latestAccount); ok {
+		value := total
+		c.currentTotal = &value
+		step.totalOK, step.total = true, total
+	}
+	if !entry.event.createdAt.IsZero() {
+		c.asOf = timePtr(entry.event.createdAt)
+	}
+	return step
+}
+
+// portfolioDay is the part of the fold that depends on the requested date.
+type portfolioDay struct {
+	observed, completed bool
+	realized, fees      float64
+	trades              []TradeView
+	filled              bool
+	baseline            *float64
+}
+
+func (d *portfolioDay) apply(entry *portfolioLedgerEntry, step portfolioStep, requestedDate string) {
+	payload := &entry.payload
+	if entry.date == requestedDate {
+		d.observed = true
+		d.completed = d.completed || payload.Reason == "completed_trading_date"
+		if payload.Reason == "confirmed_open" && payload.Transition.Open != nil {
+			d.trades = append(d.trades, portfolioOpenTrade(*entry.event, *payload.Transition.Open))
+			d.filled = true
+		}
+		if step.closed {
+			d.realized += step.gross
+			d.fees += step.fees
+			d.trades = append(d.trades, portfolioCloseTrade(*entry.event, step.held, *payload.Transition.Close, step.gross, step.fees))
+			d.filled = true
+		}
+	}
+	if step.totalOK && entry.date < requestedDate {
+		baseline := step.total
+		d.baseline = &baseline
+	}
+}
+
+// portfolioProjection folds every ledger event of one acquisition once. The
+// view for a requested date R is the fold, in sequence order, of the entries
+// dated on or before R. Every entry before the first entry dated after R is
+// part of that fold, so the shared fold at that point (a record) is exact for
+// R; only entries that arrive after a later-dated entry (late entries) need a
+// per-date continuation, and they are kept decoded for it.
+type portfolioProjection struct {
+	canceled bool
+	count    int
+	records  []portfolioRecord
+	final    portfolioCumulative
+	days     map[string]*portfolioDaySeed
+	late     []portfolioLateEntry
+}
+
+// portfolioRecord is an entry dated after every earlier entry, with the shared
+// fold just before it.
+type portfolioRecord struct {
+	index  int
+	date   string
+	before portfolioCumulative
+}
+
+// portfolioDaySeed holds the contributions of a date's in-order entries and the
+// last known total before the first of them.
+type portfolioDaySeed struct {
+	first  int
+	before *float64
+	day    portfolioDay
+}
+
+type portfolioLateEntry struct {
+	index   int
+	entry   portfolioLedgerEntry
+	totalOK bool
+	total   float64
+}
+
+func buildPortfolioProjection(ctx context.Context, events []runtimeEvent) *portfolioProjection {
+	projection := &portfolioProjection{days: map[string]*portfolioDaySeed{}}
+	var shared portfolioCumulative
+	maxDate := ""
+	for position := range events {
+		if ctx.Err() != nil {
+			projection.canceled = true
+			return projection
+		}
+		entry, ok := decodePortfolioLedgerEntry(&events[position])
+		if !ok {
+			continue
+		}
+		index := projection.count
+		projection.count++
+		late := index > 0 && entry.date < maxDate
+		if index == 0 || entry.date > maxDate {
+			projection.records = append(projection.records, portfolioRecord{index: index, date: entry.date, before: shared})
+			maxDate = entry.date
+		}
+		var seed *portfolioDaySeed
+		if !late {
+			if seed = projection.days[entry.date]; seed == nil {
+				seed = &portfolioDaySeed{first: index, before: shared.currentTotal}
+				projection.days[entry.date] = seed
+			}
+		}
+		step := shared.advance(&entry)
+		if late {
+			projection.late = append(projection.late, portfolioLateEntry{index: index, entry: entry, totalOK: step.totalOK, total: step.total})
+		} else {
+			seed.day.apply(&entry, step, entry.date)
+		}
+	}
+	projection.final = shared
+	return projection
+}
+
+// fold returns the ledger fold for requestedDate: every entry dated on or
+// before it, in sequence order, exactly as a fold over only those entries.
+func (p *portfolioProjection) fold(requestedDate string) (portfolioCumulative, portfolioDay) {
+	end, state := p.count, p.final
+	if at := sort.Search(len(p.records), func(i int) bool { return p.records[i].date > requestedDate }); at < len(p.records) {
+		end, state = p.records[at].index, p.records[at].before
+	}
+	var day portfolioDay
+	if seed := p.days[requestedDate]; seed != nil {
+		day = seed.day
+		day.trades = slices.Clip(day.trades)
+		day.baseline = seed.before
+		for _, late := range p.late {
+			if late.index > seed.first && late.index < end && late.entry.date < requestedDate && late.totalOK {
+				baseline := late.total
+				day.baseline = &baseline
+			}
+		}
+	} else {
+		day.baseline = state.currentTotal
+	}
+	for index := range p.late {
+		late := &p.late[index]
+		if late.index < end || late.entry.date > requestedDate {
+			continue
+		}
+		step := state.advance(&late.entry)
+		day.apply(&late.entry, step, requestedDate)
+	}
+	return state, day
+}
+
+func (d *agentData) applyPortfolio(ctx context.Context, projection *portfolioProjection, requestedDate string) {
+	if projection == nil || projection.canceled || ctx.Err() != nil {
 		return
 	}
-	if len(latest.State.Positions) == 0 {
+	latest, day := projection.fold(requestedDate)
+	d.trades = append(d.trades, day.trades...)
+	d.hasObservedFill = d.hasObservedFill || day.filled
+	if !latest.found {
+		return
+	}
+	pnl := &portfolioPNL{todayRealized: day.realized, todayFees: day.fees, cumulativeRealized: latest.cumulativeRealized, cumulativeFees: latest.cumulativeFees, asOf: latest.asOf, currentDayObserved: day.observed, currentDayCompleted: day.completed}
+	if len(latest.latest.State.Positions) == 0 {
 		zero := 0.0
 		pnl.unrealized = &zero
-	} else if latestAccount != nil {
-		value := float64(latestAccount.VerifiedEquityTWD) - portfolioPaperCapitalTWD - latest.State.RealizedPNLTWD
+	} else if latest.latestAccount != nil {
+		value := float64(latest.latestAccount.VerifiedEquityTWD) - portfolioPaperCapitalTWD - latest.latest.State.RealizedPNLTWD
 		pnl.unrealized = &value
 	}
-	if currentTotal != nil {
-		value := *currentTotal
+	if latest.currentTotal != nil {
+		value := *latest.currentTotal
 		pnl.cumulativeNet = &value
 		base := 0.0
-		if baselineTotal != nil {
-			base = *baselineTotal
+		if day.baseline != nil {
+			base = *day.baseline
 		}
 		today := value - base
 		pnl.todayNet = &today
 	}
 	d.portfolioPNL = pnl
-	d.positions = append(d.positions, portfolioPosition(latest, latestAccount, pnl.unrealized, pnl.asOf))
-	if latestDate == requestedDate && len(latest.State.Positions) == 0 && latest.Pending == nil {
+	d.positions = append(d.positions, portfolioPosition(latest.latest, latest.latestAccount, pnl.unrealized, pnl.asOf))
+	if latest.latestDate == requestedDate && len(latest.latest.State.Positions) == 0 && latest.latest.Pending == nil {
 		d.explicitCash = d.explicitCash || len(d.trades) == 0
-		d.completed = d.completed || latestReason == "completed_trading_date"
+		d.completed = d.completed || latest.latestReason == "completed_trading_date"
 	}
 }
 

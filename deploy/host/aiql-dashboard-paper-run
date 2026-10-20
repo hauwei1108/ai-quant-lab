@@ -94,6 +94,7 @@ printf '%s' "$secret" |
     --pids-limit 64 \
     --memory 256m \
     --cpus 0.5 \
+    --env GOMEMLIMIT=192MiB \
     --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
     --env AIQL_DASHBOARD_MODE=paper \
     --env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088 \
