@@ -149,3 +149,38 @@ func TestStrategiesAreUnavailableWithoutPaperConfiguration(t *testing.T) {
 		t.Fatalf("err=%v, want ErrDatabaseUnavailable", err)
 	}
 }
+
+// A Reader reopened after a store failure must queue behind requests still
+// running on the previous Reader, or two full Evidence copies are held at once.
+func TestLazyReaderReopenKeepsTheEvidenceSlot(t *testing.T) {
+	lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: newCanonicalRuntimeDB(t), Now: fixedNow}, 15*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lazy.Close()
+	first, err := lazy.current(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := first.acquireEvidence(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	lazy.mu.Lock()
+	lazy.reader = nil // as DataSourceAvailable does after a failed schema read
+	lazy.mu.Unlock()
+	defer first.Close()
+	second, err := lazy.current(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second == first {
+		t.Fatal("the store was not reopened")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err = second.acquireEvidence(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the reopened Reader did not wait for the previous Reader's request: %v", err)
+	}
+}

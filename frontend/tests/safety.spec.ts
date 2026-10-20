@@ -139,6 +139,18 @@ test("a recorded Risk refusal retains the accepted decision and its specific rea
   await expect(page.getByRole("heading", { name: "風控拒絕進場", exact: true })).toBeVisible();
 });
 
+test("a cash day whose session reads failed says the Risk and cash reasons are unread", async ({ page }) => {
+  // Only the session reads carry a Risk refusal; when they fail (for example 504 while
+  // queued behind the history reads), the Runtime's "strategy chose cash" message could
+  // contradict a refusal that was not read, so the unread state is stated instead.
+  await page.route("**/api/paper/session?*", route => route.fulfill({ status: 504, json: { error: "request_timeout" } }));
+  await page.goto("/?scenario=cash");
+  await expect(page.getByRole("heading", { name: "空手原因讀取未完成", exact: true })).toBeVisible();
+  const runNote = page.getByRole("region", { name: "當日執行結果" }).locator(".status-note");
+  await expect(runNote).toContainText("風控與空手原因讀取未完成");
+  await expect(runNote).not.toContainText("策略");
+});
+
 test("profit is red and loss is green, with the sign always shown", async ({ page }) => {
   const up = await (async () => { await page.goto("/?scenario=completed"); return resolvedColor(page, "--pnl-up"); })();
   const down = await resolvedColor(page, "--pnl-down");

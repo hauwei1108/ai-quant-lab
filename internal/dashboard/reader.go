@@ -77,7 +77,11 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: make(chan struct{}, evidenceAcquisitionSlots)}, nil
+	slots := config.evidenceSlots
+	if slots == nil {
+		slots = make(chan struct{}, evidenceAcquisitionSlots)
+	}
+	return &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: slots}, nil
 }
 
 // acquireEvidence waits for an Evidence slot, or for the request to end. The
@@ -95,17 +99,24 @@ func (r *Reader) acquireEvidence(ctx context.Context) (func(), error) {
 	if r.evidenceSlots == nil {
 		return func() {}, nil
 	}
+	var once sync.Once
+	release := func() { once.Do(func() { <-r.evidenceSlots }) }
 	select {
 	case r.evidenceSlots <- struct{}{}:
 	default:
 		select {
 		case r.evidenceSlots <- struct{}{}:
+			// The slot can free at the same instant the deadline passes; a queued
+			// request that ended meanwhile reports its own end, not a store error.
+			if err := ctx.Err(); err != nil {
+				release()
+				return nil, err
+			}
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
-	var once sync.Once
-	return func() { once.Do(func() { <-r.evidenceSlots }) }, nil
+	return release, nil
 }
 
 func (r *Reader) Close() error {

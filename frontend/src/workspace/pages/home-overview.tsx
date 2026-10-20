@@ -57,7 +57,10 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
   const pnl = day.pnl;
   const failed = today.status === "failed";
   const refusal = riskRefusal(sessions);
-  const runTitle = today.status === "cash" ? refusal ? "風控拒絕進場" : cashLabel(sessions.day?.evidence.cash_category) : humanize(today.status);
+  // Without the session reads a refusal cannot be ruled out, so the Runtime's cash
+  // message (which a refusal would contradict) gives way to saying what is unread.
+  const unread = !refusal && data.sessionReadFailed ? (today.status === "cash" ? "風控與空手原因讀取未完成" : "風控結果讀取未完成") : null;
+  const runTitle = today.status === "cash" ? refusal ? "風控拒絕進場" : unread ? "空手原因讀取未完成" : cashLabel(sessions.day?.evidence.cash_category) : humanize(today.status);
   const reasons = day.system_status.reasons;
   return (
     <div className="status-block">
@@ -71,7 +74,9 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
         <p className="status-note">
           {refusal && <span className="risk-reason">風控原因（{refusal.session}）：<CodeLabel code={refusal.risk.reason_code} /></span>}
           {refusal && today.status !== "cash" && " · "}
-          {(!refusal || today.status !== "cash") && today.execution.message}
+          {unread && <span className="risk-reason">{unread}</span>}
+          {unread && today.status !== "cash" && " · "}
+          {((!refusal && !unread) || today.status !== "cash") && today.execution.message}
           {" "}<a className="text-link" href={routeHash({ name: "logs" })}>執行原因 →</a>
         </p>
       </section>

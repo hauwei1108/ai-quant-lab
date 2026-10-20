@@ -33,6 +33,10 @@ type Config struct {
 	// ConfigurationUnavailable is set when the Host could not mount Paper's frozen
 	// Program/strategy files; the image's own copies may differ from what Paper runs.
 	ConfigurationUnavailable bool
+	// evidenceSlots, when set, is shared by every Reader opened from this
+	// Config, so a Reader reopened after a failure queues behind requests
+	// still running on the previous one. Open makes a private one otherwise.
+	evidenceSlots chan struct{}
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.

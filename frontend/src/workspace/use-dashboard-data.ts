@@ -54,6 +54,8 @@ export interface HomeData {
   day: HistoricalDayResponse;
   performance: HistoricalPerformanceResponse | null;
   sessions: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
+  // A Paper session read failed, so the day's Risk refusal (only in the sessions) is unknown.
+  sessionReadFailed: boolean;
 }
 
 // The day response is required; the other reads degrade to null (shown as unknown).
@@ -71,6 +73,7 @@ async function loadHome(tradingDate: string, signal: AbortSignal): Promise<HomeD
     day: day.value,
     performance: settled(performance),
     sessions: { day: settled(daySession), night: settled(nightSession) },
+    sessionReadFailed: daySession.status === "rejected" || nightSession.status === "rejected",
   };
 }
 

@@ -9,7 +9,8 @@ write evidence, contact a broker or change runtime state.
 Every request reads the retained Runtime evidence and Operation Log afresh and
 verifies the Runtime hash chain; nothing is cached between requests. One
 acquisition runs at a time per server (the Paper session observation shares the
-slot), so concurrent requests queue instead of each holding a full copy. A
+slot, and a Reader reopened after a store failure keeps the same slot), so
+concurrent requests queue instead of each holding a full copy. A
 request still waiting at its 10-second deadline returns 504 request_timeout.
 Within one request the evidence is grouped by date once and each Portfolio
 ledger event is decoded once.
