@@ -42,6 +42,8 @@ B1–B2 的證據已於 2026-10-19 16:00 取得，B3 起依修正版 Host bundle
 
 B4 到 B6 之間不要執行 deactivate、safe-close、portfolio-safety 等會 touch Gate 的動作，否則 Gate 身分會改變，解鎖會 fail closed。
 
+寫程式 session 以外的檢查（Go Paper 首次接手）：2026-10-20 Owner 在對話中表示「這三個我早就看過了」，指 PR #96（Go 編排器）、#99（無 Context Gate 解鎖）與 #105（快照路徑別名）。
+
 B3–B6 實測（時間為台北時間）：
 - B3：10-19 21:51 `status` 顯示 `5b8e9e8e…`；10-20 10:01 再以 `expected_host_bundle_sha256` 確認（run 39356680206）。
 - B4：10-19 22:00 `verify-no-context` 為 `verified_no_context_gate_retained`（run 39264971937）。隔夜後 10-20 10:03 重跑結果相同（run 39356825149）：Gate 身分 `5be498ca…` 未變，部位、委託、未知委託都是 0，`reconciled=true`，`stale_broker_context_present=false`。
