@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { exchangeTimeZone } from "./format";
-import { routeHash, routeLabels, useRoute, type RouteName } from "./router";
+import { useRoute, type RouteName } from "./router";
 import { useSettings } from "./settings";
-import type { HistoricalTrade } from "./types";
 import { HomePage } from "./workspace/pages/home-page";
 import { LogsPage } from "./workspace/pages/logs-page";
 import { PerformancePage } from "./workspace/pages/performance-page";
 import { SettingsPage } from "./workspace/pages/settings-page";
 import { StrategiesPage } from "./workspace/pages/strategies-page";
-import { TradeDialog } from "./workspace/pages/trade-dialog";
 import { TradesPage } from "./workspace/pages/trades-page";
 import { Shell } from "./workspace/shell";
 import "./styles.css";
@@ -33,8 +31,9 @@ function App() {
   // changes, so formatTime callers need no subscription of their own.
   useSettings();
   const [today, setToday] = useState(todayInTaipei);
+  // Every read: the minute tick and ↻. Manual: ↻ only (for reads of a past day).
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const [selectedTrade, setSelectedTrade] = useState<HistoricalTrade | null>(null);
+  const [manualNonce, setManualNonce] = useState(0);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -48,35 +47,35 @@ function App() {
   const page: RouteName = route.name === "day" ? "home" : route.name;
   const previousPage = useRef<RouteName | null>(null);
   useEffect(() => {
-    document.title = routeLabels[page] + " · AI Quant Lab";
+    // The shell sets the tab title from the page's own status.
     window.scrollTo(0, 0);
     // Move focus to the new page heading on navigation, not on the first load
     // (a StrictMode replay of this effect sees the same page and does nothing).
-    if (previousPage.current !== null && previousPage.current !== page) document.querySelector<HTMLElement>("[data-page] h2")?.focus({ preventScroll: true });
+    if (previousPage.current !== null && previousPage.current !== page) document.querySelector<HTMLElement>("[data-page] > h2")?.focus({ preventScroll: true });
     previousPage.current = page;
   }, [page]);
 
-  // Back/forward must not leave a trade dialog open over another page.
-  const routeKey = routeHash(route);
-  useEffect(() => { setSelectedTrade(null); }, [routeKey]);
   const homeDate = route.name === "day" ? route.date : today;
+  const refresh = () => {
+    setRefreshNonce((value) => value + 1);
+    setManualNonce((value) => value + 1);
+  };
 
   return (
-    <Shell route={route} onRefresh={() => setRefreshNonce((value) => value + 1)}>
+    <Shell route={route} onRefresh={refresh}>
       {route.name === "home" || route.name === "day" ? (
-        <HomePage date={homeDate} today={today} refreshNonce={refreshNonce} onSelectTrade={setSelectedTrade} />
+        <HomePage date={homeDate} today={today} refreshNonce={refreshNonce} />
       ) : route.name === "performance" ? (
         <PerformancePage today={today} refreshNonce={refreshNonce} />
       ) : route.name === "trades" ? (
-        <TradesPage refreshNonce={refreshNonce} onSelect={setSelectedTrade} />
+        <TradesPage today={today} refreshNonce={refreshNonce} manualNonce={manualNonce} />
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (
-        <LogsPage refreshNonce={refreshNonce} />
+        <LogsPage refreshNonce={refreshNonce} onRefresh={refresh} />
       ) : (
         <SettingsPage />
       )}
-      <TradeDialog trade={selectedTrade} onClose={() => setSelectedTrade(null)} />
     </Shell>
   );
 }
