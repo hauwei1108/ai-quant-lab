@@ -168,7 +168,8 @@ Codex decision container 使用與 Paper 相同的 exact image，但不掛 Broke
   - 參數改了 `HostControlBundleSHA256` 時，`execute` 只接受這次建置的 bundle；`dry-run` 可以預覽 S3 上已有的 bundle。
 - **建立與檢查：** template 與 bundle 以 SHA 命名上傳到 `infrastructure/templates/`／`infrastructure/host-control/`，不覆寫既有物件。接著以 CloudFormation 執行身分建立 `gh-infra-<run>-<attempt>`。
   - `gh-infra-` 前綴保留給 workflow，其他人建立的 change set 不得使用這個前綴。之前 run 留下、從未執行的同前綴 change set 會先被刪除。
-  - 所有呼叫都用 Stack 名稱加 change set 名稱。IAM 只在呼叫帶名稱時才看得到 `cloudformation:ChangeSetName`，用 ARN 呼叫會被拒絕（run 39346243278 實測）。
+  - 所有呼叫都用 Stack 名稱加 change set 名稱。建立、刪除與執行只允許 `gh-infra-*` 名稱；IAM 只在呼叫帶名稱時才看得到 `cloudformation:ChangeSetName`，用 ARN 呼叫會被拒絕（run 39346243278 實測）。
+  - 查詢（DescribeChangeSet）的請求即使帶名稱也沒有 `cloudformation:ChangeSetName`（run 39358265394 實測），所以 OIDC Role 對主 Stack 的 DescribeChangeSet 不加名稱條件；它只能讀，不能改。
   - `analyze` 與執行前都會核對這次 create 回傳的 ChangeSetId，不符就拒絕。
   - `deploy/aws/infrastructure-change-set.py` 的 `preflight` 檢查 Stack 狀態、參數，以及有沒有殘留的成對 Upgrade 請求。
   - `analyze` 逐列拒絕：

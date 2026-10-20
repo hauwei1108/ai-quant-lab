@@ -384,10 +384,13 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
             "iam:PassRole", "s3:GetObject", "s3:PutObject",
         ]))
         stack_arn = "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*"
-        for action in ("cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet", "cloudformation:DescribeStacks"):
+        for action in ("cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet", "cloudformation:DescribeStacks",
+                       "cloudformation:DescribeChangeSet"):
             self.assertEqual(allowed[action][0]["Resource"], stack_arn, action)
-        self.assertEqual(allowed["cloudformation:ExecuteChangeSet"][0]["Condition"]["StringLike"]["cloudformation:ChangeSetName"][0],
-                         "gh-infra-*")
+        # Only the writes are name-bound: a describe request carries no ChangeSetName (run 39358265394).
+        for action in ("cloudformation:CreateChangeSet", "cloudformation:DeleteChangeSet", "cloudformation:ExecuteChangeSet"):
+            self.assertEqual(allowed[action][0]["Condition"]["StringLike"]["cloudformation:ChangeSetName"][0], "gh-infra-*", action)
+        self.assertNotIn("Condition", allowed["cloudformation:DescribeChangeSet"][0])
         (pass_role,) = allowed["iam:PassRole"]
         self.assertEqual(pass_role["Resource"], "CloudFormationExecutionRole.Arn")
         self.assertEqual(pass_role["Condition"], {"StringEquals": {"iam:PassedToService": "cloudformation.amazonaws.com"}})
@@ -490,8 +493,8 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
         # Under errexit only the last command of an && list stops the step, so a guard written as `test a && test b`
         # would let execute run on a wrong ID.
         self.assertIsNone(re.search(r"^\s*test [^\n]*&&", text, re.M))
-        # IAM evaluates cloudformation:ChangeSetName only when a call names the change set (observed in run 39346243278),
-        # so no change set call may address it by ARN alone.
+        # The name-bound writes need cloudformation:ChangeSetName, which IAM sees only when a call names the change set
+        # (observed in run 39346243278), so no change set call may address it by ARN alone.
         self.assertIsNone(re.search(r'--change-set-name "\$(?:ID|id)"', text))
         calls = re.findall(r"aws cloudformation (?:wait change-set-create-complete|(?:describe|delete|execute)-change-set)[^\n]*", text)
         self.assertGreaterEqual(len(calls), 7)
