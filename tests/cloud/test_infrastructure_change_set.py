@@ -482,8 +482,15 @@ class IdentityAndWorkflowContractTest(unittest.TestCase):
                       'test "$GITHUB_SHA" = "$EXPECTED_SHA"', 'test "$head" = "$EXPECTED_SHA"',
                       '--role-arn "$EXECUTION_ROLE"', "--disable-rollback", "--include-property-values",
                       "infrastructure-change-set.py preflight", "infrastructure-change-set.py analyze",
-                      "printf 'name=gh-infra-%s-%s\\n'", "--if-none-match '*'", 'execute-change-set --change-set-name "$ID"'):
+                      "printf 'name=gh-infra-%s-%s\\n'", "--if-none-match '*'", '--change-set-id "$ID"',
+                      'test "$current_id" = "$ID" && test "$current_state" = AVAILABLE',
+                      'execute-change-set --stack-name "$STACK_NAME" --change-set-name "$NAME" --disable-rollback'):
             self.assertIn(check, text)
+        # IAM evaluates cloudformation:ChangeSetName only when a call names the change set (observed in run 39346243278),
+        # so no change set call may address it by ARN alone.
+        self.assertIsNone(re.search(r'--change-set-name "\$(?:ID|id)"', text))
+        for call in re.findall(r"aws cloudformation (?:describe|delete|execute)-change-set[^\n]*", text):
+            self.assertIn('--stack-name "$STACK_NAME"', call)
         for forbidden in ("secrets.", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "--template-body", "update-stack",
                           "delete-stack", "continue-update-rollback", "rollback-stack", "cancel-update-stack",
                           "set-stack-policy", "update-termination-protection", "send-command", "pull_request", "workflow_call"):
