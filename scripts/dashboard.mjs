@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -101,6 +101,57 @@ export function parseDeploymentLog(logs) {
   return result;
 }
 
+// The runner passes the same origin as AIQL_DASHBOARD_PUBLIC_URL.
+export const publicDashboardURL = "https://paper.aiquantstack.com";
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const servedAssets = ["dashboard.js", "dashboard.css"];
+
+// What an anonymous visitor sees, compared with this checkout: health and data source,
+// the exact served build, the contract CSP on every response, and the sign-in wall.
+function probeProblems(observed, expected) {
+  const problems = [];
+  for (const [path, response] of Object.entries(observed)) {
+    if (response.headers["content-security-policy"] !== expected.csp) problems.push(path + " does not carry the contract CSP");
+  }
+  const health = parseHealth(observed["/healthz"]);
+  if (!health || health.status !== "ok" || health.mode !== "paper" || health.read_only !== true) problems.push("/healthz is not ok, paper and read-only");
+  if (health?.data_source !== "available") problems.push("data_source is " + (health?.data_source ?? "missing"));
+  if (health?.configuration !== "available") problems.push("configuration is " + (health?.configuration ?? "missing"));
+  for (const name of servedAssets) {
+    const response = observed["/" + name];
+    if (response.status !== 200 || sha256(lineFeed(response.body)) !== expected.assets[name]) problems.push("/" + name + " differs from this checkout's internal/dashboard/web/" + name);
+  }
+  const page = observed["/"];
+  if (page.status !== 302 || !/^(https:\/\/[^/]+)?\/auth\/google$/.test(page.headers.location ?? "")) problems.push("/ does not send an anonymous visitor to Google sign-in");
+  if (observed["/api/history/day"].status !== 401) problems.push("/api/history/day answers an anonymous request with " + observed["/api/history/day"].status);
+  return problems;
+}
+
+function parseHealth(response) {
+  if (response.status !== 200) return null;
+  try { return JSON.parse(response.body.toString("utf8")); } catch { return null; }
+}
+const lineFeed = (bytes) => Buffer.from(bytes.toString("utf8").replaceAll("\r\n", "\n"), "utf8");
+
+// GET only, without a cookie or any credential; nothing here can sign in or change state.
+export async function probe(request = fetch, origin = publicDashboardURL) {
+  const observed = {};
+  for (const path of ["/healthz", ...servedAssets.map(name => "/" + name), "/", "/api/history/day"]) {
+    const response = await request(origin + path, { method: "GET", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    observed[path] = { status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) };
+  }
+  const expected = {
+    csp: readFileSync(join(frontend, "contract", "content-security-policy.txt"), "utf8").trim(),
+    assets: Object.fromEntries(servedAssets.map(name => [name, sha256(lineFeedBytes(join(committedWeb, name)))])),
+  };
+  return {
+    origin,
+    health: parseHealth(observed["/healthz"]),
+    served_sha256: Object.fromEntries(servedAssets.map(name => [name, sha256(lineFeed(observed["/" + name].body))])),
+    problems: probeProblems(observed, expected),
+  };
+}
+
 async function release(ref, resume) {
   if (resume) {
     if (!/^[0-9]+$/.test(resume)) throw new Error("Invalid workflow run id");
@@ -161,6 +212,19 @@ export async function main(args) {
     if (result.status !== 0) throw new Error("Preview stopped with exit " + result.status);
     return;
   }
+  if (command === "probe" && args.length === 1) {
+    // Node's fetch honours HTTPS_PROXY only when NODE_USE_ENV_PROXY is set at start-up.
+    if ((process.env.HTTPS_PROXY || process.env.https_proxy) && process.env.NODE_USE_ENV_PROXY !== "1") {
+      const result = spawnSync(process.execPath, ["--disable-warning=UNDICI-EHPA", fileURLToPath(import.meta.url), ...args], { env: { ...process.env, NODE_USE_ENV_PROXY: "1" }, stdio: "inherit", windowsHide: true });
+      if (result.error || result.status !== 0) throw new Error("Dashboard probe failed (exit " + result.status + ")");
+      return;
+    }
+    const report = await probe();
+    console.log(JSON.stringify(report));
+    if (report.problems.length) throw new Error("Dashboard probe found " + report.problems.length + " problem(s): " + report.problems.join("; "));
+    console.log("Dashboard probe passed: GET only, no credentials");
+    return;
+  }
   if (command === "build" && args.length === 1) {
     // Regenerates the web files Go embeds; commit the result with the source change.
     runSteps([
@@ -169,7 +233,7 @@ export async function main(args) {
     ], execute);
     return;
   }
-  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|release [--ref branch]");
+  if (command !== "check" || args.length !== 1) throw new Error("Usage: node scripts/dashboard.mjs check|preview|build|probe|release [--ref branch]");
   const start = performance.now();
   const temporary = mkdtempSync(join(tmpdir(), "aiql-dashboard-check-"));
   try {

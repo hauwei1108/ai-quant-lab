@@ -133,3 +133,11 @@ checks exclude preview data and code.
 Dashboard release builds the selected source, transfers its exact digest to the
 existing Dashboard-only deployer, and checks its terminal result and unchanged
 Paper fingerprint. It does not pause Paper or establish a completed trading day.
+
+After a release, node scripts/dashboard.mjs probe checks the public site the way
+an anonymous visitor sees it, with GET requests and no cookie or credential. It
+requires `/healthz` to be ok, paper, read-only, `data_source=available` and
+`configuration=available`; the served dashboard.js and dashboard.css to equal
+this checkout's internal/dashboard/web; the contract CSP on every response; `/`
+to redirect to Google sign-in; and `/api/*` to answer 401. It cannot see the
+signed-in pages' data.

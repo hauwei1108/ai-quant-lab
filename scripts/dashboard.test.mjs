@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runSteps, releaseArguments, requireCommittedDashboard, parseDeploymentLog, artifactDrift, requireCurrentArtifact, checkSteps } from "./dashboard.mjs";
+import { runSteps, releaseArguments, requireCommittedDashboard, parseDeploymentLog, artifactDrift, requireCurrentArtifact, checkSteps, probe, publicDashboardURL } from "./dashboard.mjs";
 
 test("a failed check stops before a subsequent publish command", () => {
   const observed = [];
@@ -86,4 +86,65 @@ test("the production build runs before the browser tests that serve it, then the
 
 test("an in-process step failure stops the run like a failed command", () => {
   assert.throws(() => runSteps([{ name: "committed artifact" }], () => ({ status: 1, error: new Error("drift") }), () => {}), /committed artifact failed.*drift/);
+});
+
+const contractCSP = readFileSync(new URL("../frontend/contract/content-security-policy.txt", import.meta.url), "utf8").trim();
+const committedAsset = name => readFileSync(new URL("../internal/dashboard/web/" + name, import.meta.url));
+function liveResponses(overrides = {}) {
+  const health = { status: "ok", mode: "paper", read_only: true, data_source: "available", configuration: "available" };
+  const responses = {
+    "/healthz": { status: 200, body: JSON.stringify(health) },
+    "/dashboard.js": { status: 200, body: committedAsset("dashboard.js") },
+    "/dashboard.css": { status: 200, body: committedAsset("dashboard.css") },
+    "/": { status: 302, body: "", headers: { location: "/auth/google" } },
+    "/api/history/day": { status: 401, body: JSON.stringify({ error: "authentication_required" }) },
+    ...overrides,
+  };
+  const requests = [];
+  const request = async (url, init) => {
+    requests.push({ url, init });
+    const path = new URL(url).pathname;
+    const { status, body, headers = {} } = responses[path];
+    return new Response(status === 302 ? null : body, { status, headers: { "content-security-policy": contractCSP, ...headers } });
+  };
+  return { request, requests };
+}
+
+test("the probe targets the origin the runner publishes", () => {
+  const runner = readFileSync(new URL("../deploy/host/aiql-dashboard-paper-run", import.meta.url), "utf8");
+  assert.ok(runner.includes("AIQL_DASHBOARD_PUBLIC_URL=" + publicDashboardURL + " "), "runner public URL");
+});
+
+test("a healthy Dashboard passes the probe with anonymous GET requests only", async () => {
+  const { request, requests } = liveResponses();
+  const report = await probe(request);
+  assert.deepEqual(report.problems, []);
+  assert.equal(report.health.data_source, "available");
+  assert.deepEqual(requests.map(item => new URL(item.url).pathname), ["/healthz", "/dashboard.js", "/dashboard.css", "/", "/api/history/day"]);
+  for (const { url, init } of requests) {
+    assert.ok(url.startsWith(publicDashboardURL + "/"));
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.headers, undefined, "no cookie or credential");
+  }
+});
+
+test("each degraded public signal is reported, not passed", async () => {
+  const health = fields => ({ "/healthz": { status: 200, body: JSON.stringify({ status: "ok", mode: "paper", read_only: true, data_source: "available", configuration: "available", ...fields }) } });
+  const cases = [
+    [health({ data_source: "unavailable" }), "data_source is unavailable"],
+    [health({ configuration: "unavailable" }), "configuration is unavailable"],
+    [health({ read_only: false }), "/healthz is not ok"],
+    [{ "/healthz": { status: 502, body: "bad gateway" } }, "data_source is missing"],
+    [{ "/dashboard.js": { status: 200, body: "stale build" } }, "/dashboard.js differs"],
+    [{ "/dashboard.css": { status: 404, body: "" } }, "/dashboard.css differs"],
+    [{ "/": { status: 200, body: "<html>" } }, "/ does not send an anonymous visitor to Google sign-in"],
+    [{ "/api/history/day": { status: 200, body: "{}" } }, "/api/history/day answers an anonymous request with 200"],
+    [{ "/dashboard.js": { status: 200, body: committedAsset("dashboard.js"), headers: { "content-security-policy": "default-src *" } } }, "/dashboard.js does not carry the contract CSP"],
+  ];
+  for (const [overrides, expected] of cases) {
+    const { request } = liveResponses(overrides);
+    const { problems } = await probe(request);
+    assert.ok(problems.some(problem => problem.startsWith(expected)), expected + " in " + JSON.stringify(problems));
+  }
 });
