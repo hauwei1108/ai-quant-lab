@@ -1,0 +1,120 @@
+"""Behaviour of the Paper Dashboard runner (issue #102), with docker, aws and aiql-host faked."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "b" * 64
+OLD_IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "a" * 64
+
+
+class DashboardRunnerBehaviour(unittest.TestCase):
+    def run_runner(self, **overrides):
+        bash = str(Path(r"C:\Program Files\Git\bin\bash.exe")) if os.name == "nt" else shutil.which("bash")
+        self.assertTrue(bash, "bash is required")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for relative in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "usr/local/bin", "bin"):
+                (root / relative).mkdir(parents=True, exist_ok=True)
+            (root / "srv/aiql/deployments/dashboard.current").write_text(IMAGE + "\n")
+            (root / "srv/aiql/paper/runtime/runtime.sqlite3").write_text("fixture")
+            state = {"calls": [], "images": [IMAGE], "containers": {}, "paper_running": True, "run_exit": 0}
+            state.update(overrides)
+            state_path = root / "state.json"
+            state_path.write_text(json.dumps(state))
+            runner = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
+            for prefix in ("/srv/aiql", "/usr/local/bin"):
+                runner = runner.replace(prefix, (root / prefix.lstrip("/")).as_posix())
+            binary_path = (root / "bin").as_posix()
+            if os.name == "nt":
+                binary_path = "/" + binary_path[0].lower() + binary_path[2:]
+            runner = runner.replace("set -euo pipefail", 'set -euo pipefail\nexport PATH="' + binary_path + ':$PATH"', 1)
+            script = root / "runner.sh"
+            script.write_text(runner, encoding="utf-8", newline="\n")
+            fake = (ROOT / "tests/cloud/dashboard_runner_fake.py").as_posix()
+            for name, directory in (("docker", "bin"), ("aws", "bin"), ("aiql-host", "usr/local/bin")):
+                wrapper = root / directory / name
+                wrapper.write_text('#!/bin/sh\nexec python "' + fake + '" ' + name + ' "$@"\n', encoding="utf-8", newline="\n")
+                wrapper.chmod(0o755)
+            env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"], "MSYS2_ARG_CONV_EXCL": "*",
+                   "AIQL_RUNNER_FAKE_STATE": str(state_path)}
+            result = subprocess.run([bash, str(script)], env=env, cwd=root, text=True, capture_output=True, timeout=60)
+            observed = json.loads(state_path.read_text())
+        return result, observed
+
+    @staticmethod
+    def calls(observed, name, action=None):
+        return [c for c in observed["calls"] if c["name"] == name and (action is None or c["args"][:1] == [action])]
+
+    def test_starts_when_the_paper_container_is_not_running(self):
+        result, observed = self.run_runner(paper_running=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls(observed, "docker", "run")), 1)
+        self.assertIn("the Paper container is not reachable", result.stderr)
+        # The note must not trip a Host journal reason that would mislead the status.
+        for token in ("permission denied", "Permission denied", "No such file or directory", "docker: error", "AccessDenied"):
+            self.assertNotIn(token, result.stderr)
+
+    def test_missing_image_stops_with_a_classified_reason_and_never_pulls(self):
+        result, observed = self.run_runner(images=[])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No such file or directory", result.stderr)  # aiql-host report_dashboard_journal -> path_missing
+        self.assertEqual(self.calls(observed, "docker", "pull"), [])
+        self.assertEqual(self.calls(observed, "docker", "run"), [])
+        self.assertEqual(self.calls(observed, "aws"), [])
+
+    def test_pins_the_image_and_replaces_a_stale_pin(self):
+        _, observed = self.run_runner()
+        self.assertEqual(observed["containers"]["aiql-dashboard-image-pin"]["image"], IMAGE)
+        create = self.calls(observed, "docker", "create")[0]["args"]
+        self.assertIn("--network", create)
+        self.assertEqual(create[create.index("--network") + 1], "none")
+        self.assertNotIn("start", [c["args"][0] for c in self.calls(observed, "docker")])
+
+        _, observed = self.run_runner(containers={"aiql-dashboard-image-pin": {"image": OLD_IMAGE, "state": "created"}})
+        self.assertEqual(observed["containers"]["aiql-dashboard-image-pin"]["image"], IMAGE)
+        self.assertEqual(len(self.calls(observed, "docker", "rm")), 1)
+
+        _, observed = self.run_runner(containers={"aiql-dashboard-image-pin": {"image": IMAGE, "state": "created"}})
+        self.assertEqual(self.calls(observed, "docker", "create"), [])
+        self.assertEqual(self.calls(observed, "docker", "rm"), [])
+
+    def test_secret_goes_only_through_stdin_and_every_mount_is_read_only(self):
+        result, observed = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        self.assertIn("fixture-secret", run["stdin"])
+        self.assertFalse(any("fixture-secret" in arg for c in observed["calls"] for arg in c["args"]))
+        self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+        mounts = [run["args"][i + 1] for i, arg in enumerate(run["args"]) if arg == "--mount"]
+        self.assertGreaterEqual(len(mounts), 2)
+        for mount in mounts:
+            self.assertTrue(mount.endswith(",readonly"), mount)
+        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=available", run["args"])
+        self.assertNotIn("broker", " ".join(run["args"]))
+
+    def test_unavailable_configuration_mounts_are_reported_not_fatal(self):
+        result, observed = self.run_runner(configuration_fails=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        self.assertIn("AIQL_DASHBOARD_CONFIGURATION=unavailable", run["args"])
+        self.assertFalse(any("/opt/aiql/strategies" in arg for arg in run["args"]))
+
+    def test_secret_failure_keeps_the_aws_reason_and_never_starts_the_dashboard(self):
+        result, observed = self.run_runner(aws_fails=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AccessDeniedException", result.stderr)  # aiql-host classifies secret_access_denied
+        # Starting with empty input would log "authentication configuration is invalid" last and mask it.
+        self.assertEqual(self.calls(observed, "docker", "run"), [])
+
+    def test_dashboard_exit_status_is_the_runner_status(self):
+        result, _ = self.run_runner(run_exit=1)
+        self.assertEqual(result.returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

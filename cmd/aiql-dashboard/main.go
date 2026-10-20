@@ -47,12 +47,15 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
 		return 2
 	}
-	reader, err := dashboard.Open(context.Background(), dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB, RepositoryRoot: *repositoryRoot, ResearchDBPath: *researchDB})
+	configuration := envOr("AIQL_DASHBOARD_CONFIGURATION", dashboard.ConfigurationAvailable)
+	// The store may be unreadable while Paper is stopped; serve and retry instead of exiting.
+	reader, err := dashboard.NewLazyReader(dashboard.Config{Mode: mode, RuntimeDBPath: *runtimeDB, OperationLogDBPath: *operationDB, RepositoryRoot: *repositoryRoot, ResearchDBPath: *researchDB, ConfigurationUnavailable: configuration == dashboard.ConfigurationUnavailable}, 15*time.Second, os.Stderr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dashboard data source is unavailable")
-		return 1
+		fmt.Fprintln(os.Stderr, "dashboard configuration is invalid")
+		return 2
 	}
 	defer reader.Close()
+	reader.DataSourceAvailable(context.Background())
 	app, err := dashboard.NewApp(reader, dashboard.AppConfig{
 		Mode:               mode,
 		PublicURL:          *publicURL,
@@ -60,6 +63,7 @@ func run() int {
 		GoogleClientSecret: oauth.GoogleClientSecret,
 		AllowedEmail:       oauth.AllowedEmail,
 		CookieSecure:       true,
+		Configuration:      configuration,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard authentication configuration is invalid")
