@@ -3,21 +3,46 @@ import type { HistoryDataStatus } from "./types";
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
 });
+
+// Trading dates are exchange (Asia/Taipei) calendar dates and never follow the
+// display time zone; only instants (formatTime, formatClock) do.
+export const exchangeTimeZone = "Asia/Taipei";
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
-  timeZone: "Asia/Taipei",
+  timeZone: exchangeTimeZone,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
 });
-const timeFormatter = new Intl.DateTimeFormat("zh-TW", {
-  timeZone: "Asia/Taipei",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+
+let displayTimeZone = exchangeTimeZone;
+const instantFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function instantFormatter(kind: "minute" | "second" | "clock"): Intl.DateTimeFormat {
+  const key = kind + "|" + displayTimeZone;
+  let formatter = instantFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("zh-TW", {
+      timeZone: displayTimeZone,
+      ...(kind === "minute" ? { year: "numeric", month: "2-digit", day: "2-digit" } : {}),
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(kind === "second" ? { second: "2-digit" } : {}),
+      hour12: false,
+    });
+    instantFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+// Called by the settings module; callers of formatTime keep one argument.
+export function setDisplayTimeZone(timeZone: string): void {
+  try {
+    new Intl.DateTimeFormat("zh-TW", { timeZone });
+    displayTimeZone = timeZone;
+  } catch {
+    displayTimeZone = exchangeTimeZone;
+  }
+}
 
 export const labels: Record<string, string> = {
   cash: "策略空手",
@@ -144,14 +169,26 @@ export function formatDate(value: string | null | undefined): string {
 export function formatTime(value: string | null | undefined): string {
   if (!value) return "—";
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "—" : timeFormatter.format(parsed);
+  return Number.isNaN(parsed.getTime()) ? "—" : instantFormatter("minute").format(parsed);
 }
 
-export function pnlTone(
-  value: number | null | undefined,
-): "positive" | "negative" | "neutral" {
-  if (value === null || value === undefined || value === 0) return "neutral";
-  return value > 0 ? "positive" : "negative";
+// Time of day in the display time zone; used for axis ticks and notices.
+export function formatClock(value: string | number | Date | null | undefined, withSeconds = false): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "—" : instantFormatter(withSeconds ? "second" : "clock").format(parsed);
+}
+
+export function formatSignedNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return (value > 0 ? "+" : "") + numberFormatter.format(value);
+}
+
+// Taiwan convention: profit is red (up), loss is green (down). The class only
+// carries colour; the sign is always part of the formatted text as well.
+export function pnlClass(value: number | null | undefined): "pnl-up" | "pnl-down" | "pnl-flat" {
+  if (value === null || value === undefined || Number.isNaN(value) || value === 0) return "pnl-flat";
+  return value > 0 ? "pnl-up" : "pnl-down";
 }
 
 export function statusTone(

@@ -18,10 +18,6 @@ import type {
 } from "../types";
 import type { AsyncState } from "./types";
 
-function emptyState<T>(): AsyncState<T> {
-  return { data: null, loading: false, error: null, fetchedAt: null };
-}
-
 function requestErrorMessage(error: unknown): string {
   if (error instanceof Error && error.name === "AbortError") return "";
   if (error instanceof Error && error.message === "authentication_required") {
@@ -33,195 +29,75 @@ function requestErrorMessage(error: unknown): string {
   return "目前無法讀取資料，請稍後再試";
 }
 
-export function useOverviewData(
-  enabled: boolean,
-  tradingDate: string,
-  refreshNonce: number,
-): AsyncState<{
+// A page mounts its hook only while its route is active, so leaving the route
+// aborts the request. Previous data stays visible while a refresh is loading,
+// unless `scope` changes (another trading date): then it would be the wrong
+// date's numbers beside the new date, so it is hidden until the new read ends.
+function useRemote<T>(load: (signal: AbortSignal) => Promise<T>, dependencies: readonly unknown[], scope = ""): AsyncState<T> {
+  const [state, setState] = useState<AsyncState<T> & { scope: string }>({ data: null, loading: true, error: null, fetchedAt: null, scope });
+  useEffect(() => {
+    const controller = new AbortController();
+    setState((current) => (current.scope === scope ? { ...current, loading: true, error: null } : { data: null, loading: true, error: null, fetchedAt: null, scope }));
+    load(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ data, loading: false, error: null, fetchedAt: Date.now(), scope });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setState({ data: null, fetchedAt: null, loading: false, error: requestErrorMessage(error), scope });
+      });
+    return () => controller.abort();
+  }, dependencies);
+  return state.scope === scope ? state : { data: null, loading: true, error: null, fetchedAt: null };
+}
+
+export interface HomeData {
   day: HistoricalDayResponse;
   performance: HistoricalPerformanceResponse | null;
-  sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
-}> {
-  const [state, setState] = useState<
-    AsyncState<{
-      day: HistoricalDayResponse;
-      performance: HistoricalPerformanceResponse | null;
-  sessions?: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
-    }>
-  >(emptyState);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    setState((current) => ({ ...current, loading: true, error: null }));
-    Promise.allSettled([
-      loadDay(tradingDate, controller.signal),
-      loadPerformance("all", undefined, undefined, controller.signal),
-      document.body.dataset.mode === "paper" ? loadPaperSession(tradingDate, "day", controller.signal) : Promise.resolve(null),
-      document.body.dataset.mode === "paper" ? loadPaperSession(tradingDate, "night", controller.signal) : Promise.resolve(null),
-    ]).then((results) => {
-      if (controller.signal.aborted) return;
-      const dayResult = results[0];
-      const performanceResult = results[1];
-      if (dayResult.status === "rejected") {
-        setState({
-          data: null,
-          fetchedAt: null,
-          loading: false,
-          error: requestErrorMessage(dayResult.reason),
-        });
-        return;
-      }
-      setState({
-        data: {
-          day: dayResult.value,
-          sessions: { day: results[2].status === "fulfilled" ? results[2].value : null, night: results[3].status === "fulfilled" ? results[3].value : null },
-          performance:
-            performanceResult.status === "fulfilled"
-              ? performanceResult.value
-              : null,
-        },
-        loading: false,
-        fetchedAt: Date.now(),
-        error: null,
-      });
-    });
-    return () => controller.abort();
-  }, [enabled, tradingDate, refreshNonce]);
-  return state;
+  sessions: { day: PaperSessionObservation | null; night: PaperSessionObservation | null };
+}
+
+// The day response is required; the other reads degrade to null (shown as unknown).
+async function loadHome(tradingDate: string, signal: AbortSignal): Promise<HomeData> {
+  const paper = document.body.dataset.mode === "paper";
+  const [day, performance, daySession, nightSession] = await Promise.allSettled([
+    loadDay(tradingDate, signal),
+    loadPerformance("all", undefined, undefined, signal),
+    paper ? loadPaperSession(tradingDate, "day", signal) : Promise.resolve(null),
+    paper ? loadPaperSession(tradingDate, "night", signal) : Promise.resolve(null),
+  ]);
+  if (day.status === "rejected") throw day.reason;
+  const settled = <T,>(result: PromiseSettledResult<T | null>) => (result.status === "fulfilled" ? result.value : null);
+  return {
+    day: day.value,
+    performance: settled(performance),
+    sessions: { day: settled(daySession), night: settled(nightSession) },
+  };
+}
+
+export function useHomeData(tradingDate: string, refreshNonce: number): AsyncState<HomeData> {
+  return useRemote((signal) => loadHome(tradingDate, signal), [tradingDate, refreshNonce], tradingDate);
 }
 
 export function usePerformanceData(
-  enabled: boolean,
   range: HistoryRange,
   from: string,
   to: string,
   refreshNonce: number,
 ): AsyncState<HistoricalPerformanceResponse> {
-  const [state, setState] =
-    useState<AsyncState<HistoricalPerformanceResponse>>(emptyState);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    setState((current) => ({ ...current, loading: true, error: null }));
-    loadPerformance(
-      range,
-      range === "custom" ? from : undefined,
-      range === "custom" ? to : undefined,
-      controller.signal,
-    )
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            data: null,
-            fetchedAt: null,
-            loading: false,
-            error: requestErrorMessage(error),
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [enabled, range, from, to, refreshNonce]);
-  return state;
+  return useRemote(
+    (signal) => loadPerformance(range, range === "custom" ? from : undefined, range === "custom" ? to : undefined, signal),
+    [range, from, to, refreshNonce],
+  );
 }
 
-export function useTradesData(
-  enabled: boolean,
-  range: HistoryRange,
-  strategyID: string,
-  refreshNonce: number,
-): AsyncState<HistoricalTradesResponse> {
-  const [state, setState] =
-    useState<AsyncState<HistoricalTradesResponse>>(emptyState);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    setState((current) => ({ ...current, loading: true, error: null }));
-    loadTrades(range, undefined, undefined, strategyID, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            data: null,
-            fetchedAt: null,
-            loading: false,
-            error: requestErrorMessage(error),
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [enabled, range, strategyID, refreshNonce]);
-  return state;
+export function useTradesData(range: HistoryRange, strategyID: string, refreshNonce: number): AsyncState<HistoricalTradesResponse> {
+  return useRemote((signal) => loadTrades(range, undefined, undefined, strategyID, signal), [range, strategyID, refreshNonce]);
 }
 
-export function useStrategiesData(
-  enabled: boolean,
-  range: HistoryRange,
-  refreshNonce: number,
-): AsyncState<HistoricalStrategiesResponse> {
-  const [state, setState] =
-    useState<AsyncState<HistoricalStrategiesResponse>>(emptyState);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    setState((current) => ({ ...current, loading: true, error: null }));
-    loadStrategies(range, undefined, undefined, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            data: null,
-            fetchedAt: null,
-            loading: false,
-            error: requestErrorMessage(error),
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [enabled, range, refreshNonce]);
-  return state;
+export function useStrategiesData(range: HistoryRange, refreshNonce: number): AsyncState<HistoricalStrategiesResponse> {
+  return useRemote((signal) => loadStrategies(range, undefined, undefined, signal), [range, refreshNonce]);
 }
 
-export function useOperationsData(
-  enabled: boolean,
-  range: HistoryRange,
-  refreshNonce: number,
-): AsyncState<HistoricalOperationsResponse> {
-  const [state, setState] =
-    useState<AsyncState<HistoricalOperationsResponse>>(emptyState);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const controller = new AbortController();
-    setState((current) => ({ ...current, loading: true, error: null }));
-    loadOperations(range, undefined, undefined, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ data, loading: false, error: null, fetchedAt: Date.now() });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            data: null,
-            fetchedAt: null,
-            loading: false,
-            error: requestErrorMessage(error),
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [enabled, range, refreshNonce]);
-  return state;
+export function useLogsData(range: HistoryRange, refreshNonce: number): AsyncState<HistoricalOperationsResponse> {
+  return useRemote((signal) => loadOperations(range, undefined, undefined, signal), [range, refreshNonce]);
 }

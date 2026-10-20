@@ -1,4 +1,9 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { cumulativePnlOption } from "../src/charts/options/cumulative-pnl";
+import type { ChartPalette } from "../src/charts/palette";
+import type { PerformancePoint } from "../src/types";
+
+const readPaletteForTest = (): ChartPalette => ({ ink: "#111", muted: "#222", line: "#333", lineStrong: "#444", surface: "#555", accent: "#666", paper: "#777", warn: "#888", pnlUp: "#f00", pnlDown: "#0f0" });
 
 const pageErrors = new WeakMap<Page, string[]>();
 
@@ -10,22 +15,175 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async ({ page }) => { expect(pageErrors.get(page)).toEqual([]); });
 
-test("history tabs request only their own data", async ({ page }) => {
+const nav = (page: Page) => page.getByRole("navigation", { name: "Dashboard 主要頁面" });
+
+// Resolve a CSS colour (a custom property value) to the browser's computed rgb string.
+async function resolvedColor(page: Page, variable: string): Promise<string> {
+  return page.evaluate(name => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, variable);
+}
+const rgb = (color: string) => color.match(/\d+/g)!.slice(0, 3).map(Number);
+const colorOf = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).color);
+const gridColumns = (locator: Locator) => locator.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+
+test("history routes request only their own data", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/")) paths.push(path);
   });
-  for (const tab of ["performance", "trades", "strategies", "operations"]) {
+  for (const [route, endpoint] of [["performance", "performance"], ["trades", "trades"], ["strategies", "strategies"], ["logs", "operations"]]) {
     paths.length = 0;
-    await page.goto(`/?scenario=completed#${tab}`);
-    await expect(page.locator("#notice")).toContainText("頁面讀取");
+    await page.goto(`/?scenario=completed#/${route}`);
+    await expect(page.locator(`#page-${route} #notice`)).toContainText("頁面讀取");
     // React StrictMode may abort and replay the initial effect in preview.
-    expect([...new Set(paths)]).toEqual([`/api/history/${tab}`]);
+    expect([...new Set(paths)]).toEqual([`/api/history/${endpoint}`]);
   }
 });
 
-test("leaving a stalled overview cancels its requests and clears loading", async ({ page }) => {
+test("only the active route's page is mounted", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  await expect(page.locator("[data-page]")).toHaveCount(1);
+  await expect(page.locator('[data-page="home"]')).toBeVisible();
+  for (const [name, route] of [["績效", "performance"], ["交易紀錄", "trades"], ["策略研究", "strategies"], ["日誌", "logs"], ["設定", "settings"], ["交易總覽", "home"]]) {
+    await nav(page).getByRole("link", { name }).click();
+    await expect(page.locator("[data-page]")).toHaveCount(1);
+    await expect(page.locator(`[data-page="${route}"]`)).toBeVisible();
+    await expect(nav(page).getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+  }
+  await expect(page.locator("[hidden][role=tabpanel], [role=tablist]")).toHaveCount(0);
+});
+
+test("hash routes: day view, unknown hashes, and skip link keep the router state", async ({ page }) => {
+  const days: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/history/day") days.push(url.searchParams.get("trading_date") ?? "");
+  });
+  await page.goto("/?scenario=completed#/day/2026-08-20");
+  await expect(page.locator("#trading-date")).toHaveValue("2026-08-20");
+  await expect(page.getByRole("link", { name: "回到今天" })).toBeVisible();
+  expect(days).toContain("2026-08-20");
+  // Picking today's date returns to the home route.
+  await expect(page.locator("#trading-date")).toHaveAttribute("max", "2026-08-26");
+  const historyLength = await page.evaluate(() => window.history.length);
+  await page.locator("#trading-date").fill("2026-08-26");
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/");
+  await page.locator("#trading-date").fill("2026-08-19");
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#/day/2026-08-19");
+  // Editing the date replaces the history entry instead of pushing one per change,
+  // and the date input keeps keyboard focus while the other date loads.
+  expect(await page.evaluate(() => window.history.length)).toBe(historyLength);
+  await expect(page.locator("#trading-date")).toBeFocused();
+  await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
+  // Malformed dates, unknown routes and a missing leading slash fall back to home,
+  // and the address bar is rewritten so it never shows a page that is not open.
+  for (const bad of ["#/day/2026-13-45", "#/nowhere", "#performance", "#operations"]) {
+    await page.goto("/?scenario=completed" + bad);
+    await expect(page.locator('[data-page="home"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.location.hash), { message: bad }).toBe("#/");
+  }
+  // The skip link must not rewrite the hash (it would route to home).
+  await page.goto("/?scenario=completed#/trades");
+  await page.keyboard.press("Tab");
+  await page.getByRole("link", { name: "跳到主要內容" }).press("Enter");
+  expect(await page.evaluate(() => window.location.hash)).toBe("#/trades");
+  await expect(page.locator("#main-content")).toBeFocused();
+});
+
+test("the shell keeps the Simulation badge, refresh and logout on every route", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  for (const route of ["", "performance", "trades", "strategies", "logs", "settings"]) {
+    await page.evaluate(hash => { window.location.hash = hash; }, `#/${route}`);
+    await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
+    await expect(page.locator("#refresh")).toHaveText(/立即重新整理/);
+    await expect(page.getByRole("link", { name: "登出" })).toHaveAttribute("href", "/auth/logout");
+  }
+});
+
+test("the minute tick and the refresh button reload only the active route's data", async ({ page }) => {
+  await page.clock.install();
+  const paths: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) paths.push(path);
+  });
+  await page.goto("/?scenario=completed#/trades");
+  await expect(page.locator("#page-trades #notice")).toContainText("頁面讀取");
+
+  paths.length = 0;
+  let reloaded = page.waitForResponse(response => response.url().includes("/api/history/trades"));
+  await page.clock.fastForward(60_000);
+  await reloaded;
+  expect([...new Set(paths)]).toEqual(["/api/history/trades"]);
+
+  paths.length = 0;
+  reloaded = page.waitForResponse(response => response.url().includes("/api/history/trades"));
+  await page.locator("#refresh").click();
+  await reloaded;
+  expect([...new Set(paths)]).toEqual(["/api/history/trades"]);
+
+  // Settings has nothing to read: no tick and no refresh button request anything.
+  await nav(page).getByRole("link", { name: "設定" }).click();
+  await expect(page.locator('[data-page="settings"]')).toBeVisible();
+  await expect(page.locator("#refresh")).toBeDisabled();
+  paths.length = 0;
+  await page.clock.fastForward(60_000);
+  await page.waitForTimeout(300);
+  expect(paths).toEqual([]);
+});
+
+test("Back and Forward move between routes, and a trade dialog does not stay open over another page", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  await nav(page).getByRole("link", { name: "績效" }).click();
+  await nav(page).getByRole("link", { name: "日誌" }).click();
+  await expect(page.locator('[data-page="logs"]')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('[data-page="performance"]')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('[data-page="home"]')).toBeVisible();
+  await page.goForward();
+  await expect(page.locator('[data-page="performance"]')).toBeVisible();
+
+  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await page.locator("#page-trades tbody tr").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('[data-page="performance"]')).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("navigation is keyboard operable, retitles the page and moves focus to the new heading", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  await expect(page).toHaveTitle("交易總覽 · AI Quant Lab");
+  // The first load must not steal focus from the skip link.
+  await expect(page.locator("[data-page] h2")).not.toBeFocused();
+  await nav(page).getByRole("link", { name: "交易紀錄" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(nav(page).getByRole("link", { name: "交易紀錄" })).toHaveAttribute("aria-current", "page");
+  await expect(nav(page).getByRole("link", { name: "交易總覽" })).not.toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveTitle("交易紀錄 · AI Quant Lab");
+  await expect(page.getByRole("heading", { name: "交易紀錄", level: 2 })).toBeFocused();
+  // The mode badge is plain text: its name is its content, not an ARIA label on a span.
+  await expect(page.locator(".mode-badge")).not.toHaveAttribute("aria-label", /.*/);
+  await expect(page.locator(".mode-badge")).toHaveText("執行模式：PAPER · SIMULATION");
+});
+
+test("every data route shows its own read failure and a failed notice", async ({ page }) => {
+  for (const route of ["performance", "trades", "strategies", "logs"]) {
+    await page.goto(`/?scenario=error#/${route}`);
+    await expect(page.locator(`#page-${route}`)).toContainText("目前無法讀取資料");
+    await expect(page.locator(`#page-${route} #notice`)).toContainText("本次讀取失敗");
+  }
+});
+
+test("leaving a stalled home page cancels its requests and clears loading", async ({ page }) => {
   let canceled = false;
   page.on("requestfailed", request => {
     if (request.url().includes("/api/history/day?")) canceled = true;
@@ -34,8 +192,8 @@ test("leaving a stalled overview cancels its requests and clears loading", async
   const started = page.waitForRequest("**/api/history/day?*");
   await page.goto("/?scenario=completed");
   await started;
-  await page.getByRole("tab", { name: /交易紀錄/ }).click();
-  await expect(page.locator("#panel-trades")).toContainText("完整 1 · 部分 0");
+  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await expect(page.locator("#page-trades")).toContainText("完整 1 · 部分 0");
   await expect(page.locator("#notice")).toContainText("頁面讀取");
   await expect.poll(() => canceled).toBe(true);
 });
@@ -44,10 +202,10 @@ test("a stalled response ends with a retryable timeout", async ({ page }) => {
   await page.clock.install();
   await page.route("**/api/history/performance?*", () => {});
   const started = page.waitForRequest("**/api/history/performance?*");
-  await page.goto("/?scenario=completed#performance");
+  await page.goto("/?scenario=completed#/performance");
   await started;
   await page.clock.fastForward(16_000);
-  await expect(page.locator("#panel-performance")).toContainText("讀取逾時");
+  await expect(page.locator("#page-performance")).toContainText("讀取逾時");
   await expect(page.locator("#notice")).toContainText("本次讀取失敗");
 });
 
@@ -56,10 +214,14 @@ test("incomplete data does not become a completed day or zero profit", async ({ 
   await expect(page.locator("#fixture-preview")).toContainText("合成資料");
   await expect(page.getByRole("region", { name: "當日執行結果" })).toContainText("尚未完成");
   await expect(page.locator(".pnl-evidence-banner")).toContainText("已取得券商 Snapshot");
-  await expect(page.locator(".desk-kpis .metric-value").first()).toHaveText("—");
+  await expect(page.locator('[data-metric="today-realized"] .metric-value')).toHaveText("—");
+  await expect(page.locator('[data-metric="today-net"] .metric-value')).toHaveText("—");
   await expect(page.locator(".selection-flow")).toContainText("TX 市場狀態");
   await expect(page.locator(".selection-flow")).toContainText("Selector 2.0.0");
   await expect(page.locator(".observation-strip")).toContainText("0 已完成日盤");
+  // The home chart is absent rather than a flat zero line.
+  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveCount(0);
+  await expect(page.locator('[data-section="system"]')).toContainText("UNKNOWN");
 });
 test("completed cash stays flat and carries no invented trade", async ({ page }) => {
   await page.goto("/?scenario=cash");
@@ -71,8 +233,8 @@ test("completed cash stays flat and carries no invented trade", async ({ page })
   await expect(page.locator(".daily-review-panel")).toContainText("日盤");
   await expect(page.locator(".daily-review-panel")).toContainText("夜盤");
   await expect(page.locator(".daily-review-panel")).toContainText("空手");
-  await page.getByRole("tab", { name: /交易紀錄/ }).click();
-  await expect(page.locator("#panel-trades")).toContainText("完整 0 · 部分 0");
+  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await expect(page.locator("#page-trades")).toContainText("完整 0 · 部分 0");
 });
 test("completed trade shows net PnL, supports navigation and trade details", async ({ page }) => {
   await page.goto("/?scenario=completed");
@@ -82,27 +244,44 @@ test("completed trade shows net PnL, supports navigation and trade details", asy
   await expect(page.locator(".selection-flow")).toContainText("Sideway");
   await expect(page.locator(".daily-review-panel")).toContainText("已平倉 +2,320 TWD");
   await expect(page.locator(".daily-review-panel")).toContainText("條件已核對，暫無新疑點");
-  await page.getByRole("tab", { name: /交易紀錄/ }).click();
-  await expect(page.locator("#panel-trades")).toContainText("完整 1 · 部分 0");
-  await page.locator("#panel-trades tbody tr").first().click();
+  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await expect(page.locator("#page-trades")).toContainText("完整 1 · 部分 0");
+  await page.locator("#page-trades tbody tr").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  // Both P&L rows of the detail carry the profit colour as well as the sign.
+  await expect(page.getByRole("dialog").locator(".detail-row", { hasText: "扣費後淨損益" }).locator(".pnl-up")).toHaveText(/^\+/);
+  await expect(page.getByRole("dialog").locator(".detail-row", { hasText: "已實現損益" }).locator(".pnl-up")).toHaveText(/^\+/);
 });
 test("PnL and selector summary stay readable on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?scenario=completed");
-  await expect(page.locator(".desk-kpis .metric-tile")).toHaveCount(4);
+  await expect(page.locator('[data-page="home"] .metric-tile')).toHaveCount(4);
   await expect(page.locator(".pnl-evidence-banner")).toContainText("成交與費稅報告");
   await expect(page.locator(".selection-flow")).toContainText("盤前 Selector");
   await expect(page.locator(".candidate-detail summary")).toContainText("查看 2 個凍結候選");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+test("no route scrolls horizontally at 390px", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?scenario=holding");
+  for (const route of ["", "day/2026-08-20", "performance", "trades", "strategies", "logs", "settings"]) {
+    const name = route === "" || route.startsWith("day/") ? "home" : route;
+    await page.evaluate(hash => { window.location.hash = hash; }, `#/${route}`);
+    // Measure the new route once it has loaded, not the page left behind.
+    if (route.startsWith("day/")) await expect(page.locator("#trading-date")).toHaveValue(route.slice(4));
+    await expect(page.locator(`[data-page="${name}"]`)).toBeVisible();
+    await expect(page.locator("[data-page]")).toHaveCount(1);
+    if (name !== "settings") await expect(page.locator(`#page-${name} #notice`)).toContainText("頁面讀取");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), route).toBe(true);
+  }
+});
 test("read failure is visible and can be retried without authentication or AWS", async ({ page }) => {
   await page.goto("/?scenario=error");
-  await expect(page.locator("#panel-overview")).toContainText("目前無法讀取資料");
+  await expect(page.locator("#page-home")).toContainText("目前無法讀取資料");
   const request = page.waitForResponse(response => response.url().includes("/api/history/day"));
   await page.getByRole("button", { name: /立即重新整理/ }).click();
   expect((await request).status()).toBe(503);
-  await expect(page.locator("#panel-overview")).not.toContainText("已完成");
+  await expect(page.locator("#page-home")).not.toContainText("已完成");
 });
 
 test("session evidence distinguishes missing data cash and does not claim a full cycle", async ({ page }) => {
@@ -138,4 +317,176 @@ test("a recorded Risk refusal retains the accepted decision and its specific rea
   await expect(day).toContainText("accepted_enter");
   await expect(day).toContainText("daily_new_risk_blocked");
   await expect(page.getByRole("heading", { name: "風控拒絕進場", exact: true })).toBeVisible();
+});
+
+test("home keeps the approved section order", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  await expect(page.locator('[data-chart="session-price"]')).toBeVisible();
+  const sections = await page.locator('[data-page="home"] [data-section]').evaluateAll(elements => elements.map(element => element.getAttribute("data-section")));
+  // today status, position, today P&L, system summary first; then Decision, Stage Timeline,
+  // Risk, orders, price chart, Performance, Recent Trades; evidence and review last.
+  expect(sections).toEqual(["status", "position", "pnl", "system", "position-detail", "decision", "timeline", "risk", "orders", "price", "performance", "trades", "evidence", "review"]);
+  await expect(page.locator("#trading-date")).toBeVisible();
+  await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
+});
+
+test("the 12-column grid collapses to 6 columns under 980px and 1 under 640px", async ({ page }) => {
+  const grid = page.locator('[data-page="home"] > .grid');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?scenario=completed");
+  await expect(grid).toBeVisible();
+  expect(await gridColumns(grid)).toBe(12);
+  await page.setViewportSize({ width: 979, height: 900 });
+  expect(await gridColumns(grid)).toBe(6);
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect(await gridColumns(grid)).toBe(6);
+  await page.setViewportSize({ width: 639, height: 900 });
+  expect(await gridColumns(grid)).toBe(1);
+  await page.setViewportSize({ width: 980, height: 900 });
+  expect(await gridColumns(grid)).toBe(12);
+});
+
+test("profit is red and loss is green, with the sign always shown", async ({ page }) => {
+  const up = await (async () => { await page.goto("/?scenario=completed"); return resolvedColor(page, "--pnl-up"); })();
+  const down = await resolvedColor(page, "--pnl-down");
+  expect(rgb(up)[0]).toBeGreaterThan(rgb(up)[1]);
+  expect(rgb(down)[1]).toBeGreaterThan(rgb(down)[0]);
+
+  const profit = page.locator('[data-metric="today-net"] .metric-value');
+  await expect(profit).toHaveText("+2,320 TWD");
+  await expect(profit).toHaveClass(/pnl-up/);
+  expect(await colorOf(profit)).toBe(up);
+
+  await page.goto("/?scenario=loss");
+  const loss = page.locator('[data-metric="today-net"] .metric-value');
+  await expect(loss).toHaveText(/^[-−]1,580 TWD$/);
+  await expect(loss).toHaveClass(/pnl-down/);
+  expect(await colorOf(loss)).toBe(down);
+  await expect(page.locator(".desk-pnl-value")).toHaveText(/^[-−]1,580 TWD$/);
+
+  // Unknown stays neutral instead of taking a profit or loss colour.
+  await page.goto("/?scenario=incomplete");
+  const unknown = page.locator('[data-metric="today-net"] .metric-value');
+  await expect(unknown).toHaveText("—");
+  expect(await colorOf(unknown)).not.toBe(up);
+  expect(await colorOf(unknown)).not.toBe(down);
+});
+
+test("dark is the default theme; light and system are selectable and persist across reload", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const darkBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+  await page.goto("/?scenario=completed#/settings");
+  await expect(page.getByLabel("深色")).toBeChecked();
+  await page.getByLabel("亮色").check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(darkBackground);
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByLabel("亮色")).toBeChecked();
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByLabel("跟隨系統").check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(page.getByLabel("跟隨系統")).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+test("charts are redrawn with the new palette when the theme changes", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => window.localStorage.setItem("aiql.dashboard.settings.v1", JSON.stringify({ theme: "system", timeZone: "Asia/Taipei" })));
+  await page.goto("/?scenario=holding#/performance");
+  const canvas = page.locator('[data-chart="cumulative-pnl"] canvas').first();
+  await expect(canvas).toBeVisible();
+  const before = await canvas.evaluate(element => (element as HTMLCanvasElement).toDataURL());
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(() => canvas.evaluate(element => (element as HTMLCanvasElement).toDataURL())).not.toBe(before);
+});
+
+test("storage failures fall back to defaults without breaking the page", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("storage blocked"); } });
+  });
+  await page.goto("/?scenario=completed#/settings");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("亮色").check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  const corrupt = await page.context().newPage();
+  const corruptErrors: string[] = [];
+  corrupt.on("pageerror", error => corruptErrors.push(error.message));
+  await corrupt.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+  await corrupt.addInitScript(() => window.localStorage.setItem("aiql.dashboard.settings.v1", "{not json"));
+  await corrupt.goto("/?scenario=completed");
+  await expect(corrupt.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(corrupt.locator('[data-page="home"]')).toBeVisible();
+  expect(corruptErrors).toEqual([]);
+});
+
+test("display time zone changes times but never trading dates", async ({ page }) => {
+  await page.goto("/?scenario=incomplete");
+  const position = page.locator('[data-metric="position"]');
+  await expect(position).toContainText("2026/08/26 09:04 核對");
+  await expect(page.locator('[data-page="home"] .page-heading')).toContainText("2026-08-26 · 日盤觀察");
+
+  await nav(page).getByRole("link", { name: "設定" }).click();
+  await page.getByLabel("UTC", { exact: true }).check();
+  await expect(page.getByTestId("zone-sample")).toContainText("UTC");
+  await nav(page).getByRole("link", { name: "交易總覽" }).click();
+  await expect(position).toContainText("2026/08/26 01:04 核對");
+  await expect(page.locator('[data-page="home"] .page-heading')).toContainText("2026-08-26 · 日盤觀察");
+  await expect(page.locator("#trading-date")).toHaveValue("2026-08-26");
+  await expect(page.locator("#notice")).toContainText("(UTC)");
+
+  // The trading date column stays the exchange date in either zone, and the choice persists.
+  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await expect(page.locator("#page-trades tbody tr").first()).toContainText("2026/08/26");
+  await page.reload();
+  await nav(page).getByRole("link", { name: "設定" }).click();
+  await expect(page.getByLabel("UTC", { exact: true })).toBeChecked();
+  await page.getByLabel("台北時間 (Asia/Taipei)").check();
+  await nav(page).getByRole("link", { name: "交易總覽" }).click();
+  await expect(position).toContainText("2026/08/26 09:04 核對");
+});
+
+test("ECharts charts expose a label and a name for assistive technology and tests", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  for (const name of ["cumulative-pnl", "session-price"]) {
+    const chart = page.locator(`[data-chart="${name}"]`);
+    await expect(chart).toHaveAttribute("role", "img");
+    await expect(chart).toHaveAttribute("aria-label", /.+/);
+    await expect(chart.locator("canvas").first()).toBeVisible();
+  }
+  // The old hand-drawn SVG charts are gone.
+  await expect(page.locator("svg[role=img]")).toHaveCount(0);
+  // The label names the last reliable value and how many later days are unknown, not "latest".
+  await expect(page.locator('[data-chart="cumulative-pnl"]')).toHaveAttribute("aria-label", /最近可靠值 \+1,200 TWD，其後 \d+ 日無可靠資料/);
+  await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /進場 .*停損 /);
+});
+
+test("the cumulative chart option breaks the line at unknown days and adds no zero series", () => {
+  const point = (trading_date: string, cumulative: number | null): PerformancePoint => ({
+    trading_date, data_status: cumulative === null ? "empty" : "complete", realized_pnl_twd: cumulative, fees_twd: null,
+    net_realized_pnl_twd: cumulative, cumulative_net_realized_pnl_twd: cumulative, verified_trades: null, partial_records: null,
+  });
+  const daily = [point("2026-08-24", 1200), point("2026-08-25", null), point("2026-08-26", null)];
+  const unknown = daily.map((point, index) => (point.cumulative_net_realized_pnl_twd === null ? index : -1)).filter(index => index >= 0);
+  expect(unknown.length).toBeGreaterThan(0);
+  const option = cumulativePnlOption(daily, readPaletteForTest()) as unknown as {
+    series: Array<{ name: string; connectNulls: boolean; data: Array<{ value: number } | null> }>;
+    tooltip: { formatter: (params: unknown) => string };
+  };
+  // A solid zero line through unknown days would read as a flat result.
+  expect(option.series.map(series => series.name)).toEqual(["cumulative"]);
+  expect(option.series[0].connectNulls).toBe(false);
+  for (const index of unknown) {
+    expect(option.series[0].data[index]).toBeNull();
+    expect(option.tooltip.formatter([{ dataIndex: index }])).toContain("— (無可靠資料)");
+  }
 });

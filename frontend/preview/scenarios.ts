@@ -1,7 +1,7 @@
 import fixture from "../contract/dashboard-read-model-v1.json";
 import type { DailyResearchReview, HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTradesResponse, HistoricalStrategiesResponse, HistoricalOperationsResponse } from "../src/types";
 
-export const scenarios = ["incomplete", "cash", "completed", "error"] as const;
+export const scenarios = ["incomplete", "cash", "completed", "loss", "holding", "error"] as const;
 export type Scenario = typeof scenarios[number];
 type Dataset = {
   historical_day: HistoricalDayResponse;
@@ -17,13 +17,15 @@ export function scenarioData(scenario: Scenario): Dataset {
   const day = data.historical_day;
   const performance = data.historical_performance;
   data.historical_trades = { ...day.trades, range: "all" };
+  if (scenario === "holding") return holdingData(data);
   if (scenario === "incomplete" || scenario === "error") {
     day.today.status = "incomplete";
     day.today.execution.message = "合成情境：交易尚未完成，損益仍未知";
     return data;
   }
   const cash = scenario === "cash";
-  const gross = cash ? 0 : 2400;
+  const loss = scenario === "loss";
+  const gross = cash ? 0 : loss ? -1500 : 2400;
   const fees = cash ? 0 : 80;
   const net = gross - fees;
   const reviewChecks = cash
@@ -48,7 +50,7 @@ export function scenarioData(scenario: Scenario): Dataset {
   day.data_message = "合成情境：資料完整";
   day.unknown_fields = [];
   day.today.status = cash ? "cash" : "completed";
-  day.today.execution.message = cash ? "合成情境：策略空手，日盤流程已完成" : "合成情境：交易、平倉與對帳已完成";
+  day.today.execution.message = cash ? "合成情境：策略空手，日盤流程已完成" : loss ? "合成情境：交易以虧損平倉，對帳已完成" : "合成情境：交易、平倉與對帳已完成";
   if (day.today.selection && cash) {
     day.today.selection.proposal_action = "cash";
     day.today.selection.candidate_strategy_id = null;
@@ -73,17 +75,39 @@ export function scenarioData(scenario: Scenario): Dataset {
   day.session.orders = [];
   day.session.price_series = [];
   const trades = cash ? [] : [{ ...day.trades.trades[0], contract: "TMF202609", entry_price_twd: 45000,
-    exit_at: "2026-08-26T13:43:00+08:00", exit_price_twd: 45240, realized_pnl_twd: gross, fee_twd: fees,
-    net_pnl_twd: net, result: "profit", completeness: "complete" as const, verified: true, unknown_fields: [] }];
+    exit_at: "2026-08-26T13:43:00+08:00", exit_price_twd: 45000 + gross / 10, realized_pnl_twd: gross, fee_twd: fees,
+    net_pnl_twd: net, result: loss ? "loss" : "profit", completeness: "complete" as const, verified: true, unknown_fields: [] }];
   Object.assign(day.trades, { trades, total_records: trades.length, verified_trades: trades.length, partial_records: 0, data_status: "complete", unknown_fields: [] });
   data.historical_trades = { ...day.trades, range: "all" };
   Object.assign(performance.metrics, { realized_pnl_twd: gross, fees_twd: fees, net_realized_pnl_twd: net,
     cumulative_realized_pnl_twd: gross, cumulative_fees_twd: fees, cumulative_net_realized_pnl_twd: net,
     current_unrealized_pnl_twd: 0, total_trades: trades.length, verified_trades: trades.length, partial_records: 0,
-    winning_trades: trades.length, losing_trades: 0, flat_trades: 0, win_rate: cash ? null : 1,
-    average_win_twd: cash ? null : net });
+    winning_trades: loss ? 0 : trades.length, losing_trades: loss ? trades.length : 0, flat_trades: 0, win_rate: cash ? null : loss ? 0 : 1,
+    average_win_twd: cash || loss ? null : net, average_loss_twd: loss ? net : null });
   performance.observations = { observed_days: 1, completed_days: 1, failed_days: 0, cash_days: cash ? 1 : 0, known_pnl_days: 1 };
   performance.daily = [{ trading_date: day.trading_date, data_status: "complete", realized_pnl_twd: gross,
     fees_twd: fees, net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: net, verified_trades: trades.length, partial_records: 0 }];
+  return data;
+}
+
+// A held long position with a price series, a stop, and a curve that breaks at unknown days.
+function holdingData(data: Dataset): Dataset {
+  const { historical_day: day, historical_performance: performance } = data;
+  day.today.status = "incomplete";
+  day.today.execution.message = "合成情境：持倉中，等待停損或收盤歸零";
+  const base = Date.parse("2026-08-26T08:47:01+08:00");
+  const prices = [45000, 45030, 45012, 45060, 45045, 45090, 45075, 45110, 45100];
+  day.session.price_series = prices.map((price_twd, index) => ({
+    at: new Date(base + index * 2 * 60_000).toISOString(), price_twd, unrealized_pnl_twd: (price_twd - 45000) * 10 }));
+  const point = (trading_date: string, net: number | null, cumulative: number | null, status: "complete" | "partial") => ({
+    trading_date, data_status: status, realized_pnl_twd: net === null ? null : net + 80, fees_twd: net === null ? null : 80,
+    net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: cumulative, verified_trades: net === null ? 0 : 1, partial_records: net === null ? 1 : 0 });
+  performance.daily = [
+    point("2026-08-21", 1800, 1800, "complete"),
+    point("2026-08-24", -600, 1200, "complete"),
+    point("2026-08-25", null, null, "partial"),
+    point("2026-08-26", null, null, "partial"),
+  ];
+  Object.assign(performance.metrics, { net_realized_pnl_twd: 1200, cumulative_net_realized_pnl_twd: 1200, verified_trades: 2, total_trades: 2 });
   return data;
 }

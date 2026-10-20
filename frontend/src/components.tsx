@@ -3,7 +3,6 @@ import type {
   HistoricalOperation,
   HistoricalTrade,
   HistoryDataStatus,
-  PerformancePoint,
   TimelineEvent,
   TimelineStage,
 } from "./types";
@@ -14,21 +13,28 @@ import {
   formatNumber,
   formatTime,
   humanize,
-  pnlTone,
+  pnlClass,
   statusTone,
 } from "./format";
 
+export type GridSpan = 3 | 4 | 6 | 8 | 12;
+
+// Children of a .grid span the 12-column grid; the layout collapses to 6 and 1 columns.
 export function Panel({
   children,
   className = "",
   labelledBy,
+  span = 12,
+  section,
 }: {
   children: ReactNode;
   className?: string;
   labelledBy?: string;
+  span?: GridSpan;
+  section?: string;
 }) {
   return (
-    <article className={`panel ${className}`} aria-labelledby={labelledBy}>
+    <article className={`panel span-${span} ${className}`} aria-labelledby={labelledBy} data-section={section}>
       {children}
     </article>
   );
@@ -68,19 +74,24 @@ export function MetricTile({
   label,
   value,
   detail,
-  tone = "neutral",
-  className = "",
+  pnl,
+  span = 3,
+  metric,
+  section,
 }: {
   label: string;
   value: ReactNode;
   detail?: ReactNode;
-  tone?: "positive" | "negative" | "warning" | "neutral";
-  className?: string;
+  /** Pass the P&L number to colour the value (profit red, loss green); omit for non-P&L values. */
+  pnl?: number | null;
+  span?: GridSpan;
+  metric?: string;
+  section?: string;
 }) {
   return (
-    <article className={`metric-tile ${className}`}>
+    <article className={`metric-tile span-${span}`} data-metric={metric} data-section={section}>
       <div className="metric-label">{label}</div>
-      <div className={`metric-value ${tone}`}>{value}</div>
+      <div className={`metric-value ${pnl === undefined ? "" : pnlClass(pnl)}`}>{value}</div>
       {detail !== undefined && <div className="metric-detail">{detail}</div>}
     </article>
   );
@@ -200,101 +211,6 @@ export function TimelineSteps({
   );
 }
 
-export function PerformanceChart({ points }: { points: PerformancePoint[] }) {
-  const known = points
-    .map((point, index) => ({ point, index }))
-    .filter(
-      ({ point }) =>
-        point.cumulative_net_realized_pnl_twd !== null &&
-        point.cumulative_net_realized_pnl_twd !== undefined,
-    );
-  if (known.length === 0)
-    return <EmptyBlock message="目前沒有可靠的損益曲線資料" />;
-  const width = 760;
-  const height = 270;
-  const left = 54;
-  const right = 20;
-  const top = 22;
-  const bottom = 42;
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-  const values = known.map(
-    ({ point }) => point.cumulative_net_realized_pnl_twd as number,
-  );
-  const min = Math.min(0, ...values);
-  const max = Math.max(0, ...values);
-  const spread = max - min || 1;
-  const x = (index: number) =>
-    left +
-    (points.length <= 1
-      ? plotWidth / 2
-      : (index / (points.length - 1)) * plotWidth);
-  const y = (value: number) => top + ((max - value) / spread) * plotHeight;
-  let path = "";
-  let previousIndex = -2;
-  for (const { point, index } of known) {
-    const value = point.cumulative_net_realized_pnl_twd as number;
-    path +=
-      index === previousIndex + 1
-        ? ` L ${x(index)} ${y(value)}`
-        : ` M ${x(index)} ${y(value)}`;
-    previousIndex = index;
-  }
-  return (
-    <div className="chart-frame">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label="累計已實現淨損益曲線"
-        preserveAspectRatio="none"
-      >
-        <line
-          className="chart-gridline"
-          x1={left}
-          x2={width - right}
-          y1={y(0)}
-          y2={y(0)}
-        />
-        <line
-          className="chart-axis"
-          x1={left}
-          x2={left}
-          y1={top}
-          y2={height - bottom}
-        />
-        <path className="chart-line" d={path} />
-        <text className="chart-label" x="8" y={y(max) + 4}>
-          {formatMoney(max, false)}
-        </text>
-        <text className="chart-label" x="8" y={y(min) + 4}>
-          {formatMoney(min, false)}
-        </text>
-        {known.map(({ point, index }) => (
-          <circle
-            className={`chart-point ${pnlTone(point.cumulative_net_realized_pnl_twd)}`}
-            key={`${point.trading_date}-${index}`}
-            cx={x(index)}
-            cy={y(point.cumulative_net_realized_pnl_twd as number)}
-            r="4"
-          >
-            <title>{`${formatDate(point.trading_date)} ${formatMoney(point.cumulative_net_realized_pnl_twd)}`}</title>
-          </circle>
-        ))}
-        <text className="chart-date chart-date-start" x={left} y={height - 12}>
-          {formatDate(points[0]?.trading_date)}
-        </text>
-        <text
-          className="chart-date chart-date-end"
-          x={width - right}
-          y={height - 12}
-        >
-          {formatDate(points[points.length - 1]?.trading_date)}
-        </text>
-      </svg>
-    </div>
-  );
-}
-
 export function HistoricalTradeTable({
   trades,
   compact = false,
@@ -386,7 +302,7 @@ export function HistoricalTradeTable({
                       ? "—"
                       : formatNumber(trade.exit_price_twd)}
                   </td>
-                  <td className={`pnl-${pnlTone(trade.net_pnl_twd)}`}>
+                  <td className={pnlClass(trade.net_pnl_twd)}>
                     {formatMoney(trade.net_pnl_twd)}
                   </td>
                   <td>

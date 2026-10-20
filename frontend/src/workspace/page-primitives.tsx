@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { formatMoney } from "../format";
+import { formatClock } from "../format";
+import { useSettings } from "../settings";
 import type { HistoryRange } from "../types";
-import type { Tab } from "./types";
+import type { AsyncState } from "./types";
 
 export const rangeOptions: Array<[HistoryRange, string]> = [
   ["all", "ALL"],
@@ -12,41 +13,47 @@ export const rangeOptions: Array<[HistoryRange, string]> = [
   ["ytd", "YTD"],
 ];
 
-export function metricValue(
-  value: number | null | undefined,
-  suffix = "",
-): string {
-  const formatted = formatMoney(value);
-  return formatted === "—" ? formatted : formatted + suffix;
+export function FetchNotice({ state }: { state: AsyncState<unknown> }) {
+  const { displayTimeZone } = useSettings();
+  const text = state.loading
+    ? "正在讀取最新資料…"
+    : state.error ? "本次讀取失敗，請重新整理"
+    : state.fetchedAt === null ? "尚未取得資料"
+    : `頁面讀取 ${formatClock(state.fetchedAt, true)} (${displayTimeZone}) · 每分鐘自動更新`;
+  return <div id="notice" className="notice" role="status" aria-live="polite">{text}</div>;
 }
 
-export function rangeQueryLabel(range: HistoryRange): string {
-  return range === "custom"
-    ? "自訂期間"
-    : (rangeOptions.find(([value]) => value === range)?.[1] ??
-        range.toUpperCase());
-}
-
-export function TabPanel({
-  id,
-  tab,
-  active,
+// One routed page: only the active route's PageFrame is mounted.
+export function PageFrame({
+  page,
+  eyebrow,
+  title,
+  description,
+  actions,
+  state,
   children,
 }: {
-  id: string;
-  tab: Tab;
-  active: boolean;
+  page: string;
+  eyebrow: string;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  /** The page's data request; omit for pages without one (Settings). */
+  state?: AsyncState<unknown>;
   children: ReactNode;
 }) {
+  const headingId = `page-${page}-title`;
   return (
-    <section
-      id={id}
-      className={`tab-panel ${active ? "is-active" : ""}`}
-      role="tabpanel"
-      aria-labelledby={`tab-${tab}`}
-      tabIndex={0}
-      hidden={!active}
-    >
+    <section id={`page-${page}`} className="page" data-page={page} aria-labelledby={headingId}>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">{eyebrow}</div>
+          <h2 id={headingId} tabIndex={-1}>{title}</h2>
+          {description && <p className="page-description">{description}</p>}
+        </div>
+        {actions}
+      </div>
+      {state && <FetchNotice state={state} />}
       {children}
     </section>
   );
