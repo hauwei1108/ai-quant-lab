@@ -4,10 +4,22 @@ import { formatMoney, formatNumber, formatSignedNumber, formatTime, humanize, pn
 import type { HistoricalTrade } from "../../types";
 
 const missingFieldLabels: Record<string, string> = {
-  strategy_id: "策略身分", strategy_version: "策略版本", product: "商品", contract: "合約",
+  strategy_id: "策略身分", strategy_version: "策略版本", product: "商品", contract: "合約", side: "買賣別", direction: "方向", quantity: "數量",
   entry_at: "進場時間", entry_price_twd: "進場成交價", exit_at: "出場時間", exit_price_twd: "出場成交價",
-  realized_pnl_twd: "已實現損益", fee_twd: "交易費用", result: "交易結果", verified_execution_evidence: "可核對的完整成交資料",
+  realized_pnl_twd: "已實現損益", fee_twd: "交易費用", net_pnl_twd: "扣費後淨損益", result: "交易結果", verified_execution_evidence: "可核對的完整成交資料",
 };
+
+// The fields this trade's record does not have (always shown, "無" when complete); an
+// unfamiliar field name is shown as-is rather than given a meaning.
+export function MissingFields({ trade }: { trade: HistoricalTrade }) {
+  const fields = [...new Set(trade.unknown_fields)];
+  return (
+    <p className="missing-fields" data-testid="missing-fields">
+      <span className="missing-label">缺漏欄位：</span>
+      {fields.length ? fields.map((field, index) => <span key={field}>{index > 0 && "、"}{missingFieldLabels[field] ?? <code className="technical-code">{field}</code>}</span>) : <strong>無</strong>}
+    </p>
+  );
+}
 
 // Gross index points (before fees) of a closed trade; unknown when a price or the direction is.
 function grossPoints(trade: HistoricalTrade): number | null {
@@ -16,6 +28,9 @@ function grossPoints(trade: HistoricalTrade): number | null {
   if (!sign || trade.entry_price_twd === null || trade.exit_price_twd === null) return null;
   return (trade.exit_price_twd - trade.entry_price_twd) * sign;
 }
+
+// A fill as "time · price"; a fill with neither is one —.
+const fill = (at: string | null, price: number | null) => (at === null && price === null ? "—" : `${formatTime(at)} · ${formatNumber(price)}`);
 
 // The "一般" part of a closed trade: TWD is net of fees, points are gross, so the two
 // are separate rows rather than one number in two units.
@@ -34,8 +49,8 @@ export function TradeFacts({ trade }: { trade: HistoricalTrade }) {
           { name: "商品／合約", value: `${trade.product ?? "—"}${trade.contract ? ` · ${trade.contract}` : ""}` },
           { name: "方向", value: humanize(trade.direction ?? trade.side) },
           { name: "數量", value: trade.quantity === null ? "—" : `${formatNumber(trade.quantity)} 口` },
-          { name: "進場", value: `${formatTime(trade.entry_at)} · ${formatNumber(trade.entry_price_twd)}` },
-          { name: "出場", value: `${formatTime(trade.exit_at)} · ${formatNumber(trade.exit_price_twd)}` },
+          { name: "進場", value: fill(trade.entry_at, trade.entry_price_twd) },
+          { name: "出場", value: fill(trade.exit_at, trade.exit_price_twd) },
           { name: "點數（扣費前）", value: <span className={pnlClass(points)}>{points === null ? "—" : formatSignedNumber(points) + " 點"}</span> },
           { name: "已實現損益", value: <span className={pnlClass(trade.realized_pnl_twd)}>{formatMoney(trade.realized_pnl_twd)}</span> },
           { name: "費用", value: formatMoney(trade.fee_twd, false) },
@@ -48,7 +63,6 @@ export function TradeFacts({ trade }: { trade: HistoricalTrade }) {
           ? "這筆交易由可驗證的 Runtime audit 組成。"
           : "這筆是觀察紀錄，缺少完整成交證據；不納入績效統計。"}
       </p>
-      {!trade.verified && <p className="detail-note">尚缺：{[...new Set(trade.unknown_fields.map(field => missingFieldLabels[field]).filter(Boolean))].join("、") || "完整交易資料"}</p>}
     </>
   );
 }

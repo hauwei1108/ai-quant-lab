@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { exchangeTimeZone } from "./format";
-import { routeHash, useRoute, type RouteName } from "./router";
+import { useRoute, type RouteName } from "./router";
 import { useSettings } from "./settings";
-import type { HistoricalTrade } from "./types";
 import { HomePage } from "./workspace/pages/home-page";
 import { LogsPage } from "./workspace/pages/logs-page";
 import { PerformancePage } from "./workspace/pages/performance-page";
 import { SettingsPage } from "./workspace/pages/settings-page";
 import { StrategiesPage } from "./workspace/pages/strategies-page";
-import { DetailDialog, TradeFacts } from "./workspace/pages/trade-detail";
 import { TradesPage } from "./workspace/pages/trades-page";
 import { Shell } from "./workspace/shell";
 import "./styles.css";
@@ -34,7 +32,6 @@ function App() {
   useSettings();
   const [today, setToday] = useState(todayInTaipei);
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const [selectedTrade, setSelectedTrade] = useState<HistoricalTrade | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -56,30 +53,24 @@ function App() {
     previousPage.current = page;
   }, [page]);
 
-  // Back/forward must not leave a trade dialog open over another page.
-  const routeKey = routeHash(route);
-  useEffect(() => { setSelectedTrade(null); }, [routeKey]);
   const homeDate = route.name === "day" ? route.date : today;
+  const refresh = () => setRefreshNonce((value) => value + 1);
 
   return (
-    <Shell route={route} onRefresh={() => setRefreshNonce((value) => value + 1)}>
+    <Shell route={route} onRefresh={refresh}>
       {route.name === "home" || route.name === "day" ? (
         <HomePage date={homeDate} today={today} refreshNonce={refreshNonce} />
       ) : route.name === "performance" ? (
         <PerformancePage today={today} refreshNonce={refreshNonce} />
       ) : route.name === "trades" ? (
-        <TradesPage refreshNonce={refreshNonce} onSelect={setSelectedTrade} selectedTradeId={selectedTrade?.id ?? null} />
+        <TradesPage refreshNonce={refreshNonce} />
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (
-        <LogsPage refreshNonce={refreshNonce} />
+        <LogsPage refreshNonce={refreshNonce} onRefresh={refresh} />
       ) : (
         <SettingsPage />
       )}
-      {/* The trade table's drill-down; the home page keeps its own trade detail. */}
-      <DetailDialog open={selectedTrade !== null} title="交易明細" onClose={() => setSelectedTrade(null)}>
-        {selectedTrade && <TradeFacts trade={selectedTrade} />}
-      </DetailDialog>
     </Shell>
   );
 }

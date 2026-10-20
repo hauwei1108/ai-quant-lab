@@ -62,7 +62,7 @@ for (const notice of notices) {
 // bundle must be exactly the ones src/charts/echarts.ts registers. Each registered model
 // and view keeps its type string (`X.type="dataZoom.slider"`) through minification.
 const registeredEcharts = [
-  "series.line", "series.scatter", "grid", "xAxis", "yAxis", "tooltip", "axisPointer",
+  "series.bar", "series.line", "series.scatter", "grid", "xAxis", "yAxis", "tooltip", "axisPointer",
   "legend.plain", "dataZoom", "dataZoom.inside", "dataZoom.slider", "marker", "markArea",
 ];
 const optionalEcharts = /^(series\..+|legend.*|dataZoom.*|mark.+|marker|toolbox.*|visualMap.*|brush|timeline.*|title|dataset|graphic|calendar|polar|radiusAxis|angleAxis|radar|geo|parallel.*|singleAxis|aria|matrix|thumbnail)$/;

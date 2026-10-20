@@ -2,14 +2,11 @@ import { useEffect, useState } from "react";
 import { ErrorBlock, LoadingBlock, Panel, Tabs } from "../../components";
 import { formatEventTime, formatShortDate } from "../../format";
 import { routeHash } from "../../router";
-import { PageFrame, type PageStatusInput } from "../page-primitives";
+import { PageFrame, phoneQuery, type PageStatusInput } from "../page-primitives";
 import { useHomeData, type HomeData } from "../use-dashboard-data";
 import { DaysTab, GeneralTab, ReviewTab, RiskTab, runTone, StatusBlock, TodayTab, type OverviewTab } from "./home-overview";
 import { DetailDialog } from "./trade-detail";
 import { defaultSubject, PositionPanel, PriceChartPanel, RecentTradesPanel, TradeDetail, TradeDetailPanel, type DetailSubject } from "./trading-details";
-
-// Matches the phone breakpoint in styles.css: there the trade detail opens as a dialog.
-const phoneQuery = "(max-width: 639.98px)";
 
 // The navbar pill and tab title come from this page's own read: the position as
 // last reconciled and the time of the newest event, not the time of the read.

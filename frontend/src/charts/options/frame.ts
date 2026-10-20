@@ -1,4 +1,4 @@
-import { formatAxisNumber } from "../../format";
+import { formatAxisNumber, formatDate, formatWeekday } from "../../format";
 import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
 
@@ -98,7 +98,16 @@ export function narrowMedia(extra: Record<string, unknown> = {}) {
   return [{ query: { maxWidth: 560 }, option: { legend: { itemGap: 8, textStyle: { fontSize: 11 } }, dataZoom: [{ disabled: true }, {}], ...extra } }];
 }
 
-export type LegendEntry = string | { name: string; icon?: string; itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown> };
+// The performance page's small charts (FreqUI's dashboard panels) have no zoom, so the
+// wheel keeps scrolling the page; on narrow screens only the legend tightens.
+export function compactMedia() {
+  return [{ query: { maxWidth: 560 }, option: { legend: { itemGap: 8, textStyle: { fontSize: 11 } } } }];
+}
+
+/** A trading date with its weekday, for tooltips and pointer labels. */
+export const longDay = (date: string) => formatDate(date) + " " + formatWeekday(date);
+
+export type LegendEntry =string | { name: string; icon?: string; itemStyle?: Record<string, unknown>; lineStyle?: Record<string, unknown> };
 
 export function legendFrame(palette: ChartPalette, data: LegendEntry[]): Legend {
   return {

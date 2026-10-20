@@ -3,7 +3,7 @@
 // checks the list); there is no toolbox and no HTML tooltip (CSP style-src has
 // no 'unsafe-inline'), and the legend is the plain one without paging.
 import { init, use, type ComposeOption, type ECharts } from "echarts/core";
-import { LineChart, ScatterChart, type LineSeriesOption, type ScatterSeriesOption } from "echarts/charts";
+import { BarChart, LineChart, ScatterChart, type BarSeriesOption, type LineSeriesOption, type ScatterSeriesOption } from "echarts/charts";
 import {
   DataZoomInsideComponent,
   DataZoomSliderComponent,
@@ -21,6 +21,7 @@ import { CanvasRenderer } from "echarts/renderers";
 
 // TooltipComponent also installs the axis pointer (the crosshair).
 use([
+  BarChart,
   LineChart,
   ScatterChart,
   GridComponent,
@@ -33,6 +34,7 @@ use([
 ]);
 
 export type ChartOption = ComposeOption<
+  | BarSeriesOption
   | LineSeriesOption
   | ScatterSeriesOption
   | GridComponentOption

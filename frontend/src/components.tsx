@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type {
-  HistoricalOperation,
   HistoricalTrade,
   HistoryDataStatus,
   TimelineEvent,
@@ -13,7 +12,6 @@ import {
   formatDate,
   formatMoney,
   formatNumber,
-  formatTime,
   humanize,
   pnlClass,
   statusTone,
@@ -382,36 +380,46 @@ export function HistoricalTradeTable({
   );
 }
 
-export function OperationTable({ events }: { events: HistoricalOperation[] }) {
-  if (events.length === 0) return <EmptyBlock message="這段期間沒有流程事件" />;
+/** The current page of a paged table; back to the first page when `scope` (the filter or period) changes. */
+export function usePage(total: number, pageSize: number, scope: string): [number, (page: number) => void] {
+  const [state, setState] = useState({ scope, page: 0 });
+  const last = Math.max(0, Math.ceil(total / pageSize) - 1);
+  const page = state.scope === scope ? Math.min(state.page, last) : 0;
+  return [page, (next) => setState({ scope, page: Math.max(0, Math.min(next, last)) })];
+}
+
+// FreqUI's pager under a table, at the bottom right: the rows shown, previous, page, next.
+export function Pager({ label, page, pageSize, total, onPage }: {
+  label: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
-    <table className="data-table operations-table" aria-label="歷史執行流程">
-      <thead>
-        <tr>
-          <th>時間</th>
-          <th>階段</th>
-          <th>狀態</th>
-          <th>來源</th>
-          <th>錯誤</th>
-        </tr>
-      </thead>
-      <tbody>
-        {events.map((event) => (
-          <tr key={`${event.id}-${event.at}`}>
-            <td data-label="時間">{formatTime(event.at)}</td>
-            <td data-label="階段">{humanize(event.stage)}</td>
-            <td data-label="狀態">
-              <StatusBadge tone={statusTone(event.status)}>
-                {event.human_status || humanize(event.status)}
-              </StatusBadge>
-            </td>
-            <td data-label="來源">{humanize(event.source)}</td>
-            <td data-label="錯誤" className={event.error_code ? "" : "muted-cell"}>
-              {event.error_code ? <CodeLabel code={event.error_code} /> : "—"}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <nav className="pager" aria-label={label}>
+      <span className="pager-range">{total ? `第 ${page * pageSize + 1}–${Math.min(total, (page + 1) * pageSize)} 筆，共 ${total} 筆` : "沒有資料"}</span>
+      <button type="button" className="button button-small" aria-label="上一頁" disabled={page <= 0} onClick={() => onPage(page - 1)}>‹</button>
+      <span className="pager-page">{page + 1} / {pages}</span>
+      <button type="button" className="button button-small" aria-label="下一頁" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>›</button>
+    </nav>
+  );
+}
+
+// A panel whose data arrives with Phase 2a: the title says what it will show, the bar
+// says why it is empty, and nothing is drawn in its place (no 0, no flat line).
+export function PhasePanel({ title, phase = "2a", reason, span, height, section }: {
+  title: string;
+  phase?: string;
+  reason: string;
+  span?: GridSpan;
+  height?: PanelHeight;
+  section?: string;
+}) {
+  return (
+    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>需要 Phase {phase}</StatusBadge>}>
+      <p className="phase-note"><strong>需要 Phase {phase}</strong><span>{reason}</span></p>
+    </Panel>
   );
 }

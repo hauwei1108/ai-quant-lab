@@ -26,7 +26,8 @@ test("the production bundle draws ECharts canvases under the production CSP", as
   await expect(page.locator("#fixture-preview")).toHaveCount(0);
   await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
 
-  for (const [route, name] of [["#/day/2026-08-26", "session-price"], ["#/performance", "cumulative-pnl"]]) {
+  // The performance page draws the cumulative step line and the P&L trend (line over bars).
+  for (const [route, name] of [["#/day/2026-08-26", "session-price"], ["#/performance", "cumulative-pnl"], ["#/performance", "pnl-trend"]]) {
     if (route !== "#/day/2026-08-26") await page.goto("/?scenario=holding" + route);
     const chart = page.locator(`[data-chart="${name}"]`);
     await expect(chart).toHaveAttribute("role", "img");

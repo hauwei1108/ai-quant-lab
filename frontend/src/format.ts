@@ -271,6 +271,13 @@ export function formatEventTime(value: string | null | undefined, now: number = 
   return day(parsed) === day(new Date(now)) ? formatClock(parsed) : formatTime(value);
 }
 
+const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
+// The weekday of a trading date (an exchange calendar date, so no time zone applies), e.g. 週四.
+export function formatWeekday(value: string): string {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value + "T00:00:00Z") : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? "週" + weekdayNames[parsed.getUTCDay()] : "";
+}
+
 // A trading date (YYYY-MM-DD) as MM/DD.
 export function formatShortDate(value: string | null | undefined): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "—";

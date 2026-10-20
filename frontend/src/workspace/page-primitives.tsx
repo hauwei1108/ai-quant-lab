@@ -5,6 +5,9 @@ import type { HistoryDataStatus, HistoryRange } from "../types";
 import { publishPageStatus, type StatusTone } from "./page-status";
 import type { AsyncState } from "./types";
 
+// The phone breakpoint in styles.css: there a trade's detail opens as a dialog instead of a panel.
+export const phoneQuery = "(max-width: 639.98px)";
+
 export const rangeOptions: Array<[HistoryRange, string]> = [
   ["all", "全部"],
   ["today", "今日"],

@@ -1,5 +1,5 @@
 import { CodeLabel, CodeWithLabel, Facts, InfoTip, PnlTag, StatusBadge, StatusLight, TimelineSteps } from "../../components";
-import { dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, humanize, pnlClass, strategyName } from "../../format";
+import { dataStatusLabel, formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, formatWeekday, humanize, pnlClass, strategyName } from "../../format";
 import { navigate, routeHash } from "../../router";
 import type { DailyResearchReview, DecisionSummary, HistoricalPerformanceResponse, PaperSessionObservation, SelectionSummary } from "../../types";
 import type { StatusTone } from "../page-status";
@@ -165,9 +165,6 @@ function PerformanceRows({ performance }: { performance: HistoricalPerformanceRe
   );
 }
 
-const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
-const weekday = (date: string) => weekdays[new Date(date + "T00:00:00Z").getUTCDay()] ?? "";
-
 // 交易日: FreqUI's pair list becomes the recorded days, newest first, each with its net
 // P&L tag; the selected day is the teal row and a click switches the whole page.
 export function DaysTab({ date, today, performance }: { date: string; today: string; performance: HistoricalPerformanceResponse | null | undefined }) {
@@ -189,7 +186,7 @@ export function DaysTab({ date, today, performance }: { date: string; today: str
         {days.map(point => (
           <li key={point.trading_date}>
             <a className={"day-row" + (point.trading_date === date ? " is-selected" : "")} href={href(point.trading_date)} aria-current={point.trading_date === date ? "true" : undefined}>
-              <span className="day-date">{formatShortDate(point.trading_date)} 週{weekday(point.trading_date)}</span>
+              <span className="day-date">{formatShortDate(point.trading_date)} {formatWeekday(point.trading_date)}</span>
               {point.data_status === "partial" && <span className="day-flag">部分資料</span>}
               <PnlTag value={point.net_realized_pnl_twd} />
             </a>

@@ -4,7 +4,7 @@ import { CodeLabel, EmptyBlock, Facts, HistoricalTradeTable, Panel, StatusBadge,
 import { formatClock, formatMoney, formatNumber, formatShortDate, formatTime, humanize, pnlClass, statusTone, strategyName } from "../../format";
 import { routeHash } from "../../router";
 import type { DecisionSummary, HistoricalTrade, SessionOrderView, SessionRiskView, TradingSessionView } from "../../types";
-import { TradeFacts } from "./trade-detail";
+import { MissingFields, TradeFacts } from "./trade-detail";
 
 // FreqUI's chart pane. It stays on a day without price marks, so the toolbar and the
 // one-line reason are visible instead of a missing panel.
@@ -83,18 +83,28 @@ export function defaultSubject(trades: HistoricalTrade[], session: TradingSessio
 
 type DetailTab = "general" | "stop" | "orders";
 
-// FreqUI's trade detail: 一般 | 停損 (with the distance to the stop) | 委託 [n]. Stop and
-// orders come from the date's trading session, which every listed trade belongs to.
-export function TradeDetail({ subject, session, dayLabel }: { subject: DetailSubject; session: TradingSessionView; dayLabel: string }) {
+// FreqUI's trade detail: 一般 | 停損 (with the distance to the stop) | 委託 [n], and for a
+// closed trade the fields its record is missing. Stop and orders come from the date's
+// trading session; while that is not read (the trades page reads it per trade), they
+// say so instead of showing an empty list.
+export function TradeDetail({ subject, session, dayLabel, sessionNote = null }: {
+  subject: DetailSubject;
+  session: TradingSessionView | null;
+  dayLabel: string;
+  sessionNote?: string | null;
+}) {
   const [tab, setTab] = useState<DetailTab>("general");
-  return (
+  const unread = <p className="panel-pad detail-empty"><strong>—</strong><span>{sessionNote ?? "沒有當日 Session 紀錄"}</span></p>;
+  return <>
     <Tabs label="交易明細" active={tab} onSelect={setTab} className="detail-tabs"
-      items={[{ id: "general", label: "一般" }, { id: "stop", label: "停損" }, { id: "orders", label: `委託 [${session.orders.length}]` }]}>
-      {tab === "general" ? <div className="panel-pad"><SubjectGeneral subject={subject} session={session} dayLabel={dayLabel} /></div>
+      items={[{ id: "general", label: "一般" }, { id: "stop", label: "停損" }, { id: "orders", label: `委託 [${session ? session.orders.length : "—"}]` }]}>
+      {tab === "general" ? <div className="panel-pad">{subject.kind === "trade" ? <TradeFacts trade={subject.trade} /> : session ? <SubjectGeneral subject={subject} session={session} dayLabel={dayLabel} /> : unread}</div>
+        : !session ? unread
         : tab === "stop" ? <div className="panel-pad"><StopFacts session={session} /></div>
         : <SessionOrders orders={session.orders} />}
     </Tabs>
-  );
+    {subject.kind === "trade" && <MissingFields trade={subject.trade} />}
+  </>;
 }
 
 export function TradeDetailPanel(props: { subject: DetailSubject; session: TradingSessionView; dayLabel: string }) {
@@ -105,8 +115,7 @@ export function TradeDetailPanel(props: { subject: DetailSubject; session: Tradi
   );
 }
 
-function SubjectGeneral({ subject, session, dayLabel }: { subject: DetailSubject; session: TradingSessionView; dayLabel: string }) {
-  if (subject.kind === "trade") return <TradeFacts trade={subject.trade} />;
+function SubjectGeneral({ subject, session, dayLabel }: { subject: Exclude<DetailSubject, { kind: "trade" }>; session: TradingSessionView; dayLabel: string }) {
   if (subject.kind === "unknown") return <p className="detail-empty"><strong>部位 UNKNOWN</strong><span>尚未取得可核對的部位，不能判斷{dayLabel}是否有持倉（不是空手）。</span></p>;
   if (subject.kind === "flat") return <p className="detail-empty"><strong>{dayLabel}沒有交易，也沒有持倉</strong><span>執行狀態：{humanize(session.state)}。</span></p>;
   const position = session.position;
