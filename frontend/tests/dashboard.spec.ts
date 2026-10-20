@@ -16,6 +16,15 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async ({ page }) => { expect(pageErrors.get(page)).toEqual([]); });
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Dashboard 主要頁面" });
+// Nav names overlap ("交易" is part of "交易紀錄"), so links are matched exactly.
+const navLink = (page: Page, name: string) => nav(page).getByRole("link", { name, exact: true });
+// Settings lives in the AQ menu (FreqUI), not among the five navbar links.
+async function openSettings(page: Page) {
+  await page.locator("#account-menu-button").click();
+  await page.locator("#account-menu").getByRole("link", { name: "設定" }).click();
+  await expect(page.locator('[data-page="settings"]')).toBeVisible();
+}
+const pill = (page: Page) => page.locator(".navbar .status-pill");
 
 // Resolve a CSS colour (a custom property value) to the browser's computed rgb string.
 async function resolvedColor(page: Page, variable: string): Promise<string> {
@@ -51,12 +60,17 @@ test("only the active route's page is mounted", async ({ page }) => {
   await page.goto("/?scenario=completed");
   await expect(page.locator("[data-page]")).toHaveCount(1);
   await expect(page.locator('[data-page="home"]')).toBeVisible();
-  for (const [name, route] of [["績效", "performance"], ["交易紀錄", "trades"], ["策略研究", "strategies"], ["日誌", "logs"], ["設定", "settings"], ["交易總覽", "home"]]) {
-    await nav(page).getByRole("link", { name }).click();
+  // The navbar has exactly the five FreqUI-style text links.
+  await expect(nav(page).getByRole("link")).toHaveText(["交易", "績效", "交易紀錄", "策略", "日誌"], { useInnerText: true });
+  for (const [name, route] of [["績效", "performance"], ["交易紀錄", "trades"], ["策略", "strategies"], ["日誌", "logs"], ["交易", "home"]]) {
+    await navLink(page, name).click();
     await expect(page.locator("[data-page]")).toHaveCount(1);
     await expect(page.locator(`[data-page="${route}"]`)).toBeVisible();
-    await expect(nav(page).getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+    await expect(navLink(page, name)).toHaveAttribute("aria-current", "page");
   }
+  await openSettings(page);
+  await expect(page.locator("[data-page]")).toHaveCount(1);
+  await expect(nav(page).locator("[aria-current]")).toHaveCount(0);
   await expect(page.locator("[hidden][role=tabpanel], [role=tablist]")).toHaveCount(0);
 });
 
@@ -97,14 +111,26 @@ test("hash routes: day view, unknown hashes, and skip link keep the router state
   await expect(page.locator("#main-content")).toBeFocused();
 });
 
-test("the shell keeps the Simulation badge, refresh and logout on every route", async ({ page }) => {
+test("the shell keeps the Simulation badge, refresh and the account menu on every route", async ({ page }) => {
   await page.goto("/?scenario=completed");
   for (const route of ["", "performance", "trades", "strategies", "logs", "settings"]) {
     await page.evaluate(hash => { window.location.hash = hash; }, `#/${route}`);
+    await expect(page.locator(`[data-page="${route || "home"}"]`)).toBeVisible();
     await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
-    await expect(page.locator("#refresh")).toHaveText(/立即重新整理/);
+    await expect(page.locator("#refresh")).toHaveAccessibleName("立即重新整理");
+    await expect(page.getByText("每分鐘自動更新", { exact: true })).toBeVisible();
+    // AQ ▾ holds Settings and Logout; it closes with Escape and on navigation.
+    await page.locator("#account-menu-button").click();
+    await expect(page.locator("#account-menu-button")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("link", { name: "登出" })).toHaveAttribute("href", "/auth/logout");
+    await expect(page.locator("#account-menu").getByRole("link", { name: "設定" })).toHaveAttribute("href", "#/settings");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#account-menu")).toHaveCount(0);
+    await expect(page.locator("#account-menu-button")).toBeFocused();
   }
+  await page.locator("#account-menu-button").click();
+  await page.evaluate(() => { window.location.hash = "#/logs"; });
+  await expect(page.locator("#account-menu")).toHaveCount(0);
 });
 
 test("the minute tick and the refresh button reload only the active route's data", async ({ page }) => {
@@ -130,8 +156,7 @@ test("the minute tick and the refresh button reload only the active route's data
   expect([...new Set(paths)]).toEqual(["/api/history/trades"]);
 
   // Settings has nothing to read: no tick and no refresh button request anything.
-  await nav(page).getByRole("link", { name: "設定" }).click();
-  await expect(page.locator('[data-page="settings"]')).toBeVisible();
+  await openSettings(page);
   await expect(page.locator("#refresh")).toBeDisabled();
   paths.length = 0;
   await page.clock.fastForward(60_000);
@@ -141,8 +166,8 @@ test("the minute tick and the refresh button reload only the active route's data
 
 test("Back and Forward move between routes, and a trade dialog does not stay open over another page", async ({ page }) => {
   await page.goto("/?scenario=completed");
-  await nav(page).getByRole("link", { name: "績效" }).click();
-  await nav(page).getByRole("link", { name: "日誌" }).click();
+  await navLink(page, "績效").click();
+  await navLink(page, "日誌").click();
   await expect(page.locator('[data-page="logs"]')).toBeVisible();
   await page.goBack();
   await expect(page.locator('[data-page="performance"]')).toBeVisible();
@@ -151,9 +176,11 @@ test("Back and Forward move between routes, and a trade dialog does not stay ope
   await page.goForward();
   await expect(page.locator('[data-page="performance"]')).toBeVisible();
 
-  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await navLink(page, "交易紀錄").click();
   await page.locator("#page-trades tbody tr").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  // The open trade's row is the selected (light teal) row.
+  await expect(page.locator("#page-trades tbody tr").first()).toHaveAttribute("aria-selected", "true");
   await page.goBack();
   await expect(page.locator('[data-page="performance"]')).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -161,13 +188,14 @@ test("Back and Forward move between routes, and a trade dialog does not stay ope
 
 test("navigation is keyboard operable, retitles the page and moves focus to the new heading", async ({ page }) => {
   await page.goto("/?scenario=completed");
-  await expect(page).toHaveTitle("交易總覽 · AI Quant Lab");
+  // FreqUI-style title: the open position count first (flat after today's round trip).
+  await expect(page).toHaveTitle("(0) AI Quant Lab");
   // The first load must not steal focus from the skip link.
   await expect(page.locator("[data-page] h2")).not.toBeFocused();
-  await nav(page).getByRole("link", { name: "交易紀錄" }).focus();
+  await navLink(page, "交易紀錄").focus();
   await page.keyboard.press("Enter");
-  await expect(nav(page).getByRole("link", { name: "交易紀錄" })).toHaveAttribute("aria-current", "page");
-  await expect(nav(page).getByRole("link", { name: "交易總覽" })).not.toHaveAttribute("aria-current", "page");
+  await expect(navLink(page, "交易紀錄")).toHaveAttribute("aria-current", "page");
+  await expect(navLink(page, "交易")).not.toHaveAttribute("aria-current", "page");
   await expect(page).toHaveTitle("交易紀錄 · AI Quant Lab");
   await expect(page.getByRole("heading", { name: "交易紀錄", level: 2 })).toBeFocused();
   // The mode badge is plain text: its name is its content, not an ARIA label on a span.
@@ -192,7 +220,7 @@ test("leaving a stalled home page cancels its requests and clears loading", asyn
   const started = page.waitForRequest("**/api/history/day?*");
   await page.goto("/?scenario=completed");
   await started;
-  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades")).toContainText(/完整 \d+ · 部分 \d+/);
   await expect(page.locator("#notice")).toContainText("頁面讀取");
   await expect.poll(() => canceled).toBe(true);
@@ -214,8 +242,8 @@ test("incomplete data does not become a completed day or zero profit", async ({ 
   await expect(page.locator("#fixture-preview")).toContainText("合成資料");
   await expect(page.getByRole("region", { name: "當日執行結果" })).toContainText("尚未完成");
   await expect(page.locator(".pnl-evidence-banner")).toContainText("已取得券商 Snapshot");
-  await expect(page.locator('[data-metric="today-realized"] .metric-value')).toHaveText("—");
-  await expect(page.locator('[data-metric="today-net"] .metric-value')).toHaveText("—");
+  await expect(page.locator('[data-metric="today-realized"] .fact-value')).toHaveText("—");
+  await expect(page.locator('[data-metric="today-net"] .pnl-tag')).toHaveText("—");
   await expect(page.locator(".selection-flow")).toContainText("TX 市場狀態");
   await expect(page.locator(".selection-flow")).toContainText("Selector 2.0.0");
   // 30 history days are complete; today is not counted as one.
@@ -249,7 +277,7 @@ test("completed cash stays flat and carries no invented trade", async ({ page })
   await expect(page.locator(".daily-review-panel")).toContainText("日盤");
   await expect(page.locator(".daily-review-panel")).toContainText("夜盤");
   await expect(page.locator(".daily-review-panel")).toContainText("空手");
-  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades")).toContainText("完整 28 · 部分 1");
   await expect(page.locator("#page-trades tbody tr", { hasText: "2026/08/26" })).toHaveCount(0);
 });
@@ -262,20 +290,22 @@ test("completed trade shows net PnL, supports navigation and trade details", asy
   await expect(page.locator(".selection-flow")).toContainText("Sideway");
   await expect(page.locator(".daily-review-panel")).toContainText("已平倉 +2,320 TWD");
   await expect(page.locator(".daily-review-panel")).toContainText("條件已核對，暫無新疑點");
-  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades")).toContainText("完整 29 · 部分 1");
   // Newest first: today's winning round trip.
   await expect(page.locator("#page-trades tbody tr").first()).toContainText("2026/08/26");
   await page.locator("#page-trades tbody tr").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   // Both P&L rows of the detail carry the profit colour as well as the sign.
-  await expect(page.getByRole("dialog").locator(".detail-row", { hasText: "扣費後淨損益" }).locator(".pnl-up")).toHaveText(/^\+/);
-  await expect(page.getByRole("dialog").locator(".detail-row", { hasText: "已實現損益" }).locator(".pnl-up")).toHaveText(/^\+/);
+  await expect(page.getByRole("dialog").locator(".fact", { hasText: "扣費後淨損益" }).locator(".pnl-tag.pnl-up")).toHaveText(/^\+/);
+  await expect(page.getByRole("dialog").locator(".fact", { hasText: "已實現損益" }).locator(".pnl-up")).toHaveText(/^\+/);
+  // Trade results are words, not raw codes.
+  await expect(page.getByRole("dialog").locator(".dialog-status")).toContainText("獲利");
 });
 test("PnL and selector summary stay readable on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?scenario=completed");
-  await expect(page.locator('[data-page="home"] .metric-tile')).toHaveCount(4);
+  await expect(page.locator('[data-page="home"] [data-metric]')).toHaveCount(4);
   await expect(page.locator(".pnl-evidence-banner")).toContainText("成交與費稅報告");
   await expect(page.locator(".selection-flow")).toContainText("盤前 Selector");
   await expect(page.locator(".candidate-detail summary")).toContainText("查看 2 個凍結候選");
@@ -372,29 +402,35 @@ test("profit is red and loss is green, with the sign always shown", async ({ pag
   expect(rgb(up)[0]).toBeGreaterThan(rgb(up)[1]);
   expect(rgb(down)[1]).toBeGreaterThan(rgb(down)[0]);
 
-  const profit = page.locator('[data-metric="today-net"] .metric-value');
+  const profit = page.locator('[data-metric="today-net"] .pnl-tag');
   await expect(profit).toHaveText("+2,320 TWD");
   await expect(profit).toHaveClass(/pnl-up/);
   expect(await colorOf(profit)).toBe(up);
+  // The tag is FreqUI's: a 2px border in the P&L colour and a ▲ (drawn, not text).
+  expect(await profit.evaluate(element => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopColor])).toEqual(["2px", up]);
+  expect(await profit.evaluate(element => getComputedStyle(element, "::before").borderBottomColor)).toBe(up);
 
   await page.goto("/?scenario=loss");
-  const loss = page.locator('[data-metric="today-net"] .metric-value');
+  const loss = page.locator('[data-metric="today-net"] .pnl-tag');
   await expect(loss).toHaveText(/^[-−]1,580 TWD$/);
   await expect(loss).toHaveClass(/pnl-down/);
   expect(await colorOf(loss)).toBe(down);
   // A past day where both lanes lost.
   await page.goto("/?scenario=loss#/day/2026-07-22");
-  const pastLoss = page.locator('[data-metric="today-net"] .metric-value');
+  const pastLoss = page.locator('[data-metric="today-net"] .pnl-tag');
   await expect(pastLoss).toHaveText(/^[-−]2,780 TWD$/);
   await expect(pastLoss).toHaveClass(/pnl-down/);
   expect(await colorOf(pastLoss)).toBe(down);
 
   // Unknown stays neutral instead of taking a profit or loss colour.
   await page.goto("/?scenario=incomplete");
-  const unknown = page.locator('[data-metric="today-net"] .metric-value');
+  const unknown = page.locator('[data-metric="today-net"] .pnl-tag');
   await expect(unknown).toHaveText("—");
   expect(await colorOf(unknown)).not.toBe(up);
   expect(await colorOf(unknown)).not.toBe(down);
+  expect(await unknown.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe(up);
+  expect(await unknown.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe(down);
+  expect(await unknown.evaluate(element => getComputedStyle(element, "::before").content)).toBe("none");
 });
 
 test("dark is the default theme; light and system are selectable and persist across reload", async ({ page }) => {
@@ -458,25 +494,25 @@ test("display time zone changes times but never trading dates", async ({ page })
   await page.goto("/?scenario=incomplete");
   const position = page.locator('[data-metric="position"]');
   await expect(position).toContainText("2026/08/26 09:04 核對");
-  await expect(page.locator('[data-page="home"] .page-heading')).toContainText("2026-08-26 · 日盤觀察");
+  await expect(page.locator('[data-page="home"] .page-toolbar')).toContainText("2026-08-26 · 日盤觀察");
 
-  await nav(page).getByRole("link", { name: "設定" }).click();
+  await openSettings(page);
   await page.getByLabel("UTC", { exact: true }).check();
   await expect(page.getByTestId("zone-sample")).toContainText("UTC");
-  await nav(page).getByRole("link", { name: "交易總覽" }).click();
+  await navLink(page, "交易").click();
   await expect(position).toContainText("2026/08/26 01:04 核對");
-  await expect(page.locator('[data-page="home"] .page-heading')).toContainText("2026-08-26 · 日盤觀察");
+  await expect(page.locator('[data-page="home"] .page-toolbar')).toContainText("2026-08-26 · 日盤觀察");
   await expect(page.locator("#trading-date")).toHaveValue("2026-08-26");
   await expect(page.locator("#notice")).toContainText("(UTC)");
 
   // The trading date column stays the exchange date in either zone, and the choice persists.
-  await nav(page).getByRole("link", { name: "交易紀錄" }).click();
+  await navLink(page, "交易紀錄").click();
   await expect(page.locator("#page-trades tbody tr").first()).toContainText("2026/08/26");
   await page.reload();
-  await nav(page).getByRole("link", { name: "設定" }).click();
+  await openSettings(page);
   await expect(page.getByLabel("UTC", { exact: true })).toBeChecked();
   await page.getByLabel("台北時間 (Asia/Taipei)").check();
-  await nav(page).getByRole("link", { name: "交易總覽" }).click();
+  await navLink(page, "交易").click();
   await expect(position).toContainText("2026/08/26 09:04 核對");
 });
 
@@ -517,4 +553,124 @@ test("the cumulative chart option breaks the line at unknown days and adds no ze
     expect(option.series[0].data[index]).toBeNull();
     expect(option.tooltip.formatter([{ dataIndex: index }])).toContain("— (無可靠資料)");
   }
+});
+
+test("the navbar pill keeps event time and read time apart, and Runtime online stays UNKNOWN", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  await expect(page.locator("#page-home #notice")).toContainText("頁面讀取");
+  await expect(pill(page).locator(".pill-label")).toHaveText("持倉中");
+  await expect(pill(page).locator(".pill-event")).toHaveText(/^事件截至 2026\/08\/26 \d{2}:\d{2}$/);
+  await expect(pill(page).locator(".pill-read")).toHaveText(/^讀取 \d{2}:\d{2}$/);
+  await expect(pill(page).locator(".pill-runtime")).toHaveText("Runtime UNKNOWN");
+  await expect(page).toHaveTitle("(1) AI Quant Lab");
+  // A history route reports its own data, not the home page's position.
+  await navLink(page, "績效").click();
+  await expect(pill(page).locator(".pill-label")).toHaveText("部分資料");
+  await expect(pill(page).locator(".pill-event")).toHaveText("資料至 2026-08-26");
+  await expect(page).toHaveTitle("績效 · AI Quant Lab");
+  // A failed read is an orange light, never an old read shown as current.
+  await page.goto("/?scenario=error");
+  await expect(page.locator("#page-home")).toContainText("目前無法讀取資料");
+  await expect(pill(page)).toHaveClass(/tone-error/);
+  await expect(pill(page).locator(".pill-label")).toHaveText("讀取失敗");
+  await expect(pill(page).locator(".pill-read")).toHaveText("讀取 —");
+  await expect(page).toHaveTitle("AI Quant Lab");
+});
+
+test("an unreconciled position is UNKNOWN in the pill and the title, never flat", async ({ page }) => {
+  await page.route("**/api/history/day?*", async route => {
+    const response = await route.fetch();
+    const day = await response.json();
+    day.position.position.contracts = null;
+    day.position.position.direction = null;
+    await route.fulfill({ response, json: day });
+  });
+  await page.goto("/?scenario=holding");
+  await expect(page.locator('[data-metric="position"] .fact-value')).toHaveText("未確認");
+  await expect(pill(page).locator(".pill-label")).toHaveText("部位 UNKNOWN");
+  await expect(page).toHaveTitle("(—) AI Quant Lab");
+});
+
+test("status lights are teal, amber, orange or grey, never green", async ({ page }) => {
+  const notGreen = (color: string) => { const [r, g, b] = rgb(color); return !(g > r && g > b); };
+  for (const theme of ["dark", "light"]) {
+    await page.addInitScript(value => window.localStorage.setItem("aiql.dashboard.settings.v1", JSON.stringify({ theme: value, timeZone: "Asia/Taipei" })), theme);
+    for (const scenario of ["holding", "completed", "error"]) {
+      await page.goto(`/?scenario=${scenario}`);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.locator("#page-home #notice")).not.toContainText("正在讀取");
+      const lights = await page.locator(".status-light").evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundColor));
+      expect(lights.length).toBeGreaterThan(0);
+      for (const light of lights) expect(notGreen(light), `${theme} ${scenario} ${light}`).toBe(true);
+    }
+    for (const variable of ["--ok", "--warn", "--bad", "--unknown"]) expect(notGreen(await resolvedColor(page, variable)), variable).toBe(true);
+  }
+});
+
+test("raw codes read as Chinese labels with the code one ⓘ away", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  const system = page.locator('[data-section="system"]');
+  await expect(system).toContainText("尚無完整損益證據");
+  await expect(system).not.toContainText("pnl_observation_unavailable");
+  const info = system.getByRole("button", { name: "代碼：尚無完整損益證據" });
+  await expect(info).toHaveAttribute("title", "代碼：pnl_observation_unavailable");
+  await info.click();
+  await expect(system).toContainText("代碼：pnl_observation_unavailable");
+  // Panel explanations open from the ⓘ in the title bar.
+  const decision = page.locator('[data-section="decision"]');
+  await decision.getByRole("button", { name: "說明：今日選擇與執行" }).click();
+  await expect(decision.locator(".panel-info")).toContainText("Regime → Selector → Execution");
+});
+
+test("panels carry a centred title bar and fixed 50px-unit heights on wide screens only", async ({ page }) => {
+  await page.goto("/?scenario=holding");
+  const risk = page.locator('[data-section="risk"]');
+  const bar = risk.locator(".panel-bar");
+  await expect(bar).toContainText("風險狀態");
+  const barHeight = await bar.evaluate(element => element.getBoundingClientRect().height);
+  expect(barHeight).toBeGreaterThanOrEqual(28);
+  expect(barHeight).toBeLessThanOrEqual(34);
+  expect(await risk.evaluate(element => element.getBoundingClientRect().height % 50)).toBe(0);
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("14px");
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontVariantNumeric)).toBe("tabular-nums");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await risk.evaluate(element => getComputedStyle(element).height)).not.toBe("300px");
+});
+
+test("phones get a short top bar and a fixed bottom bar for the five routes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?scenario=holding");
+  await expect(page.getByText("PAPER · SIMULATION")).toBeVisible();
+  await expect(pill(page).locator(".pill-label")).toBeVisible();
+  await expect(pill(page).locator(".pill-event")).toBeHidden();
+  const bar = nav(page);
+  expect(await bar.evaluate(element => getComputedStyle(element).position)).toBe("fixed");
+  const box = await bar.boundingBox();
+  expect(Math.round(box!.y + box!.height)).toBe(844);
+  // Phones show the short label of 交易紀錄 under its icon.
+  await expect(bar.getByRole("link")).toHaveText(["交易", "績效", "紀錄", "策略", "日誌"], { useInnerText: true });
+  await bar.getByRole("link", { name: "紀錄", exact: true }).click();
+  await expect(page.locator('[data-page="trades"]')).toBeVisible();
+  // ≡ holds the full status, settings and logout.
+  await page.locator("#account-menu-button").click();
+  const menu = page.locator("#account-menu");
+  await expect(menu).toContainText("Runtime 在線：UNKNOWN");
+  await expect(menu).toContainText("每分鐘自動更新");
+  await expect(menu.getByRole("link", { name: "登出" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Tables become cards with their column names.
+  await page.keyboard.press("Escape");
+  const firstCell = page.locator("#page-trades tbody tr").first().locator("td").first();
+  expect(await firstCell.evaluate(element => getComputedStyle(element, "::before").content)).toBe('"日期"');
+});
+
+test("the navbar theme button switches between dark and light", async ({ page }) => {
+  await page.goto("/?scenario=completed");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "切換主題" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "切換主題" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });

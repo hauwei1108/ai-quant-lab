@@ -1,4 +1,4 @@
-import { formatClock, formatNumber } from "../../format";
+import { formatAxisNumber, formatClock, formatNumber } from "../../format";
 import type { SessionOrderView, SessionPricePoint } from "../../types";
 import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
@@ -33,11 +33,7 @@ export function sessionPriceOption({ points, stopPrice, orders }: SessionPriceIn
   const series = points.map((point): [number, number] => [new Date(point.at).getTime(), point.price_twd]);
   const entry = fill(orders, "entry");
   const exit = fill(orders, "exit");
-  const prices = [...series.map(([, price]) => price), ...(stopPrice === null ? [] : [stopPrice])];
   const times = [...series.map(([time]) => time), ...(entry ? [entry[0]] : []), ...(exit ? [exit[0]] : [])];
-  const minimum = Math.min(...prices);
-  const maximum = Math.max(...prices);
-  const spread = Math.max(maximum - minimum, Math.abs(maximum) * 0.002, 1);
   const start = Math.min(...times);
   const end = Math.max(...times);
   const last = series[series.length - 1];
@@ -74,11 +70,14 @@ export function sessionPriceOption({ points, stopPrice, orders }: SessionPriceIn
       splitLine: { show: false },
       axisLabel: { color: palette.muted, hideOverlap: true, formatter: (value: number) => formatClock(value) },
     },
+    // ECharts picks round bounds around the price, stop and fills (scale: true does not
+    // force zero); fixed fractional bounds used to print ticks like 45,170.24.
     yAxis: {
       type: "value",
-      min: minimum - spread * 0.12,
-      max: maximum + spread * 0.12,
-      axisLabel: { color: palette.muted, formatter: (value: number) => formatNumber(value) },
+      scale: true,
+      boundaryGap: ["8%", "8%"],
+      minInterval: 1,
+      axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisNumber(value) },
       splitLine: { lineStyle: { color: palette.line, type: "dashed" } },
     },
     series: [

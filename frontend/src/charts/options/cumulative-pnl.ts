@@ -1,9 +1,10 @@
-import { formatDate, formatMoney, formatNumber } from "../../format";
+import { formatAxisNumber, formatDate, formatMoney } from "../../format";
 import type { PerformancePoint } from "../../types";
 import type { ChartOption } from "../echarts";
 import type { ChartPalette } from "../palette";
 
-export const chartFont = '"IBM Plex Mono", "SFMono-Regular", Consolas, monospace';
+// The page's sans-serif stack (no web fonts under the CSP); numbers use tabular figures there.
+export const chartFont = 'system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, Arial, sans-serif';
 
 export function hasKnownCumulative(points: PerformancePoint[]): boolean {
   return points.some((point) => point.cumulative_net_realized_pnl_twd !== null && point.cumulative_net_realized_pnl_twd !== undefined);
@@ -52,7 +53,9 @@ export function cumulativePnlOption(points: PerformancePoint[], palette: ChartPa
     },
     yAxis: {
       type: "value",
-      axisLabel: { color: palette.muted, formatter: (value: number) => formatNumber(value) },
+      // Whole TWD ticks: a small range must not produce 0.5 steps.
+      minInterval: 1,
+      axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisNumber(value) },
       splitLine: { lineStyle: { color: palette.line, type: "dashed" } },
     },
     series: [

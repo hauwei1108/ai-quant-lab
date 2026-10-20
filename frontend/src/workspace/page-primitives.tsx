@@ -1,18 +1,21 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { formatClock } from "../format";
 import { useSettings } from "../settings";
-import type { HistoryRange } from "../types";
+import type { HistoryDataStatus, HistoryRange } from "../types";
+import { publishPageStatus, type StatusTone } from "./page-status";
 import type { AsyncState } from "./types";
 
 export const rangeOptions: Array<[HistoryRange, string]> = [
-  ["all", "ALL"],
-  ["today", "Today"],
-  ["7d", "7D"],
-  ["1m", "1M"],
-  ["3m", "3M"],
-  ["ytd", "YTD"],
+  ["all", "全部"],
+  ["today", "今日"],
+  ["7d", "7 天"],
+  ["1m", "1 月"],
+  ["3m", "3 月"],
+  ["ytd", "今年"],
 ];
 
+// The page's read for screen readers (and tests): the visible equivalent is the
+// navbar status pill, so this line is not drawn.
 export function FetchNotice({ state }: { state: AsyncState<unknown> }) {
   const { displayTimeZone } = useSettings();
   const text = state.loading
@@ -20,40 +23,68 @@ export function FetchNotice({ state }: { state: AsyncState<unknown> }) {
     : state.error ? "本次讀取失敗，請重新整理"
     : state.fetchedAt === null ? "尚未取得資料"
     : `頁面讀取 ${formatClock(state.fetchedAt, true)} (${displayTimeZone}) · 每分鐘自動更新`;
-  return <div id="notice" className="notice" role="status" aria-live="polite">{text}</div>;
+  return <div id="notice" className="notice sr-only" role="status" aria-live="polite">{text}</div>;
 }
 
-// One routed page: only the active route's PageFrame is mounted.
+/** What a page knows about its data once it has some; the read state is added here. */
+export interface PageStatusInput {
+  tone: StatusTone;
+  label: string;
+  eventLabel?: string;
+  eventText?: string | null;
+  openCount?: number | null;
+}
+
+// A history read's own evidence status (the routes without a position).
+export function historyStatus(data: { data_status: HistoryDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
+  if (!data) return undefined;
+  const label = data.data_status === "complete" ? "資料完整" : data.data_status === "partial" ? "部分資料" : "沒有資料";
+  const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" ? "warn" : "unknown";
+  return { tone, label, eventLabel: "資料至", eventText: data.available_to };
+}
+
+function usePublishedStatus(page: string, state: AsyncState<unknown> | undefined, status: PageStatusInput | undefined) {
+  const tone = !state ? "unknown" : state.error ? "error" : status?.tone ?? "unknown";
+  const label = !state ? "本頁不讀取資料" : state.error ? "讀取失敗" : status?.label ?? "讀取中";
+  const eventLabel = state && !state.error ? status?.eventLabel : undefined;
+  const eventText = state && !state.error ? status?.eventText : undefined;
+  const openCount = state && !state.error ? status?.openCount : undefined;
+  const readAt = state?.fetchedAt ?? null;
+  useEffect(() => {
+    publishPageStatus({
+      page, tone, label, readAt, refreshable: Boolean(state),
+      ...(eventLabel === undefined ? {} : { eventLabel, eventText }),
+      ...(openCount === undefined ? {} : { openCount }),
+    });
+  }, [page, tone, label, eventLabel, eventText, openCount, readAt, Boolean(state)]);
+}
+
+// One routed page: only the active route's PageFrame is mounted. FreqUI has no
+// page header, so the heading is for assistive technology only and the controls
+// sit in a one-line toolbar above the panels.
 export function PageFrame({
   page,
-  eyebrow,
   title,
-  description,
-  actions,
+  toolbar,
   state,
+  status,
   children,
 }: {
   page: string;
-  eyebrow: string;
   title: string;
-  description?: string;
-  actions?: ReactNode;
+  toolbar?: ReactNode;
   /** The page's data request; omit for pages without one (Settings). */
   state?: AsyncState<unknown>;
+  status?: PageStatusInput;
   children: ReactNode;
 }) {
+  usePublishedStatus(page, state, status);
   const headingId = `page-${page}-title`;
   return (
     <section id={`page-${page}`} className="page" data-page={page} aria-labelledby={headingId}>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">{eyebrow}</div>
-          <h2 id={headingId} tabIndex={-1}>{title}</h2>
-          {description && <p className="page-description">{description}</p>}
-        </div>
-        {actions}
-      </div>
+      <h2 id={headingId} className="sr-only" tabIndex={-1}>{title}</h2>
       {state && <FetchNotice state={state} />}
+      {toolbar && <div className="page-toolbar">{toolbar}</div>}
       {children}
     </section>
   );
@@ -69,7 +100,7 @@ export function RangeControls({
   includeCustom?: boolean;
 }) {
   return (
-    <div className="range-controls" role="group" aria-label="資料期間">
+    <div className="button-group" role="group" aria-label="資料期間">
       {rangeOptions.map(([value, label]) => (
         <button
           type="button"

@@ -32,14 +32,14 @@ const variables: Record<keyof ChartPalette, string> = {
 // Used only if the stylesheet did not load (an empty variable would draw invisible
 // charts); the dark values mirror :root in styles.css.
 const fallback: ChartPalette = {
-  ink: "#e7eef0",
-  muted: "#9bacb1",
-  line: "#25353b",
-  lineStrong: "#38505a",
-  surface: "#19242a",
-  accent: "#58b8dc",
-  paper: "#e1ae5b",
-  warn: "#d9b44a",
+  ink: "#e6e6e6",
+  muted: "#a6a6a6",
+  line: "#2c2c2c",
+  lineStrong: "#454545",
+  surface: "#1f1f1f",
+  accent: "#2bb3c8",
+  paper: "#f2b233",
+  warn: "#e0a526",
   pnlUp: "#ff5c61",
   pnlDown: "#2ecc8f",
 };

@@ -12,6 +12,7 @@ export type Route =
 
 export type RouteName = Route["name"];
 
+// Page names: the (screen-reader) page heading and the browser tab title.
 export const routeLabels: Record<RouteName, string> = {
   home: "交易總覽",
   day: "交易日檢視",
@@ -20,6 +21,16 @@ export const routeLabels: Record<RouteName, string> = {
   strategies: "策略研究",
   logs: "日誌",
   settings: "設定",
+};
+// The five navbar links (FreqUI keeps Settings in the account menu).
+export const navRoutes = ["home", "performance", "trades", "strategies", "logs"] as const;
+export type NavRoute = (typeof navRoutes)[number];
+export const navLabels: Record<NavRoute, { label: string; short: string }> = {
+  home: { label: "交易", short: "交易" },
+  performance: { label: "績效", short: "績效" },
+  trades: { label: "交易紀錄", short: "紀錄" },
+  strategies: { label: "策略", short: "策略" },
+  logs: { label: "日誌", short: "日誌" },
 };
 const staticRoutes = ["performance", "trades", "strategies", "logs", "settings"] as const;
 

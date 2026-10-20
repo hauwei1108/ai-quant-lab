@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import type {
   HistoricalOperation,
   HistoricalTrade,
@@ -7,6 +7,7 @@ import type {
   TimelineStage,
 } from "./types";
 import {
+  codeLabel,
   dataStatusLabel,
   formatDate,
   formatMoney,
@@ -16,48 +17,93 @@ import {
   pnlClass,
   statusTone,
 } from "./format";
+import type { StatusTone } from "./workspace/page-status";
 
 export type GridSpan = 3 | 4 | 6 | 8 | 12;
+/** Fixed panel height in 50px units, as in FreqUI's grid; omit to follow the content. */
+export type PanelHeight = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 12;
 
-// Children of a .grid span the 12-column grid; the layout collapses to 6 and 1 columns.
+// FreqUI panel chrome: a centred grey title bar over a 1px frame. On wide screens
+// a fixed height keeps rows aligned and the content scrolls inside the frame;
+// on phones the frame follows its content. Children of a .grid span the 12-column
+// grid, which collapses to 6 and 1 columns.
 export function Panel({
+  title,
+  info,
+  action,
   children,
   className = "",
-  labelledBy,
   span = 12,
+  height,
   section,
+  pad = false,
+  flush = false,
 }: {
+  title: string;
+  /** A longer explanation, opened from the ⓘ in the title bar. */
+  info?: string;
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
-  labelledBy?: string;
   span?: GridSpan;
+  height?: PanelHeight;
   section?: string;
+  /** Text content gets an inner margin; tables stay flush to the frame. */
+  pad?: boolean;
+  /** Lay the body out as a column so a chart can take the remaining height. */
+  flush?: boolean;
 }) {
+  const titleId = useId();
+  const infoId = useId();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const classes = ["panel", "span-" + span, height ? "h-" + height : "", className].filter(Boolean).join(" ");
   return (
-    <article className={`panel span-${span} ${className}`} aria-labelledby={labelledBy} data-section={section}>
-      {children}
+    <article className={classes} aria-labelledby={titleId} data-section={section}>
+      <header className="panel-bar">
+        <div className="panel-title">
+          <h3 id={titleId}>{title}</h3>
+          {info && (
+            <button type="button" className="info-button" aria-label={"說明：" + title} aria-expanded={infoOpen}
+              aria-controls={infoOpen ? infoId : undefined} title={info} onClick={() => setInfoOpen((open) => !open)}>ⓘ</button>
+          )}
+        </div>
+        {action && <div className="panel-action">{action}</div>}
+      </header>
+      <div className={"panel-body" + (pad ? " panel-pad" : "") + (flush ? " panel-column" : "")}>
+        {info && infoOpen && <p id={infoId} className="info-text panel-info">{info}</p>}
+        {children}
+      </div>
     </article>
   );
 }
 
-export function PanelHeading({
-  eyebrow,
-  title,
-  action,
-}: {
-  eyebrow?: string;
-  title: string;
-  action?: ReactNode;
-}) {
+// An inline ⓘ: hover shows the text (title), a click or tap opens it below.
+export function InfoTip({ text, label = "說明" }: { text: string; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <div className="panel-heading">
-      <div>
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h3>{title}</h3>
-      </div>
-      {action}
-    </div>
+    <span className="info-tip">
+      <button type="button" className="info-button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
+        title={text} onClick={() => setOpen((value) => !value)}>ⓘ</button>
+      {open && <span id={id} className="info-text">{text}</span>}
+    </span>
   );
+}
+
+// A machine code shown as its Chinese label; the code itself stays one hover or
+// tap away. An unknown code is shown as-is rather than given an invented meaning.
+export function CodeLabel({ code }: { code: string | null | undefined }) {
+  if (!code) return <>未確認</>;
+  const label = codeLabel(code);
+  if (!label) return <code className="technical-code">{code}</code>;
+  return <span className="code-label">{label}<InfoTip text={"代碼：" + code} label={"代碼：" + label} /></span>;
+}
+
+// A label and its technical code together, for drill-down details.
+export function CodeWithLabel({ code }: { code: string | null | undefined }) {
+  if (!code) return <>未確認</>;
+  const label = codeLabel(code);
+  return label ? <>{label} <code className="technical-code">({code})</code></> : <code className="technical-code">{code}</code>;
 }
 
 export function StatusBadge({
@@ -70,30 +116,42 @@ export function StatusBadge({
   return <span className={`status-badge status-${tone}`}>{children}</span>;
 }
 
-export function MetricTile({
-  label,
-  value,
-  detail,
-  pnl,
-  span = 3,
-  metric,
-  section,
-}: {
-  label: string;
+export function StatusLight({ tone }: { tone: StatusTone }) {
+  return <span className={"status-light tone-" + tone} aria-hidden="true" />;
+}
+
+// Net TWD with FreqUI's ▲▼ and a 2px border in the Taiwan P&L colour (profit red,
+// loss green). The sign is always part of the text; unknown is a neutral —.
+export function PnlTag({ value, className = "" }: { value: number | null | undefined; className?: string }) {
+  return <span className={`pnl-tag ${pnlClass(value)} ${className}`.trimEnd()}>{formatMoney(value)}</span>;
+}
+
+export interface Fact {
+  name: ReactNode;
   value: ReactNode;
-  detail?: ReactNode;
-  /** Pass the P&L number to colour the value (profit red, loss green); omit for non-P&L values. */
-  pnl?: number | null;
-  span?: GridSpan;
+  /** One line under the value: why it is — or where it comes from. */
+  note?: ReactNode;
+  info?: string;
   metric?: string;
   section?: string;
-}) {
+  key?: string;
+}
+
+// "Name: value" rows with the value in bold, instead of big metric tiles.
+export function Facts({ rows, className = "" }: { rows: Fact[]; className?: string }) {
   return (
-    <article className={`metric-tile span-${span}`} data-metric={metric} data-section={section}>
-      <div className="metric-label">{label}</div>
-      <div className={`metric-value ${pnl === undefined ? "" : pnlClass(pnl)}`}>{value}</div>
-      {detail !== undefined && <div className="metric-detail">{detail}</div>}
-    </article>
+    <dl className={("facts " + className).trim()}>
+      {rows.map((row, index) => (
+        <div className="fact" key={row.key ?? (typeof row.name === "string" ? row.name : index)} data-metric={row.metric} data-section={row.section}>
+          <dt>{row.name}</dt>
+          <dd>
+            <span className="fact-value">{row.value}</span>
+            {row.info && <InfoTip text={row.info} />}
+            {row.note !== undefined && <span className="fact-note">{row.note}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -132,6 +190,7 @@ export function EmptyBlock({
   return <div className="state-block state-empty">{message}</div>;
 }
 
+// The one-line evidence status of a history read; it never hides missing dates.
 export function DataStatusNotice({
   status,
   message,
@@ -149,19 +208,6 @@ export function DataStatusNotice({
         <span>{missingDates.length} 個日曆日無紀錄（包含非交易日）</span>
       )}
     </div>
-  );
-}
-
-export function DetailList({ items }: { items: Array<[string, ReactNode]> }) {
-  return (
-    <dl className="detail-list">
-      {items.map(([name, value]) => (
-        <div className="detail-row" key={name}>
-          <dt>{name}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -211,153 +257,122 @@ export function TimelineSteps({
   );
 }
 
+function selectable<T>(item: T, onSelect?: (item: T) => void) {
+  if (!onSelect) return {};
+  return {
+    tabIndex: 0,
+    onClick: () => onSelect(item),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onSelect(item);
+      }
+    },
+  };
+}
+
+// A trade result is not a session state: "flat" here means it broke even.
+const resultLabels: Record<string, string> = { win: "獲利", loss: "虧損", flat: "持平" };
+export function tradeResultLabel(result: string | null): string {
+  return result && resultLabels[result] ? resultLabels[result] : humanize(result);
+}
+
+export function TradeResult({ trade }: { trade: HistoricalTrade }) {
+  return (
+    <StatusBadge tone={trade.verified ? statusTone(trade.result) : "warning"}>
+      {trade.verified ? tradeResultLabel(trade.result) : "部分資料"}
+    </StatusBadge>
+  );
+}
+
+// FreqUI trade table: centred, flush to the panel frame, the selected row in light
+// teal; on phones each row becomes a card (labels come from data-label).
 export function HistoricalTradeTable({
   trades,
   compact = false,
   onSelect,
+  selectedId,
 }: {
   trades: HistoricalTrade[];
   compact?: boolean;
   onSelect?: (trade: HistoricalTrade) => void;
+  selectedId?: string | null;
 }) {
   if (trades.length === 0) return <EmptyBlock message="這段期間沒有交易資料" />;
   return (
-    <div className="table-wrap">
-      <table
-        className={`data-table ${compact ? "compact-table" : ""}`}
-        aria-label={compact ? "最近交易" : "歷史交易"}
-      >
-        <thead>
-          <tr>
-            {compact ? (
-              <>
-                <th>日期</th>
-                <th>方向</th>
-                <th>商品</th>
-                <th>結果</th>
-              </>
-            ) : (
-              <>
-                <th>日期</th>
-                <th>策略</th>
-                <th>商品／合約</th>
-                <th>方向</th>
-                <th>進場</th>
-                <th>出場</th>
-                <th>淨損益</th>
-                <th>結果</th>
-              </>
+    <table className={`data-table ${compact ? "compact-table" : "trades-table"}`} aria-label={compact ? "最近交易" : "歷史交易"}>
+      <thead>
+        <tr>
+          <th>日期</th>
+          {!compact && <th>策略</th>}
+          <th>{compact ? "商品" : "商品／合約"}</th>
+          <th>方向</th>
+          {!compact && <th>進場</th>}
+          {!compact && <th>出場</th>}
+          <th>淨損益</th>
+          <th>結果</th>
+        </tr>
+      </thead>
+      <tbody>
+        {trades.map((trade) => (
+          <tr
+            className={"clickable-row" + (trade.id === selectedId ? " is-selected" : "")}
+            key={trade.id}
+            aria-selected={onSelect ? trade.id === selectedId : undefined}
+            {...selectable(trade, onSelect)}
+          >
+            <td data-label="日期">{formatDate(trade.trading_date)}</td>
+            {!compact && (
+              <td data-label="策略">
+                {trade.strategy_id ? `${trade.strategy_id}${trade.strategy_version ? ` · ${trade.strategy_version}` : ""}` : "—"}
+              </td>
             )}
+            <td data-label={compact ? "商品" : "商品／合約"}>
+              {trade.product ?? "—"}
+              {!compact && trade.contract ? ` · ${trade.contract}` : ""}
+            </td>
+            <td data-label="方向">{humanize(trade.direction ?? trade.side)}</td>
+            {!compact && <td data-label="進場">{formatNumber(trade.entry_price_twd)}</td>}
+            {!compact && <td data-label="出場">{formatNumber(trade.exit_price_twd)}</td>}
+            <td data-label="淨損益"><PnlTag value={trade.net_pnl_twd} /></td>
+            <td data-label="結果"><TradeResult trade={trade} /></td>
           </tr>
-        </thead>
-        <tbody>
-          {trades.map((trade) => (
-            <tr
-              className="clickable-row"
-              key={trade.id}
-              tabIndex={onSelect ? 0 : undefined}
-              onClick={() => onSelect?.(trade)}
-              onKeyDown={(event) => {
-                if (onSelect && (event.key === "Enter" || event.key === " ")) {
-                  event.preventDefault();
-                  onSelect(trade);
-                }
-              }}
-            >
-              {compact ? (
-                <>
-                  <td>{formatDate(trade.trading_date)}</td>
-                  <td>{humanize(trade.direction ?? trade.side)}</td>
-                  <td>{trade.product ?? "—"}</td>
-                  <td>
-                    <StatusBadge
-                      tone={
-                        trade.verified ? statusTone(trade.result) : "warning"
-                      }
-                    >
-                      {trade.verified ? humanize(trade.result) : "部分資料"}
-                    </StatusBadge>
-                  </td>
-                </>
-              ) : (
-                <>
-                  <td>{formatDate(trade.trading_date)}</td>
-                  <td>
-                    {trade.strategy_id
-                      ? `${trade.strategy_id}${trade.strategy_version ? ` · ${trade.strategy_version}` : ""}`
-                      : "—"}
-                  </td>
-                  <td>
-                    {trade.product ?? "—"}
-                    {trade.contract ? ` · ${trade.contract}` : ""}
-                  </td>
-                  <td>{humanize(trade.direction ?? trade.side)}</td>
-                  <td>
-                    {trade.entry_price_twd === null
-                      ? "—"
-                      : formatNumber(trade.entry_price_twd)}
-                  </td>
-                  <td>
-                    {trade.exit_price_twd === null
-                      ? "—"
-                      : formatNumber(trade.exit_price_twd)}
-                  </td>
-                  <td className={pnlClass(trade.net_pnl_twd)}>
-                    {formatMoney(trade.net_pnl_twd)}
-                  </td>
-                  <td>
-                    <StatusBadge
-                      tone={
-                        trade.verified ? statusTone(trade.result) : "warning"
-                      }
-                    >
-                      {trade.verified ? humanize(trade.result) : "部分資料"}
-                    </StatusBadge>
-                  </td>
-                </>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 export function OperationTable({ events }: { events: HistoricalOperation[] }) {
   if (events.length === 0) return <EmptyBlock message="這段期間沒有流程事件" />;
   return (
-    <div className="table-wrap">
-      <table className="data-table operations-table" aria-label="歷史執行流程">
-        <thead>
-          <tr>
-            <th>時間</th>
-            <th>階段</th>
-            <th>狀態</th>
-            <th>來源</th>
-            <th>技術代碼</th>
+    <table className="data-table operations-table" aria-label="歷史執行流程">
+      <thead>
+        <tr>
+          <th>時間</th>
+          <th>階段</th>
+          <th>狀態</th>
+          <th>來源</th>
+          <th>錯誤</th>
+        </tr>
+      </thead>
+      <tbody>
+        {events.map((event) => (
+          <tr key={`${event.id}-${event.at}`}>
+            <td data-label="時間">{formatTime(event.at)}</td>
+            <td data-label="階段">{humanize(event.stage)}</td>
+            <td data-label="狀態">
+              <StatusBadge tone={statusTone(event.status)}>
+                {event.human_status || humanize(event.status)}
+              </StatusBadge>
+            </td>
+            <td data-label="來源">{humanize(event.source)}</td>
+            <td data-label="錯誤" className={event.error_code ? "" : "muted-cell"}>
+              {event.error_code ? <CodeLabel code={event.error_code} /> : "—"}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {events.map((event) => (
-            <tr key={`${event.id}-${event.at}`}>
-              <td>{formatTime(event.at)}</td>
-              <td>{humanize(event.stage)}</td>
-              <td>
-                <StatusBadge tone={statusTone(event.status)}>
-                  {event.human_status || humanize(event.status)}
-                </StatusBadge>
-              </td>
-              <td>{humanize(event.source)}</td>
-              <td
-                className={event.error_code ? "technical-code" : "muted-cell"}
-              >
-                {event.error_code || "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+        ))}
+      </tbody>
+    </table>
   );
 }

@@ -3,6 +3,9 @@ import type { HistoryDataStatus } from "./types";
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
 });
+const integerFormatter = new Intl.NumberFormat("zh-TW", {
+  maximumFractionDigits: 0,
+});
 
 // Trading dates are exchange (Asia/Taipei) calendar dates and never follow the
 // display time zone; only instants (formatTime, formatClock) do.
@@ -82,6 +85,8 @@ export const labels: Record<string, string> = {
   human_restart_required: "需人工確認後才能重啟",
   new_risk_blocked: "暫停新增風險",
   day: "日盤",
+  night: "夜盤",
+  multiday: "跨日",
   no_active_position: "目前沒有部位",
   await_entry_checks: "等待進場條件確認",
   await_order_confirmation: "等待券商確認委託",
@@ -124,6 +129,72 @@ export const labels: Record<string, string> = {
   broker_profit_loss_report: "券商損益報告",
   portfolio_ledger: "Portfolio 帳本",
   completed_cash: "完整空手日",
+
+  // Outcomes and schedules of the Paper session observation.
+  safe_cash: "空手，已確認安全收尾",
+  running: "執行中",
+  pending: "等待中",
+  enabled_active: "排程啟用中",
+  paused: "排程已暫停",
+  // Cash categories and decision reasons.
+  normal_cash: "策略條件未達，維持空手",
+  data_insufficient_cash: "資料不足，維持空手",
+  tool_failure_cash: "工具故障，維持空手",
+  fallback_cash: "備援決策，維持空手",
+  reference_warmup_cash: "參考資料暖機中，維持空手",
+  not_cash: "不是空手",
+  selector_cash: "Selector 選擇空手",
+  accepted_enter: "已接受進場",
+  regime_gate_rejected: "市場狀態條件不符",
+  legacy_reason_unavailable: "舊紀錄沒有保存原因",
+  unknown_reason: "原因不明",
+  night_input_failed: "夜盤輸入讀取失敗",
+  not_observed: "尚未觀察",
+  // System status reasons (reader.go warnings).
+  pnl_observation_unavailable: "尚無完整損益證據",
+  position_observation_unavailable: "尚無部位核對資料",
+  runtime_event_chain_invalid: "Runtime 事件鏈校驗失敗",
+  open_alerts: "有尚未結案的告警",
+  multiple_active_positions: "同時出現多個持倉",
+  runtime_failed_closed: "Runtime 已安全停止",
+  no_runtime_evidence: "沒有 Runtime 證據",
+  operation_log_not_configured: "未設定操作日誌",
+  operation_log_unavailable: "操作日誌無法讀取",
+  runtime_event_timestamp_invalid: "Runtime 事件時間格式錯誤",
+  cycle_timestamp_invalid: "交易週期時間格式錯誤",
+  operation_log_timestamp_invalid: "操作日誌時間格式錯誤",
+  operation_log_details_invalid: "操作日誌內容格式錯誤",
+  operation_log_mode_mismatch: "操作日誌的模式不符",
+  operation_log_trading_date_invalid: "操作日誌交易日格式錯誤",
+  tmf_audit_invalid: "TMF 稽核紀錄無效",
+  market_evidence_stale: "市場資料過舊",
+  // Evidence that a Paper session observation could not confirm.
+  fresh_host_snapshot: "主機最新快照",
+  paper_position: "Paper 部位",
+  systemd_timers: "主機排程",
+  systemd_timers_partial: "部分主機排程",
+  current_day_service_completion: "當日服務完成狀態",
+  service_completion: "服務完成狀態",
+  service_observation: "服務觀察",
+  required_services: "必要服務",
+  sqlite_integrity: "資料庫完整性",
+  position_disagrees_with_day_result: "部位與當日結果不一致",
+  portfolio_observation_stale: "Portfolio 觀察過舊",
+  host_binding: "主機版本綁定",
+  live_isolation: "Live 隔離",
+  recovery_gate: "恢復閘門",
+  verified_account: "已驗證的帳戶快照",
+  account_orders: "帳戶委託",
+  account_ledger_mismatch: "帳戶與帳本不一致",
+  pending_order: "未完成委託",
+  risk_evidence_invalid: "風控證據無效",
+  entry_execution_outcome: "進場執行結果",
+  // Exit reasons.
+  protective_stop: "保護性停損",
+  signal_exit: "訊號出場",
+  strategy_exit: "策略出場",
+  eod_flat: "收盤平倉",
+  end_of_day_flat: "收盤平倉",
 };
 
 export function strategyName(id: string): string {
@@ -137,10 +208,21 @@ export function humanize(value: string | null | undefined): string {
   return labels[value.toLowerCase()] ?? value;
 }
 
+// The Chinese label of a machine code, or null when the code is not known yet
+// (the caller then shows the code itself rather than inventing a meaning).
+export function codeLabel(code: string): string | null {
+  return labels[code.toLowerCase()] ?? null;
+}
+
 export function formatNumber(value: number | null | undefined): string {
   return value === null || value === undefined || Number.isNaN(value)
     ? "—"
     : numberFormatter.format(value);
+}
+
+// Axis ticks are whole TWD or index points; a fractional tick reads as false precision.
+export function formatAxisNumber(value: number): string {
+  return Number.isFinite(value) ? integerFormatter.format(value) : "";
 }
 
 export function formatMoney(
@@ -177,6 +259,22 @@ export function formatClock(value: string | number | Date | null | undefined, wi
   if (value === null || value === undefined || value === "") return "—";
   const parsed = value instanceof Date ? value : new Date(value);
   return Number.isNaN(parsed.getTime()) ? "—" : instantFormatter(withSeconds ? "second" : "clock").format(parsed);
+}
+
+// An event time: the clock alone when it is today in the display time zone,
+// otherwise the full date, so yesterday's evidence is never read as fresh.
+export function formatEventTime(value: string | null | undefined, now: number = Date.now()): string {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  const day = (instant: Date) => instantFormatter("minute").format(instant).slice(0, 10);
+  return day(parsed) === day(new Date(now)) ? formatClock(parsed) : formatTime(value);
+}
+
+// A trading date (YYYY-MM-DD) as MM/DD.
+export function formatShortDate(value: string | null | undefined): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "—";
+  return value.slice(5).replace("-", "/");
 }
 
 export function formatSignedNumber(value: number | null | undefined): string {

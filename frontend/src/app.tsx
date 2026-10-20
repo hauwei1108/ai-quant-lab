@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { exchangeTimeZone } from "./format";
-import { routeHash, routeLabels, useRoute, type RouteName } from "./router";
+import { routeHash, useRoute, type RouteName } from "./router";
 import { useSettings } from "./settings";
 import type { HistoricalTrade } from "./types";
 import { HomePage } from "./workspace/pages/home-page";
@@ -48,7 +48,7 @@ function App() {
   const page: RouteName = route.name === "day" ? "home" : route.name;
   const previousPage = useRef<RouteName | null>(null);
   useEffect(() => {
-    document.title = routeLabels[page] + " · AI Quant Lab";
+    // The shell sets the tab title from the page's own status.
     window.scrollTo(0, 0);
     // Move focus to the new page heading on navigation, not on the first load
     // (a StrictMode replay of this effect sees the same page and does nothing).
@@ -64,11 +64,11 @@ function App() {
   return (
     <Shell route={route} onRefresh={() => setRefreshNonce((value) => value + 1)}>
       {route.name === "home" || route.name === "day" ? (
-        <HomePage date={homeDate} today={today} refreshNonce={refreshNonce} onSelectTrade={setSelectedTrade} />
+        <HomePage date={homeDate} today={today} refreshNonce={refreshNonce} onSelectTrade={setSelectedTrade} selectedTradeId={selectedTrade?.id ?? null} />
       ) : route.name === "performance" ? (
         <PerformancePage today={today} refreshNonce={refreshNonce} />
       ) : route.name === "trades" ? (
-        <TradesPage refreshNonce={refreshNonce} onSelect={setSelectedTrade} />
+        <TradesPage refreshNonce={refreshNonce} onSelect={setSelectedTrade} selectedTradeId={selectedTrade?.id ?? null} />
       ) : route.name === "strategies" ? (
         <StrategiesPage refreshNonce={refreshNonce} />
       ) : route.name === "logs" ? (
