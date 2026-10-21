@@ -1,0 +1,62 @@
+---
+decision_schema_version: 1
+decision_id: architecture-review-remediation-20261021
+date: 2026-10-21
+owner: Repository Owner
+status: approved_for_bounded_development_and_release
+decision_source: Owner reviewed the 2026-10-21 whole-project architecture review in the Claude Code session, read the layered recommendation list, and said "全都做"; the plan-change proposal with per-batch write sets was then approved in plan mode.
+authority_effect: bounded_development_host_control_and_paper_release_of_existing_scope
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+live_effect: none
+---
+
+# 架構 Review 修正
+
+## 來源與範圍
+
+2026-10-21 的全專案架構 review（Go Runtime、Python Tools、部署／CI、治理資料、Dashboard 五路深讀，交易安全級指控逐條回到原始碼核對）找出四層問題。Owner 看過分層建議後說「全都做」，並核准 plan-change 方案。範圍不變：不改策略、商品、Session、1 口與 TWD 4,000 硬上限、Risk 拒絕不可覆寫、Broker 唯一出口、Live 關閉。
+
+## Owner 核准的批次
+
+| 批次 | 內容 | 驗證階段 |
+|---|---|---|
+| B1 | Runtime 證據寫入與讀取：快照事件節流、finalize 冪等、事件鏈 watermark（migration 004）、HEALTHCHECK 改增量、`/paper/session` 單次重驗、Dashboard 增量驗證、SQLite 交易改 `BEGIN IMMEDIATE`、刪 `paperrisk.Evaluate` 佔位 | operational_release 之有界修復；safety-reviewer |
+| B2 | Host 包：Watchdog heal 先取交易 tick 鎖、開機重抓秘密的 oneshot unit、Dashboard 容器改 bridge network 只 publish 127.0.0.1:8088 | safety-reviewer；Host 包 change set |
+| B3 | 刪不可達程式：14 個 internal 套件、`cmd/quant-runtime`、`cmd/contractprobe`、`cmd/report`（含 `alert`／`alert-receipt` CLI 契約）與對應測試、Dockerfile 死建置 | milestone_verification |
+| B4 | 治理資料對齊：Kill Switch 名實相符、Release 指標檔進 Git、`provisional_paper` 進生命週期與 Mandate 2.0.2、broker.py TMF 預設改 1.2.0、Windows 絕對路徑、文件漂移、日曆 `known_through` | development／milestone_verification；broker 預設改動 safety-reviewer |
+| B5 | CI 補底：全量 `go build/vet/test`、四套 Python 測試、REGISTRY↔argparse 一致性、`papercontract` 測試、parity 調查、日曆覆蓋警告 | milestone_verification |
+| B6 | `backtest validate` 支援 validation policy 2.1.0 | development |
+| B7 | Codex 混合平面清理：無 Context 安全路徑先搬到 day plan 3.0.0 再刪 2.0.0、fixed lane 分支、ops.py 休眠分支、`report ai-cost` 與 model-routing 同退、無引用檔、Risk fixture 搬到測試目錄 | operational_release 之有界修復；safety-reviewer |
+| B8 | Go 單一控制者：Paper 發布 Go 原生化、SSM 入口直達 Go、刪 bash 腳本與測試替身 | operational_release；每子批次 safety-reviewer |
+
+## 方案內含的具體選擇（核准即確認）
+
+1. `verified_account_snapshot` 只在帳戶或帳本有變化、距上次已記錄快照 ≥ 15 分鐘、或發生 open／close／exit／reconcile 時 append；其餘每分鐘風控只留在 Operation Log。代價：append-only 證據的風控粒度變成 15 分鐘。
+2. 容器 HEALTHCHECK 改為一次 `quick_check` 加從 watermark 起的增量鏈驗證；完整 `integrity_check` 與全鏈驗證在 `serve` 啟動與每日台北 05:30 執行；完整驗證失敗寫入健康檔並讓 HEALTHCHECK fail closed。
+3. 鏈驗證 watermark 是 migration 004 的單列快取表，可覆寫；事件表本身維持 append-only。
+4. Kill Switch 不移除 Broker 子命令，改 REGISTRY、CLI.md、`workspace/README.md`、trading-safety-code 的文字，明寫緊急停止是 `agent-paper-deactivate`／`safe-close`。
+5. 刪 Go `cmd/report` 與 `internal/alertstore`，REGISTRY 的 `alert`、`alert-receipt` 一併移除。
+6. 不刪任何 Risk／Broker 政策檔；`risk-policy-1.1.0`／`1.2.0` 只搬成測試 fixture；`paper-broker-policy-tmf-1.0.0` 與 execution profile 的刪除另開 issue。
+7. 現行 Paper Release 以指標檔 `workspace/releases/paper-current.yaml` 進 Git，每次 `paper-daily-migrate` 成功後由 Agent 更新並 commit；主機側 `workspace/automation/runtime-control/` 是工作副本，加入 `.gitignore`。
+8. Dashboard 容器改 bridge network，只 publish `127.0.0.1:8088`，容器內監聽 `0.0.0.0:8088`。
+
+## 明確不包含
+
+- 策略、商品、Session、硬上限、Risk 規則、Broker 能力、Live 的任何改變。
+- `tmf-foreign-positioning-agent-paper-daily-1.0.0` 自動化契約的刪除（現役策略 `tmf-foreign-options-agreement-only@0.1.0` 的執行參考 fallback；需新策略版本，另開 issue）。
+- Dashboard 無人呼叫的 route 刪除、映像 `COPY . .` 瘦身（另開 issue）。
+- 歷史 Validation、Decision、Evidence 的重跑或改寫。
+- 任何由 Agent dispatch 的部署或 change set；部署步驟由 Owner 依 `/deploy` 執行。
+
+## 更正 review 報告的兩項事實
+
+- 日常 Paper 的盤前選擇不是純 deterministic：day plan 3.0.0 的 `daily_decision` 以 selector 2.0.0 在隔離 Codex 容器內於 roster 候選中選一或 cash，模型不可用時才走明示的 fallback。本決定不改這條路徑。
+- 以 `go list -deps` 從五個正式入口計算可達性後，runtime、runtimecycle、runtimeintegration、policylease、paperentry、paperruntime、paperselection、paperbroker、strategycatalog、strategypapereval、toolclient、marketdata、contract、evidence 都是活的；真正不可達的是 alertstore、cli、integratedruntime、provenance、releaseauth、runtimeexecutor、runtimehost、runtimetask、schedulemanifest、scheduler、strategyengine、strategyengineadapter、strategyeval、strategyrepository 與三個 cmd。B3 以此為準。
+
+## Rollback
+
+程式批次以 `git revert` 單一 PR 回復；Paper release 以 `paper-release-recover` 回原 exact digest（migration 004 只新增表，舊映像照常開啟）；Host 包以 change set 帶前一個 bundle SHA 重裝；治理檔變更由 Git 歷史復原且不影響 Runtime。
+
+本決定不授予新的交易、Risk、Paper 或 Live 權限，也不取代各批次要求的 safety-reviewer 檢查與 Owner 的部署操作。
