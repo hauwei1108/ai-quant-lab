@@ -19,38 +19,12 @@ import (
 
 var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
 
-const paperDayPlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
-
 const paperTrialQueueContractPath = "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
 const provisionalPaperRosterContractPath = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml"
 
-type RuntimeContext struct {
-	SchemaVersion             int       `json:"context_schema_version"`
-	ContextID                 string    `json:"context_id"`
-	Version                   string    `json:"version"`
-	TaskID                    string    `json:"task_id"`
-	Mode                      string    `json:"mode"`
-	Status                    string    `json:"status"`
-	Product                   string    `json:"product"`
-	ExecutionSession          string    `json:"execution_session"`
-	MaximumTotalContracts     int       `json:"maximum_total_contracts"`
-	MaximumPlannedLossTWD     float64   `json:"maximum_planned_loss_twd"`
-	EligibleStrategyID        string    `json:"eligible_strategy_id"`
-	EligibleStrategyVersion   string    `json:"eligible_strategy_version"`
-	MaximumSwitchesPerDay     int       `json:"maximum_switches_per_day"`
-	NotBefore                 time.Time `json:"not_before"`
-	ExpiresAt                 time.Time `json:"expires_at"`
-	OperationalReleaseID      string    `json:"operational_release_id"`
-	ExactImageDigest          string    `json:"exact_image_digest"`
-	DecisionSHA256            string    `json:"decision_sha256"`
-	PremarketDefinitionSHA256 string    `json:"premarket_definition_sha256"`
-	IntradayDefinitionSHA256  string    `json:"intraday_definition_sha256"`
-	DayPlanSHA256             string    `json:"day_plan_sha256"`
-}
-
-// TrialRuntimeContext is intentionally separate from the fixed daily Paper
-// context. It binds one already-qualified strategy to exactly one future day;
-// it does not authorize a scheduler, an order, or Live trading by itself.
+// TrialRuntimeContext binds one already-qualified strategy to exactly one
+// future day; it does not authorize a scheduler, an order, or Live trading by
+// itself.
 type TrialRuntimeContext struct {
 	SchemaVersion              int               `json:"trial_context_schema_version"`
 	ContextID                  string            `json:"context_id"`
@@ -90,13 +64,12 @@ type EvidenceReference struct {
 }
 
 // ExecutionContext is the small seam consumed by all Paper Runtime phases.
-// It hides whether the Context is the existing fixed daily Paper or a disabled
-// one-day Trial; callers only receive exact identity and validation behavior.
+// It hides whether the Context is the daily selection or a one-day Trial;
+// callers only receive exact identity and validation behavior.
 type ExecutionContext struct {
 	daily      *DailyRuntimeContext
 	strategies []DailyStrategy
 	selected   *DailyStrategy
-	fixed      *RuntimeContext
 	trial      *TrialRuntimeContext
 	rehearsal  bool
 }
@@ -107,7 +80,6 @@ type ExecutionProfileKind string
 
 const (
 	ExecutionProfileDaily ExecutionProfileKind = "daily_selection"
-	ExecutionProfileFixed ExecutionProfileKind = "fixed_daily_paper"
 	ExecutionProfileTrial ExecutionProfileKind = "single_day_trial"
 )
 
@@ -130,8 +102,9 @@ func LoadExecutionContext(path, repositoryRoot, runningImageDigest string, now t
 		value, sha, loadErr := LoadTrialRuntimeContext(path, repositoryRoot, runningImageDigest, now)
 		return ExecutionContext{trial: &value}, sha, loadErr
 	}
-	value, sha, loadErr := LoadRuntimeContext(path, repositoryRoot, runningImageDigest, now)
-	return ExecutionContext{fixed: &value}, sha, loadErr
+	// Only the daily selection and the Trial lanes exist; anything else is
+	// not an executable Context.
+	return ExecutionContext{}, "", ErrSessionInvalid
 }
 
 // LoadControlRehearsalContext is the only loader that accepts a future Trial
@@ -174,9 +147,6 @@ func (c ExecutionContext) TaskID() string {
 	if c.trial != nil {
 		return c.trial.TaskID
 	}
-	if c.fixed != nil {
-		return c.fixed.TaskID
-	}
 	return ""
 }
 func (c ExecutionContext) ReleaseID() string {
@@ -185,9 +155,6 @@ func (c ExecutionContext) ReleaseID() string {
 	}
 	if c.trial != nil {
 		return c.trial.OperationalReleaseID
-	}
-	if c.fixed != nil {
-		return c.fixed.OperationalReleaseID
 	}
 	return ""
 }
@@ -200,9 +167,6 @@ func (c ExecutionContext) MaximumPlannedLossTWD() float64 {
 	}
 	if c.trial != nil {
 		return c.trial.MaximumPlannedLossTWD
-	}
-	if c.fixed != nil {
-		return c.fixed.MaximumPlannedLossTWD
 	}
 	return 0
 }
@@ -222,9 +186,6 @@ func (c ExecutionContext) StrategyID() string {
 	if c.trial != nil {
 		return c.trial.EligibleStrategyID
 	}
-	if c.fixed != nil {
-		return c.fixed.EligibleStrategyID
-	}
 	return ""
 }
 func (c ExecutionContext) StrategyVersion() string {
@@ -234,9 +195,6 @@ func (c ExecutionContext) StrategyVersion() string {
 	if c.trial != nil {
 		return c.trial.EligibleStrategyVersion
 	}
-	if c.fixed != nil {
-		return c.fixed.EligibleStrategyVersion
-	}
 	return ""
 }
 func (c ExecutionContext) StrategyStage() string {
@@ -245,9 +203,6 @@ func (c ExecutionContext) StrategyStage() string {
 	}
 	if c.trial != nil {
 		return c.trial.EligibleStrategyStage
-	}
-	if c.fixed != nil {
-		return "experimental_paper"
 	}
 	return ""
 }
@@ -278,7 +233,7 @@ func (c ExecutionContext) ProfileKind() ExecutionProfileKind {
 	if c.trial != nil {
 		return ExecutionProfileTrial
 	}
-	return ExecutionProfileFixed
+	return ""
 }
 func (c ExecutionContext) ExecutionSession() string {
 	if c.daily != nil {
@@ -286,9 +241,6 @@ func (c ExecutionContext) ExecutionSession() string {
 	}
 	if c.trial != nil {
 		return c.trial.ExecutionSession
-	}
-	if c.fixed != nil {
-		return c.fixed.ExecutionSession
 	}
 	return ""
 }
@@ -301,12 +253,6 @@ func (c ExecutionContext) ValidateDecision(root, sha string, decision Decision, 
 	}
 	if c.trial != nil {
 		return ValidateTrialDecision(root, *c.trial, sha, decision, now)
-	}
-	if c.fixed != nil {
-		if err := ValidateDecision(root, decision, now); err != nil {
-			return err
-		}
-		return ValidateContextDecision(*c.fixed, sha, decision)
 	}
 	return ErrSessionInvalid
 }
@@ -470,57 +416,4 @@ func validMarketEvidenceRoots(roots []string) bool {
 		seen[root] = true
 	}
 	return true
-}
-
-func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (RuntimeContext, string, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
-		return RuntimeContext{}, "", ErrSessionInvalid
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	var contextValue RuntimeContext
-	if err = decoder.Decode(&contextValue); err != nil {
-		return RuntimeContext{}, "", ErrSessionInvalid
-	}
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return RuntimeContext{}, "", ErrSessionInvalid
-	}
-	now = now.In(taipeiLocation())
-	if contextValue.SchemaVersion != 3 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.3.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.EligibleStrategyID != "tmf-foreign-options-agreement-only" || contextValue.EligibleStrategyVersion != "0.1.0" || contextValue.MaximumSwitchesPerDay != 0 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
-		return RuntimeContext{}, "", ErrSessionInvalid
-	}
-	bindings := []struct{ relative, expected string }{
-		{"workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md", contextValue.DecisionSHA256},
-		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
-		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
-		{paperDayPlanPath, contextValue.DayPlanSHA256},
-	}
-	for _, binding := range bindings {
-		if !hashPattern.MatchString(binding.expected) {
-			return RuntimeContext{}, "", ErrSessionInvalid
-		}
-		content, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(binding.relative)))
-		if readErr != nil || digest(content) != binding.expected {
-			return RuntimeContext{}, "", ErrSessionInvalid
-		}
-	}
-	value := sha256.Sum256(raw)
-	return contextValue, hex.EncodeToString(value[:]), nil
-}
-
-// ValidateContextDecision narrows generic Paper-eligible decisions to the one
-// strategy version and zero-switch scope approved for this canary.
-func ValidateContextDecision(contextValue RuntimeContext, contextSHA string, decision Decision) error {
-	if contextValue.MaximumSwitchesPerDay != 0 {
-		return ErrSessionInvalid
-	}
-	if requiresStrategy(decision.Action) && (decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion) {
-		return ErrSessionInvalid
-	}
-	if !hashPattern.MatchString(contextSHA) || decision.Binding.OperationalReleaseID != contextValue.OperationalReleaseID || decision.Binding.TaskContextSHA256 != contextSHA || !hashPattern.MatchString(decision.Binding.InputSnapshotSHA256) {
-		return ErrSessionInvalid
-	}
-	return nil
 }
