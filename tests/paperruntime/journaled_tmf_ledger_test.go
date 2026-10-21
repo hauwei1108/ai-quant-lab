@@ -32,15 +32,25 @@ type failingTMFJournal struct{}
 func (failingTMFJournal) JournalTMFAudit(context.Context, runtime.TMFJournalInput) error {
 	return errors.New("store unavailable")
 }
+
+// journalDecision obtains an allowed decision the only way the Risk package
+// offers one: through the fixed TMF policy evaluation, never a caller flag.
 func journalDecision(t *testing.T) paperrisk.Decision {
 	t.Helper()
 	e, err := paperrisk.NewEvidenceIdentity("risk_decision", "memory://journal", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := paperrisk.Evaluate(context.Background(), paperrisk.Request{Context: "context", Policy: "policy", Snapshot: "snapshot", AutomationGate: "gate", SessionEvidence: "session", DecisionEvidence: e, Approved: true, ReasonCode: "approved"})
-	if err != nil {
-		t.Fatal(err)
+	at := journalAt(8, 59)
+	identity := paperrisk.TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
+	d, err := paperrisk.EvaluateTMFPolicy13(context.Background(), paperrisk.TMFPolicy13Request{
+		Context: identity, Proposal: identity,
+		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000},
+		Order:       paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSideBuy, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800},
+		EvaluatedAt: at, Evidence: e,
+	})
+	if err != nil || !d.Allowed() {
+		t.Fatalf("risk=%+v err=%v", d, err)
 	}
 	return d
 }

@@ -2,16 +2,10 @@
 package paperrisk
 
 import (
-	"context"
 	"strings"
 )
 
 const (
-	ReasonContextMissing          = "context_missing"
-	ReasonPolicyMissing           = "policy_missing"
-	ReasonSnapshotMissing         = "snapshot_missing"
-	ReasonAutomationGateMissing   = "automation_gate_missing"
-	ReasonSessionEvidenceMissing  = "session_evidence_missing"
 	ReasonDecisionEvidenceMissing = "decision_evidence_missing"
 	ReasonRejected                = "risk_rejected"
 )
@@ -36,19 +30,9 @@ func (e EvidenceIdentity) Path() string   { return e.path }
 func (e EvidenceIdentity) SHA256() string { return e.sha256 }
 func (e EvidenceIdentity) Present() bool  { return e.kind != "" && e.path != "" && e.sha256 != "" }
 
-// Request 是 Risk Decision 的所有必要前提；缺任一前提一律回傳拒絕。
-type Request struct {
-	Context          string
-	Policy           string
-	Snapshot         string
-	AutomationGate   string
-	SessionEvidence  string
-	DecisionEvidence EvidenceIdentity
-	Approved         bool
-	ReasonCode       string
-}
-
 // Decision 的欄位私有化，避免呼叫端取得批准後再覆寫為另一種結果或 Evidence。
+// 唯一能產生 allowed 決定的是本套件內的固定政策評估（EvaluateTMFPolicy13、
+// EvaluateTMFPortfolio）；沒有任何只憑呼叫端布林就放行的入口。
 type Decision struct {
 	allowed    bool
 	reasonCode string
@@ -61,44 +45,7 @@ func (d Decision) ReasonCode() string         { return d.reasonCode }
 func (d Decision) Evidence() EvidenceIdentity { return d.evidence }
 func (d Decision) RiskState() RiskState       { return d.riskState }
 
-// Evaluate 不執行外部 Risk Tool；它只把完整、已判定的前提封裝為不可覆寫的決定。
-// 正式 adapter 未加入前，缺少任何治理前提必定 fail closed。
-func Evaluate(ctx context.Context, request Request) (Decision, error) {
-	if err := ctx.Err(); err != nil {
-		return Decision{reasonCode: ReasonRejected}, err
-	}
-	if !required(request.Context) {
-		return rejected(ReasonContextMissing), nil
-	}
-	if !required(request.Policy) {
-		return rejected(ReasonPolicyMissing), nil
-	}
-	if !required(request.Snapshot) {
-		return rejected(ReasonSnapshotMissing), nil
-	}
-	if !required(request.AutomationGate) {
-		return rejected(ReasonAutomationGateMissing), nil
-	}
-	if !required(request.SessionEvidence) {
-		return rejected(ReasonSessionEvidenceMissing), nil
-	}
-	if !request.DecisionEvidence.Present() {
-		return rejected(ReasonDecisionEvidenceMissing), nil
-	}
-	if !request.Approved {
-		return Decision{reasonCode: nonEmptyReason(request.ReasonCode), evidence: request.DecisionEvidence}, nil
-	}
-	return Decision{allowed: true, reasonCode: nonEmptyReason(request.ReasonCode), evidence: request.DecisionEvidence}, nil
-}
-
 func rejected(reason string) Decision { return Decision{reasonCode: reason} }
-
-func nonEmptyReason(value string) string {
-	if required(value) {
-		return value
-	}
-	return ReasonRejected
-}
 
 func required(value string) bool {
 	return strings.TrimSpace(value) != "" && strings.TrimSpace(value) == value

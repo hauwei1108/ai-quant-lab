@@ -95,15 +95,24 @@ func TestLocalLedgerTMFSellFillsAtLimitWhenSessionHighTouches(t *testing.T) {
 	}
 }
 
+// tmfAuthorization obtains an allowed decision the only way the Risk package
+// offers one: through the fixed TMF policy evaluation, never a caller flag.
 func tmfAuthorization(t *testing.T) paperrisk.Decision {
 	t.Helper()
 	evidence, err := paperrisk.NewEvidenceIdentity("risk_decision", "workspace/risk/decision.yaml", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, err := paperrisk.Evaluate(context.Background(), paperrisk.Request{Context: "context", Policy: "policy", Snapshot: "snapshot", AutomationGate: "gate", SessionEvidence: "session", DecisionEvidence: evidence, Approved: true, ReasonCode: "approved"})
-	if err != nil {
-		t.Fatal(err)
+	at := time.Date(2026, time.August, 10, 8, 59, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	identity := paperrisk.TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
+	decision, err := paperrisk.EvaluateTMFPolicy13(context.Background(), paperrisk.TMFPolicy13Request{
+		Context: identity, Proposal: identity,
+		Snapshot:    paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000},
+		Order:       paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: paperrisk.OrderSideBuy, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800},
+		EvaluatedAt: at, Evidence: evidence,
+	})
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("risk=%+v err=%v", decision, err)
 	}
 	return decision
 }

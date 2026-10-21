@@ -231,6 +231,12 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	if r == nil || !validPortfolioSessionClose(input) || input.ClosedAt.After(r.caller.config.Now()) {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
+	if current, found, err := r.caller.config.Store.PortfolioLedger(ctx); err == nil && found && SessionAlreadyClosed(current, input) {
+		// The finalize wake repeats every minute until the timer window ends.
+		// Once this session's close has been recorded, repeating it would only
+		// append identical snapshots, so the recorded terminal is returned.
+		return runtimeResult("session_closed", current, false), nil
+	}
 	ledger, err := r.caller.CancelPending(ctx)
 	if err != nil {
 		return runtimeResult("recovery_required", ledger, false), err
@@ -273,6 +279,27 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	return runtimeResult("session_closed", ledger, aged), nil
 }
 
+// SessionAlreadyClosed reports whether the ledger already holds this day
+// session's recorded close: no pending order, a flat day lane, and the day's
+// holding clock already counted. The day finalize wake repeats from 13:45 to
+// 14:59; once counted, the repeats would only append identical snapshots.
+// Night finalize keeps its existing behaviour: each 04:55-04:59 retry performs
+// a fresh flat reconciliation while the night observation retains the first
+// close's evidence, so it is never "already closed" here. Invalid input is
+// never "already closed" either.
+func SessionAlreadyClosed(ledger opsruntime.PortfolioLedger, input PortfolioSessionClose) bool {
+	if input.Session != multidaypaper.DaySession || !validPortfolioSessionClose(input) || ledger.Revision == 0 || ledger.Pending != nil || ledger.State.Book().Day != nil {
+		return false
+	}
+	return ledger.State.LastCountedTradingDate != "" && ledger.State.LastCountedTradingDate >= input.TradingDate
+}
+
+// SessionClosedResult is the result a caller returns when SessionAlreadyClosed
+// let it skip the Broker entirely.
+func SessionClosedResult(ledger opsruntime.PortfolioLedger) PortfolioRuntimeResult {
+	return runtimeResult("session_closed", ledger, false)
+}
+
 // PollRisk uses confirmed per-strategy fill prices and current contract marks.
 // It can close either lane independently and never asks AI for a stop decision.
 func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll) (PortfolioPollResult, error) {
@@ -306,7 +333,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	if !decision.Due || !base.SessionOpen {
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
-	ledger, broker, account, _, err := r.caller.sync(ctx)
+	ledger, broker, account, _, err := r.caller.sync(ctx, false)
 	if err != nil {
 		return PortfolioPollResult{}, err
 	}

@@ -141,7 +141,7 @@ func (s *Store) RunPortfolioDailyResearchReview(ctx context.Context, day, priorD
 	if at.Before(nightWindow.CloseAt) {
 		return DailyResearchReview{}, ErrConflict
 	}
-	chain, err := s.verifyEventChain(ctx)
+	chain, err := s.verifyEventChain(ctx, false)
 	if err != nil || !chain.Valid {
 		return DailyResearchReview{}, fmt.Errorf("%w: runtime event chain", ErrConflict)
 	}

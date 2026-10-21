@@ -44,6 +44,22 @@ type Reader struct {
 	// evidenceSlots bounds how many requests hold a full Evidence acquisition
 	// and its projections at once (see acquireEvidence).
 	evidenceSlots chan struct{}
+	// verified remembers the chain prefix this Reader already hashed, so a later
+	// acquisition re-hashes only the rows appended since (see trustedPrefix).
+	verifiedMu sync.Mutex
+	verified   verifiedPrefix
+}
+
+// verifiedPrefix names the last runtime event whose hash chain has been
+// verified: by the Runtime (the persisted mark, migration 004) or by this
+// Reader on an earlier acquisition. Events up to it are not re-hashed.
+type verifiedPrefix struct {
+	sequence int64
+	hash     string
+	// strict marks the Runtime's persisted mark: a missing or changed marked row
+	// is reported as an invalid chain, exactly as the Runtime reports it. The
+	// Reader's own memory is advisory and falls back to a full verification.
+	strict bool
 }
 
 // evidenceAcquisitionSlots is 1: every acquisition reads and decodes the whole
@@ -350,9 +366,12 @@ func (r *Reader) loadEvidence(ctx context.Context, tradingDate string) (evidence
 	if ctx == nil {
 		return evidenceSnapshot{}, ErrInvalidConfig
 	}
-	events, chainValid, warnings, err := readRuntimeEvents(ctx, r.db)
+	events, chainValid, warnings, tail, err := readRuntimeEventsFrom(ctx, r.db, r.trustedPrefix(ctx))
 	if err != nil {
 		return evidenceSnapshot{}, err
+	}
+	if chainValid {
+		r.rememberVerified(tail)
 	}
 	var cycles []cycleRow
 	var cycleWarnings []string
@@ -1045,9 +1064,17 @@ func verifyDashboardSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, []string, error) {
+	events, valid, warnings, _, err := readRuntimeEventsFrom(ctx, db, verifiedPrefix{})
+	return events, valid, warnings, err
+}
+
+// readRuntimeEventsFrom reads every retained event and verifies the hash chain
+// after the trusted prefix. The returned prefix is the verified tail, which the
+// caller may remember for its next acquisition.
+func readRuntimeEventsFrom(ctx context.Context, db *sql.DB, trusted verifiedPrefix) ([]runtimeEvent, bool, []string, verifiedPrefix, error) {
 	rows, err := db.QueryContext(ctx, `SELECT event_sequence,event_id,event_type,COALESCE(release_id,''),COALESCE(cycle_id,''),COALESCE(schedule_id,''),payload_json,COALESCE(previous_event_hash,''),event_hash,created_at FROM runtime_events ORDER BY event_sequence`)
 	if err != nil {
-		return nil, false, nil, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+		return nil, false, nil, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
 	}
 	defer rows.Close()
 	events := []runtimeEvent{}
@@ -1055,7 +1082,7 @@ func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, [
 	for rows.Next() {
 		var event runtimeEvent
 		if err = rows.Scan(&event.sequence, &event.eventID, &event.eventType, &event.releaseID, &event.cycleID, &event.scheduleID, &event.payload, &event.previousEventHash, &event.eventHash, &event.createdRaw); err != nil {
-			return nil, false, warnings, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+			return nil, false, warnings, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
 		}
 		event.createdAt, err = time.Parse(time.RFC3339Nano, event.createdRaw)
 		if err != nil {
@@ -1064,33 +1091,97 @@ func readRuntimeEvents(ctx context.Context, db *sql.DB) ([]runtimeEvent, bool, [
 		events = append(events, event)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, false, warnings, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
+		return nil, false, warnings, verifiedPrefix{}, fmt.Errorf("%w: runtime events", ErrDatabaseUnavailable)
 	}
-	valid := verifyRuntimeEventChain(ctx, events)
+	valid, tail := verifyRuntimeEventChainFrom(ctx, events, trusted)
 	if err := ctx.Err(); err != nil {
-		return nil, false, nil, err
+		return nil, false, nil, verifiedPrefix{}, err
 	}
 	if !valid {
 		warnings = appendUnique(warnings, "runtime_event_chain_invalid")
 	}
-	return events, valid, warnings, nil
+	return events, valid, warnings, tail, nil
 }
 
 func verifyRuntimeEventChain(ctx context.Context, events []runtimeEvent) bool {
+	valid, _ := verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
+	return valid
+}
+
+// verifyRuntimeEventChainFrom checks sequence order for every row and the hash
+// chain for the rows after trusted. The trusted row itself must still carry the
+// trusted hash. When the trusted sequence is absent, a strict (Runtime) mark
+// makes the chain invalid and an advisory (Reader memory) prefix falls back to
+// a full verification. The returned prefix is the verified tail.
+func verifyRuntimeEventChainFrom(ctx context.Context, events []runtimeEvent, trusted verifiedPrefix) (bool, verifiedPrefix) {
 	previous := ""
+	trustedSeen := trusted.sequence <= 0
+	tail := verifiedPrefix{}
 	for index, event := range events {
 		if ctx.Err() != nil {
-			return false
+			return false, verifiedPrefix{}
 		}
-		if event.sequence <= 0 || index > 0 && event.sequence <= events[index-1].sequence || event.createdAt.IsZero() || event.previousEventHash != previous {
-			return false
+		if event.sequence <= 0 || index > 0 && event.sequence <= events[index-1].sequence || event.createdAt.IsZero() {
+			return false, verifiedPrefix{}
 		}
-		if eventDigest(event, previous) != event.eventHash {
-			return false
+		if !trustedSeen {
+			switch {
+			case event.sequence < trusted.sequence:
+				continue
+			case event.sequence == trusted.sequence:
+				if event.eventHash != trusted.hash {
+					return false, verifiedPrefix{}
+				}
+				trustedSeen = true
+				previous = event.eventHash
+				tail = verifiedPrefix{sequence: event.sequence, hash: event.eventHash}
+				continue
+			default:
+				if trusted.strict {
+					return false, verifiedPrefix{}
+				}
+				return verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
+			}
+		}
+		if event.previousEventHash != previous || eventDigest(event, previous) != event.eventHash {
+			return false, verifiedPrefix{}
 		}
 		previous = event.eventHash
+		tail = verifiedPrefix{sequence: event.sequence, hash: event.eventHash}
 	}
-	return true
+	if !trustedSeen {
+		if trusted.strict {
+			return false, verifiedPrefix{}
+		}
+		return verifyRuntimeEventChainFrom(ctx, events, verifiedPrefix{})
+	}
+	return true, tail
+}
+
+// trustedPrefix prefers the Runtime's persisted verification mark (migration
+// 004) and otherwise this Reader's own memory of the last verified tail. A
+// store without the marks table or without a mark yields a full verification.
+func (r *Reader) trustedPrefix(ctx context.Context) verifiedPrefix {
+	var sequence int64
+	var hash string
+	err := r.db.QueryRowContext(ctx, "SELECT event_sequence,event_hash FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&sequence, &hash)
+	if err == nil && sequence > 0 && len(hash) == 64 {
+		return verifiedPrefix{sequence: sequence, hash: hash, strict: true}
+	}
+	r.verifiedMu.Lock()
+	defer r.verifiedMu.Unlock()
+	return r.verified
+}
+
+func (r *Reader) rememberVerified(tail verifiedPrefix) {
+	if tail.sequence <= 0 || tail.hash == "" {
+		return
+	}
+	r.verifiedMu.Lock()
+	defer r.verifiedMu.Unlock()
+	if tail.sequence > r.verified.sequence {
+		r.verified = verifiedPrefix{sequence: tail.sequence, hash: tail.hash}
+	}
 }
 
 func eventDigest(event runtimeEvent, previous string) string {

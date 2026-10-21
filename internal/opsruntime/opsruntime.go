@@ -43,6 +43,7 @@ var expectedMigrations = map[int]migrationSpec{
 	1: {Name: "001_initial.sql", SHA: "3821ecbce0dafcb2590b4d69d23649d349968f702e95a09fa000201d09164910"},
 	2: {Name: "002_operational_qa_gate.sql", SHA: "c0f72137895c72e00016ecd08e2dd3f68d35a5144af85b7d0906d1065a5610a2"},
 	3: {Name: "003_alert_delivery.sql", SHA: "81208f19f671cc03691174c09af6530b1106673bae6ea11eed19a379ece63a21"},
+	4: {Name: "004_event_chain_marks.sql", SHA: "e43112794f5a7467bbeb3c3a096fb5542460385bccea5e6685186a32bd6c0d33"},
 }
 
 type OpenConfig struct {
@@ -52,6 +53,7 @@ type OpenConfig struct {
 type Store struct {
 	db        *sql.DB
 	path      string
+	readOnly  bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -146,7 +148,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, path: absolute}, nil
+	return &Store{db: db, path: absolute, readOnly: true}, nil
 }
 
 func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store, error) {
@@ -159,7 +161,17 @@ func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store,
 	if err := os.MkdirAll(filepath.Dir(config.Path), 0o755); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
-	db, err := sql.Open("sqlite", config.Path)
+	absolute, err := filepath.Abs(config.Path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
+	// Every mutation reads the current state inside its transaction before it
+	// writes. BEGIN IMMEDIATE takes the write lock up front and waits on the busy
+	// timeout, so a concurrent writer (the Host tick next to a long session
+	// process) delays this transaction instead of failing it with
+	// SQLITE_BUSY_SNAPSHOT after the read.
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: "_txlock=immediate", OmitHost: true}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -417,11 +429,25 @@ func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error)
 	return false, nil
 }
 
+// Recover verifies the event chain from the last recorded verification mark
+// and counts pending outbox artifacts. The mark is a cache: the marked row must
+// still carry the hash that was verified, otherwise the chain is reported
+// invalid. RecoverFull ignores the mark and re-hashes every row.
 func (s *Store) Recover(ctx context.Context) (Recovery, error) {
+	return s.recover(ctx, false)
+}
+
+// RecoverFull re-verifies every event from the first row. The container host
+// runs it at start and once a day; routine readers use Recover.
+func (s *Store) RecoverFull(ctx context.Context) (Recovery, error) {
+	return s.recover(ctx, true)
+}
+
+func (s *Store) recover(ctx context.Context, full bool) (Recovery, error) {
 	if err := ctx.Err(); err != nil {
 		return Recovery{}, err
 	}
-	chain, err := s.verifyEventChain(ctx)
+	chain, err := s.verifyEventChain(ctx, full)
 	if err != nil {
 		return Recovery{}, err
 	}
@@ -659,27 +685,101 @@ func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseI
 	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_outbox(outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,created_at) VALUES(?,?,?,?,?,'pending',?)`, `ops-outbox-`+eventHash[:20], `runtime_event:`+eventID, eventID, "runtime_event", string(encoded), created)
 	return err
 }
-func (s *Store) verifyEventChain(ctx context.Context) (eventChain, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events ORDER BY event_sequence")
+
+// chainMark is the persisted verified prefix of runtime_events (migration 004).
+type chainMark struct {
+	Sequence int64
+	Hash     string
+	Count    int
+}
+
+// readChainMark returns the recorded verification mark. A database without the
+// marks table (opened read-only before migration 004 ran) or with an
+// unreadable mark simply has no usable mark, and the caller verifies fully.
+func (s *Store) readChainMark(ctx context.Context) (chainMark, bool, error) {
+	var mark chainMark
+	err := s.db.QueryRowContext(ctx, "SELECT event_sequence,event_hash,event_count FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&mark.Sequence, &mark.Hash, &mark.Count)
+	if errors.Is(err, sql.ErrNoRows) || err != nil && strings.Contains(err.Error(), "no such table") {
+		return chainMark{}, false, nil
+	}
+	if err != nil {
+		return chainMark{}, false, err
+	}
+	if mark.Sequence <= 0 || mark.Count <= 0 || !sha256Pattern.MatchString(mark.Hash) {
+		return chainMark{}, false, nil
+	}
+	return mark, true, nil
+}
+
+func (s *Store) writeChainMark(ctx context.Context, mark chainMark) error {
+	if s.readOnly || mark.Sequence <= 0 || mark.Count <= 0 {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO runtime_event_chain_marks(mark_id,event_sequence,event_hash,event_count,verified_at) VALUES(1,?,?,?,?) ON CONFLICT(mark_id) DO UPDATE SET event_sequence=excluded.event_sequence,event_hash=excluded.event_hash,event_count=excluded.event_count,verified_at=excluded.verified_at`, mark.Sequence, mark.Hash, mark.Count, stamp(time.Now()))
+	return err
+}
+
+// verifyEventChain hashes every event appended after the verified mark, or
+// every event when full is set or no mark exists. The marked row must still
+// exist with the recorded hash; a missing or changed marked row means the chain
+// no longer matches what was verified and the result is invalid. A successful
+// pass on a writable store advances the mark.
+func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, error) {
+	previous := ""
+	var afterSequence int64
+	count := 0
+	if !full {
+		mark, found, err := s.readChainMark(ctx)
+		if err != nil {
+			return eventChain{}, err
+		}
+		if found {
+			var hash string
+			err = s.db.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events WHERE event_sequence=?", mark.Sequence).Scan(&hash)
+			switch {
+			case errors.Is(err, sql.ErrNoRows), err == nil && hash != mark.Hash:
+				return eventChain{Valid: false, Count: mark.Count}, nil
+			case err != nil:
+				return eventChain{}, err
+			}
+			previous, afterSequence, count = mark.Hash, mark.Sequence, mark.Count
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events WHERE event_sequence>? ORDER BY event_sequence", afterSequence)
 	if err != nil {
 		return eventChain{}, err
 	}
-	defer rows.Close()
-	previous := ""
-	count := 0
+	tail := chainMark{Sequence: afterSequence, Hash: previous, Count: count}
 	for rows.Next() {
+		var sequence int64
 		var id, typ, payload, hash, created string
 		var release, cycle, schedule, storedPrevious sql.NullString
-		if err = rows.Scan(&id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
+		if err = rows.Scan(&sequence, &id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
+			rows.Close()
 			return eventChain{}, err
 		}
 		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
+			rows.Close()
 			return eventChain{Valid: false, Count: count + 1}, nil
 		}
 		previous = hash
 		count++
+		tail = chainMark{Sequence: sequence, Hash: hash, Count: count}
 	}
-	return eventChain{Valid: true, Count: count}, rows.Err()
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return eventChain{}, err
+	}
+	// The single connection must be free before the mark is written.
+	if err = rows.Close(); err != nil {
+		return eventChain{}, err
+	}
+	if tail.Sequence > afterSequence || full && tail.Sequence > 0 {
+		if err = s.writeChainMark(ctx, tail); err != nil {
+			return eventChain{}, fmt.Errorf("record event chain mark: %w", err)
+		}
+	}
+	return eventChain{Valid: true, Count: count}, nil
 }
 
 func validCycleInput(input CycleInput) error {

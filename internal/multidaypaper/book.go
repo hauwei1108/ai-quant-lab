@@ -15,6 +15,10 @@ const (
 	IntradayLossCapTWD          int64 = 4_000
 	MaximumHoldingTradingDays         = 20
 	RiskPollInterval                  = 60 * time.Second
+	// VerifiedSnapshotHeartbeat bounds how long an unchanged verified account
+	// may go without a new append-only snapshot event. Every risk poll still
+	// reads the Broker; only the unchanged repeat is not written to the chain.
+	VerifiedSnapshotHeartbeat = 15 * time.Minute
 )
 
 type Lane string

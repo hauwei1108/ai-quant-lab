@@ -101,7 +101,9 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		}
 		binding = opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}
 	}
-	return r.PortfolioSession(ctx, opsruntime.PortfolioSessionQuery{TradingDate: day, Session: session, Calendar: calendar, Binding: binding}, nil)
+	// The binding lookup and the session observation share this one read-only
+	// Store, so the request opens the Runtime database once.
+	return r.portfolioSession(ctx, store, opsruntime.PortfolioSessionQuery{TradingDate: day, Session: session, Calendar: calendar, Binding: binding}, nil)
 }
 
 // PortfolioSession consumes the same read-only Store/pure observation seam as
@@ -129,6 +131,13 @@ func (r *Reader) PortfolioSession(ctx context.Context, query opsruntime.Portfoli
 		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
 	}
 	defer store.Close()
+	return r.portfolioSession(ctx, store, query, host)
+}
+
+func (r *Reader) portfolioSession(ctx context.Context, store *opsruntime.Store, query opsruntime.PortfolioSessionQuery, host *paperday.PortfolioHostObservation) (paperday.PortfolioSessionObservation, error) {
+	if query.Now.IsZero() {
+		query.Now = r.now().In(taipei)
+	}
 	evidence, err := store.ObservePortfolioSession(ctx, query)
 	if err != nil {
 		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable

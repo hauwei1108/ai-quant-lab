@@ -342,13 +342,21 @@ func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActive
 	if err != nil || newBroker == nil {
 		return nil, activePortfolioError(err)
 	}
+	closeInput := agentpaperexecution.PortfolioSessionClose{Session: session, TradingDate: config.TradingDate, ClosedAt: config.Now().In(portfolioTaipei()), Calendar: &calendar}
+	// The finalize wake repeats every minute until its timer window ends. A
+	// session whose close is already recorded is answered from the ledger
+	// without a Broker process or another snapshot event.
+	if recorded, closed, err := recordedSessionClose(ctx, config, program, closeInput); err != nil {
+		return nil, err
+	} else if closed {
+		return activePortfolioOutput(program, recorded, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session, "already_closed": true}), nil
+	}
 	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
 	defer cleanupPortfolioBroker(broker, &resultErr)
-	closeInput := agentpaperexecution.PortfolioSessionClose{Session: session, TradingDate: config.TradingDate, ClosedAt: config.Now().In(portfolioTaipei()), Calendar: &calendar}
 	ledger, found, err := store.PortfolioLedger(ctx)
 	if err != nil {
 		return nil, err
@@ -377,6 +385,25 @@ func closePortfolioSessionWithBroker(ctx context.Context, config portfolioActive
 		return nil, err
 	}
 	return activePortfolioOutput(program, result, map[string]any{"cycle_id": cycleID, "trading_date": config.TradingDate, "session": session}), nil
+}
+
+// recordedSessionClose answers a repeated finalize from the canonical ledger
+// alone. It opens no Broker and appends nothing; the Release binding is still
+// verified so a stale or foreign database cannot report a close.
+func recordedSessionClose(ctx context.Context, config portfolioActiveConfig, program agentpaperexecution.PortfolioProgramContext, input agentpaperexecution.PortfolioSessionClose) (agentpaperexecution.PortfolioRuntimeResult, bool, error) {
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
+	if err != nil {
+		return agentpaperexecution.PortfolioRuntimeResult{}, false, err
+	}
+	defer store.Close()
+	if err = store.VerifyPortfolioRelease(ctx, program.OperationalReleaseID); err != nil {
+		return agentpaperexecution.PortfolioRuntimeResult{}, false, err
+	}
+	ledger, found, err := store.PortfolioLedger(ctx)
+	if err != nil || !found || !agentpaperexecution.SessionAlreadyClosed(ledger, input) {
+		return agentpaperexecution.PortfolioRuntimeResult{}, false, err
+	}
+	return agentpaperexecution.SessionClosedResult(ledger), true, nil
 }
 
 func portfolioDayClosePosition(ledger opsruntime.PortfolioLedger) (multidaypaper.Position, bool) {
