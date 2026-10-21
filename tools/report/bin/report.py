@@ -11971,8 +11971,6 @@ def command_health(_: argparse.Namespace):
                 "readiness",
                 "live-readiness",
                 "risk-stress",
-                "alert",
-                "alert-receipt",
                 "automation-run",
                 "automation-gate",
                 "automation-watchdog",

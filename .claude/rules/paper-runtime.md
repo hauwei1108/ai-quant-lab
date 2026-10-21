@@ -6,8 +6,6 @@ paths:
   - "internal/runtime*/**"
   - "internal/opsruntime/**"
   - "internal/operationlog/**"
-  - "internal/alertstore/**"
-  - "internal/scheduler/**"
   - "cmd/**"
   - "deploy/host/**"
   - "tools/ops/**"

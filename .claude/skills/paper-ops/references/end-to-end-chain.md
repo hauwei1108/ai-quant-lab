@@ -66,8 +66,8 @@ Paper／Live 與營運修復的回報分開寫明下列四欄，並標明哪些�
 ## 異常告警
 
 - 正常執行不外送通知。
-- 異常先由 Go `report alert` 建立去識別的 Runtime SQLite Alert，再經活動 Release 核准的 AWS CloudWatch／SNS 路徑告警。重複事件回傳同一 Alert，不建立逐封 Repository 檔案。
-- 正式投遞不依賴本機 Credential Store、Agent 或 Connector；未經 Report CLI 驗證的外部通知與送達回執不得被當成證據或被覆寫。
+- 異常由 Host 控制面（`internal/papercontrol` 的 `Alert`）經活動 Release 核准的 AWS CloudWatch／SNS 路徑告警；去識別的 Alert 紀錄留在 Runtime SQLite（`ops schedule watchdog` 寫入的 `alerts`）與 Operation Log，不建立逐封 Repository 檔案。
+- 正式投遞不依賴本機 Credential Store、Agent 或 Connector；外部通知與送達回執不是 Runtime 證據，不得覆寫 SQLite 紀錄。
 - 異常本身依「停止條件」停止當次新增風險。告警送達失敗或 `UNKNOWN` 不額外阻止 Paper，也不解除既有的停止；仍保留 SQLite Alert，不得重送交易，也不得聲稱通知已送達。
 - 通知 Connector 的重寄與更正規則以 `.claude/rules/tools-cli.md`「通知」為準：已接受或結果不明時不得盲目重寄。
 

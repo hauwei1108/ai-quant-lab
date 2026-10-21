@@ -9,10 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/hauwei1108/ai-quant-lab/internal/cli"
 	"github.com/hauwei1108/ai-quant-lab/internal/contract"
 	"github.com/hauwei1108/ai-quant-lab/internal/evidence"
-	"github.com/hauwei1108/ai-quant-lab/internal/provenance"
 )
 
 func TestEnvelopeKeepsTheExistingJSONContract(t *testing.T) {
@@ -29,8 +27,8 @@ func TestEnvelopeKeepsTheExistingJSONContract(t *testing.T) {
 	})
 
 	var stdout bytes.Buffer
-	if err := cli.WriteJSON(&stdout, cli.Success(envelope)); err != nil {
-		t.Fatalf("WriteJSON() 回傳錯誤：%v", err)
+	if err := json.NewEncoder(&stdout).Encode(envelope); err != nil {
+		t.Fatalf("Encode() 回傳錯誤：%v", err)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
@@ -63,8 +61,8 @@ func TestEnvelopeKeepsExplicitEmptyToolVersion(t *testing.T) {
 		ToolVersion: &emptyVersion,
 	})
 	var stdout bytes.Buffer
-	if err := cli.WriteJSON(&stdout, cli.Success(envelope)); err != nil {
-		t.Fatalf("WriteJSON() 回傳錯誤：%v", err)
+	if err := json.NewEncoder(&stdout).Encode(envelope); err != nil {
+		t.Fatalf("Encode() 回傳錯誤：%v", err)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
@@ -72,32 +70,6 @@ func TestEnvelopeKeepsExplicitEmptyToolVersion(t *testing.T) {
 	}
 	if value, ok := payload["tool_version"]; !ok || value != "" {
 		t.Fatalf("明確空字串的 tool_version 必須保留，實際為 %#v", payload)
-	}
-}
-
-func TestCLIResultCarriesExitCodeAndOnlyWritesCompactJSONToStdout(t *testing.T) {
-	for _, testCase := range []struct {
-		name     string
-		result   cli.Result
-		code     int
-		expected string
-	}{
-		{name: "成功", result: cli.Success(map[string]any{"status": "ok"}), code: 0, expected: `{"status":"ok"}`},
-		{name: "缺少命令", result: cli.UsageError(map[string]any{"status": "error"}), code: 2, expected: `{"status":"error"}`},
-		{name: "執行期失敗", result: cli.RuntimeFailure(map[string]any{"status": "error"}), code: 6, expected: `{"status":"error"}`},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			var stdout bytes.Buffer
-			if err := cli.WriteJSON(&stdout, testCase.result); err != nil {
-				t.Fatalf("WriteJSON() 回傳錯誤：%v", err)
-			}
-			if testCase.result.ExitCode != testCase.code {
-				t.Fatalf("ExitCode = %d，預期 %d", testCase.result.ExitCode, testCase.code)
-			}
-			if stdout.String() != testCase.expected {
-				t.Fatalf("stdout 必須只含 compact JSON，實際為 %q", stdout.String())
-			}
-		})
 	}
 }
 
@@ -190,19 +162,5 @@ func TestCanonicalJSONRejectsNonStandardFloats(t *testing.T) {
 		if _, err := evidence.CanonicalJSON(value); err == nil {
 			t.Fatal("NaN 與正負無限大必須失敗即拒絕")
 		}
-	}
-}
-
-func TestArtifactReferenceFailsClosedOnMalformedInput(t *testing.T) {
-	valid := map[string]any{"path": "workspace/evidence.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
-	reference, err := provenance.ParseArtifactReference(valid)
-	if err != nil {
-		t.Fatalf("ParseArtifactReference(valid) 回傳錯誤：%v", err)
-	}
-	if !provenance.DigestMatches(reference, valid["sha256"].(string)) {
-		t.Fatal("DigestMatches() 拒絕精確相符的雜湊")
-	}
-	if _, err := provenance.ParseArtifactReference(map[string]any{"path": "workspace/evidence.json", "sha256": "bad"}); err == nil {
-		t.Fatal("格式錯誤的參照必須 fail closed")
 	}
 }

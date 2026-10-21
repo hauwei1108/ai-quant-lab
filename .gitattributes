@@ -45,8 +45,6 @@ tools/common/automation_control_plane.py -text
 tools/common/tests/test_automation_control_plane.py -text
 rules/model-routing-policy-1.7.0.yaml -text
 rules/ai-cost-policy-1.5.0.yaml -text
-cmd/report/main.go -text
-cmd/report/main_test.go -text
 tests/cloud/test_agent_paper_handoff.py -text
 cmd/quant-cloud-runtime/main.go -text
 deploy/container/Dockerfile -text

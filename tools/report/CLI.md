@@ -15,8 +15,6 @@ report validation --validation <validation_id> --cycle <YYYY-MM-DD>
 report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
 report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
 report risk-stress --stress <stress_id> --cycle <YYYY-MM-DD>
-report alert --incident <incident.yaml> --context <task-context.yaml> [--db <runtime.sqlite3>]
-report alert-receipt --alert-id <alert-id> [--db <runtime.sqlite3>]
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <ISO-8601含時區> --phase start
 report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --start-record <ledger.json> --control-plane-status verified_active|verified_paused|activation_pending|unknown|not_applicable [--control-plane-record <json>] [--dependency-record <terminal-ledger.json>] [--new-risk]
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--transaction-state safe_cash|flat_reconciled|risk_rejected_zero_order_reconciled|protected_exposure_monitored|unsafe_or_unknown] [--governance-state not_required|async_pending|async_completed|async_failed] [--control-plane-record <json>] [--new-risk-attempted --control-plane-status verified_active]
@@ -39,7 +37,7 @@ report operational-preflight-supersede --superseded-result <old-result.json> --c
 
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
 
-Report不可變輸出一律先在同目錄完成UTF-8 bytes寫入，再以不覆蓋既存路徑的原子排他發布；既存bytes完全相同才視為冪等，不同內容固定`report_conflict`。寫入失敗不發布部分檔案，並發建立不得以最後寫入者覆蓋先建立者；`validation`與Alert可變來源快照同樣使用此機制。
+Report不可變輸出一律先在同目錄完成UTF-8 bytes寫入，再以不覆蓋既存路徑的原子排他發布；既存bytes完全相同才視為冪等，不同內容固定`report_conflict`。寫入失敗不發布部分檔案，並發建立不得以最後寫入者覆蓋先建立者；`validation`同樣使用此機制。
 
 RC10 補充：綁定 `--release-id` 與 `--scope-manifest` 的 Audit 使用
 `release_scoped_audit_manifest_schema_version: 2`。Scope 必須綁定同一 Release、cycle、Change Set 與
@@ -75,8 +73,6 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 `live-readiness` 的 `--context` 必須與 Assessment `paper_context.path/sha256` 完全相符。若它同時是完整有效的全域 Selector Context，輸出 `context_selection_source: active_task_selector`；否則，只要它是 `workspace/context/` 內具 `context_id/version` 的明確版本化 Context，輸出 `context_selection_source: explicit_versioned_context`，且不得切換或覆寫並行工作的 `active-task.yaml`／`current-task.yaml`。Selector 只在來源為 `active_task_selector` 時納入本次 Evidence；明確版本化 Context 的隔離仍由 Assessment 精確綁定、Context 身分、Protocol、成員唯一性、Strategy State 與全部 Evidence SHA-256 強制。
 
 - `risk-stress`：驗證既有 Risk Stress Artifact 與 Backtest、Execution Profile、投資授權及市場資料證據雜湊，產生不可覆寫的繁體中文帳戶風險壓力報告；不重算、不調參、不批准交易。
-- `alert`：由 Go Report 路由驗證 Incident、活動 Context 通知政策及來源證據雜湊，將去識別 Alert 以冪等方式寫入 `workspace/runtime/ai-quant-lab.sqlite3`；允許明確 `--db` 覆寫。Repository 不建立逐封 JSON Outbox、Receipt 或來源快照；正常告警不外寄。正式嚴重度為`warning`、`critical`與`major_anomaly`；相容輸入`major`會正規化為`major_anomaly`。SQLite 的 Alert 與 Delivery Event 是唯一正式資料源。
-- `alert-receipt`：由 Go Report 路由以 `--alert-id` 只讀查詢 Runtime SQLite 中由 Go Runtime 自動寫入的投遞狀態；不能輸入 Provider ID、手動建立或偽造回執。輸出只含去識別狀態、Attempt、失敗分類、Provider ID 雜湊與時間，不含收件地址、Provider 原始 ID、Token 或 Secret。`unknown` 結果固定不可自動重送；只有明確 `failed` 才可依 Runtime 政策重試。
 - `automation-run`：依版本化 Automation 驗證契約封存排程的實際啟動或交易安全終態。`start`必須提供`--scheduled-at`，固定時間排程會驗證其與契約完全一致；`terminal`則只接受已驗證的`--start-record`，預定時間唯一由該Ledger取得，不得重複輸入。新版契約另要求`transaction-state`與`governance-state`；前者必須符合Outcome的交易安全狀態，後者可為非同步治理狀態。命令會核對 Tools Registry 中的 Automation ID 與時間規則仍未漂移，再以時限判定是否準時；即使遲到也會留下不可變證據並回傳非零結果。完成交易安全Ledger不代表策略有效、治理已完成、Paper成交品質或Live資格。
 - `automation-gate`：在任何建立新風險之前，驗證同週期啟動時效、必要前置終態與控制面。新版契約要求`verified_active`另綁定`automation-control-plane-confirm`產生的同一Automation、目前仍有效且僅限Paper的控制面Evidence，不能只靠字串聲明。`activation_pending`只可在契約明確允許時使用，終態前仍須轉為`verified_active`；其他不明狀態一律輸出`new_risk_permitted: false`並以非零結果停止新風險。它不會代替 Risk Tool 或改變任何排程。
 - `automation-watchdog`：固定時間排程的確定性入口。主要視窗可回傳`run_primary`；缺少Start Ledger且仍在原截止內時只建立一次不可變`retry_authorized` Claim；已有Start／Terminal時短路，超時時`fail_closed`。它不會呼叫Agent、Broker或自動重送委託，呼叫端只能依Action執行或停止。

@@ -17,7 +17,7 @@ RUNTIME = (
     "cmd/quant-cloud-runtime/", "cmd/quant-cloud-tool/", "cmd/quant-host-tool/",
     "internal/agentpaper/", "internal/agentpaperexecution/", "internal/paperday/",
     "internal/paperrisk/", "internal/paperbroker/", "internal/opsruntime/",
-    "internal/runtime/", "internal/runtimehost/", "internal/runtimecycle/",
+    "internal/runtime/", "internal/runtimecycle/",
     "internal/runtimeintegration/", "internal/multidaypaper/", "internal/paperselection/",
     "internal/tradingcalendar/", "tools/market/", "tools/strategy/", "tools/ops/",
     "strategies/", "deploy/host-broker/",

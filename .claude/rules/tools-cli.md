@@ -29,7 +29,7 @@ paths:
 - Report CLI 的 SQLite、Outbox 與通知內容同樣不存秘密、原始帳號或原始收件地址，只存單向 SHA-256；狀態不明只能記為 `unknown`／`failed_closed`，任何失敗都不擴大權限。正式位置是 `.claude/rules/paper-runtime.md`「SQLite 與匯出」與「交易安全主線與非同步治理」。
 - Connector 輸入在送出前被正式 Schema 拒絕時，必須再次確認同一 Alert 沒有 Receipt，之後只可更正一次。
 - Connector 已接受、結果不明或更正後仍失敗時，不得盲目重寄；必須保留 Outbox，也不得宣稱已送達。
-- 正式告警由 Report CLI 驗證的去識別異常寫入 Runtime SQLite，再由 AWS CloudWatch／SNS 投遞，不得依賴本機 Credential Store、Agent 或 Connector。Connector 的送達不能冒充正式的獨立告警證據。
+- 正式告警是 Go 控制面寫入 Runtime SQLite 的去識別 Alert 加上 AWS CloudWatch／SNS 投遞，不得依賴本機 Credential Store、Agent 或 Connector。Connector 的送達不能冒充正式的獨立告警證據。
 - 活動 Investment Mandate 2.0.1 的 `notification_policy` 中，`normal_activity_codex_report` 與 `connector_failure_fallback` 的 `Codex` 指互動式開發 session（現為 Claude Code）的對話回報，不是另一條投遞管道；正式後備仍是 Report CLI 的 outbox（`workspace/notifications/outbox`）。Mandate 綁定 SHA，不原地修改，下一版再改名。
 
 ## Operational QA 證據
