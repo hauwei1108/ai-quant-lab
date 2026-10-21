@@ -11,7 +11,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Mode is fixed when a Reader is opened. A request cannot switch the mode of
 // an already configured reader, which keeps the Paper and Live stores
@@ -44,6 +44,9 @@ type Config struct {
 	// Config, like evidenceSlots, so a reopened Reader keeps the verified
 	// generation (evidence_cache.go). Open makes a private one otherwise.
 	evidenceCache *evidenceCache
+	// contextCache, when set, is shared the same way: the decoded runtime
+	// context file by its stat (runtime_context.go).
+	contextCache *runtimeContextCache
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.
@@ -91,13 +94,30 @@ const (
 	HistoryRangeCustom HistoryRange = "custom"
 )
 
-type HistoryDataStatus string
+// APIDataStatus is how complete a response, a day or a point is: null and
+// unknown mean the evidence cannot prove a value, never zero or flat.
+type APIDataStatus string
 
 const (
-	HistoryDataComplete HistoryDataStatus = "complete"
-	HistoryDataPartial  HistoryDataStatus = "partial"
-	HistoryDataEmpty    HistoryDataStatus = "empty"
+	APIDataComplete    APIDataStatus = "complete"
+	APIDataPartial     APIDataStatus = "partial"
+	APIDataUnknown     APIDataStatus = "unknown"
+	APIDataUnavailable APIDataStatus = "unavailable"
+	APIDataEmpty       APIDataStatus = "empty"
 )
+
+// IntegrityView is the trust state behind a response: the Runtime hash chain
+// as verified when its rows arrived, and the Portfolio ledger replay
+// (ledger_replay.go). untrusted_from_sequence is the first Runtime row that
+// no financial value reads. Chain is "unavailable" only on /api/status when
+// no verified generation could be read.
+type IntegrityView struct {
+	Chain                 string  `json:"chain"`
+	Ledger                string  `json:"ledger"`
+	EvidenceTailSequence  *int64  `json:"evidence_tail_sequence"`
+	UntrustedFromSequence *int64  `json:"untrusted_from_sequence"`
+	Reason                *string `json:"reason"`
+}
 
 type HistoryRecordCompleteness string
 
@@ -121,17 +141,18 @@ type HistoryRequest struct {
 }
 
 type HistoryMeta struct {
-	SchemaVersion int               `json:"schema_version"`
-	Mode          Mode              `json:"mode"`
-	Range         HistoryRange      `json:"range"`
-	RequestedFrom string            `json:"requested_from"`
-	RequestedTo   string            `json:"requested_to"`
-	AvailableFrom *string           `json:"available_from"`
-	AvailableTo   *string           `json:"available_to"`
-	DataStatus    HistoryDataStatus `json:"data_status"`
-	DataMessage   string            `json:"data_message"`
-	MissingDates  []string          `json:"missing_dates"`
-	UnknownFields []string          `json:"unknown_fields"`
+	SchemaVersion int           `json:"schema_version"`
+	Mode          Mode          `json:"mode"`
+	Range         HistoryRange  `json:"range"`
+	RequestedFrom string        `json:"requested_from"`
+	RequestedTo   string        `json:"requested_to"`
+	AvailableFrom *string       `json:"available_from"`
+	AvailableTo   *string       `json:"available_to"`
+	DataStatus    APIDataStatus `json:"data_status"`
+	DataMessage   string        `json:"data_message"`
+	MissingDates  []string      `json:"missing_dates"`
+	UnknownFields []string      `json:"unknown_fields"`
+	Integrity     IntegrityView `json:"integrity"`
 }
 
 type HistoryBoundsResponse struct {
@@ -175,17 +196,25 @@ type PerformanceMetrics struct {
 	AverageLossTWD              *float64 `json:"average_loss_twd"`
 	RealizedDrawdownTWD         *float64 `json:"realized_drawdown_twd"`
 	MaxRealizedDrawdownTWD      *float64 `json:"max_realized_drawdown_twd"`
+	// The metrics are computed through KnownThroughTradingDate, the last day
+	// before the first unknown one.
+	KnownThroughTradingDate    *string `json:"known_through_trading_date"`
+	FirstUnknownTradingDate    *string `json:"first_unknown_trading_date"`
+	NonPortfolioTradesExcluded *int    `json:"non_portfolio_trades_excluded"`
+	PreLedgerTradesExcluded    *int    `json:"pre_ledger_trades_excluded"`
 }
 
 type PerformancePoint struct {
-	TradingDate                 string            `json:"trading_date"`
-	DataStatus                  HistoryDataStatus `json:"data_status"`
-	RealizedPNLTWD              *float64          `json:"realized_pnl_twd"`
-	FeesTWD                     *float64          `json:"fees_twd"`
-	NetRealizedPNLTWD           *float64          `json:"net_realized_pnl_twd"`
-	CumulativeNetRealizedPNLTWD *float64          `json:"cumulative_net_realized_pnl_twd"`
-	VerifiedTrades              *int              `json:"verified_trades"`
-	PartialRecords              *int              `json:"partial_records"`
+	TradingDate                 string        `json:"trading_date"`
+	DataStatus                  APIDataStatus `json:"data_status"`
+	DayEvidence                 string        `json:"day_evidence"`
+	UnknownReason               *string       `json:"unknown_reason"`
+	RealizedPNLTWD              *float64      `json:"realized_pnl_twd"`
+	FeesTWD                     *float64      `json:"fees_twd"`
+	NetRealizedPNLTWD           *float64      `json:"net_realized_pnl_twd"`
+	CumulativeNetRealizedPNLTWD *float64      `json:"cumulative_net_realized_pnl_twd"`
+	VerifiedTrades              *int          `json:"verified_trades"`
+	PartialRecords              *int          `json:"partial_records"`
 }
 
 type HistoricalTradesResponse struct {
@@ -194,6 +223,8 @@ type HistoricalTradesResponse struct {
 	TotalRecords   *int              `json:"total_records"`
 	VerifiedTrades *int              `json:"verified_trades"`
 	PartialRecords *int              `json:"partial_records"`
+	// UndatedRecords counts rows that no rule dates (they are in no window).
+	UndatedRecords *int `json:"undated_records"`
 }
 
 type HistoricalTrade struct {
@@ -219,12 +250,28 @@ type HistoricalTrade struct {
 	Verified        bool                      `json:"verified"`
 	Source          string                    `json:"source"`
 	UnknownFields   []string                  `json:"unknown_fields"`
+	// Lifecycle is closed, open or observation. A Portfolio round trip
+	// carries its lot's fields; prices are index points (PriceUnit).
+	Lifecycle          string     `json:"lifecycle"`
+	Lane               *string    `json:"lane"`
+	PositionID         *string    `json:"position_id"`
+	EntryTradingDate   *string    `json:"entry_trading_date"`
+	ExitTradingDate    *string    `json:"exit_trading_date"`
+	EntryRecordedAt    *time.Time `json:"entry_recorded_at"`
+	EntryAuthorizedAt  *time.Time `json:"entry_authorized_at"`
+	ExitReason         *string    `json:"exit_reason"`
+	StopPriceTWD       *float64   `json:"stop_price_twd"`
+	PlannedLossTWD     *float64   `json:"planned_loss_twd"`
+	HoldingTradingDays *int       `json:"holding_trading_days"`
+	PriceUnit          *string    `json:"price_unit"`
+	FeeBasis           *string    `json:"fee_basis"`
 }
 
 type HistoricalStrategiesResponse struct {
 	HistoryMeta
 	Strategies             []StrategyPerformance `json:"strategies"`
 	UnknownStrategyRecords *int                  `json:"unknown_strategy_records"`
+	UndatedRecords         *int                  `json:"undated_records"`
 	Library                []StrategyProfile     `json:"library"`
 	Research               ResearchView          `json:"research"`
 }
@@ -309,7 +356,7 @@ type StrategyPoint struct {
 
 type HistoricalDayResponse struct {
 	ResponseMeta
-	DataStatus   HistoryDataStatus               `json:"data_status"`
+	DataStatus   APIDataStatus                   `json:"data_status"`
 	DataMessage  string                          `json:"data_message"`
 	Today        TodayResponse                   `json:"today"`
 	Position     PositionResponse                `json:"position"`
@@ -395,11 +442,12 @@ type SessionPricePoint struct {
 }
 
 type ResponseMeta struct {
-	SchemaVersion int        `json:"schema_version"`
-	Mode          Mode       `json:"mode"`
-	TradingDate   string     `json:"trading_date"`
-	UnknownFields []string   `json:"unknown_fields"`
-	EvidenceAsOf  *time.Time `json:"evidence_as_of"`
+	SchemaVersion int           `json:"schema_version"`
+	Mode          Mode          `json:"mode"`
+	TradingDate   string        `json:"trading_date"`
+	UnknownFields []string      `json:"unknown_fields"`
+	EvidenceAsOf  *time.Time    `json:"evidence_as_of"`
+	Integrity     IntegrityView `json:"integrity"`
 }
 
 type TodayStatus string
@@ -533,6 +581,8 @@ type TradeView struct {
 	At             time.Time `json:"at"`
 	CycleID        string    `json:"cycle_id"`
 	Source         string    `json:"source"`
+	// portfolio marks a trade projected from the Portfolio ledger.
+	portfolio bool
 }
 
 type TradesResponse struct {

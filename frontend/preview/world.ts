@@ -1,17 +1,25 @@
-// Serves the history endpoints from per-date day records the way internal/dashboard/history.go
-// does: every calendar date of a window is a point (weekends and holidays are "empty" and
-// listed as missing), only complete round trips count as trades, and unknown values stay null.
+// Serves the history endpoints from per-date day records the way internal/dashboard does
+// on contract v2: performance lists exchange trading days only, each classified by the
+// Owner day rules (closed, idle_flat, proven_without_marker, in_progress, unknown,
+// pre_ledger, future); only Portfolio round trips count, from the first unknown day on the
+// cumulative values are unknown, and unknown values stay null.
 import type {
-  DailyResearchReview, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
-  HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryDataStatus, HistoryMeta, HistoryRange,
-  PaperSessionObservation, PerformanceMetrics, PerformancePoint, PositionView, ResearchTrial, StrategyPerformance, StrategyProfile,
+  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
+  HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView, LogsResponse,
+  PaperSessionObservation, PerformanceMetrics, PerformancePoint, PortfolioEquityResponse, PortfolioPositionsResponse, PositionView, ResearchTrial,
+  StatusResponse, StrategyPerformance, StrategyProfile,
 } from "../src/types";
-import { addDays, calendarDates, iso, sessionWindow, type Session } from "./market";
+import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
+import { addDays, calendarDates, firstPaperDate, isTradingDate, iso, sessionWindow, type Session } from "./market";
+import { previewEquity, previewLogs, previewPositions, previewStatus } from "./portfolio";
 
 export type SessionEvidence = PaperSessionObservation["evidence"];
 
 export interface DayRecord {
   day: HistoricalDayResponse;
+  // How the trusted 200k model ledger classifies this trading day.
+  evidence: Exclude<DayEvidence, "pre_ledger" | "future">;
+  unknownReason?: string;
   completed: boolean;
   failed: boolean;
   cash: boolean;
@@ -31,37 +39,42 @@ export interface World {
   strategies(query: HistoryQuery): HistoricalStrategiesResponse;
   operations(query: HistoryQuery): HistoricalOperationsResponse;
   session(date: string, session: Session): PaperSessionObservation;
+  positions(): PortfolioPositionsResponse;
+  equity(query: HistoryQuery, maxPoints: number): PortfolioEquityResponse;
+  status(): StatusResponse;
+  logs(limit: number, before?: number, tradingDate?: string): LogsResponse;
 }
 
-export const expectedStages = ["decision", "gap_check", "risk", "order", "fill", "exit", "eod", "reconcile"] as const;
+// internal/dashboard ExpectedTimelineStages.
+export const expectedStages = ["preparation", "decision", "gap_check", "risk", "order", "fill", "exit", "eod", "reconcile"] as const;
 const partialMessage = "部分資料不完整；統計只使用已驗證紀錄";
 const emptyMessage = "這段期間沒有可用資料";
+// The preview's 200k model ledger starts with its first Paper day; earlier days are pre_ledger.
+export const ledgerStart = firstPaperDate;
+export const previewIntegrity: IntegrityView = { chain: "verified", ledger: "verified", evidence_tail_sequence: 4120, untrusted_from_sequence: null, reason: null };
 
-interface Projection { status: HistoryDataStatus; message: string; realized: number | null; fees: number | null; net: number | null; verified: number | null; partial: number | null }
+interface DayClass { date: string; evidence: DayEvidence; reason: string | null; hasEvidence: boolean }
+const known = (day: DayClass) => day.evidence === "closed" || day.evidence === "idle_flat" || day.evidence === "proven_without_marker";
+const isPortfolio = (row: HistoricalTrade) => row.source === "portfolio_ledger";
 
-// history.go projectDay: complete round trips first, then the day's P&L evidence.
-export function projectDay(day: HistoricalDayResponse | undefined, rows: HistoricalTrade[]): Projection {
-  const empty: Projection = { status: "empty", message: emptyMessage, realized: null, fees: null, net: null, verified: null, partial: null };
-  if (!day) return empty;
-  const complete = rows.filter(row => row.completeness === "complete");
-  const partial = rows.length - complete.length;
-  const result: Projection = { ...empty, status: partial > 0 ? "partial" : "complete", message: partial > 0 ? partialMessage : "資料完整", verified: complete.length, partial };
-  const pnl = day.pnl;
-  if (complete.length > 0) {
-    result.realized = complete.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0);
-    result.fees = complete.reduce((sum, row) => sum + (row.fee_twd ?? 0), 0);
-  } else if (pnl.today_realized_pnl_twd !== null && pnl.today_fees_twd !== null) {
-    result.realized = pnl.today_realized_pnl_twd;
-    result.fees = pnl.today_fees_twd;
-    if (pnl.evidence_status === "partial") Object.assign(result, { status: "partial", message: pnl.evidence_message });
-  } else if (partial === 0) {
-    Object.assign(result, { status: "partial", message: "有執行紀錄，但目前沒有足夠的損益證據" });
-  }
-  if (result.realized !== null && result.fees !== null) result.net = result.realized - result.fees;
-  return result;
+// performance_days.go pointDataStatus: a proven day after the first unknown one keeps its
+// own net but not the cumulative, so it is partial.
+function pointStatus(day: DayClass, cascading: boolean): APIDataStatus {
+  if (known(day)) return cascading ? "partial" : "complete";
+  if (day.evidence === "in_progress") return "partial";
+  if (day.evidence === "unknown") return "unknown";
+  if (day.evidence === "pre_ledger") return day.hasEvidence ? "unavailable" : "empty";
+  return "empty";
 }
 
-const tradeTime = (row: HistoricalTrade) => Date.parse(row.exit_at ?? row.entry_at ?? "1970-01-01T00:00:00Z");
+// performance_days.go dayMessage.
+function dayMessage(day: DayClass): string {
+  const messages: Record<DayEvidence, string> = { closed: "交易日已收盤結算", idle_flat: "帳本證明當日沒有部位與交易", proven_without_marker: "缺收盤結算標記，但帳本證明當日已空手",
+    in_progress: "交易日進行中", pre_ledger: "模型帳戶開始記帳前的日子，不列入績效", future: "尚未到這個交易日", unknown: "交易日尚未結算，無法確認當日損益" };
+  return messages[day.evidence];
+}
+
+const tradeTime = (row: HistoricalTrade) => Date.parse(row.exit_at ?? row.entry_at ?? row.entry_recorded_at ?? "1970-01-01T00:00:00Z");
 const newestFirst = (left: HistoricalTrade, right: HistoricalTrade) => tradeTime(right) - tradeTime(left) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0);
 
 function monthsBefore(date: string, months: number): string {
@@ -76,32 +89,69 @@ function validDate(value: string | undefined): value is string {
 export function createWorld(records: DayRecord[], options: { today: string; now: string; latestReview: DailyResearchReview | null; library: StrategyProfile[]; trials: ResearchTrial[] }): World {
   const byDate = new Map(records.map(record => [record.day.trading_date, record]));
   const observed = [...byDate.keys()].sort();
-  const rows = records.flatMap(record => record.day.trades.trades).sort(newestFirst);
+  const rows = records.flatMap(record => record.day.trades.trades).filter((row, index, all) => all.findIndex(other => other.id === row.id) === index).sort(newestFirst);
   const { today } = options;
+
+  // performance_days.go classifyDay, from the day records.
+  function classOf(date: string): DayClass {
+    const record = byDate.get(date);
+    if (date > today) return { date, evidence: "future", reason: null, hasEvidence: false };
+    if (date < ledgerStart) return { date, evidence: "pre_ledger", reason: null, hasEvidence: !!record || rows.some(row => row.trading_date === date) };
+    if (!record) return { date, evidence: "unknown", reason: "day_not_closed", hasEvidence: false };
+    return { date, evidence: record.evidence, reason: record.evidence === "unknown" ? record.unknownReason ?? "day_not_closed" : null, hasEvidence: true };
+  }
+  const classesOf = (dates: string[]) => dates.filter(isTradingDate).map(classOf);
+
+  // round_trips.go: an open lot is in every window ending on or after its entry day, a
+  // closed trip on its exit day, any other row on its trading date.
+  const inWindow = (row: HistoricalTrade, span: { from: string; to: string }) => isPortfolio(row) && row.lifecycle === "open"
+    ? !!row.entry_trading_date && row.entry_trading_date <= span.to
+    : row.trading_date >= span.from && row.trading_date <= span.to;
+  const onDay = (row: HistoricalTrade, date: string) => isPortfolio(row)
+    ? (row.lifecycle === "open" ? !!row.entry_trading_date && row.entry_trading_date <= date : row.entry_trading_date === date || row.exit_trading_date === date)
+    : row.trading_date === date;
+  const undated = rows.filter(row => row.trading_date === "").length;
+
+  // history.go historyMeta: the observed-date meta the Operations route keeps.
+  function observedMeta(range: HistoryRange, from: string, to: string, dates: string[]): HistoryMeta {
+    const missing = dates.filter(date => !byDate.has(date));
+    const anyObserved = dates.length > 0 && missing.length < dates.length;
+    return {
+      schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper", range, requested_from: from, requested_to: to,
+      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
+      data_status: !anyObserved ? "empty" : missing.length ? "partial" : "complete",
+      data_message: !anyObserved ? emptyMessage : missing.length ? partialMessage : "資料完整",
+      missing_dates: missing, unknown_fields: missing.length ? ["history.missing_dates"] : [], integrity: previewIntegrity,
+    };
+  }
+
+  // history.go classifiedMeta: the missing dates are the unknown trading days.
+  function historyMeta(range: HistoryRange, from: string, to: string, classes: DayClass[], partialReasons: string[], anyRows: boolean, extra: string[]): HistoryMeta {
+    const missing = classes.filter(day => day.evidence === "unknown").map(day => day.date);
+    const considered = anyRows || classes.some(day => day.evidence === "unknown" || known(day) || day.evidence === "in_progress" || day.evidence === "pre_ledger" && day.hasEvidence);
+    const partial = missing.length > 0 || partialReasons.length > 0;
+    const unknown = [...extra, ...partialReasons, ...(missing.length ? ["history.missing_dates"] : [])];
+    return {
+      schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper", range, requested_from: from, requested_to: to,
+      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
+      data_status: !considered ? "empty" : partial ? "partial" : "complete",
+      data_message: !considered ? emptyMessage : partial ? partialMessage : "資料完整",
+      missing_dates: missing, unknown_fields: [...new Set(unknown)].sort(), integrity: previewIntegrity,
+    };
+  }
 
   // finalize: the day's own status, and its trade list framed like a one-day history window.
   for (const record of records) {
     const day = record.day;
-    const projection = projectDay(day, day.trades.trades);
-    day.data_status = projection.status;
-    day.data_message = projection.message;
-    const meta = historyMeta("custom", day.trading_date, day.trading_date, [day.trading_date], (projection.partial ?? 0) > 0, []);
-    Object.assign(day.trades, meta, { total_records: day.trades.trades.length, verified_trades: projection.verified, partial_records: projection.partial });
-    if ((projection.partial ?? 0) > 0 && !day.unknown_fields.includes("history.partial_records")) day.unknown_fields.push("history.partial_records");
-  }
-
-  function historyMeta(range: HistoryRange, from: string, to: string, dates: string[], partialRecords: boolean, extra: string[]): HistoryMeta {
-    const missing = dates.filter(date => !byDate.has(date));
-    const anyObserved = dates.length > 0 && missing.length < dates.length;
-    const partial = missing.length > 0 || partialRecords;
-    const unknown = [...extra, ...(missing.length ? ["history.missing_dates"] : []), ...(partialRecords ? ["history.partial_records"] : [])];
-    return {
-      schema_version: 1, mode: "paper", range, requested_from: from, requested_to: to,
-      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
-      data_status: !anyObserved ? "empty" : partial ? "partial" : "complete",
-      data_message: !anyObserved ? emptyMessage : partial ? partialMessage : "資料完整",
-      missing_dates: missing, unknown_fields: [...new Set(unknown)],
-    };
+    const date = day.trading_date;
+    const dayClass = classOf(date);
+    day.data_status = pointStatus(dayClass, false);
+    day.data_message = dayMessage(dayClass);
+    day.trades.trades = rows.filter(row => onDay(row, date));
+    const partial = day.trades.trades.filter(row => row.completeness !== "complete").length;
+    const meta = historyMeta("custom", date, date, classesOf([date]), partial ? ["history.partial_records"] : [], day.trades.trades.length > 0, []);
+    Object.assign(day.trades, meta, { total_records: day.trades.trades.length, verified_trades: day.trades.trades.length - partial, partial_records: partial, undated_records: undated });
+    if (partial > 0 && !day.unknown_fields.includes("history.partial_records")) day.unknown_fields.push("history.partial_records");
   }
 
   function window(query: HistoryQuery): { range: HistoryRange; from: string; to: string; dates: string[] } {
@@ -120,66 +170,77 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
   }
 
   const matches = (row: HistoricalTrade, query: HistoryQuery) => !query.strategyID || row.strategy_id === query.strategyID;
-  const inWindow = (date: string, span: { from: string; to: string }) => date >= span.from && date <= span.to;
   const page = <T,>(items: T[], query: HistoryQuery) => {
     const limit = Math.min(query.limit && query.limit > 0 ? query.limit : 100, 500);
     const offset = Math.min(Math.max(query.offset ?? 0, 0), items.length);
     return items.slice(offset, offset + limit);
   };
-  const dayRows = (date: string, query: HistoryQuery) => rows.filter(row => row.trading_date === date && matches(row, query));
 
-  return {
-    day: (date) => byDate.get(date)?.day ?? emptyDay(date, options.latestReview, historyMeta("custom", date, date, [date], false, [])),
+  const world: World = {
+    day: (date) => byDate.get(date)?.day ?? emptyDay(date, options.latestReview, isTradingDate(date) ? classOf(date) : null,
+      historyMeta("custom", date, date, classesOf([date]), [], false, [])),
 
     performance(query) {
       const span = window(query);
+      const classes = classesOf(span.dates);
+      const windowRows = rows.filter(row => inWindow(row, span) && matches(row, query));
+      const exits = new Map<string, HistoricalTrade[]>();
+      let nonPortfolio = 0, preLedger = 0;
+      for (const row of windowRows) {
+        if (!isPortfolio(row)) { if (row.trading_date < ledgerStart) preLedger++; else nonPortfolio++; continue; }
+        if (row.lifecycle === "closed" && row.completeness === "complete") exits.set(row.trading_date, [...(exits.get(row.trading_date) ?? []), row]);
+      }
       const points: PerformancePoint[] = [];
       const observations = { observed_days: 0, completed_days: 0, failed_days: 0, cash_days: 0, known_pnl_days: 0 };
-      let verified = 0, partial = 0, realized = 0, fees = 0, cumulative = 0, knownDays = 0, partialDays = false;
-      for (const date of span.dates) {
-        const record = byDate.get(date);
-        const projection = projectDay(record?.day, dayRows(date, query));
+      let cascading = false, cumulative = 0, knownThrough: string | null = null, firstUnknown: string | null = null;
+      for (const day of classes) {
+        if (day.evidence === "unknown" && !cascading) { cascading = true; firstUnknown = day.date; }
+        const point: PerformancePoint = { trading_date: day.date, data_status: pointStatus(day, cascading), day_evidence: day.evidence, unknown_reason: day.reason,
+          realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: null, verified_trades: null, partial_records: null };
+        if (known(day)) {
+          const trips = exits.get(day.date) ?? [];
+          const realized = trips.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0);
+          const fees = trips.reduce((sum, row) => sum + (row.fee_twd ?? 0), 0);
+          Object.assign(point, { realized_pnl_twd: realized, fees_twd: fees, net_realized_pnl_twd: realized - fees, verified_trades: trips.length, partial_records: 0 });
+          if (!cascading) { cumulative += realized - fees; point.cumulative_net_realized_pnl_twd = cumulative; knownThrough = day.date; }
+          observations.known_pnl_days++;
+        }
+        const record = byDate.get(day.date);
         if (record) {
           observations.observed_days++;
           if (record.completed) observations.completed_days++;
           else if (record.failed) observations.failed_days++;
           if (record.cash) observations.cash_days++;
-          if (projection.net !== null) observations.known_pnl_days++;
         }
-        partialDays ||= projection.status === "partial";
-        verified += projection.verified ?? 0;
-        partial += projection.partial ?? 0;
-        if (projection.realized !== null) { knownDays++; realized += projection.realized; }
-        fees += projection.fees ?? 0;
-        if (projection.net !== null) cumulative += projection.net;
-        points.push({ trading_date: date, data_status: projection.status, realized_pnl_twd: projection.realized, fees_twd: projection.fees,
-          net_realized_pnl_twd: projection.net, cumulative_net_realized_pnl_twd: projection.net === null ? null : cumulative,
-          verified_trades: projection.verified, partial_records: projection.partial });
+        points.push(point);
       }
-      const windowRows = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
-      const metrics = performanceMetrics(points, windowRows, verified, partial, realized, fees, knownDays === span.dates.length && span.dates.length > 0);
+      const prefix = knownThrough === null ? [] : [...exits.entries()].filter(([date]) => date <= knownThrough!).flatMap(([, trips]) => trips);
+      const partialRecords = windowRows.filter(row => isPortfolio(row) && row.completeness !== "complete").length;
+      const metrics = performanceMetrics(points, prefix, partialRecords, knownThrough !== null);
+      Object.assign(metrics, { known_through_trading_date: knownThrough, first_unknown_trading_date: firstUnknown, non_portfolio_trades_excluded: nonPortfolio, pre_ledger_trades_excluded: preLedger });
       const position: PositionView | undefined = span.to === today ? byDate.get(today)?.day.position.position : undefined;
       if (position && position.contracts !== null && position.unrealized_pnl_twd !== null) metrics.current_unrealized_pnl_twd = position.unrealized_pnl_twd;
       const unknown = ["performance.account_equity_twd", "performance.return_pct", "performance.sharpe", "performance.max_drawdown_twd",
         ...(["realized_pnl_twd", "fees_twd", "net_realized_pnl_twd", "current_unrealized_pnl_twd", "win_rate", "profit_factor", "average_win_twd", "average_loss_twd", "realized_drawdown_twd"] as const)
-          .filter(key => metrics[key] === null).map(key => "performance." + key)];
-      return { ...historyMeta(span.range, span.from, span.to, span.dates, partial > 0 || partialDays, unknown), metrics, daily: points, observations };
+          .filter(key => metrics[key] === null).map(key => "performance." + key), ...(firstUnknown ? ["performance.after_first_unknown_trading_date"] : [])];
+      const preLedgerEvidence = classes.some(day => day.evidence === "pre_ledger" && day.hasEvidence);
+      const reasons = [...(preLedgerEvidence || preLedger ? ["performance.pre_ledger_trades_excluded"] : []), ...(nonPortfolio ? ["performance.non_portfolio_trades_excluded"] : [])];
+      return { ...historyMeta(span.range, span.from, span.to, classes, reasons, windowRows.length > 0, unknown), metrics, daily: points, observations };
     },
 
     trades(query) {
       const span = window(query);
-      const filtered = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
+      const filtered = rows.filter(row => inWindow(row, span) && matches(row, query));
       const visible = page(filtered, query);
       const partial = filtered.filter(row => row.completeness !== "complete").length;
-      const partialDays = partial > 0 || span.dates.some(date => projectDay(byDate.get(date)?.day, dayRows(date, query)).status === "partial");
-      const meta = historyMeta(span.range, span.from, span.to, span.dates, partialDays, visible.flatMap(row => row.unknown_fields));
-      const known = span.dates.length > 0 && meta.data_status !== "empty";
-      return { ...meta, trades: visible, total_records: known ? filtered.length : null, verified_trades: known ? filtered.length - partial : null, partial_records: known ? partial : null };
+      const meta = historyMeta(span.range, span.from, span.to, classesOf(span.dates), partial ? ["history.partial_records"] : [], filtered.length > 0, visible.flatMap(row => row.unknown_fields));
+      const counted = span.dates.length > 0 && meta.data_status !== "empty";
+      return { ...meta, trades: visible, total_records: counted ? filtered.length : null, verified_trades: counted ? filtered.length - partial : null, partial_records: counted ? partial : null, undated_records: undated };
     },
 
     strategies(query) {
       const span = window(query);
-      const windowRows = rows.filter(row => inWindow(row.trading_date, span) && matches(row, query));
+      const windowRows = rows.filter(row => inWindow(row, span) && matches(row, query));
       const groups = new Map<string, { id: string; version: string | null; usage: number; lastUsedAt: string | null; trades: HistoricalTrade[] }>();
       const group = (id: string, version: string | null) => {
         const key = id + "\u0000" + (version ?? "");
@@ -201,11 +262,10 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
         if (at && (!entry.lastUsedAt || Date.parse(at) > Date.parse(entry.lastUsedAt))) entry.lastUsedAt = at;
       }
       const strategies: StrategyPerformance[] = [...groups.entries()].sort(([left], [right]) => (left < right ? -1 : 1)).map(([, entry]) => strategyPerformance(entry));
-      const partialDays = windowRows.some(row => row.completeness !== "complete") || unknownStrategy > 0
-        || span.dates.some(date => projectDay(byDate.get(date)?.day, dayRows(date, query)).status === "partial");
-      const meta = historyMeta(span.range, span.from, span.to, span.dates, partialDays,
+      const partialRows = windowRows.some(row => row.completeness !== "complete") || unknownStrategy > 0;
+      const meta = historyMeta(span.range, span.from, span.to, classesOf(span.dates), partialRows ? ["history.partial_records"] : [], windowRows.length > 0 || groups.size > 0,
         ["strategies.account_equity_twd", "strategies.formal_drawdown_twd", ...(unknownStrategy ? ["strategies.unknown_strategy"] : [])]);
-      return { ...meta, strategies, unknown_strategy_records: meta.data_status === "empty" ? null : unknownStrategy, library: options.library,
+      return { ...meta, strategies, unknown_strategy_records: meta.data_status === "empty" ? null : unknownStrategy, undated_records: undated, library: options.library,
         research: { status: "available", total_records: options.trials.length, trials: options.trials } };
     },
 
@@ -217,7 +277,7 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
         ...(event.error_code ? { error_code: event.error_code } : {}), at: event.at, source: event.source,
       })));
       events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
-      const meta = historyMeta(span.range, span.from, span.to, span.dates, false, []);
+      const meta = observedMeta(span.range, span.from, span.to, span.dates);
       return { ...meta, events: page(events, query), total_records: meta.data_status !== "empty" && span.dates.length > 0 ? events.length : null };
     },
 
@@ -227,7 +287,14 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
       return { evidence, outcome: "unknown", schedule_state: "unknown", services_completed: false, account_reconciled: false, full_cycle_completed: false,
         unknowns: byDate.has(date) ? ["fresh_host_snapshot"] : ["review_binding"], transaction_authority: false, live_effect: "none" };
     },
+
+    // The Phase 2a routes (portfolio.ts); the status clock is the preview's trading day.
+    positions: () => previewPositions(byDate.get(today)?.day, options.now),
+    equity: (query, maxPoints) => previewEquity(world.performance(query), options.now, maxPoints),
+    status: () => previewStatus(today, options.now, world.operations({ range: "today", limit: 500 })),
+    logs: (limit, before, tradingDate) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate),
   };
+  return world;
 }
 
 function notObserved(date: string, session: Session, now: string): SessionEvidence {
@@ -247,17 +314,21 @@ function humanStatus(status: string): string {
 
 const netOf = (row: HistoricalTrade) => (row.realized_pnl_twd === null || row.fee_twd === null ? null : row.realized_pnl_twd - row.fee_twd);
 
-// history.go performanceMetrics and realizedDrawdownFromPoints.
-function performanceMetrics(points: PerformancePoint[], trades: HistoricalTrade[], verified: number, partial: number, realized: number, fees: number, allDaysKnown: boolean): PerformanceMetrics {
+// history.go knownPrefixMetrics and realizedDrawdownFromPoints: the metrics of the known
+// prefix of a window (no metric without a known day).
+function performanceMetrics(points: PerformancePoint[], trades: HistoricalTrade[], partial: number, anyKnown: boolean): PerformanceMetrics {
   const metrics: PerformanceMetrics = { realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_realized_pnl_twd: null, cumulative_fees_twd: null,
     cumulative_net_realized_pnl_twd: null, current_unrealized_pnl_twd: null, total_trades: null, verified_trades: null, partial_records: null, winning_trades: null,
-    losing_trades: null, flat_trades: null, win_rate: null, profit_factor: null, average_win_twd: null, average_loss_twd: null, realized_drawdown_twd: null, max_realized_drawdown_twd: null };
-  if (verified + partial === 0 && !allDaysKnown) return metrics;
-  const nets = trades.filter(row => row.completeness === "complete").map(netOf).filter((value): value is number => value !== null);
+    losing_trades: null, flat_trades: null, win_rate: null, profit_factor: null, average_win_twd: null, average_loss_twd: null, realized_drawdown_twd: null, max_realized_drawdown_twd: null,
+    known_through_trading_date: null, first_unknown_trading_date: null, non_portfolio_trades_excluded: null, pre_ledger_trades_excluded: null };
+  if (!anyKnown) return metrics;
+  const verified = trades.length;
+  const realized = trades.reduce((sum, row) => sum + (row.realized_pnl_twd ?? 0), 0);
+  const fees = trades.reduce((sum, row) => sum + (row.fee_twd ?? 0), 0);
+  const nets = trades.map(netOf).filter((value): value is number => value !== null);
   const wins = nets.filter(value => value > 0);
   const losses = nets.filter(value => value < 0);
   Object.assign(metrics, { total_trades: verified, verified_trades: verified, partial_records: partial, winning_trades: wins.length, losing_trades: losses.length, flat_trades: nets.length - wins.length - losses.length });
-  if (verified === 0 && !allDaysKnown) return metrics;
   Object.assign(metrics, { realized_pnl_twd: realized, fees_twd: fees, net_realized_pnl_twd: realized - fees, cumulative_realized_pnl_twd: realized, cumulative_fees_twd: fees, cumulative_net_realized_pnl_twd: realized - fees });
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
   if (verified > 0) {
@@ -305,8 +376,8 @@ function strategyPerformance(entry: { id: string; version: string | null; usage:
 }
 
 // A date with no saved evidence (weekend, holiday, before Paper, or no record): everything unknown.
-function emptyDay(date: string, latestReview: DailyResearchReview | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
-  const meta = { schema_version: 1, mode: "paper" as const, trading_date: date, evidence_as_of: null };
+function emptyDay(date: string, latestReview: DailyResearchReview | null, dayClass: DayClass | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
+  const meta = { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper" as const, trading_date: date, evidence_as_of: null, integrity: previewIntegrity };
   const position: PositionView = { product: null, contract: null, direction: null, contracts: null, entry_price_twd: null, current_price_twd: null,
     unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, verified: false, source: "unknown" };
   const system = { status: "warning" as const, reasons: ["position_observation_unavailable", "pnl_observation_unavailable"] };
@@ -314,14 +385,14 @@ function emptyDay(date: string, latestReview: DailyResearchReview | null, trades
   const sessionUnknown = ["position.contracts", "session.state", "session.strategy", "session.eod_flat_at", "session.price_series"];
   return {
     ...meta, unknown_fields: ["position.contracts", ...pnlUnknown, ...sessionUnknown.slice(1), "history.day"],
-    data_status: "empty", data_message: emptyMessage, review: null, latest_review: latestReview,
+    data_status: dayClass ? pointStatus(dayClass, false) : "empty", data_message: dayClass ? dayMessage(dayClass) : "非交易日", review: null, latest_review: latestReview,
     today: { ...meta, unknown_fields: ["position.contracts"], status: null, status_source: "unknown", selection: null, position, system_status: system,
       execution: { message: "尚無完整執行結果", failed_stage: null, error_code: null, as_of: null }, advice: null },
     position: { ...meta, unknown_fields: ["position.contracts"], position },
     pnl: { ...meta, unknown_fields: pnlUnknown, today_realized_pnl_twd: null, cumulative_realized_pnl_twd: null, today_fees_twd: null, cumulative_fees_twd: null,
       today_net_pnl_twd: null, cumulative_pnl_twd: null, current_unrealized_pnl_twd: null, as_of: null, evidence_status: "unavailable",
       evidence_message: "尚未取得可核對的損益 Evidence", source: "unknown" },
-    trades: { ...tradesMeta, trades: [], total_records: null, verified_trades: null, partial_records: null },
+    trades: { ...tradesMeta, trades: [], total_records: null, verified_trades: null, partial_records: null, undated_records: null },
     timeline: { ...meta, unknown_fields: [], expected_stages: [...expectedStages], missing_stages: [...expectedStages], events: [] },
     system_status: { ...meta, unknown_fields: [], ...system },
     session: { state: null, strategy: null, position, today_realized_pnl_twd: null, today_fees_twd: null, holding_since: null, eod_flat_at: null,

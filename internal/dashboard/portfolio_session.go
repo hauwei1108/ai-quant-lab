@@ -2,17 +2,13 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"os"
 	"path/filepath"
 	"regexp"
-	"time"
+	"strconv"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
-	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
 type PaperSessionQuery interface {
@@ -28,29 +24,17 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return paperday.PortfolioSessionObservation{}, ErrInvalidConfig
 	}
 	now := r.now().In(taipei)
-	year := now.Format("2006")
-	if day != "" {
-		resolved, err := r.resolveTradingDate(day)
-		if err != nil {
-			return paperday.PortfolioSessionObservation{}, err
-		}
-		day = resolved
-		year = day[:4]
-	}
-	calendar, err := tradingcalendar.Load(filepath.Join(r.repositoryRoot, "rules/calendars/taifex-"+year+".json"))
+	// The default day is the current cycle trading day; the calendar is the
+	// Reader's, loaded once (trading_day.go).
+	resolved, _, err := r.resolveTradingDay(day)
 	if err != nil {
-		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
+		return paperday.PortfolioSessionObservation{}, err
 	}
-	if day == "" {
-		if session == "night" {
-			date, err := calendar.ExchangeTradingDateAt(now, "night")
-			if err != nil {
-				return paperday.PortfolioSessionObservation{}, ErrInvalidTradingDate
-			}
-			day = date.Format(time.DateOnly)
-		} else {
-			day = now.Format(time.DateOnly)
-		}
+	day = resolved
+	year, _ := strconv.Atoi(day[:4])
+	calendar, found := r.calendars.calendar(year)
+	if !found {
+		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
 	}
 	unknown := func(code string) (paperday.PortfolioSessionObservation, error) {
 		return paperday.ObservePortfolioSession(now, opsruntime.PortfolioSessionEvidence{TradingDate: day, Session: session, ObservedAt: now, SelectionAction: "not_observed", CashCategory: "unknown", DecisionReason: "not_observed", Unknowns: []string{code}, LiveEffect: "none"}, nil), nil
@@ -73,31 +57,13 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return unknown("review_binding")
 	}
 	if binding.ReleaseID == "" {
-		path := filepath.Join(filepath.Dir(r.runtimeDBPath), "agent-paper-runtime-context.json")
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 128*1024 {
+		current := r.contextCache.read(r.runtimeDBPath)
+		if !current.bound {
 			return unknown("active_program_binding")
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return unknown("active_program_binding")
-		}
-		raw, err := io.ReadAll(io.LimitReader(f, 128*1024+1))
-		_ = f.Close()
-		if err != nil || len(raw) > 128*1024 {
-			return unknown("active_program_binding")
-		}
-		var current struct {
-			Release string `json:"operational_release_id"`
-			Image   string `json:"exact_image_digest"`
-			Mode    string `json:"mode"`
-		}
-		if json.Unmarshal(raw, &current) != nil || !observedReleaseID.MatchString(current.Release) || current.Mode != "paper" {
-			return unknown("active_program_binding")
-		}
-		programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.Release+"-portfolio-program.json")
-		program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.Image, now)
-		if err != nil || program.OperationalReleaseID != current.Release {
+		programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
+		program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
+		if err != nil || program.OperationalReleaseID != current.releaseID {
 			return unknown("active_program_binding")
 		}
 		binding = opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}

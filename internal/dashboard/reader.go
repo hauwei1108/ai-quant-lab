@@ -38,8 +38,11 @@ type Reader struct {
 	configurationGone  bool
 	mode               Mode
 	now                func() time.Time
-	closeOnce          sync.Once
-	closeErr           error
+	// calendars are the yearly TAIFEX calendars under repositoryRoot, loaded
+	// once when the Reader opens (trading_day.go).
+	calendars calendarSet
+	closeOnce sync.Once
+	closeErr  error
 	// evidenceSlots is the single Evidence slot. Generation builds,
 	// revalidation and /paper/session (whose opsruntime observation reads and
 	// verifies the whole chain) take it, so at most one of them reads the
@@ -63,6 +66,8 @@ type Reader struct {
 	// warmed is closed when the warm-up LazyReader started has ended (nil
 	// without one).
 	warmed chan struct{}
+	// contextCache is the decoded runtime context file (runtime_context.go).
+	contextCache *runtimeContextCache
 	// referenceEvidence is set only by tests: it replaces the acquisition with
 	// the reference that reads and keeps every row (evidence_reference_test.go).
 	referenceEvidence func(ctx context.Context, tradingDate string) (evidenceSnapshot, error)
@@ -110,7 +115,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if routes == nil {
 		routes = make(chan struct{}, evidenceRouteSlots)
 	}
-	reader := &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: slots, routeSlots: routes}
+	reader := &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, calendars: loadCalendarSet(config.RepositoryRoot), evidenceSlots: slots, routeSlots: routes}
 	// Both handles must have opened the file that was stat'ed: a file renamed
 	// over the path in between is caught here, and every request repeats the
 	// check (Reader.replaced).
@@ -127,6 +132,10 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	reader.cache = config.evidenceCache
 	if reader.cache == nil {
 		reader.cache = newEvidenceCache(slots, nil)
+	}
+	reader.contextCache = config.contextCache
+	if reader.contextCache == nil {
+		reader.contextCache = &runtimeContextCache{}
 	}
 	reader.background.start()
 	if strings.TrimSpace(config.OperationLogDBPath) != "" {
@@ -363,6 +372,16 @@ type dashboardData struct {
 	selection *SelectionSummary
 	position  positionEvidence
 	agent     agentData
+	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
+	// its trust state. now, currentDay and calendars place the date against
+	// the cycle trading day; calendarUnavailable marks a date defaulted to the
+	// civil date because the calendar could not resolve the cycle day.
+	ledger              *ledgerFold
+	integrity           IntegrityView
+	now                 time.Time
+	currentDay          string
+	calendars           *calendarSet
+	calendarUnavailable bool
 }
 
 // evidenceSnapshot is one request's fixed-mode, read-only Evidence
@@ -383,6 +402,18 @@ type evidenceSnapshot struct {
 	openAlerts         int
 	audits             auditData
 	operationAvailable bool
+	// fold is the source's trusted Portfolio ledger fold and integrity its
+	// trust state; now is the request's clock, currentDay the cycle trading
+	// day at now (the civil date when calendarUnavailable), calendars the
+	// Reader's calendar set and runtimeDBPath the Runtime store, next to
+	// which the Trial context lives.
+	fold                *ledgerFold
+	integrity           IntegrityView
+	now                 time.Time
+	currentDay          string
+	calendarUnavailable bool
+	calendars           *calendarSet
+	runtimeDBPath       string
 }
 
 // load holds an Evidence route slot until the caller calls release, so the
@@ -401,7 +432,7 @@ func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool)
 	if ctx == nil {
 		return dashboardData{}, nil, ErrInvalidConfig
 	}
-	date, err := r.resolveTradingDate(tradingDate)
+	date, calendarUnavailable, err := r.resolveTradingDay(tradingDate)
 	if err != nil {
 		return dashboardData{}, nil, err
 	}
@@ -429,6 +460,7 @@ func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool)
 	if err = ctx.Err(); err != nil {
 		return dashboardData{}, nil, err
 	}
+	data.calendarUnavailable = calendarUnavailable
 	handedOff = true
 	return data, release, nil
 }
@@ -459,7 +491,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		}
 		return snapshot, release, nil
 	}
-	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, false)
+	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, acquireForRequest)
 	if err != nil {
 		return evidenceSnapshot{}, nil, err
 	}
@@ -486,7 +518,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 	var operationAvailable bool
 	var operationWarnings []string
 	if tradingDate == "" {
-		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, false)
+		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, acquireForRequest)
 		if err != nil {
 			return evidenceSnapshot{}, nil, err
 		}
@@ -494,9 +526,9 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		source = generationSource{reader: r, runtime: gen, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
-		operations, available, warnings := r.dayOperations(ctx, tradingDate)
-		source = newDailySource(r, gen, tradingDate, operations)
-		operationAvailable, operationWarnings = available, warnings
+		read := r.dayOperations(ctx, tradingDate)
+		source = newDailySource(r, gen, tradingDate, read.events, read.sessionRows[tradingDate], read.stray)
+		operationAvailable, operationWarnings = read.available, read.warnings
 	}
 	releaseRoute, err := r.acquireRoute(ctx)
 	if err != nil {
@@ -571,39 +603,95 @@ func (r *Reader) assembleSnapshot(ctx context.Context, source evidenceSource, ch
 		return evidenceSnapshot{}, err
 	}
 	warnings = append(warnings, auditWarnings...)
+	now := r.now()
+	currentDay, calendarUnavailable := r.cycleDayAt(now)
+	fold := source.ledger()
 	return evidenceSnapshot{
-		ctx:                ctx,
-		cache:              &projectionCache{days: map[string]dashboardData{}},
-		mode:               r.mode,
-		repositoryRoot:     r.repositoryRoot,
-		source:             source,
-		runtimeChainValid:  chainValid,
-		warnings:           uniqueStrings(warnings),
-		cycles:             mutable.cycles,
-		schedules:          mutable.schedules,
-		openAlerts:         mutable.openAlerts,
-		audits:             audits,
-		operationAvailable: operationAvailable,
+		ctx:                 ctx,
+		cache:               &projectionCache{days: map[string]dashboardData{}},
+		mode:                r.mode,
+		repositoryRoot:      r.repositoryRoot,
+		source:              source,
+		runtimeChainValid:   chainValid,
+		warnings:            uniqueStrings(warnings),
+		cycles:              mutable.cycles,
+		schedules:           mutable.schedules,
+		openAlerts:          mutable.openAlerts,
+		audits:              audits,
+		operationAvailable:  operationAvailable,
+		fold:                fold,
+		integrity:           integrityView(chainValid, fold, source.tailSequence()),
+		now:                 now,
+		currentDay:          currentDay,
+		calendarUnavailable: calendarUnavailable,
+		calendars:           &r.calendars,
+		runtimeDBPath:       r.runtimeDBPath,
 	}, nil
 }
 
+// integrityView is the trust state of an acquisition.
+func integrityView(chainValid bool, fold *ledgerFold, tail int64) IntegrityView {
+	view := IntegrityView{Chain: "verified", Ledger: "verified"}
+	if !chainValid {
+		view.Chain = "untrusted"
+	}
+	if tail > 0 {
+		view.EvidenceTailSequence = &tail
+	}
+	switch {
+	case fold != nil && fold.cut != nil:
+		seq, reason := fold.cut.seq, fold.cut.reason
+		view.Ledger, view.UntrustedFromSequence, view.Reason = "untrusted", &seq, &reason
+	case fold == nil || fold.trustedRows == 0:
+		view.Ledger = "unavailable"
+	}
+	return view
+}
+
+// cycleDayAt is the cycle trading day at now, or now's civil date with
+// calendarUnavailable when the calendar cannot resolve it.
+func (r *Reader) cycleDayAt(now time.Time) (string, bool) {
+	if now.IsZero() {
+		return "", true
+	}
+	if day, err := r.calendars.currentCycleDay(now); err == nil {
+		return day, false
+	}
+	return now.In(taipei).Format(time.DateOnly), true
+}
+
 func (r *Reader) resolveTradingDate(value string) (string, error) {
+	date, _, err := r.resolveTradingDay(value)
+	return date, err
+}
+
+// resolveTradingDay validates a requested trading date; an empty one is the
+// current cycle trading day, or the civil date with calendarUnavailable set
+// when the calendar cannot resolve it.
+func (r *Reader) resolveTradingDay(value string) (string, bool, error) {
+	calendarUnavailable := false
 	if strings.TrimSpace(value) == "" {
 		now := r.now()
 		if now.IsZero() {
-			return "", ErrInvalidTradingDate
+			return "", false, ErrInvalidTradingDate
 		}
-		value = now.In(taipei).Format(time.DateOnly)
+		value, calendarUnavailable = r.cycleDayAt(now)
 	}
 	parsed, err := time.Parse(time.DateOnly, value)
 	if err != nil || parsed.Format(time.DateOnly) != value {
-		return "", ErrInvalidTradingDate
+		return "", false, ErrInvalidTradingDate
 	}
-	return value, nil
+	return value, calendarUnavailable, nil
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf()}
+	if d.calendarUnavailable {
+		unknown = append(unknown, "trading_date.calendar_unavailable")
+	}
+	if d.agent.portfolioUntrusted {
+		unknown = append(unknown, "portfolio.ledger_integrity")
+	}
+	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf(), Integrity: d.integrity}
 }
 
 func (d dashboardData) latestCycleID() string {
@@ -714,6 +802,9 @@ func (d dashboardData) choosePosition() positionEvidence {
 		}
 	}
 	for _, candidate := range d.agent.positions {
+		if candidate.portfolio {
+			candidate = d.withPortfolioMark(candidate)
+		}
 		key := positionKey(candidate)
 		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 	}
@@ -743,6 +834,30 @@ func (d dashboardData) choosePosition() positionEvidence {
 		return selected
 	}
 	return positionEvidence{source: "unknown", conflict: active > 1}
+}
+
+// portfolioMark is the account mark of the Portfolio book folded through the
+// requested date, at the end of that cycle day (markForDate); found is false
+// without a Portfolio book.
+func (d dashboardData) portfolioMark() (markState, bool) {
+	portfolio := d.agent.portfolioPNL
+	if portfolio == nil {
+		return "", false
+	}
+	return markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account), true
+}
+
+// withPortfolioMark withholds the Portfolio position's unrealized P&L when
+// the book's mark does not prove it, as pnl() does: the value is unknown and
+// the position is not verified.
+func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvidence {
+	if mark, found := d.portfolioMark(); !found || markValueKnown(mark) {
+		return position
+	}
+	position.unrealized = nil
+	position.verified = false
+	position.markUnknown = true
+	return position
 }
 
 func positionKey(value positionEvidence) string {
@@ -959,25 +1074,52 @@ func (d dashboardData) pnl() pnlData {
 			}
 		}
 	}
+	if d.agent.portfolioUntrusted {
+		// On or after the ledger trust cutoff no Portfolio value is proven, and
+		// no other source stands in for it.
+		return pnlData{evidenceStatus: "unavailable", evidenceMessage: "Portfolio 帳本完整性未通過驗證，無法確認本交易日損益", source: "portfolio_ledger", unknown: []string{"portfolio.ledger_integrity"}}
+	}
 	if d.agent.portfolioPNL != nil && (d.agent.portfolioPNL.currentDayObserved || !hasCurrentReport && result.todayRealized == nil && result.todayFees == nil) {
 		portfolio := d.agent.portfolioPNL
 		result.todayRealized, result.todayFees, result.todayNet = nil, nil, nil
 		if portfolio.currentDayObserved {
-			result.todayRealized = float64Ptr(portfolio.todayRealized)
-			result.todayFees = float64Ptr(portfolio.todayFees)
-			result.todayNet = portfolio.todayNet
+			// Today's realized P&L is the trips whose exit (close intent) day is
+			// the date.
+			realized, fees := d.portfolioExitsOn(d.tradingDate)
+			result.todayRealized = float64Ptr(realized)
+			result.todayFees = float64Ptr(fees)
 		}
 		result.cumulativeRealized = float64Ptr(portfolio.cumulativeRealized)
 		result.cumulativeFees = float64Ptr(portfolio.cumulativeFees)
 		result.currentUnrealized = portfolio.unrealized
 		result.cumulative = portfolio.cumulativeNet
+		if portfolio.currentDayObserved && portfolio.cumulativeNet != nil {
+			baseline := portfolio.baseline
+			if baseline == nil && d.ledger != nil && d.ledger.rev1 != nil && d.ledger.rev1.cycleDay == d.tradingDate {
+				value := d.ledger.rev1.realized
+				baseline = &value
+			}
+			if baseline != nil {
+				result.todayNet = float64Ptr(*portfolio.cumulativeNet - *baseline)
+			} else {
+				result.unknown = append(result.unknown, "pnl.today_net_baseline")
+			}
+		}
+		if mark, _ := d.portfolioMark(); !markValueKnown(mark) {
+			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
+			if portfolio.pending {
+				result.unknown = append(result.unknown, "pnl.pending_order")
+			} else {
+				result.unknown = append(result.unknown, "pnl.unrealized_mark")
+			}
+		}
 		result.asOf = portfolio.asOf
 		result.source = "portfolio_ledger"
 		switch {
 		case !portfolio.currentDayObserved:
 			result.evidenceStatus = "unavailable"
 			result.evidenceMessage = "此交易日尚無已保存的 Portfolio 帳本事件"
-		case !portfolio.currentDayCompleted || portfolio.todayNet == nil:
+		case !portfolio.currentDayCompleted || result.todayNet == nil:
 			result.evidenceStatus = "partial"
 			result.evidenceMessage = "Portfolio 帳本已有本日紀錄，但交易日終態或核對後淨損益尚未齊全"
 		default:
@@ -986,6 +1128,21 @@ func (d dashboardData) pnl() pnlData {
 		}
 	}
 	return result
+}
+
+// portfolioExitsOn sums the trusted round trips whose exit day is date.
+func (d dashboardData) portfolioExitsOn(date string) (float64, float64) {
+	realized, fees := 0.0, 0.0
+	if d.ledger == nil {
+		return realized, fees
+	}
+	for index := range d.ledger.trips {
+		if trip := &d.ledger.trips[index]; trip.exitDay == date {
+			realized += trip.realized
+			fees += trip.fee
+		}
+	}
+	return realized, fees
 }
 
 func (d dashboardData) observedFillUnmatched() bool {
@@ -1061,6 +1218,9 @@ func positionUnknownFields(p positionEvidence) []string {
 		return []string{"position"}
 	}
 	unknown := []string{}
+	if p.markUnknown {
+		unknown = append(unknown, "position.unrealized_mark")
+	}
 	if p.product == nil {
 		unknown = append(unknown, "position.product")
 	}
@@ -1096,10 +1256,12 @@ type pnlData struct {
 	evidenceStatus                    string
 	evidenceMessage                   string
 	source                            string
+	// unknown names why a value is null beyond its own field.
+	unknown []string
 }
 
 func pnlUnknownFields(p pnlData) []string {
-	unknown := []string{}
+	unknown := append([]string{}, p.unknown...)
 	if p.todayRealized == nil {
 		unknown = append(unknown, "pnl.today_realized_pnl_twd")
 	}
@@ -1336,6 +1498,10 @@ func scanOperationRow(rows *sql.Rows) (operationRow, error) {
 	return row, err
 }
 
+// paperDaySession reports a paper-day.session row by its raw stage column,
+// whether or not classify accepts the row.
+func (row operationRow) paperDaySession() bool { return row.stage == paperDaySessionStage }
+
 // classify applies the Operation Log acceptance rules. A rejected row (keep
 // false) and an accepted row with an invalid trading date carry a warning.
 func (row operationRow) classify() (event operationEvent, warning string, keep bool) {
@@ -1358,7 +1524,117 @@ func (row operationRow) classify() (event operationEvent, warning string, keep b
 	return event, "", true
 }
 
-func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) ([]operationEvent, bool, []string) {
+// operationRead is one read of Operation Log rows: the accepted rows, and
+// sessionRows, the paper-day.session rows of each trading_date value counted
+// by their raw stage column, accepted or not. A session row that fails
+// classify still shows that a Paper day session ran (non_portfolio_sources.go).
+// stray are the session rows whose trading_date is not a canonical date; a
+// daily read finds them among every trading_date value of the mode.
+type operationRead struct {
+	events      []operationEvent
+	sessionRows map[string]int
+	stray       []straySession
+	available   bool
+	warnings    []string
+}
+
+// straySession is a paper-day.session Operation Log row whose raw
+// trading_date is not a canonical date, so no read or group by trading_date
+// counts it for its day. A date with surrounding space is that date; any
+// other value counts for the cycle day of the row's occurred_at, and a row
+// that cannot be placed on the calendar could be any day's.
+type straySession struct {
+	date       string
+	occurredAt time.Time
+}
+
+func newStraySession(row operationRow) straySession {
+	var stray straySession
+	if parsed, err := parseHistoryDate(row.tradingDate); err == nil {
+		stray.date = parsed.Format(time.DateOnly)
+	} else if at, err := time.Parse(time.RFC3339Nano, row.occurred); err == nil {
+		stray.occurredAt = at
+	}
+	return stray
+}
+
+// straySessionRows counts the stray sessions of a cycle day; known is false
+// when one of them cannot be placed, since it may be that day's.
+func straySessionRows(stray []straySession, date string, calendars *calendarSet) (int, bool) {
+	rows, known := 0, true
+	for _, session := range stray {
+		if session.date != "" {
+			if session.date == date {
+				rows++
+			}
+			continue
+		}
+		if session.occurredAt.IsZero() || calendars == nil {
+			known = false
+			continue
+		}
+		switch day, err := calendars.currentCycleDay(session.occurredAt); {
+		case err != nil:
+			known = false
+		case day == date:
+			rows++
+		}
+	}
+	return rows, known
+}
+
+// operationTradingDatesQuery lists the distinct trading_date values of a
+// mode, one idx_operation_log_day seek per value, so a daily read finds the
+// values that are not a canonical date without reading every row.
+const operationTradingDatesQuery = `WITH RECURSIVE dates(value) AS (
+	SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1
+	UNION ALL
+	SELECT (SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1 AND trading_date>dates.value) FROM dates WHERE dates.value IS NOT NULL
+) SELECT value FROM dates WHERE value IS NOT NULL`
+
+// readStraySessions reads the session rows of every trading_date value of the
+// mode that is not a canonical date.
+func readStraySessions(ctx context.Context, db queryer, mode Mode) ([]straySession, error) {
+	rows, err := db.QueryContext(ctx, operationTradingDatesQuery, string(mode))
+	if err != nil {
+		return nil, err
+	}
+	malformed := []string{}
+	for rows.Next() {
+		var value string
+		if err = rows.Scan(&value); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if !validDate(value) {
+			malformed = append(malformed, value)
+		}
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	stray := []straySession{}
+	for _, value := range malformed {
+		rows, err := db.QueryContext(ctx, `SELECT trading_date,occurred_at FROM operation_log_events WHERE mode=? AND trading_date=? AND stage=? ORDER BY event_sequence`, string(mode), value, paperDaySessionStage)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var row operationRow
+			if err = rows.Scan(&row.tradingDate, &row.occurred); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			stray = append(stray, newStraySession(row))
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return stray, nil
+}
+
+func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) operationRead {
 	query := `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=?`
 	args := []any{string(mode)}
 	if date != "" {
@@ -1368,15 +1644,23 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 	query += ` ORDER BY event_sequence`
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
 	defer rows.Close()
 	result := []operationEvent{}
+	sessionRows := map[string]int{}
+	stray := []straySession{}
 	warnings := []string{}
 	for rows.Next() {
 		row, err := scanOperationRow(rows)
 		if err != nil {
-			return nil, false, []string{"operation_log_unavailable"}
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
+		}
+		if row.paperDaySession() {
+			sessionRows[row.tradingDate]++
+			if !validDate(row.tradingDate) {
+				stray = append(stray, newStraySession(row))
+			}
 		}
 		event, warning, keep := row.classify()
 		if warning != "" {
@@ -1387,9 +1671,16 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 		}
 	}
 	if err = rows.Err(); err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
-	return result, true, warnings
+	if date != "" {
+		// The date's rows were selected by trading_date: a session row whose
+		// trading_date is not a canonical date is among the other values.
+		if stray, err = readStraySessions(ctx, db, mode); err != nil {
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
+		}
+	}
+	return operationRead{events: result, sessionRows: sessionRows, stray: stray, available: true, warnings: warnings}
 }
 
 type tmfAuditPayload struct {
@@ -1639,6 +1930,9 @@ type positionEvidence struct {
 	source            string
 	verified          bool
 	conflict          bool
+	// portfolio marks the Portfolio book's position (portfolioPosition);
+	// markUnknown is set when its account mark withheld the unrealized P&L.
+	portfolio, markUnknown bool
 }
 
 func (p positionEvidence) contractsPtr() *int {
@@ -1670,6 +1964,11 @@ type agentData struct {
 	contract        map[string]string
 	advice          *AdviceSummary
 	portfolioPNL    *portfolioPNL
+	// agentFill is an observed fill outside the Portfolio ledger.
+	agentFill bool
+	// portfolioUntrusted is a date on or after the ledger trust cutoff: no
+	// Portfolio value of it is shown.
+	portfolioUntrusted bool
 }
 
 type agentEvent struct {
@@ -1683,7 +1982,7 @@ type agentEvent struct {
 // extractAgentDataFrom projects one date. dayEvents must contain, in sequence
 // order, at least every Runtime event that belongs to date; the Portfolio
 // ledger comes from the acquisition-wide projection.
-func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection) agentData {
+func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection, portfolioUntrusted bool) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
@@ -1755,7 +2054,7 @@ func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent],
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.applyPortfolio(ctx, portfolio, date)
+	data.applyPortfolio(ctx, portfolio, date, portfolioUntrusted)
 	return data
 }
 
@@ -1865,7 +2164,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	}
 	orderState := stringValue(event.details, "state")
 	if event.stage == "entry.result" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		position := intSign(d.entrySide[event.cycleID])
 		if _, ok := intValueOK(event.details, "position"); !ok && position != 0 {
 			d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1873,14 +2172,14 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.addTrade(event, "entry", d.entryOrder[event.cycleID], d.entrySide[event.cycleID])
 	}
 	if event.stage == "broker.exit_reconcile" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		d.positions = append(d.positions, d.positionEvidence(event, 0))
 		d.addTrade(event, "exit", d.exitOrder[event.cycleID], d.exitSide[event.cycleID])
 	}
 	switch state {
 	case "agent_entry_reconciled", "agent_entry_fill_observed":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			position := intSign(d.entrySide[event.cycleID])
 			if position != 0 {
 				d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1889,7 +2188,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 		}
 	case "agent_exit_reconciled":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 			d.addTrade(event, "exit", stringValue(event.details, "client_order_id"), d.exitSide[event.cycleID])
 		}

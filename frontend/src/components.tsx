@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type {
   HistoricalTrade,
-  HistoryDataStatus,
+  APIDataStatus,
   TimelineEvent,
   TimelineStage,
 } from "./types";
@@ -251,7 +251,7 @@ export function DataStatusNotice({
   message,
   missingDates = [],
 }: {
-  status: HistoryDataStatus;
+  status: APIDataStatus;
   message: string;
   missingDates?: string[];
 }) {
@@ -260,7 +260,7 @@ export function DataStatusNotice({
       <span className="data-notice-title">{dataStatusLabel(status)}</span>
       <span>{message}</span>
       {missingDates.length > 0 && (
-        <span>{missingDates.length} 個日曆日無紀錄（包含非交易日）</span>
+        <span>{missingDates.length} 個交易日無法確認</span>
       )}
     </div>
   );
@@ -365,8 +365,8 @@ export function HistoricalTradeTable({
               </td>
               {!compact && <td data-label="策略" data-col="strategy">{strategyLabel(trade.strategy_id, trade.strategy_version)}</td>}
               <td data-label={compact ? "商品" : "商品／合約"} data-col="product">
-                {trade.product ?? "—"}
-                {!compact && trade.contract ? ` · ${trade.contract}` : ""}
+                <span className="trade-product">{trade.product ?? "—"}</span>
+                {!compact && trade.contract ? <span className="trade-contract"><span className="trade-separator"> · </span>{trade.contract}</span> : null}
               </td>
               <td data-label="方向" data-col="side">{humanize(trade.direction ?? trade.side)}</td>
               {!compact && <td data-label="進場" data-col="entry">{formatNumber(trade.entry_price_twd)}</td>}
@@ -408,9 +408,9 @@ export function Pager({ label, page, pageSize, total, onPage }: {
   );
 }
 
-// A panel whose data arrives with Phase 2a: the title says what it will show, the bar
+// A panel whose widget arrives with Phase 2b: the title says what it will show, the bar
 // says why it is empty, and nothing is drawn in its place (no 0, no flat line).
-export function PhasePanel({ title, phase = "2a", reason, span, height, section }: {
+export function PhasePanel({ title, phase = "2b", reason, span, height, section }: {
   title: string;
   phase?: string;
   reason: string;
@@ -419,8 +419,8 @@ export function PhasePanel({ title, phase = "2a", reason, span, height, section 
   section?: string;
 }) {
   return (
-    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>需要 Phase {phase}</StatusBadge>}>
-      <p className="phase-note"><strong>需要 Phase {phase}</strong><span>{reason}</span></p>
+    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>Phase {phase} 顯示</StatusBadge>}>
+      <p className="phase-note"><strong>Phase {phase} 顯示</strong><span>{reason}</span></p>
     </Panel>
   );
 }

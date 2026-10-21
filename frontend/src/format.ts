@@ -1,4 +1,4 @@
-import type { HistoryDataStatus, PositionView } from "./types";
+import type { APIDataStatus, PositionView } from "./types";
 
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
@@ -365,8 +365,10 @@ export function statusTone(
   return "neutral";
 }
 
-export function dataStatusLabel(value: HistoryDataStatus): string {
+export function dataStatusLabel(value: APIDataStatus): string {
   if (value === "complete") return "資料完整";
   if (value === "partial") return "部分資料";
+  if (value === "unknown") return "無法確認";
+  if (value === "unavailable") return "無法取得";
   return "沒有資料";
 }

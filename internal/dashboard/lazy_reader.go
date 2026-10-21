@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,9 @@ type LazyReader struct {
 	mu          sync.Mutex
 	reader      *Reader
 	nextAttempt time.Time
+	// calendars serve /api/status while no Reader is open; loaded once.
+	calendarsOnce sync.Once
+	calendars     calendarSet
 }
 
 // NewLazyReader validates the configuration now, so an invalid mode or path
@@ -46,6 +50,7 @@ func NewLazyReader(config Config, retry time.Duration, log io.Writer) (*LazyRead
 	config.evidenceSlots = make(chan struct{}, evidenceAcquisitionSlots)
 	config.evidenceRoutes = make(chan struct{}, evidenceRouteSlots)
 	config.evidenceCache = newEvidenceCache(config.evidenceSlots, log)
+	config.contextCache = &runtimeContextCache{}
 	return &LazyReader{config: config, retry: retry, now: now, log: log}, nil
 }
 
@@ -217,4 +222,55 @@ func (l *LazyReader) PaperSession(ctx context.Context, day, session string) (pap
 		return paperday.PortfolioSessionObservation{}, err
 	}
 	return reader.PaperSession(ctx, day, session)
+}
+
+func (l *LazyReader) PortfolioPositions(ctx context.Context) (PortfolioPositionsResponse, error) {
+	reader, err := l.current(ctx)
+	if err != nil {
+		return PortfolioPositionsResponse{}, err
+	}
+	return reader.PortfolioPositions(ctx)
+}
+
+func (l *LazyReader) PortfolioEquity(ctx context.Context, request PortfolioEquityRequest) (PortfolioEquityResponse, error) {
+	reader, err := l.current(ctx)
+	if err != nil {
+		return PortfolioEquityResponse{}, err
+	}
+	return reader.PortfolioEquity(ctx, request)
+}
+
+func (l *LazyReader) Logs(ctx context.Context, request LogsRequest) (LogsResponse, error) {
+	reader, err := l.current(ctx)
+	if err != nil {
+		return LogsResponse{}, err
+	}
+	return reader.Logs(ctx, request)
+}
+
+// Status answers also while the store cannot be opened: the clock, the
+// runtime context and the generations the shared cache still holds (reported
+// unverified), with the Runtime store unavailable.
+func (l *LazyReader) Status(ctx context.Context) (StatusResponse, error) {
+	if ctx == nil {
+		return StatusResponse{}, ErrInvalidConfig
+	}
+	if reader, err := l.current(ctx); err == nil {
+		return reader.Status(ctx)
+	}
+	l.calendarsOnce.Do(func() { l.calendars = loadCalendarSet(l.config.RepositoryRoot) })
+	path := l.config.RuntimeDBPath
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	in := statusInputs{now: l.now(), mode: l.config.Mode, calendars: &l.calendars, context: l.config.contextCache.read(path), runtimeDB: "unavailable", operationLog: "not_configured", cache: l.config.evidenceCache}
+	in.runtime = in.cache.runtime.current.Load()
+	if strings.TrimSpace(l.config.OperationLogDBPath) != "" {
+		in.operationLog = "unavailable"
+		if in.operations = in.cache.operations.current.Load(); in.operations != nil {
+			in.operationLog = "available"
+		}
+	}
+	in.tables = statusTables{alerts: StatusAlerts{Status: "unavailable", Resolution: "unknown", Latest: []StatusAlert{}}}
+	return composeStatus(in), ctx.Err()
 }

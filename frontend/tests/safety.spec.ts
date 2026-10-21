@@ -239,6 +239,32 @@ test("an open position that is not reconciled says so in words, not only by the 
   await expect(page.locator('[data-metric="position"] .status-note')).not.toContainText("核對");
 });
 
+test("a held position whose account Snapshot is stale shows its unrealized P&L as UNKNOWN, never a number", async ({ page }) => {
+  await page.route("**/api/history/day?*", async route => {
+    const response = await route.fetch();
+    const day = await response.json();
+    for (const position of [day.today.position, day.position.position, day.session.position]) {
+      Object.assign(position, { unrealized_pnl_twd: null, verified: false, as_of: day.trading_date + "T09:29:59+08:00" });
+    }
+    for (const body of [day, day.today, day.position, day.session]) {
+      body.unknown_fields = [...new Set([...body.unknown_fields, "position.unrealized_mark", "position.unrealized_pnl_twd"])];
+    }
+    await route.fulfill({ response, json: day });
+  });
+  await page.goto("/?scenario=holding");
+  const position = section(page, "position-detail");
+  const unrealized = position.locator('td[data-label="券商回報未實現"]');
+  await expect(unrealized).toContainText("UNKNOWN");
+  await expect(unrealized).toContainText(/帳戶 Snapshot \S* ?09:29 已過期，不是目前損益/);
+  await expect(unrealized).not.toContainText("TWD");
+  await expect(unrealized).toHaveClass(/pnl-flat/);
+  // The Snapshot time is a report, not a reconciliation.
+  await expect(position).toContainText("1（未核對）");
+  const detail = section(page, "trade-detail");
+  await expect(detail).toContainText("UNKNOWN");
+  await expect(detail).toContainText("已過期");
+});
+
 test("a partial trade record that lists no missing field is not called complete", async ({ page }) => {
   await page.route("**/api/history/trades?*", async route => {
     const response = await route.fetch();

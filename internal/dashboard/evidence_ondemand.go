@@ -200,18 +200,59 @@ func (s generationSource) timelineStats(date string) (int, time.Time) {
 	return items, latest
 }
 
+func (s generationSource) ledger() *ledgerFold { return s.runtime.ledger }
+
+func (s generationSource) ledgerCycle(cycleID string) bool {
+	day := s.runtime.days[portfolioCycleDate(cycleID)]
+	return day != nil && day.ledgerCycles[cycleID] > 0
+}
+
+func (s generationSource) dayResultDate(cycleID string) string { return s.runtime.dayResults[cycleID] }
+
+func (s generationSource) sessionRows(date string) (int, bool) {
+	if s.operations == nil {
+		return 0, false
+	}
+	rows := 0
+	if group := s.operations.groups[date]; group != nil {
+		rows = group.sessionRows
+	}
+	stray, known := straySessionRows(s.operations.stray, date, s.calendars())
+	return rows + stray, known
+}
+
+// calendars is the Reader's calendar set (nil without a Reader).
+func (s generationSource) calendars() *calendarSet {
+	if s.reader == nil {
+		return nil
+	}
+	return &s.reader.calendars
+}
+
+func (s generationSource) tailSequence() int64 {
+	if s.runtime.chain.cursor.rows == 0 {
+		return 0
+	}
+	return s.runtime.chain.cursor.seq
+}
+
 // dailySource is the Evidence source of a daily acquisition: the Runtime
 // generation and the date's Operation Log rows by the trading_date column.
 type dailySource struct {
 	generationSource
 	date       string
 	operations []operationEvent
-	operation  operationDayAggregate
-	failures   operationFailureFold
+	// sessions is the date's paper-day.session rows, accepted or not
+	// (operationRead.sessionRows); stray the mode's session rows whose
+	// trading_date is not a canonical date (operationRead.stray).
+	sessions  int
+	stray     []straySession
+	operation operationDayAggregate
+	failures  operationFailureFold
 }
 
-func newDailySource(r *Reader, gen *runtimeGeneration, date string, operations []operationEvent) dailySource {
-	source := dailySource{generationSource: generationSource{reader: r, runtime: gen}, date: date, operations: operations}
+func newDailySource(r *Reader, gen *runtimeGeneration, date string, operations []operationEvent, sessions int, stray []straySession) dailySource {
+	source := dailySource{generationSource: generationSource{reader: r, runtime: gen}, date: date, operations: operations, sessions: sessions, stray: stray}
 	for index := range operations {
 		event := &operations[index]
 		if operationEventDate(*event) != date {
@@ -306,6 +347,16 @@ func (s dailySource) cycleOperationDate(cycleID string) string {
 		}
 	}
 	return date
+}
+
+// sessionRows is known only for the acquisition's own date, whose rows it
+// read by the trading_date column, with the stray session rows placed on it.
+func (s dailySource) sessionRows(date string) (int, bool) {
+	if date != s.date {
+		return 0, false
+	}
+	stray, known := straySessionRows(s.stray, date, s.calendars())
+	return s.sessions + stray, known
 }
 
 func (s dailySource) timelineStats(date string) (int, time.Time) {

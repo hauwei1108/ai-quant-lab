@@ -71,6 +71,14 @@ func (c *cowMap[K, V]) set(key K, value V) {
 	c.m[key] = value
 }
 
+func (c *cowMap[K, V]) delete(key K) {
+	if _, found := c.m[key]; !found {
+		return
+	}
+	c.own()
+	delete(c.m, key)
+}
+
 // publish hands the map to a generation; a later change copies it again.
 func (c *cowMap[K, V]) publish() map[K]V {
 	c.owned = false
@@ -92,7 +100,16 @@ type runtimeGeneration struct {
 	reports    map[string]brokerProfitLossObservation
 	strategies []strategyContribution
 	portfolio  *portfolioProjection
-	accounted  int64
+	// ledger is the trusted Portfolio ledger fold (ledger_fold.go); only its
+	// trusted rows reach portfolio.
+	ledger *ledgerFold
+	// dayResults is the trading date each cycle's latest agent day result
+	// declares (the dating rule for observation trades without a Portfolio
+	// cycle id).
+	dayResults map[string]string
+	// facts are the status facts of the verified rows (status_facts.go).
+	facts     runtimeFacts
+	accounted int64
 	// backing holds the same arrays as index, records and strategies at full
 	// capacity, for the next builder of this lineage (the only writer).
 	backing runtimeBacking
@@ -179,6 +196,9 @@ type runtimeBuilder struct {
 	observed   cowMap[string, bool]
 	reports    cowMap[string, brokerProfitLossObservation]
 	portfolio  *portfolioProjectionBuilder
+	ledger     *ledgerFoldBuilder
+	dayResults cowMap[string, string]
+	facts      runtimeFacts
 	accounted  int64
 	budget     int64
 }
@@ -188,7 +208,8 @@ func newRuntimeBuilder(budget int64) *runtimeBuilder {
 	return &runtimeBuilder{owner: owner, chain: newChainState(), digester: newCanonicalDigester(),
 		index: make([]indexEntry, 0, 1024), records: make([]runtimeEvent, 0, 256),
 		days: newCowMap[string, *runtimeDay](), observed: newCowMap[string, bool](), reports: newCowMap[string, brokerProfitLossObservation](),
-		portfolio: newPortfolioProjectionBuilder(nil, owner), accounted: runtimeGenerationBaseBytes, budget: budget}
+		portfolio: newPortfolioProjectionBuilder(nil, owner), ledger: newLedgerFoldBuilder(nil, owner), dayResults: newCowMap[string, string](),
+		accounted: runtimeGenerationBaseBytes + ledgerFoldBaseBytes, budget: budget}
 }
 
 // continueRuntimeBuilder starts a builder that appends to base.
@@ -197,7 +218,8 @@ func continueRuntimeBuilder(base *runtimeGeneration, budget int64) *runtimeBuild
 	return &runtimeBuilder{owner: owner, chain: base.chain, digester: newCanonicalDigester(),
 		index: base.backing.index[:len(base.index)], records: base.backing.records[:len(base.records)], strategies: base.backing.strategies[:len(base.strategies)],
 		days: sharedCowMap(base.days), observed: sharedCowMap(base.observed), reports: sharedCowMap(base.reports),
-		portfolio: newPortfolioProjectionBuilder(base.portfolio, owner), accounted: base.accounted, budget: budget}
+		portfolio: newPortfolioProjectionBuilder(base.portfolio, owner), ledger: newLedgerFoldBuilder(base.ledger, owner), dayResults: sharedCowMap(base.dayResults),
+		facts: base.facts, accounted: base.accounted, budget: budget}
 }
 
 // day returns the builder's own copy of a date's entry, creating it.
@@ -226,6 +248,11 @@ func (b *runtimeBuilder) day(date string) *runtimeDay {
 // It fails only when the generation would exceed its budget.
 func (b *runtimeBuilder) add(event *runtimeEvent) error {
 	own := b.chain.add(b.digester, event)
+	if !b.chain.valid {
+		// No row at or after the first chain break is trusted ledger
+		// evidence: its type and columns are digest inputs themselves.
+		b.ledger.cutChain(b.chain.firstInvalidSeq)
+	}
 	b.index = append(b.index, indexEntry{seq: event.sequence, row: rowPrefix(own)})
 	b.accounted += indexEntryBytes
 	projection := prepareEventProjection(*event)
@@ -252,12 +279,17 @@ func (b *runtimeBuilder) add(event *runtimeEvent) error {
 	return nil
 }
 
-// addLedger folds a Portfolio ledger row. It has a timeline item (at its
-// created_at) and a Portfolio entry only on its cycle date, and none without
-// one; its payload is decoded once for both, where runtimeTimelineStage and
-// decodePortfolioLedgerEntry would each decode it. A payload the full
-// decode rejects falls back to the timeline's own decode.
+// addLedger folds a Portfolio ledger row. Every ledger row is replayed by the
+// ledger fold, which decides whether it is trusted; only a trusted row
+// reaches the daily Portfolio projection. The row has a timeline item (at its
+// created_at) only on its cycle date, and none without one; its payload is
+// decoded once for the fold, the projection and the timeline. A payload the
+// full decode rejects falls back to the timeline's own decode.
 func (b *runtimeBuilder) addLedger(event *runtimeEvent) {
+	payload, decoded := decodePortfolioLedgerPayload(event)
+	before := b.ledger.bytes
+	trusted := b.ledger.add(event, payload, decoded)
+	b.accounted += b.ledger.bytes - before
 	date := portfolioCycleDate(event.cycleID)
 	if date == "" {
 		return
@@ -270,7 +302,6 @@ func (b *runtimeBuilder) addLedger(event *runtimeEvent) {
 		b.accounted += ledgerCycleBytes + int64(len(event.cycleID))
 	}
 	day.ledgerCycles[event.cycleID]++
-	payload, decoded := decodePortfolioLedgerPayload(event)
 	if slices.Contains(runtimeTimelineDates(event), date) {
 		var item bool
 		if decoded {
@@ -285,9 +316,9 @@ func (b *runtimeBuilder) addLedger(event *runtimeEvent) {
 			}
 		}
 	}
-	if entry, ok := portfolioLedgerEntryOf(event, date, payload, decoded); ok {
+	if trusted {
 		before := b.portfolio.bytes
-		b.portfolio.addEntry(event, entry)
+		b.portfolio.addEntry(event, portfolioLedgerEntry{event: event, date: date, payload: payload})
 		b.accounted += b.portfolio.bytes - before
 	}
 }
@@ -341,6 +372,32 @@ func (b *runtimeBuilder) addRecord(event *runtimeEvent, projection *eventProject
 		b.strategies = append(b.strategies, contribution)
 		b.accounted += strategyContributionBytes + int64(len(contribution.cycleID)+len(contribution.id)+len(contribution.version))
 	}
+	if cycleID, date, ok := dayResultDeclaration(event); ok {
+		if _, found := b.dayResults.get(cycleID); !found {
+			b.accounted += cycleDateBytes + int64(len(cycleID))
+		}
+		b.dayResults.set(cycleID, date)
+	}
+	if b.chain.valid {
+		b.accounted += b.facts.add(event)
+	}
+}
+
+// dayResultDeclaration is the trading date an agent day result declares for
+// its cycle.
+func dayResultDeclaration(event *runtimeEvent) (string, string, bool) {
+	if event.eventType != "paper.agent_session.day_result" || event.cycleID == "" {
+		return "", "", false
+	}
+	var payload struct {
+		Result struct {
+			TradingDate string `json:"trading_date"`
+		} `json:"result"`
+	}
+	if !decodeJSON(event.payload, &payload) || !validDate(payload.Result.TradingDate) {
+		return "", "", false
+	}
+	return event.cycleID, payload.Result.TradingDate, true
 }
 
 func (b *runtimeBuilder) generation(key generationKey, id, lineage uint64) *runtimeGeneration {
@@ -348,7 +405,7 @@ func (b *runtimeBuilder) generation(key generationKey, id, lineage uint64) *runt
 		key: key, id: id, lineage: lineage, chain: b.chain,
 		index: slices.Clip(b.index), records: slices.Clip(b.records), strategies: slices.Clip(b.strategies),
 		days: b.days.publish(), observed: b.observed.publish(), reports: b.reports.publish(),
-		portfolio: b.portfolio.projection(), accounted: b.accounted,
+		portfolio: b.portfolio.projection(), ledger: b.ledger.publish(), dayResults: b.dayResults.publish(), facts: b.facts.clip(), accounted: b.accounted,
 		backing: runtimeBacking{index: b.index, records: b.records, strategies: b.strategies},
 	}
 }
@@ -368,7 +425,12 @@ type operationGeneration struct {
 	strategies map[string]strategyIdentity
 	cycleDates map[string]string
 	observed   map[string]bool
-	accounted  int64
+	// commands are the command stage folds (status_facts.go).
+	commands map[string]commandFold
+	// stray are the session rows whose trading_date is not a canonical date
+	// (straySession), in sequence order.
+	stray     []straySession
+	accounted int64
 	// emptyBacking is empty at full capacity, for the next builder.
 	emptyBacking []operationEvent
 }
@@ -380,6 +442,10 @@ type operationGroup struct {
 	rows     int
 	digest   [8]byte
 	failures operationFailureFold
+	// sessionRows counts the paper-day.session rows by their raw stage,
+	// accepted or not: evidence of a Paper day session outside the Portfolio
+	// ledger (non_portfolio_sources.go).
+	sessionRows int
 }
 
 // operationDay is one history date (operationEventDate) of the accepted rows.
@@ -445,6 +511,8 @@ type operationBuilder struct {
 	strategies cowMap[string, strategyIdentity]
 	cycleDates cowMap[string, string]
 	observed   cowMap[string, bool]
+	commands   cowMap[string, commandFold]
+	stray      []straySession
 	accounted  int64
 	budget     int64
 }
@@ -452,14 +520,14 @@ type operationBuilder struct {
 func newOperationBuilder(budget int64) *operationBuilder {
 	return &operationBuilder{owner: nextBuilderStamp(), groups: newCowMap[string, *operationGroup](), days: newCowMap[string, *operationDay](),
 		strategies: newCowMap[string, strategyIdentity](), cycleDates: newCowMap[string, string](), observed: newCowMap[string, bool](),
-		accounted: operationGenerationBaseBytes, budget: budget}
+		commands: newCowMap[string, commandFold](), accounted: operationGenerationBaseBytes, budget: budget}
 }
 
 func continueOperationBuilder(base *operationGeneration, budget int64) *operationBuilder {
 	return &operationBuilder{owner: nextBuilderStamp(), rows: base.rows, warned: base.warned,
 		groups: sharedCowMap(base.groups), days: sharedCowMap(base.days), empty: base.emptyBacking[:len(base.empty)],
 		strategies: sharedCowMap(base.strategies), cycleDates: sharedCowMap(base.cycleDates), observed: sharedCowMap(base.observed),
-		accounted: base.accounted, budget: budget}
+		commands: sharedCowMap(base.commands), stray: base.stray[:len(base.stray):len(base.stray)], accounted: base.accounted, budget: budget}
 }
 
 func (b *operationBuilder) group(tradingDate string) *operationGroup {
@@ -503,6 +571,13 @@ func (b *operationBuilder) add(row operationRow) error {
 	group := b.group(row.tradingDate)
 	group.rows++
 	group.digest = chainGroupDigest(group.digest, operationRowDigest(row))
+	if row.paperDaySession() {
+		group.sessionRows++
+		if !validDate(row.tradingDate) {
+			b.stray = append(b.stray, newStraySession(row))
+			b.accounted += straySessionBytes
+		}
+	}
 	event, warning, keep := row.classify()
 	b.warned.add(warning)
 	if !keep {
@@ -512,6 +587,7 @@ func (b *operationBuilder) add(row operationRow) error {
 	if group.failures.add(&event, row.tradingDate) && len(group.failures.latest) > before {
 		b.accounted += failureEntryBytes
 	}
+	b.accounted += addCommand(&b.commands, &event)
 	date := operationEventDate(event)
 	if date != "" {
 		day := b.day(date)
@@ -569,7 +645,7 @@ func (b *operationBuilder) generation(key generationKey, id, lineage uint64) *op
 		key: key, id: id, lineage: lineage, rows: b.rows, warned: b.warned,
 		groups: b.groups.publish(), days: b.days.publish(), empty: slices.Clip(b.empty),
 		strategies: b.strategies.publish(), cycleDates: b.cycleDates.publish(), observed: b.observed.publish(),
-		accounted: b.accounted, emptyBacking: b.empty,
+		commands: b.commands.publish(), stray: slices.Clip(b.stray), accounted: b.accounted, emptyBacking: b.empty,
 	}
 }
 

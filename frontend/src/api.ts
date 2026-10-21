@@ -5,15 +5,24 @@ import type {
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
   HistoryRange,
+  LogsResponse,
   PaperSessionObservation,
+  PortfolioEquityResponse,
+  PortfolioPositionsResponse,
+  StatusResponse,
 } from "./types";
 import {
+  DASHBOARD_SCHEMA_VERSION,
   assertHistoricalDayResponse,
   assertPaperSessionObservation,
   assertHistoricalOperationsResponse,
   assertHistoricalPerformanceResponse,
   assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse,
+  assertLogsResponse,
+  assertPortfolioEquityResponse,
+  assertPortfolioPositionsResponse,
+  assertStatusResponse,
 } from "./contract";
 
 export class DashboardRequestError extends Error {
@@ -57,7 +66,14 @@ export async function fetchJSON<T>(
         response.status,
       );
     const value: unknown = await response.json();
-    validate?.(value);
+    if (validate) {
+      try {
+        validate(value);
+      } catch (error) {
+        reloadOnceForSchema(value);
+        throw error;
+      }
+    }
     return value as T;
   } catch (error) {
     if (timedOut) throw new DashboardRequestError("request_timeout");
@@ -66,6 +82,23 @@ export async function fetchJSON<T>(
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+
+const schemaReloadKey = "aiql.dashboard.schema-reload";
+
+// A response of another read-model version means this page's code is older (or newer)
+// than the server's: reload once to fetch the matching build. The version reloaded for
+// is remembered for the tab, so a server that keeps answering it cannot loop the page.
+function reloadOnceForSchema(value: unknown): void {
+  const version = value !== null && typeof value === "object" ? (value as { schema_version?: unknown }).schema_version : undefined;
+  if (typeof version !== "number" || version === DASHBOARD_SCHEMA_VERSION) return;
+  try {
+    if (window.sessionStorage.getItem(schemaReloadKey) === String(version)) return;
+    window.sessionStorage.setItem(schemaReloadKey, String(version));
+  } catch {
+    return;
+  }
+  window.location.reload();
 }
 
 export function queryForRange(
@@ -152,4 +185,26 @@ export function loadOperations(
 
 export function loadPaperSession(date: string, session: "day" | "night", signal?: AbortSignal): Promise<PaperSessionObservation> {
   return fetchJSON<PaperSessionObservation>(`/paper/session?trading_date=${encodeURIComponent(date)}&session=${session}`, signal, assertPaperSessionObservation);
+}
+
+// The Dashboard's own status; the shell reads its clock every minute.
+export function loadStatus(signal?: AbortSignal): Promise<StatusResponse> {
+  return fetchJSON<StatusResponse>("/status", signal, assertStatusResponse);
+}
+
+export function loadPortfolioPositions(signal?: AbortSignal): Promise<PortfolioPositionsResponse> {
+  return fetchJSON<PortfolioPositionsResponse>("/portfolio/positions", signal, assertPortfolioPositionsResponse);
+}
+
+// A custom range needs both dates (Go answers 400 without them), like the history loaders.
+export function loadPortfolioEquity(range: HistoryRange, from?: string, to?: string, maxPoints = 500, signal?: AbortSignal): Promise<PortfolioEquityResponse> {
+  const params = new URLSearchParams(queryForRange(range, from, to));
+  params.set("max_points", String(maxPoints));
+  return fetchJSON<PortfolioEquityResponse>(`/portfolio/equity?${params.toString()}`, signal, assertPortfolioEquityResponse);
+}
+
+export function loadLogs(limit = 100, beforeSequence?: number, signal?: AbortSignal): Promise<LogsResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (beforeSequence !== undefined) params.set("before_sequence", String(beforeSequence));
+  return fetchJSON<LogsResponse>(`/logs?${params.toString()}`, signal, assertLogsResponse);
 }

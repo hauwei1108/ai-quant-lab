@@ -1,0 +1,4588 @@
+{
+  "/history/bounds": {
+    "available_from": "2026-08-26",
+    "available_to": "2026-09-22",
+    "data_message": "已找到保存的歷史資料",
+    "data_status": "complete",
+    "evidence_sources": [
+      "operation_log",
+      "runtime_evidence"
+    ],
+    "missing_dates": [],
+    "mode": "paper",
+    "observed_dates": [
+      "2026-08-26",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-21",
+      "2026-09-22"
+    ],
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-09-22",
+    "unknown_fields": []
+  },
+  "/history/operations?range=7d": {
+    "events": [
+      {
+        "at": "2026-09-22T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-070",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-062",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-019",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-061",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-018",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-069",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-068",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-067",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-21T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-060",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-059",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-058",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-057",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-056",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:30:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-055",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-054",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-053",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-052",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-051",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-016",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-050",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-049",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-048",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-047",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-21T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-046",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-015",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T05:10:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-045",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-19T04:55:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-044",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-043",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-042",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-041",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T20:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-040",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-039",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-038",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-037",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:01:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-036",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-035",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T13:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-023",
+        "original_stage": "paper-portfolio.close-day",
+        "source": "operation_log",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-034",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:30:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-033",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-032",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-031",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-013",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-030",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-012",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-17T08:10:00+08:00",
+        "cycle_id": "agent-paper-20260917",
+        "human_status": "已完成",
+        "id": "equivalence-op-022",
+        "original_stage": "paper-day.capture-input",
+        "source": "operation_log",
+        "stage": "preparation",
+        "status": "succeeded",
+        "trading_date": "2026-09-17"
+      },
+      {
+        "at": "2026-09-16T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-029",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-028",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-027",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-026",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-025",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-010",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-024",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-009",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      }
+    ],
+    "total_records": 53
+  },
+  "/history/operations?range=all": {
+    "events": [
+      {
+        "at": "2026-09-22T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-070",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-062",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-019",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-061",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-018",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-069",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-068",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-067",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-21T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-060",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-059",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-058",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-057",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-056",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:30:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-055",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-054",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-053",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-052",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-051",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-016",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-050",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-049",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-048",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-047",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-21T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-046",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-015",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T05:10:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-045",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-19T04:55:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-044",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-043",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-042",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-041",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T20:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-040",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-039",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-038",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-037",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:01:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-036",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-035",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T13:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-023",
+        "original_stage": "paper-portfolio.close-day",
+        "source": "operation_log",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-034",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:30:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-033",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-032",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-031",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-013",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-030",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-012",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-17T08:10:00+08:00",
+        "cycle_id": "agent-paper-20260917",
+        "human_status": "已完成",
+        "id": "equivalence-op-022",
+        "original_stage": "paper-day.capture-input",
+        "source": "operation_log",
+        "stage": "preparation",
+        "status": "succeeded",
+        "trading_date": "2026-09-17"
+      },
+      {
+        "at": "2026-09-16T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-029",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-028",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-027",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-026",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-025",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-010",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-024",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-009",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-15T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-023",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-022",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-021",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-020",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-019",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-066",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-018",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-017",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-op-007",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-016",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-015",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-014",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-013",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-op-006",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-012",
+        "original_stage": "initial_reconciliation",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-065",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-064",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-063",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-14T14:05:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-010",
+        "original_stage": "broker_profit_loss_observed",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:52:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-009",
+        "original_stage": "day_result",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-005",
+        "original_stage": "paper-day.session",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-008",
+        "original_stage": "agent_end_of_day_safety_completed",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-004",
+        "original_stage": "broker.exit_reconcile",
+        "source": "operation_log",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-007",
+        "original_stage": "agent_exit_reconciled",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-006",
+        "original_stage": "agent_exit_submitted",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:49:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-005",
+        "original_stage": "agent_entry_fill_observed",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-003",
+        "original_stage": "entry.result",
+        "source": "operation_log",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-004",
+        "original_stage": "agent_entry_reconciled",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-003",
+        "original_stage": "agent_entry_submitted",
+        "source": "runtime_evidence",
+        "stage": "order",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-002",
+        "original_stage": "order.intent",
+        "source": "operation_log",
+        "stage": "order",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:28:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-002",
+        "original_stage": "premarket_decision_accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:27:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-001",
+        "original_stage": "agent.decision",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:26:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-001",
+        "original_stage": "agent.decision",
+        "source": "operation_log",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-08-26T13:46:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-6",
+        "original_stage": "snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      },
+      {
+        "at": "2026-08-26T13:45:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-5",
+        "original_stage": "force_flat",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      },
+      {
+        "at": "2026-08-26T10:01:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-4",
+        "original_stage": "stop_checked",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      },
+      {
+        "at": "2026-08-26T09:04:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-3",
+        "original_stage": "snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      },
+      {
+        "at": "2026-08-26T09:02:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-2",
+        "original_stage": "filled",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      },
+      {
+        "at": "2026-08-26T09:00:00+08:00",
+        "cycle_id": "paper-cycle-20260826",
+        "human_status": "已完成",
+        "id": "tmf-event-1",
+        "original_stage": "submitted",
+        "source": "runtime_evidence",
+        "stage": "order",
+        "status": "succeeded",
+        "trading_date": "2026-08-26"
+      }
+    ],
+    "total_records": 92
+  },
+  "/history/operations?range=all&limit=5&offset=3": {
+    "events": [
+      {
+        "at": "2026-09-22T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-061",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-018",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-069",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-068",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-067",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      }
+    ],
+    "total_records": 92
+  },
+  "/history/operations?range=custom&from=2026-09-12&to=2026-09-30": {
+    "events": [
+      {
+        "at": "2026-09-22T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-070",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-062",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-019",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-061",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-op-018",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-069",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "human_status": "已完成",
+        "id": "equivalence-068",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-22T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-067",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-22"
+      },
+      {
+        "at": "2026-09-21T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-060",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-059",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-058",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-057",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T13:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-056",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:30:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-055",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-054",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-053",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-052",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-051",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-016",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-050",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-049",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-048",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-047",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-21T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-046",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-21T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-op-015",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T05:10:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-045",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-19T04:55:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-044",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-043",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-042",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-041",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T20:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-040",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-039",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-038",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-037",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T15:01:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "human_status": "已完成",
+        "id": "equivalence-036",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-21"
+      },
+      {
+        "at": "2026-09-18T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-035",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T13:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-023",
+        "original_stage": "paper-portfolio.close-day",
+        "source": "operation_log",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-034",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:30:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-033",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-032",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-031",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-013",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-030",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-18T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "human_status": "已完成",
+        "id": "equivalence-op-012",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-18"
+      },
+      {
+        "at": "2026-09-17T08:10:00+08:00",
+        "cycle_id": "agent-paper-20260917",
+        "human_status": "已完成",
+        "id": "equivalence-op-022",
+        "original_stage": "paper-day.capture-input",
+        "source": "operation_log",
+        "stage": "preparation",
+        "status": "succeeded",
+        "trading_date": "2026-09-17"
+      },
+      {
+        "at": "2026-09-16T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-029",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-028",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-027",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-026",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-025",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-010",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-024",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-16T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "human_status": "已完成",
+        "id": "equivalence-op-009",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-16"
+      },
+      {
+        "at": "2026-09-15T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-023",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-022",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-021",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-020",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-019",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-066",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-018",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-017",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-op-007",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-016",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-015",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-014",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-013",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-op-006",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-012",
+        "original_stage": "initial_reconciliation",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-065",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "human_status": "已完成",
+        "id": "equivalence-064",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-15T08:16:00+08:00",
+        "cycle_id": "",
+        "human_status": "已完成",
+        "id": "equivalence-063",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-15"
+      },
+      {
+        "at": "2026-09-14T14:05:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-010",
+        "original_stage": "broker_profit_loss_observed",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:52:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-009",
+        "original_stage": "day_result",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-005",
+        "original_stage": "paper-day.session",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-008",
+        "original_stage": "agent_end_of_day_safety_completed",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-004",
+        "original_stage": "broker.exit_reconcile",
+        "source": "operation_log",
+        "stage": "reconcile",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-007",
+        "original_stage": "agent_exit_reconciled",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-006",
+        "original_stage": "agent_exit_submitted",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:49:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-005",
+        "original_stage": "agent_entry_fill_observed",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-003",
+        "original_stage": "entry.result",
+        "source": "operation_log",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-004",
+        "original_stage": "agent_entry_reconciled",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-003",
+        "original_stage": "agent_entry_submitted",
+        "source": "runtime_evidence",
+        "stage": "order",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-002",
+        "original_stage": "order.intent",
+        "source": "operation_log",
+        "stage": "order",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:28:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-002",
+        "original_stage": "premarket_decision_accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:27:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-001",
+        "original_stage": "agent.decision",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      },
+      {
+        "at": "2026-09-14T08:26:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "human_status": "已完成",
+        "id": "equivalence-op-001",
+        "original_stage": "agent.decision",
+        "source": "operation_log",
+        "stage": "decision",
+        "status": "succeeded",
+        "trading_date": "2026-09-14"
+      }
+    ],
+    "total_records": 86
+  },
+  "/position?trading_date=2026-09-14": {
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-14T13:46:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": null,
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": null,
+      "verified": true
+    },
+    "trading_date": "2026-09-14",
+    "unknown_fields": [
+      "position.contract",
+      "position.product"
+    ]
+  },
+  "/position?trading_date=2026-09-15": {
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-15T13:46:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-15",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/position?trading_date=2026-09-16": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-16",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/position?trading_date=2026-09-17": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-17",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/position?trading_date=2026-09-18": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-18",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/position?trading_date=2026-09-19": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-19",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/position?trading_date=2026-09-21": {
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T13:46:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "trading_date": "2026-09-21",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/position?trading_date=2026-09-22": {
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-22T10:00:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 60,
+      "verified": true
+    },
+    "trading_date": "2026-09-22",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/position?trading_date=2026-09-23": {
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-22T10:00:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 60,
+      "verified": true
+    },
+    "trading_date": "2026-09-23",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/system-status?trading_date=2026-09-14": {
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-14",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-15": {
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-15",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-16": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-16",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-17": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-17",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-18": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-18",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-19": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-19",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-21": {
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "operation_log_mode_mismatch"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-21",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-22": {
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "mode": "paper",
+    "reasons": [],
+    "status": "normal",
+    "trading_date": "2026-09-22",
+    "unknown_fields": []
+  },
+  "/system-status?trading_date=2026-09-23": {
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "mode": "paper",
+    "reasons": [
+      "pnl_observation_unavailable"
+    ],
+    "status": "warning",
+    "trading_date": "2026-09-23",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-14": {
+    "events": [
+      {
+        "at": "2026-09-14T08:26:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-op-001",
+        "original_stage": "agent.decision",
+        "source": "operation_log",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:27:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-001",
+        "original_stage": "agent.decision",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:28:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-002",
+        "original_stage": "premarket_decision_accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-op-002",
+        "original_stage": "order.intent",
+        "source": "operation_log",
+        "stage": "order",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-003",
+        "original_stage": "agent_entry_submitted",
+        "source": "runtime_evidence",
+        "stage": "order",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-op-003",
+        "original_stage": "entry.result",
+        "source": "operation_log",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-004",
+        "original_stage": "agent_entry_reconciled",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T08:49:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-005",
+        "original_stage": "agent_entry_fill_observed",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-006",
+        "original_stage": "agent_exit_submitted",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-op-004",
+        "original_stage": "broker.exit_reconcile",
+        "source": "operation_log",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-007",
+        "original_stage": "agent_exit_reconciled",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-008",
+        "original_stage": "agent_end_of_day_safety_completed",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:47:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-op-005",
+        "original_stage": "paper-day.session",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T13:52:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-009",
+        "original_stage": "day_result",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-14T14:05:00+08:00",
+        "cycle_id": "agent-paper-20260914",
+        "id": "equivalence-010",
+        "original_stage": "broker_profit_loss_observed",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "gap_check",
+      "risk"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-14",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-15": {
+    "events": [
+      {
+        "at": "2026-09-15T08:16:00+08:00",
+        "cycle_id": "",
+        "id": "equivalence-063",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-064",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-065",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-012",
+        "original_stage": "initial_reconciliation",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-op-006",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-013",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-014",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:46:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-015",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-016",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-op-007",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-017",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-018",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-066",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-019",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T13:39:30+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-020",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T13:40:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-021",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T13:44:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-022",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-15T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "id": "equivalence-023",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "gap_check",
+      "order"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-15",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-16": {
+    "events": [
+      {
+        "at": "2026-09-16T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-op-009",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-024",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-op-010",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-025",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T09:59:30+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-026",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-027",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T11:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-028",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-16T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-029",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-19T05:10:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "id": "equivalence-045",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "order",
+      "exit"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-16",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-17": {
+    "events": [
+      {
+        "at": "2026-09-17T08:10:00+08:00",
+        "cycle_id": "agent-paper-20260917",
+        "id": "equivalence-op-022",
+        "original_stage": "paper-day.capture-input",
+        "source": "operation_log",
+        "stage": "preparation",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-17",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-18": {
+    "events": [
+      {
+        "at": "2026-09-18T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-op-012",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-030",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-op-013",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-031",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T09:29:30+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-032",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T09:30:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-033",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-034",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T13:45:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-op-023",
+        "original_stage": "paper-portfolio.close-day",
+        "source": "operation_log",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-035",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T08:48:00+08:00",
+        "cycle_id": "agent-paper-20260918",
+        "id": "equivalence-047",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "order",
+      "fill"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-18",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-19": {
+    "events": [],
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-19",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-21": {
+    "events": [
+      {
+        "at": "2026-09-18T15:01:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-036",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-037",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T15:04:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-038",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T15:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-039",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-18T20:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-040",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-041",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-19T04:49:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-042",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-19T04:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-043",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-19T04:55:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-044",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-op-015",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-046",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-048",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T08:50:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-049",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-op-016",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-050",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T09:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-051",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-052",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-053",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T10:29:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-054",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T10:30:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-055",
+        "original_stage": "confirmed_open",
+        "source": "runtime_evidence",
+        "stage": "fill",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T13:00:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-056",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-057",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T13:42:30+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-058",
+        "original_stage": "authorized_order_intent",
+        "source": "runtime_evidence",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T13:43:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-059",
+        "original_stage": "confirmed_close",
+        "source": "runtime_evidence",
+        "stage": "exit",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-21T13:46:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "id": "equivalence-060",
+        "original_stage": "completed_trading_date",
+        "source": "runtime_evidence",
+        "stage": "eod",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "order"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-21",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-22": {
+    "events": [
+      {
+        "at": "2026-09-22T08:16:00+08:00",
+        "cycle_id": "",
+        "id": "equivalence-067",
+        "original_stage": "paper.daily_selection.requested",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T08:21:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-068",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T08:21:30+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-069",
+        "original_stage": "market.regime-audit",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T08:45:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-op-018",
+        "original_stage": "paper-portfolio.open-daily",
+        "source": "operation_log",
+        "stage": "runtime",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-061",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T09:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-op-019",
+        "original_stage": "paper-portfolio.poll-risk",
+        "source": "operation_log",
+        "stage": "risk",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-062",
+        "original_stage": "verified_account_snapshot",
+        "source": "runtime_evidence",
+        "stage": "reconcile",
+        "status": "succeeded"
+      },
+      {
+        "at": "2026-09-22T11:20:00+08:00",
+        "cycle_id": "agent-paper-20260922",
+        "id": "equivalence-070",
+        "original_stage": "paper.daily_decision.accepted",
+        "source": "runtime_evidence",
+        "stage": "decision",
+        "status": "succeeded"
+      }
+    ],
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "gap_check",
+      "order",
+      "fill",
+      "exit",
+      "eod"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-22",
+    "unknown_fields": []
+  },
+  "/timeline?trading_date=2026-09-23": {
+    "events": [],
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "expected_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "missing_stages": [
+      "preparation",
+      "decision",
+      "gap_check",
+      "risk",
+      "order",
+      "fill",
+      "exit",
+      "eod",
+      "reconcile"
+    ],
+    "mode": "paper",
+    "trading_date": "2026-09-23",
+    "unknown_fields": []
+  },
+  "/today?trading_date=2026-09-14": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260914",
+    "decision": {
+      "action": "enter",
+      "at": "2026-09-14T08:28:00+08:00",
+      "side": "Buy",
+      "source": "runtime_evidence",
+      "strategy_id": "tmf-agent-trend",
+      "strategy_version": "1.0.0"
+    },
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "execution": {
+      "as_of": "2026-09-14T14:05:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已保存完整日盤結果與安全收尾紀錄"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-14T13:46:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": null,
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": null,
+      "verified": true
+    },
+    "selection": null,
+    "status": "completed",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
+    "trading_date": "2026-09-14",
+    "unknown_fields": [
+      "position.contract",
+      "position.product"
+    ]
+  },
+  "/today?trading_date=2026-09-15": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260915",
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "execution": {
+      "as_of": "2026-09-15T13:46:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已保存完整日盤結果與安全收尾紀錄"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-15T13:46:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": {
+      "accepted_at": "2026-09-15T08:21:00+08:00",
+      "audit": {
+        "direction": null,
+        "direction_match": null,
+        "observed_at": "2026-09-15T08:21:30+08:00",
+        "reason": null,
+        "source_as_of": null,
+        "spec_version": null,
+        "status": "matched",
+        "volatility": null,
+        "volatility_match": null
+      },
+      "candidate_strategy_id": "tmf-day-price-shock-day",
+      "candidate_strategy_version": "1.0.0",
+      "candidates": [
+        {
+          "eligible": true,
+          "reason": null,
+          "stage": "experimental_paper",
+          "strategy_id": "tmf-day-price-shock-day",
+          "strategy_version": "1.0.0"
+        },
+        {
+          "eligible": false,
+          "reason": "observation_window_incomplete",
+          "stage": "experimental_paper",
+          "strategy_id": "tmf-opening-gap-fade",
+          "strategy_version": "1.0.0"
+        }
+      ],
+      "cash_only_reason": null,
+      "fallback_reason": null,
+      "operational_release_id": "tmf-portfolio-paper-2026-09-15",
+      "proposal_action": "enter",
+      "rationale": "fixed rule",
+      "regime": null,
+      "selector_sha256": "1ea6109bf16b435c98de6ab263df4af2844dbca9e7416e1e10eaf13b37ef0a86",
+      "selector_version": "2.0.0",
+      "source": "selector"
+    },
+    "status": "completed",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
+    "trading_date": "2026-09-15",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/today?trading_date=2026-09-16": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260916",
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "execution": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已保存完整日盤結果與安全收尾紀錄"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": null,
+    "status": "completed",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
+    "trading_date": "2026-09-16",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/today?trading_date=2026-09-17": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260914",
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "execution": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已確認沒有持倉，但尚無完整的當日執行結果"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-19T05:10:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": null,
+    "status": "incomplete",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
+    "trading_date": "2026-09-17",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/today?trading_date=2026-09-18": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260921",
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "execution": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已確認沒有持倉，但尚無完整的當日執行結果"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": null,
+    "status": "flat",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
+    "trading_date": "2026-09-18",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/today?trading_date=2026-09-19": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260916",
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "execution": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "已確認沒有持倉，但尚無完整的當日執行結果"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T08:48:00+08:00",
+      "contract": null,
+      "contracts": 0,
+      "current_price_twd": null,
+      "direction": "flat",
+      "entry_price_twd": null,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": null,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": null,
+    "status": "incomplete",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
+    "trading_date": "2026-09-19",
+    "unknown_fields": [
+      "position.contract"
+    ]
+  },
+  "/today?trading_date=2026-09-21": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260921",
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "execution": {
+      "as_of": "2026-09-21T13:46:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "目前有持倉，交易週期尚未完成"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-21T13:46:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 0,
+      "verified": true
+    },
+    "selection": null,
+    "status": "holding",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "operation_log_mode_mismatch"
+      ],
+      "status": "warning"
+    },
+    "trading_date": "2026-09-21",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/today?trading_date=2026-09-22": {
+    "advice": null,
+    "cycle_id": "agent-paper-20260922",
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "execution": {
+      "as_of": "2026-09-22T11:20:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "目前有持倉，交易週期尚未完成"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-22T10:00:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 60,
+      "verified": true
+    },
+    "selection": {
+      "accepted_at": "2026-09-22T08:21:00+08:00",
+      "audit": {
+        "direction": null,
+        "direction_match": null,
+        "observed_at": "2026-09-22T08:21:30+08:00",
+        "reason": null,
+        "source_as_of": null,
+        "spec_version": null,
+        "status": "matched",
+        "volatility": null,
+        "volatility_match": null
+      },
+      "candidate_strategy_id": "tmf-day-price-shock-day",
+      "candidate_strategy_version": "1.0.0",
+      "candidates": [
+        {
+          "eligible": true,
+          "reason": null,
+          "stage": "experimental_paper",
+          "strategy_id": "tmf-day-price-shock-day",
+          "strategy_version": "1.0.0"
+        },
+        {
+          "eligible": false,
+          "reason": "observation_window_incomplete",
+          "stage": "experimental_paper",
+          "strategy_id": "tmf-opening-gap-fade",
+          "strategy_version": "1.0.0"
+        }
+      ],
+      "cash_only_reason": null,
+      "fallback_reason": null,
+      "operational_release_id": "tmf-portfolio-paper-2026-09-15",
+      "proposal_action": "enter",
+      "rationale": "fixed rule",
+      "regime": null,
+      "selector_sha256": "1ea6109bf16b435c98de6ab263df4af2844dbca9e7416e1e10eaf13b37ef0a86",
+      "selector_version": "2.0.0",
+      "source": "selector"
+    },
+    "status": "holding",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [],
+      "status": "normal"
+    },
+    "trading_date": "2026-09-22",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/today?trading_date=2026-09-23": {
+    "advice": null,
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "execution": {
+      "as_of": "2026-09-22T10:00:00+08:00",
+      "error_code": null,
+      "failed_stage": null,
+      "message": "目前有持倉，交易週期尚未完成"
+    },
+    "mode": "paper",
+    "position": {
+      "as_of": "2026-09-22T10:00:00+08:00",
+      "contract": "TMF202610",
+      "contracts": 1,
+      "current_price_twd": null,
+      "direction": "long",
+      "entry_price_twd": 23060,
+      "product": "TMF",
+      "source": "runtime_evidence",
+      "stop_price_twd": 23022,
+      "unrealized_pnl_twd": 60,
+      "verified": true
+    },
+    "selection": null,
+    "status": "holding",
+    "status_source": "runtime_evidence",
+    "system_status": {
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "status": "warning"
+    },
+    "trading_date": "2026-09-23",
+    "unknown_fields": [
+      "position.current_price_twd"
+    ]
+  },
+  "/trades?trading_date=2026-09-14": {
+    "evidence_as_of": "2026-09-14T14:05:00+08:00",
+    "mode": "paper",
+    "total_trades": 2,
+    "trades": [
+      {
+        "at": "2026-09-14T13:44:00+08:00",
+        "contract": null,
+        "cycle_id": "agent-paper-20260914",
+        "direction": null,
+        "effect": "exit",
+        "fee_twd": null,
+        "id": "equivalence-op-004",
+        "price_twd": 22990,
+        "product": null,
+        "quantity": 1,
+        "realized_pnl_twd": null,
+        "side": null,
+        "source": "operation_log",
+        "status": "observed"
+      },
+      {
+        "at": "2026-09-14T08:48:00+08:00",
+        "contract": "TMF202609",
+        "cycle_id": "agent-paper-20260914",
+        "direction": "long",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "equivalence-op-003",
+        "price_twd": 22951,
+        "product": null,
+        "quantity": 1,
+        "realized_pnl_twd": null,
+        "side": "Buy",
+        "source": "operation_log",
+        "status": "observed"
+      }
+    ],
+    "trading_date": "2026-09-14",
+    "unknown_fields": [
+      "trades.realized_pnl_twd"
+    ]
+  },
+  "/trades?trading_date=2026-09-15": {
+    "evidence_as_of": "2026-09-15T13:46:00+08:00",
+    "mode": "paper",
+    "total_trades": 2,
+    "trades": [
+      {
+        "at": "2026-09-15T13:39:57+08:00",
+        "contract": "TMF202610",
+        "cycle_id": "agent-paper-20260915",
+        "direction": "long",
+        "effect": "exit",
+        "fee_twd": 160,
+        "id": "agent-paper-20260915-day-exit-02",
+        "price_twd": 23050,
+        "product": "TMF",
+        "quantity": 1,
+        "realized_pnl_twd": 500,
+        "side": "Sell",
+        "source": "runtime_evidence",
+        "status": "filled"
+      },
+      {
+        "at": "2026-09-15T08:47:00+08:00",
+        "cycle_id": "agent-paper-20260915",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "agent-paper-20260915-day-entry-01",
+        "price_twd": 23000,
+        "product": "TMF",
+        "realized_pnl_twd": null,
+        "source": "runtime_evidence",
+        "status": "filled"
+      }
+    ],
+    "trading_date": "2026-09-15",
+    "unknown_fields": [
+      "trades.realized_pnl_twd"
+    ]
+  },
+  "/trades?trading_date=2026-09-16": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "total_trades": 1,
+    "trades": [
+      {
+        "at": "2026-09-16T10:00:00+08:00",
+        "cycle_id": "agent-paper-20260916",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "agent-paper-20260916-multi_day-entry-03",
+        "price_twd": 23100,
+        "product": "TMF",
+        "realized_pnl_twd": null,
+        "source": "runtime_evidence",
+        "status": "filled"
+      }
+    ],
+    "trading_date": "2026-09-16",
+    "unknown_fields": [
+      "trades.realized_pnl_twd"
+    ]
+  },
+  "/trades?trading_date=2026-09-17": {
+    "evidence_as_of": "2026-09-19T05:10:00+08:00",
+    "mode": "paper",
+    "total_trades": 0,
+    "trades": [],
+    "trading_date": "2026-09-17",
+    "unknown_fields": []
+  },
+  "/trades?trading_date=2026-09-18": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "total_trades": 1,
+    "trades": [
+      {
+        "at": "2026-09-18T09:29:57+08:00",
+        "contract": "TMF202610",
+        "cycle_id": "agent-paper-20260918",
+        "direction": "short",
+        "effect": "exit",
+        "fee_twd": 160,
+        "id": "agent-paper-20260918-multi_day-exit-04",
+        "price_twd": 23000,
+        "product": "TMF",
+        "quantity": 1,
+        "realized_pnl_twd": 1000,
+        "side": "Buy",
+        "source": "runtime_evidence",
+        "status": "filled"
+      }
+    ],
+    "trading_date": "2026-09-18",
+    "unknown_fields": []
+  },
+  "/trades?trading_date=2026-09-19": {
+    "evidence_as_of": "2026-09-21T08:48:00+08:00",
+    "mode": "paper",
+    "total_trades": 0,
+    "trades": [],
+    "trading_date": "2026-09-19",
+    "unknown_fields": []
+  },
+  "/trades?trading_date=2026-09-21": {
+    "evidence_as_of": "2026-09-21T13:46:00+08:00",
+    "mode": "paper",
+    "total_trades": 5,
+    "trades": [
+      {
+        "at": "2026-09-21T13:42:57+08:00",
+        "contract": "TMF202610",
+        "cycle_id": "agent-paper-20260921",
+        "direction": "long",
+        "effect": "exit",
+        "fee_twd": 160,
+        "id": "agent-paper-20260921-day-exit-09",
+        "price_twd": 23010,
+        "product": "TMF",
+        "quantity": 1,
+        "realized_pnl_twd": -300,
+        "side": "Sell",
+        "source": "runtime_evidence",
+        "status": "filled"
+      },
+      {
+        "at": "2026-09-21T10:30:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "agent-paper-20260921-multi_day-entry-08",
+        "price_twd": 23060,
+        "product": "TMF",
+        "realized_pnl_twd": null,
+        "source": "runtime_evidence",
+        "status": "filled"
+      },
+      {
+        "at": "2026-09-21T09:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "agent-paper-20260921-day-entry-07",
+        "price_twd": 23040,
+        "product": "TMF",
+        "realized_pnl_twd": null,
+        "source": "runtime_evidence",
+        "status": "filled"
+      },
+      {
+        "at": "2026-09-19T04:49:57+08:00",
+        "contract": "TMF202610",
+        "cycle_id": "agent-paper-20260921",
+        "direction": "long",
+        "effect": "exit",
+        "fee_twd": 160,
+        "id": "agent-paper-20260921-day-exit-06",
+        "price_twd": 22980,
+        "product": "TMF",
+        "quantity": 1,
+        "realized_pnl_twd": -400,
+        "side": "Sell",
+        "source": "runtime_evidence",
+        "status": "filled"
+      },
+      {
+        "at": "2026-09-18T15:05:00+08:00",
+        "cycle_id": "agent-paper-20260921",
+        "effect": "entry",
+        "fee_twd": null,
+        "id": "agent-paper-20260921-day-entry-05",
+        "price_twd": 23020,
+        "product": "TMF",
+        "realized_pnl_twd": null,
+        "source": "runtime_evidence",
+        "status": "filled"
+      }
+    ],
+    "trading_date": "2026-09-21",
+    "unknown_fields": [
+      "trades.realized_pnl_twd"
+    ]
+  },
+  "/trades?trading_date=2026-09-22": {
+    "evidence_as_of": "2026-09-22T11:20:00+08:00",
+    "mode": "paper",
+    "total_trades": 0,
+    "trades": [],
+    "trading_date": "2026-09-22",
+    "unknown_fields": []
+  },
+  "/trades?trading_date=2026-09-23": {
+    "evidence_as_of": "2026-09-22T10:00:00+08:00",
+    "mode": "paper",
+    "total_trades": 0,
+    "trades": [],
+    "trading_date": "2026-09-23",
+    "unknown_fields": []
+  }
+}

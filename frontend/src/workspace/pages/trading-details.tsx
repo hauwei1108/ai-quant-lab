@@ -5,7 +5,7 @@ import { formatMoney, formatNumber, formatShortDate, formatTime, humanize, pnlCl
 import { routeHash } from "../../router";
 import type { DecisionSummary, HistoricalTrade, SessionRiskView, TradingSessionView } from "../../types";
 import { useIsPhone } from "../page-primitives";
-import { booleanLabel, distanceText, holdingDuration, nextActionLabel, positionSideText, sessionStrategyText, TradeDetail, type DetailSubject } from "./trade-detail";
+import { booleanLabel, distanceText, holdingDuration, nextActionLabel, positionSideText, sessionStrategyText, TradeDetail, unrealizedFact, type DetailSubject } from "./trade-detail";
 
 // FreqUI's chart pane, always the full pane height. Without data (a read failure or
 // the first load) the pane keeps its frame and holds that state instead.
@@ -29,6 +29,7 @@ export function PositionPanel({ session, dayLabel, onOpenDetail }: { session: Tr
   const position = session.position;
   const kind = positionKind(position);
   const checked = position.as_of ? formatTime(position.as_of) + (position.verified ? " 核對" : " 回報") : "核對時間未確認";
+  const unrealized = unrealizedFact(session);
   return (
     <Panel title="目前部位" height={5} section="position-detail" className="position-panel"
       action={<button type="button" className="text-link mobile-only" onClick={onOpenDetail}>明細 ›</button>}>
@@ -52,7 +53,9 @@ export function PositionPanel({ session, dayLabel, onOpenDetail }: { session: Tr
               <td data-label="最近價格">{formatNumber(position.current_price_twd)}</td>
               <td data-label="停損價">{formatNumber(position.stop_price_twd)}</td>
               <td data-label="距停損">{distanceText(session)}</td>
-              <td data-label="券商回報未實現" className={pnlClass(position.unrealized_pnl_twd)}>{formatMoney(position.unrealized_pnl_twd)}</td>
+              <td data-label="券商回報未實現" className={pnlClass(unrealized.value)}>
+                {unrealized.text}{unrealized.note && <span className="fact-note">{unrealized.note}</span>}
+              </td>
               <td data-label="持有">{holdingDuration(session)}</td>
               <td data-label="策略">{sessionStrategyText(session)}</td>
             </tr>

@@ -36,7 +36,7 @@ func cacheEquivalenceTargets(full bool) []string {
 	if full {
 		queries = historyEquivalenceQueries()
 	}
-	targets := []string{"/history/bounds", "/history/day", "/today", "/timeline"}
+	targets := []string{"/history/bounds", "/history/day", "/today", "/timeline", "/portfolio/positions", "/portfolio/equity", "/portfolio/equity?range=7d&max_points=50"}
 	for _, query := range queries {
 		for _, route := range []string{"performance", "trades", "strategies", "operations"} {
 			targets = append(targets, "/history/"+route+"?"+query)
@@ -130,20 +130,24 @@ func appendRound(t *testing.T, store equivalenceStore, rng *rand.Rand, round int
 	cycle := "agent-paper-202609" + fmt.Sprintf("%02d", day)
 	minute := 10 * round
 	at := func(hour, offset int) time.Time { return equivalenceAt(day, hour, (minute+offset)%60) }
-	if w.revision > 0 {
-		w.snapshot(date, at(9, 1), rng.IntN(4) != 0, int64(rng.IntN(500)-250))
+	if w.ledger.found {
+		_ = rng.IntN(4)
+		w.snapshot(date, at(9, 1), int64(rng.IntN(500)-250))
 		switch {
 		case *open == "" && round < 5 && rng.IntN(2) == 0:
 			*open = w.open(date, multidaypaper.DayLane, multidaypaper.Long, 23000+float64(rng.IntN(80)), at(9, 3))
-		case *open != "":
+		case *open != "" && w.ledger.held(*open).Risk.OpenedAt.Before(at(10, 4).Add(-time.Minute)):
+			// Rounds wrap around the week; a fill never predates its open.
 			w.close(date, *open, 23000+float64(rng.IntN(80)), at(10, 4))
 			*open = ""
 		}
 		if rng.IntN(2) == 0 {
-			w.snapshot("2026-09-21", at(11, 5), true, 0)
+			w.snapshot("2026-09-21", at(11, 5), 0)
 		}
-		if rng.IntN(3) == 0 {
-			w.completed(date, at(13, 6))
+		// The end-of-day marker counts a weekday's 13:45 close and is written
+		// after it.
+		if rng.IntN(3) == 0 && day != 26 {
+			w.completed(date, equivalenceAt(day, 13, 46+round%10))
 		}
 	}
 	w.agentState(cycle, "agent_waiting_entry", map[string]any{"reason": fmt.Sprintf("round-%d", round)}, at(9, 7))
@@ -327,6 +331,10 @@ func runtimeGenerationDiff(a, b *runtimeGeneration) string {
 		return "strategy contributions"
 	case !reflect.DeepEqual(ownerlessPortfolio(a.portfolio), ownerlessPortfolio(b.portfolio)):
 		return "portfolio projection"
+	case !reflect.DeepEqual(equityDump(&a.ledger.equity), equityDump(&b.ledger.equity)) || a.ledger.equity.exposedSince != b.ledger.equity.exposedSince || a.ledger.bookSeq != b.ledger.bookSeq:
+		return "equity series"
+	case !reflect.DeepEqual(a.facts, b.facts):
+		return "status facts"
 	case a.accounted != b.accounted:
 		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
 	}
@@ -351,6 +359,8 @@ func operationGenerationDiff(a, b *operationGeneration) string {
 		return "cycle dates"
 	case !reflect.DeepEqual(a.observed, b.observed):
 		return "observed dates"
+	case !reflect.DeepEqual(a.commands, b.commands):
+		return "command stages"
 	case a.accounted != b.accounted:
 		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
 	}
@@ -1602,7 +1612,7 @@ func benchmarkCachedReader(b *testing.B, chain *benchmarkChain) *Reader {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { reader.Close() })
-	if _, _, _, err = reader.cache.acquireRuntime(context.Background(), reader, "", false); err != nil {
+	if _, _, _, err = reader.cache.acquireRuntime(context.Background(), reader, "", acquireForRequest); err != nil {
 		b.Fatal(err)
 	}
 	return reader
@@ -1616,7 +1626,7 @@ func BenchmarkProbeUnchanged(b *testing.B) {
 			reader := benchmarkCachedReader(b, newBenchmarkChain(b, rows))
 			ctx := context.Background()
 			for b.Loop() {
-				if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
+				if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", acquireForRequest); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -1638,7 +1648,7 @@ func BenchmarkDeltaOneMinute(b *testing.B) {
 		b.StopTimer()
 		chain.append(b, 3)
 		b.StartTimer()
-		if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
+		if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", acquireForRequest); err != nil {
 			b.Fatal(err)
 		}
 	}

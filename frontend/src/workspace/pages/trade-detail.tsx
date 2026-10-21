@@ -12,6 +12,10 @@ const missingFieldLabels: Record<string, string> = {
   strategy_id: "策略身分", strategy_version: "策略版本", product: "商品", contract: "合約", side: "買賣別", direction: "方向", quantity: "數量",
   entry_at: "進場時間", entry_price_twd: "進場成交價", exit_at: "出場時間", exit_price_twd: "出場成交價",
   realized_pnl_twd: "已實現損益", fee_twd: "交易費用", net_pnl_twd: "扣費後淨損益", result: "交易結果", verified_execution_evidence: "可核對的完整成交資料",
+  trading_date: "交易日", entry_trading_date: "進場交易日", exit_trading_date: "出場交易日", entry_recorded_at: "進場記錄時間", exit_reason: "出場原因",
+  "exit_trading_date.late_confirmation": "平倉晚一個 cycle 才確認（仍算在委託當天）", "exit_trading_date.fill_session_mismatch": "成交時段與委託交易日不符",
+  "exit_trading_date.calendar_unavailable": "缺交易日曆，無法核對出場交易日", "exit_trading_date.intent_cycle_unparsable": "平倉委託的交易日無法辨識",
+  "portfolio.ledger_integrity": "帳本完整性未通過驗證",
 };
 
 // The fields this trade's record does not have, always shown. The names flow as text
@@ -49,7 +53,7 @@ export function TradeFacts({ trade }: { trade: HistoricalTrade }) {
           { name: "商品／合約", value: `${trade.product ?? "—"}${trade.contract ? ` · ${trade.contract}` : ""}` },
           { name: "方向", value: humanize(trade.direction ?? trade.side) },
           { name: "數量", value: trade.quantity === null ? "—" : `${formatNumber(trade.quantity)} 口` },
-          { name: "進場", value: fill(trade.entry_at, trade.entry_price_twd) },
+          { name: "進場", value: fill(trade.entry_at, trade.entry_price_twd), note: trade.entry_at === null && trade.entry_authorized_at ? "成交時間未記錄；Risk 授權 " + formatTime(trade.entry_authorized_at) : undefined },
           { name: "出場", value: fill(trade.exit_at, trade.exit_price_twd), note: trade.exit_at === null && trade.exit_price_twd === null ? "未記錄出場" : undefined },
           { name: "點數（扣費前）", value: <span className={pnlClass(points)}>{points === null ? "—" : formatSignedNumber(points) + " 點"}</span> },
           { name: "已實現損益", value: <span className={pnlClass(trade.realized_pnl_twd)}>{formatMoney(trade.realized_pnl_twd)}</span> },
@@ -59,9 +63,11 @@ export function TradeFacts({ trade }: { trade: HistoricalTrade }) {
         ]}
       />
       <p className="detail-note">
-        {trade.verified
-          ? "這筆交易由可驗證的 Runtime audit 組成。"
-          : "這筆是觀察紀錄，缺少完整成交證據；不納入績效統計。"}
+        {trade.lifecycle === "open"
+          ? "尚未平倉；平倉並確認成交後才計入績效統計。"
+          : trade.verified
+            ? trade.source === "portfolio_ledger" ? "這筆交易由 Portfolio 帳本已確認的進出場組成。" : "這筆交易由可驗證的 Runtime audit 組成。"
+            : "這筆是觀察紀錄，缺少完整成交證據；不納入績效統計。"}
       </p>
     </>
   );
@@ -102,6 +108,17 @@ export const sessionStrategyText = (session: TradingSessionView) => strategyLabe
 
 export function distanceText(session: TradingSessionView): string {
   return session.distance_to_stop_points === null ? "—" : `${formatNumber(session.distance_to_stop_points)} 點`;
+}
+
+// The open position's unrealized P&L. When the account Snapshot that prices it is
+// stale or does not cover the book (position.unrealized_mark), it is UNKNOWN with
+// that reason, never a number and never 0.
+export function unrealizedFact(session: TradingSessionView): { text: string; note: string | null; value: number | null } {
+  const value = session.position.unrealized_pnl_twd;
+  if (value !== null) return { text: formatMoney(value), note: null, value };
+  if (!session.unknown_fields.includes("position.unrealized_mark")) return { text: "—", note: null, value: null };
+  const asOf = session.position.as_of;
+  return { text: "UNKNOWN", note: asOf ? `帳戶 Snapshot ${formatTime(asOf)} 已過期，不是目前損益` : "沒有涵蓋目前部位的帳戶 Snapshot", value: null };
 }
 
 export function holdingDuration(session: TradingSessionView): string {
@@ -175,6 +192,7 @@ function SubjectGeneral({ subject, session, dayLabel }: { subject: Exclude<Detai
   if (subject.kind === "unknown") return <p className="detail-empty"><strong>部位 UNKNOWN</strong><span>尚未取得已核對的部位，不能判斷{dayLabel}是否有持倉（不是空手）。</span></p>;
   if (subject.kind === "flat") return <p className="detail-empty"><strong>{dayLabel}沒有交易，也沒有持倉</strong><span>執行狀態：{humanize(session.state)}。</span></p>;
   const position = session.position;
+  const unrealized = unrealizedFact(session);
   return (
     <>
       <Facts className="detail-facts" rows={[
@@ -183,7 +201,7 @@ function SubjectGeneral({ subject, session, dayLabel }: { subject: Exclude<Detai
         { name: "部位", value: position.contracts === null ? "—" : `${Math.abs(position.contracts)} 口 · ${positionSideText(position.direction)}`, note: position.verified ? undefined : "未核對" },
         { name: "進場價", value: formatNumber(position.entry_price_twd) },
         { name: "最近價格", value: formatNumber(position.current_price_twd), note: position.as_of ? formatTime(position.as_of) + (position.verified ? " 核對" : " 回報 · 未核對") : "核對時間未確認" },
-        { name: "券商回報未實現", value: <span className={pnlClass(position.unrealized_pnl_twd)}>{formatMoney(position.unrealized_pnl_twd)}</span> },
+        { name: "券商回報未實現", value: <span className={pnlClass(unrealized.value)}>{unrealized.text}</span>, note: unrealized.note ?? undefined },
         { name: "持有", value: holdingDuration(session) },
         { name: "執行狀態", value: humanize(session.state), note: "下一個時點：" + nextActionLabel(session) },
       ]} />

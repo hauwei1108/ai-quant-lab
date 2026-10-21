@@ -38,12 +38,13 @@ func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 	}
 	in := source.day(date)
 	data := dashboardData{mode: s.mode, tradingDate: date, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationAvailable: s.operationAvailable,
-		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: source.reports, detail: in.detail}
+		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: source.reports, detail: in.detail,
+		ledger: s.fold, integrity: s.integrity, now: s.now, currentDay: s.currentDay, calendars: s.calendars}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	data.agent = referenceExtractAgentData(ctx, source.events, in.operations, date)
+	data.agent = referenceExtractTrustedAgentData(ctx, source.events, in.operations, date, s.fold, s.portfolioUntrustedOn(date))
 	if s.canceled() {
 		return dashboardData{}
 	}
@@ -53,55 +54,14 @@ func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 	return data
 }
 
-func referenceProjectDay(s evidenceSnapshot, date string, rows []HistoricalTrade) historyDayProjection {
-	data := s.forDate(date)
-	verified, partial := countTradeCompleteness(rows)
-	projection := historyDayProjection{date: date, status: HistoryDataEmpty, message: "這段期間沒有可用資料", trades: rows}
-	if !s.hasObservedDate(date) {
-		return projection
-	}
-	projection.status = HistoryDataComplete
-	projection.message = "資料完整"
-	if partial > 0 || !s.runtimeChainValid || !s.operationAvailable {
-		projection.status = HistoryDataPartial
-		projection.message = "部分資料不完整；統計只使用已驗證紀錄"
-	}
-	if verified > 0 {
-		var realized, fees float64
-		for _, trade := range rows {
-			if trade.Completeness != HistoryRecordComplete {
-				continue
-			}
-			if trade.RealizedPNLTWD != nil {
-				realized += *trade.RealizedPNLTWD
-			}
-			if trade.FeeTWD != nil {
-				fees += *trade.FeeTWD
-			}
-		}
-		projection.realized = float64Ptr(realized)
-		projection.fees = float64Ptr(fees)
-		projection.net = float64Ptr(realized - fees)
-	} else if pnl := data.pnl(); pnl.todayRealized != nil && pnl.todayFees != nil {
-		projection.realized = float64Ptr(*pnl.todayRealized)
-		projection.fees = float64Ptr(*pnl.todayFees)
-		projection.net = float64Ptr(*pnl.todayRealized - *pnl.todayFees)
-		if pnl.evidenceStatus == "partial" {
-			projection.status = HistoryDataPartial
-			projection.message = pnl.evidenceMessage
-		}
-	} else if partial == 0 {
-		projection.status = HistoryDataPartial
-		projection.message = "有執行紀錄，但目前沒有足夠的損益證據"
-	}
-	if projection.status != HistoryDataEmpty {
-		projection.verified = intPtr(verified)
-		projection.partial = intPtr(partial)
-	}
-	return projection
+func referenceExtractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
+	return referenceExtractTrustedAgentData(ctx, events, operations, date, nil, false)
 }
 
-func referenceExtractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
+// referenceExtractTrustedAgentData reads only the ledger rows before the
+// fold's cutoff (every ledger row before it is trusted) and, on an untrusted
+// date, derives no Portfolio value.
+func referenceExtractTrustedAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string, fold *ledgerFold, untrusted bool) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
@@ -173,11 +133,20 @@ func referenceExtractAgentData(ctx context.Context, events []runtimeEvent, opera
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.referenceCollectPortfolio(ctx, events, date)
+	trusted := events
+	if fold != nil && fold.cut != nil {
+		trusted = make([]runtimeEvent, 0, len(events))
+		for _, event := range events {
+			if event.sequence < fold.cut.seq {
+				trusted = append(trusted, event)
+			}
+		}
+	}
+	data.referenceCollectPortfolio(ctx, trusted, date, untrusted)
 	return data
 }
 
-func (d *agentData) referenceCollectPortfolio(ctx context.Context, events []runtimeEvent, requestedDate string) {
+func (d *agentData) referenceCollectPortfolio(ctx context.Context, events []runtimeEvent, requestedDate string, untrusted bool) {
 	var latest opsruntime.PortfolioLedger
 	var previous opsruntime.PortfolioLedger
 	var latestAccount *multidaypaper.AccountSnapshot
@@ -213,7 +182,7 @@ func (d *agentData) referenceCollectPortfolio(ctx context.Context, events []runt
 			latestAccount = &copy
 		}
 		if payload.Reason == "confirmed_open" && payload.Transition.Open != nil && logicalDate == requestedDate {
-			d.trades = append(d.trades, portfolioOpenTrade(event, *payload.Transition.Open))
+			d.trades = append(d.trades, portfolioOpenTrade(event, *payload.Transition.Open, payload.Ledger.State))
 			d.hasObservedFill = true
 		}
 		if payload.Reason == "confirmed_close" && payload.Transition.Close != nil {
@@ -241,9 +210,14 @@ func (d *agentData) referenceCollectPortfolio(ctx context.Context, events []runt
 			pnl.asOf = timePtr(event.createdAt)
 		}
 	}
+	if untrusted {
+		d.portfolioUntrusted = true
+		return
+	}
 	if !found {
 		return
 	}
+	pnl.baseline, pnl.lots, pnl.pending, pnl.account = baselineTotal, len(latest.State.Positions), latest.Pending != nil, latestAccount
 	if len(latest.State.Positions) == 0 {
 		zero := 0.0
 		pnl.unrealized = &zero

@@ -44,6 +44,20 @@ type evidenceSource interface {
 	// timelineStats is the number of timeline items of the date and the latest
 	// of their times.
 	timelineStats(date string) (int, time.Time)
+	// ledger is the trusted Portfolio ledger fold (ledger_fold.go).
+	ledger() *ledgerFold
+	// ledgerCycle reports a cycle with Portfolio ledger rows, trusted or not.
+	ledgerCycle(cycleID string) bool
+	// dayResultDate is the trading date the cycle's latest agent day result
+	// declares ("" when none).
+	dayResultDate(cycleID string) string
+	// sessionRows counts the paper-day.session Operation Log rows of a
+	// trading_date value, accepted or not (a malformed row still shows a
+	// session ran); known is false when the source does not hold the rows of
+	// that date.
+	sessionRows(date string) (rows int, known bool)
+	// tailSequence is the last Runtime row's sequence (0 without rows).
+	tailSequence() int64
 }
 
 // dayInputs is what one date's projection reads from the source.

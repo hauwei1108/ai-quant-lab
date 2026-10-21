@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { dataStatusLabel, formatClock } from "../format";
 import { useSettings } from "../settings";
-import type { HistoryDataStatus, HistoryRange } from "../types";
+import type { APIDataStatus, HistoryRange } from "../types";
 import { publishPageStatus, type StatusTone } from "./page-status";
 import type { AsyncState } from "./types";
 
@@ -51,10 +51,11 @@ export interface PageStatusInput {
 }
 
 // A history read's own evidence status (the routes without a position).
-export function historyStatus(data: { data_status: HistoryDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
+export function historyStatus(data: { data_status: APIDataStatus; available_to: string | null } | null): PageStatusInput | undefined {
   if (!data) return undefined;
   const label = dataStatusLabel(data.data_status);
-  const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" ? "warn" : "unknown";
+  // Partial and unknown data are a warning; unavailable and empty carry no data at all.
+  const tone: StatusTone = data.data_status === "complete" ? "ok" : data.data_status === "partial" || data.data_status === "unknown" ? "warn" : "unknown";
   return { tone, label, eventLabel: "資料至", eventText: data.available_to };
 }
 

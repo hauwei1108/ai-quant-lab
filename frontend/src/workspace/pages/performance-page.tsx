@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CumulativePnlChart } from "../../charts/cumulative-pnl-chart";
 import { hasKnownCumulative } from "../../charts/options/cumulative-pnl";
 import { recordedDays } from "../../charts/options/pnl-trend";
@@ -18,12 +18,18 @@ const phoneDayRows = 7;
 // FreqUI's Dashboard for the Paper record. Toolbar: the period and its day counts.
 // Left 8 columns: the summary as "name: value" rows, the trades (paged at the bottom
 // right) and the per-day table. Right 4 columns: the P&L trend and the cumulative
-// step line, then the two panels that need Phase 2a data. Phones put the summary and
+// step line, then the two panels whose widgets arrive in Phase 2b. Phones put the summary and
 // the two charts first (styles.css orders the panels).
 export function PerformancePage({ today, refreshNonce }: { today: string; refreshNonce: number }) {
   const [range, setRange] = useState<HistoryRange>("all");
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
+  // The custom range starts on today once the server has confirmed it.
+  useEffect(() => {
+    if (!today) return;
+    setFrom((value) => value || today);
+    setTo((value) => value || today);
+  }, [today]);
   const state = usePerformanceData(range, from, to, refreshNonce);
   const data = state.data;
   const performance = data?.performance ?? null;
@@ -62,9 +68,9 @@ export function PerformancePage({ today, refreshNonce }: { today: string; refres
             : <p className="chart-empty">尚未有足夠資料繪製成果曲線；無紀錄日期不補成零</p>}
         </Panel>
         <PhasePanel title="模型權益與回撤" height={6} section="equity"
-          reason="以 200,000 TWD 模型資金計算的權益與回撤，要等 Phase 2a 的權益紀錄；在那之前帳戶報酬率與回撤是 —，不用已實現損益代替。" />
+          reason="以 200,000 TWD 模型資金計算的權益與回撤：/api/portfolio/equity 已提供資料，圖表要到 Phase 2b；在那之前帳戶報酬率與回撤是 —，不用已實現損益代替。" />
         <PhasePanel title="損益分布" height={6} section="distribution"
-          reason="逐筆損益分布要等 Phase 2a 的往返交易資料；在那之前不從目前的部分紀錄估算。" />
+          reason="逐筆損益分布：往返交易資料已提供，圖表要到 Phase 2b；在那之前不從部分紀錄估算。" />
       </div>
     </div> : <EmptyBlock />}
   </PageFrame>;
@@ -77,10 +83,10 @@ function PeriodSwitch() {
     <div className="chart-toolbar period-switch">
       <div className="button-group button-group-small" role="group" aria-label="彙總期間">
         <span className="button-group-current" aria-current="true">日</span>
-        <button type="button" disabled title="週彙總需要 Phase 2a">週</button>
-        <button type="button" disabled title="月彙總需要 Phase 2a">月</button>
+        <button type="button" disabled title="週彙總要到 Phase 2b">週</button>
+        <button type="button" disabled title="月彙總要到 Phase 2b">月</button>
       </div>
-      <span className="chart-toolbar-note">有紀錄日 · 週、月需要 Phase 2a</span>
+      <span className="chart-toolbar-note">有紀錄日 · 週、月要到 Phase 2b</span>
     </div>
   );
 }
@@ -104,7 +110,7 @@ function SummaryPanel({ performance }: { performance: HistoricalPerformanceRespo
         { name: "最大已實現回撤", value: formatMoney(metrics.max_realized_drawdown_twd, false), note: "只計已實現損益，不是帳戶回撤" },
         { name: "觀察日", metric: "observations", value: `${observations.completed_days} 已完成日盤 · ${observations.cash_days} 完整空手日 · ${observations.failed_days} 執行失敗日`,
           note: `損益可計算 ${observations.known_pnl_days} 日 / 有紀錄 ${observations.observed_days} 日` },
-        { name: "帳戶報酬率／回撤", value: "—", note: "需要 Phase 2a 的模型權益" },
+        { name: "帳戶報酬率／回撤", value: "—", note: "模型權益已提供，Phase 2b 顯示" },
       ]} />
     </Panel>
   );

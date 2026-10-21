@@ -7,9 +7,9 @@ import { compactMedia, legendFrame, longDay, markersOf, plotRight, rightValueAxi
 export const trendSeriesName = "淨損益";
 export const countSeriesName = "完整交易筆數";
 
-/** The recorded days (dates with saved evidence) in date order; calendar dates without a record are not on this axis. */
+/** The recorded trading days in date order; days without evidence or still to come are not on this axis. A day before the model ledger with evidence stays, as a gap. */
 export function recordedDays(points: PerformancePoint[]): PerformancePoint[] {
-  return points.filter((point) => point.data_status !== "empty");
+  return points.filter((point) => point.data_status !== "empty" && point.day_evidence !== "future");
 }
 
 const known = (value: number | null | undefined): value is number => value !== null && value !== undefined;

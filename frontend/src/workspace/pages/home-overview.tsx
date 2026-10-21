@@ -106,7 +106,7 @@ export function StatusBlock({ data, prefix }: { data: HomeData; prefix: string }
           <StatusLight tone={day.system_status.status === "normal" ? "ok" : "warn"} />
           <span>系統：</span>
           <strong className="status-value">{humanize(day.system_status.status)}</strong>
-          <InfoTip label="說明：系統" text="系統狀態來自 Runtime 證據。Dashboard 唯讀，目前沒有 Host timer 與 Gate 的證據來源，所以寫 UNKNOWN；Runtime 是否在線要等 Phase 2a 的 /api/status。" />
+          <InfoTip label="說明：系統" text="系統狀態來自 Runtime 證據。Dashboard 唯讀，目前沒有 Host timer 與 Gate 的證據來源，所以寫 UNKNOWN；Runtime 是否在線：/api/status 已提供指令執行紀錄，狀態面板要到 Phase 2b 才顯示。" />
         </div>
         <p className="status-note">
           {reasons.length ? reasons.map((reason, index) => <span key={reason}>{index > 0 && "、"}<CodeLabel code={reason} /></span>) : "系統沒有回報原因"}
@@ -315,7 +315,7 @@ export function GeneralTab({ data }: { data: HomeData }) {
         { name: "資料狀態", value: dataStatusLabel(day.data_status), note: day.data_message },
         { name: "資料來源", value: `損益：${humanize(day.pnl.source)}`, note: `部位：${humanize(position.source)} · 決策：${humanize(day.today.decision?.source)}` },
         { name: "事件紀錄截至", value: formatTime(day.evidence_as_of), note: `頁面讀取時間在導覽列；兩者分開判讀` },
-        { name: "Runtime 在線", value: "UNKNOWN", note: "需要 Phase 2a 的 /api/status" },
+        { name: "Runtime 在線", value: "UNKNOWN", note: "/api/status 已提供，Phase 2b 顯示" },
       ]} />
     </div>
   );

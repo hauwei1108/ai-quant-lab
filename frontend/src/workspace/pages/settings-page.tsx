@@ -12,7 +12,7 @@ export function SettingsPage() {
     <PageFrame page="settings" title="設定">
       <div className="grid">
         <Panel title="Dashboard 設定" span={6} pad section="settings" className="settings-panel" info="顯示偏好只存在這個瀏覽器，不會送到伺服器，也不會改變任何交易資料。">
-          <p className="settings-version">版本：UI —／Runtime —<span className="field-hint">需要 Phase 2a 的 /api/status</span></p>
+          <p className="settings-version">版本：UI —／Runtime —<span className="field-hint">/api/status 已提供，Phase 2b 顯示</span></p>
           <section className="settings-group" aria-label="顯示">
             <h4 className="settings-subtitle">顯示</h4>
             <fieldset className="choice-group">
