@@ -86,9 +86,9 @@ func New(config Config) (*Host, error) {
 // without granting any transaction authority: one quick page check, the
 // canonical schema, and the event chain from its last verified mark, so the
 // cost stays proportional to the events appended since the previous check.
-// A full verification that found the store invalid leaves an invalid mark
-// beside the database (see Run), which keeps this check failing. A missing
-// database is created only during an explicit first boot.
+// A definitive failure found by any verification is recorded beside the
+// database (see Run and opsruntime.InvalidateChainMark), which keeps this check
+// failing. A missing database is created only during an explicit first boot.
 func (h *Host) Check(ctx context.Context) (Health, error) {
 	return h.check(ctx, false)
 }
@@ -145,21 +145,33 @@ func (h *Host) check(ctx context.Context, full bool) (Health, error) {
 	return h.health("ready", "verified"), nil
 }
 
-// recordDefinitiveFailure persists a full-verification failure that the
-// incremental check cannot see on its own (an integrity_check result, or a
-// chain the store found invalid) as an invalid mark beside the database. Every
-// later check, from this container or a rebuilt one, then fails closed until an
-// operator repairs the evidence and removes the mark. Transient errors (a busy
-// database, a cancelled context) are not recorded: a restart re-verifies them.
-func (h *Host) recordDefinitiveFailure(err error) {
-	if !errors.Is(err, errIntegrityResult) && !errors.Is(err, errChainInvalid) {
-		return
+// definitiveFailure reports whether a full-verification error is a finding
+// about the evidence itself (an integrity_check result, or a chain the store
+// found invalid) rather than a transient error (a busy database, a cancelled
+// context) that a restart re-verifies.
+func definitiveFailure(err error) bool {
+	return errors.Is(err, errIntegrityResult) || errors.Is(err, errChainInvalid)
+}
+
+// recordDefinitiveFailure persists a definitive full-verification failure as
+// the invalid record beside the database (the store records chain failures
+// itself; an integrity_check result only the host sees). Every later check,
+// from this container or a rebuilt one, and the Dashboard fail closed on it
+// until an operator repairs the evidence and removes the record. Returning the
+// write error lets Run stop the host, whose restart re-verifies, rather than
+// run on with a failure nobody can see.
+func (h *Host) recordDefinitiveFailure(err error) error {
+	if !definitiveFailure(err) {
+		return nil
 	}
 	dbPath, absErr := filepath.Abs(h.config.DBPath)
 	if absErr != nil {
 		dbPath = h.config.DBPath
 	}
-	_ = opsruntime.InvalidateChainMark(dbPath, err.Error())
+	if recordErr := opsruntime.InvalidateChainMark(dbPath, err.Error()); recordErr != nil {
+		return fmt.Errorf("record integrity failure: %w", recordErr)
+	}
+	return nil
 }
 
 func (h *Host) health(state, integrity string) Health {
@@ -235,17 +247,25 @@ func verifySQLitePragma(ctx context.Context, path, pragma string) error {
 
 // Run performs the full verification (integrity_check and every event hash) at
 // start, writes the ephemeral health snapshot, then repeats the full
-// verification once a day at 05:30 Taipei. A definitive failure is recorded as
-// an invalid mark beside the database (recordDefinitiveFailure), which makes
-// every HEALTHCHECK fail closed, and the daily failure is also written to the
-// health snapshot instead of stopping the container mid-session. A
+// verification once a day at 05:30 Taipei. A definitive failure is recorded
+// beside the database (recordDefinitiveFailure), which makes every HEALTHCHECK
+// fail closed, and is written to the health snapshot; the host then stays up,
+// at start as well as during the day, because cancel, flatten, Snapshot and
+// Reconcile reach this container through docker exec and a restart loop would
+// deny them (evidence failure may block new risk, never risk reduction). Any
+// other startup error stops the host so the restart re-verifies. A
 // release-specific scheduler is a separate, explicitly authorized mode and is
 // never inferred from this host being up.
 func (h *Host) Run(ctx context.Context) error {
 	health, err := h.check(ctx, true)
 	if err != nil {
-		h.recordDefinitiveFailure(err)
-		return err
+		if !definitiveFailure(err) {
+			return err
+		}
+		if recordErr := h.recordDefinitiveFailure(err); recordErr != nil {
+			return recordErr
+		}
+		health = h.health("integrity_failed", "invalid")
 	}
 	if err = writeHealth(h.config.HealthPath, health); err != nil {
 		return err
@@ -266,7 +286,9 @@ func (h *Host) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				continue
 			}
-			h.recordDefinitiveFailure(err)
+			if recordErr := h.recordDefinitiveFailure(err); recordErr != nil {
+				return recordErr
+			}
 			health = h.health("integrity_failed", "invalid")
 		}
 		if err = writeHealth(h.config.HealthPath, health); err != nil {

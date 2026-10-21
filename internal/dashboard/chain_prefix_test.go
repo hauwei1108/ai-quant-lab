@@ -124,4 +124,12 @@ func TestReaderTrustsTheRuntimeMarkAndFailsClosedWhenItDrifts(t *testing.T) {
 	if err != nil || snapshot.runtimeChainValid || !contains(snapshot.warnings, "runtime_event_chain_invalid") {
 		t.Fatalf("an invalid Runtime record must be reported as an invalid chain: valid=%v warnings=%v err=%v", snapshot.runtimeChainValid, snapshot.warnings, err)
 	}
+	// A record damaged on disk is still a record; the reader's own memory of a
+	// verified prefix never bypasses it.
+	if err = os.WriteFile(opsruntime.ChainInvalidPath(path), []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if prefix := reader.trustedPrefix(ctx); !prefix.invalid {
+		t.Fatalf("a malformed Runtime record must still read as invalid: %+v", prefix)
+	}
 }

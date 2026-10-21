@@ -3,6 +3,7 @@ package opsruntimetest
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,8 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-// readMark reads the sidecar mark the store keeps beside its database file.
+// readMark reads the recorded state the store keeps beside its database file:
+// the invalid record when one exists, otherwise the verification mark.
 func readMark(t *testing.T, dbPath string) (opsruntime.ChainMark, bool) {
 	t.Helper()
 	mark, found, err := opsruntime.ReadChainMark(dbPath)
@@ -20,6 +22,21 @@ func readMark(t *testing.T, dbPath string) (opsruntime.ChainMark, bool) {
 		t.Fatal(err)
 	}
 	return mark, found
+}
+
+// readMarkFile decodes the verification mark file itself, whatever the invalid
+// record says.
+func readMarkFile(t *testing.T, dbPath string) opsruntime.ChainMark {
+	t.Helper()
+	content, err := os.ReadFile(opsruntime.ChainMarkPath(dbPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mark opsruntime.ChainMark
+	if err = json.Unmarshal(content, &mark); err != nil {
+		t.Fatal(err)
+	}
+	return mark
 }
 
 func execRaw(t *testing.T, dbPath string, statements ...string) {
@@ -85,6 +102,9 @@ func TestRecoverRecordsTheVerifiedMarkAndAdvancesItWithNewEvents(t *testing.T) {
 	if err != nil || !full.IntegrityVerified || full.EventCount != 3 {
 		t.Fatalf("full recovery=%+v err=%v", full, err)
 	}
+	if _, err = os.Stat(opsruntime.ChainInvalidPath(dbPath)); !os.IsNotExist(err) {
+		t.Fatalf("a valid store must not carry an invalid record: %v", err)
+	}
 }
 
 // The mark is a cache beside the database, not a schema change: the migration
@@ -112,22 +132,30 @@ func TestTheMarkLeavesTheSchemaAndMigrationsUntouched(t *testing.T) {
 	}
 }
 
+// A marked row that disappeared or was rewritten means the verified prefix was
+// truncated or changed. Both passes fail closed, the failure is recorded beside
+// the database, and the mark file keeps what had been verified, so a rebuilt
+// container re-verifying whatever rows remain cannot make the store valid.
 func TestRecoverFailsClosedWhenTheMarkedRowChangedOrDisappeared(t *testing.T) {
 	store, dbPath := twoEventStore(t)
 	if _, err := store.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	marked, _ := readMark(t, dbPath)
+	marked := readMarkFile(t, dbPath)
 	execRaw(t, dbPath, "DROP TRIGGER runtime_events_no_update", "UPDATE runtime_events SET event_hash='"+strings.Repeat("f", 64)+"' WHERE event_sequence=2")
 	recovery, err := store.Recover(context.Background())
 	if err != nil || recovery.IntegrityVerified {
 		t.Fatalf("changed marked row must fail closed: %+v err=%v", recovery, err)
 	}
+	record, found := readMark(t, dbPath)
+	if !found || !record.Invalid || !strings.Contains(record.Reason, "verified row 2") {
+		t.Fatalf("the failure must be recorded: %+v found=%v", record, found)
+	}
 	full, err := store.RecoverFull(context.Background())
 	if err != nil || full.IntegrityVerified {
 		t.Fatalf("full verification must also fail: %+v err=%v", full, err)
 	}
-	if after, found := readMark(t, dbPath); !found || after != marked {
+	if after := readMarkFile(t, dbPath); after != marked {
 		t.Fatalf("a failing pass must not rewrite the mark: %+v -> %+v", marked, after)
 	}
 
@@ -135,25 +163,28 @@ func TestRecoverFailsClosedWhenTheMarkedRowChangedOrDisappeared(t *testing.T) {
 	if _, err := store2.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	marked2, _ := readMark(t, dbPath2)
+	marked2 := readMarkFile(t, dbPath2)
 	execRaw(t, dbPath2, "DROP TRIGGER runtime_events_no_delete", "DELETE FROM runtime_events WHERE event_sequence=2")
 	recovery, err = store2.Recover(context.Background())
 	if err != nil || recovery.IntegrityVerified {
 		t.Fatalf("missing marked row must fail closed: %+v err=%v", recovery, err)
 	}
-	// Re-verifying the rows that remain must not make a truncated store valid:
-	// the mark stays as the record of what had been verified, so a rebuilt
-	// container's startup verification fails closed too.
 	full, err = store2.RecoverFull(context.Background())
 	if err != nil || full.IntegrityVerified {
 		t.Fatalf("full verification of a truncated chain=%+v err=%v", full, err)
 	}
-	if after, found := readMark(t, dbPath2); !found || after != marked2 {
+	if record, _ := readMark(t, dbPath2); !record.Invalid {
+		t.Fatalf("the truncation must be recorded: %+v", record)
+	}
+	if after := readMarkFile(t, dbPath2); after != marked2 {
 		t.Fatalf("the mark of a truncated chain must stay: %+v -> %+v", marked2, after)
 	}
 }
 
-func TestRecoverFullDropsTheMarkWhenThePrefixItVouchedForIsCorrupt(t *testing.T) {
+// Corruption inside the prefix the mark vouched for is only visible to a full
+// pass. The full pass records it, and from then on the incremental pass fails
+// closed too instead of trusting the stale mark until the next day.
+func TestRecoverFullRecordsAPrefixCorruptionTheIncrementalPassTrusted(t *testing.T) {
 	store, dbPath := twoEventStore(t)
 	if _, err := store.Recover(context.Background()); err != nil {
 		t.Fatal(err)
@@ -167,17 +198,17 @@ func TestRecoverFullDropsTheMarkWhenThePrefixItVouchedForIsCorrupt(t *testing.T)
 	if err != nil || full.IntegrityVerified {
 		t.Fatalf("the full pass must detect the tampered prefix: %+v err=%v", full, err)
 	}
-	if _, found := readMark(t, dbPath); found {
-		t.Fatal("a full pass that found the prefix corrupt must drop the mark")
+	record, found := readMark(t, dbPath)
+	if !found || !record.Invalid || !strings.Contains(record.Reason, "row 1") {
+		t.Fatalf("the prefix corruption must be recorded: %+v found=%v", record, found)
 	}
-	// Without the mark every incremental reader verifies fully and fails closed.
 	incremental, err = store.Recover(context.Background())
 	if err != nil || incremental.IntegrityVerified {
-		t.Fatalf("incremental pass after the mark was dropped=%+v err=%v", incremental, err)
+		t.Fatalf("incremental pass after the record=%+v err=%v", incremental, err)
 	}
 }
 
-func TestAnInvalidMarkFailsEveryPassUntilAnOperatorRemovesIt(t *testing.T) {
+func TestAnInvalidRecordFailsEveryPassUntilAnOperatorRemovesIt(t *testing.T) {
 	store, dbPath := twoEventStore(t)
 	if _, err := store.Recover(context.Background()); err != nil {
 		t.Fatal(err)
@@ -185,20 +216,31 @@ func TestAnInvalidMarkFailsEveryPassUntilAnOperatorRemovesIt(t *testing.T) {
 	if err := store.InvalidateChainMark("integrity_check reported a damaged index"); err != nil {
 		t.Fatal(err)
 	}
-	mark, found := readMark(t, dbPath)
-	if !found || !mark.Invalid || mark.Reason == "" || mark.RecordedAt == "" {
-		t.Fatalf("invalid record=%+v found=%v", mark, found)
+	record, found := readMark(t, dbPath)
+	if !found || !record.Invalid || record.Reason == "" || record.RecordedAt == "" {
+		t.Fatalf("invalid record=%+v found=%v", record, found)
 	}
 	for name, verify := range map[string]func(context.Context) (opsruntime.Recovery, error){"incremental": store.Recover, "full": store.RecoverFull} {
 		recovery, err := verify(context.Background())
 		if err != nil || recovery.IntegrityVerified {
-			t.Fatalf("%s pass under an invalid mark=%+v err=%v", name, recovery, err)
+			t.Fatalf("%s pass under an invalid record=%+v err=%v", name, recovery, err)
 		}
 	}
-	if after, _ := readMark(t, dbPath); after != mark {
-		t.Fatalf("a failing pass must not rewrite the invalid record: %+v -> %+v", mark, after)
+	// The first record is kept as written; a later finding does not rewrite it.
+	if err := store.InvalidateChainMark("a later finding"); err != nil {
+		t.Fatal(err)
 	}
-	if err := os.Remove(opsruntime.ChainMarkPath(dbPath)); err != nil {
+	if after, _ := readMark(t, dbPath); after != record {
+		t.Fatalf("the first record must be kept: %+v -> %+v", record, after)
+	}
+	// A record that was damaged on disk still reads as invalid.
+	if err := os.WriteFile(opsruntime.ChainInvalidPath(dbPath), []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if damaged, found := readMark(t, dbPath); !found || !damaged.Invalid {
+		t.Fatalf("a malformed record must still read as invalid: %+v found=%v", damaged, found)
+	}
+	if err := os.Remove(opsruntime.ChainInvalidPath(dbPath)); err != nil {
 		t.Fatal(err)
 	}
 	recovery, err := store.Recover(context.Background())
@@ -230,12 +272,22 @@ func TestReadOnlyStoreVerifiesFromTheMarkWithoutWritingIt(t *testing.T) {
 	if after != before {
 		t.Fatalf("read-only store rewrote the mark: %+v -> %+v", before, after)
 	}
-	// Nor does a read-only store record an invalid mark.
+	// Nor does a read-only store record an invalid record, even when it finds
+	// a definitive failure: it reports the failure and leaves the file system
+	// to the writable Runtime.
 	if err = readOnly.InvalidateChainMark("read-only"); err != nil {
 		t.Fatal(err)
 	}
 	if after, _ = readMark(t, dbPath); after != before {
-		t.Fatal("read-only store wrote an invalid mark")
+		t.Fatal("read-only store wrote an invalid record")
+	}
+	execRaw(t, dbPath, "DROP TRIGGER runtime_events_no_update", "UPDATE runtime_events SET event_hash='"+strings.Repeat("f", 64)+"' WHERE event_sequence=2")
+	recovery, err = readOnly.Recover(context.Background())
+	if err != nil || recovery.IntegrityVerified {
+		t.Fatalf("read-only recovery of a rewritten marked row=%+v err=%v", recovery, err)
+	}
+	if _, err = os.Stat(opsruntime.ChainInvalidPath(dbPath)); !os.IsNotExist(err) {
+		t.Fatalf("read-only store must not write the invalid record: %v", err)
 	}
 }
 

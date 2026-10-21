@@ -1170,10 +1170,13 @@ func verifyRuntimeEventChainFrom(ctx context.Context, events []runtimeEvent, tru
 // Reader's own memory of the last verified tail. A store without a mark yields
 // a full verification; a Runtime record of an invalid store is honoured as is.
 func (r *Reader) trustedPrefix(ctx context.Context) verifiedPrefix {
-	if mark, found, err := opsruntime.ReadChainMark(r.runtimeDBPath); err == nil && found {
-		if mark.Invalid {
-			return verifiedPrefix{strict: true, invalid: true}
-		}
+	mark, found, err := opsruntime.ReadChainMark(r.runtimeDBPath)
+	if err != nil || found && mark.Invalid {
+		// A record the Runtime wrote, or one this reader cannot read, is never
+		// bypassed by this reader's own memory.
+		return verifiedPrefix{strict: true, invalid: true}
+	}
+	if found {
 		return verifiedPrefix{sequence: mark.Sequence, hash: mark.Hash, strict: true}
 	}
 	r.verifiedMu.Lock()
