@@ -499,7 +499,7 @@ func loadAgentPaperPlan(t *testing.T) paperday.Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, _, err := paperday.Load(repositoryRoot)
+	plan, _, err := paperday.LoadDaily(repositoryRoot)
 	if err != nil {
 		t.Fatal(err)
 	}

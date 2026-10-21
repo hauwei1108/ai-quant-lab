@@ -14,7 +14,7 @@ func TestCanonicalPlanOwnsTheOperatingDay(t *testing.T) {
 		t.Fatal("caller unavailable")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	plan, digest, err := Load(root)
+	plan, digest, err := LoadDaily(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func validTestPlan(t *testing.T) Plan {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	plan, _, err := Load(root)
+	plan, _, err := LoadDaily(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func validTestPlan(t *testing.T) Plan {
 func TestCanonicalPlanExistsAtTheOnlyRuntimePath(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(PlanPath))); err != nil {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(DailyPlanPath))); err != nil {
 		t.Fatal(err)
 	}
 }

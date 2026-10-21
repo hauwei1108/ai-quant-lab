@@ -16,7 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const PlanPath = "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml"
 const TrialPlanPath = "workspace/automation/definitions/qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 const DailyPlanPath = "workspace/automation/definitions/paper-day-plan-3.0.0.yaml"
 
@@ -109,10 +108,6 @@ type Plan struct {
 		SafetyUnknownEffect         string `yaml:"safety_unknown_effect"`
 		MissedScheduleBackfill      string `yaml:"missed_schedule_backfill"`
 	} `yaml:"operation"`
-}
-
-func Load(repositoryRoot string) (Plan, string, error) {
-	return load(repositoryRoot, PlanPath, false)
 }
 
 func LoadTrial(repositoryRoot string) (Plan, string, error) {
