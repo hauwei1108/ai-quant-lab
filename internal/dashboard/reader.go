@@ -38,8 +38,11 @@ type Reader struct {
 	configurationGone  bool
 	mode               Mode
 	now                func() time.Time
-	closeOnce          sync.Once
-	closeErr           error
+	// calendars are the yearly TAIFEX calendars under repositoryRoot, loaded
+	// once when the Reader opens (trading_day.go).
+	calendars calendarSet
+	closeOnce sync.Once
+	closeErr  error
 	// evidenceSlots is the single Evidence slot. Generation builds,
 	// revalidation and /paper/session (whose opsruntime observation reads and
 	// verifies the whole chain) take it, so at most one of them reads the
@@ -110,7 +113,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	if routes == nil {
 		routes = make(chan struct{}, evidenceRouteSlots)
 	}
-	reader := &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, evidenceSlots: slots, routeSlots: routes}
+	reader := &Reader{db: db, runtimeDBPath: runtimeDBPath, operationLogDBPath: config.OperationLogDBPath, repositoryRoot: config.RepositoryRoot, researchDBPath: config.ResearchDBPath, configurationGone: config.ConfigurationUnavailable, mode: config.Mode, now: now, calendars: loadCalendarSet(config.RepositoryRoot), evidenceSlots: slots, routeSlots: routes}
 	// Both handles must have opened the file that was stat'ed: a file renamed
 	// over the path in between is caught here, and every request repeats the
 	// check (Reader.replaced).
@@ -363,6 +366,16 @@ type dashboardData struct {
 	selection *SelectionSummary
 	position  positionEvidence
 	agent     agentData
+	// ledger is the acquisition's trusted Portfolio ledger fold; integrity
+	// its trust state. now, currentDay and calendars place the date against
+	// the cycle trading day; calendarUnavailable marks a date defaulted to the
+	// civil date because the calendar could not resolve the cycle day.
+	ledger              *ledgerFold
+	integrity           IntegrityView
+	now                 time.Time
+	currentDay          string
+	calendars           *calendarSet
+	calendarUnavailable bool
 }
 
 // evidenceSnapshot is one request's fixed-mode, read-only Evidence
@@ -383,6 +396,18 @@ type evidenceSnapshot struct {
 	openAlerts         int
 	audits             auditData
 	operationAvailable bool
+	// fold is the source's trusted Portfolio ledger fold and integrity its
+	// trust state; now is the request's clock, currentDay the cycle trading
+	// day at now (the civil date when calendarUnavailable), calendars the
+	// Reader's calendar set and runtimeDBPath the Runtime store, next to
+	// which the Trial context lives.
+	fold                *ledgerFold
+	integrity           IntegrityView
+	now                 time.Time
+	currentDay          string
+	calendarUnavailable bool
+	calendars           *calendarSet
+	runtimeDBPath       string
 }
 
 // load holds an Evidence route slot until the caller calls release, so the
@@ -401,7 +426,7 @@ func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool)
 	if ctx == nil {
 		return dashboardData{}, nil, ErrInvalidConfig
 	}
-	date, err := r.resolveTradingDate(tradingDate)
+	date, calendarUnavailable, err := r.resolveTradingDay(tradingDate)
 	if err != nil {
 		return dashboardData{}, nil, err
 	}
@@ -429,6 +454,7 @@ func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool)
 	if err = ctx.Err(); err != nil {
 		return dashboardData{}, nil, err
 	}
+	data.calendarUnavailable = calendarUnavailable
 	handedOff = true
 	return data, release, nil
 }
@@ -571,39 +597,95 @@ func (r *Reader) assembleSnapshot(ctx context.Context, source evidenceSource, ch
 		return evidenceSnapshot{}, err
 	}
 	warnings = append(warnings, auditWarnings...)
+	now := r.now()
+	currentDay, calendarUnavailable := r.cycleDayAt(now)
+	fold := source.ledger()
 	return evidenceSnapshot{
-		ctx:                ctx,
-		cache:              &projectionCache{days: map[string]dashboardData{}},
-		mode:               r.mode,
-		repositoryRoot:     r.repositoryRoot,
-		source:             source,
-		runtimeChainValid:  chainValid,
-		warnings:           uniqueStrings(warnings),
-		cycles:             mutable.cycles,
-		schedules:          mutable.schedules,
-		openAlerts:         mutable.openAlerts,
-		audits:             audits,
-		operationAvailable: operationAvailable,
+		ctx:                 ctx,
+		cache:               &projectionCache{days: map[string]dashboardData{}},
+		mode:                r.mode,
+		repositoryRoot:      r.repositoryRoot,
+		source:              source,
+		runtimeChainValid:   chainValid,
+		warnings:            uniqueStrings(warnings),
+		cycles:              mutable.cycles,
+		schedules:           mutable.schedules,
+		openAlerts:          mutable.openAlerts,
+		audits:              audits,
+		operationAvailable:  operationAvailable,
+		fold:                fold,
+		integrity:           integrityView(chainValid, fold, source.tailSequence()),
+		now:                 now,
+		currentDay:          currentDay,
+		calendarUnavailable: calendarUnavailable,
+		calendars:           &r.calendars,
+		runtimeDBPath:       r.runtimeDBPath,
 	}, nil
 }
 
+// integrityView is the trust state of an acquisition.
+func integrityView(chainValid bool, fold *ledgerFold, tail int64) IntegrityView {
+	view := IntegrityView{Chain: "verified", Ledger: "verified"}
+	if !chainValid {
+		view.Chain = "untrusted"
+	}
+	if tail > 0 {
+		view.EvidenceTailSequence = &tail
+	}
+	switch {
+	case fold != nil && fold.cut != nil:
+		seq, reason := fold.cut.seq, fold.cut.reason
+		view.Ledger, view.UntrustedFromSequence, view.Reason = "untrusted", &seq, &reason
+	case fold == nil || fold.trustedRows == 0:
+		view.Ledger = "unavailable"
+	}
+	return view
+}
+
+// cycleDayAt is the cycle trading day at now, or now's civil date with
+// calendarUnavailable when the calendar cannot resolve it.
+func (r *Reader) cycleDayAt(now time.Time) (string, bool) {
+	if now.IsZero() {
+		return "", true
+	}
+	if day, err := r.calendars.currentCycleDay(now); err == nil {
+		return day, false
+	}
+	return now.In(taipei).Format(time.DateOnly), true
+}
+
 func (r *Reader) resolveTradingDate(value string) (string, error) {
+	date, _, err := r.resolveTradingDay(value)
+	return date, err
+}
+
+// resolveTradingDay validates a requested trading date; an empty one is the
+// current cycle trading day, or the civil date with calendarUnavailable set
+// when the calendar cannot resolve it.
+func (r *Reader) resolveTradingDay(value string) (string, bool, error) {
+	calendarUnavailable := false
 	if strings.TrimSpace(value) == "" {
 		now := r.now()
 		if now.IsZero() {
-			return "", ErrInvalidTradingDate
+			return "", false, ErrInvalidTradingDate
 		}
-		value = now.In(taipei).Format(time.DateOnly)
+		value, calendarUnavailable = r.cycleDayAt(now)
 	}
 	parsed, err := time.Parse(time.DateOnly, value)
 	if err != nil || parsed.Format(time.DateOnly) != value {
-		return "", ErrInvalidTradingDate
+		return "", false, ErrInvalidTradingDate
 	}
-	return value, nil
+	return value, calendarUnavailable, nil
 }
 
 func (d dashboardData) meta(unknown []string) ResponseMeta {
-	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf()}
+	if d.calendarUnavailable {
+		unknown = append(unknown, "trading_date.calendar_unavailable")
+	}
+	if d.agent.portfolioUntrusted {
+		unknown = append(unknown, "portfolio.ledger_integrity")
+	}
+	return ResponseMeta{SchemaVersion: SchemaVersion, Mode: d.mode, TradingDate: d.tradingDate, UnknownFields: uniqueStrings(unknown), EvidenceAsOf: d.evidenceAsOf(), Integrity: d.integrity}
 }
 
 func (d dashboardData) latestCycleID() string {
@@ -959,25 +1041,52 @@ func (d dashboardData) pnl() pnlData {
 			}
 		}
 	}
+	if d.agent.portfolioUntrusted {
+		// On or after the ledger trust cutoff no Portfolio value is proven, and
+		// no other source stands in for it.
+		return pnlData{evidenceStatus: "unavailable", evidenceMessage: "Portfolio 帳本完整性未通過驗證，無法確認本交易日損益", source: "portfolio_ledger", unknown: []string{"portfolio.ledger_integrity"}}
+	}
 	if d.agent.portfolioPNL != nil && (d.agent.portfolioPNL.currentDayObserved || !hasCurrentReport && result.todayRealized == nil && result.todayFees == nil) {
 		portfolio := d.agent.portfolioPNL
 		result.todayRealized, result.todayFees, result.todayNet = nil, nil, nil
 		if portfolio.currentDayObserved {
-			result.todayRealized = float64Ptr(portfolio.todayRealized)
-			result.todayFees = float64Ptr(portfolio.todayFees)
-			result.todayNet = portfolio.todayNet
+			// Today's realized P&L is the trips whose exit (close intent) day is
+			// the date.
+			realized, fees := d.portfolioExitsOn(d.tradingDate)
+			result.todayRealized = float64Ptr(realized)
+			result.todayFees = float64Ptr(fees)
 		}
 		result.cumulativeRealized = float64Ptr(portfolio.cumulativeRealized)
 		result.cumulativeFees = float64Ptr(portfolio.cumulativeFees)
 		result.currentUnrealized = portfolio.unrealized
 		result.cumulative = portfolio.cumulativeNet
+		if portfolio.currentDayObserved && portfolio.cumulativeNet != nil {
+			baseline := portfolio.baseline
+			if baseline == nil && d.ledger != nil && d.ledger.rev1 != nil && d.ledger.rev1.cycleDay == d.tradingDate {
+				value := d.ledger.rev1.realized
+				baseline = &value
+			}
+			if baseline != nil {
+				result.todayNet = float64Ptr(*portfolio.cumulativeNet - *baseline)
+			} else {
+				result.unknown = append(result.unknown, "pnl.today_net_baseline")
+			}
+		}
+		if mark := markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account); !markValueKnown(mark) {
+			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
+			if portfolio.pending {
+				result.unknown = append(result.unknown, "pnl.pending_order")
+			} else {
+				result.unknown = append(result.unknown, "pnl.unrealized_mark")
+			}
+		}
 		result.asOf = portfolio.asOf
 		result.source = "portfolio_ledger"
 		switch {
 		case !portfolio.currentDayObserved:
 			result.evidenceStatus = "unavailable"
 			result.evidenceMessage = "此交易日尚無已保存的 Portfolio 帳本事件"
-		case !portfolio.currentDayCompleted || portfolio.todayNet == nil:
+		case !portfolio.currentDayCompleted || result.todayNet == nil:
 			result.evidenceStatus = "partial"
 			result.evidenceMessage = "Portfolio 帳本已有本日紀錄，但交易日終態或核對後淨損益尚未齊全"
 		default:
@@ -986,6 +1095,21 @@ func (d dashboardData) pnl() pnlData {
 		}
 	}
 	return result
+}
+
+// portfolioExitsOn sums the trusted round trips whose exit day is date.
+func (d dashboardData) portfolioExitsOn(date string) (float64, float64) {
+	realized, fees := 0.0, 0.0
+	if d.ledger == nil {
+		return realized, fees
+	}
+	for index := range d.ledger.trips {
+		if trip := &d.ledger.trips[index]; trip.exitDay == date {
+			realized += trip.realized
+			fees += trip.fee
+		}
+	}
+	return realized, fees
 }
 
 func (d dashboardData) observedFillUnmatched() bool {
@@ -1096,10 +1220,12 @@ type pnlData struct {
 	evidenceStatus                    string
 	evidenceMessage                   string
 	source                            string
+	// unknown names why a value is null beyond its own field.
+	unknown []string
 }
 
 func pnlUnknownFields(p pnlData) []string {
-	unknown := []string{}
+	unknown := append([]string{}, p.unknown...)
 	if p.todayRealized == nil {
 		unknown = append(unknown, "pnl.today_realized_pnl_twd")
 	}
@@ -1670,6 +1796,11 @@ type agentData struct {
 	contract        map[string]string
 	advice          *AdviceSummary
 	portfolioPNL    *portfolioPNL
+	// agentFill is an observed fill outside the Portfolio ledger.
+	agentFill bool
+	// portfolioUntrusted is a date on or after the ledger trust cutoff: no
+	// Portfolio value of it is shown.
+	portfolioUntrusted bool
 }
 
 type agentEvent struct {
@@ -1683,7 +1814,7 @@ type agentEvent struct {
 // extractAgentDataFrom projects one date. dayEvents must contain, in sequence
 // order, at least every Runtime event that belongs to date; the Portfolio
 // ledger comes from the acquisition-wide projection.
-func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection) agentData {
+func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent], operations []operationEvent, date string, portfolio *portfolioProjection, portfolioUntrusted bool) agentData {
 	data := agentData{entrySide: map[string]string{}, exitSide: map[string]string{}, quantity: map[string]int{}, entryOrder: map[string]string{}, exitOrder: map[string]string{}, contract: map[string]string{}}
 	agentEvents := []agentEvent{}
 	for _, event := range operations {
@@ -1755,7 +1886,7 @@ func extractAgentDataFrom(ctx context.Context, dayEvents iter.Seq[runtimeEvent],
 	for _, event := range agentEvents {
 		data.collectObservation(event)
 	}
-	data.applyPortfolio(ctx, portfolio, date)
+	data.applyPortfolio(ctx, portfolio, date, portfolioUntrusted)
 	return data
 }
 
@@ -1865,7 +1996,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	}
 	orderState := stringValue(event.details, "state")
 	if event.stage == "entry.result" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		position := intSign(d.entrySide[event.cycleID])
 		if _, ok := intValueOK(event.details, "position"); !ok && position != 0 {
 			d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1873,14 +2004,14 @@ func (d *agentData) collectObservation(event agentEvent) {
 		d.addTrade(event, "entry", d.entryOrder[event.cycleID], d.entrySide[event.cycleID])
 	}
 	if event.stage == "broker.exit_reconcile" && orderState == "filled" {
-		d.hasObservedFill = true
+		d.hasObservedFill, d.agentFill = true, true
 		d.positions = append(d.positions, d.positionEvidence(event, 0))
 		d.addTrade(event, "exit", d.exitOrder[event.cycleID], d.exitSide[event.cycleID])
 	}
 	switch state {
 	case "agent_entry_reconciled", "agent_entry_fill_observed":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			position := intSign(d.entrySide[event.cycleID])
 			if position != 0 {
 				d.positions = append(d.positions, d.positionEvidence(event, position))
@@ -1889,7 +2020,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 		}
 	case "agent_exit_reconciled":
 		if orderState == "filled" {
-			d.hasObservedFill = true
+			d.hasObservedFill, d.agentFill = true, true
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 			d.addTrade(event, "exit", stringValue(event.details, "client_order_id"), d.exitSide[event.cycleID])
 		}

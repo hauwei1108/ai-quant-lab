@@ -7,12 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"time"
+	"strconv"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperday"
-	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
 type PaperSessionQuery interface {
@@ -28,29 +27,17 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return paperday.PortfolioSessionObservation{}, ErrInvalidConfig
 	}
 	now := r.now().In(taipei)
-	year := now.Format("2006")
-	if day != "" {
-		resolved, err := r.resolveTradingDate(day)
-		if err != nil {
-			return paperday.PortfolioSessionObservation{}, err
-		}
-		day = resolved
-		year = day[:4]
-	}
-	calendar, err := tradingcalendar.Load(filepath.Join(r.repositoryRoot, "rules/calendars/taifex-"+year+".json"))
+	// The default day is the current cycle trading day; the calendar is the
+	// Reader's, loaded once (trading_day.go).
+	resolved, _, err := r.resolveTradingDay(day)
 	if err != nil {
-		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
+		return paperday.PortfolioSessionObservation{}, err
 	}
-	if day == "" {
-		if session == "night" {
-			date, err := calendar.ExchangeTradingDateAt(now, "night")
-			if err != nil {
-				return paperday.PortfolioSessionObservation{}, ErrInvalidTradingDate
-			}
-			day = date.Format(time.DateOnly)
-		} else {
-			day = now.Format(time.DateOnly)
-		}
+	day = resolved
+	year, _ := strconv.Atoi(day[:4])
+	calendar, found := r.calendars.calendar(year)
+	if !found {
+		return paperday.PortfolioSessionObservation{}, ErrDatabaseUnavailable
 	}
 	unknown := func(code string) (paperday.PortfolioSessionObservation, error) {
 		return paperday.ObservePortfolioSession(now, opsruntime.PortfolioSessionEvidence{TradingDate: day, Session: session, ObservedAt: now, SelectionAction: "not_observed", CashCategory: "unknown", DecisionReason: "not_observed", Unknowns: []string{code}, LiveEffect: "none"}, nil), nil

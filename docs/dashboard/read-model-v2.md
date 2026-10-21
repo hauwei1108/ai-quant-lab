@@ -1,8 +1,10 @@
-# Dashboard read model
+# Dashboard read model (contract v2)
 
 internal/dashboard provides fixed-mode, GET-only daily and historical
 projections. SQLite remains the source; the Dashboard does not trade, migrate,
-write evidence, contact a broker or change runtime state.
+write evidence, contact a broker or change runtime state. Every response carries
+schema_version 2; the frontend validates it (`frontend/contract`) and reloads
+once when a deploy changed the schema under an open page.
 
 ## Evidence acquisition
 
@@ -37,7 +39,7 @@ starting another.
 
 A generation keeps derived structures, not rows: per Runtime row its sequence
 and digest prefix; the rows other than Portfolio ledger events; the Portfolio
-ledger fold; per date the aggregates the views read; and per Operation Log
+ledger fold (below); per date the aggregates the views read; and per Operation Log
 trading date its row count, a chained digest and the execution-failure fold,
 plus the rows that can change agent data. The rows a detailed day needs (its
 timeline and session views: the date's ledger events and Operation Log rows) are
@@ -84,6 +86,52 @@ and the verified generation. A request still waiting at its 10-second deadline
 returns 504 request_timeout. Daily routes read their date's Operation Log rows
 fresh by the trading_date column.
 
+## Portfolio ledger replay
+
+The 200k model account (Paper only) is the Portfolio ledger: the
+`tmf-paper-portfolio` ledger rows of the Runtime store. Every row is replayed in
+sequence through the same transitions the writer uses (`multidaypaper`) and
+the writer's checks are repeated: revision continuity, schedule and cycle,
+reason, the field changes each transition may make, pending orders, the
+resulting state and the pending order must equal what the row recorded, and a
+reused SnapshotID must name the same snapshot (the last 256 are remembered).
+The first row that fails, or the first break of the Runtime hash chain, is the
+trust cutoff: rows from it on are not used, `integrity.ledger` is `untrusted`
+with `untrusted_from_sequence` and `reason`, and every trading day from the
+cutoff's day on is unknown. A verified chain without a trusted revision 1 is
+`unavailable`. Live has no model ledger.
+
+`integrity` (every meta) holds `chain` (verified or untrusted), `ledger`
+(verified, untrusted or unavailable), `evidence_tail_sequence`,
+`untrusted_from_sequence` and `reason`.
+
+## Trading days
+
+Dates are exchange trading days from the TAIFEX calendars in `rules/calendars`
+(one file per year). The current day is the cycle trading day: it moves to the
+next trading day at 15:00 Taipei, so a night session belongs to the next
+trading day. A date in a year without a calendar falls back to the civil date
+and is marked `trading_date.calendar_unavailable`; its weekdays are unknown.
+
+## Round trips
+
+A closed Portfolio round trip is one row (`source` portfolio_ledger, id
+`portfolio:<open row sequence>`, `lifecycle` closed) keyed by lane, position id
+and entry order id, from the confirmed open to the confirmed close. The lot
+gives contract, side, quantity, entry price (index points), stop, planned loss
+and holding days; the ledger does not keep the entry fill time, so `entry_at`
+is null and `entry_recorded_at`/`entry_authorized_at` say when the open was
+confirmed and authorized. Realized P&L is the ledger's, fees are the model
+round-trip cost (`fee_basis` model_round_trip_cost). The exit trading day is
+the trading day of the close intent's cycle; a close confirmed in a later cycle
+keeps that day and lists `exit_trading_date.late_confirmation`. A fill whose
+session does not belong to that day makes the row partial and both days
+unknown (`exit_trading_date.fill_session_mismatch`). A multi-day trip is one
+row on its exit day. An open lot (`lifecycle` open) is listed in every window
+that ends on or after its entry day and on every day from its entry. Rows from
+other programs (Agent observations, audits) keep `lifecycle` observation and
+are never Portfolio performance.
+
 ## Daily API
 
 GET /today, /position, /pnl, /trades, /timeline and /system-status retain the
@@ -91,7 +139,8 @@ same-origin API routes. /history/day composes those projections and the current
 session details from one evidence snapshot.
 
 Response metadata includes schema_version, fixed mode, trading_date,
-unknown_fields and nullable evidence_as_of. Today additionally includes:
+unknown_fields, nullable evidence_as_of and integrity. Today additionally
+includes:
 
 - status: cash, long, short, holding, flat, completed, failed, incomplete, or null.
 - execution: a plain-language message, nullable failed_stage/error_code and
@@ -104,12 +153,14 @@ unknown_fields and nullable evidence_as_of. Today additionally includes:
   audit. It remains separate from the final executable decision because a
   selected strategy can still become cash at its frozen Signal gate.
 
-P&L responses carry evidence_status, evidence_message and source. A broker
-profit/loss observation is attributed to its declared trading_date even when it
-is recorded the next morning. An available, unambiguous empty Simulation ledger
-proves zero realized P&L and fees; it does not prove current position or
-unrealized P&L. A complete tagged round trip contributes gross realized P&L and
-known fees/tax. Partial or ambiguous broker results remain nullable.
+P&L responses carry evidence_status, evidence_message and source. On a Paper
+date with a trusted ledger, realized P&L is the date's closed round trips and
+the opening baseline is the ledger's; an untrusted ledger makes the date's P&L
+unavailable (`portfolio.ledger_integrity`). Unrealized P&L needs a fresh mark (at
+most 180 seconds old) for every open lot and no pending order; otherwise it is
+null with `pnl.unrealized_mark` or `pnl.pending_order`. A broker profit/loss
+observation is attributed to its declared trading_date even when it is
+recorded the next morning. Partial or ambiguous broker results remain nullable.
 
 Safety reconciliation alone does not set completed. Missing data does not imply
 cash. Input/session failures remain visible even when exposure is safely zero.
@@ -119,20 +170,30 @@ Preparation and runtime events are available in the diagnostic timeline.
 
 GET /history/bounds, /history/performance, /history/trades,
 /history/strategies and /history/operations retain named/custom inclusive
-ranges. Data status is complete, partial or empty. Missing dates are calendar
-dates without observations, not a list of proven missing trading sessions.
+ranges; a named range ends on the current cycle trading day. Data status is
+complete, partial, unknown, unavailable or empty.
 
-Performance uses complete verified round trips. Net realized P&L is realized
-minus known fees. Win rate, profit factor, average wins/losses and trade outcome
-classification use net trade results. Realized-P&L drawdown is not account-equity
-drawdown. Observation counts distinguish observed dates, completed daily runs,
-completed cash days, failed days and dates with computable P&L.
+Performance is counted per trading day by the Owner day rules
+(`workspace/decisions/2026-10-20-dashboard-performance-day-rules.md`). Each
+daily point has `day_evidence`: closed (end-of-day marker), idle_flat or
+proven_without_marker (no marker, but the ledger proves the day flat and no
+other program traded), in_progress (today before its finalize deadline,
+close + 75 minutes), unknown (with `unknown_reason`), pre_ledger (before the
+model ledger's first row; not performance) or future. Only closed Portfolio
+round trips on known days count. From the first unknown day on, cumulative
+values are null and later known days are partial; window metrics cover the
+known prefix (`known_through_trading_date`, `first_unknown_trading_date`).
+`missing_dates` are the unknown trading days, not calendar dates without
+observations. Trades of other programs and trades before the ledger are
+excluded and counted (`non_portfolio_trades_excluded`,
+`pre_ledger_trades_excluded`). Net realized P&L is realized minus the model
+cost. Win rate, profit factor and average wins/losses use net trade results.
+Realized-P&L drawdown is not account-equity drawdown. `current_unrealized_pnl_twd`
+appears only when the window ends today and the mark is fresh.
 
-Trades retain complete/partial status and nullable fields. Later observations
-can enrich the same cycle/effect instead of being discarded as duplicates.
-Entry average is not used as exit price. net_pnl_twd is exposed only when
-corresponding realized P&L and fees are known. Partial observations do not
-silently become verified performance.
+Trades and strategies rows without a provable trading date are not placed on
+a date; `undated_records` counts them. Partial observations do not silently
+become verified performance; exit price never falls back to entry price.
 
 ## Strategy research
 
@@ -151,6 +212,9 @@ Research point results and Paper TWD results are not combined.
 ## Remaining data boundaries
 
 Agent observations can lack actual exit fills, fees and realized trade P&L.
+The Portfolio ledger keeps no entry fill time. A ledger rewritten so that every
+row still replays consistently cannot be told apart from the original; the
+hash chain and revalidation are what detect that.
 The read model exposes available fields and explains gaps; it does not infer
 fills from market marks or net results from account-level daily totals.
 Historical research predating the summary ledger may be absent.

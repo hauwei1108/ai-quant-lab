@@ -68,7 +68,9 @@ export function HomePage({ date, today, refreshNonce }: { date: string; today: s
 
 function HomeMain({ data, isToday, prefix }: { data: HomeData; isToday: boolean; prefix: string }) {
   const { day } = data;
-  const trades = day.trades.trades;
+  // Contract v2 lists an open Portfolio lot on every day from its entry; after that
+  // day the position panel shows it, so the day's trades hold it on its entry day only.
+  const trades = day.trades.trades.filter((trade) => trade.lifecycle !== "open" || trade.entry_trading_date === day.trading_date);
   const session = day.session;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);

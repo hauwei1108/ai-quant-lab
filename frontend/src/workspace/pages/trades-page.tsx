@@ -87,7 +87,10 @@ function SelectedTrade({ trade, day }: { trade: HistoricalTrade; day: AsyncState
 
 // Orders confirmed within a poll interval of the entry or the exit still belong to the trade.
 function tradeOrders(session: TradingSessionView, trade: HistoricalTrade): { orders: SessionOrderView[]; note: string | null } {
-  const from = trade.entry_at ? Date.parse(trade.entry_at) : Number.NaN;
+  // A Portfolio round trip does not record its entry fill time; its Risk authorization
+  // comes just before the entry order, so it opens the window instead.
+  const entry = trade.entry_at ?? trade.entry_authorized_at;
+  const from = entry ? Date.parse(entry) : Number.NaN;
   const to = trade.exit_at ? Date.parse(trade.exit_at) : Number.POSITIVE_INFINITY;
   // Without a known entry time the window is unknown, so every order of the day is listed.
   if (!Number.isFinite(from)) return { orders: session.orders, note: null };
@@ -98,7 +101,7 @@ function tradeOrders(session: TradingSessionView, trade: HistoricalTrade): { ord
   const parts = [
     ...(orders.length < session.orders.length ? ["只列出這筆交易進出場時間內的委託"] : []),
     // A multi-day trade entered on an earlier trading day: its entry order is in that day's record.
-    ...(!orders.some(order => order.effect !== "exit") ? [`進場（${formatTime(trade.entry_at)}）的委託在較早交易日的紀錄裡`] : []),
+    ...(!orders.some(order => order.effect !== "exit") ? [`進場（${trade.entry_at ? formatTime(trade.entry_at) : trade.entry_trading_date ?? "—"}）的委託在較早交易日的紀錄裡`] : []),
   ];
   return { orders, note: parts.length ? parts.join("；") + "。" : null };
 }

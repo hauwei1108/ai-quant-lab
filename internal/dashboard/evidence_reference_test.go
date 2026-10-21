@@ -121,18 +121,46 @@ func latestBrokerProfitLoss(events []runtimeEvent) map[string]brokerProfitLossOb
 }
 
 func extractAgentData(ctx context.Context, events []runtimeEvent, operations []operationEvent, date string) agentData {
-	return extractAgentDataFrom(ctx, slices.Values(events), operations, date, buildPortfolioProjection(ctx, events))
+	return extractAgentDataFrom(ctx, slices.Values(events), operations, date, buildPortfolioProjection(ctx, events), false)
 }
 
+// buildPortfolioProjection is the daily Portfolio projection of the trusted
+// ledger rows among events, without the hash chain (in-memory fixtures).
 func buildPortfolioProjection(ctx context.Context, events []runtimeEvent) *portfolioProjection {
-	builder := newPortfolioProjectionBuilder(nil, nextBuilderStamp())
+	projection, _ := buildLedgerEvidence(ctx, events, false)
+	return projection
+}
+
+// buildLedgerEvidence folds every row in one pass, as a generation does row by
+// row: the ledger fold replays every Portfolio ledger row (cut at the first
+// hash-chain break when verifyChain is set) and only its trusted rows reach
+// the daily Portfolio projection.
+func buildLedgerEvidence(ctx context.Context, events []runtimeEvent, verifyChain bool) (*portfolioProjection, *ledgerFold) {
+	owner := nextBuilderStamp()
+	portfolio := newPortfolioProjectionBuilder(nil, owner)
+	fold := newLedgerFoldBuilder(nil, owner)
+	chain := newChainState()
+	digester := newCanonicalDigester()
 	for position := range events {
 		if ctx.Err() != nil {
-			return &portfolioProjection{canceled: true, days: map[string]*portfolioDaySeed{}}
+			return &portfolioProjection{canceled: true, days: map[string]*portfolioDaySeed{}}, emptyLedgerFold()
 		}
-		builder.add(&events[position])
+		event := &events[position]
+		if verifyChain {
+			chain.add(digester, event)
+			if !chain.valid {
+				fold.cutChain(chain.firstInvalidSeq)
+			}
+		}
+		if event.eventType != portfolioLedgerEventType {
+			continue
+		}
+		payload, decoded := decodePortfolioLedgerPayload(event)
+		if fold.add(event, payload, decoded) {
+			portfolio.addEntry(event, portfolioLedgerEntry{event: event, date: portfolioCycleDate(event.cycleID), payload: payload})
+		}
 	}
-	return builder.projection()
+	return portfolio.projection(), fold.publish()
 }
 
 func nullableString(value string) any {
@@ -156,16 +184,27 @@ func encodeJSONWithoutHTML(value any) []byte {
 type referenceSource struct {
 	events     []runtimeEvent
 	operations []operationEvent
-	fold       *portfolioProjection
-	reports    map[string]brokerProfitLossObservation
+	// operationDate is the trading_date of a daily acquisition's Operation
+	// Log rows ("" for the whole log).
+	operationDate string
+	fold          *portfolioProjection
+	ledgerFold    *ledgerFold
+	reports       map[string]brokerProfitLossObservation
 }
 
+// newReferenceSource holds in-memory rows without a hash chain: every ledger
+// row is replayed, none is cut by the chain.
 func newReferenceSource(ctx context.Context, events []runtimeEvent, operations []operationEvent) *referenceSource {
+	return buildReferenceSource(ctx, events, operations, "", false)
+}
+
+func buildReferenceSource(ctx context.Context, events []runtimeEvent, operations []operationEvent, operationDate string, verifyChain bool) *referenceSource {
 	prepared := append([]runtimeEvent(nil), events...)
 	for index := range prepared {
 		prepared[index].projection = prepareEventProjection(prepared[index])
 	}
-	return &referenceSource{events: prepared, operations: operations, fold: buildPortfolioProjection(ctx, prepared), reports: latestBrokerProfitLoss(prepared)}
+	projection, fold := buildLedgerEvidence(ctx, prepared, verifyChain)
+	return &referenceSource{events: prepared, operations: operations, operationDate: operationDate, fold: projection, ledgerFold: fold, reports: latestBrokerProfitLoss(prepared)}
 }
 
 func (s *referenceSource) runtimeRows() int64 { return int64(len(s.events)) }
@@ -291,6 +330,50 @@ func (s *referenceSource) cycleOperationDate(cycleID string) string {
 	return date
 }
 
+func (s *referenceSource) ledger() *ledgerFold { return s.ledgerFold }
+
+func (s *referenceSource) ledgerCycle(cycleID string) bool {
+	if portfolioCycleDate(cycleID) == "" {
+		return false
+	}
+	for _, event := range s.events {
+		if event.eventType == portfolioLedgerEventType && event.cycleID == cycleID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *referenceSource) dayResultDate(cycleID string) string {
+	date := ""
+	for index := range s.events {
+		if cycle, declared, ok := dayResultDeclaration(&s.events[index]); ok && cycle == cycleID {
+			date = declared
+		}
+	}
+	return date
+}
+
+func (s *referenceSource) sessionRows(date string) (int, bool) {
+	if s.operationDate != "" && s.operationDate != date {
+		return 0, false
+	}
+	rows := 0
+	for _, event := range s.operations {
+		if event.tradingDate == date && event.stage == paperDaySessionStage {
+			rows++
+		}
+	}
+	return rows, true
+}
+
+func (s *referenceSource) tailSequence() int64 {
+	if len(s.events) == 0 {
+		return 0
+	}
+	return s.events[len(s.events)-1].sequence
+}
+
 func (s *referenceSource) timelineStats(date string) (int, time.Time) {
 	events := v1DayData{tradingDate: date, runtimeEvents: s.events, operationEvents: s.dateOperations(date)}.timeline()
 	latest := time.Time{}
@@ -321,7 +404,7 @@ func referenceAcquisition(r *Reader) func(context.Context, string) (evidenceSnap
 		} else {
 			operations, available, operationWarnings = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
 		}
-		return r.assembleSnapshot(ctx, newReferenceSource(ctx, events, operations), chainValid, warnings, mutable, available, operationWarnings)
+		return r.assembleSnapshot(ctx, buildReferenceSource(ctx, events, operations, tradingDate, true), chainValid, warnings, mutable, available, operationWarnings)
 	}
 }
 
@@ -339,7 +422,8 @@ func referenceSnapshot(r *Reader, tradingDate string) (evidenceSnapshot, error) 
 // fullSnapshot is a reference snapshot over in-memory rows.
 func fullSnapshot(events []runtimeEvent, operations []operationEvent) evidenceSnapshot {
 	ctx := context.Background()
-	return evidenceSnapshot{ctx: ctx, cache: &projectionCache{days: map[string]dashboardData{}}, mode: ModePaper, source: newReferenceSource(ctx, events, operations), runtimeChainValid: true, operationAvailable: true}
+	source := newReferenceSource(ctx, events, operations)
+	return evidenceSnapshot{ctx: ctx, cache: &projectionCache{days: map[string]dashboardData{}}, mode: ModePaper, source: source, runtimeChainValid: true, operationAvailable: true, fold: source.ledger(), integrity: integrityView(true, source.ledger(), source.tailSequence()), calendars: &calendarSet{}}
 }
 
 // withDayEvidence sets data's Evidence aggregates and detail from full lists,
@@ -348,6 +432,7 @@ func withDayEvidence(data dashboardData, events []runtimeEvent, operations []ope
 	source := newReferenceSource(context.Background(), events, operations)
 	in := source.day(data.tradingDate)
 	data.runtimeDay, data.operationDay, data.failures, data.reports, data.detail = in.runtime, in.operation, in.failures, source.reports, in.detail
+	data.ledger, data.calendars = source.ledger(), &calendarSet{}
 	return data
 }
 
@@ -516,7 +601,7 @@ func v1HistoricalOperations(r *Reader, ctx context.Context, snapshot evidenceSna
 	visible := events[start:end]
 	meta := snapshot.historyMeta(window, window.dates(), false)
 	var totalPtr *int
-	if meta.DataStatus != HistoryDataEmpty && len(window.dates()) > 0 {
+	if meta.DataStatus != APIDataEmpty && len(window.dates()) > 0 {
 		totalPtr = intPtr(len(events))
 	}
 	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()

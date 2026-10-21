@@ -1,4 +1,4 @@
-import fixture from "./dashboard-read-model-v1.json";
+import fixture from "./dashboard-read-model-v2.json";
 import { assertDashboardContractFixture } from "../src/contract";
 import type {
   HistoricalDayResponse,

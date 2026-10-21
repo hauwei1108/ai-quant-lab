@@ -1,4 +1,4 @@
-import type { HistoryDataStatus, PositionView } from "./types";
+import type { APIDataStatus, DayEvidence, PositionView } from "./types";
 
 const numberFormatter = new Intl.NumberFormat("zh-TW", {
   maximumFractionDigits: 2,
@@ -365,8 +365,20 @@ export function statusTone(
   return "neutral";
 }
 
-export function dataStatusLabel(value: HistoryDataStatus): string {
+export function dataStatusLabel(value: APIDataStatus): string {
   if (value === "complete") return "資料完整";
   if (value === "partial") return "部分資料";
+  if (value === "unknown") return "無法確認";
+  if (value === "unavailable") return "無法取得";
   return "沒有資料";
+}
+
+const dayEvidenceLabels: Record<DayEvidence, string> = {
+  closed: "已收盤結算", idle_flat: "帳本證明空手", proven_without_marker: "帳本證明已空手（缺結算標記）", in_progress: "交易日進行中",
+  unknown: "無法確認", pre_ledger: "模型帳戶記帳前", future: "尚未到來",
+};
+
+/** How the trusted ledger classified a trading day (internal/dashboard performance_days.go). */
+export function dayEvidenceLabel(value: DayEvidence): string {
+  return dayEvidenceLabels[value] ?? value;
 }

@@ -1,11 +1,16 @@
 import type {
+  APIDataStatus,
+  DayEvidence,
   HistoricalDayResponse,
   HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
-  HistoryDataStatus,
+  TradeLifecycle,
 } from "./types";
+
+// The read-model contract version this build understands (internal/dashboard SchemaVersion).
+export const DASHBOARD_SCHEMA_VERSION = 2;
 
 export interface DashboardContractFixture {
   schema_version: number;
@@ -18,11 +23,15 @@ export interface DashboardContractFixture {
 
 type JSONRecord = Record<string, unknown>;
 
-const dataStatuses = new Set<HistoryDataStatus>([
+const dataStatuses = new Set<APIDataStatus>([
   "complete",
   "partial",
+  "unknown",
+  "unavailable",
   "empty",
 ]);
+const dayEvidence = new Set<DayEvidence>(["closed", "idle_flat", "proven_without_marker", "in_progress", "unknown", "pre_ledger", "future"]);
+const lifecycles = new Set<TradeLifecycle>(["closed", "open", "observation"]);
 
 function fail(location: string, expected: string): never {
   throw new Error(location + " must be " + expected);
@@ -69,10 +78,31 @@ function stringArray(value: unknown, location: string): void {
   }
 }
 
+function oneOf(value: unknown, allowed: ReadonlySet<string>, location: string, nullable = false): void {
+  if (nullable && value === null) return;
+  if (typeof value !== "string" || !allowed.has(value)) fail(location, "one of " + [...allowed].join(", ") + (nullable ? " or null" : ""));
+}
+
+function dataStatus(value: unknown, location: string): void {
+  oneOf(value, dataStatuses, location);
+}
+
+function integrity(value: unknown, location: string): void {
+  const result = record(value, location);
+  oneOf(required(result, "chain", location), new Set(["verified", "untrusted"]), location + ".chain");
+  oneOf(required(result, "ledger", location), new Set(["verified", "untrusted", "unavailable"]), location + ".ledger");
+  for (const key of ["evidence_tail_sequence", "untrusted_from_sequence"]) nullableNumber(required(result, key, location), location + "." + key);
+  nullableString(required(result, "reason", location), location + ".reason");
+}
+
+function schemaVersion(value: JSONRecord, location: string): void {
+  if (required(value, "schema_version", location) !== DASHBOARD_SCHEMA_VERSION)
+    fail(location + ".schema_version", String(DASHBOARD_SCHEMA_VERSION));
+}
+
 function responseMeta(value: unknown, location: string): JSONRecord {
   const result = record(value, location);
-  if (required(result, "schema_version", location) !== 1)
-    fail(location + ".schema_version", "1");
+  schemaVersion(result, location);
   const mode = required(result, "mode", location);
   if (mode !== "paper" && mode !== "live")
     fail(location + ".mode", "paper or live");
@@ -85,13 +115,13 @@ function responseMeta(value: unknown, location: string): JSONRecord {
     location + ".unknown_fields",
   );
   nullableString(required(result, "evidence_as_of", location), location + ".evidence_as_of");
+  integrity(required(result, "integrity", location), location + ".integrity");
   return result;
 }
 
 function historyMeta(value: unknown, location: string): JSONRecord {
   const result = record(value, location);
-  if (required(result, "schema_version", location) !== 1)
-    fail(location + ".schema_version", "1");
+  schemaVersion(result, location);
   const mode = required(result, "mode", location);
   if (mode !== "paper" && mode !== "live")
     fail(location + ".mode", "paper or live");
@@ -111,12 +141,7 @@ function historyMeta(value: unknown, location: string): JSONRecord {
     required(result, "available_to", location),
     location + ".available_to",
   );
-  const status = required(result, "data_status", location);
-  if (
-    typeof status !== "string" ||
-    !dataStatuses.has(status as HistoryDataStatus)
-  )
-    fail(location + ".data_status", "a known data status");
+  dataStatus(required(result, "data_status", location), location + ".data_status");
   stringArray(
     required(result, "missing_dates", location),
     location + ".missing_dates",
@@ -125,6 +150,7 @@ function historyMeta(value: unknown, location: string): JSONRecord {
     required(result, "unknown_fields", location),
     location + ".unknown_fields",
   );
+  integrity(required(result, "integrity", location), location + ".integrity");
   return result;
 }
 
@@ -185,6 +211,15 @@ function historicalTrade(value: unknown, location: string): void {
     required(result, "unknown_fields", location),
     location + ".unknown_fields",
   );
+  oneOf(required(result, "lifecycle", location), lifecycles, location + ".lifecycle");
+  for (const key of ["lane", "position_id", "entry_trading_date", "exit_trading_date", "entry_recorded_at", "entry_authorized_at", "exit_reason"]) {
+    nullableString(required(result, key, location), location + "." + key);
+  }
+  for (const key of ["stop_price_twd", "planned_loss_twd", "holding_trading_days"]) {
+    nullableNumber(required(result, key, location), location + "." + key);
+  }
+  oneOf(required(result, "price_unit", location), new Set(["index_points"]), location + ".price_unit", true);
+  oneOf(required(result, "fee_basis", location), new Set(["model_round_trip_cost", "recorded_fee"]), location + ".fee_basis", true);
 }
 
 function historicalTrades(value: unknown, location: string): void {
@@ -194,7 +229,7 @@ function historicalTrades(value: unknown, location: string): void {
   trades.forEach((trade, index) =>
     historicalTrade(trade, location + ".trades[" + index + "]"),
   );
-  for (const key of ["total_records", "verified_trades", "partial_records"]) {
+  for (const key of ["total_records", "verified_trades", "partial_records", "undated_records"]) {
     nullableNumber(required(result, key, location), location + "." + key);
   }
 }
@@ -295,12 +330,7 @@ function day(value: unknown): void {
   const result = responseMeta(value, "historical_day");
   dailyResearchReview(required(result, "review", "historical_day"), "historical_day.review");
   dailyResearchReview(required(result, "latest_review", "historical_day"), "historical_day.latest_review");
-  const status = required(result, "data_status", "historical_day");
-  if (
-    typeof status !== "string" ||
-    !dataStatuses.has(status as HistoryDataStatus)
-  )
-    fail("historical_day.data_status", "a known data status");
+  dataStatus(required(result, "data_status", "historical_day"), "historical_day.data_status");
   stringValue(
     required(result, "data_message", "historical_day"),
     "historical_day.data_message",
@@ -461,14 +491,36 @@ function performance(value: unknown): void {
     "average_loss_twd",
     "realized_drawdown_twd",
     "max_realized_drawdown_twd",
+    "total_trades",
+    "verified_trades",
+    "partial_records",
+    "winning_trades",
+    "losing_trades",
+    "flat_trades",
+    "non_portfolio_trades_excluded",
+    "pre_ledger_trades_excluded",
   ]) {
     nullableNumber(
       required(metrics, key, "historical_performance.metrics"),
       "historical_performance.metrics." + key,
     );
   }
-  if (!Array.isArray(required(result, "daily", "historical_performance")))
-    fail("historical_performance.daily", "an array");
+  for (const key of ["known_through_trading_date", "first_unknown_trading_date"]) {
+    nullableString(required(metrics, key, "historical_performance.metrics"), "historical_performance.metrics." + key);
+  }
+  const daily = required(result, "daily", "historical_performance");
+  if (!Array.isArray(daily)) fail("historical_performance.daily", "an array");
+  daily.forEach((item, index) => {
+    const location = "historical_performance.daily[" + index + "]";
+    const point = record(item, location);
+    stringValue(required(point, "trading_date", location), location + ".trading_date");
+    dataStatus(required(point, "data_status", location), location + ".data_status");
+    oneOf(required(point, "day_evidence", location), dayEvidence, location + ".day_evidence");
+    nullableString(required(point, "unknown_reason", location), location + ".unknown_reason");
+    for (const key of ["realized_pnl_twd", "fees_twd", "net_realized_pnl_twd", "cumulative_net_realized_pnl_twd", "verified_trades", "partial_records"]) {
+      nullableNumber(required(point, key, location), location + "." + key);
+    }
+  });
 }
 
 function strategies(value: unknown): void {
@@ -500,6 +552,7 @@ function strategies(value: unknown): void {
     required(result, "unknown_strategy_records", "historical_strategies"),
     "historical_strategies.unknown_strategy_records",
   );
+  nullableNumber(required(result, "undated_records", "historical_strategies"), "historical_strategies.undated_records");
 }
 
 function operations(value: unknown): void {
@@ -534,8 +587,7 @@ export function assertDashboardContractFixture(
   value: unknown,
 ): asserts value is DashboardContractFixture {
   const fixture = record(value, "fixture");
-  if (required(fixture, "schema_version", "fixture") !== 1)
-    fail("fixture.schema_version", "1");
+  schemaVersion(fixture, "fixture");
   day(required(fixture, "historical_day", "fixture"));
   performance(required(fixture, "historical_performance", "fixture"));
   historicalTrades(

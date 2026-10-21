@@ -200,6 +200,32 @@ func (s generationSource) timelineStats(date string) (int, time.Time) {
 	return items, latest
 }
 
+func (s generationSource) ledger() *ledgerFold { return s.runtime.ledger }
+
+func (s generationSource) ledgerCycle(cycleID string) bool {
+	day := s.runtime.days[portfolioCycleDate(cycleID)]
+	return day != nil && day.ledgerCycles[cycleID] > 0
+}
+
+func (s generationSource) dayResultDate(cycleID string) string { return s.runtime.dayResults[cycleID] }
+
+func (s generationSource) sessionRows(date string) (int, bool) {
+	if s.operations == nil {
+		return 0, false
+	}
+	if group := s.operations.groups[date]; group != nil {
+		return group.sessionRows, true
+	}
+	return 0, true
+}
+
+func (s generationSource) tailSequence() int64 {
+	if s.runtime.chain.cursor.rows == 0 {
+		return 0
+	}
+	return s.runtime.chain.cursor.seq
+}
+
 // dailySource is the Evidence source of a daily acquisition: the Runtime
 // generation and the date's Operation Log rows by the trading_date column.
 type dailySource struct {
@@ -306,6 +332,21 @@ func (s dailySource) cycleOperationDate(cycleID string) string {
 		}
 	}
 	return date
+}
+
+// sessionRows is known only for the acquisition's own date, whose rows it
+// holds by the trading_date column.
+func (s dailySource) sessionRows(date string) (int, bool) {
+	if date != s.date {
+		return 0, false
+	}
+	rows := 0
+	for index := range s.operations {
+		if s.operations[index].tradingDate == date && s.operations[index].stage == paperDaySessionStage {
+			rows++
+		}
+	}
+	return rows, true
 }
 
 func (s dailySource) timelineStats(date string) (int, time.Time) {

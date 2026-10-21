@@ -130,20 +130,24 @@ func appendRound(t *testing.T, store equivalenceStore, rng *rand.Rand, round int
 	cycle := "agent-paper-202609" + fmt.Sprintf("%02d", day)
 	minute := 10 * round
 	at := func(hour, offset int) time.Time { return equivalenceAt(day, hour, (minute+offset)%60) }
-	if w.revision > 0 {
-		w.snapshot(date, at(9, 1), rng.IntN(4) != 0, int64(rng.IntN(500)-250))
+	if w.ledger.found {
+		_ = rng.IntN(4)
+		w.snapshot(date, at(9, 1), int64(rng.IntN(500)-250))
 		switch {
 		case *open == "" && round < 5 && rng.IntN(2) == 0:
 			*open = w.open(date, multidaypaper.DayLane, multidaypaper.Long, 23000+float64(rng.IntN(80)), at(9, 3))
-		case *open != "":
+		case *open != "" && w.ledger.held(*open).Risk.OpenedAt.Before(at(10, 4).Add(-time.Minute)):
+			// Rounds wrap around the week; a fill never predates its open.
 			w.close(date, *open, 23000+float64(rng.IntN(80)), at(10, 4))
 			*open = ""
 		}
 		if rng.IntN(2) == 0 {
-			w.snapshot("2026-09-21", at(11, 5), true, 0)
+			w.snapshot("2026-09-21", at(11, 5), 0)
 		}
-		if rng.IntN(3) == 0 {
-			w.completed(date, at(13, 6))
+		// The end-of-day marker counts a weekday's 13:45 close and is written
+		// after it.
+		if rng.IntN(3) == 0 && day != 26 {
+			w.completed(date, equivalenceAt(day, 13, 46+round%10))
 		}
 	}
 	w.agentState(cycle, "agent_waiting_entry", map[string]any{"reason": fmt.Sprintf("round-%d", round)}, at(9, 7))

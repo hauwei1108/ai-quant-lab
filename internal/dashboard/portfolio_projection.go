@@ -21,6 +21,13 @@ type portfolioPNL struct {
 	todayNet, cumulativeNet                 *float64
 	asOf                                    *time.Time
 	currentDayObserved, currentDayCompleted bool
+	// baseline is the total at the last entry dated before the requested
+	// date (nil when none); lots, pending and account are the folded book's
+	// lots, pending intent and latest verified account (the mark).
+	baseline *float64
+	lots     int
+	pending  bool
+	account  *multidaypaper.AccountSnapshot
 }
 
 type portfolioLedgerPayload struct {
@@ -131,7 +138,7 @@ func (d *portfolioDay) apply(entry *portfolioLedgerEntry, step portfolioStep, re
 		d.observed = true
 		d.completed = d.completed || payload.Reason == "completed_trading_date"
 		if payload.Reason == "confirmed_open" && payload.Transition.Open != nil {
-			d.trades = append(d.trades, portfolioOpenTrade(*entry.event, *payload.Transition.Open))
+			d.trades = append(d.trades, portfolioOpenTrade(*entry.event, *payload.Transition.Open, payload.Ledger.State))
 			d.filled = true
 		}
 		if step.closed {
@@ -315,17 +322,25 @@ func (p *portfolioProjection) fold(requestedDate string) (portfolioCumulative, p
 	return state, day
 }
 
-func (d *agentData) applyPortfolio(ctx context.Context, projection *portfolioProjection, requestedDate string) {
+// applyPortfolio adds the Portfolio ledger fold of requestedDate. On a date
+// the ledger can no longer be trusted (untrusted) only the trusted rows'
+// trades are listed: no Portfolio P&L or position is derived.
+func (d *agentData) applyPortfolio(ctx context.Context, projection *portfolioProjection, requestedDate string, untrusted bool) {
 	if projection == nil || projection.canceled || ctx.Err() != nil {
 		return
 	}
 	latest, day := projection.fold(requestedDate)
 	d.trades = append(d.trades, day.trades...)
 	d.hasObservedFill = d.hasObservedFill || day.filled
+	if untrusted {
+		d.portfolioUntrusted = true
+		return
+	}
 	if !latest.found {
 		return
 	}
-	pnl := &portfolioPNL{todayRealized: day.realized, todayFees: day.fees, cumulativeRealized: latest.cumulativeRealized, cumulativeFees: latest.cumulativeFees, asOf: latest.asOf, currentDayObserved: day.observed, currentDayCompleted: day.completed}
+	pnl := &portfolioPNL{todayRealized: day.realized, todayFees: day.fees, cumulativeRealized: latest.cumulativeRealized, cumulativeFees: latest.cumulativeFees, asOf: latest.asOf, currentDayObserved: day.observed, currentDayCompleted: day.completed,
+		baseline: day.baseline, lots: len(latest.latest.State.Positions), pending: latest.latest.Pending != nil, account: latest.latestAccount}
 	if len(latest.latest.State.Positions) == 0 {
 		zero := 0.0
 		pnl.unrealized = &zero
@@ -442,15 +457,23 @@ func portfolioClosedPNL(held multidaypaper.FilledPosition, exit float64) (float6
 	return sign * (exit - held.EntryPricePoints) * 10, held.CostsTWD
 }
 
-func portfolioOpenTrade(event runtimeEvent, confirmation opsruntime.PortfolioOpenConfirmation) TradeView {
+// portfolioOpenTrade is the entry trade of a confirmed open. The lot's side,
+// contract and quantity come from the ledger state the row recorded: the
+// fill's own Risk copy is empty in production.
+func portfolioOpenTrade(event runtimeEvent, confirmation opsruntime.PortfolioOpenConfirmation, state multidaypaper.Ledger) TradeView {
 	held := confirmation.Fill
+	for _, lot := range state.Positions {
+		if lot.EntryOrderID == held.EntryOrderID {
+			held.Risk = lot.Risk
+		}
+	}
 	product, contract := "TMF", held.Risk.ContractID
 	side, direction := "Buy", "long"
 	if held.Risk.Side == multidaypaper.Short {
 		side, direction = "Sell", "short"
 	}
 	quantity, price := held.Risk.Contracts, held.EntryPricePoints
-	return TradeView{ID: held.EntryOrderID, Product: &product, Contract: &contract, Effect: "entry", Side: &side, Direction: &direction, Quantity: &quantity, PriceTWD: &price, Status: "filled", At: event.createdAt, CycleID: held.EntryCycleID, Source: "runtime_evidence"}
+	return TradeView{ID: held.EntryOrderID, Product: &product, Contract: &contract, Effect: "entry", Side: &side, Direction: &direction, Quantity: &quantity, PriceTWD: &price, Status: "filled", At: event.createdAt, CycleID: held.EntryCycleID, Source: "runtime_evidence", portfolio: true}
 }
 
 func portfolioCloseTrade(event runtimeEvent, held multidaypaper.FilledPosition, close multidaypaper.CloseConfirmation, gross, fees float64) TradeView {
@@ -460,5 +483,5 @@ func portfolioCloseTrade(event runtimeEvent, held multidaypaper.FilledPosition, 
 		side, direction = "Buy", "short"
 	}
 	quantity, price := close.FilledQuantity, close.ExitPricePoints
-	return TradeView{ID: close.CloseOrderID, Product: &product, Contract: &contract, Effect: "exit", Side: &side, Direction: &direction, Quantity: &quantity, PriceTWD: &price, RealizedPNLTWD: &gross, FeeTWD: &fees, Status: "filled", At: close.FilledAt, CycleID: event.cycleID, Source: "runtime_evidence"}
+	return TradeView{ID: close.CloseOrderID, Product: &product, Contract: &contract, Effect: "exit", Side: &side, Direction: &direction, Quantity: &quantity, PriceTWD: &price, RealizedPNLTWD: &gross, FeeTWD: &fees, Status: "filled", At: close.FilledAt, CycleID: event.cycleID, Source: "runtime_evidence", portfolio: true}
 }

@@ -10,8 +10,22 @@ export type HistoryRange =
   | "ytd"
   | "all"
   | "custom";
-export type HistoryDataStatus = "complete" | "partial" | "empty";
+// How complete a response, a day or a point is. unknown and unavailable are
+// never shown as zero, flat or empty.
+export type APIDataStatus = "complete" | "partial" | "unknown" | "unavailable" | "empty";
 export type HistoryRecordCompleteness = "complete" | "partial";
+// The exchange trading day's class in performance (Owner day rules).
+export type DayEvidence = "closed" | "idle_flat" | "proven_without_marker" | "in_progress" | "unknown" | "pre_ledger" | "future";
+export type TradeLifecycle = "closed" | "open" | "observation";
+
+// The trust state behind a response: the Runtime hash chain and the Portfolio ledger replay.
+export interface IntegrityView {
+  chain: "verified" | "untrusted";
+  ledger: "verified" | "untrusted" | "unavailable";
+  evidence_tail_sequence: Nullable<number>;
+  untrusted_from_sequence: Nullable<number>;
+  reason: Nullable<string>;
+}
 
 export interface ResponseMeta {
   schema_version: number;
@@ -19,6 +33,7 @@ export interface ResponseMeta {
   trading_date: string;
   unknown_fields: string[];
   evidence_as_of: Nullable<string>;
+  integrity: IntegrityView;
 }
 
 export interface PositionView {
@@ -212,10 +227,11 @@ export interface HistoryMeta {
   requested_to: string;
   available_from: Nullable<string>;
   available_to: Nullable<string>;
-  data_status: HistoryDataStatus;
+  data_status: APIDataStatus;
   data_message: string;
   missing_dates: string[];
   unknown_fields: string[];
+  integrity: IntegrityView;
 }
 
 export interface HistoricalTrade {
@@ -241,6 +257,20 @@ export interface HistoricalTrade {
   verified: boolean;
   source: string;
   unknown_fields: string[];
+  // A Portfolio round trip carries its lot's fields; prices are index points (price_unit).
+  lifecycle: TradeLifecycle;
+  lane: Nullable<string>;
+  position_id: Nullable<string>;
+  entry_trading_date: Nullable<string>;
+  exit_trading_date: Nullable<string>;
+  entry_recorded_at: Nullable<string>;
+  entry_authorized_at: Nullable<string>;
+  exit_reason: Nullable<string>;
+  stop_price_twd: Nullable<number>;
+  planned_loss_twd: Nullable<number>;
+  holding_trading_days: Nullable<number>;
+  price_unit: Nullable<"index_points">;
+  fee_basis: Nullable<"model_round_trip_cost" | "recorded_fee">;
 }
 
 export interface HistoricalTradesResponse extends HistoryMeta {
@@ -248,6 +278,7 @@ export interface HistoricalTradesResponse extends HistoryMeta {
   total_records: Nullable<number>;
   verified_trades: Nullable<number>;
   partial_records: Nullable<number>;
+  undated_records: Nullable<number>;
 }
 
 export interface PerformanceMetrics {
@@ -270,11 +301,17 @@ export interface PerformanceMetrics {
   average_loss_twd: Nullable<number>;
   realized_drawdown_twd: Nullable<number>;
   max_realized_drawdown_twd: Nullable<number>;
+  known_through_trading_date: Nullable<string>;
+  first_unknown_trading_date: Nullable<string>;
+  non_portfolio_trades_excluded: Nullable<number>;
+  pre_ledger_trades_excluded: Nullable<number>;
 }
 
 export interface PerformancePoint {
   trading_date: string;
-  data_status: HistoryDataStatus;
+  data_status: APIDataStatus;
+  day_evidence: DayEvidence;
+  unknown_reason: Nullable<string>;
   realized_pnl_twd: Nullable<number>;
   fees_twd: Nullable<number>;
   net_realized_pnl_twd: Nullable<number>;
@@ -314,6 +351,7 @@ export interface StrategyPoint {
 export interface HistoricalStrategiesResponse extends HistoryMeta {
   strategies: StrategyPerformance[];
   unknown_strategy_records: Nullable<number>;
+  undated_records: Nullable<number>;
   library: StrategyProfile[];
   research: { status: string; total_records: Nullable<number>; trials: ResearchTrial[] };
 }
@@ -350,7 +388,7 @@ export interface HistoricalOperationsResponse extends HistoryMeta {
 }
 
 export interface HistoricalDayResponse extends ResponseMeta {
-  data_status: HistoryDataStatus;
+  data_status: APIDataStatus;
   data_message: string;
   today: TodayResponse;
   position: { position: PositionView } & ResponseMeta;

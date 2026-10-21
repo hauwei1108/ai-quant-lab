@@ -1,0 +1,1044 @@
+{
+  "schema_version": 2,
+  "historical_day": {
+    "schema_version": 2,
+    "mode": "paper",
+    "trading_date": "2026-08-26",
+    "unknown_fields": [
+      "pnl.today_net_baseline"
+    ],
+    "data_status": "partial",
+    "data_message": "交易日進行中",
+    "review": null,
+    "latest_review": null,
+    "today": {
+      "schema_version": 2,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [
+        "position.stop_price_twd"
+      ],
+      "status": "holding",
+      "status_source": "runtime_evidence",
+      "cycle_id": "agent-paper-20260826",
+      "selection": {
+        "source": "ai",
+        "selector_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "selector_version": "2.0.0",
+        "operational_release_id": "fixture-release",
+        "proposal_action": "select",
+        "candidate_strategy_id": "fixture-strategy",
+        "candidate_strategy_version": "1.0.0",
+        "rationale": "Sideway and Normal matched the frozen candidate.",
+        "fallback_reason": null,
+        "cash_only_reason": null,
+        "candidates": [
+          {
+            "strategy_id": "fixture-strategy",
+            "strategy_version": "1.0.0",
+            "stage": "experimental_paper",
+            "eligible": true,
+            "reason": null
+          },
+          {
+            "strategy_id": "fixture-alternative",
+            "strategy_version": "0.1.0",
+            "stage": "provisional_paper",
+            "eligible": false,
+            "reason": "regime_not_applicable"
+          }
+        ],
+        "regime": {
+          "id": "tmf-daily-tx-source-two-dimensional",
+          "as_of": "2026-08-26",
+          "direction": "Sideway",
+          "volatility": "Normal",
+          "confidence": 0.8,
+          "final_decider": "Market Agent"
+        },
+        "audit": {
+          "status": "observed",
+          "reason": null,
+          "spec_version": "2.1.0",
+          "source_as_of": "2026-08-25",
+          "direction": "Sideway",
+          "volatility": "Normal",
+          "direction_match": true,
+          "volatility_match": true,
+          "observed_at": "2026-08-26T08:21:00+08:00"
+        },
+        "accepted_at": "2026-08-26T08:20:00+08:00"
+      },
+      "decision": {
+        "action": "enter",
+        "side": "Buy",
+        "strategy_id": "fixture-strategy",
+        "strategy_version": "1.0.0",
+        "rationale": "fixture only",
+        "at": "2026-08-26T09:00:00+08:00",
+        "source": "runtime_evidence"
+      },
+      "position": {
+        "product": "TMF",
+        "contract": null,
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": null,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      },
+      "system_status": {
+        "status": "warning",
+        "reasons": [
+          "pnl_observation_unavailable"
+        ]
+      },
+      "evidence_as_of": "2026-08-26T09:04:00+08:00",
+      "execution": {
+        "message": "目前有持倉，交易週期尚未完成",
+        "failed_stage": null,
+        "error_code": null,
+        "as_of": "2026-08-26T09:04:00+08:00"
+      },
+      "advice": null,
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      }
+    },
+    "position": {
+      "schema_version": 2,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [
+        "position.stop_price_twd"
+      ],
+      "position": {
+        "product": "TMF",
+        "contract": null,
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": null,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      },
+      "evidence_as_of": "2026-08-26T09:04:00+08:00",
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      }
+    },
+    "pnl": {
+      "schema_version": 2,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [
+        "pnl.today_net_baseline",
+        "pnl.today_realized_pnl_twd"
+      ],
+      "today_realized_pnl_twd": null,
+      "cumulative_realized_pnl_twd": null,
+      "today_fees_twd": null,
+      "cumulative_fees_twd": null,
+      "today_net_pnl_twd": null,
+      "cumulative_pnl_twd": null,
+      "current_unrealized_pnl_twd": 1000,
+      "as_of": "2026-08-26T09:04:00+08:00",
+      "evidence_status": "partial",
+      "evidence_message": "已取得券商 Snapshot 的未實現損益，但完整成交費用尚未齊",
+      "source": "runtime_evidence",
+      "evidence_as_of": "2026-08-26T09:04:00+08:00",
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      }
+    },
+    "trades": {
+      "schema_version": 2,
+      "mode": "paper",
+      "range": "custom",
+      "requested_from": "2026-08-26",
+      "requested_to": "2026-08-26",
+      "available_from": "2026-08-26",
+      "available_to": "2026-08-26",
+      "data_status": "partial",
+      "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+      "missing_dates": [],
+      "unknown_fields": [
+        "entry_at",
+        "exit_trading_date.late_confirmation",
+        "history.partial_records"
+      ],
+      "trades": [
+        {
+          "id": "portfolio:402",
+          "trading_date": "2026-08-26",
+          "cycle_id": "agent-paper-20260826",
+          "strategy_id": "fixture-strategy",
+          "strategy_version": "1.0.0",
+          "product": "TMF",
+          "contract": "TMF202609",
+          "side": "Buy",
+          "direction": "long",
+          "quantity": 1,
+          "entry_at": null,
+          "entry_price_twd": 45000,
+          "exit_at": null,
+          "exit_price_twd": null,
+          "realized_pnl_twd": null,
+          "fee_twd": null,
+          "net_pnl_twd": null,
+          "result": null,
+          "completeness": "partial",
+          "verified": false,
+          "source": "portfolio_ledger",
+          "unknown_fields": [
+            "entry_at",
+            "exit_at",
+            "exit_price_twd",
+            "exit_reason",
+            "exit_trading_date",
+            "fee_twd",
+            "net_pnl_twd",
+            "realized_pnl_twd",
+            "result"
+          ],
+          "lifecycle": "open",
+          "lane": "day",
+          "position_id": "agent-paper-20260826-day-entry-09-position",
+          "entry_trading_date": "2026-08-26",
+          "exit_trading_date": null,
+          "entry_recorded_at": "2026-08-26T08:47:01+08:00",
+          "entry_authorized_at": "2026-08-26T08:46:31+08:00",
+          "exit_reason": null,
+          "stop_price_twd": 44962,
+          "planned_loss_twd": 4000,
+          "holding_trading_days": 0,
+          "price_unit": "index_points",
+          "fee_basis": null
+        },
+        {
+          "id": "portfolio:388",
+          "trading_date": "2026-08-26",
+          "cycle_id": "agent-paper-20260826",
+          "strategy_id": "fixture-strategy-night",
+          "strategy_version": "1.0.0",
+          "product": "TMF",
+          "contract": "TMF202609",
+          "side": "Sell",
+          "direction": "short",
+          "quantity": 1,
+          "entry_at": null,
+          "entry_price_twd": 45120,
+          "exit_at": "2026-08-26T04:40:12+08:00",
+          "exit_price_twd": 45020,
+          "realized_pnl_twd": 1000,
+          "fee_twd": 160,
+          "net_pnl_twd": 840,
+          "result": "win",
+          "completeness": "complete",
+          "verified": true,
+          "source": "portfolio_ledger",
+          "unknown_fields": [
+            "entry_at"
+          ],
+          "lifecycle": "closed",
+          "lane": "day",
+          "position_id": "agent-paper-20260826-day-entry-07-position",
+          "entry_trading_date": "2026-08-26",
+          "exit_trading_date": "2026-08-26",
+          "entry_recorded_at": "2026-08-25T15:20:31+08:00",
+          "entry_authorized_at": "2026-08-25T15:20:01+08:00",
+          "exit_reason": "signal_exit",
+          "stop_price_twd": 45158,
+          "planned_loss_twd": 4000,
+          "holding_trading_days": 0,
+          "price_unit": "index_points",
+          "fee_basis": "model_round_trip_cost"
+        },
+        {
+          "id": "portfolio:301",
+          "trading_date": "2026-08-25",
+          "cycle_id": "agent-paper-20260821",
+          "strategy_id": "fixture-strategy-swing",
+          "strategy_version": "1.0.0",
+          "product": "TMF",
+          "contract": "TMF202609",
+          "side": "Buy",
+          "direction": "long",
+          "quantity": 1,
+          "entry_at": null,
+          "entry_price_twd": 44868,
+          "exit_at": "2026-08-25T13:15:01+08:00",
+          "exit_price_twd": 45280,
+          "realized_pnl_twd": 4120,
+          "fee_twd": 160,
+          "net_pnl_twd": 3960,
+          "result": "win",
+          "completeness": "complete",
+          "verified": true,
+          "source": "portfolio_ledger",
+          "unknown_fields": [
+            "entry_at",
+            "exit_trading_date.late_confirmation"
+          ],
+          "lifecycle": "closed",
+          "lane": "multi_day",
+          "position_id": "agent-paper-20260821-multi_day-entry-03-position",
+          "entry_trading_date": "2026-08-21",
+          "exit_trading_date": "2026-08-25",
+          "entry_recorded_at": "2026-08-21T10:05:01+08:00",
+          "entry_authorized_at": "2026-08-21T10:04:31+08:00",
+          "exit_reason": "strategy_exit",
+          "stop_price_twd": 44830,
+          "planned_loss_twd": 4000,
+          "holding_trading_days": 2,
+          "price_unit": "index_points",
+          "fee_basis": "model_round_trip_cost"
+        }
+      ],
+      "total_records": 3,
+      "verified_trades": 2,
+      "partial_records": 1,
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      },
+      "undated_records": 0
+    },
+    "timeline": {
+      "schema_version": 2,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [],
+      "expected_stages": [
+        "preparation",
+        "decision",
+        "gap_check",
+        "risk",
+        "order",
+        "fill",
+        "exit",
+        "eod",
+        "reconcile"
+      ],
+      "missing_stages": [
+        "preparation",
+        "exit",
+        "eod",
+        "reconcile"
+      ],
+      "events": [
+        {
+          "id": "decision-1",
+          "stage": "decision",
+          "source": "runtime_evidence",
+          "cycle_id": "fixture-cycle",
+          "status": "succeeded",
+          "at": "2026-08-26T09:00:00+08:00",
+          "original_stage": "paper.daily_decision.accepted"
+        },
+        {
+          "id": "risk-1",
+          "stage": "risk",
+          "source": "operation_log",
+          "original_stage": "paper-portfolio.poll-risk",
+          "cycle_id": "agent-paper-20260826",
+          "status": "failed",
+          "error_code": "broker_timeout",
+          "at": "2026-08-26T09:02:00+08:00"
+        }
+      ],
+      "evidence_as_of": "2026-08-26T09:04:00+08:00",
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      }
+    },
+    "system_status": {
+      "schema_version": 2,
+      "mode": "paper",
+      "trading_date": "2026-08-26",
+      "unknown_fields": [],
+      "status": "warning",
+      "reasons": [
+        "pnl_observation_unavailable"
+      ],
+      "evidence_as_of": "2026-08-26T09:04:00+08:00",
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 412,
+        "untrusted_from_sequence": null,
+        "reason": null
+      }
+    },
+    "session": {
+      "state": "holding",
+      "strategy": {
+        "id": "fixture-strategy",
+        "version": "1.0.0",
+        "action": "enter",
+        "side": "Buy",
+        "reason": "fixture only"
+      },
+      "position": {
+        "product": "TMF",
+        "contract": "TMF202609",
+        "direction": "long",
+        "contracts": 1,
+        "entry_price_twd": 45000,
+        "current_price_twd": 45100,
+        "unrealized_pnl_twd": 1000,
+        "stop_price_twd": 44608,
+        "as_of": "2026-08-26T09:04:00+08:00",
+        "verified": true,
+        "source": "runtime_evidence"
+      },
+      "today_realized_pnl_twd": null,
+      "today_fees_twd": null,
+      "holding_since": "2026-08-26T08:47:00+08:00",
+      "eod_flat_at": "2026-08-26T13:45:00+08:00",
+      "next_expected_action": "stop_or_eod_flat",
+      "distance_to_stop_points": 492,
+      "risk": {
+        "status": "normal",
+        "position_contracts": 1,
+        "maximum_contracts": 1,
+        "maximum_planned_loss_twd": 4000,
+        "stop_active": true,
+        "daily_loss_within_limit": true,
+        "eod_flat_armed": true,
+        "broker_connected": true,
+        "as_of": "2026-08-26T09:04:00+08:00"
+      },
+      "orders": [
+        {
+          "client_order_id": "fixture-cycle-entry",
+          "effect": "entry",
+          "side": "Buy",
+          "quantity": 1,
+          "price_type": "LMT",
+          "limit_price_twd": 45000,
+          "status": "filled",
+          "submitted_at": "2026-08-26T08:47:00+08:00",
+          "confirmed_at": "2026-08-26T08:47:01+08:00",
+          "fill_price_twd": 45000,
+          "exit_reason": null
+        }
+      ],
+      "price_series": [
+        {
+          "at": "2026-08-26T08:47:01+08:00",
+          "price_twd": 45000,
+          "unrealized_pnl_twd": 0
+        },
+        {
+          "at": "2026-08-26T09:04:00+08:00",
+          "price_twd": 45100,
+          "unrealized_pnl_twd": 1000
+        }
+      ],
+      "timeline": [
+        {
+          "id": "decision-1",
+          "stage": "decision",
+          "source": "runtime_evidence",
+          "cycle_id": "fixture-cycle",
+          "status": "succeeded",
+          "at": "2026-08-26T09:00:00+08:00",
+          "original_stage": "paper.daily_decision.accepted"
+        }
+      ],
+      "unknown_fields": [
+        "session.today_realized_pnl_twd",
+        "session.today_fees_twd"
+      ]
+    },
+    "evidence_as_of": "2026-08-26T09:04:00+08:00",
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 412,
+      "untrusted_from_sequence": null,
+      "reason": null
+    }
+  },
+  "historical_performance": {
+    "schema_version": 2,
+    "mode": "paper",
+    "range": "custom",
+    "requested_from": "2026-08-13",
+    "requested_to": "2026-08-31",
+    "available_from": "2026-08-14",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [
+      "2026-08-24"
+    ],
+    "unknown_fields": [
+      "history.missing_dates",
+      "performance.account_equity_twd",
+      "performance.after_first_unknown_trading_date",
+      "performance.max_drawdown_twd",
+      "performance.non_portfolio_trades_excluded",
+      "performance.pre_ledger_trades_excluded",
+      "performance.return_pct",
+      "performance.sharpe"
+    ],
+    "metrics": {
+      "realized_pnl_twd": 1080,
+      "fees_twd": 320,
+      "net_realized_pnl_twd": 760,
+      "cumulative_realized_pnl_twd": 1080,
+      "cumulative_fees_twd": 320,
+      "cumulative_net_realized_pnl_twd": 760,
+      "current_unrealized_pnl_twd": 1000,
+      "total_trades": 2,
+      "verified_trades": 2,
+      "partial_records": 1,
+      "winning_trades": 1,
+      "losing_trades": 1,
+      "flat_trades": 0,
+      "win_rate": 0.5,
+      "profit_factor": 1.4779874213836477,
+      "average_win_twd": 2350,
+      "average_loss_twd": -1590,
+      "realized_drawdown_twd": 1590,
+      "max_realized_drawdown_twd": 1590,
+      "known_through_trading_date": "2026-08-21",
+      "first_unknown_trading_date": "2026-08-24",
+      "non_portfolio_trades_excluded": 0,
+      "pre_ledger_trades_excluded": 1
+    },
+    "daily": [
+      {
+        "trading_date": "2026-08-13",
+        "data_status": "empty",
+        "day_evidence": "pre_ledger",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-14",
+        "data_status": "unavailable",
+        "day_evidence": "pre_ledger",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-17",
+        "data_status": "complete",
+        "day_evidence": "closed",
+        "unknown_reason": null,
+        "realized_pnl_twd": 2510,
+        "fees_twd": 160,
+        "net_realized_pnl_twd": 2350,
+        "cumulative_net_realized_pnl_twd": 2350,
+        "verified_trades": 1,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-18",
+        "data_status": "complete",
+        "day_evidence": "idle_flat",
+        "unknown_reason": null,
+        "realized_pnl_twd": 0,
+        "fees_twd": 0,
+        "net_realized_pnl_twd": 0,
+        "cumulative_net_realized_pnl_twd": 2350,
+        "verified_trades": 0,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-19",
+        "data_status": "complete",
+        "day_evidence": "proven_without_marker",
+        "unknown_reason": null,
+        "realized_pnl_twd": 0,
+        "fees_twd": 0,
+        "net_realized_pnl_twd": 0,
+        "cumulative_net_realized_pnl_twd": 2350,
+        "verified_trades": 0,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-20",
+        "data_status": "complete",
+        "day_evidence": "closed",
+        "unknown_reason": null,
+        "realized_pnl_twd": -1430,
+        "fees_twd": 160,
+        "net_realized_pnl_twd": -1590,
+        "cumulative_net_realized_pnl_twd": 760,
+        "verified_trades": 1,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-21",
+        "data_status": "complete",
+        "day_evidence": "closed",
+        "unknown_reason": null,
+        "realized_pnl_twd": 0,
+        "fees_twd": 0,
+        "net_realized_pnl_twd": 0,
+        "cumulative_net_realized_pnl_twd": 760,
+        "verified_trades": 0,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-24",
+        "data_status": "unknown",
+        "day_evidence": "unknown",
+        "unknown_reason": "day_not_closed",
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-25",
+        "data_status": "partial",
+        "day_evidence": "closed",
+        "unknown_reason": null,
+        "realized_pnl_twd": 4120,
+        "fees_twd": 160,
+        "net_realized_pnl_twd": 3960,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": 1,
+        "partial_records": 0
+      },
+      {
+        "trading_date": "2026-08-26",
+        "data_status": "partial",
+        "day_evidence": "in_progress",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-27",
+        "data_status": "empty",
+        "day_evidence": "future",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-28",
+        "data_status": "empty",
+        "day_evidence": "future",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      },
+      {
+        "trading_date": "2026-08-31",
+        "data_status": "empty",
+        "day_evidence": "future",
+        "unknown_reason": null,
+        "realized_pnl_twd": null,
+        "fees_twd": null,
+        "net_realized_pnl_twd": null,
+        "cumulative_net_realized_pnl_twd": null,
+        "verified_trades": null,
+        "partial_records": null
+      }
+    ],
+    "observations": {
+      "observed_days": 7,
+      "completed_days": 4,
+      "failed_days": 0,
+      "cash_days": 1,
+      "known_pnl_days": 6
+    },
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 412,
+      "untrusted_from_sequence": null,
+      "reason": null
+    }
+  },
+  "historical_trades": {
+    "schema_version": 2,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-14",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-14",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": [
+      "entry_at",
+      "entry_price_twd",
+      "exit_trading_date.late_confirmation",
+      "history.partial_records",
+      "history.undated_records",
+      "realized_pnl_twd"
+    ],
+    "trades": [
+      {
+        "id": "portfolio:402",
+        "trading_date": "2026-08-26",
+        "cycle_id": "agent-paper-20260826",
+        "strategy_id": "fixture-strategy",
+        "strategy_version": "1.0.0",
+        "product": "TMF",
+        "contract": "TMF202609",
+        "side": "Buy",
+        "direction": "long",
+        "quantity": 1,
+        "entry_at": null,
+        "entry_price_twd": 45000,
+        "exit_at": null,
+        "exit_price_twd": null,
+        "realized_pnl_twd": null,
+        "fee_twd": null,
+        "net_pnl_twd": null,
+        "result": null,
+        "completeness": "partial",
+        "verified": false,
+        "source": "portfolio_ledger",
+        "unknown_fields": [
+          "entry_at",
+          "exit_at",
+          "exit_price_twd",
+          "exit_reason",
+          "exit_trading_date",
+          "fee_twd",
+          "net_pnl_twd",
+          "realized_pnl_twd",
+          "result"
+        ],
+        "lifecycle": "open",
+        "lane": "day",
+        "position_id": "agent-paper-20260826-day-entry-09-position",
+        "entry_trading_date": "2026-08-26",
+        "exit_trading_date": null,
+        "entry_recorded_at": "2026-08-26T08:47:01+08:00",
+        "entry_authorized_at": "2026-08-26T08:46:31+08:00",
+        "exit_reason": null,
+        "stop_price_twd": 44962,
+        "planned_loss_twd": 4000,
+        "holding_trading_days": 0,
+        "price_unit": "index_points",
+        "fee_basis": null
+      },
+      {
+        "id": "portfolio:388",
+        "trading_date": "2026-08-26",
+        "cycle_id": "agent-paper-20260826",
+        "strategy_id": "fixture-strategy-night",
+        "strategy_version": "1.0.0",
+        "product": "TMF",
+        "contract": "TMF202609",
+        "side": "Sell",
+        "direction": "short",
+        "quantity": 1,
+        "entry_at": null,
+        "entry_price_twd": 45120,
+        "exit_at": "2026-08-26T04:40:12+08:00",
+        "exit_price_twd": 45020,
+        "realized_pnl_twd": 1000,
+        "fee_twd": 160,
+        "net_pnl_twd": 840,
+        "result": "win",
+        "completeness": "complete",
+        "verified": true,
+        "source": "portfolio_ledger",
+        "unknown_fields": [
+          "entry_at"
+        ],
+        "lifecycle": "closed",
+        "lane": "day",
+        "position_id": "agent-paper-20260826-day-entry-07-position",
+        "entry_trading_date": "2026-08-26",
+        "exit_trading_date": "2026-08-26",
+        "entry_recorded_at": "2026-08-25T15:20:31+08:00",
+        "entry_authorized_at": "2026-08-25T15:20:01+08:00",
+        "exit_reason": "signal_exit",
+        "stop_price_twd": 45158,
+        "planned_loss_twd": 4000,
+        "holding_trading_days": 0,
+        "price_unit": "index_points",
+        "fee_basis": "model_round_trip_cost"
+      },
+      {
+        "id": "portfolio:301",
+        "trading_date": "2026-08-25",
+        "cycle_id": "agent-paper-20260821",
+        "strategy_id": "fixture-strategy-swing",
+        "strategy_version": "1.0.0",
+        "product": "TMF",
+        "contract": "TMF202609",
+        "side": "Buy",
+        "direction": "long",
+        "quantity": 1,
+        "entry_at": null,
+        "entry_price_twd": 44868,
+        "exit_at": "2026-08-25T13:15:01+08:00",
+        "exit_price_twd": 45280,
+        "realized_pnl_twd": 4120,
+        "fee_twd": 160,
+        "net_pnl_twd": 3960,
+        "result": "win",
+        "completeness": "complete",
+        "verified": true,
+        "source": "portfolio_ledger",
+        "unknown_fields": [
+          "entry_at",
+          "exit_trading_date.late_confirmation"
+        ],
+        "lifecycle": "closed",
+        "lane": "multi_day",
+        "position_id": "agent-paper-20260821-multi_day-entry-03-position",
+        "entry_trading_date": "2026-08-21",
+        "exit_trading_date": "2026-08-25",
+        "entry_recorded_at": "2026-08-21T10:05:01+08:00",
+        "entry_authorized_at": "2026-08-21T10:04:31+08:00",
+        "exit_reason": "strategy_exit",
+        "stop_price_twd": 44830,
+        "planned_loss_twd": 4000,
+        "holding_trading_days": 2,
+        "price_unit": "index_points",
+        "fee_basis": "model_round_trip_cost"
+      },
+      {
+        "id": "agent-paper-20260814:agent",
+        "trading_date": "2026-08-14",
+        "cycle_id": "agent-paper-20260814",
+        "strategy_id": "fixture-strategy",
+        "strategy_version": "1.0.0",
+        "product": "TMF",
+        "contract": null,
+        "side": "Buy",
+        "direction": "long",
+        "quantity": 1,
+        "entry_at": "2026-08-26T09:00:00+08:00",
+        "entry_price_twd": null,
+        "exit_at": null,
+        "exit_price_twd": null,
+        "realized_pnl_twd": null,
+        "fee_twd": null,
+        "result": null,
+        "completeness": "partial",
+        "verified": false,
+        "source": "observation",
+        "unknown_fields": [
+          "entry_price_twd",
+          "realized_pnl_twd"
+        ],
+        "net_pnl_twd": null,
+        "lifecycle": "observation",
+        "lane": null,
+        "position_id": null,
+        "entry_trading_date": null,
+        "exit_trading_date": null,
+        "entry_recorded_at": null,
+        "entry_authorized_at": null,
+        "exit_reason": null,
+        "stop_price_twd": null,
+        "planned_loss_twd": null,
+        "holding_trading_days": null,
+        "price_unit": null,
+        "fee_basis": null
+      }
+    ],
+    "total_records": 4,
+    "verified_trades": 2,
+    "partial_records": 2,
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 412,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "undated_records": 1
+  },
+  "historical_strategies": {
+    "schema_version": 2,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": [
+      "strategies.account_equity_twd",
+      "strategies.formal_drawdown_twd",
+      "strategies.unknown_strategy"
+    ],
+    "strategies": [
+      {
+        "strategy_id": "fixture-strategy-swing",
+        "strategy_version": "1.0.0",
+        "usage_count": 1,
+        "verified_trades": 1,
+        "partial_records": 0,
+        "realized_pnl_twd": 4120,
+        "fees_twd": 160,
+        "net_realized_pnl_twd": 3960,
+        "win_rate": 1,
+        "profit_factor": null,
+        "max_realized_drawdown_twd": 0,
+        "last_used_at": "2026-08-25T13:15:01+08:00",
+        "trend": [
+          {
+            "trading_date": "2026-08-25",
+            "realized_pnl_twd": 4120,
+            "verified_trades": 1
+          }
+        ]
+      }
+    ],
+    "unknown_strategy_records": 1,
+    "library": [
+      {
+        "id": "fixture-strategy-swing",
+        "version": "1.0.0",
+        "stage": "provisional_paper",
+        "hypothesis": "fixture only",
+        "product": "TMF",
+        "session": "multiday",
+        "signal": "fixture only",
+        "entry": "fixture only",
+        "exit": "fixture only",
+        "round_trip_cost_points": 4,
+        "evidence_note": "fixture only"
+      }
+    ],
+    "research": {
+      "status": "available",
+      "total_records": 1,
+      "trials": [
+        {
+          "run_id": "fixture-research",
+          "created_at": "2026-08-03T20:40:00+08:00",
+          "strategy_id": "fixture-strategy-swing",
+          "strategy_version": "1.0.0",
+          "data_product": "TX daily (fixture)",
+          "sample": {
+            "start": "2021-01-04",
+            "end": "2026-06-30"
+          },
+          "cost_points_per_side": 2,
+          "round_trips": 64,
+          "net_pnl_points": 1310,
+          "integrity_failure": null,
+          "authority_effect": "none"
+        }
+      ]
+    },
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 412,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "undated_records": 0
+  },
+  "historical_operations": {
+    "schema_version": 2,
+    "mode": "paper",
+    "range": "all",
+    "requested_from": "2026-08-26",
+    "requested_to": "2026-08-26",
+    "available_from": "2026-08-26",
+    "available_to": "2026-08-26",
+    "data_status": "partial",
+    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
+    "missing_dates": [],
+    "unknown_fields": [
+      "portfolio.ledger_integrity"
+    ],
+    "events": [
+      {
+        "id": "decision-1",
+        "trading_date": "2026-08-26",
+        "cycle_id": "fixture-cycle",
+        "stage": "decision",
+        "status": "succeeded",
+        "human_status": "已完成",
+        "at": "2026-08-26T09:00:00+08:00",
+        "source": "runtime_evidence",
+        "original_stage": "paper.daily_decision.accepted"
+      },
+      {
+        "id": "risk-1",
+        "trading_date": "2026-08-26",
+        "cycle_id": "agent-paper-20260826",
+        "stage": "risk",
+        "original_stage": "paper-portfolio.poll-risk",
+        "status": "failed",
+        "human_status": "執行失敗",
+        "error_code": "broker_timeout",
+        "at": "2026-08-26T09:02:00+08:00",
+        "source": "operation_log"
+      }
+    ],
+    "total_records": 2,
+    "integrity": {
+      "chain": "verified",
+      "ledger": "untrusted",
+      "evidence_tail_sequence": 412,
+      "untrusted_from_sequence": 377,
+      "reason": "state_mismatch"
+    }
+  }
+}

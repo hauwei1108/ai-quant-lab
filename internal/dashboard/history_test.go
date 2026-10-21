@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -13,7 +15,8 @@ import (
 
 func TestPerformanceCountsALossAfterKnownFees(t *testing.T) {
 	trade := HistoricalTrade{Completeness: HistoryRecordComplete, RealizedPNLTWD: float64Ptr(30), FeeTWD: float64Ptr(80)}
-	metrics := performanceMetrics(nil, []HistoricalTrade{trade}, 1, 0, 30, 80, true)
+	var metrics PerformanceMetrics
+	knownPrefixMetrics(&metrics, nil, []HistoricalTrade{trade}, 0)
 	if metrics.WinRate == nil || *metrics.WinRate != 0 || metrics.AverageLossTWD == nil || *metrics.AverageLossTWD != -50 {
 		t.Fatalf("gross gain was counted as a win despite fees: %+v", metrics)
 	}
@@ -30,6 +33,10 @@ func TestCompleteCashCountRequiresTheSameResolvedDailyOutcome(t *testing.T) {
 	}
 }
 
+// TestHistoricalReadModelProjectsVerifiedRoundTrip: a legacy audited round
+// trip stays listed as a verified trade and counted for its strategy, but
+// without a 200k model ledger no day is performance: the day is unknown, the
+// trade is excluded and counted, and no metric becomes zero.
 func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	insertRuntimeAuditRecords(t, runtimeDB, validAuditRecords(t))
@@ -42,7 +49,7 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 		Details:    map[string]any{"strategy_id": "price-shock", "strategy_version": "1.0.0"},
 	})
 
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, RepositoryRoot: calendarRoot(t), Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +59,7 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bounds.Mode != ModePaper || len(bounds.ObservedDates) != 1 || bounds.ObservedDates[0] != "2026-08-26" || bounds.AvailableFrom == nil || *bounds.AvailableFrom != "2026-08-26" {
+	if bounds.Mode != ModePaper || len(bounds.ObservedDates) != 1 || bounds.ObservedDates[0] != "2026-08-26" || bounds.AvailableFrom == nil || *bounds.AvailableFrom != "2026-08-26" || bounds.Integrity.Ledger != "unavailable" {
 		t.Fatalf("bounds=%+v", bounds)
 	}
 
@@ -64,7 +71,7 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 		t.Fatalf("trades=%+v", trades)
 	}
 	trade := trades.Trades[0]
-	if !trade.Verified || trade.Completeness != HistoryRecordComplete || trade.EntryPriceTWD == nil || *trade.EntryPriceTWD != 45_000 || trade.ExitPriceTWD == nil || *trade.ExitPriceTWD != 45_150 || trade.RealizedPNLTWD == nil || *trade.RealizedPNLTWD != 1_500 || trade.FeeTWD == nil || *trade.FeeTWD != 80 {
+	if !trade.Verified || trade.Completeness != HistoryRecordComplete || trade.Lifecycle != lifecycleClosed || valueOrEmpty(trade.FeeBasis) != feeBasisRecorded || trade.EntryPriceTWD == nil || *trade.EntryPriceTWD != 45_000 || trade.ExitPriceTWD == nil || *trade.ExitPriceTWD != 45_150 || trade.RealizedPNLTWD == nil || *trade.RealizedPNLTWD != 1_500 || trade.FeeTWD == nil || *trade.FeeTWD != 80 {
 		t.Fatalf("trade=%+v", trade)
 	}
 
@@ -72,8 +79,11 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if performance.DataStatus != HistoryDataComplete || len(performance.Daily) != 1 || performance.Metrics.RealizedPNLTWD == nil || *performance.Metrics.RealizedPNLTWD != 1_500 || performance.Metrics.NetRealizedPNLTWD == nil || *performance.Metrics.NetRealizedPNLTWD != 1_420 || performance.Metrics.VerifiedTrades == nil || *performance.Metrics.VerifiedTrades != 1 || performance.Metrics.WinRate == nil || *performance.Metrics.WinRate != 1 {
+	if performance.DataStatus != APIDataPartial || len(performance.Daily) != 1 || performance.Daily[0].DayEvidence != string(dayUnknown) || valueOrEmpty(performance.Daily[0].UnknownReason) != reasonLedgerUnavailable || performance.Daily[0].NetRealizedPNLTWD != nil {
 		t.Fatalf("performance=%+v", performance)
+	}
+	if performance.Metrics.RealizedPNLTWD != nil || performance.Metrics.VerifiedTrades != nil || performance.Metrics.NonPortfolioTradesExcluded == nil || *performance.Metrics.NonPortfolioTradesExcluded != 1 {
+		t.Fatalf("metrics=%+v", performance.Metrics)
 	}
 
 	strategies, err := reader.HistoricalStrategies(context.Background(), HistoryRequest{Range: HistoryRangeAll})
@@ -88,9 +98,26 @@ func TestHistoricalReadModelProjectsVerifiedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if day.Mode != ModePaper || day.DataStatus != HistoryDataComplete || day.Trades.TotalRecords == nil || *day.Trades.TotalRecords != 1 || day.Trades.Trades[0].Verified != true {
+	if day.Mode != ModePaper || day.DataStatus != APIDataUnknown || day.Trades.TotalRecords == nil || *day.Trades.TotalRecords != 1 || day.Trades.Trades[0].Verified != true {
 		t.Fatalf("day=%+v", day)
 	}
+}
+
+// calendarRoot is a repository root holding only the 2026 TAIFEX calendar.
+func calendarRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "rules", "calendars", "taifex-2026.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(root, "rules", "calendars"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "rules", "calendars", "taifex-2026.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 func TestDailyAndHistoricalDayShareOneEvidenceProjection(t *testing.T) {
@@ -133,15 +160,20 @@ func TestDailyAndHistoricalDayShareOneEvidenceProjection(t *testing.T) {
 	}
 }
 
+// TestHistoricalAgentObservationRemainsPartial: an agent observation is a
+// partial row dated by its Portfolio cycle id; one whose cycle cannot be
+// dated is in no window and counted as undated.
 func TestHistoricalAgentObservationRemainsPartial(t *testing.T) {
 	runtimeDB := newCanonicalRuntimeDB(t)
 	operationDB := t.TempDir() + "/operation.sqlite3"
-	appendOperationEvents(t, operationDB,
-		operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-cycle", Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 0, 0, 0, taipei), Details: map[string]any{"action": "enter", "side": "Buy", "strategy_id": "agent-strategy", "strategy_version": "1.0.0"}},
-		operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-cycle", Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 1, 0, 0, taipei), Details: map[string]any{"client_order_id": "agent-entry", "side": "Buy", "quantity": 1}},
-		operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "agent-cycle", Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 2, 0, 0, taipei), Details: map[string]any{"state": "filled", "position": 1}},
-	)
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
+	for _, cycle := range []string{"agent-paper-20260826", "agent-cycle"} {
+		appendOperationEvents(t, operationDB,
+			operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: cycle, Component: "decision", Stage: "agent.decision", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 0, 0, 0, taipei), Details: map[string]any{"action": "enter", "side": "Buy", "strategy_id": "agent-strategy", "strategy_version": "1.0.0"}},
+			operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: cycle, Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 1, 0, 0, taipei), Details: map[string]any{"client_order_id": cycle + "-entry", "side": "Buy", "quantity": 1}},
+			operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: cycle, Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 9, 2, 0, 0, taipei), Details: map[string]any{"state": "filled", "position": 1}},
+		)
+	}
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, RepositoryRoot: calendarRoot(t), Now: fixedNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,36 +183,44 @@ func TestHistoricalAgentObservationRemainsPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trades.TotalRecords == nil || *trades.TotalRecords != 1 || trades.PartialRecords == nil || *trades.PartialRecords != 1 || trades.Trades[0].Verified || trades.Trades[0].RealizedPNLTWD != nil {
+	if trades.TotalRecords == nil || *trades.TotalRecords != 1 || trades.PartialRecords == nil || *trades.PartialRecords != 1 || trades.Trades[0].Verified || trades.Trades[0].RealizedPNLTWD != nil || trades.Trades[0].Lifecycle != lifecycleObservation || trades.Trades[0].CycleID != "agent-paper-20260826" {
 		t.Fatalf("trades=%+v", trades)
+	}
+	if trades.UndatedRecords == nil || *trades.UndatedRecords != 1 || !contains(trades.UnknownFields, "history.undated_records") {
+		t.Fatalf("an undated observation must be counted: %+v", trades.UndatedRecords)
 	}
 	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeCustom, From: "2026-08-26", To: "2026-08-26"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if performance.DataStatus != HistoryDataPartial || performance.Metrics.RealizedPNLTWD != nil || performance.Metrics.VerifiedTrades == nil || *performance.Metrics.VerifiedTrades != 0 || performance.Metrics.PartialRecords == nil || *performance.Metrics.PartialRecords != 1 {
+	if performance.DataStatus != APIDataPartial || performance.Metrics.RealizedPNLTWD != nil || performance.Metrics.VerifiedTrades != nil || performance.Metrics.NonPortfolioTradesExcluded == nil || *performance.Metrics.NonPortfolioTradesExcluded != 1 {
 		t.Fatalf("performance=%+v", performance)
 	}
 }
 
+// TestHistoricalRangeReportsMissingDates: the missing dates are the unknown
+// trading days, not the days without evidence: a weekend is not listed, an
+// idle flat day and a flat day without its marker are known, and a day with
+// a Paper day session outside the ledger is unknown.
 func TestHistoricalRangeReportsMissingDates(t *testing.T) {
-	runtimeDB := newCanonicalRuntimeDB(t)
-	operationDB := t.TempDir() + "/operation.sqlite3"
-	appendOperationEvents(t, operationDB,
-		operationlog.Event{Mode: "paper", TradingDate: "2026-08-26", CycleID: "cash-26", Component: "runtime", Stage: "paper-day.eod-safety", Status: "succeeded", OccurredAt: time.Date(2026, 8, 26, 14, 0, 0, 0, taipei)},
-		operationlog.Event{Mode: "paper", TradingDate: "2026-08-28", CycleID: "cash-28", Component: "runtime", Stage: "paper-day.eod-safety", Status: "succeeded", OccurredAt: time.Date(2026, 8, 28, 14, 0, 0, 0, taipei)},
-	)
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, OperationLogDBPath: operationDB, Now: fixedNow})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeCustom, From: "2026-08-26", To: "2026-08-28"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if performance.DataStatus != HistoryDataPartial || len(performance.MissingDates) != 1 || performance.MissingDates[0] != "2026-08-27" || len(performance.Daily) != 3 || performance.Daily[1].RealizedPNLTWD != nil {
+	f := newLedgerFixture(t)
+	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	f.dayRound(14, 23000, 23050, true)
+	f.w.snapshot("2026-09-17", septemberAt(17, 9, 0), 0)
+	f.w.operation("2026-09-16", "paper-day-20260916", paperDaySessionStage, "succeeded", septemberAt(16, 9, 0), map[string]any{})
+	f.dayRound(18, 23000, 23010, true)
+	reader := f.reader(septemberAt(22, 9, 0), ModePaper)
+	performance := performanceOf(t, reader, septemberRange(12, 18))
+	if performance.DataStatus != APIDataPartial || len(performance.Daily) != 5 || len(performance.MissingDates) != 1 || performance.MissingDates[0] != "2026-09-16" {
 		t.Fatalf("performance=%+v", performance)
+	}
+	points := classesByDate(t, performance)
+	if points["2026-09-15"].DayEvidence != string(dayIdleFlat) || points["2026-09-16"].NetRealizedPNLTWD != nil || points["2026-09-17"].DayEvidence != string(dayProvenWithoutMarker) || !samePointer(points["2026-09-17"].NetRealizedPNLTWD, float64Ptr(0)) {
+		t.Fatalf("points=%+v", performance.Daily)
+	}
+	trades := tradesOf(t, reader, septemberRange(12, 18))
+	if len(trades.MissingDates) != 1 || trades.DataStatus != APIDataPartial {
+		t.Fatalf("trades meta=%+v", trades.HistoryMeta)
 	}
 }
 

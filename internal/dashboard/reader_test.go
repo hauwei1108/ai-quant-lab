@@ -351,7 +351,7 @@ func TestReaderUsesOnlyCompleteBrokerRoundTripForStrategyPerformance(t *testing.
 			},
 		})), createdAt: reportedAt,
 	})
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, Now: func() time.Time { return reportedAt }})
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: runtimeDB, RepositoryRoot: calendarRoot(t), Now: func() time.Time { return reportedAt }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,8 +360,10 @@ func TestReaderUsesOnlyCompleteBrokerRoundTripForStrategyPerformance(t *testing.
 	if err != nil || pnl.TodayRealizedPNLTWD == nil || *pnl.TodayRealizedPNLTWD != 1000 || pnl.TodayFeesTWD == nil || *pnl.TodayFeesTWD != 30 {
 		t.Fatalf("pnl=%+v err=%v", pnl, err)
 	}
+	// Performance counts only the 200k model ledger: a broker report without
+	// it never becomes a performance day.
 	performance, err := reader.HistoricalPerformance(context.Background(), HistoryRequest{Range: HistoryRangeAll})
-	if err != nil || performance.Metrics.RealizedPNLTWD == nil || *performance.Metrics.RealizedPNLTWD != 1000 || performance.Metrics.FeesTWD == nil || *performance.Metrics.FeesTWD != 30 || performance.Metrics.NetRealizedPNLTWD == nil || *performance.Metrics.NetRealizedPNLTWD != 970 || performance.Observations.KnownPNLDays != 1 {
+	if err != nil || performance.Metrics.RealizedPNLTWD != nil || performance.Observations.KnownPNLDays != 0 || len(performance.Daily) != 1 || performance.Daily[0].DayEvidence != string(dayUnknown) || performance.DataStatus != APIDataPartial {
 		t.Fatalf("performance=%+v err=%v", performance, err)
 	}
 }
@@ -628,21 +630,21 @@ func (*fakeQuery) HistoryBounds(context.Context) (HistoryBoundsResponse, error) 
 	return HistoryBoundsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, Range: HistoryRangeAll, MissingDates: []string{}, UnknownFields: []string{}}, ObservedDates: []string{}, EvidenceSources: []string{}}, nil
 }
 func (*fakeQuery) HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error) {
-	return HistoricalPerformanceResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Daily: []PerformancePoint{}}, nil
+	return HistoricalPerformanceResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Daily: []PerformancePoint{}}, nil
 }
 func (*fakeQuery) HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error) {
-	return HistoricalTradesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Trades: []HistoricalTrade{}}, nil
+	return HistoricalTradesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Trades: []HistoricalTrade{}}, nil
 }
 func (*fakeQuery) HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error) {
-	return HistoricalStrategiesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Strategies: []StrategyPerformance{}}, nil
+	return HistoricalStrategiesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Strategies: []StrategyPerformance{}}, nil
 }
 func (*fakeQuery) HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error) {
-	return HistoricalOperationsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: HistoryDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Events: []HistoricalOperation{}}, nil
+	return HistoricalOperationsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Events: []HistoricalOperation{}}, nil
 }
 func (*fakeQuery) HistoricalDay(_ context.Context, date string) (HistoricalDayResponse, error) {
 	value := StatusCash
 	meta := ResponseMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, TradingDate: date, UnknownFields: []string{}}
-	return HistoricalDayResponse{ResponseMeta: meta, DataStatus: HistoryDataEmpty, Today: TodayResponse{ResponseMeta: meta, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}}, nil
+	return HistoricalDayResponse{ResponseMeta: meta, DataStatus: APIDataEmpty, Today: TodayResponse{ResponseMeta: meta, Status: &value, StatusSource: "test", Position: PositionView{Source: "test"}, System: SystemStatusView{Status: SystemNormal, Reasons: []string{}}}}, nil
 }
 
 func newCanonicalRuntimeDB(t *testing.T) string {

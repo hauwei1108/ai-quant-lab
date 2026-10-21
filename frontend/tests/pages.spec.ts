@@ -41,8 +41,11 @@ test("ECharts charts expose a label and a name for assistive technology and test
 test("performance: toolbar counts, summary, closed trades, per-day table on the left; trend, cumulative and two Phase 2a panels on the right", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?scenario=holding#/performance");
-  await expect(page.getByTestId("performance-counts")).toHaveText("2026-07-06 — 2026-08-26 · 有紀錄日 37 · 部分資料 4 日");
-  await expect(page.locator("#page-performance .data-notice")).toContainText("個日曆日無紀錄");
+  await expect(page.getByTestId("performance-counts")).toHaveText("2026-07-06 — 2026-08-26 · 有紀錄日 37 · 部分資料 1 日");
+  // Contract v2: the missing dates are the trading days that cannot be confirmed; a weekend
+  // or a day the ledger proves flat is not missing, so this window lists none.
+  await expect(page.locator("#page-performance .data-notice")).toContainText("部分資料不完整");
+  await expect(page.locator("#page-performance .data-notice")).not.toContainText("個交易日無法確認");
   expect(await sectionsIn(page.locator("#page-performance .page-column").first())).toEqual(["performance-summary", "closed-trades", "periods"]);
   expect(await sectionsIn(page.locator("#page-performance .page-column").nth(1))).toEqual(["pnl-trend", "cumulative", "equity", "distribution"]);
   // 8 + 4 columns; the right panels are 300px each and both columns end together.
@@ -118,7 +121,8 @@ test("trades: 20 closed trades a page scrolling inside the frame; the detail bes
   await expect(detail.locator(".panel-title")).toHaveText("交易明細 · 08/13");
   await expect(detail.getByRole("tab")).toHaveText(["一般", "停損", "委託 [2]"]);
   await expect(detail.locator(".fact", { hasText: "扣費後淨損益" }).locator(".pnl-tag.pnl-down")).toHaveText(/^[-−]4,060 TWD$/);
-  await expect(detail.getByTestId("missing-fields")).toHaveText("缺漏欄位：合約");
+  // A Portfolio round trip knows its contract from the lot; the ledger does not keep the entry fill time.
+  await expect(detail.getByTestId("missing-fields")).toHaveText("缺漏欄位：進場時間");
   await detail.getByRole("tab", { name: "停損" }).click();
   await expect(detail.locator(".fact", { hasText: "出場原因" })).toContainText("保護性停損");
   // A narrow frame shows the orders as cards.
@@ -253,9 +257,9 @@ test.describe("on a phone", () => {
     await expect(days).toHaveCount(7);
     await section(page, "periods").getByRole("button", { name: "顯示全部 37 日 ↓" }).click();
     await expect(days).toHaveCount(37);
-    // No phrase of the toolbar is split: "部分資料 4 日" stays on one line.
+    // No phrase of the toolbar is split: "部分資料 1 日" stays on one line.
     const phrase = page.getByTestId("performance-counts").locator(".nowrap").last();
-    await expect(phrase).toHaveText("· 部分資料 4 日");
+    await expect(phrase).toHaveText("· 部分資料 1 日");
     const box = await boxOf(phrase);
     expect(box.height).toBeLessThan(26);
     expect(await noHorizontalScroll(page)).toBe(true);

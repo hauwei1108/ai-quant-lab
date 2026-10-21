@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 )
 
@@ -21,18 +22,9 @@ type historyWindow struct {
 	from       string
 	to         string
 	empty      bool
-}
-
-type historyDayProjection struct {
-	date     string
-	status   HistoryDataStatus
-	message  string
-	realized *float64
-	fees     *float64
-	net      *float64
-	verified *int
-	partial  *int
-	trades   []HistoricalTrade
+	// calendarUnavailable marks a named range anchored at the civil date
+	// because the calendar could not resolve the current cycle trading day.
+	calendarUnavailable bool
 }
 
 type strategyIdentity struct {
@@ -65,11 +57,12 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 	}, ctx.Err()
 }
 
-// HistoricalPerformance returns date-granular realized P&L evidence and
-// aggregate metrics. Only complete, hash-validated round trips contribute to
-// trade statistics. Account equity, percentage return, Sharpe, and formal
-// account drawdown are intentionally absent from this contract because the
-// current Runtime has no such Evidence contract.
+// HistoricalPerformance returns the Portfolio's realized P&L per exchange
+// trading day of the cycle and aggregate metrics. A day counts only when the
+// trusted ledger proves its net (performance_days.go); from the first unknown
+// day on the cumulative values are unknown, and the metrics are computed
+// through the last day before it. Account equity, percentage return, Sharpe
+// and formal account drawdown are not part of this contract.
 func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
 	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
@@ -84,24 +77,63 @@ func (r *Reader) historicalPerformance(ctx context.Context, snapshot evidenceSna
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
 	}
-	rows := snapshot.historicalTrades()
-	dates := window.dates()
-	points := make([]PerformancePoint, 0, len(dates))
-	var totalVerified, totalPartial int
-	var totalRealized, totalFees float64
-	knownDayCount := 0
-	partialDays := false
+	classes := snapshot.classifyDays(snapshot.windowTradingDays(window))
+	windowRows := filterHistoricalTradesInWindow(snapshot.historicalTrades(), window, request)
+	fold := snapshot.fold
+	exits := map[string][]HistoricalTrade{}
+	nonPortfolioExcluded, preLedgerExcluded, partialRecords := 0, 0, 0
+	for _, row := range windowRows {
+		if isPortfolioTrade(row) {
+			if row.Lifecycle == lifecycleClosed && row.Completeness == HistoryRecordComplete {
+				exits[row.TradingDate] = append(exits[row.TradingDate], row)
+			}
+			if row.Completeness != HistoryRecordComplete {
+				partialRecords++
+			}
+			continue
+		}
+		if fold != nil && fold.rev1 != nil && row.TradingDate < fold.rev1.cycleDay {
+			preLedgerExcluded++
+		} else {
+			nonPortfolioExcluded++
+		}
+	}
+	points := make([]PerformancePoint, 0, len(classes))
 	observations := ObservationSummary{}
+	cascading, preLedgerEvidence := false, false
 	cumulative := 0.0
-	for _, date := range dates {
+	knownThrough, firstUnknown := "", ""
+	for _, class := range classes {
 		if snapshot.canceled() {
 			break
 		}
-		dayRows := filterHistoricalTrades(rows, date, request)
-		projection := snapshot.projectDay(date, dayRows)
-		if projection.status != HistoryDataEmpty {
+		point := PerformancePoint{TradingDate: class.date, DayEvidence: string(class.evidence)}
+		if class.reason != "" {
+			point.UnknownReason = stringPtr(class.reason)
+		}
+		if class.evidence == dayUnknown && snapshot.mode != ModeLive && !cascading {
+			cascading, firstUnknown = true, class.date
+		}
+		point.DataStatus = pointDataStatus(class, cascading)
+		preLedgerEvidence = preLedgerEvidence || class.evidence == dayPreLedger && class.hasEvidence
+		if class.known() {
+			realized, fees := 0.0, 0.0
+			for _, trip := range exits[class.date] {
+				realized += *trip.RealizedPNLTWD
+				fees += *trip.FeeTWD
+			}
+			point.RealizedPNLTWD, point.FeesTWD, point.NetRealizedPNLTWD = float64Ptr(realized), float64Ptr(fees), float64Ptr(realized-fees)
+			point.VerifiedTrades, point.PartialRecords = intPtr(len(exits[class.date])), intPtr(0)
+			if !cascading {
+				cumulative += realized - fees
+				point.CumulativeNetRealizedPNLTWD = float64Ptr(cumulative)
+				knownThrough = class.date
+			}
+			observations.KnownPNLDays++
+		}
+		if snapshot.hasObservedDate(class.date) {
 			observations.ObservedDays++
-			data := snapshot.forDate(date)
+			data := snapshot.forDate(class.date)
 			if data.completed() {
 				observations.CompletedDays++
 			} else if data.executionFailure() != nil {
@@ -110,59 +142,78 @@ func (r *Reader) historicalPerformance(ctx context.Context, snapshot evidenceSna
 			if explicitCompleteCash(data) {
 				observations.CashDays++
 			}
-			if projection.net != nil {
-				observations.KnownPNLDays++
-			}
-		}
-		if projection.status == HistoryDataPartial {
-			partialDays = true
-		}
-		if projection.realized != nil {
-			knownDayCount++
-		}
-		if projection.verified != nil {
-			totalVerified += *projection.verified
-		}
-		if projection.partial != nil {
-			totalPartial += *projection.partial
-		}
-		if projection.realized != nil {
-			totalRealized += *projection.realized
-		}
-		if projection.fees != nil {
-			totalFees += *projection.fees
-		}
-		if projection.net != nil {
-			cumulative += *projection.net
-		}
-		point := PerformancePoint{
-			TradingDate:                 date,
-			DataStatus:                  projection.status,
-			RealizedPNLTWD:              projection.realized,
-			FeesTWD:                     projection.fees,
-			NetRealizedPNLTWD:           projection.net,
-			CumulativeNetRealizedPNLTWD: nil,
-			VerifiedTrades:              projection.verified,
-			PartialRecords:              projection.partial,
-		}
-		if projection.net != nil {
-			point.CumulativeNetRealizedPNLTWD = float64Ptr(cumulative)
 		}
 		points = append(points, point)
 	}
-	metrics := performanceMetrics(points, filterHistoricalTradesInWindow(rows, window, request), totalVerified, totalPartial, totalRealized, totalFees, knownDayCount == len(dates) && len(dates) > 0)
-	if window.to != "" {
-		asOfDate := r.now()
-		if !asOfDate.IsZero() && window.to == asOfDate.In(taipei).Format(time.DateOnly) {
-			position := snapshot.forDate(window.to).position
-			if position.known && position.unrealized != nil {
-				metrics.CurrentUnrealizedPNLTWD = position.unrealized
+	metrics := PerformanceMetrics{}
+	if snapshot.mode != ModeLive {
+		metrics.NonPortfolioTradesExcluded, metrics.PreLedgerTradesExcluded = intPtr(nonPortfolioExcluded), intPtr(preLedgerExcluded)
+		if firstUnknown != "" {
+			metrics.FirstUnknownTradingDate = stringPtr(firstUnknown)
+		}
+		if knownThrough != "" {
+			metrics.KnownThroughTradingDate = stringPtr(knownThrough)
+			prefix := []HistoricalTrade{}
+			for _, class := range classes {
+				if class.date > knownThrough {
+					break
+				}
+				if class.known() {
+					prefix = append(prefix, exits[class.date]...)
+				}
 			}
+			knownPrefixMetrics(&metrics, points, prefix, partialRecords)
+		}
+		if window.to != "" && window.to == snapshot.currentDay {
+			metrics.CurrentUnrealizedPNLTWD = snapshot.currentUnrealized()
 		}
 	}
 	unknown := performanceUnknownFields(metrics)
-	meta := snapshot.historyMeta(window, dates, totalPartial > 0 || partialDays, unknown...)
+	reasons := []string{}
+	if preLedgerEvidence || preLedgerExcluded > 0 {
+		reasons = append(reasons, "performance.pre_ledger_trades_excluded")
+	}
+	if nonPortfolioExcluded > 0 {
+		reasons = append(reasons, "performance.non_portfolio_trades_excluded")
+	}
+	meta := snapshot.classifiedMeta(window, classes, reasons, len(windowRows) > 0, unknown...)
+	if snapshot.mode == ModeLive {
+		meta.DataStatus, meta.DataMessage, meta.MissingDates = APIDataUnavailable, "Live 沒有模型帳戶績效", []string{}
+		meta.UnknownFields = uniqueStrings(append(meta.UnknownFields, "performance.mode_has_no_portfolio_ledger"))
+	}
 	return HistoricalPerformanceResponse{HistoryMeta: meta, Metrics: metrics, Daily: points, Observations: observations}, ctx.Err()
+}
+
+// currentUnrealized is the account-level unrealized P&L of the latest trusted
+// book, when its mark can be shown (mark_status.go).
+func (s evidenceSnapshot) currentUnrealized() *float64 {
+	fold := s.fold
+	if !fold.trusted() {
+		return nil
+	}
+	latest, found := fold.latestState()
+	if !found {
+		return nil
+	}
+	var account *multidaypaper.AccountSnapshot
+	if fold.latestSnapshot != nil {
+		account = &fold.latestSnapshot.account
+	}
+	switch markStatus(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account) {
+	case markZeroFlat:
+		return float64Ptr(0)
+	case markKnown, markLastSessionMark:
+		return float64Ptr(float64(account.VerifiedEquityTWD) - portfolioPaperCapitalTWD - latest.State.RealizedPNLTWD)
+	}
+	return nil
+}
+
+// windowTradingDays lists the window's trading days.
+func (s evidenceSnapshot) windowTradingDays(window historyWindow) []calendarDay {
+	if window.empty || window.from == "" || window.to == "" {
+		return []calendarDay{}
+	}
+	return s.calendars.tradingDays(window.from, window.to)
 }
 
 func performanceUnknownFields(metrics PerformanceMetrics) []string {
@@ -199,6 +250,9 @@ func performanceUnknownFields(metrics PerformanceMetrics) []string {
 	if metrics.RealizedDrawdownTWD == nil {
 		unknown = append(unknown, "performance.realized_drawdown_twd")
 	}
+	if metrics.FirstUnknownTradingDate != nil {
+		unknown = append(unknown, "performance.after_first_unknown_trading_date")
+	}
 	return unknown
 }
 
@@ -229,21 +283,31 @@ func (r *Reader) historicalTrades(ctx context.Context, snapshot evidenceSnapshot
 	for _, trade := range visible {
 		unknown = append(unknown, trade.UnknownFields...)
 	}
-	partialDays := partial > 0
-	for _, date := range window.dates() {
-		if snapshot.canceled() {
-			break
-		}
-		if snapshot.projectDay(date, filterHistoricalTrades(rows, date, request)).status == HistoryDataPartial {
-			partialDays = true
-		}
+	reasons := []string{}
+	if partial > 0 {
+		reasons = append(reasons, "history.partial_records")
 	}
-	meta := snapshot.historyMeta(window, window.dates(), partialDays, unknown...)
+	undated := countUndated(rows)
+	if undated > 0 {
+		unknown = append(unknown, "history.undated_records")
+	}
+	meta := snapshot.classifiedMeta(window, snapshot.classifyDays(snapshot.windowTradingDays(window)), reasons, total > 0, unknown...)
 	var totalPtr, verifiedPtr, partialPtr *int
-	if len(window.dates()) > 0 && meta.DataStatus != HistoryDataEmpty {
+	if !window.empty && meta.DataStatus != APIDataEmpty {
 		totalPtr, verifiedPtr, partialPtr = intPtr(total), intPtr(verified), intPtr(partial)
 	}
-	return HistoricalTradesResponse{HistoryMeta: meta, Trades: visible, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}, ctx.Err()
+	return HistoricalTradesResponse{HistoryMeta: meta, Trades: visible, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr, UndatedRecords: intPtr(undated)}, ctx.Err()
+}
+
+// countUndated counts the rows no dating rule places on a trading day.
+func countUndated(rows []HistoricalTrade) int {
+	undated := 0
+	for _, row := range rows {
+		if row.TradingDate == "" {
+			undated++
+		}
+	}
+	return undated
 }
 
 // HistoricalStrategies aggregates strategy usage and only verified trade
@@ -271,7 +335,7 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 	allRows := snapshot.historicalTrades()
 	rows := filterHistoricalTradesInWindow(allRows, window, request)
 	identities := snapshot.strategyIdentities()
-	uses := snapshot.strategyUses(identities, window, request)
+	uses, undatedUses := snapshot.strategyUses(identities, window, request)
 	type aggregate struct {
 		id, version            *string
 		usage                  int
@@ -360,24 +424,23 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 		unknown = append(unknown, "strategies.unknown_strategy")
 	}
 	_, partialRows := countTradeCompleteness(rows)
-	partialDays := partialRows > 0 || unknownStrategy > 0
-	for _, date := range window.dates() {
-		if snapshot.canceled() {
-			break
-		}
-		if snapshot.projectDay(date, filterHistoricalTrades(allRows, date, request)).status == HistoryDataPartial {
-			partialDays = true
-		}
+	reasons := []string{}
+	if partialRows > 0 || unknownStrategy > 0 {
+		reasons = append(reasons, "history.partial_records")
 	}
-	meta := snapshot.historyMeta(window, window.dates(), partialDays, unknown...)
+	undated := countUndated(allRows) + undatedUses
+	if undated > 0 {
+		unknown = append(unknown, "history.undated_records")
+	}
+	meta := snapshot.classifiedMeta(window, snapshot.classifyDays(snapshot.windowTradingDays(window)), reasons, len(rows) > 0 || len(uses) > 0, unknown...)
 	unknownPtr := intPtr(unknownStrategy)
-	if meta.DataStatus == HistoryDataEmpty {
+	if meta.DataStatus == APIDataEmpty {
 		unknownPtr = nil
 	}
 	if err := ctx.Err(); err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
-	result := HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}
+	result := HistoricalStrategiesResponse{HistoryMeta: meta, Strategies: strategies, UnknownStrategyRecords: unknownPtr, UndatedRecords: intPtr(undated), Library: r.strategyLibrary(), Research: r.researchTrials(ctx)}
 	return result, ctx.Err()
 }
 
@@ -416,7 +479,7 @@ func (r *Reader) historicalOperations(ctx context.Context, snapshot evidenceSnap
 	visible = visible[start:end]
 	meta := snapshot.historyMeta(window, dates, false)
 	var totalPtr *int
-	if meta.DataStatus != HistoryDataEmpty && len(dates) > 0 {
+	if meta.DataStatus != APIDataEmpty && len(dates) > 0 {
 		totalPtr = intPtr(total)
 	}
 	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()
@@ -514,30 +577,52 @@ func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, d
 	rows := snapshot.historicalTrades()
 	dayRows := make([]HistoricalTrade, 0)
 	for _, row := range rows {
-		if row.TradingDate == date {
+		if historicalTradeOnDay(row, date) {
 			dayRows = append(dayRows, row)
 		}
 	}
 	verified, partial := countTradeCompleteness(dayRows)
 	window := historyWindow{rangeValue: HistoryRangeCustom, from: date, to: date}
-	tradeMeta := snapshot.historyMeta(window, []string{date}, partial > 0)
+	days := snapshot.windowTradingDays(window)
+	classes := snapshot.classifyDays(days)
+	reasons := []string{}
+	if partial > 0 {
+		reasons = append(reasons, "history.partial_records")
+	}
+	tradeMeta := snapshot.classifiedMeta(window, classes, reasons, len(dayRows) > 0)
 	var totalPtr, verifiedPtr, partialPtr *int
-	if snapshot.hasObservedDate(date) {
+	if tradeMeta.DataStatus != APIDataEmpty {
 		totalPtr, verifiedPtr, partialPtr = intPtr(len(dayRows)), intPtr(verified), intPtr(partial)
 	}
-	historicalTrades := HistoricalTradesResponse{HistoryMeta: tradeMeta, Trades: dayRows, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr}
-	projection := snapshot.projectDay(date, dayRows)
+	historicalTrades := HistoricalTradesResponse{HistoryMeta: tradeMeta, Trades: dayRows, TotalRecords: totalPtr, VerifiedTrades: verifiedPtr, PartialRecords: partialPtr, UndatedRecords: intPtr(countUndated(rows))}
+	status, message := APIDataEmpty, "非交易日"
 	unknown := append([]string{}, today.UnknownFields...)
+	if len(classes) == 1 {
+		status, message = pointDataStatus(classes[0], false), dayMessage(classes[0])
+		if classes[0].evidence == dayUnknown {
+			unknown = append(unknown, "history.day_unknown")
+		}
+	} else if snapshot.hasObservedDate(date) {
+		status, message = APIDataPartial, "非交易日；這一天的紀錄不列入交易日績效"
+	}
+	if status == APIDataEmpty {
+		unknown = append(unknown, "history.day")
+	}
 	unknown = append(unknown, pnl.UnknownFields...)
 	unknown = append(unknown, timeline.UnknownFields...)
 	unknown = append(unknown, system.UnknownFields...)
 	unknown = append(unknown, session.UnknownFields...)
-	unknown = append(unknown, historyUnknownFields(snapshot, projection)...)
+	if partial > 0 {
+		unknown = append(unknown, "history.partial_records")
+	}
+	if !snapshot.operationAvailable {
+		unknown = append(unknown, "history.operation_log")
+	}
 	meta := data.meta(unknown)
 	return HistoricalDayResponse{
 		ResponseMeta: meta,
-		DataStatus:   projection.status,
-		DataMessage:  projection.message,
+		DataStatus:   status,
+		DataMessage:  message,
 		Today:        today,
 		Position:     position,
 		PNL:          pnl,
@@ -653,12 +738,13 @@ func (s evidenceSnapshot) project(date string, in dayInputs) dashboardData {
 		}
 	}
 	data := dashboardData{mode: s.mode, tradingDate: date, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationAvailable: s.operationAvailable,
-		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: s.source.brokerReports(), detail: in.detail}
+		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: s.source.brokerReports(), detail: in.detail,
+		ledger: s.fold, integrity: s.integrity, now: s.now, currentDay: s.currentDay, calendars: s.calendars}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	data.agent = extractAgentDataFrom(ctx, in.belongs, in.operations, date, s.source.portfolio())
+	data.agent = extractAgentDataFrom(ctx, in.belongs, in.operations, date, s.source.portfolio(), s.portfolioUntrustedOn(date))
 	if s.canceled() {
 		return dashboardData{}
 	}
@@ -666,6 +752,18 @@ func (s evidenceSnapshot) project(date string, in dayInputs) dashboardData {
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data
+}
+
+// portfolioUntrustedOn reports a date on or after the ledger trust cutoff's
+// cycle day, when the ledger had trusted rows or a ledger row failed: no
+// Portfolio value of that date is shown. A hash-chain break before any ledger
+// row leaves the legacy sources to the chain warning.
+func (s evidenceSnapshot) portfolioUntrustedOn(date string) bool {
+	fold := s.fold
+	if !fold.untrustedOn(date) {
+		return false
+	}
+	return fold.trustedRows > 0 || fold.cut.reason != ledgerCutChainBreak
 }
 
 func (s evidenceSnapshot) observedDates() []string {
@@ -724,13 +822,13 @@ func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
 		from = stringPtr(dates[0])
 		to = stringPtr(dates[len(dates)-1])
 	}
-	status := HistoryDataEmpty
+	status := APIDataEmpty
 	message := "這段期間沒有可用資料"
 	if len(dates) > 0 {
-		status = HistoryDataComplete
+		status = APIDataComplete
 		message = "已找到保存的歷史資料"
 		if !s.runtimeChainValid || !s.operationAvailable {
-			status = HistoryDataPartial
+			status = APIDataPartial
 			message = "部分資料來源不完整；請到 Operations 查看細節"
 		}
 	}
@@ -741,7 +839,7 @@ func (s evidenceSnapshot) boundsMeta(dates []string) HistoryMeta {
 	if !s.operationAvailable {
 		unknown = append(unknown, "history.operation_log")
 	}
-	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown)}
+	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: HistoryRangeAll, RequestedFrom: valueOrEmpty(from), RequestedTo: valueOrEmpty(to), AvailableFrom: from, AvailableTo: to, DataStatus: status, DataMessage: message, MissingDates: []string{}, UnknownFields: uniqueStrings(unknown), Integrity: s.integrity}
 }
 
 func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, partialRecords bool, extra ...string) HistoryMeta {
@@ -758,22 +856,16 @@ func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, part
 			missing = append(missing, date)
 		}
 	}
-	status := HistoryDataEmpty
+	status := APIDataEmpty
 	message := "這段期間沒有可用資料"
 	anyObserved := len(dates) > 0 && len(missing) < len(dates)
 	if anyObserved {
-		status = HistoryDataComplete
+		status = APIDataComplete
 		message = "資料完整"
 		if len(missing) > 0 || partialRecords || !s.runtimeChainValid || !s.operationAvailable {
-			status = HistoryDataPartial
+			status = APIDataPartial
 			message = "部分資料不完整；統計只使用已驗證紀錄"
 		}
-	}
-	var availableFrom, availableTo *string
-	observedDates := s.observedDates()
-	if len(observedDates) > 0 {
-		availableFrom = stringPtr(observedDates[0])
-		availableTo = stringPtr(observedDates[len(observedDates)-1])
 	}
 	unknown := append([]string{}, extra...)
 	if len(missing) > 0 {
@@ -782,27 +874,73 @@ func (s evidenceSnapshot) historyMeta(window historyWindow, dates []string, part
 	if partialRecords {
 		unknown = append(unknown, "history.partial_records")
 	}
+	return s.metaOf(window, status, message, missing, unknown)
+}
+
+// metaOf completes a history meta with the acquisition's bounds, integrity
+// and source warnings.
+func (s evidenceSnapshot) metaOf(window historyWindow, status APIDataStatus, message string, missing, unknown []string) HistoryMeta {
+	var availableFrom, availableTo *string
+	observedDates := s.observedDates()
+	if len(observedDates) > 0 {
+		availableFrom = stringPtr(observedDates[0])
+		availableTo = stringPtr(observedDates[len(observedDates)-1])
+	}
 	if !s.runtimeChainValid {
 		unknown = append(unknown, "history.runtime_evidence_integrity")
 	}
 	if !s.operationAvailable {
 		unknown = append(unknown, "history.operation_log")
 	}
-	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: window.rangeValue, RequestedFrom: window.from, RequestedTo: window.to, AvailableFrom: availableFrom, AvailableTo: availableTo, DataStatus: status, DataMessage: message, MissingDates: missing, UnknownFields: uniqueStrings(unknown)}
+	if window.calendarUnavailable {
+		unknown = append(unknown, "trading_date.calendar_unavailable")
+	}
+	return HistoryMeta{SchemaVersion: SchemaVersion, Mode: s.mode, Range: window.rangeValue, RequestedFrom: window.from, RequestedTo: window.to, AvailableFrom: availableFrom, AvailableTo: availableTo, DataStatus: status, DataMessage: message, MissingDates: missing, UnknownFields: uniqueStrings(unknown), Integrity: s.integrity}
 }
 
-func historyUnknownFields(s evidenceSnapshot, projection historyDayProjection) []string {
-	unknown := []string{}
-	if projection.status == HistoryDataEmpty {
-		unknown = append(unknown, "history.day")
+// classifiedMeta is the meta of a window whose trading days were classified:
+// the missing dates are the unknown days, and the response is partial with
+// an unknown day, an untrusted ledger or chain, a missing Operation Log, or
+// any of partialReasons (which are also reported as unknown fields). A window
+// without a classified day, a pre-ledger day with evidence, or a row is
+// empty. Live has no Portfolio ledger, so its rows keep the observed-date
+// meta.
+func (s evidenceSnapshot) classifiedMeta(window historyWindow, classes []dayClass, partialReasons []string, anyRows bool, extra ...string) HistoryMeta {
+	if s.canceled() {
+		return HistoryMeta{}
 	}
-	if projection.partial != nil && *projection.partial > 0 {
-		unknown = append(unknown, "history.partial_records")
+	if s.mode == ModeLive {
+		return s.historyMeta(window, window.dates(), len(partialReasons) > 0, append(extra, partialReasons...)...)
 	}
-	if !s.operationAvailable {
-		unknown = append(unknown, "history.operation_log")
+	missing := []string{}
+	considered := anyRows
+	for _, class := range classes {
+		switch {
+		case class.evidence == dayUnknown:
+			missing = append(missing, class.date)
+			considered = true
+		case class.known() || class.evidence == dayInProgress || class.evidence == dayPreLedger && class.hasEvidence:
+			considered = true
+		}
 	}
-	return unknown
+	status := APIDataEmpty
+	message := "這段期間沒有可用資料"
+	if considered {
+		status = APIDataComplete
+		message = "資料完整"
+		if len(missing) > 0 || len(partialReasons) > 0 || !s.runtimeChainValid || !s.fold.trusted() || !s.operationAvailable {
+			status = APIDataPartial
+			message = "部分資料不完整；統計只使用已驗證紀錄"
+		}
+	}
+	unknown := append(append([]string{}, extra...), partialReasons...)
+	if len(missing) > 0 {
+		unknown = append(unknown, "history.missing_dates")
+	}
+	if !s.fold.trusted() {
+		unknown = append(unknown, "portfolio.ledger_integrity")
+	}
+	return s.metaOf(window, status, message, missing, unknown)
 }
 
 func (r *Reader) resolveHistoryWindow(snapshot evidenceSnapshot, request HistoryRequest) (historyWindow, error) {
@@ -836,11 +974,14 @@ func (r *Reader) resolveHistoryWindow(snapshot evidenceSnapshot, request History
 		}
 		return historyWindow{rangeValue: rangeValue, from: from.Format(time.DateOnly), to: to.Format(time.DateOnly)}, nil
 	}
-	now := r.now()
-	if now.IsZero() {
+	// A named range ends on the current cycle trading day.
+	if snapshot.currentDay == "" {
 		return historyWindow{}, fmt.Errorf("%w: clock", ErrInvalidHistoryRequest)
 	}
-	to := now.In(taipei)
+	to, err := parseHistoryDate(snapshot.currentDay)
+	if err != nil {
+		return historyWindow{}, fmt.Errorf("%w: clock", ErrInvalidHistoryRequest)
+	}
 	from := to
 	switch rangeValue {
 	case HistoryRangeToday:
@@ -855,7 +996,7 @@ func (r *Reader) resolveHistoryWindow(snapshot evidenceSnapshot, request History
 	default:
 		return historyWindow{}, fmt.Errorf("%w: range", ErrInvalidHistoryRequest)
 	}
-	return historyWindow{rangeValue: rangeValue, from: from.Format(time.DateOnly), to: to.Format(time.DateOnly)}, nil
+	return historyWindow{rangeValue: rangeValue, from: from.Format(time.DateOnly), to: to.Format(time.DateOnly), calendarUnavailable: snapshot.calendarUnavailable}, nil
 }
 
 func (w historyWindow) dates() []string {
@@ -889,9 +1030,15 @@ func parseHistoryDate(value string) (time.Time, error) {
 	return parsed, nil
 }
 
+// historicalTrades lists every trade row once per request: the audited round
+// trips, the Portfolio round trips and open lots (round_trips.go), and the
+// agent observations of cycles without Portfolio ledger rows.
 func (s evidenceSnapshot) historicalTrades() []HistoricalTrade {
 	if s.canceled() {
 		return nil
+	}
+	if s.cache != nil && s.cache.tradesReady {
+		return s.cache.trades
 	}
 	identities := s.strategyIdentities()
 	result := make([]HistoricalTrade, 0)
@@ -904,14 +1051,14 @@ func (s evidenceSnapshot) historicalTrades() []HistoricalTrade {
 		result = append(result, trade)
 		auditIDs[cycle.cycleID] = true
 	}
+	view := s.ledgerView()
+	result = append(result, view.closed...)
+	result = append(result, view.open...)
 	result = append(result, s.historicalAgentTrades(identities, auditIDs)...)
-	sort.SliceStable(result, func(i, j int) bool {
-		left, right := historicalTradeAt(result[i]), historicalTradeAt(result[j])
-		if left.Equal(right) {
-			return result[i].ID > result[j].ID
-		}
-		return left.After(right)
-	})
+	sortHistoricalTrades(result)
+	if s.cache != nil && !s.canceled() {
+		s.cache.trades, s.cache.tradesReady = result, true
+	}
 	return result
 }
 
@@ -938,7 +1085,13 @@ func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (Histori
 		tradeDate = exit.TradingDate()
 	}
 	product := "TMF"
-	trade := HistoricalTrade{ID: entry.CycleID() + ":roundtrip", TradingDate: tradeDate, CycleID: entry.CycleID(), StrategyID: identity.id, StrategyVersion: identity.version, Product: &product, Completeness: HistoryRecordPartial, Verified: false, Source: "runtime_evidence", UnknownFields: []string{}}
+	trade := HistoricalTrade{ID: entry.CycleID() + ":roundtrip", TradingDate: tradeDate, CycleID: entry.CycleID(), StrategyID: identity.id, StrategyVersion: identity.version, Product: &product, Completeness: HistoryRecordPartial, Verified: false, Source: "runtime_evidence", UnknownFields: []string{}, Lifecycle: lifecycleObservation}
+	if entryDate := entry.TradingDate(); entryDate != "" {
+		trade.EntryTradingDate = stringPtr(entryDate)
+	}
+	if exit == nil && cycle.position != 0 {
+		trade.Lifecycle = lifecycleOpen
+	}
 	trade.EntryAt = timePtr(entry.EventAt())
 	entryPrice := entry.FillPriceTWD()
 	trade.EntryPriceTWD = &entryPrice
@@ -955,6 +1108,12 @@ func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (Histori
 	if exit != nil {
 		trade.Completeness = HistoryRecordComplete
 		trade.Verified = true
+		trade.Lifecycle = lifecycleClosed
+		basis, reason := feeBasisRecorded, string(exit.Kind())
+		trade.FeeBasis, trade.ExitReason = &basis, &reason
+		if exitDate := exit.TradingDate(); exitDate != "" {
+			trade.ExitTradingDate = stringPtr(exitDate)
+		}
 		trade.ExitAt = timePtr(exit.EventAt())
 		exitPrice := exit.FillPriceTWD()
 		trade.ExitPriceTWD = &exitPrice
@@ -980,6 +1139,10 @@ func historicalAuditTrade(cycle *auditCycle, identity strategyIdentity) (Histori
 	return trade, true
 }
 
+// historicalAgentTrades are the agent observations of cycles without
+// Portfolio ledger rows (a Portfolio lot is its round trip). A cycle is dated
+// by its Portfolio cycle id, then by its agent day result; otherwise it is
+// undated.
 func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyIdentity, auditIDs map[string]bool) []HistoricalTrade {
 	byCycle := map[string][]TradeView{}
 	dateSet := s.observedDates()
@@ -989,7 +1152,7 @@ func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyId
 		}
 		agent := s.forDate(date).agent
 		for _, trade := range agent.trades {
-			if trade.CycleID != "" {
+			if trade.CycleID != "" && !trade.portfolio && !s.source.ledgerCycle(trade.CycleID) {
 				byCycle[trade.CycleID] = append(byCycle[trade.CycleID], trade)
 			}
 		}
@@ -1013,8 +1176,14 @@ func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyId
 		if entry == nil && exit == nil {
 			continue
 		}
-		tradeDate := localDateFromTrade(entry, exit)
-		trade := HistoricalTrade{ID: cycleID + ":agent", TradingDate: tradeDate, CycleID: cycleID, Completeness: HistoryRecordPartial, Verified: false, Source: "observation", UnknownFields: []string{"verified_execution_evidence", "realized_pnl_twd", "fee_twd", "result"}}
+		tradeDate := portfolioCycleDate(cycleID)
+		if tradeDate == "" {
+			tradeDate = s.source.dayResultDate(cycleID)
+		}
+		trade := HistoricalTrade{ID: cycleID + ":agent", TradingDate: tradeDate, CycleID: cycleID, Completeness: HistoryRecordPartial, Verified: false, Source: "observation", Lifecycle: lifecycleObservation, UnknownFields: []string{"verified_execution_evidence", "realized_pnl_twd", "fee_twd", "result"}}
+		if tradeDate == "" {
+			trade.UnknownFields = append(trade.UnknownFields, "trading_date")
+		}
 		if entry != nil {
 			trade.StrategyID = identities[cycleID].id
 			trade.StrategyVersion = identities[cycleID].version
@@ -1077,13 +1246,20 @@ func (s evidenceSnapshot) strategyIdentities() map[string]strategyIdentity {
 	return normalizeStrategyIdentities(s.source.strategyIdentities())
 }
 
-func (s evidenceSnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) map[string]strategyUse {
+// strategyUses counts each cycle's strategy identity on its cycle trading day;
+// undated counts the identities no rule dates.
+func (s evidenceSnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) (map[string]strategyUse, int) {
 	result := map[string]strategyUse{}
+	undated := 0
 	for cycleID, identity := range identities {
 		if identity.id == nil || identity.conflict {
 			continue
 		}
-		date := s.cycleDate(cycleID, identity.lastUsedAt)
+		date := s.cycleDate(cycleID)
+		if date == "" {
+			undated++
+			continue
+		}
 		if !dateInWindow(date, window) || (request.StrategyID != "" && request.StrategyID != *identity.id) {
 			continue
 		}
@@ -1095,10 +1271,16 @@ func (s evidenceSnapshot) strategyUses(identities map[string]strategyIdentity, w
 		use.count++
 		result[key] = use
 	}
-	return result
+	return result, undated
 }
 
-func (s evidenceSnapshot) cycleDate(cycleID string, at *time.Time) string {
+// cycleDate dates a cycle by its Portfolio cycle id, else by the latest date
+// its audits, the cycles table or its Operation Log rows declare; it is
+// never dated by a timestamp.
+func (s evidenceSnapshot) cycleDate(cycleID string) string {
+	if date := portfolioCycleDate(cycleID); date != "" {
+		return date
+	}
 	date := ""
 	for _, cycle := range s.cycles {
 		if cycle.cycleID == cycleID && cycle.tradingDate > date {
@@ -1113,60 +1295,7 @@ func (s evidenceSnapshot) cycleDate(cycleID string, at *time.Time) string {
 	if operationDate := s.source.cycleOperationDate(cycleID); operationDate > date {
 		date = operationDate
 	}
-	if date == "" && at != nil {
-		date = at.In(taipei).Format(time.DateOnly)
-	}
 	return date
-}
-
-func (s evidenceSnapshot) projectDay(date string, rows []HistoricalTrade) historyDayProjection {
-	verified, partial := countTradeCompleteness(rows)
-	projection := historyDayProjection{date: date, status: HistoryDataEmpty, message: "這段期間沒有可用資料", trades: rows}
-	// A date without persisted Evidence stays empty; it never needs the
-	// per-date projection (weekends and holidays in range=all).
-	if !s.hasObservedDate(date) {
-		return projection
-	}
-	data := s.forDate(date)
-	projection.status = HistoryDataComplete
-	projection.message = "資料完整"
-	if partial > 0 || !s.runtimeChainValid || !s.operationAvailable {
-		projection.status = HistoryDataPartial
-		projection.message = "部分資料不完整；統計只使用已驗證紀錄"
-	}
-	if verified > 0 {
-		var realized, fees float64
-		for _, trade := range rows {
-			if trade.Completeness != HistoryRecordComplete {
-				continue
-			}
-			if trade.RealizedPNLTWD != nil {
-				realized += *trade.RealizedPNLTWD
-			}
-			if trade.FeeTWD != nil {
-				fees += *trade.FeeTWD
-			}
-		}
-		projection.realized = float64Ptr(realized)
-		projection.fees = float64Ptr(fees)
-		projection.net = float64Ptr(realized - fees)
-	} else if pnl := data.pnl(); pnl.todayRealized != nil && pnl.todayFees != nil {
-		projection.realized = float64Ptr(*pnl.todayRealized)
-		projection.fees = float64Ptr(*pnl.todayFees)
-		projection.net = float64Ptr(*pnl.todayRealized - *pnl.todayFees)
-		if pnl.evidenceStatus == "partial" {
-			projection.status = HistoryDataPartial
-			projection.message = pnl.evidenceMessage
-		}
-	} else if partial == 0 {
-		projection.status = HistoryDataPartial
-		projection.message = "有執行紀錄，但目前沒有足夠的損益證據"
-	}
-	if projection.status != HistoryDataEmpty {
-		projection.verified = intPtr(verified)
-		projection.partial = intPtr(partial)
-	}
-	return projection
 }
 
 func explicitCompleteCash(data dashboardData) bool {
@@ -1183,24 +1312,21 @@ func explicitCompleteCash(data dashboardData) bool {
 	return false
 }
 
-func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, verified, partial int, realized, fees float64, allDaysKnown bool) PerformanceMetrics {
-	metrics := PerformanceMetrics{}
-	knownCounts := verified+partial > 0 || allDaysKnown
-	if !knownCounts {
-		return metrics
-	}
-	// TotalTrades is a performance statistic, so it counts only complete
-	// round trips. Partial observations remain visible through PartialRecords.
+// knownPrefixMetrics fills the metrics of the known prefix of a window: the
+// closed Portfolio trips exiting on its days and the points' cumulative net.
+// partial counts the window's partial Portfolio rows (open lots).
+func knownPrefixMetrics(metrics *PerformanceMetrics, points []PerformancePoint, trades []HistoricalTrade, partial int) {
+	verified := len(trades)
 	metrics.TotalTrades = intPtr(verified)
 	metrics.VerifiedTrades = intPtr(verified)
 	metrics.PartialRecords = intPtr(partial)
 	wins, losses, flats := 0, 0, 0
+	realized, fees := 0.0, 0.0
 	grossWins, grossLosses, winSum, lossSum := 0.0, 0.0, 0.0, 0.0
 	for _, trade := range trades {
-		value, known := netTradePNL(trade)
-		if trade.Completeness != HistoryRecordComplete || !known {
-			continue
-		}
+		realized += *trade.RealizedPNLTWD
+		fees += *trade.FeeTWD
+		value, _ := netTradePNL(trade)
 		switch {
 		case value > 0:
 			wins++
@@ -1217,9 +1343,6 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 	metrics.WinningTrades = intPtr(wins)
 	metrics.LosingTrades = intPtr(losses)
 	metrics.FlatTrades = intPtr(flats)
-	if verified == 0 && !allDaysKnown {
-		return metrics
-	}
 	net := realized - fees
 	metrics.RealizedPNLTWD = float64Ptr(realized)
 	metrics.FeesTWD = float64Ptr(fees)
@@ -1227,26 +1350,21 @@ func performanceMetrics(points []PerformancePoint, trades []HistoricalTrade, ver
 	metrics.CumulativeRealizedPNLTWD = float64Ptr(realized)
 	metrics.CumulativeFeesTWD = float64Ptr(fees)
 	metrics.CumulativeNetRealizedPNLTWD = float64Ptr(net)
-	if verified == 0 {
-		if len(points) > 0 {
-			metrics.RealizedDrawdownTWD, metrics.MaxRealizedDrawdownTWD = realizedDrawdownFromPoints(points)
+	if verified > 0 {
+		metrics.WinRate = float64Ptr(float64(wins) / float64(verified))
+		if grossLosses > 0 {
+			metrics.ProfitFactor = float64Ptr(grossWins / grossLosses)
 		}
-		return metrics
-	}
-	metrics.WinRate = float64Ptr(float64(wins) / float64(verified))
-	if grossLosses > 0 {
-		metrics.ProfitFactor = float64Ptr(grossWins / grossLosses)
-	}
-	if wins > 0 {
-		metrics.AverageWinTWD = float64Ptr(winSum / float64(wins))
-	}
-	if losses > 0 {
-		metrics.AverageLossTWD = float64Ptr(lossSum / float64(losses))
+		if wins > 0 {
+			metrics.AverageWinTWD = float64Ptr(winSum / float64(wins))
+		}
+		if losses > 0 {
+			metrics.AverageLossTWD = float64Ptr(lossSum / float64(losses))
+		}
 	}
 	if len(points) > 0 {
 		metrics.RealizedDrawdownTWD, metrics.MaxRealizedDrawdownTWD = realizedDrawdownFromPoints(points)
 	}
-	return metrics
 }
 
 func netTradePNL(trade HistoricalTrade) (float64, bool) {
@@ -1338,31 +1456,14 @@ func maxRealizedDrawdown(byDate map[string][]HistoricalTrade) *float64 {
 	return float64Ptr(maxDD)
 }
 
-func filterHistoricalTrades(rows []HistoricalTrade, date string, request HistoryRequest) []HistoricalTrade {
-	result := make([]HistoricalTrade, 0)
-	for _, row := range rows {
-		if row.TradingDate != date || !historicalTradeMatches(row, request) {
-			continue
-		}
-		result = append(result, row)
-	}
-	return result
-}
-
 func filterHistoricalTradesInWindow(rows []HistoricalTrade, window historyWindow, request HistoryRequest) []HistoricalTrade {
 	result := make([]HistoricalTrade, 0)
 	for _, row := range rows {
-		if dateInWindow(row.TradingDate, window) && historicalTradeMatches(row, request) {
+		if historicalTradeInWindow(row, window) && historicalTradeMatches(row, request) {
 			result = append(result, row)
 		}
 	}
-	sort.SliceStable(result, func(i, j int) bool {
-		left, right := historicalTradeAt(result[i]), historicalTradeAt(result[j])
-		if left.Equal(right) {
-			return result[i].ID > result[j].ID
-		}
-		return left.After(right)
-	})
+	sortHistoricalTrades(result)
 	return result
 }
 
@@ -1420,17 +1521,10 @@ func historicalTradeAt(trade HistoricalTrade) time.Time {
 	if trade.EntryAt != nil {
 		return *trade.EntryAt
 	}
+	if trade.EntryRecordedAt != nil {
+		return *trade.EntryRecordedAt
+	}
 	return time.Time{}
-}
-
-func localDateFromTrade(entry, exit *TradeView) string {
-	if exit != nil && !exit.At.IsZero() {
-		return exit.At.In(taipei).Format(time.DateOnly)
-	}
-	if entry != nil && !entry.At.IsZero() {
-		return entry.At.In(taipei).Format(time.DateOnly)
-	}
-	return ""
 }
 
 func dateInWindow(date string, window historyWindow) bool {

@@ -14,6 +14,14 @@ type eventProjection struct {
 type projectionCache struct {
 	dates []string
 	days  map[string]dashboardData
+	// trades, ledger, nonPortfolio and trial memoize the request's trade rows,
+	// its projection of the ledger fold's trips, its non-Portfolio evidence by
+	// day and its Trial context read.
+	trades       []HistoricalTrade
+	tradesReady  bool
+	ledger       *ledgerView
+	nonPortfolio map[string]bool
+	trial        *trialContextState
 }
 
 func prepareEventProjection(event runtimeEvent) *eventProjection {

@@ -8,6 +8,7 @@ import type {
   PaperSessionObservation,
 } from "./types";
 import {
+  DASHBOARD_SCHEMA_VERSION,
   assertHistoricalDayResponse,
   assertPaperSessionObservation,
   assertHistoricalOperationsResponse,
@@ -57,7 +58,14 @@ export async function fetchJSON<T>(
         response.status,
       );
     const value: unknown = await response.json();
-    validate?.(value);
+    if (validate) {
+      try {
+        validate(value);
+      } catch (error) {
+        reloadOnceForSchema(value);
+        throw error;
+      }
+    }
     return value as T;
   } catch (error) {
     if (timedOut) throw new DashboardRequestError("request_timeout");
@@ -66,6 +74,23 @@ export async function fetchJSON<T>(
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+
+const schemaReloadKey = "aiql.dashboard.schema-reload";
+
+// A response of another read-model version means this page's code is older (or newer)
+// than the server's: reload once to fetch the matching build. The version reloaded for
+// is remembered for the tab, so a server that keeps answering it cannot loop the page.
+function reloadOnceForSchema(value: unknown): void {
+  const version = value !== null && typeof value === "object" ? (value as { schema_version?: unknown }).schema_version : undefined;
+  if (typeof version !== "number" || version === DASHBOARD_SCHEMA_VERSION) return;
+  try {
+    if (window.sessionStorage.getItem(schemaReloadKey) === String(version)) return;
+    window.sessionStorage.setItem(schemaReloadKey, String(version));
+  } catch {
+    return;
+  }
+  window.location.reload();
 }
 
 export function queryForRange(

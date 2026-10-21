@@ -84,7 +84,9 @@ window shown.
   "(—)" and the panel; a frame narrower than the table shows cells as cards),
   交易明細 (300px: 一般 | 停損 with the distance to the stop | 委託 [n], opening on
   the date's newest trade, else the open position) and 最近交易 (300px, the date's
-  trades, five rows, "全部 →"). When the day or night session recorded a Risk
+  trades, five rows, "全部 →"). The date's trades are the Portfolio round trips
+  entered or exited that trading day (read model v2); an open lot is listed on
+  its entry day only, and after it the open position stands for it. When the day or night session recorded a Risk
   refusal, the run line names it and its reason (風控原因（日盤）：…) without
   opening a tab. Recent trades are the selected date's: a cross-day list
   would add a fifth full history read to every home refresh. Under 980px both
@@ -108,7 +110,10 @@ window shown.
   A date without marks keeps the full pane and shows one centred line instead of a
   chart.
 - Performance (`#/performance`, FreqUI's Dashboard) has a toolbar with the period
-  and its day counts. The left 8 columns are the summary as "name: value" rows
+  and its day counts (the partial days; the trading days that cannot be confirmed
+  are counted in the data notice). The days follow the Owner day rules of read
+  model v2: a day before the model ledger with evidence is listed as 無法取得,
+  and the P&L line breaks there. The left 8 columns are the summary as "name: value" rows
   (evidenced net realized P&L, costs, realized-P&L drawdown, complete/partial trade
   counts, daily observation counts; win rate, profit factor and average wins/losses
   use known fees; this is not account equity, account return or an equity-based
@@ -125,9 +130,12 @@ window shown.
   a record without an exit reads "未記錄出場" rather than passing for a closed
   trade, and a partial record that lists no missing field says "未列出". Exit price
   never falls back to entry price. The detail's orders are the trade's own (inside
-  its entry-to-exit window) and say so when others of the day are left out. The
+  its entry-to-exit window; a Portfolio round trip keeps no entry fill time, so its
+  window starts at its Risk authorization) and say so when others of the day are
+  left out. The
   selected trade's day is read again every minute only when it is today. On phones
-  a trade is a two-line card and opens the detail as a dialog.
+  a trade is a two-line card (the contract code stands for the product) and opens
+  the detail as a dialog.
 - Strategy research (`#/strategies`) shows the deployed version's library
   definitions/current lifecycle state, Paper statistics, and the latest retained
   Development research summaries in FreqUI's selector layout (list 3 columns, rules

@@ -1,5 +1,5 @@
 import { cumulativePnlOption } from "../src/charts/options/cumulative-pnl";
-import { pnlTrendOption } from "../src/charts/options/pnl-trend";
+import { pnlTrendOption, recordedDays } from "../src/charts/options/pnl-trend";
 import { sessionChartModel, sessionPriceOption, sessionTooltip, type SessionPriceInput } from "../src/charts/options/session-price";
 import { currentZoom, keepZoom, zoomText } from "../src/charts/zoom";
 import type { ChartOption } from "../src/charts/echarts";
@@ -9,9 +9,13 @@ import { expect, readPaletteForTest, test } from "./support";
 
 // Pure option builders and helpers: no page is opened.
 
+// The day class a point of a given status has in these synthetic series.
+const evidenceOf = (status: PerformancePoint["data_status"]): PerformancePoint["day_evidence"] =>
+  status === "complete" ? "closed" : status === "partial" || status === "unknown" ? "unknown" : "pre_ledger";
+
 test("the cumulative chart option breaks the line at unknown days and adds no zero series", () => {
   const point = (trading_date: string, cumulative: number | null): PerformancePoint => ({
-    trading_date, data_status: cumulative === null ? "empty" : "complete", realized_pnl_twd: cumulative, fees_twd: null,
+    trading_date, data_status: cumulative === null ? "empty" : "complete", day_evidence: cumulative === null ? "unknown" : "closed", unknown_reason: null, realized_pnl_twd: cumulative, fees_twd: null,
     net_realized_pnl_twd: cumulative, cumulative_net_realized_pnl_twd: cumulative, verified_trades: null, partial_records: null,
   });
   const daily = [point("2026-08-24", 1200), point("2026-08-25", null), point("2026-08-26", null)];
@@ -32,7 +36,7 @@ test("the cumulative chart option breaks the line at unknown days and adds no ze
 
 test("the cumulative step line runs across weekends without dots, and breaks only at a weekday without reliable P&L", () => {
   const point = (trading_date: string, data_status: PerformancePoint["data_status"], cumulative: number | null): PerformancePoint => ({
-    trading_date, data_status, realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: cumulative, verified_trades: null, partial_records: null,
+    trading_date, data_status, day_evidence: evidenceOf(data_status), unknown_reason: null, realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null, cumulative_net_realized_pnl_twd: cumulative, verified_trades: null, partial_records: null,
   });
   // Fri, Sat, Sun (no record), Mon, a Tuesday holiday (no record), a partial Wednesday, Thursday.
   const daily = [point("2026-08-21", "complete", 1200), point("2026-08-22", "empty", null), point("2026-08-23", "empty", null), point("2026-08-24", "complete", 900),
@@ -198,7 +202,7 @@ test("a short trade gets a ▼ signal and purple pins, and an open position's st
 test("performance chart options: recorded days with grey count bars, and a dotted unrealized tail only while holding", () => {
   const palette = readPaletteForTest();
   const point = (trading_date: string, data_status: PerformancePoint["data_status"], net: number | null, trades: number | null, cumulative: number | null): PerformancePoint => ({
-    trading_date, data_status, realized_pnl_twd: net, fees_twd: null, net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: cumulative, verified_trades: trades, partial_records: null,
+    trading_date, data_status, day_evidence: evidenceOf(data_status), unknown_reason: null, realized_pnl_twd: net, fees_twd: null, net_realized_pnl_twd: net, cumulative_net_realized_pnl_twd: cumulative, verified_trades: trades, partial_records: null,
   });
   const daily = [point("2026-08-21", "complete", 1200, 1, 1200), point("2026-08-22", "empty", null, null, null), point("2026-08-24", "partial", null, null, null), point("2026-08-25", "complete", -400, 1, 800)];
   type Trend = { xAxis: { data: string[] }; yAxis: Array<{ position: string }>; series: Array<{ id: string; type: string; yAxisIndex?: number; data: Array<number | { value: number; itemStyle: { color: string } } | null>; itemStyle?: { color?: string } }> };
@@ -286,4 +290,14 @@ test("an event time is the clock alone on the same day, otherwise the full date"
   // 23:30 the evening before in Taipei is another day, even though it is the same UTC date.
   expect(formatEventTime("2026-08-25T23:30:00+08:00", Date.parse("2026-08-26T00:10:00+08:00"))).toBe("2026/08/25 23:30");
   expect(formatEventTime(null, now)).toBe("—");
+});
+
+test("the trend axis lists recorded trading days: a day before the model ledger with evidence stays, a day still to come does not", () => {
+  const point = (trading_date: string, data_status: PerformancePoint["data_status"], day_evidence: PerformancePoint["day_evidence"]): PerformancePoint => ({
+    trading_date, data_status, day_evidence, unknown_reason: day_evidence === "unknown" ? "day_not_closed" : null, realized_pnl_twd: null, fees_twd: null, net_realized_pnl_twd: null,
+    cumulative_net_realized_pnl_twd: null, verified_trades: null, partial_records: null,
+  });
+  const daily = [point("2026-08-19", "empty", "pre_ledger"), point("2026-08-20", "unavailable", "pre_ledger"), point("2026-08-21", "complete", "idle_flat"),
+    point("2026-08-24", "unknown", "unknown"), point("2026-08-25", "partial", "in_progress"), point("2026-08-26", "empty", "future")];
+  expect(recordedDays(daily).map(day => day.trading_date)).toEqual(["2026-08-20", "2026-08-21", "2026-08-24", "2026-08-25"]);
 });

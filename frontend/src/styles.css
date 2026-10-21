@@ -591,6 +591,8 @@ input:hover, select:hover { border-color: var(--accent); }
   .trade-table td[data-col="strategy"] { overflow: hidden; grid-area: strategy; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
   .trade-table td[data-col="pnl"] { grid-area: pnl; justify-self: end; }
   .trade-table td[data-col="product"] { grid-area: product; color: var(--muted); }
+  /* The contract code already names the product, so a card shows it alone. */
+  .trade-table td[data-col="product"]:has(.trade-contract) .trade-product, .trade-table .trade-separator { display: none; }
   .trade-table td[data-col="entry"] { grid-area: entry; color: var(--muted); }
   .trade-table td[data-col="exit"] { grid-area: exit; color: var(--muted); }
   .trade-table td[data-col="exit"]::before { content: "→ "; }

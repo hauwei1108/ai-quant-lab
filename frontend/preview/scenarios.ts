@@ -1,6 +1,6 @@
-import fixture from "../contract/dashboard-read-model-v1.json";
-import type { DailyResearchReview, HistoricalDayResponse, TimelineEvent } from "../src/types";
-import { buildHistory, heldPosition, laneEvents, library, marksOn, ordersOn, selectionFor, sessionEvidence, strategies, trials, type Held, type History, type Outcome } from "./history";
+import fixture from "../contract/dashboard-read-model-v2.json";
+import type { DailyResearchReview, HistoricalDayResponse, HistoricalTrade, TimelineEvent } from "../src/types";
+import { buildHistory, heldPosition, laneEvents, library, marksOn, ordersOn, selectionFor, sessionEvidence, strategies, tradeRow, trials, type Held, type History, type Outcome } from "./history";
 import { at, holdingMarks, iso, previewToday } from "./market";
 import { createWorld, expectedStages, type DayRecord, type World } from "./world";
 
@@ -33,15 +33,35 @@ function nightEvidence(now: string) {
   return sessionEvidence(previewToday, "night", now, { selection_action: "cash", cash_category: "data_insufficient_cash", decision_reason: "reference_warmup_cash", entry_fill_count: 0, exit_fill_count: 0 });
 }
 
+// The preview date's day from the contract fixture, reduced to its decision so far; each
+// scenario then sets its trades, P&L and timeline.
+function fixtureDay(): HistoricalDayResponse {
+  const day = structuredClone(fixture.historical_day) as HistoricalDayResponse;
+  day.today.cycle_id = "fixture-cycle";
+  day.unknown_fields = [];
+  day.pnl.unknown_fields = ["pnl.today_realized_pnl_twd"];
+  day.timeline.events = day.timeline.events.filter(event => event.id === "decision-1");
+  day.session.timeline = structuredClone(day.timeline.events);
+  day.trades.trades = [];
+  return day;
+}
+
+// The day lane's lot entered at 08:47, still open: a Portfolio open lot.
+function openLot(): HistoricalTrade {
+  const entry = { at: at(previewToday, "08:47:01"), price: 45000 };
+  return tradeRow({ cycle: "fixture-cycle", lane: "day", side: 1, entry, exit: null, exitReason: null, stop: 44608, reconciled: true, marks: [] }, previewToday);
+}
+
 // The preview date from the contract fixture: incomplete keeps its unknown P&L; cash,
 // completed and loss close the day.
 function fixtureToday(scenario: Exclude<Scenario, "holding">, history: History, now: string): DayRecord {
-  const day = structuredClone(fixture.historical_day) as HistoricalDayResponse;
+  const day = fixtureDay();
   const cycles = [{ id: "fixture-cycle", strategy_id: strategies.day.id, strategy_version: strategies.day.version, at: "2026-08-26T09:00:00+08:00" }];
   if (scenario === "incomplete" || scenario === "error") {
     day.today.status = "incomplete";
     day.today.execution.message = "合成情境：交易尚未完成，損益仍未知";
-    return { day, completed: false, failed: false, cash: false, cycles, sessions: { night: nightEvidence(now),
+    day.trades.trades = [openLot()];
+    return { day, evidence: "in_progress", completed: false, failed: false, cash: false, cycles, sessions: { night: nightEvidence(now),
       day: sessionEvidence(previewToday, "day", now, { selection_action: "enter", cash_category: "not_cash", decision_reason: "accepted_enter", entry_fill_count: 1, exit_fill_count: 0 }) } };
   }
   const cash = scenario === "cash";
@@ -94,11 +114,9 @@ function fixtureToday(scenario: Exclude<Scenario, "holding">, history: History, 
     next_expected_action: "session_complete", holding_since: held ? iso(held.entry.at) : null, distance_to_stop_points: null,
     orders: held ? ordersOn(held, previewToday) : [], price_series: held ? marksOn(held, previewToday) : [], timeline: events, unknown_fields: [] });
   Object.assign(day.session.risk, { position_contracts: 0, stop_active: false, as_of: now });
-  const trades = held ? [{ ...day.trades.trades[0], id: "fixture-cycle:roundtrip", contract: "TMF202609", entry_at: iso(held.entry.at), entry_price_twd: held.entry.price,
-    exit_at: iso(held.exit!.at), exit_price_twd: held.exit!.price, realized_pnl_twd: gross, fee_twd: fees, net_pnl_twd: net, result: loss ? "loss" : "win",
-    completeness: "complete" as const, verified: true, source: "runtime_evidence", unknown_fields: [] }] : [];
+  const trades = held ? [{ ...tradeRow(held, previewToday), realized_pnl_twd: gross, fee_twd: fees, net_pnl_twd: net, result: loss ? "loss" : "win" }] : [];
   day.trades.trades = trades;
-  return { day, completed: true, failed: false, cash, cycles: held ? cycles : [], sessions: { night: nightEvidence(now),
+  return { day, evidence: "closed", completed: true, failed: false, cash, cycles: held ? cycles : [], sessions: { night: nightEvidence(now),
     day: sessionEvidence(previewToday, "day", now, cash
       ? { selection_action: "cash", cash_category: "normal_cash", decision_reason: "selector_cash", entry_fill_count: 0, exit_fill_count: 0 }
       : { selection_action: "enter", cash_category: "not_cash", decision_reason: "accepted_enter", entry_fill_count: 1, exit_fill_count: 1 }) } };
@@ -107,7 +125,7 @@ function fixtureToday(scenario: Exclude<Scenario, "holding">, history: History, 
 // The multi-day long from 2026-08-21 is still open: last night's session and this morning's
 // 60-second marks, a trailing stop, no entry order today, and today's P&L not yet reported.
 function holdingToday(history: History, now: string): DayRecord {
-  const day = structuredClone(fixture.historical_day) as HistoricalDayResponse;
+  const day = fixtureDay();
   const swing = history.swing;
   const position = heldPosition(swing, previewToday, swing.marks[swing.marks.length - 1]);
   const unrealized = position.unrealized_pnl_twd ?? 0;
@@ -135,6 +153,6 @@ function holdingToday(history: History, now: string): DayRecord {
       eod_flat_armed: null, broker_connected: true, as_of: now },
     orders: [], price_series: marksOn(swing, previewToday), timeline: events, unknown_fields: sessionUnknown,
   };
-  return { day, completed: false, failed: false, cash: false, cycles: [], sessions: { night: nightEvidence(now),
+  return { day, evidence: "in_progress", completed: false, failed: false, cash: false, cycles: [], sessions: { night: nightEvidence(now),
     day: sessionEvidence(previewToday, "day", now, { selection_action: "cash", cash_category: "normal_cash", decision_reason: "selector_cash", entry_fill_count: 0, exit_fill_count: 0 }) } };
 }
