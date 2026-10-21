@@ -180,27 +180,32 @@ class CloudDeploymentContractTest(unittest.TestCase):
         restart = ["flock -x -n 8", "systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
         # A Recovery Gate that appears after the dispatch check (failure safety does
         # not take the runtime lock) also stops heal once it holds the lock.
-        cases = ((image, "running unhealthy", "", False, restart), (image, "running unhealthy", "held", False, ["flock -x -n 8"]), (image, "running unhealthy", "", True, ["flock -x -n 8"]), (image, "running healthy", "", False, []), ("other@sha256:" + "b" * 64, "running unhealthy", "", False, []), ("", "", "", False, []))
+        # The real flock takes the lock when it is free; wait_healthy then proves the
+        # lock was released before the health wait, where the next tick needs it.
+        restart = restart + ["runtime lock free"]
+        broker_only = ["flock -x -n 8", "systemctl restart aiql-host-broker.service"]
+        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
         for running, state, lock_held, gate, expected in cases:
             with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
                 (root / "deployments").mkdir()
                 (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
-                if gate:
+                if gate == "before":
                     (root / "RECOVERY_REQUIRES_RECONCILIATION").write_text("", encoding="utf-8")
-                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"\n'
+                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"; GATE="$5"\n'
                 script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
                 script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
                 script += 'RECOVERY_GATE="' + (root / "RECOVERY_REQUIRES_RECONCILIATION").as_posix() + '"\n'
                 script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
                 script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; case "$3" in *State.Status*) echo "$STATE" ;; *) echo "$RUNNING" ;; esac; else echo "docker $*" >>"$TRACE"; fi; }\n'
-                script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; }\nwait_healthy() { echo "wait_healthy $*" >>"$TRACE"; }\n'
-                script += 'flock() { echo "flock $*" >>"$TRACE"; test -z "$LOCK_HELD"; }\n'
+                script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; if test "$GATE" = after_broker; then : >"$RECOVERY_GATE"; fi; }\n'
+                script += 'wait_healthy() { echo "wait_healthy $*" >>"$TRACE"; if ( exec 7>"$PORTFOLIO_RUNTIME_LOCK"; command flock -x -n 7 ); then echo "runtime lock free" >>"$TRACE"; else echo "runtime lock held" >>"$TRACE"; fi; }\n'
+                script += 'flock() { echo "flock $*" >>"$TRACE"; if test -n "$LOCK_HELD"; then return 1; fi; command flock "$@"; }\n'
                 script += heal.replace("/srv/aiql/", root.as_posix() + "/") + "\nheal_paper\n"
                 path = root / "heal.sh"
                 path.write_text(script, encoding="utf-8", newline="\n")
                 trace = root / "trace.txt"
-                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held], capture_output=True, text=True, timeout=10)
+                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held, gate], capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
                 self.assertEqual(calls, expected)

@@ -704,6 +704,16 @@ func (i *Installer) finishTimers(ctx context.Context, intent installIntent, succ
 		if success && (intent.Scope == "bundle" && name == "aiql-watchdog.timer" || name == "aiql-agent-paper-log-uploader.path") {
 			enabled, active = true, true
 		}
+		if !success {
+			// A unit that did not exist before this install has just been removed by
+			// the rollback: nothing is left to restore, and systemd refuses to act on
+			// a unit whose file is gone.
+			if before, tracked := intent.Before["/etc/systemd/system/"+name]; tracked && !before.Present {
+				if target, _ := i.target("/etc/systemd/system/" + name); !recoveryExists(target) {
+					continue
+				}
+			}
+		}
 		enable, start := "disable", "stop"
 		if enabled {
 			enable = "enable"
@@ -753,12 +763,15 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 			return fail("install_foreign_file_change")
 		}
 	}
-	if before, tracked := intent.Before["/etc/systemd/system/"+bootSecretsUnit]; tracked && !before.Present {
-		// The unit did not exist before this install. systemd refuses to disable a
-		// unit whose file is gone, so its enablement is dropped while the staged
-		// file still exists; the loop below then removes the file.
-		if target, _ := i.target("/etc/systemd/system/" + bootSecretsUnit); recoveryExists(target) {
-			if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", bootSecretsUnit}, nil, "install_rollback_boot_unit_failed", false); err != nil {
+	// Units that did not exist before this install are removed by the loop
+	// below. systemd refuses to disable a unit whose file is gone, so any
+	// enablement they gained is dropped while the staged files still exist.
+	for _, path := range installSorted(intent.Before) {
+		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") {
+			continue
+		}
+		if target, _ := i.target(path); recoveryExists(target) {
+			if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", filepath.Base(path)}, nil, "install_rollback_unit_disable_failed", false); err != nil {
 				return err
 			}
 		}

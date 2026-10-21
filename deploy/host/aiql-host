@@ -402,6 +402,14 @@ heal_paper() {
     return 0
   fi
   systemctl restart aiql-host-broker.service
+  # A tick that failed while heal held the lock starts failure safety, which
+  # creates the Gate and then closes through the Broker; do not restart the
+  # container under that close.
+  if test -e "$RECOVERY_GATE"; then
+    echo "a Recovery Gate appeared after the Broker restart; the container is left to failure safety" >&2
+    exec 8>&-
+    return 0
+  fi
   docker restart "$paper_container" >/dev/null
   # Only the restarts endanger an in-flight step. The next tick can work
   # against a starting container, and it fails closed after waiting ten
