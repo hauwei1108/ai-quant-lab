@@ -141,6 +141,9 @@ func (d *portfolioDay) apply(entry *portfolioLedgerEntry, step portfolioStep, re
 // part of that fold, so the shared fold at that point (a record) is exact for
 // R; only entries that arrive after a later-dated entry (late entries) need a
 // per-date continuation, and they are kept decoded for it.
+//
+// A projection is immutable once built: an Evidence generation shares it with
+// every request, and portfolioProjectionBuilder continues it copy-on-write.
 type portfolioProjection struct {
 	canceled bool
 	count    int
@@ -159,8 +162,10 @@ type portfolioRecord struct {
 }
 
 // portfolioDaySeed holds the contributions of a date's in-order entries and the
-// last known total before the first of them.
+// last known total before the first of them. owner is the builder that may
+// still change it; any other builder copies it first.
 type portfolioDaySeed struct {
+	owner  uint64
 	first  int
 	before *float64
 	day    portfolioDay
@@ -173,42 +178,94 @@ type portfolioLateEntry struct {
 	total   float64
 }
 
-func buildPortfolioProjection(ctx context.Context, events []runtimeEvent) *portfolioProjection {
-	projection := &portfolioProjection{days: map[string]*portfolioDaySeed{}}
-	var shared portfolioCumulative
-	maxDate := ""
-	for position := range events {
-		if ctx.Err() != nil {
-			projection.canceled = true
-			return projection
-		}
-		entry, ok := decodePortfolioLedgerEntry(&events[position])
-		if !ok {
-			continue
-		}
-		index := projection.count
-		projection.count++
-		late := index > 0 && entry.date < maxDate
-		if index == 0 || entry.date > maxDate {
-			projection.records = append(projection.records, portfolioRecord{index: index, date: entry.date, before: shared})
-			maxDate = entry.date
-		}
-		var seed *portfolioDaySeed
-		if !late {
-			if seed = projection.days[entry.date]; seed == nil {
-				seed = &portfolioDaySeed{first: index, before: shared.currentTotal}
-				projection.days[entry.date] = seed
-			}
-		}
-		step := shared.advance(&entry)
-		if late {
-			projection.late = append(projection.late, portfolioLateEntry{index: index, entry: entry, totalOK: step.totalOK, total: step.total})
-		} else {
-			seed.day.apply(&entry, step, entry.date)
+// portfolioProjectionBuilder continues a projection one event at a time, in
+// sequence order. It never changes the projection it started from: the
+// records and late entries it shares are capped, and the date map and every
+// seed are copied before their first change.
+type portfolioProjectionBuilder struct {
+	owner   uint64
+	count   int
+	maxDate string
+	shared  portfolioCumulative
+	records []portfolioRecord
+	days    cowMap[string, *portfolioDaySeed]
+	late    []portfolioLateEntry
+	// bytes is the accounted size of what add retained (cache_budget.go).
+	bytes int64
+}
+
+func newPortfolioProjectionBuilder(base *portfolioProjection, owner uint64) *portfolioProjectionBuilder {
+	builder := &portfolioProjectionBuilder{owner: owner, days: newCowMap[string, *portfolioDaySeed]()}
+	if base == nil {
+		return builder
+	}
+	builder.count, builder.shared = base.count, base.final
+	builder.records = base.records[:len(base.records):len(base.records)]
+	builder.late = base.late[:len(base.late):len(base.late)]
+	if len(base.records) > 0 {
+		builder.maxDate = base.records[len(base.records)-1].date
+	}
+	builder.days = sharedCowMap(base.days)
+	return builder
+}
+
+// add folds one Runtime event; events that are not decodable Portfolio
+// ledger entries leave the projection unchanged. The kept entry points at a
+// copy of the event without its payload and hashes.
+func (b *portfolioProjectionBuilder) add(event *runtimeEvent) {
+	entry, ok := decodePortfolioLedgerEntry(event)
+	if !ok {
+		return
+	}
+	entry.event = &runtimeEvent{sequence: event.sequence, eventID: event.eventID, eventType: event.eventType, releaseID: event.releaseID, cycleID: event.cycleID, scheduleID: event.scheduleID, createdAt: event.createdAt}
+	index := b.count
+	b.count++
+	late := index > 0 && entry.date < b.maxDate
+	if index == 0 || entry.date > b.maxDate {
+		b.records = append(b.records, portfolioRecord{index: index, date: entry.date, before: b.shared})
+		b.maxDate = entry.date
+		b.bytes += portfolioRecordBytes(b.shared)
+	}
+	var seed *portfolioDaySeed
+	if !late {
+		seed = b.seed(entry.date)
+		if seed == nil {
+			seed = &portfolioDaySeed{owner: b.owner, first: index, before: b.shared.currentTotal}
+			b.days.set(entry.date, seed)
+			b.bytes += portfolioSeedBytes
 		}
 	}
-	projection.final = shared
-	return projection
+	step := b.shared.advance(&entry)
+	if late {
+		b.late = append(b.late, portfolioLateEntry{index: index, entry: entry, totalOK: step.totalOK, total: step.total})
+		b.bytes += portfolioLateBytes(event)
+	} else {
+		trades := len(seed.day.trades)
+		seed.day.apply(&entry, step, entry.date)
+		b.bytes += int64(len(seed.day.trades)-trades) * tradeViewBytes
+	}
+}
+
+// seed returns the builder's own copy of a date's seed, or nil.
+func (b *portfolioProjectionBuilder) seed(date string) *portfolioDaySeed {
+	seed, found := b.days.get(date)
+	if !found {
+		return nil
+	}
+	if seed.owner != b.owner {
+		copied := *seed
+		copied.owner = b.owner
+		copied.day.trades = slices.Clip(seed.day.trades)
+		b.days.set(date, &copied)
+		seed = &copied
+	}
+	return seed
+}
+
+// projection publishes the builder's state. The builder must not be used
+// afterwards.
+func (b *portfolioProjectionBuilder) projection() *portfolioProjection {
+	return &portfolioProjection{count: b.count, records: slices.Clip(b.records), final: b.shared, days: b.days.publish(), late: slices.Clip(b.late)}
 }
 
 // fold returns the ledger fold for requestedDate: every entry dated on or

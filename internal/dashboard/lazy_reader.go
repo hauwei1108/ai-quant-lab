@@ -44,9 +44,8 @@ func NewLazyReader(config Config, retry time.Duration, log io.Writer) (*LazyRead
 		now = time.Now
 	}
 	config.evidenceSlots = make(chan struct{}, evidenceAcquisitionSlots)
-	if config.enableEvidenceCache {
-		config.evidenceCache = newEvidenceCache(config.evidenceSlots, log)
-	}
+	config.evidenceRoutes = make(chan struct{}, evidenceRouteSlots)
+	config.evidenceCache = newEvidenceCache(config.evidenceSlots, log)
 	return &LazyReader{config: config, retry: retry, now: now, log: log}, nil
 }
 

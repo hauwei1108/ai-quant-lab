@@ -11,15 +11,17 @@ import (
 
 // The reference projection is the per-date algorithm the Dashboard used before
 // the acquisition-wide Evidence index and the single-pass Portfolio ledger fold:
-// verbatim copies of forDate (without its cache), projectDay, extractAgentData
-// and collectPortfolio. It decodes every ledger event once per requested date. It
-// exists only so the equivalence tests can prove the faster projection returns
-// identical views; production code must not call it.
+// verbatim copies of forDate (without its cache, over a reference snapshot's
+// full lists), projectDay, extractAgentData and collectPortfolio. It decodes
+// every ledger event once per requested date. It exists only so the
+// equivalence tests can prove the faster projection returns identical views;
+// production code must not call it.
 
 func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 	if s.canceled() {
 		return dashboardData{}
 	}
+	source := s.source.(*referenceSource)
 	cycles := make([]cycleRow, 0)
 	cycleIDs := map[string]bool{}
 	for _, cycle := range s.cycles {
@@ -34,22 +36,18 @@ func referenceForDate(s evidenceSnapshot, date string) dashboardData {
 			schedules = append(schedules, schedule)
 		}
 	}
-	operations := make([]operationEvent, 0)
-	for _, event := range s.operationEvents {
-		if operationEventDate(event) == date {
-			operations = append(operations, event)
-		}
-	}
-	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
+	in := source.day(date)
+	data := dashboardData{mode: s.mode, tradingDate: date, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationAvailable: s.operationAvailable,
+		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: source.reports, detail: in.detail}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	data.agent = referenceExtractAgentData(ctx, s.runtimeEvents, operations, date)
+	data.agent = referenceExtractAgentData(ctx, source.events, in.operations, date)
 	if s.canceled() {
 		return dashboardData{}
 	}
-	data.selection = dailySelection(ctx, s.runtimeEvents, date, s.repositoryRoot)
+	data.selection = dailySelection(ctx, source.events, date, s.repositoryRoot)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
 	return data

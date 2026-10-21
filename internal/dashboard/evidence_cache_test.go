@@ -73,6 +73,13 @@ func assertCacheMatchesUncached(t *testing.T, label string, store equivalenceSto
 	_ = uncached.Close()
 }
 
+// openTestWriter opens a writer connection that waits for the Dashboard's
+// read connections instead of failing at once with SQLITE_BUSY, as the
+// Runtime's own writers do.
+func openTestWriter(path string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
+}
+
 // flush appends the writer's pending events to the store.
 func (s equivalenceStore) flush() {
 	s.writer.write(s.runtimePath, s.operationPath)
@@ -82,7 +89,7 @@ func (s equivalenceStore) flush() {
 // rawOperation inserts an Operation Log row the recorder would not write.
 func (s equivalenceStore) rawOperation(t *testing.T, id, mode, tradingDate, stage, occurred string, replay int, details string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", s.operationPath)
+	db, err := openTestWriter(s.operationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +102,7 @@ func (s equivalenceStore) rawOperation(t *testing.T, id, mode, tradingDate, stag
 // writable runs statements on the Runtime file with a writer connection.
 func (s equivalenceStore) writable(t *testing.T, statements ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", s.runtimePath)
+	db, err := openTestWriter(s.runtimePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +173,7 @@ func appendRound(t *testing.T, store equivalenceStore, rng *rand.Rand, round int
 // created_at text exactly as given.
 func appendRawRuntime(t *testing.T, store equivalenceStore, event runtimeEvent) {
 	t.Helper()
-	db, err := sql.Open("sqlite", store.runtimePath)
+	db, err := openTestWriter(store.runtimePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,16 +240,109 @@ func assertSameGenerations(t *testing.T, incremental, cold *evidenceCache) {
 	if left == nil || right == nil {
 		t.Fatal("a generation is missing")
 	}
-	if left.key.tail != right.key.tail || left.chain != right.chain || !reflect.DeepEqual(left.index, right.index) || !reflect.DeepEqual(left.events, right.events) {
+	if left.key.tail != right.key.tail || left.chain != right.chain {
 		t.Fatalf("the incremental Runtime generation differs from a cold build: tail %+v / %+v chain %+v / %+v", left.key.tail, right.key.tail, left.chain, right.chain)
+	}
+	if diff := runtimeGenerationDiff(left, right); diff != "" {
+		t.Fatalf("the incremental Runtime generation differs from a cold build: %s", diff)
 	}
 	ops, coldOps := incremental.operations.current.Load(), cold.operations.current.Load()
 	if ops == nil || coldOps == nil {
 		t.Fatal("an Operation Log generation is missing")
 	}
-	if ops.key.tail != coldOps.key.tail || ops.warned != coldOps.warned || !reflect.DeepEqual(ops.index, coldOps.index) || !reflect.DeepEqual(ops.events, coldOps.events) {
-		t.Fatal("the incremental Operation Log generation differs from a cold build")
+	if ops.key.tail != coldOps.key.tail {
+		t.Fatal("the incremental Operation Log generation ends elsewhere than a cold build")
 	}
+	if diff := operationGenerationDiff(ops, coldOps); diff != "" {
+		t.Fatalf("the incremental Operation Log generation differs from a cold build: %s", diff)
+	}
+}
+
+// runtimeGenerationDiff names the first derived structure in which two
+// generations of the same rows differ, ignoring which builder owns an entry.
+func runtimeGenerationDiff(a, b *runtimeGeneration) string {
+	switch {
+	case !reflect.DeepEqual(a.index, b.index):
+		return "index"
+	case !reflect.DeepEqual(a.records, b.records):
+		return "records"
+	case !reflect.DeepEqual(ownerless(a.days), ownerless(b.days)):
+		return "days"
+	case !reflect.DeepEqual(a.observed, b.observed):
+		return "observed dates"
+	case !reflect.DeepEqual(a.reports, b.reports):
+		return "broker reports"
+	case !reflect.DeepEqual(a.strategies, b.strategies):
+		return "strategy contributions"
+	case !reflect.DeepEqual(ownerlessPortfolio(a.portfolio), ownerlessPortfolio(b.portfolio)):
+		return "portfolio projection"
+	case a.accounted != b.accounted:
+		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
+	}
+	return ""
+}
+
+func operationGenerationDiff(a, b *operationGeneration) string {
+	switch {
+	case a.rows != b.rows:
+		return "rows"
+	case a.warned != b.warned:
+		return "warnings"
+	case !reflect.DeepEqual(ownerless(a.groups), ownerless(b.groups)):
+		return "groups"
+	case !reflect.DeepEqual(ownerless(a.days), ownerless(b.days)):
+		return "days"
+	case !reflect.DeepEqual(a.empty, b.empty):
+		return "rows without a trading date"
+	case !reflect.DeepEqual(a.strategies, b.strategies):
+		return "strategy identities"
+	case !reflect.DeepEqual(a.cycleDates, b.cycleDates):
+		return "cycle dates"
+	case !reflect.DeepEqual(a.observed, b.observed):
+		return "observed dates"
+	case a.accounted != b.accounted:
+		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
+	}
+	return ""
+}
+
+// ownedEntry is a per-date entry with a builder stamp.
+type ownedEntry interface {
+	*runtimeDay | *operationGroup | *operationDay
+}
+
+// ownerless copies a map of entries with their builder stamps cleared and
+// their slices clipped.
+func ownerless[V ownedEntry](entries map[string]V) map[string]any {
+	result := map[string]any{}
+	for key, entry := range entries {
+		switch value := any(entry).(type) {
+		case *runtimeDay:
+			copied := *value
+			copied.owner = 0
+			result[key] = copied
+		case *operationGroup:
+			copied := *value
+			copied.owner = 0
+			result[key] = copied
+		case *operationDay:
+			copied := *value
+			copied.owner = 0
+			result[key] = copied
+		}
+	}
+	return result
+}
+
+func ownerlessPortfolio(projection *portfolioProjection) portfolioProjection {
+	copied := *projection
+	copied.days = map[string]*portfolioDaySeed{}
+	for date, seed := range projection.days {
+		value := *seed
+		value.owner = 0
+		copied.days[date] = &value
+	}
+	return copied
 }
 
 // heldDayLanePosition is the day-lane position the fixture ledger still holds.
@@ -589,7 +689,7 @@ func TestEvidenceBuildRejectsATailChangedDuringTheBuild(t *testing.T) {
 // execRuntime runs writer statements without the testing.T, for hooks that
 // run on the builder goroutine.
 func execRuntime(path string, statements ...string) error {
-	db, err := sql.Open("sqlite", path)
+	db, err := openTestWriter(path)
 	if err != nil {
 		return err
 	}
@@ -608,7 +708,7 @@ func execRuntime(path string, statements ...string) error {
 func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	rollbackJournal(t, store.runtimePath)
-	lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now, enableEvidenceCache: true}, time.Minute, nil)
+	lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now}, time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,9 +807,10 @@ func TestRevalidationCompletesAPassOverAnUnchangedStore(t *testing.T) {
 		reader.cache.revalidationRows = 9
 		handler := Handler(reader)
 		serveRecorded(handler, "/history/bounds")
+		reader.cache.revalidationOperationRows = 9
 		gen, ops := reader.cache.runtime.current.Load(), reader.cache.operations.current.Load()
 		chunks := len(gen.index)/9 + 1
-		if more := len(ops.index)/9 + 1; more > chunks {
+		if more := len(ops.groups) + 1; more > chunks {
 			chunks = more
 		}
 		for chunk := 0; chunk < 2*chunks+1; chunk++ {
@@ -720,8 +821,8 @@ func TestRevalidationCompletesAPassOverAnUnchangedStore(t *testing.T) {
 		if reader.cache.runtime.current.Load() != gen || reader.cache.operations.current.Load() != ops {
 			t.Fatalf("%s: revalidation discarded an unchanged generation", variant)
 		}
-		if reader.cache.reval.passes < 2 {
-			t.Fatalf("%s: %d completed passes", variant, reader.cache.reval.passes)
+		if reader.cache.reval.passes < 2 || reader.cache.reval.operationPasses < 2 {
+			t.Fatalf("%s: %d Runtime and %d Operation Log completed passes", variant, reader.cache.reval.passes, reader.cache.reval.operationPasses)
 		}
 	}
 }
@@ -734,7 +835,7 @@ func TestEvidenceCacheFollowsAFileRenamedOverThePath(t *testing.T) {
 		t.Run(size, func(t *testing.T) {
 			store := historyEquivalenceStore(t, "full")
 			rollbackJournal(t, store.runtimePath)
-			lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now, enableEvidenceCache: true}, time.Minute, nil)
+			lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now}, time.Minute, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -791,7 +892,7 @@ func TestEvidenceCacheFollowsAFileRenamedOverThePath(t *testing.T) {
 // whole database and can be renamed.
 func rollbackJournal(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", path)
+	db, err := openTestWriter(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -922,7 +1023,7 @@ func TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed(t *testing.T) {
 // kept generation against the store instead of building from the first row.
 func TestEvidenceCacheSurvivesALazyReaderReopen(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
-	lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now, enableEvidenceCache: true}, time.Minute, nil)
+	lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now}, time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1025,9 +1126,9 @@ func TestEvidenceBuildWaitsForTheSlotWithoutDeadlock(t *testing.T) {
 // TestCanceledHealthCheckKeepsTheReader: a health request that ended is not a
 // store failure.
 func TestCanceledHealthCheckKeepsTheReader(t *testing.T) {
-	for _, cached := range []bool{false, true} {
+	{
 		store := historyEquivalenceStore(t, "full")
-		lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, Now: store.now, enableEvidenceCache: cached}, time.Minute, nil)
+		lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, Now: store.now}, time.Minute, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1073,7 +1174,8 @@ func TestEvidenceHandlesRefuseWrites(t *testing.T) {
 }
 
 // TestEvidenceRangeQueriesUseTheRowidRange: the per-request probe and the
-// append reads are bounded by the rowid, never a scan with a sort.
+// append reads are bounded by the rowid, and the on-demand day loads and the
+// revalidation reads use their indexes; none sorts.
 func TestEvidenceRangeQueriesUseTheRowidRange(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
@@ -1104,12 +1206,15 @@ func TestEvidenceRangeQueriesUseTheRowidRange(t *testing.T) {
 		args  []any
 		want  string
 	}{
-		"runtime range":   {reader.buildDB, `SELECT ` + runtimeEventColumns + ` FROM runtime_events WHERE event_sequence>? AND event_sequence<=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
-		"runtime tail":    {reader.db, `SELECT event_sequence,event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN runtime_events"},
-		"runtime cached":  {reader.db, `SELECT event_hash FROM runtime_events WHERE event_sequence=?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid=?)"},
-		"operation range": {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events NOT INDEXED WHERE event_sequence>? AND event_sequence<=? AND mode=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, "paper", 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
-		"operation tail":  {operationDB, `SELECT event_sequence,event_id FROM operation_log_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN operation_log_events"},
-		"operation day":   {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=? AND trading_date=? ORDER BY event_sequence`, []any{"paper", "2026-09-22"}, "USING INDEX idx_operation_log_day (mode=? AND trading_date=?)"},
+		"runtime range":        {reader.buildDB, `SELECT ` + runtimeEventColumns + ` FROM runtime_events WHERE event_sequence>? AND event_sequence<=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
+		"runtime tail":         {reader.db, `SELECT event_sequence,event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN runtime_events"},
+		"runtime cached":       {reader.db, `SELECT event_hash FROM runtime_events WHERE event_sequence=?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid=?)"},
+		"operation range":      {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events NOT INDEXED WHERE event_sequence>? AND event_sequence<=? AND mode=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, "paper", 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
+		"operation tail":       {operationDB, `SELECT event_sequence,event_id FROM operation_log_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN operation_log_events"},
+		"operation day":        {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=? AND trading_date=? ORDER BY event_sequence`, []any{"paper", "2026-09-22"}, "USING INDEX idx_operation_log_day (mode=? AND trading_date=?)"},
+		"runtime day detail":   {reader.buildDB, `SELECT ` + runtimeEventColumns + ` FROM runtime_events WHERE cycle_id=? AND event_sequence<=? AND event_type='` + portfolioLedgerEventType + `' ORDER BY event_sequence`, []any{"agent-paper-20260922", 99}, "USING INDEX idx_events_cycle (cycle_id=? AND event_sequence<?)"},
+		"operation day detail": {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=? AND trading_date=? AND event_sequence<=? ORDER BY event_sequence`, []any{"paper", "2026-09-22", 99}, "USING INDEX idx_operation_log_day (mode=? AND trading_date=? AND event_sequence<?)"},
+		"operation count":      {operationDB, `SELECT COUNT(1) FROM operation_log_events WHERE mode=? AND event_sequence<=?`, []any{"paper", 99}, "idx_operation_log_day"},
 	} {
 		got := plan(check.db, check.query, check.args...)
 		if !strings.Contains(got, check.want) || strings.Contains(got, "TEMP B-TREE") {
@@ -1184,14 +1289,22 @@ func TestCacheConcurrentReadersAndAppender(t *testing.T) {
 			}
 		}()
 	}
+	stopped := false
+	stopWorkers := func() {
+		if !stopped {
+			stopped = true
+			close(stop)
+			wait.Wait()
+		}
+	}
+	defer stopWorkers()
 	rng := rand.New(rand.NewPCG(5, 5))
 	open := heldDayLanePosition(store.writer)
 	for round := 0; round < 8; round++ {
 		appendRound(t, store, rng, round, &open)
 		time.Sleep(20 * time.Millisecond)
 	}
-	close(stop)
-	wait.Wait()
+	stopWorkers()
 	close(failures)
 	for failure := range failures {
 		t.Fatal(failure)
@@ -1254,7 +1367,7 @@ func (c *benchmarkChain) append(b *testing.B, rows int) {
 
 func benchmarkCachedReader(b *testing.B, chain *benchmarkChain) *Reader {
 	b.Helper()
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: chain.path, Now: fixedNow, enableEvidenceCache: true})
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: chain.path, Now: fixedNow})
 	if err != nil {
 		b.Fatal(err)
 	}

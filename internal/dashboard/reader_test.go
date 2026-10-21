@@ -38,9 +38,9 @@ func TestDailyCompletionDoesNotHideRuntimeFailureOrSafetyOnlyResult(t *testing.T
 
 func TestCompletionRejectsPrimarySafetyPlaceholderAndUnresolvedCapture(t *testing.T) {
 	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
-	data := dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
-		schedules:       []scheduleRow{{cycleID: "day", scheduleID: "agent-paper-aws-runtime", state: "terminal", outcome: "safe_cash", transactionState: "safe_cash"}},
-		operationEvents: []operationEvent{{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at}}}
+	data := withDayEvidence(dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
+		schedules: []scheduleRow{{cycleID: "day", scheduleID: "agent-paper-aws-runtime", state: "terminal", outcome: "safe_cash", transactionState: "safe_cash"}}},
+		nil, []operationEvent{{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at}})
 	if data.completed() {
 		t.Fatal("failure-safety placeholder hid input failure")
 	}
@@ -49,7 +49,7 @@ func TestCompletionRejectsPrimarySafetyPlaceholderAndUnresolvedCapture(t *testin
 		t.Fatal("an earlier completed record hid a later unresolved failure")
 	}
 	data.agent.completed = false
-	data.operationEvents = nil
+	data = withDayEvidence(data, nil, nil)
 	if data.completed() {
 		t.Fatal("safe_cash placeholder alone claimed daily completion")
 	}
@@ -57,12 +57,12 @@ func TestCompletionRejectsPrimarySafetyPlaceholderAndUnresolvedCapture(t *testin
 
 func TestSuccessfulCaptureRetryResolvesItsEarlierSubstageFailure(t *testing.T) {
 	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
-	data := dashboardData{tradingDate: "2026-09-08", operationEvents: []operationEvent{
+	data := withDayEvidence(dashboardData{tradingDate: "2026-09-08"}, nil, []operationEvent{
 		{cycleID: "agent-paper-20260908", tradingDate: "2026-09-08", stage: "input.capture.market_evidence", status: "failed", at: at},
 		{cycleID: "paper-day-20260908", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at},
 		{cycleID: "agent-paper-20260908", tradingDate: "2026-09-08", stage: "input.capture.write", status: "succeeded", at: at.Add(time.Minute)},
 		{cycleID: "paper-day-20260908", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "succeeded", at: at.Add(time.Minute)},
-	}}
+	})
 	if data.executionFailure() != nil {
 		t.Fatal("successful capture retry left an obsolete substage failure")
 	}
@@ -70,17 +70,18 @@ func TestSuccessfulCaptureRetryResolvesItsEarlierSubstageFailure(t *testing.T) {
 
 func TestAdviceOnlyFailureDoesNotUndoACompletedFixedRuleSession(t *testing.T) {
 	at := time.Date(2026, 9, 8, 8, 15, 0, 0, taipei)
-	data := dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
+	operations := []operationEvent{
+		{cycleID: "day", tradingDate: "2026-09-08", stage: "agent.decision", status: "failed", at: at.Add(3 * time.Hour), details: map[string]any{"phase": "intraday"}},
+		{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at.Add(3 * time.Hour)},
+	}
+	data := withDayEvidence(dashboardData{tradingDate: "2026-09-08", runtimeChainValid: true,
 		decision: &DecisionSummary{Action: "enter", At: timePtr(at)},
-		agent:    agentData{completed: true, advice: &AdviceSummary{Status: "unavailable", PositionEffect: "none", At: timePtr(at.Add(3*time.Hour + 5*time.Minute))}},
-		operationEvents: []operationEvent{
-			{cycleID: "day", tradingDate: "2026-09-08", stage: "agent.decision", status: "failed", at: at.Add(3 * time.Hour), details: map[string]any{"phase": "intraday"}},
-			{cycleID: "day", tradingDate: "2026-09-08", stage: "paper-day.capture-input", status: "failed", at: at.Add(3 * time.Hour)},
-		}}
+		agent:    agentData{completed: true, advice: &AdviceSummary{Status: "unavailable", PositionEffect: "none", At: timePtr(at.Add(3*time.Hour + 5*time.Minute))}}},
+		nil, operations)
 	if !data.completed() {
 		t.Fatal("unavailable advice was treated as failure of the completed fixed-rule session")
 	}
-	data.operationEvents = append(data.operationEvents, operationEvent{cycleID: "day", tradingDate: "2026-09-08", stage: "broker.final_reconcile", status: "failed", at: at.Add(6 * time.Hour)})
+	data = withDayEvidence(data, nil, append(operations, operationEvent{cycleID: "day", tradingDate: "2026-09-08", stage: "broker.final_reconcile", status: "failed", at: at.Add(6 * time.Hour)}))
 	if data.completed() {
 		t.Fatal("advice-only status hid a real safety failure")
 	}
@@ -100,7 +101,7 @@ func TestSessionOrdersUseOnlyTheExitFillForAnExit(t *testing.T) {
 		if withFill {
 			details["exit_price_twd"] = 45100.0
 		}
-		data := dashboardData{operationEvents: []operationEvent{{stage: "broker.exit_reconcile", status: "succeeded", details: details}}}
+		data := withDayEvidence(dashboardData{}, nil, []operationEvent{{stage: "broker.exit_reconcile", status: "succeeded", details: details}})
 		orders := data.sessionOrders()
 		if len(orders) != 1 || orders[0].Effect != "exit" {
 			t.Fatal("exit identity was not preserved")

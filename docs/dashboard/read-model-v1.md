@@ -6,14 +6,43 @@ write evidence, contact a broker or change runtime state.
 
 ## Evidence acquisition
 
-Every request reads the retained Runtime evidence and Operation Log afresh and
-verifies the Runtime hash chain; nothing is cached between requests. One
-acquisition runs at a time per server (the Paper session observation shares the
-slot, and a Reader reopened after a store failure keeps the same slot), so
-concurrent requests queue instead of each holding a full copy. A
-request still waiting at its 10-second deadline returns 504 request_timeout.
-Within one request the evidence is grouped by date once and each Portfolio
-ledger event is decoded once.
+The Dashboard keeps a verified generation of the append-only Evidence between
+requests (internal/dashboard/evidence_cache.go). Every request first probes the
+Runtime store in one read transaction: the tail sequence and hash, the hash at
+the cached tail, the schema cookie, the append-only triggers, and the mutable
+cycles, schedules and alerts, which are always read fresh. An unchanged tail
+reuses the generation; rows appended after it are verified on arrival,
+continuing the hash chain; a lower or rewritten tail, a replaced or shrunk file,
+or a schema or trigger change discards the generation and rebuilds it from the
+first row. The Operation Log is kept the same way by sequence and event id. A
+build is published only when it ran to completion within its memory budget and
+ended at exactly the probed tail; a canceled, partial or failed build is never
+served. Without the append-only triggers nothing is kept: each request verifies
+every row itself.
+
+A generation keeps derived structures, not rows: per Runtime row its sequence
+and digest prefix; the rows other than Portfolio ledger events; the Portfolio
+ledger fold; per date the aggregates the views read; and per Operation Log
+trading date its row count, a chained digest and the execution-failure fold,
+plus the rows that can change agent data. The rows a detailed day needs (its
+timeline and session views: the date's ledger events and Operation Log rows) are
+read on demand, bounded by the generation's tails, and checked against it; any
+difference discards the generation and the request returns 503
+dashboard_unavailable. Revalidation re-reads one chunk a minute and compares it
+with the generation, so a row changed underneath the triggers is also found. A
+broken chain stays visible as runtime_event_chain_invalid and an unknown
+history.runtime_evidence_integrity. Retained memory grows with trading days plus
+16 bytes per Runtime row and is bounded: a generation over its budget is not
+published, the Evidence routes return 503 dashboard_unavailable, the journal
+records "dashboard evidence cache over budget", and no build starts again for
+ten minutes.
+
+At most two Evidence routes project at once. Builds, revalidation and the Paper
+session observation share a separate single slot, and a request never waits for
+a build while holding a slot; a Reader reopened after a store failure keeps both
+and the verified generation. A request still waiting at its 10-second deadline
+returns 504 request_timeout. Daily routes read their date's Operation Log rows
+fresh by the trading_date column.
 
 ## Daily API
 

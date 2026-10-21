@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -109,7 +108,7 @@ func (c chainCursor) afterSequence() int64 {
 }
 
 // chainState is the result of verifying the rows from the start of the chain
-// up to cursor. valid and firstInvalidSeq follow verifyRuntimeEventChain: the
+// up to cursor. valid and firstInvalidSeq follow the v1 chain rules: the
 // chain is valid while every row has a positive, increasing sequence, a
 // non-zero created_at, a previous_event_hash equal to the preceding row's
 // event_hash ("" for the first row) and an event_hash equal to its digest.
@@ -142,44 +141,11 @@ func (s *chainState) add(digester *canonicalDigester, event *runtimeEvent) [sha2
 	return own
 }
 
-// runtimeTimestampParses is the created_at rule of readRuntimeEvents. It only
+// runtimeTimestampParses is the created_at rule of scanRuntimeEvent. It only
 // needs to run for a zero created_at: a parse failure always leaves it zero.
 func runtimeTimestampParses(raw string) bool {
 	_, err := time.Parse(time.RFC3339Nano, raw)
 	return err == nil
-}
-
-// verifyFrom continues the verification in state with the rows next yields,
-// in sequence order, until next reports no more rows. A context or read error
-// returns err: the verification is then incomplete, never "invalid".
-func verifyFrom(ctx context.Context, state chainState, digester *canonicalDigester, next func() (*runtimeEvent, bool, error)) (chainState, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return state, err
-		}
-		event, ok, err := next()
-		if err != nil {
-			return state, err
-		}
-		if !ok {
-			return state, nil
-		}
-		state.add(digester, event)
-	}
-}
-
-// verifyRuntimeEventChain verifies a whole chain read in sequence order. It
-// reports false for an incomplete (canceled) verification; callers check ctx.
-func verifyRuntimeEventChain(ctx context.Context, events []runtimeEvent) bool {
-	position := 0
-	state, err := verifyFrom(ctx, newChainState(), newCanonicalDigester(), func() (*runtimeEvent, bool, error) {
-		if position == len(events) {
-			return nil, false, nil
-		}
-		position++
-		return &events[position-1], true, nil
-	})
-	return err == nil && state.valid
 }
 
 // rowPrefix is the part of a row digest kept in a generation's index.
