@@ -41,6 +41,14 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 	observations := map[string]paperday.PortfolioSessionObservation{}
 	for _, session := range []string{"day", "night"} {
 		date, err := c.recovery.exchangeDate(ctx, session)
+		if err == nil {
+			if known, days, warning, ok := calendarCoverage(recoveryString(date, "calendar_known_through"), c.now()); ok {
+				state["calendar_known_through"], state["calendar_days_remaining"] = known, days
+				if warning != "" {
+					state["calendar_warning"] = warning
+				}
+			}
+		}
 		day := recoveryString(date, "trading_date")
 		if err != nil || !recoveryDate.MatchString(day) {
 			continue
@@ -115,4 +123,31 @@ func systemdTime(value string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// calendarCoverageWarningDays is how far ahead the loaded TAIFEX calendar must
+// reach before status stops warning; past known_through the Paper path fails
+// closed on an unknown year or an unverified date.
+const calendarCoverageWarningDays = 60
+
+// calendarCoverage reads the calendar coverage the Runtime reports with each
+// exchange date. It returns the known_through date, the whole days left from
+// now in Taipei, and a warning when fewer than calendarCoverageWarningDays
+// remain. An absent or malformed value yields ok=false and no claim.
+func calendarCoverage(knownThrough string, now time.Time) (string, int, string, bool) {
+	if !recoveryDate.MatchString(knownThrough) {
+		return "", 0, "", false
+	}
+	known, err := time.ParseInLocation(time.DateOnly, knownThrough, paperday.Taipei())
+	if err != nil {
+		return "", 0, "", false
+	}
+	today := now.In(paperday.Taipei())
+	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, paperday.Taipei())
+	days := int(known.Sub(today).Hours() / 24)
+	warning := ""
+	if days < calendarCoverageWarningDays {
+		warning = "calendar_known_through_within_60_days"
+	}
+	return knownThrough, days, warning, true
 }

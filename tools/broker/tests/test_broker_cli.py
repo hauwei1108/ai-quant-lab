@@ -2828,5 +2828,20 @@ class BrokerCliTest(unittest.TestCase):
         self.assertFalse(result["data"]["production_accessed"])
 
 
+class PaperPolicyDefaultTests(unittest.TestCase):
+    def test_tmf_default_policy_is_the_release_bound_version(self):
+        # A Context without a policy reference must get the same TMF policy the
+        # active Paper Release binds, never an older fill or session model.
+        path = broker_cli.PAPER_POLICY_PATHS["TMF"]
+        self.assertEqual(path.name, "paper-broker-policy-tmf-1.2.0.yaml")
+        policy, loaded_path, digest = broker_cli.load_paper_policy("TMF", None)
+        self.assertEqual(loaded_path, path)
+        self.assertEqual(str(policy["version"]), "1.2.0")
+        self.assertEqual(policy["status"], "active_for_experimental_paper")
+        self.assertEqual(policy["supersedes"]["path"], "rules/paper-broker-policy-tmf-1.1.0.yaml")
+        self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(policy["supported"]["sessions"], ["day", "night"])
+
+
 if __name__ == "__main__":
     unittest.main()

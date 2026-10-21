@@ -68,9 +68,9 @@ rules/        Runtime 與 CLI 讀取的政策資料，以及安全、決策與�
 cmd/          Go CLI／Runtime 入口
 internal/     Go Runtime 與確定性核心實作（依目前程式結構為準）
 tools/        每個 Tool 的 CLI 契約與能力登錄
-workspace/    Context、交接、決策、Candidate 與必要工作 Artifact
+workspace/    Context、決策、Candidate、研究週期與必要工作 Artifact
 strategies/   Strategy Library 與 Strategy lifecycle
-reports/      人工閱讀的研究與營運報告
+reports/      本機產生的報告輸出（`reports/**` 不提交，Repository 只留 `.gitkeep`）
 docs/         架構與其他說明文件
 ```
 

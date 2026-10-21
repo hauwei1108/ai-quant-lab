@@ -20,9 +20,9 @@
 - `risk-policy-1.3.0.yaml`：Experimental Paper Context 使用的 Risk Policy（Release 綁定）。
 - `risk-policy-1.1.0.yaml`、`risk-policy-1.2.0.yaml`：`tools/risk/tests` 使用的相容性 fixture。
 - `paper-trial-risk-policy-tmf-1.0.0.yaml`：單日 Trial 線的 Risk Policy。
-- `paper-broker-policy-tmf-1.2.0.yaml`：TMF Paper Broker 政策（Release 綁定）。
-- `paper-broker-policy-tmf-1.1.0.yaml`：Context 沒有引用時 `broker.py` 的 TMF 預設，已被 1.2.0 取代。
-- `paper-broker-policy-tmf-1.0.0.yaml`：已被取代，沒有程式讀取。
+- `paper-broker-policy-tmf-1.2.0.yaml`：TMF Paper Broker 政策（Release 綁定），也是 Context 沒有引用時 `broker.py` 的 TMF 預設。
+- `paper-broker-policy-tmf-1.1.0.yaml`：已被 1.2.0 取代；1.2.0 的 `supersedes` 以 SHA 引用它，沒有程式讀取。
+- `paper-broker-policy-tmf-1.0.0.yaml`：已被取代，沒有程式讀取；1.1.0 的 `supersedes` 以路徑引用它。刪除依 `.claude/rules/trading-safety-code.md`「刪除與政策檔」另案處理。
 - `paper-broker-policy.yaml`：`broker.py` 的 TX 預設。
 
 ## 選擇器與政策

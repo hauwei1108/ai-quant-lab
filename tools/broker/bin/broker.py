@@ -113,9 +113,12 @@ ACTIVE_ORDER_STATUSES = {
 PAPER_POLICY_PATH = REPOSITORY_ROOT / "rules" / "paper-broker-policy.yaml"
 PAPER_POLICY_PATHS = {
     "TX": PAPER_POLICY_PATH,
+    # The default a Context without a policy reference gets: the same version
+    # the active Paper Release binds, so a missing reference never selects an
+    # older fill or session model than the Release itself.
     "TMF": REPOSITORY_ROOT
     / "rules"
-    / "paper-broker-policy-tmf-1.1.0.yaml",
+    / "paper-broker-policy-tmf-1.2.0.yaml",
 }
 
 

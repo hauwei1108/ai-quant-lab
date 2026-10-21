@@ -553,11 +553,14 @@ func portfolioExchangeDate(repositoryRoot, session string, now time.Time) (map[s
 	if err != nil {
 		return nil, err
 	}
+	// The calendar's coverage travels with every answer so the Host status can
+	// warn before the loaded year runs out (an unknown year fails closed).
+	coverage := map[string]any{"calendar_version": calendar.Version(), "calendar_known_through": calendar.KnownThrough().Format(time.DateOnly)}
 	day, err := calendar.ExchangeTradingDateAt(local, session)
 	if err != nil {
-		return map[string]any{"status": "closed_session", "session": session, "simulation": true, "live_effect": "none"}, nil
+		return map[string]any{"status": "closed_session", "session": session, "simulation": true, "live_effect": "none", "calendar_version": coverage["calendar_version"], "calendar_known_through": coverage["calendar_known_through"]}, nil
 	}
-	return map[string]any{"status": "resolved", "session": session, "trading_date": day.Format(time.DateOnly), "simulation": true, "live_effect": "none"}, nil
+	return map[string]any{"status": "resolved", "session": session, "trading_date": day.Format(time.DateOnly), "simulation": true, "live_effect": "none", "calendar_version": coverage["calendar_version"], "calendar_known_through": coverage["calendar_known_through"]}, nil
 }
 
 func portfolioCycleID(tradingDate string) (string, error) {

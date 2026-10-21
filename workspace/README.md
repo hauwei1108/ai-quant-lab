@@ -2,7 +2,7 @@
 
 這裡只保存仍生效或目前任務需要的共享檔案，不保存已退役 Release、QA、Paper、研究或 Runtime 歷史。
 
-- `broker/kill-switch.json`：不可繞過的持久 Kill Switch。
+- `broker/kill-switch.json`：`broker kill-switch` 寫入的本地狀態紀錄，只有該命令讀它；Paper 的緊急停止是 `cloud-operations.yml` 的 `agent-paper-deactivate`／`agent-paper-safe-close`。
 - `decisions/`：仍具架構或安全效力的重大決定。
 - `templates/`：只保留仍被活動流程（CLI 契約、測試或 `.claude/skills`）引用的工作產物格式；沒有引用的範本直接刪除。
 - `data/`、`logs/`：Tool 可重建的本機資料與日誌；內容不提交 Git。

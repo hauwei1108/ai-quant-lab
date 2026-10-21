@@ -66,7 +66,7 @@ Dispatch 前依 tracked diff 分類；分類邏輯不塞進 Workflow。
 2. `cloud-runtime.yml` 只建置指定的 runtime 或 dashboard 映像（host-control 只建置 Host 程式包）並掃描 child digest，不部署。要發布時另 dispatch `cloud-deploy.yml`，明確給已驗證的 digest 與 `development`、`dashboard` 或 `paper` 目標。一般 push 不發布；省略目標不能預設為 Paper。
 3. Development 與 Dashboard 只變更自己的版本與程序，失敗時恢復原目標，並核對 Paper 的 image、Context、timers、Broker 與 Live 狀態不變。它們不需要 Paper 暫停、Broker 驗證或交易週期。
 4. Paper 先做隔離候選的 Runtime health，再取得 Paper 發布鎖，執行真實 Shioaji 唯讀驗證與 Paper exact-digest health。這項健康檢查不代替指定策略的完整安全驗證。Paper 發布不替換 Development。
-5. Portfolio Paper 的新 Release 走 `paper-release.yml`：`expected_sha` 必須是 main 上的精確 commit，流程依序是 `paper-switch-check`、`status`、建置、`paper-daily-prepare`、`paper-daily-migrate`、`status`。
+5. Portfolio Paper 的新 Release 走 `paper-release.yml`：`expected_sha` 必須是 main 上的精確 commit，流程依序是 `paper-switch-check`、`status`、建置、`paper-daily-prepare`、`paper-daily-migrate`、`status`。`paper-daily-migrate` 成功後，依最後一次 `status` 更新 `workspace/releases/paper-current.yaml`（release_id、image digest、Host bundle SHA、source SHA、prepare／migrate 時間與 workflow run）並 commit、push；主機側 `workspace/automation/runtime-control/` 是工作副本，不進 Git。
 6. 失敗時確認 Workflow 與 SSM 的實際退出碼，分辨已安全回復、仍在執行與終態不明。只有已知回復完成，才宣稱舊 Paper exact digest healthy；終態不明時核對 Gate 與 pending，改用固定恢復入口（`paper-release-recover`，`object_key` 為原 pending 的 exact digest），不能因 Workflow 結束就重送。
 
 失敗後的重試規則（不盲目重新部署）以 `.claude/rules/deploy-ci.md` 為準。

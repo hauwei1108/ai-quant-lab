@@ -72,6 +72,8 @@ effort: xhigh
 3. 已實際啟動
 4. 完整交易日已完成
 
+`paper-daily-migrate` 成功並以 `status` 核對後，更新 `workspace/releases/paper-current.yaml` 並 commit、push（欄位與來源見 `deploy` skill「發布流程」第 5 點）；它只是指標，不是權限，也不取代 `paper-status`。
+
 ## Paper 權限邊界
 
 - Agent 可自主啟用、暫停、替換與淘汰 Experimental Paper 策略，以及跨 Session 持倉的條件，以 `rules/strategy-lifecycle.md` 為準；跨 Session 自主權不是通用豁免，缺少該策略版本的跨 Session 規則與證據時維持原歸零邊界。擴大商品、Session、硬上限、Paper／Live 權限屬 Owner 決定（`rules/decision-change-control.md`）。

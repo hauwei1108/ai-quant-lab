@@ -30,7 +30,7 @@ paths:
 - Connector 輸入在送出前被正式 Schema 拒絕時，必須再次確認同一 Alert 沒有 Receipt，之後只可更正一次。
 - Connector 已接受、結果不明或更正後仍失敗時，不得盲目重寄；必須保留 Outbox，也不得宣稱已送達。
 - 正式告警是 Go 控制面寫入 Runtime SQLite 的去識別 Alert 加上 AWS CloudWatch／SNS 投遞，不得依賴本機 Credential Store、Agent 或 Connector。Connector 的送達不能冒充正式的獨立告警證據。
-- 活動 Investment Mandate 2.0.1 的 `notification_policy` 中，`normal_activity_codex_report` 與 `connector_failure_fallback` 的 `Codex` 指互動式開發 session（現為 Claude Code）的對話回報，不是另一條投遞管道；正式後備仍是 Report CLI 的 outbox（`workspace/notifications/outbox`）。Mandate 綁定 SHA，不原地修改，下一版再改名。
+- 活動 Investment Mandate 2.0.2 的 `notification_policy` 以 `normal_activity_interactive_session_report` 與 `connector_failure_fallback` 的 `interactive_development_session` 指互動式開發 session（現為 Claude Code）的對話回報，不是另一條投遞管道；正式後備仍是 Report CLI 的 outbox（`workspace/notifications/outbox`）。2.0.1 中同義的 `Codex` 字樣只留在歷史版本。
 
 ## Operational QA 證據
 

@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-25
+updated_at: 2026-10-21
 tools:
   market:
     contract: tools/market/CLI.md
@@ -2001,7 +2001,9 @@ tools:
       reconciliation_overwrite: forbidden
       identifiers_redacted: true
     safety_control:
-      kill_switch: active
+      kill_switch: local_state_only_not_enforced
+      kill_switch_readers: broker_kill_switch_command_only
+      emergency_stop: cloud-operations agent-paper-deactivate or agent-paper-safe-close (Recovery Gate)
       persisted: true
       fail_closed_when_missing: true
       deactivation_command: not_implemented

@@ -165,10 +165,11 @@ Dashboard binary. The fixed mode, Google owner-only authentication and GET-only
 same-origin API remain enforced in Go. The five pages share one explicit
 TypeScript/Go fixture contract; no browser-side financial ledger is maintained.
 
-The Docker runner mounts Paper runtime/operation databases read-only. Operation
-Log writers retain SQLite WAL/SHM files using PERSIST_WAL so a read-only mount
-can query after the last writer closes. Checkpointing and append-only evidence
-remain unchanged; the reader does not mark a changing database immutable.
+The Docker runner mounts Paper runtime/operation databases read-only. The
+Runtime and Operation Log writers run SQLite in WAL mode; a read-only mount can
+query while the WAL shared-memory sidecar exists, which the probe below ensures.
+Checkpointing and append-only evidence remain unchanged; the reader does not
+mark a changing database immutable.
 Before the Dashboard starts, the runner performs one mode=ro schema probe inside
 the writable Paper container so SQLite can establish the live Runtime WAL shared
 memory sidecar. The Dashboard itself still receives only the read-only mount;

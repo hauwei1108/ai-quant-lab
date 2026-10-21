@@ -10,7 +10,7 @@ Owner 個人的台指期量化交易平台：Go Runtime 在 AWS，Python CLI 在
 - Broker Tool 是唯一券商出口；不得直接呼叫 Shioaji SDK、未登錄 API 或資料庫。
 - 委託狀態不明時只做 Status 與 Reconcile，不得重送。
 - Live 預設關閉。首次 Live 與實際入金只由 Owner 親自操作（guard 拒絕 Live promotion）；提高硬上限與重大異常後重啟需要 Owner 明確批准，執行時另經 guard／settings 確認。
-- 取消、停損、降低部位、歸零、Snapshot、Reconcile、Kill Switch 不等待任何規劃、審查、Git、通知或本檔其他規定。
+- 取消、停損、降低部位、歸零、Snapshot、Reconcile、緊急停止（cloud-operations 的 agent-paper-deactivate／agent-paper-safe-close）不等待任何規劃、審查、Git、通知或本檔其他規定。
 - 秘密不得輸出、記錄、提交或寫入記憶；不建立、不讀取 `.env`。外洩只能由 Owner 撤銷重發（細則：`rules/security.md`）。
 - 沒有活動 Task Context 時，投資、Paper、Live 工作一律 fail closed；Research、Shadow、Paper、Live 不得混用。
 - 上述規則由 Runtime 程式碼與 `.claude/hooks/guard.py` 強制。被拒時改走安全路徑（Status／Reconcile、降低風險、問 Owner），不得找繞道。
