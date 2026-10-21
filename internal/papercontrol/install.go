@@ -67,7 +67,12 @@ type installBuild struct {
 	Files          map[string]string `json:"files"`
 }
 
-var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+// bootSecretsUnit refreshes the tmpfs secrets before docker and the Host Broker
+// start after a reboot. It is enabled (never started) by the bundle install so
+// it only ever runs at boot, and disabled again when a rollback removes it.
+const bootSecretsUnit = "aiql-boot-secrets.service"
+
+var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
 var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
@@ -670,6 +675,13 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			return fail("install_file_terminal_mismatch")
 		}
 	}
+	if desired, ok := intent.Desired["/etc/systemd/system/"+bootSecretsUnit]; ok && desired.Present {
+		// Enabled for the next boot only; starting it now would re-fetch secrets
+		// under an install that may still be rolled back.
+		if _, err := i.deployment.call(ctx, []string{"systemctl", "enable", bootSecretsUnit}, nil, "install_boot_unit_enable_failed", false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 func (i *Installer) stored(intent installIntent, item installFile) ([]byte, error) {
@@ -765,6 +777,11 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 	}
 	if _, err := i.deployment.call(ctx, []string{"systemctl", "daemon-reload"}, nil, "install_rollback_reload_failed", false); err != nil {
 		return err
+	}
+	if before, tracked := intent.Before["/etc/systemd/system/"+bootSecretsUnit]; tracked && !before.Present {
+		if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", bootSecretsUnit}, nil, "install_rollback_boot_unit_failed", false); err != nil {
+			return err
+		}
 	}
 	if err := i.finishTimers(ctx, intent, false); err != nil {
 		return err

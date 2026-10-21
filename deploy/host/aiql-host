@@ -5,6 +5,9 @@ LOG_GROUP="/$PROJECT_NAME/runtime"
 SECRET_PREFIX="/$PROJECT_NAME"
 RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
 CONTROL_LOCK="/var/lib/aiql-host/control.lock"
+# Held by the Go trading tick (aiql-agent-paper) for the whole minute of work,
+# including the docker exec order steps; heal_paper must not restart under it.
+PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"
 HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
 acquire_control_lock() {
   # Reuse only an actual inherited descriptor for this exact lock inode.
@@ -382,9 +385,42 @@ heal_paper() {
     echo "Paper is already healthy; heal skipped" >&2
     return 0
   fi
+  # The trading tick holds this lock from its first docker exec to its last.
+  # Restarting the Broker and the container under it would turn an in-flight
+  # order step into an unknown terminal, so heal yields to the tick and the
+  # next watchdog run retries; the lock stays held through wait_healthy.
+  exec 8>"$PORTFOLIO_RUNTIME_LOCK"
+  if ! flock -x -n 8; then
+    echo "the Paper trading tick holds the runtime lock; heal deferred to the next watchdog run" >&2
+    return 0
+  fi
   systemctl restart aiql-host-broker.service
   docker restart "$paper_container" >/dev/null
   wait_healthy paper
+}
+
+# Boot-time repopulation of the tmpfs secrets that the Paper container bind
+# mounts (FINMIND_TOKEN) and the Host Broker gateway reads per request (the two
+# Shioaji keys). Releases fetch the same files; after a reboot nothing else
+# does, and a container with --restart unless-stopped cannot start while its
+# bind mount source is missing. This never changes an image, a timer or a Gate.
+refresh_secrets() {
+  local attempt
+  if ! test -s /srv/aiql/deployments/paper.current; then
+    echo "no Paper release is installed; no secret to refresh" >&2
+    return 0
+  fi
+  for attempt in 1 2 3 4 5; do
+    if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN \
+      && fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker \
+      && fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker; then
+      echo "runtime secrets refreshed into tmpfs"
+      return 0
+    fi
+    sleep $((attempt * 5))
+  done
+  echo "runtime secrets could not be refreshed after 5 attempts; Paper stays fail closed until a release or a manual refresh-secrets" >&2
+  return 1
 }
 
 install_agent_paper_host_control() {
@@ -1003,7 +1039,7 @@ stage_live_from_paper() {
 action="$1"
 shift
 case "$action" in
-  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper|apply-paper-image|apply-paper-configuration) ;;
+  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper|apply-paper-image|apply-paper-configuration|refresh-secrets) ;;
   run-tool|release-development|sync-data|upload-artifact)
     exec 9>/var/lib/aiql-host/development-control.lock
     flock -x 9
@@ -1124,6 +1160,13 @@ case "$action" in
     # an existing Recovery Gate before this runs.
     test "$#" -eq 0 || { echo "usage: aiql-host heal-paper" >&2; exit 2; }
     heal_paper
+    ;;
+  refresh-secrets)
+    # Runs from aiql-boot-secrets.service before docker and the Host Broker
+    # start; it takes no control lock and ignores a Recovery Gate because it
+    # only rewrites the tmpfs secret files, never a Gate, timer or image.
+    test "$#" -eq 0 || { echo "usage: aiql-host refresh-secrets" >&2; exit 2; }
+    refresh_secrets
     ;;
   recover-agent-paper-context)
     test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }

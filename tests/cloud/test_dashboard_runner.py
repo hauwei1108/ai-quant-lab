@@ -97,6 +97,20 @@ class DashboardRunnerBehaviour(unittest.TestCase):
         self.assertIn("AIQL_DASHBOARD_CONFIGURATION=available", run["args"])
         self.assertNotIn("broker", " ".join(run["args"]))
 
+    def test_dashboard_runs_on_a_bridge_network_publishing_only_loopback(self):
+        result, observed = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (run,) = self.calls(observed, "docker", "run")
+        args = run["args"]
+        # host networking would bypass the instance metadata hop limit and expose
+        # the instance role to an internet-facing process.
+        self.assertEqual(args[args.index("--network") + 1], "bridge")
+        self.assertNotIn("host", [args[i + 1] for i, arg in enumerate(args) if arg == "--network"])
+        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg in ("--publish", "-p")], ["127.0.0.1:8088:8088"])
+        self.assertIn("AIQL_DASHBOARD_LISTEN=0.0.0.0:8088", args)
+        source = (ROOT / "deploy/host/aiql-dashboard-paper-run").read_text(encoding="utf-8")
+        self.assertNotIn("--network host", source)
+
     def test_go_memory_limit_stays_below_the_container_memory_limit(self):
         result, observed = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

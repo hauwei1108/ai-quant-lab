@@ -98,7 +98,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 		path, _ := p.i.target(target)
 		p.write(path, []byte("old-program-or-config\n"))
 	}
-	for _, name := range append(deploymentUnitFiles(), "aiql-watchdog.service", "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer") {
+	for _, name := range append(deploymentUnitFiles(), "aiql-watchdog.service", "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", bootSecretsUnit) {
 		path, _ := p.i.target("/etc/systemd/system/" + name)
 		p.write(path, []byte("[Unit]\nDescription=old "+name+"\n"))
 	}

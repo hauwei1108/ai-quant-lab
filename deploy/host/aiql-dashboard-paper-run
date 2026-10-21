@@ -82,11 +82,15 @@ if ! secret=$(aws secretsmanager get-secret-value \
   echo "aiql-dashboard-runner: reading the OAuth secret failed" >&2
   exit 1
 fi
+# A bridge network keeps the instance metadata hop limit (1) effective for this
+# internet-facing process, so a compromised Dashboard cannot read the instance
+# role's credentials; only loopback 8088 is published for cloudflared.
 printf '%s' "$secret" |
   docker run --rm --interactive \
     --entrypoint /opt/aiql/bin/aiql-dashboard \
     --name aiql-dashboard-paper \
-    --network host \
+    --network bridge \
+    --publish 127.0.0.1:8088:8088 \
     --user 10001:10001 \
     --read-only \
     --cap-drop ALL \
@@ -97,7 +101,7 @@ printf '%s' "$secret" |
     --env GOMEMLIMIT=192MiB \
     --env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true \
     --env AIQL_DASHBOARD_MODE=paper \
-    --env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088 \
+    --env AIQL_DASHBOARD_LISTEN=0.0.0.0:8088 \
     --env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com \
     --env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3 \
     --env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3 \

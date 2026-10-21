@@ -175,26 +175,32 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("aiql-agent-paper", heal)
         bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
         image = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/aiql@sha256:" + "a" * 64
-        restart = ["systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
-        cases = ((image, "running unhealthy", restart), (image, "running healthy", []), ("other@sha256:" + "b" * 64, "running unhealthy", []), ("", "", []))
-        for running, state, expected in cases:
-            with self.subTest(running=running, state=state), tempfile.TemporaryDirectory() as temporary:
+        # heal first takes the trading tick's runtime lock without waiting; a held
+        # lock (the tick is mid-work, possibly inside an order step) defers heal.
+        restart = ["flock -x -n 8", "systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
+        cases = ((image, "running unhealthy", "", restart), (image, "running unhealthy", "held", ["flock -x -n 8"]), (image, "running healthy", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", []), ("", "", "", []))
+        for running, state, lock_held, expected in cases:
+            with self.subTest(running=running, state=state, lock_held=lock_held), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
                 (root / "deployments").mkdir()
                 (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
-                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"\n'
+                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"\n'
                 script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
+                script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
                 script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
                 script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; case "$3" in *State.Status*) echo "$STATE" ;; *) echo "$RUNNING" ;; esac; else echo "docker $*" >>"$TRACE"; fi; }\n'
                 script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; }\nwait_healthy() { echo "wait_healthy $*" >>"$TRACE"; }\n'
+                script += 'flock() { echo "flock $*" >>"$TRACE"; test -z "$LOCK_HELD"; }\n'
                 script += heal.replace("/srv/aiql/", root.as_posix() + "/") + "\nheal_paper\n"
                 path = root / "heal.sh"
                 path.write_text(script, encoding="utf-8", newline="\n")
                 trace = root / "trace.txt"
-                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state], capture_output=True, text=True, timeout=10)
+                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held], capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
                 self.assertEqual(calls, expected)
+        self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)
+        self.assertIn('"portfolio-runtime.lock"', (ROOT / "internal/papercontrol/controller.go").read_text(encoding="utf-8"))
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
@@ -615,7 +621,11 @@ sleep() { return 0; }
         self.assertIn("SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth", runner)
         self.assertIn("--env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true", runner)
         self.assertIn("--env AIQL_DASHBOARD_MODE=paper", runner)
-        self.assertIn("--env AIQL_DASHBOARD_LISTEN=127.0.0.1:8088", runner)
+        # Bridge networking keeps the IMDS hop limit effective for the internet-facing
+        # Dashboard; only loopback 8088 is published on the Host for cloudflared.
+        self.assertIn("--env AIQL_DASHBOARD_LISTEN=0.0.0.0:8088", runner)
+        self.assertIn("--network bridge", runner)
+        self.assertIn("--publish 127.0.0.1:8088:8088", runner)
         self.assertIn("--env AIQL_DASHBOARD_PUBLIC_URL=https://paper.aiquantstack.com", runner)
         self.assertIn("--env AIQL_DASHBOARD_RUNTIME_DB=/var/lib/aiql/runtime.sqlite3", runner)
         self.assertIn("--env AIQL_DASHBOARD_OPERATION_LOG_DB=/var/lib/aiql/operation-log.sqlite3", runner)
@@ -627,8 +637,8 @@ sleep() { return 0; }
         self.assertIn('/usr/local/bin/aiql-host container-name paper', runner)
         self.assertIn('sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)', runner)
         self.assertLess(runner.index('sqlite3.connect'), runner.index('aws secretsmanager get-secret-value'))
-        self.assertIn("--network host", runner)
-        self.assertNotIn("0.0.0.0:8088", runner)
+        self.assertNotIn("--network host", runner)
+        self.assertNotIn("0.0.0.0:8088:8088", runner)
         self.assertNotIn("google_client_secret", runner)
         self.assertIn("ExecStart=/usr/local/bin/aiql-dashboard-paper-run", unit)
         self.assertIn("After=docker.service network-online.target cloudflared.service", unit)
