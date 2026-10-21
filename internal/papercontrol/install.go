@@ -706,10 +706,19 @@ func (i *Installer) finishTimers(ctx context.Context, intent installIntent, succ
 		}
 		if !success {
 			// A unit that did not exist before this install has just been removed by
-			// the rollback: nothing is left to restore, and systemd refuses to act on
-			// a unit whose file is gone.
+			// the rollback, which disabled and stopped it while the file still
+			// existed. systemd refuses to act on a unit whose file is gone, so the
+			// restore is verified instead of repeated: a unit still running from the
+			// deleted file is a failed rollback, never a restored host.
 			if before, tracked := intent.Before["/etc/systemd/system/"+name]; tracked && !before.Present {
 				if target, _ := i.target("/etc/systemd/system/" + name); !recoveryExists(target) {
+					states, err := i.units(ctx, []string{name})
+					if err != nil {
+						return err
+					}
+					if active := states[name]["ActiveState"]; active != "inactive" && active != "failed" && active != "" {
+						return fail("install_timer_restore_failed")
+					}
 					continue
 				}
 			}
@@ -764,15 +773,19 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 		}
 	}
 	// Units that did not exist before this install are removed by the loop
-	// below. systemd refuses to disable a unit whose file is gone, so any
-	// enablement they gained is dropped while the staged files still exist.
+	// below. systemd refuses to act on a unit whose file is gone, so any
+	// enablement or activity they gained (apply starts the infrastructure
+	// units on success, and a later known failure still rolls back) is undone
+	// while the staged files still exist.
 	for _, path := range installSorted(intent.Before) {
 		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") {
 			continue
 		}
 		if target, _ := i.target(path); recoveryExists(target) {
-			if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", filepath.Base(path)}, nil, "install_rollback_unit_disable_failed", false); err != nil {
-				return err
+			for _, verb := range []string{"disable", "stop"} {
+				if _, err := i.deployment.call(ctx, []string{"systemctl", verb, filepath.Base(path)}, nil, "install_rollback_unit_disable_failed", false); err != nil {
+					return err
+				}
 			}
 		}
 	}
