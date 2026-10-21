@@ -19,7 +19,9 @@ package dashboard
 //     trusted row of a later cycle) has no day-lane lot and no pending order;
 //     a later cycle has trusted rows; the finalize deadline has passed; and
 //     no other program traded that day.
-//  10. unknown: anything else (day_not_closed).
+//  10. unknown: the first three conditions hold but another program traded
+//     that day (non_portfolio_trading_evidence); anything else
+//     (day_not_closed).
 
 type dayEvidence string
 
@@ -39,6 +41,7 @@ const (
 	reasonLedgerUntrusted     = "ledger_untrusted"
 	reasonExitConflict        = "exit_attribution_conflict"
 	reasonDayNotClosed        = "day_not_closed"
+	reasonNonPortfolioTrading = "non_portfolio_trading_evidence"
 	reasonCalendarUnavailable = "calendar_unavailable"
 )
 
@@ -111,15 +114,19 @@ func (s evidenceSnapshot) classifyDay(day calendarDay) dayClass {
 		class.evidence = dayInProgress
 		return class
 	}
-	if s.provenFlat(date) && fold.maxCycleDay > date && !s.now.Before(deadline) && !s.nonPortfolioEvidence(date) {
-		if fold.days[date] == nil {
-			class.evidence = dayIdleFlat
-		} else {
-			class.evidence = dayProvenWithoutMarker
-		}
-		return class
+	// Owner condition 4 is checked last: it may load the day's evidence.
+	if !s.provenFlat(date) || fold.maxCycleDay <= date || s.now.Before(deadline) {
+		return unknown(reasonDayNotClosed)
 	}
-	return unknown(reasonDayNotClosed)
+	if s.nonPortfolioEvidence(date) {
+		return unknown(reasonNonPortfolioTrading)
+	}
+	if fold.days[date] == nil {
+		class.evidence = dayIdleFlat
+	} else {
+		class.evidence = dayProvenWithoutMarker
+	}
+	return class
 }
 
 // provenFlat is Owner condition (i): the book had no day-lane lot and no
@@ -182,9 +189,11 @@ func dayMessage(class dayClass) string {
 	case dayClosed:
 		return "交易日已收盤結算"
 	case dayIdleFlat:
-		return "帳本證明當日沒有部位與交易"
+		// Owner condition 1 checks only the day lane: a multi-day lot may be
+		// held through the day.
+		return "帳本證明當日沒有交易，也沒有日內部位或待處理委託"
 	case dayProvenWithoutMarker:
-		return "缺收盤結算標記，但帳本證明當日已空手"
+		return "缺收盤結算標記，但帳本證明當日收盤時沒有日內部位或待處理委託"
 	case dayInProgress:
 		return "交易日進行中"
 	case dayPreLedger:
@@ -203,6 +212,8 @@ func dayMessage(class dayClass) string {
 		return "平倉的交易日歸屬互相矛盾，無法確認當日損益"
 	case reasonCalendarUnavailable:
 		return "缺少交易日曆，無法確認當日損益"
+	case reasonNonPortfolioTrading:
+		return "當日有模型帳本以外的 Paper 交易證據，無法確認當日損益"
 	}
 	return "交易日尚未結算，無法確認當日損益"
 }

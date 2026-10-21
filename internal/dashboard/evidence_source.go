@@ -51,9 +51,10 @@ type evidenceSource interface {
 	// dayResultDate is the trading date the cycle's latest agent day result
 	// declares ("" when none).
 	dayResultDate(cycleID string) string
-	// sessionRows counts the accepted paper-day.session Operation Log rows of
-	// a trading_date value; known is false when the source does not hold the
-	// rows of that date.
+	// sessionRows counts the paper-day.session Operation Log rows of a
+	// trading_date value, accepted or not (a malformed row still shows a
+	// session ran); known is false when the source does not hold the rows of
+	// that date.
 	sessionRows(date string) (rows int, known bool)
 	// tailSequence is the last Runtime row's sequence (0 without rows).
 	tailSequence() int64

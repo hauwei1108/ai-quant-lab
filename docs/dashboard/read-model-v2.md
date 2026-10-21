@@ -94,16 +94,19 @@ fresh by the trading_date column.
 
 The 200k model account (Paper only) is the Portfolio ledger: the
 `tmf-paper-portfolio` ledger rows of the Runtime store. Every row is replayed in
-sequence through the same transitions the writer uses (`multidaypaper`) and
-the writer's checks are repeated: revision continuity, schedule and cycle,
-reason, the field changes each transition may make, pending orders, the
-resulting state and the pending order must equal what the row recorded, and a
-reused SnapshotID must name the same snapshot (the last 256 are remembered).
-The first row that fails, or the first break of the Runtime hash chain, is the
-trust cutoff: rows from it on are not used, `integrity.ledger` is `untrusted`
-with `untrusted_from_sequence` and `reason`, and every trading day from the
-cutoff's day on is unknown. A verified chain without a trusted revision 1 is
-`unavailable`. Live has no model ledger.
+sequence through the same transitions the writer uses (`multidaypaper`) and the
+writer's checks are repeated: revision continuity, schedule and cycle, reason,
+the field changes each transition may make, pending orders, the resulting state
+and the pending order must equal what the row recorded, and a reused SnapshotID
+must name the same snapshot (the last 256 are remembered). The first row that
+fails, or the first break of the Runtime hash chain, is the trust cutoff: rows
+from it on are not used, `integrity.ledger` is `untrusted` with
+`untrusted_from_sequence` and `reason`, and every trading day from the cutoff's
+day on is unknown. The cutoff's day is the failing row's cycle day, except that
+it is never later than the last trusted row's day: the failing row's own cycle
+is not verified, so it may belong to that day, which then cannot be shown
+finished (a chain break uses the last trusted row's day too). A verified chain
+without a trusted revision 1 is `unavailable`. Live has no model ledger.
 
 `integrity` (every meta) holds `chain` (verified or untrusted; unavailable only
 on /status when no verified generation could be read), `ledger` (verified,
@@ -181,10 +184,15 @@ complete, partial, unknown, unavailable or empty.
 Performance is counted per trading day by the Owner day rules
 (`workspace/decisions/2026-10-20-dashboard-performance-day-rules.md`). Each
 daily point has `day_evidence`: closed (end-of-day marker), idle_flat or
-proven_without_marker (no marker, but the ledger proves the day flat and no
-other program traded), in_progress (today before its finalize deadline,
-close + 75 minutes), unknown (with `unknown_reason`), pre_ledger (before the
-model ledger's first row; not performance) or future. Only closed Portfolio
+proven_without_marker (no marker, but the ledger proves no day-lane lot and
+no pending order at the end of the day, a later cycle has rows, the finalize
+deadline has passed and no other program traded; a multi-day lot may be
+held), in_progress (today before its finalize deadline, close + 75 minutes),
+unknown (with `unknown_reason`: non_portfolio_trading_evidence when only the
+other-program condition fails, day_not_closed for the other conditions),
+pre_ledger (before the model ledger's first row; not performance) or future.
+A paper-day.session Operation Log row counts as other-program evidence even
+when its timestamp or details cannot be read. Only closed Portfolio
 round trips on known days count. From the first unknown day on, cumulative
 values are null and later known days are partial; window metrics cover the
 known prefix (`known_through_trading_date`, `first_unknown_trading_date`).
@@ -220,30 +228,35 @@ a verified chain, and Live, are `unavailable`. Lots come only from the ledger
 state. The account's unrealized P&L is the latest verified snapshot recorded
 after the last change of the book: model equity − 200,000 − realized, with
 `unrealized_status` known (at most 180 seconds old, in a session), zero_flat,
-last_session_mark (outside every session), stale or unknown (pending order, no
-snapshot, no calendar). Per-lot marks are not persisted: one lot takes the
-account value, lots of one contract and side share the solved mark, any other
-book is null (`per_lot_mark_not_persisted`).
+last_session_mark (outside every session, when the inner poll windows from the
+snapshot to now miss at most 180 seconds: the equity route's trailing-gap rule),
+stale or unknown (pending order, no snapshot, no calendar). A past day's mark is
+checked the same way against that day's day session close. Per-lot marks are not
+persisted: one lot takes the account value, lots of one contract and side share
+the solved mark, any other book is null (`per_lot_mark_not_persisted`).
 
-/portfolio/equity (`range` as history, `from`/`to` for custom, `max_points` 50 to
-2000, default 500) is the model account's equity: `verified_snapshot` points
+/portfolio/equity (`range` as history, `from`/`to` for custom, `max_points` 50
+to 2000, default 500) is the model account's equity: `verified_snapshot` points
 (each verified, reconciled snapshot a trusted row records, once) and
 `flat_realized` points (floor(200,000 + realized) after a row that leaves the
 book flat), unexposed runs of equal value kept as their two ends. The window is
 the time of its cycles (from the night open before its first trading day to
 15:00 of its last); `all` runs from the ledger start. While exposed, points more
-than 180 seconds apart are a gap; a gap overlapping the inner poll windows (day
-08:50-13:40, night 15:03-04:47, pinned inside the Paper plan's polls) by more
-than 180 seconds is missed: a null `gap` point, `missed_gap_count`, and the
-drawdown is a `lower_bound`; other unobserved exposed time is
-`scheduled_unobserved_seconds`. An exposed end is a trailing gap (end_status
-stale, or last_session_mark outside the poll windows; current drawdown null),
-and an untrusted ledger always ends in a missed gap. The high water runs since
-the ledger start; the window drawdown restarts at the window's first point. The
-summary is computed at full resolution; points are downsampled deterministically
-to exact source values (missed gaps, segment ends, peak, trough and the deepest
-drawdown with its high water kept, then M4-with-drawdown buckets;
-`budget_raised` or `daily_fallback` when the kept points exceed the request).
+than 180 seconds apart are a gap, and so is the stretch from the window start to
+its first point when the book was exposed across it; a gap overlapping the inner
+poll windows (day 08:50-13:40, night 15:03-04:47, pinned inside the Paper plan's
+polls) by more than 180 seconds is missed: a null `gap` point,
+`missed_gap_count`, and the drawdown is a `lower_bound`; other unobserved
+exposed time is `scheduled_unobserved_seconds`. An exposed end is a trailing gap
+(end_status stale, or last_session_mark outside the poll windows; current
+drawdown null), and an untrusted ledger always ends in a missed gap. The high
+water runs since the ledger start; the window drawdown restarts at the window's
+first point. The summary is computed at full resolution; points are downsampled
+deterministically to exact source values (missed gaps, segment ends, peak,
+trough and the deepest drawdown since the ledger start and in the window with
+their high waters kept, then M4-with-drawdown buckets; `budget_raised` or
+`daily_fallback` when the kept points exceed the request; the daily fallback
+still keeps the peak, trough and drawdown points).
 
 /status always answers, also while the Runtime store is closed: the clock
 (current cycle trading day and session from the calendars), the release the
@@ -254,7 +267,9 @@ shown), the ledger's trust state, the latest run of each paper-portfolio.* and
 paper-day.* command (started_without_terminal by sequence; for Portfolio
 commands `last_outcome` from the trusted ledger actions and Risk rejections of
 its cycle in its run window, `no_action` only after a clean exit on fresh,
-verified evidence), the latest 20 alerts (never their payload) and the
+verified evidence), the latest 20 alerts (never their payload; an alert,
+release or schedule identifier outside the colon-free identifier pattern, such
+as an ARN, is null) and the
 Evidence cache (state, tails, retained bytes against the budgets, revalidation
 passes). It never starts a cold build: it waits at most 2 seconds for a fresh
 generation, then reports the current one as `unverified`. Host state and the
@@ -269,7 +284,8 @@ most 50,000 sequences a page (`scan_truncated`, partial, and
 (`omitted_size`); the rest pass the Host uploader's allowlist without the free
 text rationale (`details_dropped_keys`, `details_redacted` for a writer-redacted
 value). `completeness` is always unknown: the writer drops rows when its queue
-is full.
+is full, so a read page is `partial` (never complete or empty, also without
+rows) with `logs.completeness` in `unknown_fields`.
 
 ## Strategy research
 

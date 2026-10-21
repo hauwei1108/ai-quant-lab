@@ -24,6 +24,7 @@ export interface DashboardContractFixture {
   historical_strategies: HistoricalStrategiesResponse;
   historical_operations: HistoricalOperationsResponse;
   portfolio_positions: PortfolioPositionsResponse;
+  portfolio_positions_cases: PortfolioPositionsResponse[];
   portfolio_equity: PortfolioEquityResponse;
   status: StatusResponse;
   logs: LogsResponse;
@@ -832,6 +833,7 @@ export function assertDashboardContractFixture(
   strategies(required(fixture, "historical_strategies", "fixture"));
   operations(required(fixture, "historical_operations", "fixture"));
   portfolioPositions(required(fixture, "portfolio_positions", "fixture"));
+  arrayOf(required(fixture, "portfolio_positions_cases", "fixture"), "fixture.portfolio_positions_cases", (value) => portfolioPositions(value));
   portfolioEquity(required(fixture, "portfolio_equity", "fixture"));
   status(required(fixture, "status", "fixture"));
   logs(required(fixture, "logs", "fixture"));

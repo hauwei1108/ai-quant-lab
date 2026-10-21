@@ -196,8 +196,10 @@ export function loadPortfolioPositions(signal?: AbortSignal): Promise<PortfolioP
   return fetchJSON<PortfolioPositionsResponse>("/portfolio/positions", signal, assertPortfolioPositionsResponse);
 }
 
-export function loadPortfolioEquity(range: HistoryRange, maxPoints = 500, signal?: AbortSignal): Promise<PortfolioEquityResponse> {
-  const params = new URLSearchParams({ range, max_points: String(maxPoints) });
+// A custom range needs both dates (Go answers 400 without them), like the history loaders.
+export function loadPortfolioEquity(range: HistoryRange, from?: string, to?: string, maxPoints = 500, signal?: AbortSignal): Promise<PortfolioEquityResponse> {
+  const params = new URLSearchParams(queryForRange(range, from, to));
+  params.set("max_points", String(maxPoints));
   return fetchJSON<PortfolioEquityResponse>(`/portfolio/equity?${params.toString()}`, signal, assertPortfolioEquityResponse);
 }
 

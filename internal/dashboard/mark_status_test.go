@@ -34,6 +34,16 @@ func TestMarkStatus(t *testing.T) {
 		"between_sessions":     {at(21, 14, 30), &set, 1, false, snapshot(at(21, 13, 40)), markLastSessionMark},
 		"saturday_morning":     {at(19, 6, 0), &set, 1, false, snapshot(at(19, 4, 59)), markLastSessionMark},
 		"weekend":              {at(20, 12, 0), &set, 1, false, snapshot(at(19, 4, 59)), markLastSessionMark},
+		"closing_poll":         {at(21, 13, 46), &set, 1, false, snapshot(at(21, 13, 38)), markLastSessionMark},
+		// A mark that went stale in the session stays stale once it closes:
+		// the polls from 09:30 to the close are missing.
+		"stale_before_close_stays_stale_after_close": {at(21, 13, 46), &set, 1, false, snapshot(at(21, 9, 30)), markStale},
+		"stale_night_over_weekend":                   {at(20, 12, 0), &set, 1, false, snapshot(at(18, 23, 0)), markStale},
+		"stale_day_before_night":                     {at(21, 14, 30), &set, 1, false, snapshot(at(21, 13, 30)), markStale},
+		"no_calendar_outside_sessions":               {at(21, 14, 30), &calendarSet{}, 1, false, snapshot(at(21, 13, 40)), markUnknown},
+	}
+	if got := markStatus(at(21, 13, 30), &set, 1, false, snapshot(at(21, 9, 30))); got != markStale {
+		t.Fatalf("a stale mark in the session: %s", got)
 	}
 	for name, test := range cases {
 		if got := markStatus(test.now, test.calendar, test.lots, test.pending, test.snapshot); got != test.want {
@@ -49,6 +59,14 @@ func TestMarkStatus(t *testing.T) {
 	}
 	if got := markForDate("2026-09-18", "2026-09-21", at(21, 10, 0), &set, 1, true, held); got != markUnknown {
 		t.Fatalf("a past day with a pending order: %s", got)
+	}
+	// A past day's mark is its day session close: a snapshot from earlier in
+	// that session, or from an earlier day, is stale.
+	if got := markForDate("2026-09-18", "2026-09-21", at(21, 10, 0), &set, 1, false, snapshot(at(18, 9, 30))); got != markStale {
+		t.Fatalf("a past day's mark taken hours before its close: %s", got)
+	}
+	if got := markForDate("2026-09-18", "2026-09-21", at(21, 10, 0), &set, 1, false, snapshot(at(17, 13, 40))); got != markStale {
+		t.Fatalf("a past day's book priced by the day before: %s", got)
 	}
 	for _, state := range []markState{markKnown, markZeroFlat, markLastSessionMark} {
 		if !markValueKnown(state) {

@@ -1109,6 +1109,141 @@
       }
     ]
   },
+  "portfolio_positions_cases": [
+    {
+      "schema_version": 2,
+      "mode": "paper",
+      "generated_at": "2026-09-15T09:01:00+08:00",
+      "evidence_as_of": "2026-09-15T09:00:30+08:00",
+      "data_status": "partial",
+      "unknown_fields": [
+        "account.unrealized_pnl_twd"
+      ],
+      "integrity": {
+        "chain": "verified",
+        "ledger": "verified",
+        "evidence_tail_sequence": 7,
+        "untrusted_from_sequence": null,
+        "reason": null
+      },
+      "status": "unknown",
+      "status_reasons": [
+        "pending_order"
+      ],
+      "ledger": {
+        "revision": 7,
+        "event_sequence": 7,
+        "recorded_at": "2026-09-15T09:00:30+08:00",
+        "integrity": "verified",
+        "untrusted_from_sequence": null,
+        "untrusted_reason": null
+      },
+      "last_verified_state": null,
+      "pending_order": {
+        "client_order_id": "agent-paper-20260915-multi_day-exit-02",
+        "position_effect": "Close",
+        "lane": "multi_day",
+        "authorized_at": "2026-09-15T09:00:30+08:00",
+        "close_reason": "protective_stop"
+      },
+      "account": {
+        "basis": "model_200k",
+        "model_capital_twd": 200000,
+        "verified_equity_twd": 200000,
+        "captured_at": "2026-09-15T09:00:29+08:00",
+        "snapshot_age_seconds": 31,
+        "realized_pnl_twd": 0,
+        "unrealized_pnl_twd": null,
+        "unrealized_status": "unknown",
+        "gross_contracts": 1
+      },
+      "positions": [
+        {
+          "lane": "multi_day",
+          "position_id": "agent-paper-20260914-multi_day-entry-01-position",
+          "entry_order_id": "agent-paper-20260914-multi_day-entry-01",
+          "strategy_id": "tmf-portfolio-multi_day",
+          "strategy_version": "1.0.0",
+          "product": "TMF",
+          "contract": "TMF202610",
+          "side": "long",
+          "contracts": 1,
+          "price_unit": "index_points",
+          "entry_price_twd": 23000,
+          "stop_price_twd": 22962,
+          "planned_loss_twd": 4000,
+          "model_round_trip_cost_twd": 160,
+          "entry_cycle_id": "agent-paper-20260914",
+          "entry_trading_date": "2026-09-14",
+          "entry_recorded_at": "2026-09-14T09:00:00+08:00",
+          "entry_authorized_at": "2026-09-14T08:59:30+08:00",
+          "holding_trading_days": 0,
+          "maximum_holding_days": 5,
+          "unrealized_pnl_twd": null,
+          "unrealized_status": "unknown",
+          "unrealized_basis": null,
+          "unknown_fields": [
+            "entry_at",
+            "unrealized_pnl_twd"
+          ]
+        }
+      ]
+    },
+    {
+      "schema_version": 2,
+      "mode": "paper",
+      "generated_at": "2026-09-15T09:01:00+08:00",
+      "evidence_as_of": "2026-09-14T13:46:00+08:00",
+      "data_status": "unknown",
+      "unknown_fields": [
+        "account.gross_contracts",
+        "account.realized_pnl_twd",
+        "account.unrealized_pnl_twd",
+        "account.verified_equity_twd",
+        "portfolio.ledger_integrity",
+        "positions"
+      ],
+      "integrity": {
+        "chain": "verified",
+        "ledger": "untrusted",
+        "evidence_tail_sequence": 9,
+        "untrusted_from_sequence": 9,
+        "reason": "state_mismatch"
+      },
+      "status": "unknown",
+      "status_reasons": [
+        "ledger_untrusted"
+      ],
+      "ledger": {
+        "revision": 8,
+        "event_sequence": 8,
+        "recorded_at": "2026-09-14T13:46:00+08:00",
+        "integrity": "untrusted",
+        "untrusted_from_sequence": 9,
+        "untrusted_reason": "state_mismatch"
+      },
+      "last_verified_state": {
+        "as_of_sequence": 8,
+        "revision": 8,
+        "recorded_at": "2026-09-14T13:46:00+08:00",
+        "lot_count": 0,
+        "pending_order": false
+      },
+      "pending_order": null,
+      "account": {
+        "basis": "model_200k",
+        "model_capital_twd": 200000,
+        "verified_equity_twd": null,
+        "captured_at": null,
+        "snapshot_age_seconds": null,
+        "realized_pnl_twd": null,
+        "unrealized_pnl_twd": null,
+        "unrealized_status": "unknown",
+        "gross_contracts": null
+      },
+      "positions": null
+    }
+  ],
   "portfolio_equity": {
     "schema_version": 2,
     "mode": "paper",

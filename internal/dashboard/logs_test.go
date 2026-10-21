@@ -95,6 +95,10 @@ func logsOf(t *testing.T, reader *Reader, request LogsRequest) LogsResponse {
 	if value.Completeness != "unknown" || !contains(value.UnknownFields, "logs.completeness") {
 		t.Fatalf("logs completeness %+v", value)
 	}
+	// The writer may drop rows, so a read page is never complete or empty.
+	if value.Source.Status == "available" && value.DataStatus != APIDataPartial {
+		t.Fatalf("a read page is %s, not partial", value.DataStatus)
+	}
 	return value
 }
 
@@ -103,7 +107,7 @@ func logsOf(t *testing.T, reader *Reader, request LogsRequest) LogsResponse {
 func TestLogsPaging(t *testing.T) {
 	reader, _ := logsFixture(t)
 	first := logsOf(t, reader, LogsRequest{Limit: 100})
-	if len(first.Rows) != 100 || first.NextBeforeSequence == nil || first.ScanTruncated || first.DataStatus != APIDataComplete || first.Source.Status != "available" || first.Source.TailSequence == nil {
+	if len(first.Rows) != 100 || first.NextBeforeSequence == nil || first.ScanTruncated || first.DataStatus != APIDataPartial || first.Source.Status != "available" || first.Source.TailSequence == nil {
 		t.Fatalf("first page %+v", first)
 	}
 	if valueOrEmpty(first.Rows[0].Stage) != paperDaySessionStage || first.Rows[0].DateBasis != "civil" {
@@ -146,7 +150,7 @@ func TestLogsPaging(t *testing.T) {
 		t.Fatalf("dated page %+v", dated.Rows)
 	}
 	empty := logsOf(t, reader, LogsRequest{Limit: 10, TradingDate: "2026-09-30"})
-	if len(empty.Rows) != 0 || empty.DataStatus != APIDataEmpty {
+	if len(empty.Rows) != 0 || empty.DataStatus != APIDataPartial || empty.Rows == nil {
 		t.Fatalf("empty page %+v", empty)
 	}
 }

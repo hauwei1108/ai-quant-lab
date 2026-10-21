@@ -20,8 +20,8 @@ function message(event: HistoricalOperation): string {
   return `${stage} ${event.human_status || humanize(event.status)}${error}`;
 }
 
-// FreqUI's log viewer for the flow events in /history/operations (there is no raw log
-// API before Phase 2a): one monospace line per event, oldest first and scrolled to the
+// FreqUI's log viewer for the flow events in /history/operations (the raw /api/logs
+// viewer is Phase 2b): one monospace line per event, oldest first and scrolled to the
 // newest, with a grey time, the coloured state (failures orange, the rest grey) and
 // "source - message". Reload and scroll-to-newest sit outside the frame on the right.
 // The frame ends at the bottom of the window (on phones it is a fixed-height frame

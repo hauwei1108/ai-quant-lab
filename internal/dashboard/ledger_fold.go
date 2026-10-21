@@ -148,7 +148,10 @@ func (f *ledgerFold) untrustedOn(date string) bool {
 }
 
 // markSnapshot is the latest verified account recorded at or after the last
-// change of the book, or nil: an older one priced another set of lots.
+// change of the book, or nil: an older one priced another set of lots. The
+// snapshot of the row that changed the book is the open's or close's After,
+// which the replayed multidaypaper transitions accept only when it was
+// captured at or after the fill and its net equals the new book.
 func (f *ledgerFold) markSnapshot() *multidaypaper.AccountSnapshot {
 	if f == nil || f.latestSnapshot == nil || f.latestSnapshot.seq < f.bookSeq {
 		return nil
@@ -215,6 +218,10 @@ func (b *ledgerFoldBuilder) add(event *runtimeEvent, payload portfolioLedgerPayl
 	}
 	recorded, failure := replayLedgerRow(prev, event, payload, decoded, &b.fold.ring)
 	if failure != "" {
+		// The failing row's cycle is not verified either: it may be a late
+		// row of the last trusted day, so the cutoff day is never later than
+		// that day (conservative on purpose; the day stays unknown even when
+		// it had its marker).
 		day := portfolioCycleDate(event.cycleID)
 		if day == "" || b.fold.lastTrustedDay != "" && day > b.fold.lastTrustedDay {
 			day = b.fold.lastTrustedDay

@@ -42,7 +42,7 @@ export interface World {
   positions(): PortfolioPositionsResponse;
   equity(query: HistoryQuery, maxPoints: number): PortfolioEquityResponse;
   status(): StatusResponse;
-  logs(limit: number, before?: number): LogsResponse;
+  logs(limit: number, before?: number, tradingDate?: string): LogsResponse;
 }
 
 // internal/dashboard ExpectedTimelineStages.
@@ -292,7 +292,7 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
     positions: () => previewPositions(byDate.get(today)?.day, options.now),
     equity: (query, maxPoints) => previewEquity(world.performance(query), options.now, maxPoints),
     status: () => previewStatus(today, options.now, world.operations({ range: "today", limit: 500 })),
-    logs: (limit, before) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before),
+    logs: (limit, before, tradingDate) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate),
   };
   return world;
 }

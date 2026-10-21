@@ -249,15 +249,23 @@ func TestStatusAlertsAreValidated(t *testing.T) {
 		`INSERT INTO alerts(alert_id,severity,code,status,payload_json,created_at,occurred_at,delivery_authorized) VALUES('alert-001','critical','runtime_failed_closed','open','{"recipient":"owner@example.com"}','2026-09-14T09:00:00+08:00','2026-09-14T08:59:00+08:00',1)`,
 		`INSERT INTO alerts(alert_id,severity,code,status,payload_json,created_at,delivery_authorized) VALUES('alert 002','warning','Bad Code!','open','{}','2026-09-14T09:01:00+08:00',0)`,
 		`INSERT INTO alert_delivery_events(delivery_event_id,alert_id,attempt,provider,status,deduplication_key_sha256,occurred_at) VALUES('delivery-1','alert-001',1,'gmail_api_oauth','delivered','`+strings.Repeat("a", 64)+`','2026-09-14T09:00:05+08:00')`,
+		// ARN-like identifiers would carry an AWS account id.
+		`INSERT INTO alerts(alert_id,release_id,schedule_id,severity,code,status,payload_json,created_at,delivery_authorized) VALUES('arn:aws:sns:ap-northeast-1:123456789012:alerts','arn:aws:lambda:ap-northeast-1:123456789012:function:x','arn:aws:events:ap-northeast-1:123456789012:rule/y','warning','runtime_failed_closed','open','{}','2026-09-14T09:02:00+08:00',0)`,
 	); err != nil {
 		t.Fatal(err)
 	}
 	value := statusOf(t, reader)
 	alerts := value.Alerts
-	if alerts.Status != "available" || alerts.RecordedTotal == nil || *alerts.RecordedTotal != 2 || len(alerts.Latest) != 2 || alerts.Resolution != "unknown" {
+	if alerts.Status != "available" || alerts.RecordedTotal == nil || *alerts.RecordedTotal != 3 || len(alerts.Latest) != 3 || alerts.Resolution != "unknown" {
 		t.Fatalf("alerts %+v", alerts)
 	}
-	newest, oldest := alerts.Latest[0], alerts.Latest[1]
+	if arn := alerts.Latest[0]; arn.AlertID != nil || arn.ReleaseID != nil || arn.ScheduleID != nil || valueOrEmpty(arn.Code) != "runtime_failed_closed" {
+		t.Fatalf("ARN-like identifiers were sent: %+v", arn)
+	}
+	if strings.Contains(string(encodeJSONWithoutHTML(value)), "123456789012") {
+		t.Fatal("an AWS account id reached the status")
+	}
+	newest, oldest := alerts.Latest[1], alerts.Latest[2]
 	if newest.AlertID != nil || newest.Code != nil || valueOrEmpty(newest.Severity) != "warning" || newest.DeliveryStatus != "awaiting_authorization" {
 		t.Fatalf("invalid alert %+v", newest)
 	}

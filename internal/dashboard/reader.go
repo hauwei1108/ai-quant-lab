@@ -526,9 +526,9 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		source = generationSource{reader: r, runtime: gen, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
-		operations, available, warnings := r.dayOperations(ctx, tradingDate)
-		source = newDailySource(r, gen, tradingDate, operations)
-		operationAvailable, operationWarnings = available, warnings
+		read := r.dayOperations(ctx, tradingDate)
+		source = newDailySource(r, gen, tradingDate, read.events, read.sessionRows[tradingDate])
+		operationAvailable, operationWarnings = read.available, read.warnings
 	}
 	releaseRoute, err := r.acquireRoute(ctx)
 	if err != nil {
@@ -1468,6 +1468,10 @@ func scanOperationRow(rows *sql.Rows) (operationRow, error) {
 	return row, err
 }
 
+// paperDaySession reports a paper-day.session row by its raw stage column,
+// whether or not classify accepts the row.
+func (row operationRow) paperDaySession() bool { return row.stage == paperDaySessionStage }
+
 // classify applies the Operation Log acceptance rules. A rejected row (keep
 // false) and an accepted row with an invalid trading date carry a warning.
 func (row operationRow) classify() (event operationEvent, warning string, keep bool) {
@@ -1490,7 +1494,18 @@ func (row operationRow) classify() (event operationEvent, warning string, keep b
 	return event, "", true
 }
 
-func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) ([]operationEvent, bool, []string) {
+// operationRead is one read of Operation Log rows: the accepted rows, and
+// sessionRows, the paper-day.session rows of each trading_date value counted
+// by their raw stage column, accepted or not. A session row that fails
+// classify still shows that a Paper day session ran (non_portfolio_sources.go).
+type operationRead struct {
+	events      []operationEvent
+	sessionRows map[string]int
+	available   bool
+	warnings    []string
+}
+
+func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) operationRead {
 	query := `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=?`
 	args := []any{string(mode)}
 	if date != "" {
@@ -1500,15 +1515,19 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 	query += ` ORDER BY event_sequence`
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
 	defer rows.Close()
 	result := []operationEvent{}
+	sessionRows := map[string]int{}
 	warnings := []string{}
 	for rows.Next() {
 		row, err := scanOperationRow(rows)
 		if err != nil {
-			return nil, false, []string{"operation_log_unavailable"}
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
+		}
+		if row.paperDaySession() {
+			sessionRows[row.tradingDate]++
 		}
 		event, warning, keep := row.classify()
 		if warning != "" {
@@ -1519,9 +1538,9 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 		}
 	}
 	if err = rows.Err(); err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
-	return result, true, warnings
+	return operationRead{events: result, sessionRows: sessionRows, available: true, warnings: warnings}
 }
 
 type tmfAuditPayload struct {

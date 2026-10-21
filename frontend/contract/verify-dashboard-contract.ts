@@ -21,6 +21,11 @@ const trades: HistoricalTradesResponse = fixture.historical_trades;
 const strategies: HistoricalStrategiesResponse = fixture.historical_strategies;
 const operations: HistoricalOperationsResponse = fixture.historical_operations;
 const positions: PortfolioPositionsResponse = fixture.portfolio_positions;
+// The pending order and the last verified state are null in the main example; these
+// cases give the type checker their fields.
+const positionCases: PortfolioPositionsResponse[] = fixture.portfolio_positions_cases;
+if (!positionCases.some((value) => value.pending_order !== null) || !positionCases.some((value) => value.last_verified_state !== null))
+  throw new Error("the positions cases must show a pending order and a last verified state");
 const equity: PortfolioEquityResponse = fixture.portfolio_equity;
 const status: StatusResponse = fixture.status;
 const logs: LogsResponse = fixture.logs;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,6 +177,8 @@ func TestPerformanceOwnerConditionsEachFailAlone(t *testing.T) {
 		want    dayEvidence
 		reason  string
 		session bool
+		// raw is an Operation Log row written as is, which classify rejects.
+		raw string
 	}{
 		"all_hold": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayIdleFlat},
 		"day_lot_at_end": {build: func(f *ledgerFixture) {
@@ -185,11 +188,20 @@ func TestPerformanceOwnerConditionsEachFailAlone(t *testing.T) {
 		}, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonDayNotClosed},
 		"no_later_cycle":  {build: func(*ledgerFixture) {}, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonDayNotClosed},
 		"before_deadline": {build: func(f *ledgerFixture) { f.w.snapshot("2026-09-16", septemberAt(15, 15, 30), 0) }, now: septemberAt(15, 14, 30), day: "2026-09-15", want: dayInProgress},
-		"day_session_row": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonDayNotClosed, session: true},
+		"day_session_row": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading, session: true},
 		"agent_fill": {build: func(f *ledgerFixture) {
 			f.dayRound(16, 23000, 23010, true)
 			f.w.agentState("agent-paper-20260915", "agent_entry_reconciled", map[string]any{"client_order_id": "trial-entry", "state": "filled", "side": "Buy"}, septemberAt(15, 9, 0))
-		}, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonDayNotClosed},
+		}, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading},
+		// A session row whose details or time cannot be read still shows a
+		// Paper day session ran.
+		"malformed_session_details": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-09-15','paper-day-20260915','runtime','paper-day.session','succeeded','2026-09-15T09:00:00+08:00',0,0,'{')`},
+		"malformed_session_time": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-09-15','paper-day-20260915','runtime','paper-day.session','succeeded','yesterday',0,0,'{}')`},
+		// A malformed row of another stage is no session evidence.
+		"malformed_other_row": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayIdleFlat,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-tick','paper','2026-09-15','agent-paper-20260915','runtime','paper-portfolio.poll-risk','succeeded','2026-09-15T09:00:00+08:00',0,0,'{')`},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -199,10 +211,23 @@ func TestPerformanceOwnerConditionsEachFailAlone(t *testing.T) {
 			if test.session {
 				f.w.operation("2026-09-15", "paper-day-20260915", paperDaySessionStage, "succeeded", septemberAt(15, 9, 0), map[string]any{})
 			}
+			if test.raw != "" {
+				f.w.write(f.runtimePath, f.operationLog)
+				f.w.flushed()
+				execOperationLog(t, f.operationLog, test.raw)
+			}
 			reader := f.reader(test.now, ModePaper)
 			point := classesByDate(t, performanceOf(t, reader, septemberRange(14, 15)))[test.day]
 			if point.DayEvidence != string(test.want) || valueOrEmpty(point.UnknownReason) != test.reason {
 				t.Fatalf("%s: %s %s", test.day, point.DayEvidence, valueOrEmpty(point.UnknownReason))
+			}
+			// The day route reads the date's rows itself (dailySource).
+			day, err := reader.HistoricalDay(context.Background(), test.day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := pointDataStatus(dayClass{evidence: test.want, reason: test.reason}, false); day.DataStatus != want || day.DataMessage != dayMessage(dayClass{evidence: test.want, reason: test.reason}) {
+				t.Fatalf("%s day route: %s %q, want %s", test.day, day.DataStatus, day.DataMessage, want)
 			}
 		})
 	}
@@ -339,5 +364,32 @@ func TestPerformanceExcludesNonPortfolioTrades(t *testing.T) {
 	}
 	if point := classesByDate(t, performance)["2026-08-26"]; point.DayEvidence != string(dayUnknown) {
 		t.Fatalf("a day with an audited trade became %s", point.DayEvidence)
+	}
+}
+
+// TestIdleDayWhileHoldingMultiDayLot: Owner condition 1 checks only the day
+// lane, so a day without rows while a multi-day lot is held is idle_flat; its
+// message must not claim the book had no position.
+func TestIdleDayWhileHoldingMultiDayLot(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	lot := f.w.open("2026-09-14", multidaypaper.MultiDayLane, multidaypaper.Long, 23000, septemberAt(14, 9, 0))
+	f.w.completed("2026-09-14", septemberAt(14, 13, 46))
+	// 09-15: no rows while the lot is held.
+	f.w.close("2026-09-16", lot, 23010, septemberAt(16, 9, 0))
+	f.w.completed("2026-09-16", septemberAt(16, 13, 46))
+	reader := f.reader(septemberAt(17, 9, 0), ModePaper)
+	point := classesByDate(t, performanceOf(t, reader, septemberRange(14, 16)))["2026-09-15"]
+	if point.DayEvidence != string(dayIdleFlat) || !samePointer(point.NetRealizedPNLTWD, float64Ptr(0)) {
+		t.Fatalf("09-15: %+v", point)
+	}
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range []string{day.DataMessage, dayMessage(dayClass{evidence: dayIdleFlat}), dayMessage(dayClass{evidence: dayProvenWithoutMarker})} {
+		if strings.Contains(message, "沒有部位") || strings.Contains(message, "空手") || !strings.Contains(message, "日內部位") {
+			t.Fatalf("the message claims more than the day lane: %q", message)
+		}
 	}
 }

@@ -6,16 +6,17 @@ package dashboard
 //
 //  1. At most max points: everything.
 //  2. Otherwise the reserved points (every missed gap, the first and last point
-//     of each segment between missed gaps, the peak, the trough, the deepest
-//     drawdown and its high water) are kept, and floor((max-reserved)/5)
+//     of each segment between missed gaps, and the anchors: the peak, the
+//     trough, the deepest drawdown since the ledger start and in the window,
+//     and their high waters) are kept, and floor((max-reserved)/5)
 //     equal-count buckets are spread over the segments in proportion to their
 //     length; each bucket keeps its first, last, lowest, highest and deepest
 //     drawdown point.
 //  3. More reserved points than max but at most maxEquityPoints: only the
 //     reserved points (budget_raised; returned_points exceeds max_points).
 //  4. More reserved points than that: per trading day the first, last,
-//     lowest, highest and deepest drawdown point and a missed-gap marker
-//     (daily_m4, daily_fallback).
+//     lowest, highest and deepest drawdown point and a missed-gap marker,
+//     and the anchors (daily_m4, daily_fallback).
 
 const (
 	downsampleM4           = "m4_with_drawdown"
@@ -25,7 +26,7 @@ const (
 	downsampleDailyStatus  = "daily_fallback"
 )
 
-func downsampleEquity(points []tracePoint, reserved []bool, max int) ([]EquityPoint, DownsamplingInfo) {
+func downsampleEquity(points []tracePoint, reserved []bool, anchors []int, max int) ([]EquityPoint, DownsamplingInfo) {
 	info := DownsamplingInfo{Method: downsampleM4, Status: downsampleWithinBudget, SourcePoints: len(points), MaxPoints: max}
 	keep := make([]bool, len(points))
 	switch {
@@ -49,6 +50,9 @@ func downsampleEquity(points []tracePoint, reserved []bool, max int) ([]EquityPo
 		default:
 			info.Method, info.Status = downsampleDaily, downsampleDailyStatus
 			keep = dailyM4(points)
+			for _, index := range anchors {
+				keep[index] = true
+			}
 		}
 	}
 	result := make([]EquityPoint, 0, max)

@@ -62,7 +62,9 @@ test("home: 總覽 on the left opens with status, position, P&L and system, then
 });
 
 test("the 12-column grid collapses to 6 columns under 980px and 1 under 640px", async ({ page }) => {
-  const grid = page.locator('[data-page="home"] > .grid');
+  // The home grid itself: until /api/status answers, the page shows the one-panel
+  // "trading day unconfirmed" grid, which the home grid then replaces.
+  const grid = page.locator('[data-page="home"] > .grid.home-grid');
   const fullWidth = async () => {
     const [box, left, right] = await Promise.all([grid.boundingBox(), overview(page).boundingBox(), page.locator(".home-main").boundingBox()]);
     return Math.round(left!.width) === Math.round(box!.width) && Math.round(right!.width) === Math.round(box!.width) && right!.y > left!.y;

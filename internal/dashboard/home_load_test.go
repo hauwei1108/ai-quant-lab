@@ -272,9 +272,10 @@ func measureHomeLoadFloor(t *testing.T, fixture homeLoadFixture, reader *Reader)
 	}
 	decodeOnce := time.Since(started)
 	started = time.Now()
-	operations, available, _ := readAllOperationEvents(ctx, fixture.operationDB, ModePaper)
-	operationRead := time.Since(started)
-	if !available {
+	read := readAllOperationEvents(ctx, fixture.operationDB, ModePaper)
+	operations := read.events
+	operationElapsed := time.Since(started)
+	if !read.available {
 		t.Fatal("floor operation log unavailable")
 	}
 	perDecode := time.Duration(0)
@@ -282,7 +283,7 @@ func measureHomeLoadFloor(t *testing.T, fixture homeLoadFixture, reader *Reader)
 		perDecode = decodeOnce / time.Duration(decoded)
 	}
 	t.Logf("floor    scan+verify=%s (digest only %s, %.1f µs/event) ledger decode once=%s (%d events, %s each) operation log=%s (%d rows)",
-		scanAndVerify.Round(time.Millisecond), verifyOnly.Round(time.Millisecond), float64(verifyOnly.Microseconds())/float64(len(events)), decodeOnce.Round(time.Millisecond), decoded, perDecode.Round(100*time.Nanosecond), operationRead.Round(time.Millisecond), len(operations))
+		scanAndVerify.Round(time.Millisecond), verifyOnly.Round(time.Millisecond), float64(verifyOnly.Microseconds())/float64(len(events)), decodeOnce.Round(time.Millisecond), decoded, perDecode.Round(100*time.Nanosecond), operationElapsed.Round(time.Millisecond), len(operations))
 }
 
 func homeLoadRoutes(day string) []homeLoadRoute {

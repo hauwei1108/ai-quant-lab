@@ -23,7 +23,9 @@ import (
 //   - Rows of the mode marked replay are not listed; how many the window
 //     holds is mode_mismatch_rows.
 //   - completeness is always unknown: the writer drops rows when its queue
-//     is full (internal/operationlog).
+//     is full (internal/operationlog). A readable page is therefore never
+//     complete or empty: data_status is partial, with logs.completeness in
+//     unknown_fields, also when the page has no row.
 
 const (
 	defaultLogRows  = 100
@@ -81,13 +83,9 @@ func (r *Reader) Logs(ctx context.Context, request LogsRequest) (LogsResponse, e
 	response.Source = LogsSource{Status: "available", TailSequence: page.tail}
 	response.Rows, response.NextBeforeSequence, response.ScanTruncated = page.rows, page.next, page.truncated
 	response.ModeMismatchRows = intPtr(page.mismatch)
-	meta.DataStatus = APIDataComplete
-	switch {
-	case page.truncated:
-		meta.DataStatus = APIDataPartial
+	meta.DataStatus = APIDataPartial
+	if page.truncated {
 		meta.UnknownFields = append(meta.UnknownFields, "logs.scan_truncated")
-	case len(page.rows) == 0:
-		meta.DataStatus = APIDataEmpty
 	}
 	if page.mismatch > 0 {
 		meta.UnknownFields = append(meta.UnknownFields, "logs.operation_log_mode_mismatch")
@@ -95,9 +93,6 @@ func (r *Reader) Logs(ctx context.Context, request LogsRequest) (LogsResponse, e
 	for _, row := range page.rows {
 		if row.RowStatus != "valid" {
 			meta.UnknownFields = appendUnique(meta.UnknownFields, "logs.invalid_rows")
-			if meta.DataStatus == APIDataComplete {
-				meta.DataStatus = APIDataPartial
-			}
 		}
 		if row.OccurredAt != nil && (meta.EvidenceAsOf == nil || row.OccurredAt.After(*meta.EvidenceAsOf)) {
 			meta.EvidenceAsOf = timePtr(*row.OccurredAt)

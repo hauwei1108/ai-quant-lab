@@ -422,7 +422,7 @@ func syntheticTrace(t *testing.T, rng *rand.Rand, days, perDay int, holdShare fl
 	series := builder.publish()
 	points := sortedEquityPoints(&series)
 	window := equityWindow{lastClose: time.UnixMilli(points[len(points)-1].at)}
-	return equityTrace(evidenceSnapshot{calendars: &calendars}, &series, points, 0, false, window, false, points[len(points)-1].exposed())
+	return equityTrace(evidenceSnapshot{calendars: &calendars}, &series, points, 0, false, window, false, false, points[len(points)-1].exposed())
 }
 
 // TestEquityDrawdownProperties: drawdown is never negative, its maximum is the
@@ -466,7 +466,7 @@ func TestEquityDrawdownProperties(t *testing.T) {
 	}
 	series := builder.publish()
 	points := sortedEquityPoints(&series)
-	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 201000, true, equityWindow{lastClose: at.Add(2 * time.Minute)}, false, true)
+	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 201000, true, equityWindow{lastClose: at.Add(2 * time.Minute)}, false, false, true)
 	if *trace.summary.MaxDrawdownTWD != 900 || *trace.summary.WindowMaxDrawdownTWD != 200 || *trace.summary.HighWaterTWD != 201000 {
 		t.Fatalf("pre-window high water %+v", trace.summary)
 	}
@@ -477,8 +477,8 @@ func TestEquityDrawdownProperties(t *testing.T) {
 // kept, deterministic; and a year of 50% holding.
 func TestEquityDownsamplingProperties(t *testing.T) {
 	check := func(name string, trace traceResult, max int) DownsamplingInfo {
-		points, info := downsampleEquity(trace.points, trace.reserved, max)
-		again, _ := downsampleEquity(trace.points, trace.reserved, max)
+		points, info := downsampleEquity(trace.points, trace.reserved, trace.anchors, max)
+		again, _ := downsampleEquity(trace.points, trace.reserved, trace.anchors, max)
 		if !reflect.DeepEqual(points, again) {
 			t.Fatalf("%s: not deterministic", name)
 		}
@@ -491,11 +491,18 @@ func TestEquityDownsamplingProperties(t *testing.T) {
 		if info.Status == downsampleRaised && (len(points) <= max || len(points) > maxEquityPoints) {
 			t.Fatalf("%s: raised budget returned %d", name, len(points))
 		}
+		anchor := map[int]bool{}
+		for _, index := range trace.anchors {
+			anchor[index] = true
+		}
 		cursor := 0
 		for _, point := range points {
 			for cursor < len(trace.points) && !reflect.DeepEqual(trace.points[cursor].point, point) {
 				if trace.reserved[cursor] && info.Method == downsampleM4 {
 					t.Fatalf("%s: reserved point %d dropped", name, cursor)
+				}
+				if anchor[cursor] {
+					t.Fatalf("%s: anchor %d dropped by %s", name, cursor, info.Method)
 				}
 				cursor++
 			}
@@ -532,5 +539,133 @@ func TestEquityDownsamplingProperties(t *testing.T) {
 	}
 	if fallback := check("fallback", many, defaultEquityPoints); fallback.Method != downsampleDaily || fallback.Status != downsampleDailyStatus {
 		t.Fatalf("fallback %+v", fallback)
+	}
+}
+
+// TestEquityLeadingGap: a lot held over a night and a morning nobody polled,
+// and a window that starts after the last point: the stretch from the window
+// start to its first point is a missed gap, as in range=all.
+func TestEquityLeadingGap(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	f.w.open("2026-09-14", multidaypaper.MultiDayLane, multidaypaper.Long, 23000, septemberAt(14, 9, 0))
+	for minute := 1; minute <= 4; minute++ {
+		f.w.snapshot("2026-09-14", septemberAt(14, 9, minute), 0)
+	}
+	f.w.snapshot("2026-09-14", septemberAt(14, 13, 40), 0)
+	// Nothing from 09-14 13:40 to 09-15 11:00: the night and the morning.
+	f.w.snapshot("2026-09-15", septemberAt(15, 11, 0), -500)
+	f.w.snapshot("2026-09-15", septemberAt(15, 11, 1), -400)
+	reader := f.reader(septemberAt(15, 11, 2), ModePaper)
+	all := equityOf(t, reader, PortfolioEquityRequest{Range: HistoryRangeAll, MaxPoints: 500})
+	if all.Summary.MissedGapCount == 0 || all.DataStatus != APIDataPartial {
+		t.Fatalf("all: %s %+v", all.DataStatus, all.Summary)
+	}
+	for name, request := range map[string]PortfolioEquityRequest{
+		"today":  {Range: HistoryRangeToday, MaxPoints: 500},
+		"custom": {Range: HistoryRangeCustom, From: "2026-09-15", To: "2026-09-15", MaxPoints: 500},
+	} {
+		value := equityOf(t, reader, request)
+		summary := value.Summary
+		if value.DataStatus != APIDataPartial || summary.MissedGapCount != 1 || summary.MaxDrawdownStatus != drawdownLowerBound || !contains(value.UnknownFields, "equity.missed_observation_gap") {
+			t.Fatalf("%s: %s %+v", name, value.DataStatus, summary)
+		}
+		// The gap marker comes first, three polls after the window start
+		// (15:00 on 09-14), dated to the window's trading day.
+		first := value.Points[0]
+		if first.Kind != equityKindGap || !first.At.Equal(septemberAt(14, 15, 3)) || valueOrEmpty(first.TradingDate) != "2026-09-15" || first.EquityTWD != nil {
+			t.Fatalf("%s: first point %+v", name, first)
+		}
+		// The unpolled time outside the inner windows is scheduled:
+		// 15:00-15:03 and 04:47-08:50, about four hours.
+		if summary.ScheduledUnobservedSec == nil || *summary.ScheduledUnobservedSec < 4*3600 || *summary.ScheduledUnobservedSec > 4*3600+10*60 {
+			t.Fatalf("%s: scheduled %v", name, summary.ScheduledUnobservedSec)
+		}
+	}
+	// Polled across the window start: no leading gap.
+	g := newLedgerFixture(t)
+	g.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	g.w.open("2026-09-14", multidaypaper.MultiDayLane, multidaypaper.Long, 23000, septemberAt(14, 13, 30))
+	for minute := 31; minute <= 39; minute++ {
+		g.w.snapshot("2026-09-14", septemberAt(14, 13, minute), 0)
+	}
+	g.w.snapshot("2026-09-15", septemberAt(14, 15, 1), 10)
+	g.w.snapshot("2026-09-15", septemberAt(14, 15, 2), 20)
+	polled := equityOf(t, g.reader(septemberAt(14, 15, 3), ModePaper), PortfolioEquityRequest{Range: HistoryRangeToday, MaxPoints: 500})
+	if polled.Summary.MissedGapCount != 0 || polled.Points[0].Kind != equityKindPoint || polled.DataStatus != APIDataComplete {
+		t.Fatalf("polled across the start: %s %+v", polled.DataStatus, polled.Summary)
+	}
+	// Flat before the window: the time before the first point is no gap.
+	h := newLedgerFixture(t)
+	h.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	h.w.open("2026-09-15", multidaypaper.DayLane, multidaypaper.Long, 23000, septemberAt(15, 11, 0))
+	h.w.snapshot("2026-09-15", septemberAt(15, 11, 1), 0)
+	flat := equityOf(t, h.reader(septemberAt(15, 11, 2), ModePaper), PortfolioEquityRequest{Range: HistoryRangeToday, MaxPoints: 500})
+	if flat.Summary.MissedGapCount != 0 || flat.DataStatus != APIDataComplete {
+		t.Fatalf("flat before the window: %s %+v", flat.DataStatus, flat.Summary)
+	}
+}
+
+// TestEquityDownsamplingKeepsWindowDrawdown: the window's deepest drawdown
+// after its peak and the high water of the deepest drawdown survive every
+// downsampling, the per-day fallback included.
+func TestEquityDownsamplingKeepsWindowDrawdown(t *testing.T) {
+	builder := newEquityBuilder(nil)
+	start := septemberAt(14, 9, 0)
+	values := make([]int64, 1000)
+	for index := range values {
+		switch {
+		case index <= 50:
+			values[index] = 1000 - int64(index)*18 // down to 100 at 50
+		case index < 490:
+			values[index] = 1000
+		case index <= 500:
+			values[index] = 1000 + int64(index-490)*200 // the window peak 3000 at 500
+		case index == 520:
+			values[index] = 1500 // the window's deepest drawdown, after its peak
+		default:
+			values[index] = 2900
+		}
+		builder.add(start.Add(time.Duration(index)*time.Second), 200000+values[index], "2026-09-14", equityExposed)
+	}
+	series := builder.publish()
+	points := sortedEquityPoints(&series)
+	trace := equityTrace(evidenceSnapshot{calendars: &calendarSet{}}, &series, points, 205000, true, equityWindow{lastClose: start.Add(1000 * time.Second)}, false, false, true)
+	if *trace.summary.WindowMaxDrawdownTWD != 1500 {
+		t.Fatalf("window drawdown %+v", trace.summary)
+	}
+	kept, info := downsampleEquity(trace.points, trace.reserved, trace.anchors, minEquityPoints)
+	found := false
+	for _, point := range kept {
+		found = found || *point.EquityTWD == 201500
+	}
+	if !found || info.Method != downsampleM4 {
+		t.Fatalf("the window's deepest drawdown was dropped (%+v)", info)
+	}
+	// The per-day fallback keeps the deepest drawdown's high water although
+	// a higher point follows on the same day.
+	fallback := traceResult{}
+	day := septemberAt(15, 9, 0)
+	for index, value := range []int64{900, 1000, 500, 2000, 1900} {
+		at := day.Add(time.Duration(index) * time.Minute)
+		fallback.points = append(fallback.points, tracePoint{value: value, drawdown: max(0, 1000-value), day: "2026-09-15", point: EquityPoint{At: at, Kind: equityKindPoint, EquityTWD: int64Ptr(value)}})
+		fallback.reserved = append(fallback.reserved, true)
+	}
+	fallback.anchors = []int{1, 2}
+	for index := 0; index < 2*maxEquityPoints; index++ {
+		at := septemberAt(16, 9, 0).Add(time.Duration(index) * time.Minute)
+		fallback.points = append(fallback.points, tracePoint{gap: index%2 == 1, value: 1900, day: at.Format(time.DateOnly), point: EquityPoint{At: at, Kind: equityKindPoint, EquityTWD: int64Ptr(1900)}})
+		fallback.reserved = append(fallback.reserved, true)
+	}
+	daily, dailyInfo := downsampleEquity(fallback.points, fallback.reserved, fallback.anchors, defaultEquityPoints)
+	if dailyInfo.Method != downsampleDaily {
+		t.Fatalf("fallback %+v", dailyInfo)
+	}
+	highWater := false
+	for _, point := range daily {
+		highWater = highWater || point.At.Equal(day.Add(time.Minute))
+	}
+	if !highWater {
+		t.Fatal("the per-day fallback dropped the deepest drawdown's high water")
 	}
 }

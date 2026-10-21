@@ -25,6 +25,41 @@ test("each Phase 2a preview route passes its contract check", async ({ request }
   expect(positions.positions).toHaveLength(1);
 });
 
+test("the preview rejects the Phase 2a queries the Go server rejects", async ({ request }) => {
+  const headers = { referer: "http://127.0.0.1:4174/?scenario=holding" };
+  const cases: Array<[string, number, string | null]> = [
+    ["/api/portfolio/equity?range=custom&from=2026-08-20&to=2026-08-26&max_points=50", 200, null],
+    ["/api/portfolio/equity?max_points=49", 400, "invalid_request"],
+    ["/api/portfolio/equity?max_points=2001", 400, "invalid_request"],
+    ["/api/portfolio/equity?range=custom&from=2026-08-26", 400, "invalid_request"],
+    ["/api/portfolio/equity?range=7d&from=2026-08-20", 400, "invalid_request"],
+    ["/api/portfolio/equity?range=week", 400, "invalid_request"],
+    ["/api/portfolio/equity?limit=5", 400, "unsupported_query_parameter"],
+    ["/api/logs?limit=501", 400, "invalid_request"],
+    ["/api/logs?limit=0", 400, "invalid_request"],
+    ["/api/logs?before_sequence=0", 400, "invalid_request"],
+    ["/api/logs?trading_date=2026-02-30", 400, "invalid_request"],
+    ["/api/logs?trading_date=2026-13-01", 400, "invalid_request"],
+    ["/api/portfolio/equity?range=custom&from=2026-08-99&to=2026-08-26", 400, "invalid_request"],
+    ["/api/logs?limit=1&limit=2", 400, "invalid_request"],
+    ["/api/logs?offset=5", 400, "unsupported_query_parameter"],
+    ["/api/status?range=7d", 400, "unsupported_query_parameter"],
+    ["/api/portfolio/positions?mode=live", 400, "unsupported_query_parameter"],
+  ];
+  for (const [path, statusCode, error] of cases) {
+    const response = await request.get(path, { headers });
+    expect(response.status(), path).toBe(statusCode);
+    if (error) expect((await response.json()).error, path).toBe(error);
+  }
+  // A read page of the log is never complete or empty: the writer may drop rows.
+  const dated = await (await request.get("/api/logs?trading_date=2026-08-26&limit=5", { headers })).json();
+  assertLogsResponse(dated);
+  expect(dated.data_status).toBe("partial");
+  for (const row of dated.rows) expect(row.trading_date).toBe("2026-08-26");
+  const none = await (await request.get("/api/logs?trading_date=2026-06-01", { headers })).json();
+  expect([none.data_status, none.rows]).toEqual(["partial", []]);
+});
+
 // Serves /api/status with the server's trading day replaced.
 async function statusDate(page: Page, date: string | null) {
   await page.route("**/api/status", async (route) => {

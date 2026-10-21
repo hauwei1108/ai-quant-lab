@@ -408,9 +408,9 @@ export function Pager({ label, page, pageSize, total, onPage }: {
   );
 }
 
-// A panel whose data arrives with Phase 2a: the title says what it will show, the bar
+// A panel whose widget arrives with Phase 2b: the title says what it will show, the bar
 // says why it is empty, and nothing is drawn in its place (no 0, no flat line).
-export function PhasePanel({ title, phase = "2a", reason, span, height, section }: {
+export function PhasePanel({ title, phase = "2b", reason, span, height, section }: {
   title: string;
   phase?: string;
   reason: string;
@@ -419,8 +419,8 @@ export function PhasePanel({ title, phase = "2a", reason, span, height, section 
   section?: string;
 }) {
   return (
-    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>需要 Phase {phase}</StatusBadge>}>
-      <p className="phase-note"><strong>需要 Phase {phase}</strong><span>{reason}</span></p>
+    <Panel title={title} span={span} height={height} section={section} className="phase-panel" action={<StatusBadge>Phase {phase} 顯示</StatusBadge>}>
+      <p className="phase-note"><strong>Phase {phase} 顯示</strong><span>{reason}</span></p>
     </Panel>
   );
 }

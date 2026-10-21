@@ -38,7 +38,7 @@ test("ECharts charts expose a label and a name for assistive technology and test
   await expect(page.locator('[data-chart="session-price"]')).toHaveAttribute("aria-label", /出場 45,280（13:15） \+412 點/);
 });
 
-test("performance: toolbar counts, summary, closed trades, per-day table on the left; trend, cumulative and two Phase 2a panels on the right", async ({ page }) => {
+test("performance: toolbar counts, summary, closed trades, per-day table on the left; trend, cumulative and two Phase 2b panels on the right", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?scenario=holding#/performance");
   await expect(page.getByTestId("performance-counts")).toHaveText("2026-07-06 — 2026-08-26 · 有紀錄日 37 · 部分資料 1 日");
@@ -55,22 +55,22 @@ test("performance: toolbar counts, summary, closed trades, per-day table on the 
   const [periods, distribution] = [await boxOf(section(page, "periods")), await boxOf(section(page, "distribution"))];
   expect(Math.abs(periods.y + periods.height - (distribution.y + distribution.height))).toBeLessThan(1);
 
-  // Summary as "name: value" rows; account return waits for Phase 2a.
+  // Summary as "name: value" rows; account return waits for the Phase 2b widget.
   const summary = section(page, "performance-summary");
   await expect(summary.locator(".fact", { hasText: "區間淨損益" }).locator(".pnl-tag.pnl-up")).toHaveText("+11,610 TWD");
-  await expect(summary.locator(".fact", { hasText: "帳戶報酬率／回撤" })).toContainText("需要 Phase 2a");
-  // 日｜週｜月 inside the trend frame: only 日 (the recorded days) until Phase 2a.
+  await expect(summary.locator(".fact", { hasText: "帳戶報酬率／回撤" })).toContainText("Phase 2b 顯示");
+  // 日｜週｜月 inside the trend frame: only 日 (the recorded days) until Phase 2b.
   const periodsGroup = section(page, "pnl-trend").getByRole("group", { name: "彙總期間" });
   // 日 is what is shown (a label, not a toggle that does nothing).
   await expect(periodsGroup.getByText("日", { exact: true })).toHaveAttribute("aria-current", "true");
   await expect(periodsGroup.getByRole("button", { name: "日" })).toHaveCount(0);
   await expect(periodsGroup.getByRole("button", { name: "週" })).toBeDisabled();
   await expect(periodsGroup.getByRole("button", { name: "月" })).toBeDisabled();
-  await expect(section(page, "pnl-trend")).toContainText("週、月需要 Phase 2a");
+  await expect(section(page, "pnl-trend")).toContainText("週、月要到 Phase 2b");
   // Holding: the cumulative line ends in a dotted tail to the broker-reported unrealized P&L.
   await expect(page.getByTestId("cumulative-note")).toContainText("券商回報未實現 +3,680 TWD");
   for (const name of ["equity", "distribution"]) {
-    await expect(section(page, name)).toContainText("需要 Phase 2a");
+    await expect(section(page, name)).toContainText("Phase 2b 顯示");
     await expect(section(page, name).locator("canvas")).toHaveCount(0);
   }
 

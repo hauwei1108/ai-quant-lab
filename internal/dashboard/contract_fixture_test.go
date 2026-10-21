@@ -3,6 +3,7 @@ package dashboard
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,9 +30,12 @@ type dashboardContractFixture struct {
 	HistoricalStrategies  json.RawMessage `json:"historical_strategies"`
 	HistoricalOperations  json.RawMessage `json:"historical_operations"`
 	PortfolioPositions    json.RawMessage `json:"portfolio_positions"`
-	PortfolioEquity       json.RawMessage `json:"portfolio_equity"`
-	Status                json.RawMessage `json:"status"`
-	Logs                  json.RawMessage `json:"logs"`
+	// PortfolioPositionsCases are the books the main example cannot show:
+	// a pending order and an untrusted ledger's last verified state.
+	PortfolioPositionsCases []json.RawMessage `json:"portfolio_positions_cases"`
+	PortfolioEquity         json.RawMessage   `json:"portfolio_equity"`
+	Status                  json.RawMessage   `json:"status"`
+	Logs                    json.RawMessage   `json:"logs"`
 }
 
 func TestDashboardReadModelContractFixture(t *testing.T) {
@@ -77,6 +81,14 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 		{"portfolio_equity", fixture.PortfolioEquity, &equity},
 		{"status", fixture.Status, &status},
 		{"logs", fixture.Logs, &logs},
+	}
+	cases := make([]PortfolioPositionsResponse, len(fixture.PortfolioPositionsCases))
+	for index := range cases {
+		sections = append(sections, struct {
+			name    string
+			payload json.RawMessage
+			value   any
+		}{fmt.Sprintf("portfolio_positions_cases[%d]", index), fixture.PortfolioPositionsCases[index], &cases[index]})
 	}
 	seen := map[string]bool{}
 	for _, section := range sections {
@@ -151,6 +163,14 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	}
 	if positions.Status != positionsHolding || len(positions.Positions) != 1 || positions.Positions[0].Lane != string(multidaypaper.MultiDayLane) || positions.Positions[0].UnrealizedPNLTWD == nil {
 		t.Fatalf("the positions fixture must hold one multi-day lot: %+v", positions)
+	}
+	pendingCase, verifiedCase := false, false
+	for _, value := range cases {
+		pendingCase = pendingCase || value.PendingOrder != nil && value.PendingOrder.CloseReason != nil && contains(value.StatusReasons, reasonPositionsPending)
+		verifiedCase = verifiedCase || value.LastVerifiedState != nil && value.Positions == nil && contains(value.StatusReasons, reasonLedgerUntrusted)
+	}
+	if !pendingCase || !verifiedCase {
+		t.Fatalf("the positions cases must show a pending close and an untrusted ledger's last verified state: %+v", cases)
 	}
 	gaps := 0
 	for _, point := range equity.Points {

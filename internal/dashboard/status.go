@@ -217,13 +217,16 @@ func readStatusAlerts(ctx context.Context, tx *sql.Tx, deliveries bool) StatusAl
 			return alerts
 		}
 		row := alertRow{id: id.String, authorized: authorized, view: StatusAlert{DeliveryStatus: "unknown"}}
-		row.view.AlertID = checkedNull(id, replayIdentifierPattern.MatchString)
+		// Identifiers take the colon-free release pattern: an ARN-like value
+		// (which would carry an AWS account) is null, not sent. The Runtime
+		// writes ops-alert-<hex> ids, release ids and schedule names.
+		row.view.AlertID = checkedNull(id, observedReleaseID.MatchString)
 		row.view.Severity = checkedNull(severity, func(value string) bool { return value == "warning" || value == "critical" || value == "major_anomaly" })
 		row.view.Code = checkedNull(code, logTokenPattern.MatchString)
 		row.view.CreatedAt = timeNull(created)
 		row.view.OccurredAt = timeNull(occurred)
-		row.view.ReleaseID = checkedNull(release, replayIdentifierPattern.MatchString)
-		row.view.ScheduleID = checkedNull(schedule, replayIdentifierPattern.MatchString)
+		row.view.ReleaseID = checkedNull(release, observedReleaseID.MatchString)
+		row.view.ScheduleID = checkedNull(schedule, observedReleaseID.MatchString)
 		latest = append(latest, row)
 	}
 	if rows.Close() != nil || rows.Err() != nil {

@@ -199,8 +199,10 @@ func TestRoundTripPropertiesOnRandomHistories(t *testing.T) {
 
 // TestPNLKeepsV1MeaningOnNormalData: on the production-writer fixture the
 // daily /pnl values equal the v1 per-date fold for every date with ledger
-// rows (no late confirmation, every mark shown), and the v2 rules apply only
-// where v1 guessed.
+// rows (no late confirmation), and the v2 rules apply only where v1 guessed:
+// a held book's mark that is not the last session's (polled until 10:00 on
+// 2026-09-22 and read at 14:30: that day and the two later dates) is null
+// with pnl.unrealized_mark.
 func TestPNLKeepsV1MeaningOnNormalData(t *testing.T) {
 	reader := historyEquivalenceReader(t, "full")
 	snapshot, err := referenceSnapshot(reader, "")
@@ -208,7 +210,7 @@ func TestPNLKeepsV1MeaningOnNormalData(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := snapshot.source.(*referenceSource)
-	compared := 0
+	compared, corrected := 0, 0
 	for day := time.Date(2026, 9, 14, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 24, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
 		date := day.Format(time.DateOnly)
 		v1 := referenceExtractAgentData(context.Background(), source.events, nil, date).portfolioPNL
@@ -223,15 +225,23 @@ func TestPNLKeepsV1MeaningOnNormalData(t *testing.T) {
 			continue
 		}
 		compared++
-		if !samePointer(pnl.CumulativePNLTWD, v1.cumulativeNet) || !samePointer(pnl.CurrentUnrealizedPNLTWD, v1.unrealized) || *pnl.CumulativeRealizedPNLTWD != v1.cumulativeRealized || *pnl.CumulativeFeesTWD != v1.cumulativeFees {
+		cumulative, unrealized, todayNet := v1.cumulativeNet, v1.unrealized, v1.todayNet
+		if !markValueKnown(markForDate(date, snapshot.currentDay, snapshot.now, snapshot.calendars, v1.lots, v1.pending, v1.account)) {
+			if !contains(pnl.UnknownFields, "pnl.unrealized_mark") && !contains(pnl.UnknownFields, "pnl.pending_order") {
+				t.Fatalf("%s: a mark v2 cannot show lacks its reason: %v", date, pnl.UnknownFields)
+			}
+			cumulative, unrealized, todayNet = nil, nil, nil
+			corrected++
+		}
+		if !samePointer(pnl.CumulativePNLTWD, cumulative) || !samePointer(pnl.CurrentUnrealizedPNLTWD, unrealized) || *pnl.CumulativeRealizedPNLTWD != v1.cumulativeRealized || *pnl.CumulativeFeesTWD != v1.cumulativeFees {
 			t.Fatalf("%s: cumulative %+v, v1 %+v", date, pnl, v1)
 		}
-		if v1.currentDayObserved && (!samePointer(pnl.TodayRealizedPNLTWD, float64Ptr(v1.todayRealized)) || !samePointer(pnl.TodayFeesTWD, float64Ptr(v1.todayFees)) || !samePointer(pnl.TodayNetPNLTWD, v1.todayNet)) {
+		if v1.currentDayObserved && (!samePointer(pnl.TodayRealizedPNLTWD, float64Ptr(v1.todayRealized)) || !samePointer(pnl.TodayFeesTWD, float64Ptr(v1.todayFees)) || !samePointer(pnl.TodayNetPNLTWD, todayNet)) {
 			t.Fatalf("%s: today %+v, v1 %+v", date, pnl, v1)
 		}
 	}
-	if compared < 8 {
-		t.Fatalf("compared only %d dates", compared)
+	if compared < 8 || corrected != 3 {
+		t.Fatalf("compared %d dates, %d with a mark v2 cannot show (want 3)", compared, corrected)
 	}
 }
 

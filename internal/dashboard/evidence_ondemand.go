@@ -232,12 +232,15 @@ type dailySource struct {
 	generationSource
 	date       string
 	operations []operationEvent
-	operation  operationDayAggregate
-	failures   operationFailureFold
+	// sessions is the date's paper-day.session rows, accepted or not
+	// (operationRead.sessionRows).
+	sessions  int
+	operation operationDayAggregate
+	failures  operationFailureFold
 }
 
-func newDailySource(r *Reader, gen *runtimeGeneration, date string, operations []operationEvent) dailySource {
-	source := dailySource{generationSource: generationSource{reader: r, runtime: gen}, date: date, operations: operations}
+func newDailySource(r *Reader, gen *runtimeGeneration, date string, operations []operationEvent, sessions int) dailySource {
+	source := dailySource{generationSource: generationSource{reader: r, runtime: gen}, date: date, operations: operations, sessions: sessions}
 	for index := range operations {
 		event := &operations[index]
 		if operationEventDate(*event) != date {
@@ -335,18 +338,12 @@ func (s dailySource) cycleOperationDate(cycleID string) string {
 }
 
 // sessionRows is known only for the acquisition's own date, whose rows it
-// holds by the trading_date column.
+// read by the trading_date column.
 func (s dailySource) sessionRows(date string) (int, bool) {
 	if date != s.date {
 		return 0, false
 	}
-	rows := 0
-	for index := range s.operations {
-		if s.operations[index].tradingDate == date && s.operations[index].stage == paperDaySessionStage {
-			rows++
-		}
-	}
-	return rows, true
+	return s.sessions, true
 }
 
 func (s dailySource) timelineStats(date string) (int, time.Time) {

@@ -866,13 +866,13 @@ func operationReadError(ctx context.Context, r *Reader, job operationBuildJob, e
 // dayOperations is the Operation Log of a daily acquisition: the rows of its
 // trading date by the trading_date column, with that date's warnings, read
 // fresh by every request.
-func (r *Reader) dayOperations(ctx context.Context, date string) ([]operationEvent, bool, []string) {
+func (r *Reader) dayOperations(ctx context.Context, date string) operationRead {
 	if r.opLog == nil {
-		return nil, false, []string{}
+		return operationRead{warnings: []string{}}
 	}
 	db, _, err := r.opLog.handle(ctx)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
 	return readOperationEventsFrom(ctx, db, r.mode, date)
 }

@@ -83,21 +83,21 @@ func verifyFrom(ctx context.Context, state chainState, digester *canonicalDigest
 	}
 }
 
-func readOperationEvents(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
+func readOperationEvents(ctx context.Context, path string, mode Mode, date string) operationRead {
 	return readOperationEventsQuery(ctx, path, mode, date)
 }
 
-func readAllOperationEvents(ctx context.Context, path string, mode Mode) ([]operationEvent, bool, []string) {
+func readAllOperationEvents(ctx context.Context, path string, mode Mode) operationRead {
 	return readOperationEventsQuery(ctx, path, mode, "")
 }
 
-func readOperationEventsQuery(ctx context.Context, path string, mode Mode, date string) ([]operationEvent, bool, []string) {
+func readOperationEventsQuery(ctx context.Context, path string, mode Mode, date string) operationRead {
 	if strings.TrimSpace(path) == "" {
-		return nil, false, []string{}
+		return operationRead{warnings: []string{}}
 	}
 	db, err := openReadOnly(ctx, path)
 	if err != nil {
-		return nil, false, []string{"operation_log_unavailable"}
+		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
 	defer db.Close()
 	return readOperationEventsFrom(ctx, db, mode, date)
@@ -187,9 +187,12 @@ type referenceSource struct {
 	// operationDate is the trading_date of a daily acquisition's Operation
 	// Log rows ("" for the whole log).
 	operationDate string
-	fold          *portfolioProjection
-	ledgerFold    *ledgerFold
-	reports       map[string]brokerProfitLossObservation
+	// sessions counts the paper-day.session rows read from a file, accepted
+	// or not; nil for in-memory rows, which are all accepted.
+	sessions   map[string]int
+	fold       *portfolioProjection
+	ledgerFold *ledgerFold
+	reports    map[string]brokerProfitLossObservation
 }
 
 // newReferenceSource holds in-memory rows without a hash chain: every ledger
@@ -358,6 +361,9 @@ func (s *referenceSource) sessionRows(date string) (int, bool) {
 	if s.operationDate != "" && s.operationDate != date {
 		return 0, false
 	}
+	if s.sessions != nil {
+		return s.sessions[date], true
+	}
 	rows := 0
 	for _, event := range s.operations {
 		if event.tradingDate == date && event.stage == paperDaySessionStage {
@@ -396,15 +402,15 @@ func referenceAcquisition(r *Reader) func(context.Context, string) (evidenceSnap
 		if err != nil {
 			return evidenceSnapshot{}, err
 		}
-		var operations []operationEvent
-		var available bool
-		var operationWarnings []string
+		var read operationRead
 		if tradingDate == "" {
-			operations, available, operationWarnings = readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
+			read = readAllOperationEvents(ctx, r.operationLogDBPath, r.mode)
 		} else {
-			operations, available, operationWarnings = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
+			read = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
 		}
-		return r.assembleSnapshot(ctx, buildReferenceSource(ctx, events, operations, tradingDate, true), chainValid, warnings, mutable, available, operationWarnings)
+		source := buildReferenceSource(ctx, events, read.events, tradingDate, true)
+		source.sessions = read.sessionRows
+		return r.assembleSnapshot(ctx, source, chainValid, warnings, mutable, read.available, read.warnings)
 	}
 }
 

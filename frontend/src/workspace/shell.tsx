@@ -11,7 +11,7 @@ function modeBadge(mode: string): string {
 }
 
 const toneNames: Record<StatusTone, string> = { ok: "正常", warn: "注意", error: "錯誤", unknown: "未知" };
-const runtimeUnknown = "Runtime 是否在線要等 Phase 2a 的 /api/status，目前是 UNKNOWN。";
+const runtimeUnknown = "Runtime 是否在線：/api/status 已提供指令執行紀錄，狀態面板要到 Phase 2b 才顯示，目前是 UNKNOWN。";
 
 // Simple line icons for the phone bottom bar (presentation attributes only; CSP has no inline styles).
 const icons: Record<NavRoute, ReactNode> = {
@@ -156,7 +156,7 @@ export function Shell({ route, onRefresh, children }: { route: Route; onRefresh:
                   <p><span className={"status-light tone-" + (status?.tone ?? "unknown")} aria-hidden="true" /> {status?.label ?? "讀取中"}</p>
                   {status?.eventLabel && <p>{status.eventLabel} {status.eventText ?? "—"}</p>}
                   <p>讀取 {status?.readAt ? formatClock(status.readAt) : "—"} · 每分鐘自動更新</p>
-                  <p>Runtime 在線：UNKNOWN（需要 Phase 2a）</p>
+                  <p>Runtime 在線：UNKNOWN（Phase 2b 顯示）</p>
                   <ThemeToggle className="menu-theme compact-only" withText />
                 </div>
                 <a className="menu-item" href={routeHash({ name: "settings" })} onClick={() => setMenuOpen(false)}>設定</a>

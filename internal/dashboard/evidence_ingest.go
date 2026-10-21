@@ -439,8 +439,9 @@ type operationGroup struct {
 	rows     int
 	digest   [8]byte
 	failures operationFailureFold
-	// sessionRows counts the accepted paper-day.session rows: evidence of a
-	// Paper day session outside the Portfolio ledger (non_portfolio_sources.go).
+	// sessionRows counts the paper-day.session rows by their raw stage,
+	// accepted or not: evidence of a Paper day session outside the Portfolio
+	// ledger (non_portfolio_sources.go).
 	sessionRows int
 }
 
@@ -566,6 +567,9 @@ func (b *operationBuilder) add(row operationRow) error {
 	group := b.group(row.tradingDate)
 	group.rows++
 	group.digest = chainGroupDigest(group.digest, operationRowDigest(row))
+	if row.paperDaySession() {
+		group.sessionRows++
+	}
 	event, warning, keep := row.classify()
 	b.warned.add(warning)
 	if !keep {
@@ -574,9 +578,6 @@ func (b *operationBuilder) add(row operationRow) error {
 	before := len(group.failures.latest)
 	if group.failures.add(&event, row.tradingDate) && len(group.failures.latest) > before {
 		b.accounted += failureEntryBytes
-	}
-	if event.stage == paperDaySessionStage {
-		group.sessionRows++
 	}
 	b.accounted += addCommand(&b.commands, &event)
 	date := operationEventDate(event)

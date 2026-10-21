@@ -10,15 +10,13 @@ export function hasKnownCumulative(points: PerformancePoint[]): boolean {
   return points.some((point) => known(point.cumulative_net_realized_pnl_twd));
 }
 
-// TAIFEX never trades on a Saturday or Sunday, so a weekend date without any record is
-// not missing evidence: it is left off the axis and the step line runs across it. A
-// weekday without a record (a closure or a missing day) and a day whose P&L is unknown
-// stay on the axis as a break; neither is drawn flat.
-const isWeekend = (date: string) => [0, 6].includes(new Date(date + "T00:00:00Z").getUTCDay());
-
-/** The dates on the cumulative chart's axis: every date except record-less weekend days. */
+// Contract v2 lists exchange trading days only, so the step line runs from Friday to
+// Monday by itself. A day still to come is off the axis, so the unrealized tail's 「現在」
+// follows the last day that has happened; a day whose P&L is unknown stays as a break
+// and is never drawn flat.
+/** The dates on the cumulative chart's axis: every listed trading day up to the current one. */
 export function cumulativeDays(points: PerformancePoint[]): PerformancePoint[] {
-  return points.filter((point) => !(point.data_status === "empty" && isWeekend(point.trading_date)));
+  return points.filter((point) => point.day_evidence !== "future");
 }
 
 export const cumulativeSeriesName = "累計已實現淨損益";

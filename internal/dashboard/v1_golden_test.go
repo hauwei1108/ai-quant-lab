@@ -21,6 +21,7 @@ import (
 // a Portfolio entry trade now takes its side, direction, contract and
 // quantity from the ledger lot (v1 read the fill's empty Risk copy), and the
 // Operations meta follows the v2 day rules (only events and totals are kept).
+// One v1 guess is corrected in the expected body (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
@@ -87,6 +88,7 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 				t.Fatalf("golden has %d targets, served %d", len(keys), len(got))
 			}
 			for _, target := range keys {
+				v1GoldenCorrections(variant, target, want[target])
 				if !reflect.DeepEqual(want[target], got[target]) {
 					wantJSON, _ := json.Marshal(want[target])
 					gotJSON, _ := json.Marshal(got[target])
@@ -120,6 +122,27 @@ func normalizeV1Golden(target string, value any) any {
 		}
 	}
 	return object
+}
+
+// v1GoldenCorrections applies to a v1 golden body the one deliberate v2
+// change of meaning: on 2026-09-22 the full fixture holds a multi-day lot whose
+// last snapshot is 10:00 and is read at 14:30. v1 showed that snapshot as the
+// last session mark; v2 (mark_status.go closedSessionMark) calls it stale,
+// because the polls up to the close are missing, so the day's P&L observation
+// is unavailable and its system status a warning.
+func v1GoldenCorrections(variant, target string, want any) {
+	if variant != "full" || target != "/system-status?trading_date=2026-09-22" && target != "/today?trading_date=2026-09-22" {
+		return
+	}
+	status, _ := want.(map[string]any)
+	if nested, ok := status["system_status"].(map[string]any); ok {
+		status = nested
+	}
+	if status == nil {
+		return
+	}
+	status["status"] = "warning"
+	status["reasons"] = []any{"pnl_observation_unavailable"}
 }
 
 func dropKeys(value any, keys ...string) any {

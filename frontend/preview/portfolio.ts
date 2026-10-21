@@ -103,16 +103,18 @@ export function previewStatus(today: string, now: string, operations: Historical
 }
 
 // The Operation Log rows, newest first, as allowlisted rows.
-export function previewLogs(operations: HistoricalOperationsResponse, now: string, limit: number, before?: number): LogsResponse {
+// Like internal/dashboard/logs.go: the writer may drop rows, so a read page is always
+// partial with logs.completeness unknown, also without rows.
+export function previewLogs(operations: HistoricalOperationsResponse, now: string, limit: number, before?: number, tradingDate?: string): LogsResponse {
   const all: LogRow[] = operations.events.map((event, index) => ({
     sequence: operations.events.length - index, event_id: "preview-op-" + (operations.events.length - index), mode: "paper", trading_date: event.trading_date,
     date_basis: event.cycle_id === "agent-paper-" + event.trading_date.replaceAll("-", "") ? "cycle" : "civil", cycle_id: event.cycle_id, component: "runtime",
     stage: event.original_stage ?? event.stage, status: event.status, error_code: event.error_code ?? null, occurred_at: event.at, duration_ms: 0,
     row_status: "valid", invalid_fields: [], details: null, details_status: "none", details_bytes: 2, details_dropped_keys: 0, details_redacted: false,
   }));
-  const rows = all.filter(row => before === undefined || row.sequence < before).slice(0, limit);
+  const rows = all.filter(row => (before === undefined || row.sequence < before) && (tradingDate === undefined || row.trading_date === tradingDate)).slice(0, limit);
   return {
-    ...meta(now, rows.length ? "complete" : "empty", rows[0]?.occurred_at ?? null, ["logs.completeness"]),
+    ...meta(now, "partial", rows[0]?.occurred_at ?? null, ["logs.completeness"]),
     source: { status: "available", tail_sequence: all[0]?.sequence ?? null }, completeness: "unknown", rows,
     next_before_sequence: rows.length === limit ? rows[rows.length - 1].sequence : null, scan_truncated: false, mode_mismatch_rows: 0,
   };

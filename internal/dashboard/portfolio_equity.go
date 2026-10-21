@@ -16,12 +16,14 @@ import (
 //     last trading day. "all" runs from the ledger start to the later of the
 //     tail's cycle day and the current one.
 //   - While the book is exposed, points more than three risk polls apart are
-//     a gap. A gap is missed when it overlaps the inner poll windows (day
-//     08:50-13:40, night 15:03-04:47, inside the plan's 08:48-13:42 and
-//     15:01-04:49 polls) by more than three polls; only a missed gap breaks the
-//     line (a null gap point) and makes the drawdown a lower bound. Exposed time
-//     outside those windows is scheduled_unobserved_seconds. Without a
-//     calendar every gap is missed.
+//     a gap, and so is the stretch from the window start to its first point
+//     when the book was exposed across it (the last point before the window
+//     or the first point says so). A gap is missed when it overlaps the inner
+//     poll windows (day 08:50-13:40, night 15:03-04:47, inside the plan's
+//     08:48-13:42 and 15:01-04:49 polls) by more than three polls; only a
+//     missed gap breaks the line (a null gap point) and makes the drawdown a
+//     lower bound. Exposed time outside those windows is
+//     scheduled_unobserved_seconds. Without a calendar every gap is missed.
 //   - An exposed book after the last point is a trailing gap up to the
 //     earlier of now and the window's last day session close: the end is stale
 //     when it is missed, last_session_mark otherwise, and the current drawdown
@@ -155,9 +157,10 @@ func (r *Reader) portfolioEquity(s evidenceSnapshot, request PortfolioEquityRequ
 	}
 	inWindow := points[lo:hi]
 	untrustedTail := fold.cut != nil && !window.empty && fold.untrustedOn(window.to)
-	trace := equityTrace(s, series, inWindow, highWater, hasHighWater, window, untrustedTail, equityExposedAfter(series, points, hi))
+	exposedBefore := lo > 0 && lo < hi && points[lo-1].exposed()
+	trace := equityTrace(s, series, inWindow, highWater, hasHighWater, window, exposedBefore, untrustedTail, equityExposedAfter(series, points, hi))
 	response.Summary = trace.summary
-	response.Points, response.Downsampling = downsampleEquity(trace.points, trace.reserved, request.MaxPoints)
+	response.Points, response.Downsampling = downsampleEquity(trace.points, trace.reserved, trace.anchors, request.MaxPoints)
 	partial := false
 	if untrustedTail {
 		unknown = append(unknown, "portfolio.ledger_integrity")
@@ -371,10 +374,14 @@ func sortedEquityPoints(series *equitySeries) []equityPoint {
 
 // traceResult is a window's full-resolution summary and its points: the
 // observations with their drawdown and the missed-gap markers, in time order.
+// anchors are the points the summary names (peak, trough, the deepest
+// drawdown since the ledger start and in the window, and their high waters),
+// which every downsampling keeps.
 type traceResult struct {
 	summary             EquitySummary
 	points              []tracePoint
 	reserved            []bool
+	anchors             []int
 	calendarUnavailable bool
 }
 
@@ -387,9 +394,10 @@ type tracePoint struct {
 	day      string
 }
 
-// equityTrace walks a window's points. exposedAfterLast is whether the book
-// was exposed after the window's last point (equityExposedAfter).
-func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint, highWater int64, hasHighWater bool, window equityWindow, untrustedTail, exposedAfterLast bool) traceResult {
+// equityTrace walks a window's points. exposedBeforeFirst is whether the book
+// was exposed after the last point before the window, exposedAfterLast
+// whether it was exposed after the window's last point (equityExposedAfter).
+func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint, highWater int64, hasHighWater bool, window equityWindow, exposedBeforeFirst, untrustedTail, exposedAfterLast bool) traceResult {
 	result := traceResult{summary: EquitySummary{EndStatus: equityEndUnknown, DrawdownReference: "since_ledger_start", MaxDrawdownStatus: drawdownUnknown, SamplingIntervalSecs: equitySamplingSeconds}}
 	if len(points) == 0 {
 		return result
@@ -402,6 +410,7 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 	var maxDrawdownHigh, windowMaxDrawdownHigh int64
 	maxDrawdownIndex, maxDrawdownHighIndex, highIndex := -1, -1, -1
 	windowHigh := int64(points[0].value)
+	windowHighIndex, windowTroughIndex, windowTroughHighIndex := -1, -1, -1
 	peakIndex, troughIndex := -1, -1
 	gapAt := func(from time.Time, day string) {
 		at := from.Add(equityGap)
@@ -423,6 +432,20 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 		scheduled += duration
 		return false
 	}
+	// The stretch from the window start to the first point: exposed when the
+	// point before the window left the book exposed or the first point
+	// records exposure since the previous one. A gap that began before the
+	// window is classified from the window start.
+	if first := points[0]; (exposedBeforeFirst || first.exposedBefore()) && !window.start.IsZero() {
+		at := time.UnixMilli(first.at).In(taipei)
+		if from := window.start.In(taipei); at.Sub(from) > equityGap && classify(from, at) {
+			day, err := s.calendars.currentCycleDay(from)
+			if err != nil {
+				day = series.dayName(first)
+			}
+			gapAt(from, day)
+		}
+	}
 	for index, point := range points {
 		value := int64(point.value)
 		at := time.UnixMilli(point.at).In(taipei)
@@ -439,15 +462,15 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 		if !hasHighWater || value > highWater {
 			highWater, hasHighWater, highIndex = value, true, len(result.points)
 		}
-		if value > windowHigh {
-			windowHigh = value
+		if index == 0 || value > windowHigh {
+			windowHigh, windowHighIndex = value, len(result.points)
 		}
 		drawdown := highWater - value
 		if drawdown > maxDrawdown || maxDrawdownIndex < 0 {
 			maxDrawdown, maxDrawdownHigh, maxDrawdownIndex, maxDrawdownHighIndex = drawdown, highWater, len(result.points), highIndex
 		}
 		if windowDrawdown := windowHigh - value; windowDrawdown > windowMaxDrawdown {
-			windowMaxDrawdown, windowMaxDrawdownHigh = windowDrawdown, windowHigh
+			windowMaxDrawdown, windowMaxDrawdownHigh, windowTroughIndex, windowTroughHighIndex = windowDrawdown, windowHigh, len(result.points), windowHighIndex
 		}
 		basis := equityBasisSnapshot
 		if point.flags&equityFlatRealized != 0 {
@@ -512,8 +535,8 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 		summary.ScheduledUnobservedSec = &seconds
 	}
 	// Reserved for downsampling: the missed gaps, each segment's first and
-	// last point, the peak, the trough, the deepest drawdown and its high
-	// water.
+	// last point, and the anchors (the peak, the trough, the deepest drawdown
+	// since the ledger start and in the window, and their high waters).
 	result.reserved = make([]bool, len(result.points))
 	segmentStart := true
 	for index := range result.points {
@@ -536,9 +559,10 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 			break
 		}
 	}
-	for _, index := range []int{peakIndex, troughIndex, maxDrawdownIndex, maxDrawdownHighIndex} {
+	for _, index := range []int{peakIndex, troughIndex, maxDrawdownIndex, maxDrawdownHighIndex, windowTroughIndex, windowTroughHighIndex} {
 		if index >= 0 {
 			result.reserved[index] = true
+			result.anchors = append(result.anchors, index)
 		}
 	}
 	return result

@@ -74,9 +74,38 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 		}
 	})
 	t.Run("holding_last_session_mark", func(t *testing.T) {
-		value := holding(t, septemberAt(14, 14, 0))
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Short, 23000, septemberAt(14, 9, 0))
+		for minute := 1; minute <= 39; minute++ {
+			f.w.snapshot("2026-09-14", septemberAt(14, 13, minute), 500)
+		}
+		value := positionsOf(t, f.reader(septemberAt(14, 14, 0), ModePaper))
 		if value.Account.UnrealizedStatus != string(markLastSessionMark) || *value.Positions[0].UnrealizedPNLTWD != 500 || value.DataStatus != APIDataComplete {
 			t.Fatalf("last session mark: %+v", value)
+		}
+	})
+	t.Run("stale_before_close_stays_stale_after_close", func(t *testing.T) {
+		// The last snapshot is from 09:30: stale in the session, and still
+		// stale after the close, as the equity route reports the same gap.
+		for _, now := range []time.Time{septemberAt(14, 13, 30), septemberAt(14, 13, 46), septemberAt(14, 14, 30)} {
+			f := newLedgerFixture(t)
+			f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+			f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Short, 23000, septemberAt(14, 9, 0))
+			f.w.snapshot("2026-09-14", septemberAt(14, 9, 30), 500)
+			reader := f.reader(now, ModePaper)
+			value := positionsOf(t, reader)
+			if value.Account.UnrealizedStatus != string(markStale) || value.Account.UnrealizedPNLTWD != nil || value.Positions[0].UnrealizedPNLTWD != nil || value.DataStatus != APIDataPartial {
+				t.Fatalf("%s: a stale mark became %s (%s): %+v", now.Format(time.TimeOnly), value.Account.UnrealizedStatus, value.DataStatus, value.Account)
+			}
+			equity := equityOf(t, reader, PortfolioEquityRequest{Range: HistoryRangeToday, MaxPoints: 500})
+			if equity.Summary.EndStatus != equityEndStale || equity.DataStatus != APIDataPartial {
+				t.Fatalf("%s: equity end %s (%s)", now.Format(time.TimeOnly), equity.Summary.EndStatus, equity.DataStatus)
+			}
+			performance := performanceOf(t, reader, septemberRange(14, 14))
+			if performance.Metrics.CurrentUnrealizedPNLTWD != nil {
+				t.Fatalf("%s: performance shows a stale mark as current: %v", now.Format(time.TimeOnly), *performance.Metrics.CurrentUnrealizedPNLTWD)
+			}
 		}
 	})
 	t.Run("two_lots_one_contract", func(t *testing.T) {

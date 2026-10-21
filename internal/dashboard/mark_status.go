@@ -16,11 +16,12 @@ const (
 	markKnown markState = "known"
 	// markZeroFlat: no lot and no pending order; the value is 0.
 	markZeroFlat markState = "zero_flat"
-	// markLastSessionMark: now is outside every session; the value is the
-	// last snapshot, labelled with its capture time.
+	// markLastSessionMark: now is outside every session and the snapshot
+	// closes the last session (closedSessionMark); the value is the snapshot,
+	// labelled with its capture time.
 	markLastSessionMark markState = "last_session_mark"
-	// markStale: now is in a session and the snapshot is older than
-	// markFreshness; the value is unknown.
+	// markStale: the snapshot is older than markFreshness in a session, or
+	// does not close the last session; the value is unknown.
 	markStale markState = "stale"
 	// markUnknown: an order is pending, there is no snapshot, or the
 	// calendar cannot place now or the snapshot.
@@ -47,7 +48,7 @@ func markStatus(now time.Time, calendars *calendarSet, lots int, pending bool, s
 		return markUnknown
 	}
 	if session == "" {
-		return markLastSessionMark
+		return closedSessionMark(calendars, snapshot.CapturedAt, now)
 	}
 	capturedIn, _, err := calendars.sessionAt(snapshot.CapturedAt)
 	if err != nil {
@@ -60,9 +61,26 @@ func markStatus(now time.Time, calendars *calendarSet, lots int, pending bool, s
 	return markStale
 }
 
+// closedSessionMark classifies a snapshot as the mark of a session that has
+// closed by end: the last session mark when the polls the Runtime runs
+// between the capture and end (the inner poll windows, portfolio_equity.go)
+// miss at most markFreshness, stale otherwise. It is the equity route's
+// trailing-gap rule, so both routes agree on the same evidence.
+func closedSessionMark(calendars *calendarSet, capturedAt, end time.Time) markState {
+	missed, err := calendars.innerPollOverlap(capturedAt, end)
+	if err != nil {
+		return markUnknown
+	}
+	if missed > markFreshness {
+		return markStale
+	}
+	return markLastSessionMark
+}
+
 // markForDate is the mark of the book at the end of a requested cycle day:
 // on or after the current cycle day it is the mark at now; an earlier day's
-// sessions are over, so a held book shows its last session mark.
+// sessions are over, so a held book shows the mark of that day's day session
+// close when the snapshot is one (closedSessionMark).
 func markForDate(date, currentDay string, now time.Time, calendars *calendarSet, lots int, pending bool, snapshot *multidaypaper.AccountSnapshot) markState {
 	if currentDay == "" || date >= currentDay {
 		return markStatus(now, calendars, lots, pending, snapshot)
@@ -72,10 +90,18 @@ func markForDate(date, currentDay string, now time.Time, calendars *calendarSet,
 		return markUnknown
 	case lots == 0:
 		return markZeroFlat
-	case snapshot == nil || snapshot.CapturedAt.IsZero():
+	case snapshot == nil || snapshot.CapturedAt.IsZero() || calendars == nil:
 		return markUnknown
 	}
-	return markLastSessionMark
+	day, err := parseHistoryDate(date)
+	if err != nil {
+		return markUnknown
+	}
+	window, err := calendars.window(day, "day")
+	if err != nil {
+		return markUnknown
+	}
+	return closedSessionMark(calendars, snapshot.CapturedAt, window.CloseAt)
 }
 
 // markValueKnown reports whether a mark's unrealized value can be shown.
