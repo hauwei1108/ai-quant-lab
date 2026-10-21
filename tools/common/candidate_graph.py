@@ -32,13 +32,6 @@ ZERO_TRANSACTION_AUTHORITY_FIELDS = (
     "canary_permitted",
     "watchdog_permitted",
 )
-PAPER_CANDIDATE_PAUSED_STATUSES = frozenset(
-    {
-        "PAUSED_PENDING_OPERATIONAL_RELEASE",
-        "PAUSED_PENDING_CANARY_ENTRY_QA",
-        "PAUSED_PENDING_AWS_REHEARSAL",
-    }
-)
 
 
 class CandidateGraphError(ValueError):
@@ -271,150 +264,6 @@ def _validate_qa_candidate(
     return automation_id, prompt_path, prompt_sha256, identity, ()
 
 
-def _validate_paper_candidate(
-    *,
-    root: Path,
-    definition: dict[str, Any],
-    contract_path: Path,
-    role: Any,
-) -> tuple[str, Path, str, dict[str, Any], tuple[str, ...]]:
-    if definition.get("schema_version") != 2:
-        raise CandidateGraphError("candidate_definition_invalid", "Paper candidate definition schema is invalid")
-    automation_id = _identifier(definition.get("control_plane_id"), "Automation ID")
-    if definition.get("contract") != _relative(root, contract_path).as_posix():
-        raise CandidateGraphError("candidate_definition_contract_mismatch", "Paper candidate contract does not match")
-    if definition.get("status") not in PAPER_CANDIDATE_PAUSED_STATUSES:
-        raise CandidateGraphError("candidate_definition_not_paused", "Paper candidate must remain pending and PAUSED")
-    schedule = definition.get("schedule")
-    schedule_times = schedule.get("weekdays_at") if isinstance(schedule, dict) else None
-    if isinstance(schedule, dict) and schedule.get("source") == "day_plan":
-        day_plan_value = definition.get("day_plan")
-        day_plan_phase = schedule.get("phase")
-        if not isinstance(day_plan_value, str) or day_plan_phase not in {"premarket_decision", "intraday_decision"}:
-            raise CandidateGraphError("candidate_definition_invalid", "Paper candidate day plan binding is invalid")
-        day_plan_path = (root / day_plan_value).resolve()
-        try:
-            day_plan_path.relative_to(root.resolve())
-            day_plan = parse_document_bytes(day_plan_path.read_bytes())
-            due_at = day_plan["phases"][day_plan_phase]["due_at"]
-        except (OSError, KeyError, TypeError, DocumentError, ValueError) as exc:
-            raise CandidateGraphError("candidate_definition_invalid", "Paper candidate day plan is unavailable") from exc
-        schedule_times = [due_at]
-    if (
-        not isinstance(schedule, dict)
-        or schedule.get("kind") not in {"project_cron", "github_actions_cron", "aws_systemd_timer"}
-        or not isinstance(schedule_times, list)
-        or not schedule_times
-        or not all(isinstance(value, str) and re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", value) for value in schedule_times)
-        or schedule.get("retry_contract") not in {
-            "second_run_is_the_only_retry_and_duplicate_handoff_is_safe",
-            "retry_only_when_same_day_premarket_decision_is_absent",
-            "retry_only_when_same_day_intraday_decision_is_absent",
-            "one_immediate_automatic_retry_before_08_35_then_cash",
-            "one_immediate_automatic_retry_before_11_20_then_flatten",
-        }
-    ):
-        raise CandidateGraphError("candidate_definition_invalid", "Paper candidate schedule is invalid")
-    prompt_path_value = definition.get("prompt_file")
-    prompt_sha256_value = definition.get("prompt_sha256")
-    prompt_path, _, prompt_sha256 = _read_artifact(
-        root,
-        ArtifactReference(prompt_path_value, prompt_sha256_value),
-        "Paper candidate prompt",
-    )
-    authority = definition.get("authority")
-    transport = definition.get("transport")
-    if (
-        not isinstance(authority, dict)
-        or authority.get("risk_approval") is not False
-        or authority.get("broker") is not False
-        or authority.get("simulation", False) is not False
-        or authority.get("live") is not False
-        or not isinstance(transport, dict)
-        or transport not in (
-            {
-                "cli": "ops paper-decision submit",
-                "service": "aiql-agent-paper-decision-premarket.service",
-                "input": "immutable_sanitized_local_snapshot",
-                "decision": "isolated_codex_container_then_operational_validator",
-                "codex_aws_permission": "none",
-                "codex_broker_permission": "none",
-                "openai_secret": "official_responses_proxy_stdin_from_aws_secrets_manager",
-                "long_lived_aws_key": False,
-            },
-            {
-                "cli": "ops paper-decision submit",
-                "service": "aiql-agent-paper-decision-intraday.service",
-                "input": "immutable_sanitized_local_snapshot_and_same_day_premarket_decision",
-                "decision": "isolated_codex_container_then_operational_validator",
-                "codex_aws_permission": "none",
-                "codex_broker_permission": "none",
-                "openai_secret": "official_responses_proxy_stdin_from_aws_secrets_manager",
-                "long_lived_aws_key": False,
-            },
-        )
-    ):
-        raise CandidateGraphError(
-            "candidate_definition_authority_invalid",
-            "Paper candidate may only publish a bounded Paper decision artifact",
-        )
-    common_authority = {
-        "risk_approval", "broker", "simulation", "live", "investment_decision",
-        "maximum_switches_per_day", "eligible_strategy_id", "eligible_strategy_version",
-    }
-    if role == "business_candidate_premarket":
-        allowed_authority = common_authority | {"maximum_contracts", "maximum_planned_loss_twd"}
-        valid_role = (
-            definition.get("automation_key") == "agent-paper-premarket"
-            and authority.get("investment_decision")
-            == "tmf_foreign_options_agreement_only_or_cash"
-            and authority.get("maximum_contracts") == 1
-            and authority.get("maximum_planned_loss_twd") == 4000
-        )
-        allowed_actions = ("cash", "enter")
-    elif role == "business_candidate_intraday":
-        allowed_authority = common_authority
-        valid_role = (
-            definition.get("automation_key") == "agent-paper-intraday"
-            and authority.get("investment_decision")
-            == "hold_or_flatten_same_strategy_only"
-        )
-        allowed_actions = ("hold", "flatten")
-    else:
-        raise CandidateGraphError("candidate_definition_role_invalid", "Paper candidate role is unsupported")
-    if (
-        not valid_role
-        or not set(authority).issubset(allowed_authority)
-        or authority.get("maximum_switches_per_day") != 0
-        or authority.get("eligible_strategy_id") != "tmf-foreign-options-agreement-only"
-        or authority.get("eligible_strategy_version") != "0.1.0"
-    ):
-        raise CandidateGraphError("candidate_definition_authority_invalid", "Paper candidate bounds are invalid")
-    required = ("project", "cwd", "timezone", "model", "reasoning_effort", "notification_policy")
-    if any(definition.get(field) in (None, "", []) for field in required):
-        raise CandidateGraphError("candidate_definition_invalid", "Paper candidate identity is incomplete")
-    identity: dict[str, Any] = {
-        "automation_id": automation_id,
-        "schedule_times": schedule_times,
-        "timezone": definition["timezone"],
-        "project_path": definition["project"],
-        "model": definition["model"],
-        "reasoning_effort": definition["reasoning_effort"],
-        "notification_policy": definition["notification_policy"],
-        "desired_status": "PAUSED",
-        "eligible_strategy": (
-            f"{authority['eligible_strategy_id']}@{authority['eligible_strategy_version']}"
-        ),
-        "allowed_actions": list(allowed_actions),
-        "maximum_switches_per_day": 0,
-        "prompt_sha256": prompt_sha256,
-    }
-    if role == "business_candidate_premarket":
-        identity["maximum_contracts"] = 1
-        identity["maximum_planned_loss_twd"] = 4000
-    return automation_id, prompt_path, prompt_sha256, identity, allowed_actions
-
-
 def load_candidate_graph(
     reference: ArtifactReference,
     *,
@@ -489,13 +338,6 @@ def load_candidate_graph(
                 definition=definition,
                 release_id=expected_release_id,
                 contract_sha256=contract_sha256,
-            )
-        elif kind == "bounded_paper_decision" and profile == "paper_decision_artifact_only@1":
-            automation_id, prompt_path, prompt_sha256, identity, allowed_actions = _validate_paper_candidate(
-                root=root,
-                definition=definition,
-                contract_path=contract_path,
-                role=role,
             )
         else:
             raise CandidateGraphError("candidate_definition_kind_invalid", "Candidate kind or authority profile is unsupported")

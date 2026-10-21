@@ -8,9 +8,6 @@ report audit --cycle <date> [--release-id <id> --scope-manifest <release-scoped-
 report decisions --status pending
 report tool-gaps --status unresolved|resolved|all
 report agent-performance --from <date> --to <date>
-report ai-cost --observation <observation.yaml>
-report ai-cost-supersede --rejected-report <rejected.json> --corrected-report <corrected.json>
-report ai-cost-remediate --breach-report <rejected.json> --remediation <remediation.yaml>
 report validation --validation <validation_id> --cycle <YYYY-MM-DD>
 report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
 report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
@@ -59,9 +56,6 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 - `decisions`：依 Decision Frontmatter 的實際 status 篩選，並驗證 `approved`、`rejected` 或 `superseded` Decision 的一筆或多筆 `supersedes.path`、SHA-256、`impact_scan_status: completed`及`unresolved_items: 0`；通過驗證的歷史 Decision不再列為活動事項，仍以`superseded_history`保留完整稽核鏈。Tool不依文字或實作結果推測批准。
 - `tool-gaps`：以不可變 Tool Gap 原文的 SHA-256 驗證 `workspace/tool-gaps/resolutions/` 中的 Resolution。原文不會被改寫；只有一筆格式、路徑與雜湊都相符的 `status: resolved` Resolution 才會使有效狀態成為`resolved`；多筆同時相符時為`resolution_ambiguous`，保留在`unresolved`中。舊檔案若已明確標記`resolved_*`，會保留其原狀並不再列入`unresolved`，但不會被冒充成新版雜湊綁定 Resolution。`unresolved`會列出尚未有效結案的缺口，`all`保留完整生命週期；此報表不授予投資、Risk、Execution或Live權限。
 - `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
-- `ai-cost`：只在有可信Provider Usage、明確成本異常或週期性預算檢討時，驗證活動Policy、模型路由、Usage證據與代理用量並建立不可變JSON Cost Report；沒有Usage時不建立全為`null`的例行Artifact。數量或預算超標輸出`cost_warning`並通知，不阻止研究、Paper、Release或安全工作；模型路由錯誤、捏造Usage或Evidence不符仍拒絕。此命令不取得投資、Risk、Execution或Live權限。
-- `ai-cost-supersede`：只允許將同一營運內容被錯誤分類為`no_exposure`的成本拒絕，經雜湊綁定修正版證實為`failed_gate`後封存為不可變Supersession。原始Report與Observation不會被改寫或刪除；路由、Policy、Proxy Usage、Provider Usage、權限聲明或其他成本違規不同時一律拒絕。Audit只接受唯一、完整且零權限的Supersession鏈。
-- `ai-cost-remediate`：只處理真實且必須永久保留的歷史成本違規。Remediation Manifest必須精確綁定原Cost Report、Incident、已批准且影響掃描完成的Decision、根因、修復控制及測試／Audit Evidence SHA-256；所有根因都必須是`fixed`，建立當下所有證據都必須以目前內容重驗。命令建立不可變`remediated`Artifact，使原違規仍在Audit中顯示但不再永久阻斷不相關的未來Release。後續合法修改已封存的實作、CLI契約或測試時，歷史Audit改驗證Remediation內保存的建立時雜湊與Artifact內部一致性，不把新版程式誤判為舊修復遭竄改；Incident、Decision、離線驗證與影響掃描等不可變治理證據仍必須以目前檔案重驗。它不是Supersession，不會刪除違規、不會降低Cost Policy門檻，也不授予投資、Risk、Broker、Paper或Live權限。缺少、竄改或多重Remediation一律失敗關閉。
 - `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。
 - `readiness`：驗證 Readiness 與其 Plan、Enriched Run、Validation 及家族試驗證據雜湊，整理帳戶權益、保證金、PSR／DSR、Portfolio 邊際結果、未通過閘門及下一步；不修改門檻或策略生命週期。
 - `live-readiness`：驗證版本化Paper Context、Protocol、Strategy State、六個Evidence Domain及全部SHA-256，確定性輸出`insufficient_evidence`、`continue_paper`或`recommend_first_live`。支援`strategy`與`portfolio`兩種目標：
@@ -93,5 +87,3 @@ Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thr
 `validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。
 
 Audit 從 2026-07-24T17:41:00+08:00 起強制阻斷新 Evidence 缺口。啟用前已存在且無法還原的歷史 Evidence 會明確列為 `legacy_pre_audit_integrity`，不會被標成已通過或靜默刪除；當前事件鏈或 Evidence 失敗仍以非零 Exit Code 停止 Workflow。
-
-Audit另驗證`reports/cost/`內AI Cost Report的Policy Evidence、路由一致性、硬上限、unknown Provider Usage空值及零投資權限標記；受限的AI Cost Supersession必須保留原始與修正版完整雜湊鏈，否則仍失敗關閉。

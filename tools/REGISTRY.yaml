@@ -1942,8 +1942,8 @@ tools:
     policies:
       runtime: rules/risk-policy.yaml
       compatibility_test_fixtures:
-        - rules/risk-policy-1.1.0.yaml
-        - rules/risk-policy-1.2.0.yaml
+        - tools/risk/tests/fixtures/risk-policy-1.1.0.yaml
+        - tools/risk/tests/fixtures/risk-policy-1.2.0.yaml
     external_validation: zero_available_margin_rejected_2026-07-24
     simulation_capital:
       status: externally_verified
@@ -2158,7 +2158,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_formal_runtime_identity_inspection_transition_lineage_single_snapshot_procedural_native_provenance_atomic_exclusive_immutable_publish_post_runtime_paused_semantic_gate_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification
+    implementation: daily_audit_nested_evidence_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_formal_runtime_identity_inspection_transition_lineage_single_snapshot_procedural_native_provenance_atomic_exclusive_immutable_publish_post_runtime_paused_semantic_gate_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification
     immutable_output_publish:
       mode: same_directory_complete_temp_then_atomic_exclusive_link
       existing_identical_bytes: idempotent
@@ -2174,9 +2174,6 @@ tools:
       - decisions
       - tool-gaps
       - agent-performance
-      - ai-cost
-      - ai-cost-supersede
-      - ai-cost-remediate
       - validation
       - readiness
       - live-readiness
@@ -2281,26 +2278,6 @@ tools:
       integrity_short_circuit: true
       invents_performance: false
       tests: 8_passed_2026-07-24
-    ai_cost_governance:
-      command: ai-cost
-      supersession_command: ai-cost-supersede
-      remediation_command: ai-cost-remediate
-      cost_policy_selector: rules/active-ai-cost-policy.yaml
-      model_routing_selector: rules/active-model-routing-policy.yaml
-      provider_usage_without_evidence: unknown_and_null_only
-      operational_proxy_metrics: enforced
-      hard_limit_breach: rejected
-      route_mismatch: rejected
-      investment_decision: false
-      risk_approval: false
-      execution_authorization: false
-      immutable_historical_selector_supersession: verified_by_report_time_and_versioned_policy_hash
-      immutable_operating_state_correction: only_no_exposure_to_failed_gate_with_unique_hash_bound_chain
-      immutable_historical_breach: preserved_and_never_reclassified
-      hash_bound_remediation_effect: unrelated_future_release_block_may_be_removed_without_relaxing_threshold
-      historical_mutable_fix_evidence: creation_time_hash_and_artifact_consistency_without_current_source_false_drift
-      audit_rejected_report_behavior: preserve_history_and_fail_closed_on_missing_tampered_or_multiple_chain
-      tests: 11_passed_2026-07-30
     readiness_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false
@@ -2593,112 +2570,7 @@ tools:
       preflight_scenario_source_drift: fail_closed_before_execution
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
-automations:
-  agent-paper-premarket:
-    id: ai-quant-lab-paper-premarket
-    status: paused_pending_aws_rehearsal
-    definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: 22ab966ef0e1ee9fcd018087e7ba02aff10f08f5b83954f5b30216e68edb43ce
-    prompt: workspace/automation/prompts/agent-paper-premarket-1.3.0.md
-    prompt_sha256: 40234155ca3a08dba70a6fdd2fe62d28254a19dccb1ee1b7b6df2d2ca5c0c2e3
-    prompt_binding_mode: inline_content
-    versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: 22ab966ef0e1ee9fcd018087e7ba02aff10f08f5b83954f5b30216e68edb43ce
-    day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
-    day_plan_phase: premarket_decision
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    control_plane_id: ai-quant-lab-paper-premarket
-    control_plane_status: paused
-    configuration_verified: false
-    kind: aws_systemd_timer
-    project: github.com/hauwei1108/ai-quant-lab
-    timezone: Asia/Taipei
-    model: gpt-5.6-sol
-    reasoning_effort: high
-    desired_status: PAUSED_PENDING_AWS_REHEARSAL
-    transport: aws_isolated_codex_container
-    provider_usage: official_codex_turn_completed_to_operation_log
-    aws_sso_required: false
-    live_effect: none
-    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
-    maximum_switches_per_day: 0
-  agent-paper-intraday:
-    id: ai-quant-lab-paper-intraday
-    status: paused_pending_aws_rehearsal
-    definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 28dda8a9bdeebc52f2e21e269f93242dba36bdbd0778ce3f80ec05f83fed9ff5
-    prompt: workspace/automation/prompts/agent-paper-intraday-1.3.0.md
-    prompt_sha256: 2c643f4c3d1c59933b2a25e18dca767e410ace366b1ab09d0dc7c3aba0c7e7cd
-    prompt_binding_mode: inline_content
-    versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: 28dda8a9bdeebc52f2e21e269f93242dba36bdbd0778ce3f80ec05f83fed9ff5
-    day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
-    day_plan_phase: intraday_decision
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    control_plane_id: ai-quant-lab-paper-intraday
-    control_plane_status: paused
-    configuration_verified: false
-    kind: aws_systemd_timer
-    project: github.com/hauwei1108/ai-quant-lab
-    timezone: Asia/Taipei
-    model: gpt-5.6-sol
-    reasoning_effort: high
-    desired_status: PAUSED_PENDING_AWS_REHEARSAL
-    transport: aws_isolated_codex_container
-    aws_sso_required: false
-    live_effect: none
-    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
-    maximum_switches_per_day: 0
-  agent-paper-day-plan:
-    id: aiql-agent-paper
-    status: paused_pending_aws_rehearsal
-    definition: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    definition_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
-    execution_owner: aws_systemd
-    timezone: Asia/Taipei
-    installed_state: enabled_after_release_activation
-    day_plan: workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml
-    day_plan_sha256: 92f31b811f67f4cf3157bff9af7ae6dd832e76a9621a869ce5c9968863b122f4
-    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
-    maximum_switches_per_day: 0
-    local_aws_sso_dependency: forbidden
-    operation_log:
-      interface: passive_structured_sidecar
-      sqlite: /var/lib/aiql/operation-log.sqlite3
-      cloudwatch_retention_days: 90
-      timeline_action: agent-paper-timeline
-      replay_action: agent-paper-replay-entry
-      replay_mode: simulation_isolated
-      live_schema_ready: true
-      live_enabled: false
-      transaction_control_effect: none
-      active_regime_selector:
-        specification: rules/market-regime/tmf-daily-2.1.0.yaml
-        selector: workspace/automation/selector/paper-selector-2.0.0.json
-        source_product: TX
-        trigger: premarket_daily_selection
-        missing_or_invalid_effect: cash
-        strategy_specific_hard_gates: unchanged
-        intraday_strategy_switch: forbidden
-        live_effect: none
-      regime_audit:
-        specification: rules/market-regime/tmf-daily-2.1.0.yaml
-        trigger: accepted_premarket_daily_proposal
-        stage: market.regime-shadow
-        canonical_store: runtime_sqlite_append_only
-        canonical_binding: exact_accepted_premarket_proposal_bytes
-        operation_log: best_effort_mirror
-        active_selector_effect: none
-        strategy_eligibility_effect: none_audit_only
-        risk_broker_execution_effect: none
-        missing_or_invalid_effect: not_observed
-    live_effect: none
+automations: {}
 verification:
   status: daily_paper_release_verification_required
   historical_runtime_evidence: git_history_only

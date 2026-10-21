@@ -115,6 +115,10 @@ func TestCanonicalPlanExistsAtTheOnlyRuntimePath(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(DailyPlanPath))); err != nil {
 		t.Fatal(err)
 	}
+	// The fixed daily Paper plan is retired; nothing in the Runtime reads it.
+	if _, err := os.Stat(filepath.Join(root, "workspace", "automation", "definitions", "tmf-agent-paper-day-plan-2.0.0.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("the retired fixed day plan must not come back: %v", err)
+	}
 }
 
 func TestTrialPlanIsSeparateAndAlwaysPausesAfterOneDay(t *testing.T) {

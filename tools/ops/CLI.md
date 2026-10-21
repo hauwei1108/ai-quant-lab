@@ -129,12 +129,12 @@ Binding 都必須可由正式設定的確定性記憶體轉換，或由版本化
 `configuration_verified: false`，不得冒充正式控制面或 Runtime Identity Receipt。兩種模式都
 拒絕任何直接 Claim／Claim Token 流程，避免 Capability Material 被寫入 Replay Trace。
 
-Candidate Bundle schema 2 由共用 Candidate Graph 驗證器一次檢查整包，不允許部分通過。每筆候選都必須明確標示
-`zero_transaction_qa`或`bounded_paper_decision`及封閉版 Authority Profile；後者只可透過
-`ops paper-decision submit`產生受契約限制的 Paper decision artifact，Risk、Broker、simulation與Live一律禁止。
+Candidate Bundle schema 2 由共用 Candidate Graph 驛證器一次檢查整包，不允許部分通過。每筆候選都必須明確標示
+`zero_transaction_qa`及封閉版 Authority Profile；`bounded_paper_decision` 已隨 fixed lane 退役，出現即 fail closed。
+Risk、Broker、simulation與Live一律禁止。
 候選內容可在正式 Automation 尚未建立時驗證為有效，但`control_plane_state`必須維持`not_created`，且
 `configuration_verified`與`runtime_identity_verified`都必須是false。Release semantic verify、Replay與Report
-Audit共用同一個完整 loader，任一Definition、Prompt、SHA、Alias、Authority或Composite成員不一致即fail closed。
+Audit共用同一個完整 loader，任一Definition、Prompt、SHA、Alias或Authority不一致即fail closed。
 `ops preflight build`只接受版本化 Scenario，逐一呼叫原生 Replay 並自動建立不可變
 Manifest；Scenario首次解析與Replay皆使用單一snapshot，兩者SHA不同即fail closed。發布Manifest
 前必須核對Replay回傳、Trace內容及首次Scenario的`scenario_id`完全一致，並核對Trace內嵌的

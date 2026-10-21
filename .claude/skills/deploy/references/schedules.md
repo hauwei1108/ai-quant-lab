@@ -10,7 +10,7 @@ Paper 的排程是 AWS systemd timers，由 `internal/paperday` 從版本化的 
 
 ## 事實來源
 
-變更前讀：活動 Operating Scope、Task Context、Automation Contract（`workspace/automation/contracts/`）、day plan（`workspace/automation/definitions/` 下的 `*day-plan*.yaml`）、`tools/REGISTRY.yaml` 的 `automations`，以及目前 timer 的實際狀態（`paper-status`）。
+變更前讀：活動 Task Context、Automation Contract（`workspace/automation/contracts/`）、day plan（`workspace/automation/definitions/` 下的 `*day-plan*.yaml`；現行是 `paper-day-plan-3.0.0.yaml`，Trial 另有自己的 day plan），以及目前 timer 的實際狀態（`paper-status`）。
 
 Day plan 決定：時區 `Asia/Taipei`、各階段的 `due_at`／`deadline_at`、session 開始與停損輪詢、主要歸零與獨立安全時間、安全截止、`missed_schedule_backfill`、安全終態不明時的處置與 watchdog 間隔。
 

@@ -1,5 +1,4 @@
 import pathlib
-import hashlib
 import importlib
 import unittest
 
@@ -85,13 +84,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn('--phase "$phase"', template)
         self.assertNotIn('systemctl enable --now', (ROOT / 'deploy/host/aiql-paper-tools').read_text(encoding='utf-8'))
 
-        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.3.0.md").read_text(encoding="utf-8")
-        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.3.0.md").read_text(encoding="utf-8")
-        self.assertIn("--action enter", premarket_prompt)
-        self.assertIn("--action cash", premarket_prompt)
-        self.assertIn("--action flatten", intraday_prompt)
-        self.assertIn("--action hold", intraday_prompt)
-
     def test_registered_ops_only_writes_local_runner_output(self):
         source = self.ops_path.read_text(encoding="utf-8")
         self.assertIn('commands.add_parser("paper-decision")', source)
@@ -117,25 +109,6 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             source = path.read_text(encoding="utf-8")
             self.assertNotIn("one-time-aws-diagnostic-paper", source)
             self.assertNotIn("aiql-diagnostic-paper", source)
-
-    def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
-        registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
-        for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-day-plan"):
-            entry = registry["automations"][key]
-            definition = ROOT / entry["definition"]
-            self.assertEqual(
-                hashlib.sha256(definition.read_bytes()).hexdigest(),
-                entry["definition_sha256"],
-            )
-            self.assertEqual(
-                entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-            )
-            self.assertEqual(
-                entry["eligible_strategy"],
-                "tmf-foreign-options-agreement-only@0.1.0",
-            )
-            self.assertEqual(entry["maximum_switches_per_day"], 0)
 
     def test_automation_validation_declares_only_importable_current_e2e_targets(self):
         registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))

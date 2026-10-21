@@ -82,22 +82,6 @@ class FuturePaperContractsTest(unittest.TestCase):
         self.assertEqual(scope["authority"]["aggregate_planned_loss"], "min_verified_equity_5_percent_and_twd_12000")
         self.assertTrue(scope["authority"]["human_live_approval_required"])
 
-    def test_current_fixed_daily_paper_remains_unchanged(self):
-        contract = load("workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml")
-        context = load("workspace/context/tmf-agent-paper-daily-1.0.0.yaml")
-        premarket = load("workspace/automation/definitions/agent-paper-premarket.yaml")
-
-        self.assertEqual(contract["runtime"]["eligible_strategy"], "tmf-foreign-options-agreement-only@0.1.0")
-        self.assertEqual(contract["runtime"]["strategy_selection_mode"], "fixed")
-        self.assertEqual(contract["runtime"]["maximum_contracts"], 1)
-        self.assertEqual(contract["runtime"]["maximum_planned_loss_twd"], 4000)
-        self.assertEqual(context["strategy_selection_mode"], "fixed")
-        self.assertEqual(context["maximum_total_contracts"], 1)
-        self.assertEqual(context["maximum_planned_loss_twd"], 4000)
-        self.assertEqual(premarket["authority"]["eligible_strategy_id"], "tmf-foreign-options-agreement-only")
-        self.assertEqual(premarket["authority"]["maximum_planned_loss_twd"], 4000)
-        self.assertNotIn("tmf-multi-day-paper", str(contract))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -3247,133 +3247,6 @@ def validate_release_semantic_cross_bindings(
         }
         return validate_trial_release_files(manifest, list(rows.values()))
 
-    if isinstance(control_plane, dict) and control_plane.get("kind") == "experimental_paper_hybrid":
-        rows = {
-            row["binding_name"]: dict(row)
-            for row in connection.execute(
-                "SELECT * FROM release_bindings WHERE release_id=?", (release_id,)
-            ).fetchall()
-        }
-        expected_paths = {
-            "decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
-            "operation_log_decision": "workspace/decisions/2026-08-26-paper-live-operation-log-and-replay.md",
-            "entry_rule": "rules/experimental-paper-entry.md",
-            "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-            "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
-            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-            "premarket_definition": "workspace/automation/definitions/agent-paper-premarket.yaml",
-            "intraday_definition": "workspace/automation/definitions/agent-paper-intraday.yaml",
-            "day_plan": "workspace/automation/definitions/tmf-agent-paper-day-plan-2.0.0.yaml",
-            "strategy_definition": "strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml",
-            "strategy_state": "strategies/state/tmf-foreign-options-agreement-only/0.1.0.json",
-            "risk_policy": "rules/risk-policy-1.3.0.yaml",
-            "broker_policy": "rules/paper-broker-policy-tmf-1.2.0.yaml",
-            "tool_registry": "tools/REGISTRY.yaml",
-            "tool.ops": "tools/ops/bin/ops.py",
-        }
-        if set(expected_paths) != set(rows):
-            raise CliError(4, "release_semantic_cross_binding_invalid", "Experimental Paper Release必要Binding集合不一致")
-        checks: list[dict[str, Any]] = []
-        documents: dict[str, Any] = {}
-        for name, expected_path in expected_paths.items():
-            row = rows[name]
-            if row["path"] != expected_path:
-                raise CliError(4, "release_semantic_cross_binding_invalid", f"Experimental Paper Binding {name}路徑不一致")
-            path = repository_path(expected_path, f"Experimental Paper Binding {name}")
-            if digest(path) != row["sha256"]:
-                raise CliError(4, "release_semantic_cross_binding_invalid", f"Experimental Paper Binding {name} SHA-256漂移")
-            if path.suffix.lower() in {".yaml", ".yml", ".json"}:
-                documents[name] = load_document(path, f"Experimental Paper Binding {name}")
-            checks.append({"rule": f"release_binding_sha256:{name}", "passed": True})
-
-        contract = documents["automation_contract"]
-        scope = documents["operating_scope"]
-        context = documents["task_context"]
-        premarket = documents["premarket_definition"]
-        intraday = documents["intraday_definition"]
-        day_plan = documents["day_plan"]
-        strategy_state = documents["strategy_state"]
-        risk_policy = documents["risk_policy"]
-        broker_policy = documents["broker_policy"]
-        expected_contract = expected_paths["automation_contract"]
-        expected_scope = expected_paths["operating_scope"]
-        valid = (
-            isinstance(contract, dict)
-            and contract.get("runtime_release", {}).get("release_id") == release_id
-            and contract.get("entry_rule") == expected_paths["entry_rule"]
-            and contract.get("decision") == expected_paths["decision"]
-            and contract.get("operation_log_decision") == expected_paths["operation_log_decision"]
-            and contract.get("operating_scope") == expected_scope
-            and contract.get("activation", {}).get("entry_gate") == "lightweight_experimental_paper"
-            and contract.get("activation", {}).get("cloud_zero_order_rehearsal_required") is True
-            and contract.get("runtime", {}).get("simulation") is True
-            and contract.get("runtime", {}).get("live_effect") == "none"
-            and contract.get("runtime", {}).get("maximum_contracts") == 1
-            and contract.get("runtime", {}).get("maximum_planned_loss_twd") == 4000
-            and contract.get("runtime", {}).get("continuous_agent_market_redecision") is False
-            and isinstance(scope, dict)
-            and scope.get("authority", {}).get("simulation") is True
-            and scope.get("authority", {}).get("live") == "forbidden"
-            and scope.get("daily_operation", {}).get("duration") == "until_human_pause_or_safety_failure"
-            and scope.get("daily_operation", {}).get("cash_only_day_counts_as_complete") is True
-            and scope.get("daily_operation", {}).get("safe_day_keeps_future_schedules_active") is True
-            and scope.get("daily_operation", {}).get("minor_transport_or_data_failure_next_day_retry") is True
-            and scope.get("daily_operation", {}).get("safety_failure_pauses_future_schedules") is True
-            and isinstance(context, dict)
-            and context.get("mode") == "paper"
-            and context.get("live") == "forbidden"
-            and context.get("maximum_total_contracts") == 1
-            and context.get("maximum_planned_loss_twd") == 4000
-            and context.get("decision") == expected_paths["decision"]
-            and all(
-                isinstance(item, dict)
-                and item.get("contract") == expected_contract
-                and item.get("operating_scope") == expected_scope
-                and item.get("day_plan") == expected_paths["day_plan"]
-                for item in (premarket, intraday)
-            )
-            and isinstance(day_plan, dict)
-            and day_plan.get("paper_day_plan_schema_version") == 1
-            and day_plan.get("plan_id") == "tmf-agent-paper-day-plan"
-            and day_plan.get("version") == "2.0.0"
-            and day_plan.get("timezone") == "Asia/Taipei"
-            and day_plan.get("mode") == "paper"
-            and day_plan.get("simulation") is True
-            and day_plan.get("live_effect") == "none"
-            and day_plan.get("strategy", {}).get("selection_mode") == "fixed"
-            and day_plan.get("strategy", {}).get("id") == "tmf-foreign-options-agreement-only"
-            and day_plan.get("strategy", {}).get("version") == "0.1.0"
-            and day_plan.get("limits", {}).get("maximum_total_contracts") == 1
-            and day_plan.get("limits", {}).get("maximum_planned_loss_twd") == 4000
-            and day_plan.get("limits", {}).get("maximum_switches_per_day") == 0
-            and isinstance(strategy_state, dict)
-            and strategy_state.get("strategy_id") == "tmf-foreign-options-agreement-only"
-            and strategy_state.get("version") == "0.1.0"
-            and strategy_state.get("stage") == "experimental_paper"
-            and isinstance(risk_policy, dict)
-            and risk_policy.get("version") == "1.3.0"
-            and risk_policy.get("governance", {}).get("experimental_paper_has_no_live_effect") is True
-            and isinstance(broker_policy, dict)
-            and broker_policy.get("status") == "active_for_experimental_paper"
-            and broker_policy.get("session_control", {}).get("position_after_authorized_session_close") == 0
-            and control_plane.get("scheduler") == "aws_systemd"
-            and control_plane.get("agent_decisions") == "aws_isolated_codex"
-            and manifest.get("runtime", {}).get("simulation") is True
-            and manifest.get("runtime", {}).get("live_effect") == "none"
-            and re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
-        )
-        if not valid:
-            raise CliError(4, "release_semantic_cross_binding_invalid", "Experimental Paper Release語意Binding不一致")
-        checks.append({"rule": "experimental_paper_lightweight_entry_scope", "passed": True})
-        return {
-            "required": True,
-            "schema_version": 1,
-            "status": "verified",
-            "passed": True,
-            "control_plane": "experimental_paper_hybrid",
-            "checks": checks,
-        }
-
     checks: list[dict[str, Any]] = []
 
     def require(rule: str, condition: bool, message: str) -> None:
@@ -3455,7 +3328,7 @@ def validate_release_semantic_cross_bindings(
     assert isinstance(candidate_bundle, dict)
 
     try:
-        candidate_bundle, candidate_lookup, _, _ = load_candidate_definition_bundle(
+        candidate_bundle, _, _, _ = load_candidate_definition_bundle(
             rows["automation_candidate_definition_bundle"]["path"],
             rows["automation_candidate_definition_bundle"]["sha256"],
             release_id,
@@ -3705,39 +3578,6 @@ def validate_release_semantic_cross_bindings(
         == normalized_definition_sha256,
         "Candidate Bundle Runtime身分或Digest與Definition不一致",
     )
-    control_plane = manifest.get("control_plane")
-    if isinstance(control_plane, dict) and control_plane.get("kind") == "codex_automation_composite":
-        business_ids = control_plane.get("candidate_automation_ids")
-        require(
-            "candidate_graph_composite_identity",
-            control_plane.get("qa_runtime_automation_id") == automation_id
-            and isinstance(business_ids, list)
-            and len(business_ids) == 2
-            and len(set(business_ids)) == 2
-            and set(candidate_lookup) >= {automation_id, *business_ids}
-            and {
-                item.get("automation_id")
-                for item in candidate_bundle.get("entries", [])
-                if isinstance(item, dict)
-            }
-            == {automation_id, *business_ids},
-            "Composite Release must bind exactly one QA and both Paper candidates",
-        )
-        qa_entry = candidate_lookup.get(automation_id)
-        business_entries = [candidate_lookup.get(item) for item in business_ids]
-        require(
-            "candidate_graph_composite_authority_profiles",
-            isinstance(qa_entry, dict)
-            and qa_entry.get("candidate_kind") == "zero_transaction_qa"
-            and all(
-                isinstance(item, dict)
-                and item.get("candidate_kind") == "bounded_paper_decision"
-                for item in business_entries
-            )
-            and {item.get("role") for item in business_entries if isinstance(item, dict)}
-            == {"business_candidate_premarket", "business_candidate_intraday"},
-            "Composite Release candidate kinds or Paper roles are invalid",
-        )
     return {
         "required": True,
         "schema_version": 1,
@@ -4795,13 +4635,7 @@ def validate_experimental_paper_entry(
 
     daily_roster = entry.get("experimental_paper_entry_schema_version") == 3
     portfolio_paper = entry.get("experimental_paper_entry_schema_version") == 4
-    expected_references = {
-        "entry_rule": "rules/experimental-paper-entry.md",
-        "human_decision": "workspace/decisions/2026-08-24-aws-codex-agent-paper-schedule.md",
-        "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
-        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-        "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
-    }
+    expected_references: dict[str, str] = {}
     if daily_roster:
         from tools.ops.lib.daily_release import DAILY_BINDINGS
         expected_references = DAILY_BINDINGS
@@ -4846,15 +4680,12 @@ def validate_experimental_paper_entry(
         "live_and_real_funds_disabled",
         "hard_contract_and_loss_limits_enforced",
         "stop_flatten_and_reconcile_available",
-        "active_context_and_exact_strategy_verified",
         "sqlite_and_runtime_logs_traceable",
         "core_safety_tests_passed",
     }
     if daily_roster:
-        required_safety.remove("active_context_and_exact_strategy_verified")
         required_safety.add("active_context_and_roster_verified")
     elif portfolio_paper:
-        required_safety.remove("active_context_and_exact_strategy_verified")
         required_safety.add("active_context_and_portfolio_verified")
     expected_operation = {
         "agent_decision_times": ["08:15", "11:00"],
@@ -4873,8 +4704,8 @@ def validate_experimental_paper_entry(
             "night_primary_flat_time": "04:50",
             "night_independent_safety_time": "04:55",
         }
-    performance_eligibility_valid = entry.get("performance_eligible", True) is (False if daily_roster or portfolio_paper else True)
-    strategy_valid = strategy == {"id":"tmf-foreign-options-agreement-only","version":"0.1.0","stage":"experimental_paper"}
+    performance_eligibility_valid = entry.get("performance_eligible", True) is False
+    strategy_valid = False
     if daily_roster:
         strategy_valid = set(strategy)=={"selection_mode","roster_reference"} and strategy.get("selection_mode")=="daily_roster"
         if strategy_valid:
@@ -4899,7 +4730,7 @@ def validate_experimental_paper_entry(
             "aggregate_planned_loss_policy": "min(verified_equity_twd*0.05,12000)", "maximum_switches_per_day": 0,
         }
     valid = (
-        entry.get("experimental_paper_entry_schema_version") in (2, 3, 4)
+        (daily_roster or portfolio_paper)
         and isinstance(entry.get("entry_id"), str)
         and bool(entry["entry_id"].strip())
         and release.get("release_id") == expected_release_id
