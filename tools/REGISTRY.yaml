@@ -6,6 +6,21 @@ tools:
     status: implemented
     implementation: immutable_finmind_and_official_taifex_research_snapshots_with_shioaji_read_only_complete_day_session_and_delayed_reconciliation
     launcher: market.cmd
+    commands:
+      - health
+      - entitlement
+      - data source-check|ensure|sync|project|compare-projections|status|migrate|reconcile
+      - summary
+      - indicators
+      - curve
+      - curve-history
+      - contract-calendar
+      - quote
+      - opening-observation
+      - contracts
+      - session-evidence
+      - margin
+      - news
     finmind_entitlement:
       command: entitlement
       source: finmind_user_info
@@ -707,6 +722,20 @@ tools:
     status: implemented
     implementation: lifecycle_integrity_and_frozen_multi_engine_signal_runtime_verified
     launcher: strategy.cmd
+    commands:
+      - health
+      - research-disposition
+      - register
+      - list
+      - show
+      - evidence
+      - evaluate
+      - transition
+      - admit-provisional
+      - activate-experimental
+      - deactivate-experimental
+      - recommend-live
+      - record-validation
     research_disposition:
       command: research-disposition
       allowed_stages: [idea, backtested]
@@ -880,6 +909,26 @@ tools:
       repeated_history_independent_oos_claim: forbidden
   backtest:
     contract: tools/backtest/CLI.md
+    commands:
+      - health
+      - fingerprint
+      - coverage
+      - regime-coverage
+      - regime-diagnostic
+      - regime-selection-diagnostic
+      - drift-coverage
+      - drift-diagnostic
+      - run
+      - signal
+      - result
+      - export
+      - compare
+      - portfolio-compare
+      - validate
+      - readiness
+      - trial-history
+      - compare-policies
+      - prepare-regime-policy-comparison
     trial_history:
       command: trial-history
       durable_development_database: /var/lib/aiql/research-trials.sqlite3
@@ -1823,6 +1872,10 @@ tools:
     status: implemented
     implementation: agent_decision_evidence_validation_cross_product_mapping_immutable_as_of_bound_proposal_recording_and_context_proven_intraday_holding_period_qualification
     launcher: portfolio.cmd
+    commands:
+      - health
+      - align
+      - record
     agent_final_decider: Portfolio Agent
     tool_selects_strategy: false
     tool_allocates_capital: false
@@ -1868,6 +1921,15 @@ tools:
     status: implemented
     implementation: broker_snapshot_simulation_capital_automation_gate_hard_binding_and_execution_authorization_verified
     launcher: risk.cmd
+    commands:
+      - health
+      - evaluate
+      - monitor
+      - explain
+      - stress-backtest
+      - export-stress
+      - authorize-execution
+      - simulation-capital
     qualification_export:
       command: export-stress
       source_scope: workspace/risk/stress/unique_canonical_stress_id_only
@@ -2493,7 +2555,7 @@ tools:
       - health
       - db init|status|migrate|verify
       - contract derive
-      - release create|diff|freeze|verify|activate-canary|promote-operational-ready|retire
+      - release create|amend-draft-bindings|diff|freeze|verify|authorize-pre-canary-smoke|activate-canary|activate-experimental-paper|promote-operational-ready|retire
       - cycle open|status|readiness|finalize
       - schedule claim|heartbeat|terminal|watchdog
       - dependency observe|status

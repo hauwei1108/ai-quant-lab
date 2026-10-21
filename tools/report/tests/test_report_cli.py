@@ -5028,7 +5028,7 @@ class AutomationValidationReportTests(unittest.TestCase):
         )
 
     def test_terminal_cli_does_not_require_redundant_scheduled_at(self):
-        args = REPORT.parser().parse_args(
+        args = REPORT.build_parser().parse_args(
             [
                 "automation-run",
                 "--contract", str(self.contract),

@@ -104,6 +104,27 @@ def native_test_verdicts(output):
     return {name: verdicts.get(name, "not_run") for name in NATIVE_REQUIRED_TESTS}
 
 
+CALENDAR_WARNING_DAYS = 60
+
+
+def calendar_coverage(today=None):
+    """Report how far the loaded TAIFEX calendar reaches; past known_through the Paper path fails closed."""
+    from datetime import date, datetime, timedelta, timezone
+    taipei = timezone(timedelta(hours=8))
+    today = today or datetime.now(taipei).date()
+    path = ROOT / "rules" / "calendars" / f"taifex-{today.year}.json"
+    try:
+        calendar = json.loads(path.read_text(encoding="utf-8"))
+        known = date.fromisoformat(calendar["known_through"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"calendar": path.name, "status": "missing", "warning": "calendar_for_current_year_unavailable"}
+    days = (known - today).days
+    report = {"calendar": path.name, "version": str(calendar.get("version", "")), "known_through": known.isoformat(), "days_remaining": days}
+    if days < CALENDAR_WARNING_DAYS:
+        report["warning"] = "calendar_known_through_within_60_days"
+    return report
+
+
 def run_group(name, arguments, *, replay=False):
     environment={key:value for key,value in os.environ.items() if not key.startswith(("AWS_","SHIOAJI_","OPENAI_","FINMIND_")) and key not in {"AIQL_HOST_TOOL_SOCKET","AIQL_IMAGE_DIGEST","GOFLAGS"}}
     environment.update(PYTHONUTF8="1",PYTHONDONTWRITEBYTECODE="1",AIQL_VALIDATION_REPOSITORY_ROOT=str(ROOT))
@@ -153,13 +174,15 @@ def main():
         if not args.json: print(f"Running {name}...",flush=True)
         results.append(run_group(name,command,replay=replay))
     passed=all(result["status"]=="passed" for result in results)
-    report={"status":"passed" if passed else "incomplete_or_failed","scope":"isolated_native_lifecycle" if args.native else "isolated_offline_validation","groups":results,
+    calendar=calendar_coverage()
+    report={"status":"passed" if passed else "incomplete_or_failed","scope":"isolated_native_lifecycle" if args.native else "isolated_offline_validation","groups":results,"calendar":calendar,
             "real_dependencies":"not_observed","external_orders_submitted":False,"paper_changed":False,"full_cycle_completed":False,"live_effect":"none"}
     if args.json: print(json.dumps(report,ensure_ascii=False))
     else:
         for group in results:
             print(f"{group['group']}: {group['status']} {group.get('reason','')}")
             for case in group.get("scenarios",[]): print(f"  {case['scenario_id']}: {case['status']} {case.get('reason','')}")
+        print(f"Calendar {calendar.get('calendar')}: known_through={calendar.get('known_through','?')} days_remaining={calendar.get('days_remaining','?')} {calendar.get('warning','')}")
         print("Real AWS/SDK dependencies: not_observed; Paper changed: false")
     return 0 if passed else 1
 

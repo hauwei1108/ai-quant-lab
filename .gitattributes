@@ -153,3 +153,8 @@ go.sum text eol=lf
 
 # The embedded Dashboard build is byte-compared with a fresh build; keep it out of line-ending conversion.
 internal/dashboard/web/** -text -diff
+# Research coverage artifacts are bound by SHA-256 from Strategy Library
+# versions, candidates, batches and conclusions; Git keeps their exact bytes
+# (most were hashed with CRLF line endings on the Owner's Windows checkout).
+workspace/research/cycles/*/coverage/** -text
+workspace/research/cycles/*/coverage.json -text

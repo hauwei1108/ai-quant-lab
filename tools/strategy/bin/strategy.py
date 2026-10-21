@@ -2686,7 +2686,7 @@ def command_record_validation(args: argparse.Namespace):
     ), 0
 
 
-def parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     root = Parser(prog="strategy")
     commands = root.add_subparsers(dest="command", required=True)
     disposition = commands.add_parser("research-disposition")
@@ -2789,7 +2789,7 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
-        args = parser().parse_args()
+        args = build_parser().parse_args()
         payload, code = args.handler(args)
     except CliError as exc:
         payload = wrap(

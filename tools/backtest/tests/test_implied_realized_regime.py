@@ -124,10 +124,10 @@ class ImpliedRealizedRegimeTests(unittest.TestCase):
         self.assertFalse(capability["strategy_signal_generated"])
 
     def test_parser_routes_new_no_pnl_commands(self):
-        coverage = BACKTEST.parser().parse_args(
+        coverage = BACKTEST.build_parser().parse_args(
             ["regime-coverage", "--plan", "plan.yaml", "--output", "coverage.json"]
         )
-        diagnostic = BACKTEST.parser().parse_args(
+        diagnostic = BACKTEST.build_parser().parse_args(
             ["regime-diagnostic", "--plan", "plan.yaml", "--coverage", "coverage.json", "--output", "diagnostic.json"]
         )
         self.assertIs(coverage.handler, BACKTEST.command_regime_coverage)

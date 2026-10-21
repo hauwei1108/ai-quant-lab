@@ -12981,7 +12981,7 @@ def command_live_readiness(args: argparse.Namespace):
     ), 0 if verified else 5
 
 
-def parser():
+def build_parser():
     root = Parser(prog="report")
     commands = root.add_subparsers(dest="command", required=True)
     health = commands.add_parser("health")
@@ -13232,7 +13232,7 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
-        args = parser().parse_args()
+        args = build_parser().parse_args()
         payload, code = args.handler(args)
     except CliError as exc:
         payload = output(

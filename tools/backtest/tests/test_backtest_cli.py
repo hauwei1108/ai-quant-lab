@@ -566,7 +566,7 @@ class QualificationArtifactExportTests(unittest.TestCase):
                 self.assertEqual(error.exception.error_code, code)
 
     def test_export_is_a_registered_public_cli_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             ["export", "--run", "bt-0123456789abcdefabcd", "--chunk", "0"]
         )
         self.assertIs(args.handler, BACKTEST.command_export)
@@ -906,7 +906,7 @@ class EngineFingerprintTests(unittest.TestCase):
         )
 
     def test_parser_routes_fingerprint_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             ["fingerprint", "--engine", "tx-directional-carry"]
         )
 
@@ -1083,7 +1083,7 @@ class TxUsLinkageDriftCoverageTests(unittest.TestCase):
         self.assertFalse(result["filtered_counterfactual_calculated"])
 
     def test_parser_routes_drift_diagnostic_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "drift-diagnostic",
                 "--plan",
@@ -5725,7 +5725,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         )
 
     def test_parser_routes_coverage_command(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "coverage",
                 "--candidate",
@@ -12088,7 +12088,7 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
         self.assertEqual(gap_trade["exit_price"], 100.0)
 
     def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
-        args = BACKTEST.parser().parse_args(
+        args = BACKTEST.build_parser().parse_args(
             [
                 "run",
                 "--hypothesis-file",
