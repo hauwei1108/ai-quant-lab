@@ -228,6 +228,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
                             busy.append(client)
                         except OSError:
                             client.close()
+                    self.assertLess(len(busy), 4, "the accept queue must be full for this case to mean anything")
                 if gate == "evidence_unit_down":
                     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     stale.bind((root / "broker.sock").as_posix())
