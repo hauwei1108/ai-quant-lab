@@ -463,20 +463,34 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 	if err != nil {
 		return evidenceSnapshot{}, nil, err
 	}
-	done := runtimeDone
+	// held are the releases of what this request took, in order; release runs
+	// them in reverse on every return and panic until the snapshot is handed
+	// off, so a private generation's slot is never kept by a request that
+	// failed or panicked before it projected.
+	held := []func(){runtimeDone}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			for i := len(held) - 1; i >= 0; i-- {
+				held[i]()
+			}
+		})
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
 	var source evidenceSource
 	var operationAvailable bool
 	var operationWarnings []string
 	if tradingDate == "" {
 		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, false)
 		if err != nil {
-			runtimeDone()
 			return evidenceSnapshot{}, nil, err
 		}
-		done = func() {
-			operationsDone()
-			runtimeDone()
-		}
+		held = append(held, operationsDone)
 		source = generationSource{reader: r, runtime: gen, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
@@ -486,22 +500,9 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 	}
 	releaseRoute, err := r.acquireRoute(ctx)
 	if err != nil {
-		done()
 		return evidenceSnapshot{}, nil, err
 	}
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
-			releaseRoute()
-			done()
-		})
-	}
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			release()
-		}
-	}()
+	held = append(held, releaseRoute)
 	if r.cache.hooks.project != nil {
 		r.cache.hooks.project()
 	}

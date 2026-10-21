@@ -103,7 +103,10 @@ const (
 
 // decideRefresh compares a generation with a fresh probe. Only a tail that
 // moved forward over the same row is an append; a lower or rewritten tail, a
-// shrunk or different file, or a schema or trigger change rebuilds.
+// shrunk or different file, or a schema or trigger change rebuilds. So does
+// the first row of an empty generation: without a cached tail the probe
+// counted the whole table (rows) and no rows after a tail (rowsAbove), and
+// only a cold build is checked against that count.
 func decideRefresh(base *generationKey, probe sourceProbe) (refreshDecision, string) {
 	if base == nil {
 		return coldBuild, ""
@@ -121,6 +124,8 @@ func decideRefresh(base *generationKey, probe sourceProbe) (refreshDecision, str
 		return coldBuild, "cached tail row changed"
 	case base.tail.exists && (!probe.tail.exists || probe.tail.seq < base.tail.seq):
 		return coldBuild, "tail sequence went down"
+	case !base.tail.exists && probe.tail.exists:
+		return coldBuild, "first rows after an empty generation"
 	case probe.tail == base.tail:
 		return reuseGeneration, ""
 	default:

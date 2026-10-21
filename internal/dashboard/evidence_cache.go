@@ -22,13 +22,15 @@ import (
 //     digest) and the rows after it, the schema cookie, the append-only
 //     triggers and the mutable tables (cycles, schedules, alerts), which are
 //     always read fresh. A probe without a generation also counts the rows.
-//   - An unchanged tail reuses the generation. A tail that advanced over the
-//     same row verifies only the appended rows, continuing the hash chain from
-//     the cached tail. Anything else (a lower or rewritten tail, a replaced or
-//     shrunk file, a schema or trigger change) discards the generation and
-//     rebuilds it from the first row. Without both append-only triggers
-//     nothing is kept: a request builds a private generation from every row,
-//     one request at a time, and drops it when it is done.
+//   - An unchanged tail reuses the generation, unless it was discarded while
+//     the request probed. A tail that advanced over the same row verifies only
+//     the appended rows, continuing the hash chain from the cached tail.
+//     Anything else (a lower or rewritten tail, the first rows after an empty
+//     generation, a replaced or shrunk file, a schema or trigger change)
+//     discards the generation and rebuilds it from the first row. Without both
+//     append-only triggers nothing is kept: a request builds a private
+//     generation from every row, one request at a time, and drops it when it
+//     is done.
 //   - A build reads in chunks on a second handle; a cold build holds the
 //     Evidence slot for its whole read. It is published only when it ran to
 //     completion, uncanceled, within its memory budget, and ended at exactly
@@ -385,6 +387,11 @@ func (c *evidenceCache) acquireRuntime(ctx context.Context, r *Reader, tradingDa
 		}
 		decision, reason := decideRefresh(baseKey, probe.sourceProbe)
 		if decision == reuseGeneration {
+			if slot.current.Load() != base {
+				// Revalidation or a detailed day load discarded base while
+				// this request probed: they found what the probe cannot see.
+				continue
+			}
 			return base, probe.mutable, func() {}, nil
 		}
 		if decision == coldBuild && base != nil {
@@ -627,6 +634,10 @@ func (c *evidenceCache) acquireOperations(ctx context.Context, r *Reader, warmin
 		}
 		decision, reason := decideRefresh(baseKey, probe)
 		if decision == reuseGeneration {
+			if slot.current.Load() != base {
+				// Discarded while this request probed (see acquireRuntime).
+				continue
+			}
 			return base, func() {}, nil
 		}
 		if decision == coldBuild && base != nil {

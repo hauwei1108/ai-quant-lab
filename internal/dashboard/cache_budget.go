@@ -33,6 +33,15 @@ import (
 // (192 MiB) but leaving about 50 MiB for per-request work and the
 // /paper/session observation, which opsruntime does not bound (issue #114).
 // The go180 fixture retains 12.4 MiB.
+//
+// That worst case assumes at most two live Runtime lineages, and nothing
+// counts them. A third is possible only briefly: a request still projecting
+// from a discarded generation while its replacement is discarded too and
+// another cold build runs. The 10-second request deadline (handler.go) bounds
+// how long a request keeps a discarded generation, and GOMEMLIMIT is soft (the
+// collector works harder above it; the cgroup's 256 MiB is the hard limit), so
+// the overlap costs up to one more Runtime budget (168 MiB accounted, about
+// 185 MiB of heap) for at most that deadline.
 const (
 	runtimeGenerationBudget   = 40 << 20
 	operationGenerationBudget = 8 << 20

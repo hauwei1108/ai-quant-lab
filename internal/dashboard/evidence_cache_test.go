@@ -234,6 +234,57 @@ func TestEvidenceCacheMatchesUncachedAcrossAppends(t *testing.T) {
 	}
 }
 
+// TestEvidenceCacheTakesTheFirstRowsOfAnEmptyStore: a store opened empty is
+// warmed into empty generations; the first row appended afterwards is read
+// in (the empty generation's probe counted the whole table, which only a cold
+// build is checked against) and every route equals the uncached acquisition
+// instead of failing as "kept changing" until a restart.
+func TestEvidenceCacheTakesTheFirstRowsOfAnEmptyStore(t *testing.T) {
+	for _, kind := range []string{"runtime", "operations"} {
+		t.Run(kind, func(t *testing.T) {
+			root, err := filepath.Abs("../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := equivalenceStore{root: root, runtimePath: newCanonicalRuntimeDB(t), operationPath: filepath.Join(t.TempDir(), "operation-log.sqlite3"), writer: newEquivalenceWriter(t, root), now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }}
+			appendOperationEvents(t, store.operationPath)
+			lazy, err := NewLazyReader(Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now}, time.Minute, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lazy.Close()
+			handler := Handler(lazy)
+			if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusOK {
+				t.Fatalf("empty store: %d %s", code, body)
+			}
+			waitWarm(t, lazy)
+			cache := lazy.config.evidenceCache
+			if gen := cache.runtime.current.Load(); gen == nil || gen.key.tail.exists {
+				t.Fatal("the warm-up did not keep an empty Runtime generation")
+			}
+			if gen := cache.operations.current.Load(); gen == nil || gen.key.tail.exists {
+				t.Fatal("the warm-up did not keep an empty Operation Log generation")
+			}
+			if kind == "runtime" {
+				store.writer.agentState("agent-paper-20260922", "agent_waiting_entry", map[string]any{"reason": "first row"}, equivalenceAt(22, 9, 0))
+			} else {
+				store.writer.operation("2026-09-22", "agent-paper-20260922", "paper-portfolio.poll-risk", "succeeded", equivalenceAt(22, 9, 0), map[string]any{"exit_code": 0})
+			}
+			store.flush()
+			for _, target := range []string{"/history/bounds", "/history/operations?range=all"} {
+				if code, body := serveRecorded(handler, target); code != http.StatusOK {
+					t.Fatalf("%s after the first row: %d %s", target, code, body)
+				}
+			}
+			assertCacheMatchesUncached(t, "first row", store, handler, false)
+			runtimeGen, operationGen := cache.runtime.current.Load(), cache.operations.current.Load()
+			if runtimeGen == nil || operationGen == nil || runtimeGen.key.tail.exists != (kind == "runtime") || operationGen.key.tail.exists != (kind == "operations") {
+				t.Fatal("the cache did not keep the first row")
+			}
+		})
+	}
+}
+
 func assertSameGenerations(t *testing.T, incremental, cold *evidenceCache) {
 	t.Helper()
 	left, right := incremental.runtime.current.Load(), cold.runtime.current.Load()
@@ -653,6 +704,47 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 	assertCacheMatchesUncached(t, "after the discard", store, handler, false)
 }
 
+// TestEvidenceCacheDoesNotServeAGenerationDiscardedDuringItsProbe: a
+// generation discarded while a request probed (by revalidation or a detailed
+// day load, which found what no probe can see) is not served to that request
+// although its probe matches it; the request probes again.
+func TestEvidenceCacheDoesNotServeAGenerationDiscardedDuringItsProbe(t *testing.T) {
+	for _, kind := range []string{"runtime", "operations"} {
+		t.Run(kind, func(t *testing.T) {
+			store := historyEquivalenceStore(t, "full")
+			reader := openEquivalenceReader(t, store, true)
+			handler := Handler(reader)
+			serveRecorded(handler, "/history/bounds")
+			cache := reader.cache
+			runtimeGen, operationGen := cache.runtime.current.Load(), cache.operations.current.Load()
+			if runtimeGen == nil || operationGen == nil {
+				t.Fatal("no generations to discard")
+			}
+			var once sync.Once
+			if kind == "runtime" {
+				cache.hooks.runtimeProbe = func(*sourceProbe) {
+					once.Do(func() { cache.discardRuntime(runtimeGen, "test: revalidation found a change") })
+				}
+			} else {
+				cache.hooks.operationProbe = func(*sourceProbe) {
+					once.Do(func() { cache.discardOperations(operationGen, "test: a day load found a change") })
+				}
+			}
+			snapshot, release, err := reader.evidence(context.Background(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := snapshot.source.(generationSource)
+			release()
+			if (kind == "runtime" && source.runtime == runtimeGen) || (kind == "operations" && source.operations == operationGen) {
+				t.Fatalf("the request was served the %s generation discarded while it probed", kind)
+			}
+			cache.hooks.runtimeProbe, cache.hooks.operationProbe = nil, nil
+			assertCacheMatchesUncached(t, "after the discard", store, handler, false)
+		})
+	}
+}
+
 // TestEvidenceCacheRebuildsWhenTheCachedTailRowChanges: the probe reads the
 // hash at the cached tail sequence, so a rewritten tail row rebuilds even
 // when the schema change is hidden.
@@ -1022,6 +1114,43 @@ func TestEvidenceCacheIsBypassedWithoutAppendOnlyTriggers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPrivateRuntimeSlotIsReleasedWhenTheAcquisitionPanics: a request that
+// holds a private Runtime generation (a store without the append-only
+// triggers) and panics before it projects (here in the Operation Log
+// acquisition; net/http recovers a handler's panic) releases the private
+// slot, so the next request is served instead of queuing for it until its
+// deadline, for as long as the process runs.
+func TestPrivateRuntimeSlotIsReleasedWhenTheAcquisitionPanics(t *testing.T) {
+	store := historyEquivalenceStore(t, "full")
+	reader := openEquivalenceReader(t, store, true)
+	store.writable(t, `DROP TRIGGER runtime_events_no_delete`)
+	var once sync.Once
+	reader.cache.hooks.operationProbe = func(*sourceProbe) {
+		once.Do(func() { panic("test: operation log acquisition") })
+	}
+	recovered := func() (value any) {
+		defer func() { value = recover() }()
+		if _, release, err := reader.evidence(context.Background(), ""); err == nil {
+			release()
+		}
+		return nil
+	}()
+	if recovered == nil {
+		t.Fatal("the acquisition did not panic")
+	}
+	if held := len(reader.cache.privateRuntimeSlot); held != 0 {
+		t.Fatalf("the request that panicked kept the private Runtime slot: %d held", held)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, release, err := reader.evidence(ctx, "")
+	if err != nil {
+		t.Fatalf("the next private request was not served: %v", err)
+	}
+	release()
+	assertCacheMatchesUncached(t, "after the panic", store, Handler(reader), false)
 }
 
 // TestEvidenceBuildIsNeverPublishedWhenCanceledOrFailed: a build stopped by

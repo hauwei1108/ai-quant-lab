@@ -14,8 +14,10 @@ cookie, the append-only triggers, and the mutable cycles, schedules and alerts,
 which are always read fresh. An unchanged tail reuses the generation; rows
 appended after it are verified on arrival, continuing the hash chain; a lower
 or rewritten tail (including a tail row replaced in place by INSERT OR REPLACE,
-which fires no delete trigger), a replaced or shrunk file, or a schema or
-trigger change discards the generation and rebuilds it from the first row. The
+which fires no delete trigger), the first rows of a store that was empty when
+its generation was built, a replaced or shrunk file, or a schema or trigger
+change discards the generation and rebuilds it from the first row. A
+generation discarded while a request probed is not served to that request. The
 Operation Log is kept the same way by sequence, event id and row content. A
 build is published only when it ran to completion within its memory budget,
 ended at exactly the probed tail row and read exactly the rows the probe
@@ -43,14 +45,20 @@ read on demand, bounded by the generation's tails, and checked against it; any
 difference discards the generation and the request returns 503
 dashboard_unavailable. A row rewritten at its own sequence below the tail
 (INSERT OR REPLACE fires no delete trigger and leaves every count and the tail
-unchanged) is found only by revalidation, or by the first detailed load of its
-day. Each revalidation tick also re-reads one chunk (20,000 Runtime rows) and
-compares it with the generation: such a row is found within about
-rows/20,000 + 1 minutes of requests (about 13 minutes at 250,000 rows), and
-revalidation makes no progress while nobody reads the Dashboard, so the first
-viewer after such a rewrite can still see the integrity result of the build
-until a pass reaches the row. A broken chain stays visible as
-runtime_event_chain_invalid and an unknown history.runtime_evidence_integrity.
+unchanged) is found by revalidation. A detailed day load finds it too, but only
+among the rows that load re-reads: the day's Portfolio ledger rows and
+Operation Log rows. The day's other Runtime rows are served from the generation
+as it was built, without a re-read, so only revalidation finds a rewrite of one
+of them. Each revalidation tick also re-reads one chunk and compares it with
+the generation: 20,000 Runtime rows, and whole Operation Log trading dates
+until at least 50,000 rows. Such a row is found within about rows/20,000 + 1
+minutes of requests in the Runtime store (about 13 minutes at 250,000 rows) and
+rows/50,000 + 1 minutes in the Operation Log (about 14 minutes at 694,000
+rows), and revalidation makes no progress while nobody reads the Dashboard, so
+the first viewer after such a rewrite can still see the generation as it was
+built, its integrity result included, until a pass reaches the row. A broken
+chain stays visible as runtime_event_chain_invalid and an unknown
+history.runtime_evidence_integrity.
 Retained memory grows with trading days plus 16 bytes per Runtime row and is
 bounded: a generation over its budget is not published, the Evidence routes
 return 503 dashboard_unavailable, the journal records "dashboard evidence cache
@@ -60,7 +68,14 @@ handled the same way and journaled as "dashboard evidence cache work panicked".
 The budgets (Runtime 40 MiB, Operation Log 8 MiB, one day load 16 MiB) are per
 part: two generations of each kind and two day loads account for at most 128
 MiB, under GOMEMLIMIT (192 MiB), leaving about 50 MiB for request work and the
-Paper session observation, which is not yet bounded (issue #114).
+Paper session observation, which is not yet bounded (issue #114). That bound
+assumes at most two Runtime generations are alive at once. A third is possible
+only briefly and is not counted: a request still projecting from a discarded
+generation while its replacement is discarded too and another one is built.
+The 10-second request deadline bounds how long a request keeps a discarded
+generation, and GOMEMLIMIT is a soft limit (the collector works harder above
+it; the container's hard limit is 256 MiB), so the overlap costs up to one more
+Runtime budget, 168 MiB accounted, for at most that deadline.
 
 At most two Evidence routes project at once. Builds, revalidation and the Paper
 session observation share a separate single slot, and a request never waits for
