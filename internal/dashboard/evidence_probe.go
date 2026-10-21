@@ -62,15 +62,30 @@ type generationKey struct {
 	schemaVersion int64
 	triggers      string
 	tail          evidenceTail
+	// tailRow fingerprints the tail row as the build read it (see
+	// runtimeRowFingerprint and operationRowFingerprint), so the next probe
+	// sees a tail row replaced in place (INSERT OR REPLACE fires no delete
+	// trigger). rows counts every row of the table up to the tail; each
+	// revalidation tick compares it with the store (checkRowCounts), which
+	// finds a row inserted into a sequence gap or moved by INSERT OR REPLACE.
+	tailRow [8]byte
+	rows    int64
 }
 
 // sourceProbe is one request's view of a table, read in one transaction.
 type sourceProbe struct {
 	identity fileIdentity
 	tail     evidenceTail
-	// cachedKey is the key column at the cached generation's tail sequence.
+	// rows counts every row of the table; it is read only by a probe without
+	// a cached tail, whose build is a cold one.
+	rows int64
+	// cachedKey and cachedRow are the key column and the fingerprint of the
+	// row at the cached generation's tail sequence, and rowsAbove counts the
+	// rows after it: the rows an append build must read.
 	cachedKey     string
+	cachedRow     [8]byte
 	cachedFound   bool
+	rowsAbove     int64
 	schemaVersion int64
 	// triggers is the normalized SQL of both append-only triggers; appendOnly
 	// reports that both exist and only raise an abort.
@@ -102,7 +117,7 @@ func decideRefresh(base *generationKey, probe sourceProbe) (refreshDecision, str
 		return coldBuild, "schema version changed"
 	case probe.triggers != base.triggers:
 		return coldBuild, "append-only triggers changed"
-	case base.tail.exists && (!probe.cachedFound || probe.cachedKey != base.tail.key):
+	case base.tail.exists && (!probe.cachedFound || probe.cachedKey != base.tail.key || probe.cachedRow != base.tailRow):
 		return coldBuild, "cached tail row changed"
 	case base.tail.exists && (!probe.tail.exists || probe.tail.seq < base.tail.seq):
 		return coldBuild, "tail sequence went down"
@@ -113,9 +128,20 @@ func decideRefresh(base *generationKey, probe sourceProbe) (refreshDecision, str
 	}
 }
 
-// probeSource reads the table's tail, the key at the cached tail, the schema
-// cookie and the append-only triggers.
-func probeSource(ctx context.Context, db queryer, table evidenceTable, cached evidenceTail) (sourceProbe, error) {
+// rowFingerprint reads the row at a sequence and returns its key column and
+// fingerprint; found is false for a missing row and for one the full read
+// could not scan (which the caller then treats as changed).
+type rowFingerprint func(ctx context.Context, db queryer, sequence int64) (key string, fingerprint [8]byte, found bool, err error)
+
+// probeSource reads the table's tail, the key, fingerprint and the rows after
+// the cached tail (a rowid range over the rows appended since), or without a
+// cached tail the table's row count, the schema cookie and the append-only
+// triggers. The whole-table count is not read on every request: it scans the
+// smallest index (about 55 MB of pages at the go180 fixture, 250k Runtime and
+// 694k Operation Log rows), which took a warm /history/bounds from 2 ms to 73
+// ms in the 256 MiB container cgroup and kept the cgroup at its limit with
+// page cache. checkRowCounts reads it once per revalidation tick instead.
+func probeSource(ctx context.Context, db queryer, table evidenceTable, cached evidenceTail, fingerprint rowFingerprint) (sourceProbe, error) {
 	var probe sourceProbe
 	err := db.QueryRowContext(ctx, `SELECT event_sequence,`+table.keyColumn+` FROM `+table.name+` ORDER BY event_sequence DESC LIMIT 1`).Scan(&probe.tail.seq, &probe.tail.key)
 	switch {
@@ -126,14 +152,14 @@ func probeSource(ctx context.Context, db queryer, table evidenceTable, cached ev
 		return sourceProbe{}, err
 	}
 	if cached.exists {
-		err = db.QueryRowContext(ctx, `SELECT `+table.keyColumn+` FROM `+table.name+` WHERE event_sequence=?`, cached.seq).Scan(&probe.cachedKey)
-		switch {
-		case err == nil:
-			probe.cachedFound = true
-		case errors.Is(err, sql.ErrNoRows):
-		default:
+		if probe.cachedKey, probe.cachedRow, probe.cachedFound, err = fingerprint(ctx, db, cached.seq); err != nil {
 			return sourceProbe{}, err
 		}
+		if probe.rowsAbove, err = countRowsAbove(ctx, db, table.name, cached.seq); err != nil {
+			return sourceProbe{}, err
+		}
+	} else if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table.name).Scan(&probe.rows); err != nil {
+		return sourceProbe{}, err
 	}
 	if err = db.QueryRowContext(ctx, `PRAGMA schema_version`).Scan(&probe.schemaVersion); err != nil {
 		return sourceProbe{}, err
@@ -158,6 +184,89 @@ func probeSource(ctx context.Context, db queryer, table evidenceTable, cached ev
 	probe.triggers = update + "\n" + delete
 	probe.appendOnly = appendOnlyTrigger(update, table.updateTrigger, "update", table.name) && appendOnlyTrigger(delete, table.deleteTrigger, "delete", table.name)
 	return probe, nil
+}
+
+// countRowsAbove counts the rows after a sequence (a rowid range).
+func countRowsAbove(ctx context.Context, db queryer, table string, sequence int64) (int64, error) {
+	var rows int64
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE event_sequence>?`, sequence).Scan(&rows)
+	return rows, err
+}
+
+// countRowsUpTo counts the rows up to a sequence in one read transaction as
+// the whole-table count (the smallest index) less the rows after it, so it
+// costs one index scan plus the appended rows instead of a table scan.
+func countRowsUpTo(ctx context.Context, db *sql.DB, table string, sequence int64) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var total int64
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&total); err != nil {
+		return 0, err
+	}
+	above, err := countRowsAbove(ctx, tx, table, sequence)
+	if err != nil {
+		return 0, err
+	}
+	return total - above, nil
+}
+
+// runtimeRowFingerprint is a Runtime row's event_hash and the prefix of its
+// own digest, exactly as the build's index entry for the row: the digest
+// covers every column the projections read except event_hash, which is
+// compared as the key.
+func runtimeRowFingerprint(ctx context.Context, db queryer, sequence int64) (string, [8]byte, bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+runtimeEventColumns+` FROM runtime_events WHERE event_sequence=?`, sequence)
+	if err != nil {
+		return "", [8]byte{}, false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return "", [8]byte{}, false, rows.Err()
+	}
+	event, _, err := scanRuntimeEvent(rows)
+	if err != nil {
+		return "", [8]byte{}, false, nil
+	}
+	return event.eventHash, rowPrefix(newCanonicalDigester().sum(&event, event.previousEventHash)), true, rows.Err()
+}
+
+// otherModeFingerprint stands for an Operation Log row of another mode at the
+// tail: the generation does not contain it, so only its mode matters.
+var otherModeFingerprint = rowPrefix(sha256.Sum256([]byte("dashboard operation log row of another mode")))
+
+// operationRowFingerprint is an Operation Log row's event_id and, for a row of
+// mode, the prefix of its operationRowDigest (as the build folds it), or
+// otherModeFingerprint.
+func operationRowFingerprint(mode Mode) rowFingerprint {
+	return func(ctx context.Context, db queryer, sequence int64) (string, [8]byte, bool, error) {
+		var eventID string
+		var rowMode sql.NullString
+		err := db.QueryRowContext(ctx, `SELECT event_id,mode FROM operation_log_events WHERE event_sequence=?`, sequence).Scan(&eventID, &rowMode)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return "", [8]byte{}, false, nil
+		case err != nil:
+			return "", [8]byte{}, false, err
+		case !rowMode.Valid || rowMode.String != string(mode):
+			return eventID, otherModeFingerprint, true, nil
+		}
+		rows, err := db.QueryContext(ctx, `SELECT `+operationEventColumns+` FROM operation_log_events WHERE event_sequence=?`, sequence)
+		if err != nil {
+			return "", [8]byte{}, false, err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return "", [8]byte{}, false, rows.Err()
+		}
+		row, err := scanOperationRow(rows)
+		if err != nil {
+			return "", [8]byte{}, false, nil
+		}
+		return eventID, rowPrefix(operationRowDigest(row)), true, rows.Err()
+	}
 }
 
 func normalizeTriggerSQL(text string) string {
@@ -188,7 +297,7 @@ func probeRuntime(ctx context.Context, db *sql.DB, cached evidenceTail, tradingD
 		return runtimeProbe{}, err
 	}
 	defer tx.Rollback()
-	source, err := probeSource(ctx, tx, runtimeEventsTable, cached)
+	source, err := probeSource(ctx, tx, runtimeEventsTable, cached, runtimeRowFingerprint)
 	if err != nil {
 		return runtimeProbe{}, err
 	}
@@ -199,13 +308,13 @@ func probeRuntime(ctx context.Context, db *sql.DB, cached evidenceTail, tradingD
 	return runtimeProbe{sourceProbe: source, mutable: mutable}, nil
 }
 
-func probeOperations(ctx context.Context, db *sql.DB, cached evidenceTail) (sourceProbe, error) {
+func probeOperations(ctx context.Context, db *sql.DB, cached evidenceTail, mode Mode) (sourceProbe, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return sourceProbe{}, err
 	}
 	defer tx.Rollback()
-	return probeSource(ctx, tx, operationEventsTable, cached)
+	return probeSource(ctx, tx, operationEventsTable, cached, operationRowFingerprint(mode))
 }
 
 // errStopRange ends a range read early from inside visit without an error.

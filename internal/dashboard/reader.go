@@ -60,6 +60,9 @@ type Reader struct {
 	opLog      *operationLogSource
 	background backgroundWork
 	stale      atomic.Bool
+	// warmed is closed when the warm-up LazyReader started has ended (nil
+	// without one).
+	warmed chan struct{}
 	// referenceEvidence is set only by tests: it replaces the acquisition with
 	// the reference that reads and keeps every row (evidence_reference_test.go).
 	referenceEvidence func(ctx context.Context, tradingDate string) (evidenceSnapshot, error)
@@ -127,7 +130,7 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	}
 	reader.background.start()
 	if strings.TrimSpace(config.OperationLogDBPath) != "" {
-		reader.opLog = &operationLogSource{path: config.OperationLogDBPath}
+		reader.opLog = &operationLogSource{path: config.OperationLogDBPath, forget: reader.cache.forgetOperationLog}
 	}
 	return reader, nil
 }
@@ -438,7 +441,8 @@ func (r *Reader) loadDay(ctx context.Context, tradingDate string, detailed bool)
 // The request first obtains a verified generation without holding a slot (it
 // may wait for the single builder, which takes the Evidence slot itself), and
 // only then takes a route slot to project. A goroutine therefore never waits
-// for the builder while holding a slot.
+// for the builder while holding a slot. A private generation (a store without
+// the append-only triggers) stays reserved for the request until release.
 func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnapshot, func(), error) {
 	if ctx == nil {
 		return evidenceSnapshot{}, nil, ErrInvalidConfig
@@ -455,17 +459,23 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		}
 		return snapshot, release, nil
 	}
-	gen, mutable, err := r.cache.acquireRuntime(ctx, r, tradingDate)
+	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, false)
 	if err != nil {
 		return evidenceSnapshot{}, nil, err
 	}
+	done := runtimeDone
 	var source evidenceSource
 	var operationAvailable bool
 	var operationWarnings []string
 	if tradingDate == "" {
-		operations, warnings, err := r.cache.historyOperations(ctx, r)
+		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, false)
 		if err != nil {
+			runtimeDone()
 			return evidenceSnapshot{}, nil, err
+		}
+		done = func() {
+			operationsDone()
+			runtimeDone()
 		}
 		source = generationSource{reader: r, runtime: gen, operations: operations}
 		operationAvailable, operationWarnings = operations != nil, warnings
@@ -474,9 +484,17 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		source = newDailySource(r, gen, tradingDate, operations)
 		operationAvailable, operationWarnings = available, warnings
 	}
-	release, err := r.acquireRoute(ctx)
+	releaseRoute, err := r.acquireRoute(ctx)
 	if err != nil {
+		done()
 		return evidenceSnapshot{}, nil, err
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			releaseRoute()
+			done()
+		})
 	}
 	handedOff := false
 	defer func() {
@@ -2166,25 +2184,39 @@ func runtimeTimelineStage(event runtimeEvent, date string) (TimelineStage, time.
 			Schema int    `json:"portfolio_ledger_schema_version"`
 			Reason string `json:"reason"`
 		}
-		if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 {
+		if json.Unmarshal([]byte(event.payload), &payload) != nil {
 			return "", time.Time{}, "", "", false
 		}
-		switch payload.Reason {
-		case "authorized_order_intent":
-			return StageRisk, at, "succeeded", payload.Reason, true
-		case "confirmed_open":
-			return StageFill, at, "succeeded", payload.Reason, true
-		case "confirmed_close":
-			return StageExit, at, "succeeded", payload.Reason, true
-		case "completed_trading_date":
-			return StageEOD, at, "succeeded", payload.Reason, true
-		case "initial_reconciliation", "verified_account_snapshot":
-			return StageReconcile, at, "succeeded", payload.Reason, true
-		case "cancelled_order_intent", "abandoned_unsubmitted_intent":
-			return StageOrder, at, "succeeded", payload.Reason, true
+		if stage, ok := ledgerTimelineStage(payload.Schema, payload.Reason); ok {
+			return stage, at, "succeeded", payload.Reason, true
 		}
 	}
 	return "", time.Time{}, "", "", false
+}
+
+// ledgerTimelineStage is the timeline stage of a decoded Portfolio ledger
+// payload on its cycle date (at its created_at, status succeeded, original
+// event its reason). The generation build passes the payload it has already
+// decoded for the ledger fold.
+func ledgerTimelineStage(schema int, reason string) (TimelineStage, bool) {
+	if schema != 1 {
+		return "", false
+	}
+	switch reason {
+	case "authorized_order_intent":
+		return StageRisk, true
+	case "confirmed_open":
+		return StageFill, true
+	case "confirmed_close":
+		return StageExit, true
+	case "completed_trading_date":
+		return StageEOD, true
+	case "initial_reconciliation", "verified_account_snapshot":
+		return StageReconcile, true
+	case "cancelled_order_intent", "abandoned_unsubmitted_intent":
+		return StageOrder, true
+	}
+	return "", false
 }
 
 func stateTimelineStage(state string) (TimelineStage, time.Time, string, string, bool) {

@@ -19,18 +19,30 @@ import (
 // compares the accounting with the live heap of a warm cache (gated, see
 // home_load_test.go). A build that would pass its budget is not published:
 // the Evidence routes answer dashboard_unavailable, the journal records
-// "dashboard evidence cache over budget", and the next build waits
-// overBudgetRetry. /healthz and /paper/session are not affected.
+// "dashboard evidence cache over budget", and no build of that kind starts
+// again until the file or its schema changes (buildBlock; a restart clears
+// it), since the Evidence only grows. /healthz and /paper/session are not
+// affected.
+//
+// The budgets are per part, not one ceiling. The accounted worst case is two
+// Runtime lineages (a discarded generation still held by requests in flight
+// while its replacement is built; appends share their lineage's arrays, and
+// a private generation exists only while none is kept), two Operation Log
+// lineages and two day loads (one per route slot): 2x40 + 2x8 + 2x16 = 128
+// MiB, about 141 MiB of heap at the measured 1.1 ratio, under GOMEMLIMIT
+// (192 MiB) but leaving about 50 MiB for per-request work and the
+// /paper/session observation, which opsruntime does not bound (issue #114).
+// The go180 fixture retains 12.4 MiB.
 const (
 	runtimeGenerationBudget   = 40 << 20
 	operationGenerationBudget = 8 << 20
 	// dayDetailBudget bounds the rows one on-demand day load holds.
 	dayDetailBudget = 16 << 20
-	overBudgetRetry = 10 * time.Minute
 	// evidenceRouteSlots is how many Evidence routes project at once. A warm
 	// projection is a small fraction of a second; two let a history request
 	// proceed beside another, while builds, revalidation and /paper/session
-	// still take the single Evidence slot.
+	// still take the single Evidence slot. A /history/day request allocates
+	// about 37 MiB, so this stays at two until /paper/session is bounded.
 	evidenceRouteSlots = 2
 )
 

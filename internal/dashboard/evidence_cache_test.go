@@ -430,6 +430,23 @@ func editRuntimeRow(t *testing.T, store equivalenceStore, sequence int64) {
 	)
 }
 
+// waitWarm waits for the warm-up the LazyReader started when it opened its
+// current Reader, so a test can change the cache's settings without racing it.
+func waitWarm(t *testing.T, lazy *LazyReader) {
+	t.Helper()
+	lazy.mu.Lock()
+	reader := lazy.reader
+	lazy.mu.Unlock()
+	if reader == nil || reader.warmed == nil {
+		return
+	}
+	select {
+	case <-reader.warmed:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the warm-up did not finish")
+	}
+}
+
 // waitRevalidation waits for a started revalidation chunk to finish.
 func waitRevalidation(t *testing.T, cache *evidenceCache) {
 	t.Helper()
@@ -583,7 +600,9 @@ func appendChained(t *testing.T, store equivalenceStore, sequence int64, previou
 }
 
 // TestDiscardDuringABuildIsNotUndone: a build that began before its base was
-// discarded (here by revalidation) is not published over the discard.
+// discarded (here by revalidation) is not published over the discard; its
+// request probes again and is served from a new build, as the full read
+// would have read the store.
 func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
@@ -603,10 +622,14 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 		}
 		return nil
 	}
-	result := make(chan int, 1)
+	type response struct {
+		code int
+		body []byte
+	}
+	result := make(chan response, 1)
 	go func() {
-		code, _ := serveRecorded(handler, "/history/bounds")
-		result <- code
+		code, body := serveRecorded(handler, "/history/bounds")
+		result <- response{code, body}
 	}()
 	<-entered
 	reader.cache.revalidationRows = 1000
@@ -615,11 +638,16 @@ func TestDiscardDuringABuildIsNotUndone(t *testing.T) {
 		t.Fatal("revalidation did not discard the edited generation")
 	}
 	close(proceed)
-	if code := <-result; code != http.StatusServiceUnavailable {
-		t.Fatalf("the request whose build was discarded got %d", code)
+	got := <-result
+	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), "/history/bounds")
+	if got.code != wantCode || !bytes.Equal(got.body, want) {
+		t.Fatalf("the request whose build was discarded: %d %s, uncached %d %s", got.code, got.body, wantCode, want)
 	}
-	if reader.cache.runtime.current.Load() != nil {
+	if current := reader.cache.runtime.current.Load(); current == nil || current.lineage == gen.lineage || current.chain.valid {
 		t.Fatal("a build that began before the discard was published")
+	}
+	if cold := reader.cache.runtime.coldBuilds.Load(); cold != 2 {
+		t.Fatalf("the request was not served from a build after the discard: %d cold builds", cold)
 	}
 	reader.cache.hooks.chunk, reader.cache.hooks.runtimeProbe = nil, nil
 	assertCacheMatchesUncached(t, "after the discard", store, handler, false)
@@ -649,7 +677,8 @@ func TestEvidenceCacheRebuildsWhenTheCachedTailRowChanges(t *testing.T) {
 }
 
 // TestEvidenceBuildRejectsATailChangedDuringTheBuild: a build that does not
-// end at exactly the probed tail row is not published.
+// end at exactly the probed tail row is not published; its request probes
+// again and is served from the store as it now is.
 func TestEvidenceBuildRejectsATailChangedDuringTheBuild(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	reader := openEquivalenceReader(t, store, true)
@@ -673,14 +702,19 @@ func TestEvidenceBuildRejectsATailChangedDuringTheBuild(t *testing.T) {
 		}
 		return nil
 	}
-	if code, body := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable || !bytes.Contains(body, []byte("dashboard_unavailable")) {
-		t.Fatalf("a build that ended at another tail row must be unavailable: %d %s", code, body)
-	}
+	code, body := serveRecorded(handler, "/history/bounds")
 	if value := rewriteErr.Load(); value != nil {
 		t.Fatal(value)
 	}
-	if reader.cache.runtime.current.Load() != before {
+	wantCode, want := serveRecorded(Handler(openEquivalenceReader(t, store, false)), "/history/bounds")
+	if code != wantCode || !bytes.Equal(body, want) {
+		t.Fatalf("after a tail rewritten during the build: %d %s, uncached %d %s", code, body, wantCode, want)
+	}
+	if current := reader.cache.runtime.current.Load(); current == before || current == nil || current.key.tail.key != strings.Repeat("d", 64) {
 		t.Fatal("a build that ended at another tail row was published")
+	}
+	if appends := reader.cache.runtime.appendBuild.Load(); appends != 1 {
+		t.Fatalf("the rejected append was not the first attempt: %d appends", appends)
 	}
 	reader.cache.hooks.chunk = nil
 	assertCacheMatchesUncached(t, "after the rewrite", store, handler, false)
@@ -704,7 +738,8 @@ func execRuntime(path string, statements ...string) error {
 
 // TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt: the build stats
 // the file again before publishing; a file renamed over the path meanwhile
-// discards the build, and the next request opens and builds the new file.
+// discards the build and forgets the replaced file's generation, and the next
+// request opens and builds the new file.
 func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	rollbackJournal(t, store.runtimePath)
@@ -715,6 +750,7 @@ func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	defer lazy.Close()
 	handler := Handler(lazy)
 	serveRecorded(handler, "/history/bounds")
+	waitWarm(t, lazy)
 	cache := lazy.config.evidenceCache
 	before := cache.runtime.current.Load()
 	store.writer.agentState("agent-paper-20260922", "agent_waiting_entry", map[string]any{"reason": "replaced"}, equivalenceAt(22, 12, 0))
@@ -744,8 +780,8 @@ func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	if value := replaceErr.Load(); value != nil {
 		t.Fatal(value)
 	}
-	if cache.runtime.current.Load() != before {
-		t.Fatal("a build whose file was replaced was published")
+	if current := cache.runtime.current.Load(); current != nil {
+		t.Fatalf("a build whose file was replaced was published, or the replaced file's generation kept (before: %v)", current == before)
 	}
 	cache.hooks.chunk = nil
 	assertCacheMatchesUncached(t, "after the replacement", store, handler, false)
@@ -754,9 +790,65 @@ func TestEvidenceBuildDiscardedWhenTheFileIsReplacedDuringIt(t *testing.T) {
 	}
 }
 
-// TestRevalidationCatchesARowInsertedIntoAGap: a row inserted below the tail
-// with an explicit sequence leaves the tail unchanged, so only revalidation
-// can see it.
+// hideRowCounts makes the revalidation tick's row counts delta lower, as if
+// an inserted row were not there, so a test can isolate the chunk re-reads or
+// an on-demand load from the tick's row count.
+func hideRowCounts(cache *evidenceCache, runtimeDelta, operationDelta int64) {
+	cache.hooks.tickRows = func(kind string, rows *int64) {
+		if kind == "runtime" {
+			*rows -= runtimeDelta
+		} else {
+			*rows -= operationDelta
+		}
+	}
+}
+
+// revalidationTick advances the clock a minute and serves a request, which
+// starts one revalidation tick, and waits for the tick.
+func revalidationTick(t *testing.T, cache *evidenceCache, clock *testClock, handler http.Handler) {
+	t.Helper()
+	clock.Advance(time.Minute)
+	serveRecorded(handler, "/history/bounds")
+	waitRevalidation(t, cache)
+}
+
+// TestRowCountTickCatchesARowInsertedIntoAGap: a plain INSERT with an
+// explicit sequence below the tail (which no append-only trigger refuses)
+// leaves the tail and its row unchanged; the next revalidation tick's row
+// count finds it (instead of a full pass), and the rebuild shows the broken
+// chain.
+func TestRowCountTickCatchesARowInsertedIntoAGap(t *testing.T) {
+	store := historyEquivalenceStore(t, "full")
+	clock := newTestClock(store.now())
+	store.now = clock.Now
+	var log bytes.Buffer
+	reader := openEquivalenceReader(t, store, true)
+	reader.cache.log = &log
+	handler := Handler(reader)
+	serveRecorded(handler, "/history/bounds")
+	tail := reader.cache.runtime.current.Load().key.tail
+	appended := runtimeEvent{sequence: tail.seq + 5, eventID: "after-gap", eventType: "paper.agent_session.state", payload: "{}", previousEventHash: tail.key, createdRaw: "2026-09-22T10:00:00+08:00"}
+	appended.eventHash = eventDigest(appended, tail.key)
+	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'after-gap','paper.agent_session.state','{}','%s','%s','2026-09-22T10:00:00+08:00')`, appended.sequence, tail.key, appended.eventHash))
+	serveRecorded(handler, "/history/bounds")
+	gen := reader.cache.runtime.current.Load()
+	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-row','paper.agent_session.state','{}','x','y','2026-09-22T09:00:00+08:00')`, tail.seq+2))
+	reader.cache.revalidationRows = 1
+	revalidationTick(t, reader.cache, clock, handler)
+	if reader.cache.runtime.current.Load() == gen {
+		t.Fatal("the tick did not see the gap insert")
+	}
+	if !strings.Contains(log.String(), fmt.Sprintf("dashboard evidence cache rebuilt: runtime has %d rows up to its tail, generation %d", gen.key.rows+1, gen.key.rows)) {
+		t.Fatalf("rebuild reason not logged: %q", log.String())
+	}
+	assertReviewTargetsMatchUncached(t, "after the gap insert", store, handler)
+	if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
+		t.Fatal("the inserted row must break the chain")
+	}
+}
+
+// TestRevalidationCatchesARowInsertedIntoAGap: with the tick's row count
+// hidden, the chunk re-read still finds a row inserted below the tail.
 func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
 	clock := newTestClock(store.now())
@@ -777,6 +869,7 @@ func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 	if gen.key.tail.seq != appended.sequence || !gen.chain.valid {
 		t.Fatalf("the valid append was not taken: %+v", gen.key.tail)
 	}
+	hideRowCounts(reader.cache, 1, 0)
 	store.writable(t, fmt.Sprintf(`INSERT INTO runtime_events(event_sequence,event_id,event_type,payload_json,previous_event_hash,event_hash,created_at) VALUES(%d,'gap-row','paper.agent_session.state','{}','x','y','2026-09-22T09:00:00+08:00')`, tail.seq+2))
 	serveRecorded(handler, "/history/bounds")
 	if reader.cache.runtime.current.Load() != gen {
@@ -790,6 +883,7 @@ func TestRevalidationCatchesARowInsertedIntoAGap(t *testing.T) {
 		serveRecorded(handler, "/history/bounds")
 		waitRevalidation(t, reader.cache)
 	}
+	reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 	assertCacheMatchesUncached(t, "after gap insert", store, handler, false)
 	if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 		t.Fatal("the inserted row must break the chain")
@@ -1174,7 +1268,8 @@ func TestEvidenceHandlesRefuseWrites(t *testing.T) {
 }
 
 // TestEvidenceRangeQueriesUseTheRowidRange: the per-request probe and the
-// append reads are bounded by the rowid, and the on-demand day loads and the
+// append reads are bounded by the rowid (the probe's whole-table row count
+// scans the smallest index), and the on-demand day loads and the
 // revalidation reads use their indexes; none sorts.
 func TestEvidenceRangeQueriesUseTheRowidRange(t *testing.T) {
 	store := historyEquivalenceStore(t, "full")
@@ -1208,7 +1303,13 @@ func TestEvidenceRangeQueriesUseTheRowidRange(t *testing.T) {
 	}{
 		"runtime range":        {reader.buildDB, `SELECT ` + runtimeEventColumns + ` FROM runtime_events WHERE event_sequence>? AND event_sequence<=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
 		"runtime tail":         {reader.db, `SELECT event_sequence,event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN runtime_events"},
-		"runtime cached":       {reader.db, `SELECT event_hash FROM runtime_events WHERE event_sequence=?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid=?)"},
+		"runtime cached":       {reader.db, `SELECT ` + runtimeEventColumns + ` FROM runtime_events WHERE event_sequence=?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid=?)"},
+		"runtime rows":         {reader.db, `SELECT COUNT(*) FROM runtime_events`, nil, "USING COVERING INDEX"},
+		"runtime rows above":   {reader.db, `SELECT COUNT(*) FROM runtime_events WHERE event_sequence>?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid>?)"},
+		"operation cached":     {operationDB, `SELECT event_id,mode FROM operation_log_events WHERE event_sequence=?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid=?)"},
+		"operation rows":       {operationDB, `SELECT COUNT(*) FROM operation_log_events`, nil, "USING COVERING INDEX"},
+		"operation rows above": {operationDB, `SELECT COUNT(*) FROM operation_log_events WHERE event_sequence>?`, []any{1}, "USING INTEGER PRIMARY KEY (rowid>?)"},
+		"operation build rows": {operationDB, `SELECT COUNT(*) FROM operation_log_events WHERE event_sequence>? AND event_sequence<=?`, []any{1, 2}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
 		"operation range":      {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events NOT INDEXED WHERE event_sequence>? AND event_sequence<=? AND mode=? ORDER BY event_sequence LIMIT ?`, []any{1, 2, "paper", 3}, "USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
 		"operation tail":       {operationDB, `SELECT event_sequence,event_id FROM operation_log_events ORDER BY event_sequence DESC LIMIT 1`, nil, "SCAN operation_log_events"},
 		"operation day":        {operationDB, `SELECT ` + operationEventColumns + ` FROM operation_log_events WHERE mode=? AND trading_date=? ORDER BY event_sequence`, []any{"paper", "2026-09-22"}, "USING INDEX idx_operation_log_day (mode=? AND trading_date=?)"},
@@ -1372,7 +1473,7 @@ func benchmarkCachedReader(b *testing.B, chain *benchmarkChain) *Reader {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { reader.Close() })
-	if _, _, err = reader.cache.acquireRuntime(context.Background(), reader, ""); err != nil {
+	if _, _, _, err = reader.cache.acquireRuntime(context.Background(), reader, "", false); err != nil {
 		b.Fatal(err)
 	}
 	return reader
@@ -1386,7 +1487,7 @@ func BenchmarkProbeUnchanged(b *testing.B) {
 			reader := benchmarkCachedReader(b, newBenchmarkChain(b, rows))
 			ctx := context.Background()
 			for b.Loop() {
-				if _, _, err := reader.cache.acquireRuntime(ctx, reader, ""); err != nil {
+				if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -1408,7 +1509,7 @@ func BenchmarkDeltaOneMinute(b *testing.B) {
 		b.StopTimer()
 		chain.append(b, 3)
 		b.StartTimer()
-		if _, _, err := reader.cache.acquireRuntime(ctx, reader, ""); err != nil {
+		if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
 			b.Fatal(err)
 		}
 	}

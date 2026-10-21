@@ -346,7 +346,7 @@ func TestOnDemandDayLoadDetectsRewrite(t *testing.T) {
 			if !strings.Contains(log.String(), "dashboard evidence cache rebuilt:") {
 				t.Fatalf("the rebuild reason was not logged: %q", log.String())
 			}
-			reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe = nil, nil
+			reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 			assertCacheMatchesUncached(t, "after the rewrite", store, handler, false)
 		})
 	}
@@ -391,6 +391,9 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			}
 			gen := reader.cache.runtime.current.Load()
 			hideSchemaChanges(reader.cache, gen)
+			if kind == "gap insert" {
+				hideRowCounts(reader.cache, 1, 0)
+			}
 			if kind == "moved row" {
 				store.writable(t,
 					`DROP TRIGGER runtime_events_no_update`,
@@ -411,7 +414,7 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 			if !strings.Contains(log.String(), want) {
 				t.Fatalf("the rebuild reason was not logged: %q", log.String())
 			}
-			reader.cache.hooks.runtimeProbe = nil
+			reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 			assertCacheMatchesUncached(t, "after the rebuild", store, handler, false)
 			if _, body := serveRecorded(handler, "/history/bounds"); !bytes.Contains(body, []byte("history.runtime_evidence_integrity")) {
 				t.Fatal("the change must break the chain")
@@ -423,7 +426,8 @@ func TestDayDetailCountMismatchRebuilds(t *testing.T) {
 // TestOverBudgetFailsClosed: a generation over its budget is never published;
 // the Evidence routes answer dashboard_unavailable, the journal names the
 // part and its bytes, /healthz still reports the data source, no build starts
-// again for overBudgetRetry, and then a build within budget serves the
+// again for the same file and schema however much time passes (it would only
+// go over again), and after a schema change a build within budget serves the
 // reference views. A day load over its budget fails that request only.
 func TestOverBudgetFailsClosed(t *testing.T) {
 	for _, part := range []string{"runtime", "operation log", "day detail", "runtime append"} {
@@ -476,17 +480,22 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 			if cache.runtime.current.Load() != nil && part == "runtime" || cache.operations.current.Load() != nil && part == "operation log" {
 				t.Fatal("a generation over its budget was published")
 			}
+			waitWarm(t, lazy)
 			builds := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load()
 			cache.runtimeBudget, cache.operationBudget = runtimeGenerationBudget, operationGenerationBudget
-			clock.Advance(overBudgetRetry - time.Second)
+			clock.Advance(24 * time.Hour)
 			if code, _ := serveRecorded(handler, "/history/bounds"); code != http.StatusServiceUnavailable {
-				t.Fatalf("a build started before the retry interval: %d", code)
+				t.Fatalf("a build started again for the same file and schema: %d", code)
 			}
 			if again := cache.runtime.coldBuilds.Load() + cache.operations.coldBuilds.Load(); again != builds {
-				t.Fatalf("a build started before the retry interval: %d / %d", again, builds)
+				t.Fatalf("a build started again for the same file and schema: %d / %d", again, builds)
 			}
-			clock.Advance(2 * time.Second)
-			assertCacheMatchesUncached(t, "after the retry interval", store, handler, false)
+			if part == "runtime" {
+				store.writable(t, `CREATE TABLE budget_schema_change(x)`)
+			} else {
+				execOperationLog(t, store.operationPath, `CREATE TABLE budget_schema_change(x)`)
+			}
+			assertCacheMatchesUncached(t, "after a schema change", store, handler, false)
 		})
 	}
 }
@@ -597,6 +606,10 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	if gen.key.tail.seq != tail.seq+5 {
 		t.Fatalf("the append was not taken: %+v", gen.key.tail)
 	}
+	// The tick's row count of every mode would find the insert first
+	// (TestOperationLogChangesUnderTheTriggersAreFound); hide it so the
+	// pass's closing count of the mode does.
+	hideRowCounts(reader.cache, 0, 1)
 	insert(tail.seq+2, "in-gap", "2026-10-01")
 	serveEquivalence(t, handler, "/history/bounds")
 	if reader.cache.operations.current.Load() != gen {
@@ -613,6 +626,7 @@ func TestOperationRevalidationFindsARowUnderANewTradingDate(t *testing.T) {
 	if !strings.Contains(log.String(), "operation log has") {
 		t.Fatalf("revalidation reason not logged: %q", log.String())
 	}
+	reader.cache.hooks.runtimeProbe, reader.cache.hooks.operationProbe, reader.cache.hooks.tickRows = nil, nil, nil
 	assertCacheMatchesUncached(t, "after the gap insert", store, handler, false)
 }
 

@@ -3,17 +3,24 @@ package dashboard
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
 )
 
 // Revalidation re-reads the published Evidence one chunk at a time and
-// compares it with the generation. An edited, removed or inserted row that the
-// probe cannot see (the append-only triggers make it impossible, but a file
-// rewritten underneath them would) is found within about rows/chunk + 1
-// minutes of request activity, and the generation is discarded. A schema or
-// trigger change is already found by every probe.
+// compares it with the generation. A row edited at its own sequence that the
+// probe cannot see (the triggers forbid UPDATE and DELETE, but INSERT OR
+// REPLACE of a row below the tail fires no delete trigger unless
+// recursive_triggers is on, and a file rewritten underneath them would too)
+// is found within about rows/chunk + 1 minutes of request activity, and the
+// generation is discarded. Chunks start only from requests, so revalidation
+// makes no progress while nobody reads the Dashboard: the first request after
+// such an edit can still see the build-time integrity result. A schema or
+// trigger change and a changed tail row are found by every probe, and a
+// changed row count below the tail by the row count each tick reads first
+// (checkRuntimeRows, checkOperationRows).
 //
 // Runtime: every row is compared with the generation's index (its sequence
 // and content digest prefix, by position), and the pass re-runs the chain
@@ -84,11 +91,96 @@ func (c *evidenceCache) maybeRevalidate(r *Reader) {
 			return
 		}
 		defer release()
-		c.revalidateRuntime(ctx, r)
-		c.revalidateOperations(ctx, r)
+		c.revalidateRuntimeSafely(ctx, r)
+		c.revalidateOperationsSafely(ctx, r)
 	}) {
 		done()
 	}
+}
+
+// revalidateRuntimeSafely runs a tick of Runtime revalidation (the row count,
+// then a chunk) and fails closed if it panics: the generation it checks is
+// dropped and Runtime builds are blocked for its file and schema
+// (failClosed), as after a build that panicked, instead of the panic ending
+// the process.
+func (c *evidenceCache) revalidateRuntimeSafely(ctx context.Context, r *Reader) {
+	gen := c.runtime.current.Load()
+	defer func() {
+		if value := recover(); value != nil {
+			c.reval.runtime = runtimeRevalidation{}
+			if gen != nil {
+				c.failClosed(&c.runtime.block, keyProbe(gen.key), func() { c.dropRuntime(gen) }, panicError{value: value, stack: debug.Stack()})
+			}
+		}
+	}()
+	c.checkRuntimeRows(ctx, r)
+	c.revalidateRuntime(ctx, r)
+}
+
+func (c *evidenceCache) revalidateOperationsSafely(ctx context.Context, r *Reader) {
+	gen := c.operations.current.Load()
+	defer func() {
+		if value := recover(); value != nil {
+			c.reval.operations = operationRevalidation{}
+			if gen != nil {
+				c.failClosed(&c.operations.block, keyProbe(gen.key), func() { c.dropOperations(gen) }, panicError{value: value, stack: debug.Stack()})
+			}
+		}
+	}()
+	c.checkOperationRows(ctx, r)
+	c.revalidateOperations(ctx, r)
+}
+
+// checkRuntimeRows compares the rows the Runtime generation counted up to its
+// tail with the store. A row inserted into a sequence gap below the tail (a
+// plain INSERT, which no append-only trigger refuses) or moved there by
+// INSERT OR REPLACE leaves the tail and its row as they were, so no probe
+// sees it; this finds it within a tick instead of a full pass. A read error
+// leaves the generation.
+func (c *evidenceCache) checkRuntimeRows(ctx context.Context, r *Reader) {
+	gen := c.runtime.current.Load()
+	if gen == nil || !gen.key.identity.same(r.identity) {
+		return
+	}
+	rows, err := countRowsUpTo(ctx, r.buildDB, runtimeEventsTable.name, gen.key.tail.seq)
+	if err != nil {
+		return
+	}
+	if c.hooks.tickRows != nil {
+		c.hooks.tickRows("runtime", &rows)
+	}
+	if rows != gen.key.rows {
+		c.discardRuntime(gen, fmt.Sprintf("runtime has %d rows up to its tail, generation %d", rows, gen.key.rows))
+	}
+}
+
+// checkOperationRows is checkRuntimeRows for the Operation Log, counting the
+// rows of every mode.
+func (c *evidenceCache) checkOperationRows(ctx context.Context, r *Reader) {
+	gen := c.operations.current.Load()
+	if gen == nil || r.opLog == nil {
+		return
+	}
+	db, identity, err := r.opLog.handle(ctx)
+	if err != nil || !identity.same(gen.key.identity) {
+		return
+	}
+	rows, err := countRowsUpTo(ctx, db, operationEventsTable.name, gen.key.tail.seq)
+	if err != nil {
+		return
+	}
+	if c.hooks.tickRows != nil {
+		c.hooks.tickRows("operations", &rows)
+	}
+	if rows != gen.key.rows {
+		c.discardOperations(gen, fmt.Sprintf("operation log has %d rows of every mode up to its tail, generation %d", rows, gen.key.rows))
+	}
+}
+
+// keyProbe is the probe a generation was built from, as far as buildBlock
+// compares it.
+func keyProbe(key generationKey) sourceProbe {
+	return sourceProbe{identity: key.identity, schemaVersion: key.schemaVersion, triggers: key.triggers}
 }
 
 // revalidateRuntime checks the next chunk of the current Runtime generation.
@@ -106,6 +198,9 @@ func (c *evidenceCache) revalidateRuntime(ctx context.Context, r *Reader) {
 	digester := newCanonicalDigester()
 	mismatch := ""
 	count, err := readRuntimeRange(ctx, r.buildDB, state.cursor.afterSequence(), gen.key.tail.seq, c.revalidationRows, func(event *runtimeEvent) error {
+		if c.hooks.ingest != nil {
+			c.hooks.ingest("revalidation", event.sequence)
+		}
 		wasValid := state.valid
 		own := state.add(digester, event)
 		switch {
@@ -231,26 +326,34 @@ func operationGroupDigest(ctx context.Context, db queryer, mode Mode, tradingDat
 // lineage (a rebuild since then has already replaced it; a private
 // generation has a lineage of its own).
 func (c *evidenceCache) discardRuntime(gen *runtimeGeneration, reason string) {
+	c.dropRuntime(gen)
+	c.logf("dashboard evidence cache rebuilt: %s", reason)
+}
+
+func (c *evidenceCache) dropRuntime(gen *runtimeGeneration) {
 	slot := &c.runtime
 	slot.mu.Lock()
+	defer slot.mu.Unlock()
 	if current := slot.current.Load(); current != nil && current.lineage == gen.lineage {
 		slot.epoch++
 		slot.current.Store(nil)
 	}
-	slot.mu.Unlock()
-	c.logf("dashboard evidence cache rebuilt: %s", reason)
 }
 
 func (c *evidenceCache) discardOperations(gen *operationGeneration, reason string) {
 	if gen == nil {
 		return
 	}
+	c.dropOperations(gen)
+	c.logf("dashboard evidence cache rebuilt: %s", reason)
+}
+
+func (c *evidenceCache) dropOperations(gen *operationGeneration) {
 	slot := &c.operations
 	slot.mu.Lock()
+	defer slot.mu.Unlock()
 	if current := slot.current.Load(); current != nil && current.lineage == gen.lineage {
 		slot.epoch++
 		slot.current.Store(nil)
 	}
-	slot.mu.Unlock()
-	c.logf("dashboard evidence cache rebuilt: %s", reason)
 }

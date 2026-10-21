@@ -8,17 +8,30 @@ write evidence, contact a broker or change runtime state.
 
 The Dashboard keeps a verified generation of the append-only Evidence between
 requests (internal/dashboard/evidence_cache.go). Every request first probes the
-Runtime store in one read transaction: the tail sequence and hash, the hash at
-the cached tail, the schema cookie, the append-only triggers, and the mutable
-cycles, schedules and alerts, which are always read fresh. An unchanged tail
-reuses the generation; rows appended after it are verified on arrival,
-continuing the hash chain; a lower or rewritten tail, a replaced or shrunk file,
-or a schema or trigger change discards the generation and rebuilds it from the
-first row. The Operation Log is kept the same way by sequence and event id. A
-build is published only when it ran to completion within its memory budget and
-ended at exactly the probed tail; a canceled, partial or failed build is never
-served. Without the append-only triggers nothing is kept: each request verifies
-every row itself.
+Runtime store in one read transaction: the tail sequence and hash, the row at
+the cached tail (its hash and content digest) and the rows after it, the schema
+cookie, the append-only triggers, and the mutable cycles, schedules and alerts,
+which are always read fresh. An unchanged tail reuses the generation; rows
+appended after it are verified on arrival, continuing the hash chain; a lower
+or rewritten tail (including a tail row replaced in place by INSERT OR REPLACE,
+which fires no delete trigger), a replaced or shrunk file, or a schema or
+trigger change discards the generation and rebuilds it from the first row. The
+Operation Log is kept the same way by sequence, event id and row content. A
+build is published only when it ran to completion within its memory budget,
+ended at exactly the probed tail row and read exactly the rows the probe
+counted; a canceled, partial or failed build is never served, and its request
+probes again or returns 503 dashboard_unavailable. Once per minute of request
+activity a revalidation tick compares each generation's row count up to its
+tail with the store, which finds a row inserted into a sequence gap below the
+tail (a plain INSERT, which no trigger refuses) or moved there by INSERT OR
+REPLACE; that count scans an index of the whole table, too costly for every
+request at production size. A store seen missing from its path or replaced is
+forgotten, so a file restored there is built from its first row. Without the
+append-only triggers nothing is kept: each request verifies every row itself,
+one request at a time. The Dashboard starts the cold builds when it opens the
+store; a cold build holds the single Evidence slot until it ends, and a history
+request that arrives first waits for it (up to its deadline) instead of
+starting another.
 
 A generation keeps derived structures, not rows: per Runtime row its sequence
 and digest prefix; the rows other than Portfolio ledger events; the Portfolio
@@ -28,14 +41,26 @@ plus the rows that can change agent data. The rows a detailed day needs (its
 timeline and session views: the date's ledger events and Operation Log rows) are
 read on demand, bounded by the generation's tails, and checked against it; any
 difference discards the generation and the request returns 503
-dashboard_unavailable. Revalidation re-reads one chunk a minute and compares it
-with the generation, so a row changed underneath the triggers is also found. A
-broken chain stays visible as runtime_event_chain_invalid and an unknown
-history.runtime_evidence_integrity. Retained memory grows with trading days plus
-16 bytes per Runtime row and is bounded: a generation over its budget is not
-published, the Evidence routes return 503 dashboard_unavailable, the journal
-records "dashboard evidence cache over budget", and no build starts again for
-ten minutes.
+dashboard_unavailable. A row rewritten at its own sequence below the tail
+(INSERT OR REPLACE fires no delete trigger and leaves every count and the tail
+unchanged) is found only by revalidation, or by the first detailed load of its
+day. Each revalidation tick also re-reads one chunk (20,000 Runtime rows) and
+compares it with the generation: such a row is found within about
+rows/20,000 + 1 minutes of requests (about 13 minutes at 250,000 rows), and
+revalidation makes no progress while nobody reads the Dashboard, so the first
+viewer after such a rewrite can still see the integrity result of the build
+until a pass reaches the row. A broken chain stays visible as
+runtime_event_chain_invalid and an unknown history.runtime_evidence_integrity.
+Retained memory grows with trading days plus 16 bytes per Runtime row and is
+bounded: a generation over its budget is not published, the Evidence routes
+return 503 dashboard_unavailable, the journal records "dashboard evidence cache
+over budget", and no build of that kind starts again until the store file or
+its schema changes (a restart clears it). A build or revalidation that panics is
+handled the same way and journaled as "dashboard evidence cache work panicked".
+The budgets (Runtime 40 MiB, Operation Log 8 MiB, one day load 16 MiB) are per
+part: two generations of each kind and two day loads account for at most 128
+MiB, under GOMEMLIMIT (192 MiB), leaving about 50 MiB for request work and the
+Paper session observation, which is not yet bounded (issue #114).
 
 At most two Evidence routes project at once. Builds, revalidation and the Paper
 session observation share a separate single slot, and a request never waits for

@@ -74,6 +74,10 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 		return nil, ErrDatabaseUnavailable
 	}
 	l.reader = reader
+	// Build the generations now (cmd/aiql-dashboard opens the store at start
+	// with a health check), not when the first history request arrives and
+	// waits for, and times out on, the cold build.
+	reader.warm()
 	return reader, nil
 }
 

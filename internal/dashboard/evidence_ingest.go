@@ -252,29 +252,44 @@ func (b *runtimeBuilder) add(event *runtimeEvent) error {
 	return nil
 }
 
+// addLedger folds a Portfolio ledger row. It has a timeline item (at its
+// created_at) and a Portfolio entry only on its cycle date, and none without
+// one; its payload is decoded once for both, where runtimeTimelineStage and
+// decodePortfolioLedgerEntry would each decode it. A payload the full
+// decode rejects falls back to the timeline's own decode.
 func (b *runtimeBuilder) addLedger(event *runtimeEvent) {
-	if date := portfolioCycleDate(event.cycleID); date != "" {
-		day := b.day(date)
-		if day.ledgerCycles == nil {
-			day.ledgerCycles = map[string]int{}
-		}
-		if day.ledgerCycles[event.cycleID] == 0 {
-			b.accounted += ledgerCycleBytes + int64(len(event.cycleID))
-		}
-		day.ledgerCycles[event.cycleID]++
+	date := portfolioCycleDate(event.cycleID)
+	if date == "" {
+		return
 	}
-	for _, date := range runtimeTimelineDates(event) {
-		if _, at, _, _, ok := runtimeTimelineStage(*event, date); ok {
-			day := b.day(date)
+	day := b.day(date)
+	if day.ledgerCycles == nil {
+		day.ledgerCycles = map[string]int{}
+	}
+	if day.ledgerCycles[event.cycleID] == 0 {
+		b.accounted += ledgerCycleBytes + int64(len(event.cycleID))
+	}
+	day.ledgerCycles[event.cycleID]++
+	payload, decoded := decodePortfolioLedgerPayload(event)
+	if slices.Contains(runtimeTimelineDates(event), date) {
+		var item bool
+		if decoded {
+			_, item = ledgerTimelineStage(payload.Schema, payload.Reason)
+		} else {
+			_, _, _, _, item = runtimeTimelineStage(*event, date)
+		}
+		if item {
 			day.timelineItems++
-			if at.After(day.timelineLatest) {
-				day.timelineLatest = at
+			if event.createdAt.After(day.timelineLatest) {
+				day.timelineLatest = event.createdAt
 			}
 		}
 	}
-	before := b.portfolio.bytes
-	b.portfolio.add(event)
-	b.accounted += b.portfolio.bytes - before
+	if entry, ok := portfolioLedgerEntryOf(event, date, payload, decoded); ok {
+		before := b.portfolio.bytes
+		b.portfolio.addEntry(event, entry)
+		b.accounted += b.portfolio.bytes - before
+	}
 }
 
 func (b *runtimeBuilder) addRecord(event *runtimeEvent, projection *eventProjection) {

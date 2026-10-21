@@ -46,11 +46,23 @@ func decodePortfolioLedgerEntry(event *runtimeEvent) (portfolioLedgerEntry, bool
 	if logicalDate == "" {
 		return portfolioLedgerEntry{}, false
 	}
+	payload, decoded := decodePortfolioLedgerPayload(event)
+	return portfolioLedgerEntryOf(event, logicalDate, payload, decoded)
+}
+
+// decodePortfolioLedgerPayload decodes a ledger event's payload; decoded is
+// whether json.Unmarshal succeeded.
+func decodePortfolioLedgerPayload(event *runtimeEvent) (portfolioLedgerPayload, bool) {
 	var payload portfolioLedgerPayload
-	if json.Unmarshal([]byte(event.payload), &payload) != nil || payload.Schema != 1 || payload.Ledger.Revision == 0 || payload.Ledger.State.Validate() != nil {
+	return payload, json.Unmarshal([]byte(event.payload), &payload) == nil
+}
+
+// portfolioLedgerEntryOf applies the entry rules to a decoded payload.
+func portfolioLedgerEntryOf(event *runtimeEvent, date string, payload portfolioLedgerPayload, decoded bool) (portfolioLedgerEntry, bool) {
+	if !decoded || payload.Schema != 1 || payload.Ledger.Revision == 0 || payload.Ledger.State.Validate() != nil {
 		return portfolioLedgerEntry{}, false
 	}
-	return portfolioLedgerEntry{event: event, date: logicalDate, payload: payload}, true
+	return portfolioLedgerEntry{event: event, date: date, payload: payload}, true
 }
 
 // portfolioCumulative is the part of the ledger fold that does not depend on
@@ -213,10 +225,13 @@ func newPortfolioProjectionBuilder(base *portfolioProjection, owner uint64) *por
 // ledger entries leave the projection unchanged. The kept entry points at a
 // copy of the event without its payload and hashes.
 func (b *portfolioProjectionBuilder) add(event *runtimeEvent) {
-	entry, ok := decodePortfolioLedgerEntry(event)
-	if !ok {
-		return
+	if entry, ok := decodePortfolioLedgerEntry(event); ok {
+		b.addEntry(event, entry)
 	}
+}
+
+// addEntry folds an entry decoded from event.
+func (b *portfolioProjectionBuilder) addEntry(event *runtimeEvent, entry portfolioLedgerEntry) {
 	entry.event = &runtimeEvent{sequence: event.sequence, eventID: event.eventID, eventType: event.eventType, releaseID: event.releaseID, cycleID: event.cycleID, scheduleID: event.scheduleID, createdAt: event.createdAt}
 	index := b.count
 	b.count++
