@@ -27,7 +27,7 @@
 
 ## 選擇器與政策
 
-- `active-validation-policy.yaml` → `validation-policy-2.1.0.yaml`：新策略的 Validation Policy。`backtest validate` 目前只支援 2.0.0。
+- `active-validation-policy.yaml` → `validation-policy-2.1.0.yaml`：新策略的 Validation Policy。`backtest validate` 接受 2.0.0 與 2.1.0；2.1.0 只改 Experimental Paper 的前瞻計數語意，歷史 Validation 的門檻效果與 2.0.0 相同，CLI 會核對政策檔的 `historical_validation` 效果並把檔案 SHA-256 寫進 Validation 結果，不符就拒絕。
 - `active-model-routing-policy.yaml` → `model-routing-policy-1.7.0.yaml`：Codex 時代的團隊模型路由（含已刪除的 be_agent 等角色），綁定 SHA。只供 `tools/report` 的 `ai-cost` 指令與其 audit 讀取；不管互動式開發 harness，也不管 AWS 決策容器（其模型由 Runtime 程式與 selector 固定）。退役列在 `workspace/decisions/2026-10-18-claude-code-harness.md` 的「範圍外、留待另案」。
 - `active-ai-cost-policy.yaml` → `ai-cost-policy-1.5.0.yaml`：AI Cost 政策，由 `tools/report` 讀取。
 - `active-market-source-reconciliation-policy.yaml` → `market-source-reconciliation-policy-1.0.0.yaml`：行情來源對帳政策。

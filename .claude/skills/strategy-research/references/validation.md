@@ -2,13 +2,9 @@
 
 本檔是驗證判定規則的唯一位置。`strategy-validator` 子 Agent 與主 session 都照本檔執行；子 Agent 的身分、權限與輸出格式見 `.claude/agents/strategy-validator.md`。
 
-## 開放中的 Tool Gap：Validation Policy 2.1.0
+## Validation Policy 版本
 
-`rules/active-validation-policy.yaml` 選定 `rules/validation-policy-2.1.0.yaml`，但 `backtest validate` 目前只接受 legacy Plan 與 `strategy-validation-policy` 2.0.0，其他版本回 `validation_policy_unsupported`（`tools/backtest/bin/backtest.py` 的 `command_validate`）。在 CLI 支援 2.1.0 之前：
-
-- 依活動 Policy 的正式歷史 Validation 是阻塞狀態，回報 Tool Gap；
-- 不改用 2.0.0 Plan、不手算指標、不寫臨時程式繞過；
-- 已完成的舊 Validation Decision 不受影響。
+`rules/active-validation-policy.yaml` 選定 `rules/validation-policy-2.1.0.yaml`。`backtest validate` 接受 legacy Plan、`strategy-validation-policy` 2.0.0 與 2.1.0，其他版本回 `validation_policy_unsupported`（`tools/backtest/bin/backtest.py` 的 `resolve_validation_policy`）。2.1.0 只改 Experimental Paper 的前瞻計數語意，歷史 Validation 的門檻效果與 2.0.0 相同；CLI 會核對政策檔的 `historical_validation` 效果，並把政策檔路徑與 SHA-256 寫進 Validation 結果的 `validation_policy`。新的 Validation Plan 一律寫活動版本；已完成的舊 Validation Decision 不受影響。
 
 ## 輸入
 

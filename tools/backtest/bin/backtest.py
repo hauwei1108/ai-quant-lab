@@ -19735,7 +19735,7 @@ def command_health(_: argparse.Namespace):
             "supported_strategies": SUPPORTED_STRATEGIES,
             "coverage_only_engines": sorted(COVERAGE_ONLY_ENGINES),
             "validation": True,
-            "validation_policy_versions": ["legacy-v1", "2.0.0"],
+            "validation_policy_versions": ["legacy-v1", *SUPPORTED_VALIDATION_POLICY_VERSIONS],
             "regime_aware": True,
             "armed_state_aware": True,
             "ohlc_breakout_state_aware": True,
@@ -26156,6 +26156,67 @@ def find_cost_run(
     raise CliError(4, "validation_evidence_missing", f"缺少成本 {target_cost:g} 點的驗證 Run")
 
 
+VALIDATION_POLICY_ROOT = ROOT / "rules"
+# strategy-validation-policy versions `backtest validate` accepts. 2.0.0 is the
+# version evaluate_validation_v2 was written against; its file never lived in
+# rules/, so its historical gates are the evaluator's own. 2.1.0 (the active
+# policy) changed only the Experimental Paper forward-count semantics, which this
+# CLI does not evaluate; its historical_validation effects must still read
+# exactly as the evaluator applies them, otherwise the Plan is refused.
+SUPPORTED_VALIDATION_POLICY_VERSIONS = ("2.0.0", "2.1.0")
+VALIDATION_V2_HISTORICAL_EFFECTS = {
+    "integrity_failure_effect": "rejected",
+    "aggregate_edge_failure_effect": "rejected",
+    "instability_effect": "needs_revision",
+    "realistic_cost_resilience_required": True,
+}
+
+
+def is_v2_validation_policy(policy: Any) -> bool:
+    return (
+        isinstance(policy, dict)
+        and policy.get("id") == "strategy-validation-policy"
+        and str(policy.get("version")) in SUPPORTED_VALIDATION_POLICY_VERSIONS
+    )
+
+
+def resolve_validation_policy(policy: Any) -> dict[str, Any]:
+    """Return the immutable policy record of a supported Validation Plan policy.
+
+    A 2.1.0 record binds the policy file by path and SHA-256 after proving that
+    its historical gates are the ones evaluate_validation_v2 applies.
+    """
+    if not is_v2_validation_policy(policy):
+        raise CliError(2, "validation_policy_unsupported", "不支援此 Validation Policy")
+    version = str(policy.get("version"))
+    if version == "2.0.0":
+        return policy
+    path = VALIDATION_POLICY_ROOT / f"validation-policy-{version}.yaml"
+    if not path.is_file():
+        raise CliError(2, "validation_policy_unsupported", "找不到此版本的 Validation Policy 檔")
+    document, path, digest = load_yaml(str(path), "Validation Policy")
+    historical = document.get("historical_validation")
+    if (
+        document.get("policy_id") != "strategy-validation-policy"
+        or str(document.get("version")) != version
+        or not isinstance(historical, dict)
+        or any(
+            historical.get(key) != value
+            for key, value in VALIDATION_V2_HISTORICAL_EFFECTS.items()
+        )
+    ):
+        raise CliError(
+            2,
+            "validation_policy_unsupported",
+            "Validation Policy 檔的歷史 Validation 語意與本 CLI 的評估器不一致",
+        )
+    record = dict(policy)
+    record["version"] = version
+    record["path"] = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+    record["sha256"] = digest
+    return record
+
+
 def evaluate_validation_v2(
     baseline: dict[str, Any],
     evidence_runs: dict[str, list[dict[str, Any]]],
@@ -26488,13 +26549,8 @@ def command_validate(args: argparse.Namespace):
             "version": "1",
             "strategy_role": "legacy",
         }
-    elif (
-        policy.get("id") == "strategy-validation-policy"
-        and str(policy.get("version")) == "2.0.0"
-    ):
-        policy_record = policy
     else:
-        raise CliError(2, "validation_policy_unsupported", "不支援此 Validation Policy")
+        policy_record = resolve_validation_policy(policy)
 
     if baseline.get("execution_status") == "failed":
         failure = baseline.get("integrity_failure")
@@ -26605,10 +26661,7 @@ def command_validate(args: argparse.Namespace):
             evidence.append({"type": group, "path": str(path), "sha256": file_hash(path)})
     if policy is None:
         checks, decision = evaluate_validation_v1(evidence_runs, plan)
-    elif (
-        policy.get("id") == "strategy-validation-policy"
-        and str(policy.get("version")) == "2.0.0"
-    ):
+    else:
         checks, decision = evaluate_validation_v2(baseline, evidence_runs, plan)
     result_id = "val-" + hashlib.sha256(
         (plan_hash + "|" + "|".join(sorted(path["sha256"] for path in evidence))).encode("utf-8")
