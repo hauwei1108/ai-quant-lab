@@ -2,8 +2,8 @@ package dashboard
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -105,19 +105,23 @@ func TestReaderTrustsTheRuntimeMarkAndFailsClosedWhenItDrifts(t *testing.T) {
 	if snapshot, err = reader.loadEvidence(ctx, ""); err != nil || !snapshot.runtimeChainValid {
 		t.Fatalf("verification from the mark failed: %v %v", snapshot.warnings, err)
 	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec("UPDATE runtime_event_chain_marks SET event_hash=? WHERE mark_id=1", strings.Repeat("f", 64))
-	if closeErr := db.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	drifted := fmt.Sprintf(`{"schema_version":1,"event_sequence":%d,"event_hash":"%s","event_count":1,"verified_at":"2026-10-21T00:00:00Z"}`, marked.sequence, strings.Repeat("f", 64))
+	if err = os.WriteFile(opsruntime.ChainMarkPath(path), []byte(drifted), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = reader.loadEvidence(ctx, "")
 	if err != nil || snapshot.runtimeChainValid || !contains(snapshot.warnings, "runtime_event_chain_invalid") {
 		t.Fatalf("a drifted Runtime mark must be reported as an invalid chain: valid=%v warnings=%v err=%v", snapshot.runtimeChainValid, snapshot.warnings, err)
+	}
+	// The Runtime's record of a failed full verification is honoured as is.
+	if err = opsruntime.InvalidateChainMark(path, "daily integrity_check failed"); err != nil {
+		t.Fatal(err)
+	}
+	if prefix := reader.trustedPrefix(ctx); !prefix.invalid || !prefix.strict {
+		t.Fatalf("an invalid Runtime record must be honoured: %+v", prefix)
+	}
+	snapshot, err = reader.loadEvidence(ctx, "")
+	if err != nil || snapshot.runtimeChainValid || !contains(snapshot.warnings, "runtime_event_chain_invalid") {
+		t.Fatalf("an invalid Runtime record must be reported as an invalid chain: valid=%v warnings=%v err=%v", snapshot.runtimeChainValid, snapshot.warnings, err)
 	}
 }

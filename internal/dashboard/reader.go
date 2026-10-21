@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 	_ "modernc.org/sqlite"
 )
@@ -51,7 +52,7 @@ type Reader struct {
 }
 
 // verifiedPrefix names the last runtime event whose hash chain has been
-// verified: by the Runtime (the persisted mark, migration 004) or by this
+// verified: by the Runtime (the persisted mark beside the database) or by this
 // Reader on an earlier acquisition. Events up to it are not re-hashed.
 type verifiedPrefix struct {
 	sequence int64
@@ -60,6 +61,9 @@ type verifiedPrefix struct {
 	// is reported as an invalid chain, exactly as the Runtime reports it. The
 	// Reader's own memory is advisory and falls back to a full verification.
 	strict bool
+	// invalid is the Runtime's record that its last full verification found the
+	// store invalid; the chain is reported invalid without reading a row.
+	invalid bool
 }
 
 // evidenceAcquisitionSlots is 1: every acquisition reads and decodes the whole
@@ -1114,6 +1118,9 @@ func verifyRuntimeEventChain(ctx context.Context, events []runtimeEvent) bool {
 // makes the chain invalid and an advisory (Reader memory) prefix falls back to
 // a full verification. The returned prefix is the verified tail.
 func verifyRuntimeEventChainFrom(ctx context.Context, events []runtimeEvent, trusted verifiedPrefix) (bool, verifiedPrefix) {
+	if trusted.invalid {
+		return false, verifiedPrefix{}
+	}
 	previous := ""
 	trustedSeen := trusted.sequence <= 0
 	tail := verifiedPrefix{}
@@ -1158,15 +1165,16 @@ func verifyRuntimeEventChainFrom(ctx context.Context, events []runtimeEvent, tru
 	return true, tail
 }
 
-// trustedPrefix prefers the Runtime's persisted verification mark (migration
-// 004) and otherwise this Reader's own memory of the last verified tail. A
-// store without the marks table or without a mark yields a full verification.
+// trustedPrefix prefers the Runtime's persisted verification mark (the sidecar
+// beside the database, which the read-only mount exposes) and otherwise this
+// Reader's own memory of the last verified tail. A store without a mark yields
+// a full verification; a Runtime record of an invalid store is honoured as is.
 func (r *Reader) trustedPrefix(ctx context.Context) verifiedPrefix {
-	var sequence int64
-	var hash string
-	err := r.db.QueryRowContext(ctx, "SELECT event_sequence,event_hash FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&sequence, &hash)
-	if err == nil && sequence > 0 && len(hash) == 64 {
-		return verifiedPrefix{sequence: sequence, hash: hash, strict: true}
+	if mark, found, err := opsruntime.ReadChainMark(r.runtimeDBPath); err == nil && found {
+		if mark.Invalid {
+			return verifiedPrefix{strict: true, invalid: true}
+		}
+		return verifiedPrefix{sequence: mark.Sequence, hash: mark.Hash, strict: true}
 	}
 	r.verifiedMu.Lock()
 	defer r.verifiedMu.Unlock()

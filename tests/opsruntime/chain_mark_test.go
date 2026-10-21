@@ -3,6 +3,7 @@ package opsruntimetest
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,29 +12,14 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
-type recordedMark struct {
-	sequence   int64
-	hash       string
-	count      int
-	verifiedAt string
-}
-
-func readMark(t *testing.T, dbPath string) (recordedMark, bool) {
+// readMark reads the sidecar mark the store keeps beside its database file.
+func readMark(t *testing.T, dbPath string) (opsruntime.ChainMark, bool) {
 	t.Helper()
-	db, err := sql.Open("sqlite", dbPath)
+	mark, found, err := opsruntime.ReadChainMark(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	var mark recordedMark
-	err = db.QueryRow("SELECT event_sequence,event_hash,event_count,verified_at FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&mark.sequence, &mark.hash, &mark.count, &mark.verifiedAt)
-	if err == sql.ErrNoRows {
-		return recordedMark{}, false
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return mark, true
+	return mark, found
 }
 
 func execRaw(t *testing.T, dbPath string, statements ...string) {
@@ -81,7 +67,7 @@ func TestRecoverRecordsTheVerifiedMarkAndAdvancesItWithNewEvents(t *testing.T) {
 		t.Fatalf("recovery=%+v err=%v", recovery, err)
 	}
 	mark, found := readMark(t, dbPath)
-	if !found || mark.sequence != 2 || mark.count != 2 || len(mark.hash) != 64 {
+	if !found || mark.Sequence != 2 || mark.Count != 2 || len(mark.Hash) != 64 || mark.VerifiedAt == "" || mark.Invalid {
 		t.Fatalf("mark=%+v found=%v", mark, found)
 	}
 	if _, err = store.OpenCycle(context.Background(), opsruntime.CycleInput{ReleaseID: "offline-release", TradingDate: "2026-08-11", At: at("2026-08-11T08:45:00+08:00")}); err != nil {
@@ -92,7 +78,7 @@ func TestRecoverRecordsTheVerifiedMarkAndAdvancesItWithNewEvents(t *testing.T) {
 		t.Fatalf("recovery after append=%+v err=%v", recovery, err)
 	}
 	advanced, _ := readMark(t, dbPath)
-	if advanced.sequence != 3 || advanced.count != 3 || advanced.hash == mark.hash {
+	if advanced.Sequence != 3 || advanced.Count != 3 || advanced.Hash == mark.Hash {
 		t.Fatalf("mark did not advance: %+v", advanced)
 	}
 	full, err := store.RecoverFull(context.Background())
@@ -101,11 +87,37 @@ func TestRecoverRecordsTheVerifiedMarkAndAdvancesItWithNewEvents(t *testing.T) {
 	}
 }
 
+// The mark is a cache beside the database, not a schema change: the migration
+// set stays the one an older image verifies, so a rollback to that image still
+// opens a store this version has verified.
+func TestTheMarkLeavesTheSchemaAndMigrationsUntouched(t *testing.T) {
+	store, dbPath := twoEventStore(t)
+	if _, err := store.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var migrations, tables int
+	if err = db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&migrations); err != nil || migrations != 3 {
+		t.Fatalf("schema_migrations rows=%d err=%v, want the three migrations an older image knows", migrations, err)
+	}
+	if err = db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE '%chain_mark%'").Scan(&tables); err != nil || tables != 0 {
+		t.Fatalf("chain mark tables=%d err=%v", tables, err)
+	}
+	if _, err = os.Stat(opsruntime.ChainMarkPath(dbPath)); err != nil {
+		t.Fatalf("the mark must live beside the database: %v", err)
+	}
+}
+
 func TestRecoverFailsClosedWhenTheMarkedRowChangedOrDisappeared(t *testing.T) {
 	store, dbPath := twoEventStore(t)
 	if _, err := store.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	marked, _ := readMark(t, dbPath)
 	execRaw(t, dbPath, "DROP TRIGGER runtime_events_no_update", "UPDATE runtime_events SET event_hash='"+strings.Repeat("f", 64)+"' WHERE event_sequence=2")
 	recovery, err := store.Recover(context.Background())
 	if err != nil || recovery.IntegrityVerified {
@@ -115,32 +127,33 @@ func TestRecoverFailsClosedWhenTheMarkedRowChangedOrDisappeared(t *testing.T) {
 	if err != nil || full.IntegrityVerified {
 		t.Fatalf("full verification must also fail: %+v err=%v", full, err)
 	}
+	if after, found := readMark(t, dbPath); !found || after != marked {
+		t.Fatalf("a failing pass must not rewrite the mark: %+v -> %+v", marked, after)
+	}
 
 	store2, dbPath2 := twoEventStore(t)
 	if _, err := store2.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	marked2, _ := readMark(t, dbPath2)
 	execRaw(t, dbPath2, "DROP TRIGGER runtime_events_no_delete", "DELETE FROM runtime_events WHERE event_sequence=2")
 	recovery, err = store2.Recover(context.Background())
 	if err != nil || recovery.IntegrityVerified {
 		t.Fatalf("missing marked row must fail closed: %+v err=%v", recovery, err)
 	}
-	// A full verification re-establishes the mark from the rows that exist.
+	// Re-verifying the rows that remain must not make a truncated store valid:
+	// the mark stays as the record of what had been verified, so a rebuilt
+	// container's startup verification fails closed too.
 	full, err = store2.RecoverFull(context.Background())
-	if err != nil || !full.IntegrityVerified || full.EventCount != 1 {
-		t.Fatalf("full verification of the remaining rows=%+v err=%v", full, err)
+	if err != nil || full.IntegrityVerified {
+		t.Fatalf("full verification of a truncated chain=%+v err=%v", full, err)
 	}
-	mark, _ := readMark(t, dbPath2)
-	if mark.sequence != 1 || mark.count != 1 {
-		t.Fatalf("mark was not rebuilt: %+v", mark)
-	}
-	recovery, err = store2.Recover(context.Background())
-	if err != nil || !recovery.IntegrityVerified || recovery.EventCount != 1 {
-		t.Fatalf("recovery after rebuild=%+v err=%v", recovery, err)
+	if after, found := readMark(t, dbPath2); !found || after != marked2 {
+		t.Fatalf("the mark of a truncated chain must stay: %+v -> %+v", marked2, after)
 	}
 }
 
-func TestRecoverFullIgnoresTheMarkAndDetectsATamperedVerifiedPrefix(t *testing.T) {
+func TestRecoverFullDropsTheMarkWhenThePrefixItVouchedForIsCorrupt(t *testing.T) {
 	store, dbPath := twoEventStore(t)
 	if _, err := store.Recover(context.Background()); err != nil {
 		t.Fatal(err)
@@ -153,6 +166,44 @@ func TestRecoverFullIgnoresTheMarkAndDetectsATamperedVerifiedPrefix(t *testing.T
 	full, err := store.RecoverFull(context.Background())
 	if err != nil || full.IntegrityVerified {
 		t.Fatalf("the full pass must detect the tampered prefix: %+v err=%v", full, err)
+	}
+	if _, found := readMark(t, dbPath); found {
+		t.Fatal("a full pass that found the prefix corrupt must drop the mark")
+	}
+	// Without the mark every incremental reader verifies fully and fails closed.
+	incremental, err = store.Recover(context.Background())
+	if err != nil || incremental.IntegrityVerified {
+		t.Fatalf("incremental pass after the mark was dropped=%+v err=%v", incremental, err)
+	}
+}
+
+func TestAnInvalidMarkFailsEveryPassUntilAnOperatorRemovesIt(t *testing.T) {
+	store, dbPath := twoEventStore(t)
+	if _, err := store.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InvalidateChainMark("integrity_check reported a damaged index"); err != nil {
+		t.Fatal(err)
+	}
+	mark, found := readMark(t, dbPath)
+	if !found || !mark.Invalid || mark.Reason == "" || mark.RecordedAt == "" {
+		t.Fatalf("invalid record=%+v found=%v", mark, found)
+	}
+	for name, verify := range map[string]func(context.Context) (opsruntime.Recovery, error){"incremental": store.Recover, "full": store.RecoverFull} {
+		recovery, err := verify(context.Background())
+		if err != nil || recovery.IntegrityVerified {
+			t.Fatalf("%s pass under an invalid mark=%+v err=%v", name, recovery, err)
+		}
+	}
+	if after, _ := readMark(t, dbPath); after != mark {
+		t.Fatalf("a failing pass must not rewrite the invalid record: %+v -> %+v", mark, after)
+	}
+	if err := os.Remove(opsruntime.ChainMarkPath(dbPath)); err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := store.Recover(context.Background())
+	if err != nil || !recovery.IntegrityVerified || recovery.EventCount != 2 {
+		t.Fatalf("recovery after the operator removed the record=%+v err=%v", recovery, err)
 	}
 }
 
@@ -178,6 +229,13 @@ func TestReadOnlyStoreVerifiesFromTheMarkWithoutWritingIt(t *testing.T) {
 	after, _ := readMark(t, dbPath)
 	if after != before {
 		t.Fatalf("read-only store rewrote the mark: %+v -> %+v", before, after)
+	}
+	// Nor does a read-only store record an invalid mark.
+	if err = readOnly.InvalidateChainMark("read-only"); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ = readMark(t, dbPath); after != before {
+		t.Fatal("read-only store wrote an invalid mark")
 	}
 }
 

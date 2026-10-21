@@ -90,11 +90,74 @@ func TestEndSessionDayRepeatAnswersFromTheLedgerWithoutTheBroker(t *testing.T) {
 		at = at.Add(time.Minute)
 		input.ClosedAt = at
 	}
-	if !SessionAlreadyClosed(store.ledger, input) {
+	if !SessionAlreadyClosed(store.ledger, input, at) {
 		t.Fatal("recorded day close must be reported as already closed")
 	}
-	if SessionAlreadyClosed(store.ledger, PortfolioSessionClose{Session: multidaypaper.DaySession, TradingDate: "2026-09-24", ClosedAt: time.Date(2026, 9, 24, 13, 45, 0, 0, taipei()), Calendar: &calendar}) {
+	if SessionAlreadyClosed(store.ledger, PortfolioSessionClose{Session: multidaypaper.DaySession, TradingDate: "2026-09-24", ClosedAt: time.Date(2026, 9, 24, 13, 45, 0, 0, taipei()), Calendar: &calendar}, time.Date(2026, 9, 24, 13, 45, 0, 0, taipei())) {
 		t.Fatal("the next trading date is not already closed")
+	}
+	// Once the snapshot heartbeat has elapsed the recorded close is no longer
+	// reused: the repeat reconciles with the Broker again (and fails closed
+	// without a Broker read), which bounds how long a late divergence can hide.
+	at = at.Add(multidaypaper.VerifiedSnapshotHeartbeat)
+	input.ClosedAt = at
+	if SessionAlreadyClosed(store.ledger, input, at) {
+		t.Fatal("a recorded close older than the heartbeat must not be reused")
+	}
+	if _, err = runtime.EndSession(context.Background(), input); !errors.Is(err, ErrBrokerStateUnknown) {
+		t.Fatalf("repeat after the heartbeat without a Broker read must fail closed: %v", err)
+	}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(at, 250_000, nil)}
+	late, err := runtime.EndSession(context.Background(), input)
+	if err != nil || late.State != "session_closed" || store.ledger.Revision <= recorded || !store.ledger.State.LastVerifiedAt.Equal(at) {
+		t.Fatalf("repeat after the heartbeat must reconcile again: %+v err=%v revision=%d", late, err, store.ledger.Revision)
+	}
+}
+
+// The observation that demands a reconciliation is evidence even when the
+// account facts did not change within the heartbeat: the reading that fails the
+// poll closed is appended before the poll returns reconcile_required.
+func TestPollRiskAppendsTheSnapshotThatDemandsAReconciliation(t *testing.T) {
+	start := time.Date(2026, 10, 21, 10, 0, 0, 0, taipei())
+	captured := start.Add(time.Minute)
+	reads, phase := 0, 0
+	clock := func() time.Time {
+		if phase == 0 {
+			return start
+		}
+		phase++
+		if phase == 2 {
+			// The observation time: fresh enough to verify the Broker reading.
+			return captured.Add(50 * time.Second)
+		}
+		// The evaluation time: the reading is now older than the poll interval.
+		return captured.Add(75 * time.Second)
+	}
+	store := &portfolioStoreFixture{found: true, ledger: opsruntime.PortfolioLedger{Revision: 7, State: multidaypaper.Ledger{AccountHighWaterTWD: 250_000}}}
+	broker := &portfolioBrokerFixture{snapshots: []AccountSnapshot{portfolioSnapshot(start, 250_000, nil)}}
+	broker.onSnapshot = func() {
+		reads++
+		if reads == 2 {
+			phase = 1
+		}
+	}
+	caller, err := NewPortfolioCaller(PortfolioCallerConfig{ReleaseID: "paper-release", CycleID: "agent-paper-20261021", SourceSHA256: strings.Repeat("a", 64), Broker: broker, Store: store, Now: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, _ := NewPortfolioRuntime(caller)
+	calendar := loadAgentCalendar(t)
+	poll := PortfolioRiskPoll{Session: multidaypaper.DaySession, TradingDate: "2026-10-21", Calendar: &calendar}
+	if result, err := runtime.PollRisk(context.Background(), poll); err != nil || result.Decision.Action != "flat" || store.ledger.Revision != 8 {
+		t.Fatalf("first poll result=%+v err=%v revision=%d", result, err, store.ledger.Revision)
+	}
+	broker.snapshots = []AccountSnapshot{portfolioSnapshot(captured, 250_000, nil)}
+	result, err := runtime.PollRisk(context.Background(), poll)
+	if !errors.Is(err, ErrBrokerStateUnknown) || result.Decision.Action != "reconcile_required" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if store.ledger.Revision != 9 || !store.ledger.State.LastVerifiedAt.Equal(captured.Add(50*time.Second)) {
+		t.Fatalf("the observation that demanded the reconciliation was not appended: revision=%d verified=%v", store.ledger.Revision, store.ledger.State.LastVerifiedAt)
 	}
 }
 
@@ -121,7 +184,7 @@ func TestEndSessionNightRepeatStillReconcilesFreshly(t *testing.T) {
 	}
 	closedAt = closedAt.Add(time.Minute)
 	input.ClosedAt = closedAt
-	if SessionAlreadyClosed(store.ledger, input) {
+	if SessionAlreadyClosed(store.ledger, input, closedAt) {
 		t.Fatal("a night session is never answered from the ledger")
 	}
 	if _, err = runtime.EndSession(context.Background(), input); !errors.Is(err, ErrBrokerStateUnknown) {

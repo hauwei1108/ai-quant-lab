@@ -231,10 +231,11 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 	if r == nil || !validPortfolioSessionClose(input) || input.ClosedAt.After(r.caller.config.Now()) {
 		return PortfolioRuntimeResult{}, ErrInvalidRequest
 	}
-	if current, found, err := r.caller.config.Store.PortfolioLedger(ctx); err == nil && found && SessionAlreadyClosed(current, input) {
+	if current, found, err := r.caller.config.Store.PortfolioLedger(ctx); err == nil && found && SessionAlreadyClosed(current, input, r.caller.config.Now()) {
 		// The finalize wake repeats every minute until the timer window ends.
-		// Once this session's close has been recorded, repeating it would only
-		// append identical snapshots, so the recorded terminal is returned.
+		// Once this session's close has been recorded, repeating it within the
+		// snapshot heartbeat would only append identical snapshots, so the
+		// recorded terminal is returned; the next heartbeat reconciles again.
 		return runtimeResult("session_closed", current, false), nil
 	}
 	ledger, err := r.caller.CancelPending(ctx)
@@ -287,11 +288,19 @@ func (r *PortfolioRuntime) EndSession(ctx context.Context, input PortfolioSessio
 // a fresh flat reconciliation while the night observation retains the first
 // close's evidence, so it is never "already closed" here. Invalid input is
 // never "already closed" either.
-func SessionAlreadyClosed(ledger opsruntime.PortfolioLedger, input PortfolioSessionClose) bool {
+func SessionAlreadyClosed(ledger opsruntime.PortfolioLedger, input PortfolioSessionClose, now time.Time) bool {
 	if input.Session != multidaypaper.DaySession || !validPortfolioSessionClose(input) || ledger.Revision == 0 || ledger.Pending != nil || ledger.State.Book().Day != nil {
 		return false
 	}
-	return ledger.State.LastCountedTradingDate != "" && ledger.State.LastCountedTradingDate >= input.TradingDate
+	if ledger.State.LastCountedTradingDate == "" || ledger.State.LastCountedTradingDate < input.TradingDate {
+		return false
+	}
+	// Nothing else polls the Broker between the day close and the night open,
+	// so the recorded close is reused only within one snapshot heartbeat of the
+	// last verified account observation; after that the repeat reconciles with
+	// the Broker again, which bounds how long a late divergence goes unseen.
+	verified := ledger.State.LastVerifiedAt
+	return !verified.IsZero() && !now.Before(verified) && now.Sub(verified) < multidaypaper.VerifiedSnapshotHeartbeat
 }
 
 // SessionClosedResult is the result a caller returns when SessionAlreadyClosed
@@ -333,7 +342,7 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 	if !decision.Due || !base.SessionOpen {
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, nil
 	}
-	ledger, broker, account, _, err := r.caller.sync(ctx, false)
+	ledger, broker, account, at, err := r.caller.sync(ctx, false)
 	if err != nil {
 		return PortfolioPollResult{}, err
 	}
@@ -352,6 +361,14 @@ func (r *PortfolioRuntime) PollRisk(ctx context.Context, input PortfolioRiskPoll
 		LossByLaneTWD: losses, ProtectiveStopByLane: stops,
 	})
 	if decision.Action == "reconcile_required" {
+		// The observation that demands a reconciliation is evidence even when
+		// the account facts did not change: append it when the heartbeat
+		// throttle skipped it, then fail closed.
+		if !ledger.State.LastVerifiedAt.Equal(at) {
+			if recorded, recordErr := r.caller.recordVerifiedAccount(ctx, ledger, account, at); recordErr == nil {
+				ledger = recorded
+			}
+		}
 		return PortfolioPollResult{Decision: decision, Runtime: runtimeResult(decision.Action, ledger, false)}, ErrBrokerStateUnknown
 	}
 	for _, lane := range decision.ExitLanes {

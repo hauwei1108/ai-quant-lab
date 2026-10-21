@@ -60,3 +60,9 @@ live_effect: none
 程式批次以 `git revert` 單一 PR 回復；Paper release 以 `paper-release-recover` 回原 exact digest（migration 004 只新增表，舊映像照常開啟）；Host 包以 change set 帶前一個 bundle SHA 重裝；治理檔變更由 Git 歷史復原且不影響 Runtime。
 
 本決定不授予新的交易、Risk、Paper 或 Live 權限，也不取代各批次要求的 safety-reviewer 檢查與 Owner 的部署操作。
+
+## 更正（2026-10-21，B1 safety-reviewer 審查後）
+
+- 選擇 3 原寫「鏈驗證 watermark 是 migration 004 的單列快取表」，Rollback 段原寫「migration 004 只新增表，舊映像照常開啟」。這與程式不符：`applyAndVerifyMigrations` 會拒絕 `schema_migrations` 中它不認識的版本，套用 004 後前一版映像打不開正式 SQLite，回滾不可行。實作改為資料庫旁的 sidecar 檔 `<db>.chain-mark.json`（`opsruntime.ChainMarkPath`）：schema 不變、不新增 migration、舊映像忽略此檔；「可覆寫、是快取不是證據」的性質不變。
+- 補強 fail closed：mark 所指的列缺失或被改時，增量與完整驗證都判定無效且不覆寫 mark；完整驗證在 mark 之前的列發現損毀時刪除 mark，讓增量讀者改走全鏈驗證；`serve` 的啟動與每日完整驗證遇到 `integrity_check` 非 ok 或鏈無效時，在同一 sidecar 寫入 invalid 紀錄，之後所有 HEALTHCHECK 與 Dashboard 讀者持續判定無效，直到 Owner 修復證據並移除該檔。HEALTHCHECK 不再依賴 health 檔。
+- 日盤 finalize 的 no-op 只在距上次已驗證帳戶快照不到 15 分鐘時成立，之後的重複 finalize 重新向 Broker 對帳；`reconcile_required` 的那次讀數即使帳戶事實未變也一律寫入鏈。

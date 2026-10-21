@@ -28,6 +28,8 @@ const (
 
 var (
 	ErrIntegrity             = errors.New("cloud runtime SQLite integrity is invalid")
+	errIntegrityResult       = errors.New("sqlite reported an integrity failure")
+	errChainInvalid          = errors.New("runtime event chain is invalid")
 	ErrMissingDatabase       = errors.New("cloud runtime SQLite database is missing")
 	ErrUninitializedDatabase = errors.New("cloud runtime SQLite database is uninitialized")
 )
@@ -84,9 +86,9 @@ func New(config Config) (*Host, error) {
 // without granting any transaction authority: one quick page check, the
 // canonical schema, and the event chain from its last verified mark, so the
 // cost stays proportional to the events appended since the previous check.
-// A full verification that failed since the host started (recorded in the
-// health file by Run) keeps the check failing. A missing database is created
-// only during an explicit first boot.
+// A full verification that found the store invalid leaves an invalid mark
+// beside the database (see Run), which keeps this check failing. A missing
+// database is created only during an explicit first boot.
 func (h *Host) Check(ctx context.Context) (Health, error) {
 	return h.check(ctx, false)
 }
@@ -118,11 +120,6 @@ func (h *Host) check(ctx context.Context, full bool) (Health, error) {
 			return Health{}, err
 		}
 	}
-	if !full {
-		if err := recordedFullVerificationFailure(h.config.HealthPath); err != nil {
-			return Health{}, err
-		}
-	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: h.config.DBPath})
 	if err != nil {
 		return Health{}, fmt.Errorf("open cloud runtime store: %w", err)
@@ -143,9 +140,26 @@ func (h *Host) check(ctx context.Context, full bool) (Health, error) {
 		return Health{}, fmt.Errorf("recover cloud runtime store: %w", err)
 	}
 	if !recovery.IntegrityVerified {
-		return Health{}, ErrIntegrity
+		return Health{}, fmt.Errorf("%w: %w", ErrIntegrity, errChainInvalid)
 	}
 	return h.health("ready", "verified"), nil
+}
+
+// recordDefinitiveFailure persists a full-verification failure that the
+// incremental check cannot see on its own (an integrity_check result, or a
+// chain the store found invalid) as an invalid mark beside the database. Every
+// later check, from this container or a rebuilt one, then fails closed until an
+// operator repairs the evidence and removes the mark. Transient errors (a busy
+// database, a cancelled context) are not recorded: a restart re-verifies them.
+func (h *Host) recordDefinitiveFailure(err error) {
+	if !errors.Is(err, errIntegrityResult) && !errors.Is(err, errChainInvalid) {
+		return
+	}
+	dbPath, absErr := filepath.Abs(h.config.DBPath)
+	if absErr != nil {
+		dbPath = h.config.DBPath
+	}
+	_ = opsruntime.InvalidateChainMark(dbPath, err.Error())
 }
 
 func (h *Host) health(state, integrity string) Health {
@@ -158,24 +172,6 @@ func (h *Host) health(state, integrity string) Health {
 		TransactionAuthority: false,
 		LiveEffect:           "none",
 	}
-}
-
-// recordedFullVerificationFailure fails closed when the running host's last
-// full verification wrote an invalid integrity result. A missing or unreadable
-// health file is not a failure: the host writes it right after it starts.
-func recordedFullVerificationFailure(healthPath string) error {
-	content, err := os.ReadFile(healthPath)
-	if err != nil {
-		return nil
-	}
-	var recorded Health
-	if json.Unmarshal(content, &recorded) != nil || recorded.SchemaVersion != healthSchemaVersion {
-		return nil
-	}
-	if recorded.SQLiteIntegrity == "invalid" {
-		return fmt.Errorf("%w: recorded by the last full verification at %s", ErrIntegrity, recorded.CheckedAt)
-	}
-	return nil
 }
 
 func verifyCanonicalSchema(ctx context.Context, path string) error {
@@ -225,7 +221,7 @@ func verifySQLitePragma(ctx context.Context, path, pragma string) error {
 		}
 		resultCount++
 		if result != "ok" {
-			return fmt.Errorf("%w: %s", ErrIntegrity, result)
+			return fmt.Errorf("%w: %w: %s", ErrIntegrity, errIntegrityResult, result)
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -239,14 +235,16 @@ func verifySQLitePragma(ctx context.Context, path, pragma string) error {
 
 // Run performs the full verification (integrity_check and every event hash) at
 // start, writes the ephemeral health snapshot, then repeats the full
-// verification once a day at 05:30 Taipei. A failed daily verification is
-// recorded in the health file as an invalid integrity result, which makes the
-// HEALTHCHECK fail closed, instead of stopping the container mid-session. A
+// verification once a day at 05:30 Taipei. A definitive failure is recorded as
+// an invalid mark beside the database (recordDefinitiveFailure), which makes
+// every HEALTHCHECK fail closed, and the daily failure is also written to the
+// health snapshot instead of stopping the container mid-session. A
 // release-specific scheduler is a separate, explicitly authorized mode and is
 // never inferred from this host being up.
 func (h *Host) Run(ctx context.Context) error {
 	health, err := h.check(ctx, true)
 	if err != nil {
+		h.recordDefinitiveFailure(err)
 		return err
 	}
 	if err = writeHealth(h.config.HealthPath, health); err != nil {
@@ -268,6 +266,7 @@ func (h *Host) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				continue
 			}
+			h.recordDefinitiveFailure(err)
 			health = h.health("integrity_failed", "invalid")
 		}
 		if err = writeHealth(h.config.HealthPath, health); err != nil {

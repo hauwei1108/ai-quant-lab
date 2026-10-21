@@ -400,7 +400,7 @@ func recordedSessionClose(ctx context.Context, config portfolioActiveConfig, pro
 		return agentpaperexecution.PortfolioRuntimeResult{}, false, err
 	}
 	ledger, found, err := store.PortfolioLedger(ctx)
-	if err != nil || !found || !agentpaperexecution.SessionAlreadyClosed(ledger, input) {
+	if err != nil || !found || !agentpaperexecution.SessionAlreadyClosed(ledger, input, config.Now()) {
 		return agentpaperexecution.PortfolioRuntimeResult{}, false, err
 	}
 	return agentpaperexecution.SessionClosedResult(ledger), true, nil

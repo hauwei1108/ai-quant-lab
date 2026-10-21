@@ -7,7 +7,9 @@ write evidence, contact a broker or change runtime state.
 ## Evidence acquisition
 
 Every request reads the retained Runtime evidence and Operation Log afresh and
-verifies the Runtime hash chain; nothing is cached between requests. One
+verifies the Runtime hash chain from the Runtime's persisted verification mark
+(the sidecar beside the database) or from the prefix this reader verified on an
+earlier request; evidence rows themselves are never cached between requests. One
 acquisition runs at a time per server (the Paper session observation shares the
 slot, and a Reader reopened after a store failure keeps the same slot), so
 concurrent requests queue instead of each holding a full copy. A

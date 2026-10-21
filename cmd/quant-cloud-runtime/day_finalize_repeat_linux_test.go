@@ -37,11 +37,21 @@ func TestDayFinalizeRepeatAnswersFromTheLedgerWithoutABroker(t *testing.T) {
 			t.Fatalf("13:%02d finalize=%v err=%v", minute, repeated, err)
 		}
 	}
-	f.clock(14, 30)
-	if repeated, err := closePortfolioSessionWithBroker(context.Background(), f.config, failing); err != nil || repeated["already_closed"] != true {
-		t.Fatalf("14:30 finalize=%v err=%v", repeated, err)
-	}
 	if brokers != 0 || f.ledger(t).Revision != revision || f.submissions() != 0 {
 		t.Fatalf("repeated finalize touched the Broker or the ledger: brokers=%d revision=%d submissions=%d", brokers, f.ledger(t).Revision, f.submissions())
+	}
+	// Nothing else polls the Broker between the day close and the night open,
+	// so once the snapshot heartbeat has elapsed the repeat reconciles with the
+	// Broker again and appends that reconciliation; the next repeat within the
+	// heartbeat is answered from the ledger once more.
+	f.clock(14, 1)
+	again, err := closePortfolioSessionWithBroker(context.Background(), f.config, f.factory)
+	if err != nil || again["status"] != "session_closed" || again["already_closed"] != nil || f.ledger(t).Revision <= revision || f.submissions() != 0 {
+		t.Fatalf("14:01 finalize=%v err=%v revision=%d submissions=%d", again, err, f.ledger(t).Revision, f.submissions())
+	}
+	revision = f.ledger(t).Revision
+	f.clock(14, 10)
+	if repeated, err := closePortfolioSessionWithBroker(context.Background(), f.config, failing); err != nil || repeated["already_closed"] != true || f.ledger(t).Revision != revision || brokers != 0 {
+		t.Fatalf("14:10 finalize=%v err=%v revision=%d brokers=%d", repeated, err, f.ledger(t).Revision, brokers)
 	}
 }

@@ -537,11 +537,17 @@ func (c *PortfolioCaller) sync(ctx context.Context, recordAlways bool) (opsrunti
 	if !recordAlways && !ledger.State.VerifiedSnapshotDue(account, at, multidaypaper.VerifiedSnapshotHeartbeat) {
 		return ledger, broker, account, at, nil
 	}
-	ledger, err = c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
+	ledger, err = c.recordVerifiedAccount(ctx, ledger, account, at)
 	if err != nil {
 		return opsruntime.PortfolioLedger{}, AccountSnapshot{}, multidaypaper.AccountSnapshot{}, time.Time{}, err
 	}
 	return ledger, broker, account, at, nil
+}
+
+// recordVerifiedAccount appends the verified account observation to the ledger
+// chain. The returned ledger carries it as LastVerifiedAccount at LastVerifiedAt.
+func (c *PortfolioCaller) recordVerifiedAccount(ctx context.Context, ledger opsruntime.PortfolioLedger, account multidaypaper.AccountSnapshot, at time.Time) (opsruntime.PortfolioLedger, error) {
+	return c.config.Store.RecordPortfolioLedger(ctx, opsruntime.PortfolioLedgerUpdate{ReleaseID: c.config.ReleaseID, CycleID: c.config.CycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: c.config.SourceSHA256, At: at, Account: &account})
 }
 
 func validPortfolioFill(status OrderStatus, clientOrderID string) bool {

@@ -43,7 +43,6 @@ var expectedMigrations = map[int]migrationSpec{
 	1: {Name: "001_initial.sql", SHA: "3821ecbce0dafcb2590b4d69d23649d349968f702e95a09fa000201d09164910"},
 	2: {Name: "002_operational_qa_gate.sql", SHA: "c0f72137895c72e00016ecd08e2dd3f68d35a5144af85b7d0906d1065a5610a2"},
 	3: {Name: "003_alert_delivery.sql", SHA: "81208f19f671cc03691174c09af6530b1106673bae6ea11eed19a379ece63a21"},
-	4: {Name: "004_event_chain_marks.sql", SHA: "e43112794f5a7467bbeb3c3a096fb5542460385bccea5e6685186a32bd6c0d33"},
 }
 
 type OpenConfig struct {
@@ -686,70 +685,149 @@ func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseI
 	return err
 }
 
-// chainMark is the persisted verified prefix of runtime_events (migration 004).
-type chainMark struct {
-	Sequence int64
-	Hash     string
-	Count    int
+// ChainMark records the runtime_events prefix whose hash chain was last
+// verified. It lives in a sidecar file next to the database, never in the
+// schema: an older Runtime image ignores the file, so no migration is applied
+// and a rollback to the previous image still opens the store. A full
+// verification that found the store invalid replaces the mark with an invalid
+// record, which every reader honours until an operator removes the file after
+// repairing the evidence.
+type ChainMark struct {
+	SchemaVersion int    `json:"schema_version"`
+	Sequence      int64  `json:"event_sequence,omitempty"`
+	Hash          string `json:"event_hash,omitempty"`
+	Count         int    `json:"event_count,omitempty"`
+	VerifiedAt    string `json:"verified_at,omitempty"`
+	Invalid       bool   `json:"invalid,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	RecordedAt    string `json:"recorded_at,omitempty"`
 }
 
-// readChainMark returns the recorded verification mark. A database without the
-// marks table (opened read-only before migration 004 ran) or with an
-// unreadable mark simply has no usable mark, and the caller verifies fully.
-func (s *Store) readChainMark(ctx context.Context) (chainMark, bool, error) {
-	var mark chainMark
-	err := s.db.QueryRowContext(ctx, "SELECT event_sequence,event_hash,event_count FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&mark.Sequence, &mark.Hash, &mark.Count)
-	if errors.Is(err, sql.ErrNoRows) || err != nil && strings.Contains(err.Error(), "no such table") {
-		return chainMark{}, false, nil
+const chainMarkSchemaVersion = 1
+
+// ChainMarkPath is the sidecar that holds the verification mark of the database
+// at dbPath.
+func ChainMarkPath(dbPath string) string { return dbPath + ".chain-mark.json" }
+
+// ReadChainMark returns the recorded mark for the database at dbPath. A missing
+// or malformed file is no mark at all and the caller verifies fully; an invalid
+// record is returned with Invalid set.
+func ReadChainMark(dbPath string) (ChainMark, bool, error) {
+	content, err := os.ReadFile(ChainMarkPath(dbPath))
+	if errors.Is(err, os.ErrNotExist) {
+		return ChainMark{}, false, nil
 	}
 	if err != nil {
-		return chainMark{}, false, err
+		return ChainMark{}, false, fmt.Errorf("read event chain mark: %w", err)
+	}
+	var mark ChainMark
+	if json.Unmarshal(content, &mark) != nil || mark.SchemaVersion != chainMarkSchemaVersion {
+		return ChainMark{}, false, nil
+	}
+	if mark.Invalid {
+		return mark, true, nil
 	}
 	if mark.Sequence <= 0 || mark.Count <= 0 || !sha256Pattern.MatchString(mark.Hash) {
-		return chainMark{}, false, nil
+		return ChainMark{}, false, nil
 	}
 	return mark, true, nil
 }
 
-func (s *Store) writeChainMark(ctx context.Context, mark chainMark) error {
+// InvalidateChainMark records that a full verification found the database at
+// dbPath invalid. Every later verification, incremental or full, reports the
+// chain invalid until the file is removed.
+func InvalidateChainMark(dbPath, reason string) error {
+	return writeChainMarkFile(dbPath, ChainMark{SchemaVersion: chainMarkSchemaVersion, Invalid: true, Reason: reason, RecordedAt: stamp(time.Now())})
+}
+
+func writeChainMarkFile(dbPath string, mark ChainMark) error {
+	path := ChainMarkPath(dbPath)
+	content, err := json.Marshal(mark)
+	if err != nil {
+		return fmt.Errorf("encode event chain mark: %w", err)
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".chain-mark-*.json")
+	if err != nil {
+		return fmt.Errorf("create event chain mark: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err = temporary.Chmod(0o644); err == nil {
+		_, err = temporary.Write(append(content, '\n'))
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(temporaryPath, path)
+	}
+	if err != nil {
+		return fmt.Errorf("write event chain mark: %w", err)
+	}
+	return nil
+}
+
+// InvalidateChainMark records an invalid mark for a writable store.
+func (s *Store) InvalidateChainMark(reason string) error {
+	if s.readOnly {
+		return nil
+	}
+	return InvalidateChainMark(s.path, reason)
+}
+
+func (s *Store) writeChainMark(mark ChainMark) error {
 	if s.readOnly || mark.Sequence <= 0 || mark.Count <= 0 {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO runtime_event_chain_marks(mark_id,event_sequence,event_hash,event_count,verified_at) VALUES(1,?,?,?,?) ON CONFLICT(mark_id) DO UPDATE SET event_sequence=excluded.event_sequence,event_hash=excluded.event_hash,event_count=excluded.event_count,verified_at=excluded.verified_at`, mark.Sequence, mark.Hash, mark.Count, stamp(time.Now()))
-	return err
+	mark.SchemaVersion, mark.VerifiedAt = chainMarkSchemaVersion, stamp(time.Now())
+	return writeChainMarkFile(s.path, mark)
 }
 
-// verifyEventChain hashes every event appended after the verified mark, or
-// every event when full is set or no mark exists. The marked row must still
-// exist with the recorded hash; a missing or changed marked row means the chain
-// no longer matches what was verified and the result is invalid. A successful
-// pass on a writable store advances the mark.
+func (s *Store) clearChainMark() error {
+	if s.readOnly {
+		return nil
+	}
+	if err := os.Remove(ChainMarkPath(s.path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove event chain mark: %w", err)
+	}
+	return nil
+}
+
+// verifyEventChain hashes the events appended after the verified mark, or every
+// event when full is set or no mark exists. The marked row must still carry the
+// recorded hash: a missing or rewritten marked row means the verified prefix
+// was truncated or changed, both passes report the chain invalid and the mark
+// stays, so re-verifying whatever rows remain cannot make the store valid
+// again. A full pass that finds corruption inside the prefix the mark vouched
+// for drops the mark, so every incremental reader verifies fully and fails
+// closed too. A successful pass on a writable store advances the mark.
 func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, error) {
-	previous := ""
-	var afterSequence int64
-	count := 0
-	if !full {
-		mark, found, err := s.readChainMark(ctx)
-		if err != nil {
+	mark, found, err := ReadChainMark(s.path)
+	if err != nil {
+		return eventChain{}, err
+	}
+	if found && mark.Invalid {
+		return eventChain{Valid: false, Count: mark.Count}, nil
+	}
+	if found {
+		var hash string
+		err = s.db.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events WHERE event_sequence=?", mark.Sequence).Scan(&hash)
+		switch {
+		case errors.Is(err, sql.ErrNoRows), err == nil && hash != mark.Hash:
+			return eventChain{Valid: false, Count: mark.Count}, nil
+		case err != nil:
 			return eventChain{}, err
 		}
-		if found {
-			var hash string
-			err = s.db.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events WHERE event_sequence=?", mark.Sequence).Scan(&hash)
-			switch {
-			case errors.Is(err, sql.ErrNoRows), err == nil && hash != mark.Hash:
-				return eventChain{Valid: false, Count: mark.Count}, nil
-			case err != nil:
-				return eventChain{}, err
-			}
-			previous, afterSequence, count = mark.Hash, mark.Sequence, mark.Count
-		}
+	}
+	previous, afterSequence, count := "", int64(0), 0
+	if found && !full {
+		previous, afterSequence, count = mark.Hash, mark.Sequence, mark.Count
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events WHERE event_sequence>? ORDER BY event_sequence", afterSequence)
 	if err != nil {
 		return eventChain{}, err
 	}
-	tail := chainMark{Sequence: afterSequence, Hash: previous, Count: count}
+	tail := ChainMark{Sequence: afterSequence, Hash: previous, Count: count}
 	for rows.Next() {
 		var sequence int64
 		var id, typ, payload, hash, created string
@@ -760,11 +838,16 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 		}
 		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
 			rows.Close()
+			if full && found && sequence <= mark.Sequence {
+				if err = s.clearChainMark(); err != nil {
+					return eventChain{}, err
+				}
+			}
 			return eventChain{Valid: false, Count: count + 1}, nil
 		}
 		previous = hash
 		count++
-		tail = chainMark{Sequence: sequence, Hash: hash, Count: count}
+		tail = ChainMark{Sequence: sequence, Hash: hash, Count: count}
 	}
 	if err = rows.Err(); err != nil {
 		rows.Close()
@@ -775,7 +858,7 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 		return eventChain{}, err
 	}
 	if tail.Sequence > afterSequence || full && tail.Sequence > 0 {
-		if err = s.writeChainMark(ctx, tail); err != nil {
+		if err = s.writeChainMark(tail); err != nil {
 			return eventChain{}, fmt.Errorf("record event chain mark: %w", err)
 		}
 	}

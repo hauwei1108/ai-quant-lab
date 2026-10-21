@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,19 +58,12 @@ func TestCheckFailsClosedWhenTheRecordedMarkDoesNotMatchTheChain(t *testing.T) {
 	if _, err = host.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
+	mark, found, err := opsruntime.ReadChainMark(dbPath)
+	if err != nil || !found || mark.Sequence != 2 {
+		t.Fatalf("check did not record the verified mark: %+v found=%v err=%v", mark, found, err)
 	}
-	var sequence int64
-	if err = db.QueryRow("SELECT event_sequence FROM runtime_event_chain_marks WHERE mark_id=1").Scan(&sequence); err != nil || sequence != 2 {
-		t.Fatalf("check did not record the verified mark: sequence=%d err=%v", sequence, err)
-	}
-	_, err = db.Exec("UPDATE runtime_event_chain_marks SET event_hash=? WHERE mark_id=1", strings.Repeat("f", 64))
-	if closeErr := db.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	drifted := `{"schema_version":1,"event_sequence":2,"event_hash":"` + strings.Repeat("f", 64) + `","event_count":2,"verified_at":"2026-10-21T00:00:00Z"}`
+	if err = os.WriteFile(opsruntime.ChainMarkPath(dbPath), []byte(drifted), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = host.Check(context.Background()); !errors.Is(err, ErrIntegrity) {
@@ -77,35 +71,63 @@ func TestCheckFailsClosedWhenTheRecordedMarkDoesNotMatchTheChain(t *testing.T) {
 	}
 }
 
-func TestCheckFailsClosedAfterARecordedFullVerificationFailure(t *testing.T) {
+// A full verification that found the store invalid leaves an invalid mark
+// beside the database; the health file is observability only, so a stale
+// health record never passes or fails the check on its own.
+func TestCheckFailsClosedUnderAnInvalidMarkUntilAnOperatorRemovesIt(t *testing.T) {
 	directory := t.TempDir()
+	dbPath := filepath.Join(directory, "runtime.sqlite3")
 	healthPath := filepath.Join(directory, "health.json")
-	host, err := New(Config{Environment: EnvironmentPaper, DBPath: filepath.Join(directory, "runtime.sqlite3"), HealthPath: healthPath, InitializeIfMissing: true})
+	host, err := New(Config{Environment: EnvironmentPaper, DBPath: dbPath, HealthPath: healthPath, InitializeIfMissing: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = host.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	write := func(integrity string) {
-		t.Helper()
-		if err := writeHealth(healthPath, Health{SchemaVersion: healthSchemaVersion, Environment: EnvironmentPaper, State: "integrity_failed", CheckedAt: "2026-10-21T05:30:00Z", SQLiteIntegrity: integrity, LiveEffect: "none"}); err != nil {
-			t.Fatal(err)
-		}
+	if err = opsruntime.InvalidateChainMark(dbPath, "integrity_check reported a damaged index"); err != nil {
+		t.Fatal(err)
 	}
-	write("invalid")
 	if _, err = host.Check(context.Background()); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("err=%v, want ErrIntegrity after a recorded full verification failure", err)
+		t.Fatalf("err=%v, want ErrIntegrity under an invalid mark", err)
 	}
-	write("verified")
-	if _, err = host.Check(context.Background()); err != nil {
-		t.Fatalf("a verified record must not fail the check: %v", err)
-	}
-	if err = os.WriteFile(healthPath, []byte("not json"), 0o644); err != nil {
+	if err = os.Remove(opsruntime.ChainMarkPath(dbPath)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = host.Check(context.Background()); err != nil {
-		t.Fatalf("an unreadable health file is not a recorded failure: %v", err)
+		t.Fatalf("the check must verify again once the operator removed the record: %v", err)
+	}
+	if err = writeHealth(healthPath, Health{SchemaVersion: healthSchemaVersion, Environment: EnvironmentPaper, State: "integrity_failed", CheckedAt: "2026-10-21T05:30:00Z", SQLiteIntegrity: "invalid", LiveEffect: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = host.Check(context.Background()); err != nil {
+		t.Fatalf("a stale health record is not the fail-closed channel: %v", err)
+	}
+}
+
+// Only a definitive result (integrity_check output, an invalid chain) is
+// recorded beside the database; a transient error is not.
+func TestRecordDefinitiveFailureIgnoresTransientErrors(t *testing.T) {
+	directory := t.TempDir()
+	dbPath := filepath.Join(directory, "runtime.sqlite3")
+	host, err := New(Config{Environment: EnvironmentDevelopment, DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json"), InitializeIfMissing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = host.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seedChainEvents(t, dbPath)
+	if _, err = host.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	host.recordDefinitiveFailure(fmt.Errorf("%w: %v", ErrIntegrity, errors.New("database is locked")))
+	if mark, found, _ := opsruntime.ReadChainMark(dbPath); !found || mark.Invalid {
+		t.Fatalf("a transient error must not invalidate the mark: %+v found=%v", mark, found)
+	}
+	host.recordDefinitiveFailure(fmt.Errorf("%w: %w: %s", ErrIntegrity, errIntegrityResult, "row 7 missing from index"))
+	if mark, found, _ := opsruntime.ReadChainMark(dbPath); !found || !mark.Invalid || !strings.Contains(mark.Reason, "row 7 missing from index") {
+		t.Fatalf("an integrity_check result must be recorded: %+v found=%v", mark, found)
 	}
 }
 
@@ -148,6 +170,9 @@ func TestRunRepeatsFullVerificationAndRecordsAFailureForTheHealthCheck(t *testin
 	waitHealth(func(h Health) bool { return h.State == "integrity_failed" && h.SQLiteIntegrity == "invalid" }, "daily verification must record the failure")
 	if _, err = host.Check(ctx); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("health check err=%v, want ErrIntegrity", err)
+	}
+	if mark, found, markErr := opsruntime.ReadChainMark(dbPath); markErr != nil || !found || !mark.Invalid || !strings.Contains(mark.Reason, errChainInvalid.Error()) {
+		t.Fatalf("the daily failure must be recorded beside the database: %+v found=%v err=%v", mark, found, markErr)
 	}
 	cancel()
 	if err = <-done; err != nil {
