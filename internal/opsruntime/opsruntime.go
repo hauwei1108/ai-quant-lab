@@ -832,7 +832,7 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 		err = s.db.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events WHERE event_sequence=?", mark.Sequence).Scan(&hash)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), err == nil && hash != mark.Hash:
-			return s.invalidChain(fmt.Sprintf("event chain: verified row %d is missing or rewritten", mark.Sequence), mark.Count)
+			return s.invalidChain(fmt.Sprintf("event chain: verified row %d is missing or rewritten", mark.Sequence), mark.Count, false)
 		case err != nil:
 			return eventChain{}, err
 		}
@@ -856,7 +856,7 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 		}
 		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
 			rows.Close()
-			return s.invalidChain(fmt.Sprintf("event chain: row %d does not match its hash or its predecessor", sequence), count+1)
+			return s.invalidChain(fmt.Sprintf("event chain: row %d does not match its hash or its predecessor", sequence), count+1, true)
 		}
 		previous = hash
 		count++
@@ -873,11 +873,13 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 	if beforeMarkWrite != nil {
 		beforeMarkWrite()
 	}
-	// A mark that existed when this pass started and is gone now was removed by
-	// a pass that found a definitive failure it could not record. Trusting the
-	// prefix it covered, or re-creating it, would hide that finding from every
-	// incremental reader; the next pass verifies the whole chain instead.
-	if found {
+	// A mark that existed when this incremental pass started and is gone now
+	// was removed by a pass that found a hash mismatch it could not record.
+	// Trusting the prefix it covered, or re-creating it, would hide that
+	// finding from every incremental reader; the next pass verifies the whole
+	// chain instead. A full pass has just verified every row itself, so it
+	// keeps its own result and may write the mark.
+	if found && !full {
 		if _, statErr := os.Stat(ChainMarkPath(s.path)); errors.Is(statErr, os.ErrNotExist) {
 			return eventChain{Valid: false, Count: count}, fmt.Errorf("%w: the verified mark was removed during this pass", ErrEventChainInvalid)
 		}
@@ -926,13 +928,19 @@ var beforeMarkWrite func()
 // the chain invalid. A record that cannot be written is still a definitive
 // failure of this pass: the error wraps ErrEventChainInvalid and says why the
 // record is missing, so the caller never mistakes it for a transient error.
-// Without the record every incremental reader would keep trusting the mark, so
-// the mark is removed as well (an unlink needs no new inode or block) and every
-// later pass verifies the whole chain until a record can be written.
-func (s *Store) invalidChain(reason string, count int) (eventChain, error) {
+//
+// Without the record every incremental reader would keep trusting the mark.
+// For a hash mismatch (dropMark) the mark is removed as well: an unlink needs
+// no new inode or block, and every later pass then verifies the whole chain,
+// which finds the mismatched row again. For a marked row that is missing or
+// rewritten the mark is the only witness (a truncated chain verifies clean on
+// its own), so it stays and every later pass keeps failing on it.
+func (s *Store) invalidChain(reason string, count int, dropMark bool) (eventChain, error) {
 	if err := s.InvalidateChainMark(reason); err != nil {
-		if removeErr := os.Remove(ChainMarkPath(s.path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, removeErr)
+		if dropMark {
+			if removeErr := os.Remove(ChainMarkPath(s.path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
 		}
 		return eventChain{Valid: false, Count: count}, fmt.Errorf("%w (%s); the invalid record was not written: %w", ErrEventChainInvalid, reason, err)
 	}

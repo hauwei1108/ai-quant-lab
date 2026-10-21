@@ -13,6 +13,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/operationlog"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	traderuntime "github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
 
@@ -99,7 +100,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	}
 	if e.config.EntryGuard != nil {
 		if err := e.config.EntryGuard(ctx); err != nil {
-			e.record("risk.entry_guard", "failed", "runtime_evidence_invalid", nil)
+			e.record("risk.entry_guard", "failed", entryGuardErrorCode(err), nil)
 			return 0, fmt.Errorf("entry refused: %w", err)
 		}
 	}
@@ -253,6 +254,16 @@ func (e *AgentExecutor) record(stage, status, code string, details map[string]an
 		tradingDate = at.Format(time.DateOnly)
 	}
 	e.config.OperationLog.Record(operationlog.Event{Mode: e.config.OperationMode, TradingDate: tradingDate, CycleID: e.config.CycleID, Component: "execution", Stage: stage, Status: status, ErrorCode: code, OccurredAt: at, Replay: e.config.Replay, Details: details})
+}
+
+// entryGuardErrorCode separates a definitive evidence failure (the chain is
+// recorded invalid or verified invalid) from a guard that could not verify at
+// all (the database is unreadable); both refuse the entry.
+func entryGuardErrorCode(err error) string {
+	if errors.Is(err, opsruntime.ErrEventChainInvalid) {
+		return "runtime_evidence_invalid"
+	}
+	return "runtime_evidence_unverified"
 }
 
 func operationErrorCode(err error) string {

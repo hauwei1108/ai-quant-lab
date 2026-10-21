@@ -230,6 +230,29 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 	}
 }
 
+func TestSessionEntryGuardRefusesOnlyWhileTheEvidenceIsInvalid(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	guard := sessionEntryGuard(dbPath)
+	if err := guard(ctx); err != nil {
+		t.Fatalf("a verified chain must admit the entry: %v", err)
+	}
+	if err := opsruntime.InvalidateChainMark(dbPath, "test: recorded invalid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := guard(ctx); !errors.Is(err, opsruntime.ErrEventChainInvalid) {
+		t.Fatalf("a recorded invalid chain must refuse the entry as invalid evidence: %v", err)
+	}
+	if err := sessionEntryGuard(filepath.Join(t.TempDir(), "missing.sqlite3"))(ctx); err == nil || errors.Is(err, opsruntime.ErrEventChainInvalid) {
+		t.Fatalf("an unreadable database must refuse the entry without claiming the evidence is invalid: %v", err)
+	}
+}
+
 func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing.T) {
 	now := time.Date(2026, 9, 7, 10, 31, 0, 0, agentTaipei())
 	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))

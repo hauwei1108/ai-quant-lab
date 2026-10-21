@@ -79,11 +79,12 @@ func rawExec(t *testing.T, dbPath string, statements ...string) {
 	}
 }
 
-// A store that finds its chain invalid but cannot write the record (a full
-// disk, exhausted inodes, a read-only mount) must still report a definitive
-// failure: the error wraps ErrEventChainInvalid so the container host treats
-// it like a recorded finding, the valid mark is left alone, and the next pass
-// that can write records the same finding.
+// A store that finds a hash mismatch but cannot write the record (a full disk,
+// exhausted inodes, a read-only mount) must still report a definitive failure:
+// the error wraps ErrEventChainInvalid so the container host treats it like a
+// recorded finding, the mark is removed so every later pass verifies the whole
+// chain and finds the mismatch again, and the next pass that can write records
+// the finding.
 func TestAnUnwritableInvalidRecordIsStillADefinitiveFailure(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
@@ -144,6 +145,11 @@ func TestAMarkRemovedDuringAPassIsNotRecreated(t *testing.T) {
 	if _, err := store.RecoverFull(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// A new event makes the incremental pass want to advance the mark.
+	at := time.Date(2026, 8, 11, 8, 45, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	if _, err := store.OpenCycle(ctx, CycleInput{ReleaseID: "offline-release", TradingDate: "2026-08-11", At: at}); err != nil {
+		t.Fatal(err)
+	}
 	beforeMarkWrite = func() { _ = os.Remove(ChainMarkPath(dbPath)) }
 	t.Cleanup(func() { beforeMarkWrite = nil })
 	recovery, err := store.Recover(ctx)
@@ -157,7 +163,65 @@ func TestAMarkRemovedDuringAPassIsNotRecreated(t *testing.T) {
 	if recovery, err = store.Recover(ctx); err != nil || !recovery.IntegrityVerified {
 		t.Fatalf("the next pass verifies the whole chain and marks it again: recovery=%+v err=%v", recovery, err)
 	}
-	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || mark.Invalid {
+	mark, found, readErr := ReadChainMark(dbPath)
+	if readErr != nil || !found || mark.Invalid || mark.Count != 3 {
 		t.Fatalf("mark=%+v found=%v err=%v", mark, found, readErr)
+	}
+	// A full pass has verified every row itself: a mark removed under it (an
+	// operator clearing the cache, say) is simply written again, never recorded
+	// as a failure.
+	beforeMarkWrite = func() { _ = os.Remove(ChainMarkPath(dbPath)) }
+	if recovery, err = store.RecoverFull(ctx); err != nil || !recovery.IntegrityVerified {
+		t.Fatalf("a full pass keeps its own result: recovery=%+v err=%v", recovery, err)
+	}
+	beforeMarkWrite = nil
+	if mark, found, readErr = ReadChainMark(dbPath); readErr != nil || !found || mark.Invalid || mark.Count != 3 {
+		t.Fatalf("the full pass must write the mark again: %+v found=%v err=%v", mark, found, readErr)
+	}
+}
+
+// A marked row that disappeared (a lost WAL, a database replaced by an older
+// copy) leaves a chain that verifies clean on its own; the mark is the only
+// witness. When the record cannot be written the mark must stay, so every
+// later pass, incremental, full or read-only, keeps failing on the missing row
+// until a record can be written.
+func TestATruncationBehindTheMarkStaysInvalidWhenTheRecordCannotBeWritten(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store := seededStore(t, dbPath)
+	if recovery, err := store.RecoverFull(ctx); err != nil || !recovery.IntegrityVerified || recovery.EventCount != 2 {
+		t.Fatalf("recovery=%+v err=%v", recovery, err)
+	}
+	rawExec(t, dbPath, "DROP TRIGGER runtime_events_no_delete", "DELETE FROM runtime_events WHERE event_sequence=2")
+	original := createSidecarTemp
+	createSidecarTemp = func(string) (*os.File, error) { return nil, errors.New("no space left on device") }
+	t.Cleanup(func() { createSidecarTemp = original })
+	for name, pass := range map[string]func() (Recovery, error){
+		"incremental": func() (Recovery, error) { return store.Recover(ctx) },
+		"full":        func() (Recovery, error) { return store.RecoverFull(ctx) },
+	} {
+		recovery, err := pass()
+		if !errors.Is(err, ErrEventChainInvalid) || recovery.IntegrityVerified || !strings.Contains(err.Error(), "verified row 2 is missing or rewritten") {
+			t.Fatalf("%s pass must keep failing on the missing marked row: recovery=%+v err=%v", name, recovery, err)
+		}
+		if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || mark.Invalid || mark.Sequence != 2 {
+			t.Fatalf("%s pass must leave the witness mark in place: %+v found=%v err=%v", name, mark, found, readErr)
+		}
+	}
+	readOnly, err := OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := readOnly.Recover(ctx)
+	_ = readOnly.Close()
+	if err != nil || recovery.IntegrityVerified {
+		t.Fatalf("a read-only reader must see the truncation: recovery=%+v err=%v", recovery, err)
+	}
+	createSidecarTemp = original
+	if recovery, err = store.Recover(ctx); err != nil || recovery.IntegrityVerified {
+		t.Fatalf("the next pass records the finding: recovery=%+v err=%v", recovery, err)
+	}
+	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || !mark.Invalid || !strings.Contains(mark.Reason, "verified row 2") {
+		t.Fatalf("record=%+v found=%v err=%v", mark, found, readErr)
 	}
 }

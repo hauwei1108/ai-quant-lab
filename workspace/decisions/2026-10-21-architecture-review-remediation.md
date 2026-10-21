@@ -77,3 +77,10 @@ live_effect: none
 - heal 在紀錄存在時原本連 Host Broker 都不修；改為仍重啟 Host Broker（取消、停損、歸零、對帳都要經過它），只跳過容器重啟。
 - 紀錄寫不進去時，發現損毀的那次驗證同時刪掉 `<db>.chain-mark.json`，讓 HEALTHCHECK 與進場前檢查退回全鏈驗證而持續判定無效；任何驗證在寫 mark 前發現它在這次通過期間被移除就不重寫並判定無效。只有 `integrity_check`／`quick_check` 才看得到的頁面損毀仍只靠 HEALTHCHECK 失敗與 `serve` 每日完整驗證的紀錄。
 - Qualified Paper Trial 的進場加入同一個檢查：Runtime 的 session 在送出進場單前以唯讀 store 驗證鏈（`AgentExecutorConfig.EntryGuard`），Host 的 `trialGuard` 看到紀錄就拒絕啟動 session。
+
+## 更正（2026-10-21，B1 第五輪 safety-reviewer 審查後）
+
+- 第四輪寫「紀錄寫不進去時，發現損毀的那次驗證同時刪掉 mark」，但 mark 所指的列缺失或被改（資料被截斷）時 mark 是唯一的證人：刪掉它，下一次全鏈驗證會把截斷後的鏈驗成乾淨的。現在只有某列 hash 或前一列不符才刪 mark（全鏈重驗會再撞到那一列）；mark 所指的列缺失或被改時 mark 保留，之後每次驗證繼續在它上面失敗。「寫 mark 前發現它被移除就不重寫」只套用在增量驗證；全鏈驗證已逐列驗過，照常寫回。
+- 紀錄存在時 heal 原本每五分鐘無條件重啟 Host Broker（HEALTHCHECK 持續紅燈時 watchdog 每五分鐘呼叫 heal），會不斷打斷降低風險的 Broker 連線。改為只在 `aiql-host-broker.service` 不是 active 或 `/run/aiql-broker/broker.sock` 不存在時重啟，並在釋放 tick 鎖前有上限（20 秒）地等 socket 出現。
+- Trial 進場的 Operation Log 原本不分原因一律記 `runtime_evidence_invalid`；現在只有錯誤包著 `opsruntime.ErrEventChainInvalid` 才記它，驗證本身做不了（資料庫打不開）記 `runtime_evidence_unverified`，兩者都拒絕進場。session 的接線抽成 `sessionEntryGuard` 並有單元測試。
+- 第四輪對 Trial 的描述「回 `runtime_evidence_invalid` 的未送單終態」不精確：Trial 進場被拒時是不送單、session 以錯誤結束，由 Host 既有規則標記不安全並暫停，不是 Portfolio 那種未送單終態。`.claude/rules/paper-runtime.md` 已改寫。

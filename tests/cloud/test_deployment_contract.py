@@ -5,6 +5,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -185,10 +186,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         restart = restart + ["runtime lock free"]
         broker_only = ["flock -x -n 8", "systemctl restart aiql-host-broker.service"]
         # The Runtime's record of a definitive evidence failure beside the canonical
-        # SQLite keeps the HEALTHCHECK red on purpose; a container restart cannot
-        # repair it and would interrupt the reduce-only paths, so heal still repairs
-        # the Host Broker (every reduce-only path needs it) and then stops.
-        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", broker_only), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
+        # SQLite keeps the HEALTHCHECK red on purpose, so the watchdog keeps calling
+        # heal; a container restart cannot repair the evidence and would interrupt
+        # the reduce-only paths. heal then only repairs a Host Broker that is down
+        # (every reduce-only path needs it) and leaves a healthy one alone.
+        broker_probe = "systemctl is-active --quiet aiql-host-broker.service"
+        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", ["flock -x -n 8", broker_probe, "systemctl restart aiql-host-broker.service"]), (image, "running unhealthy", "", "evidence_broker_healthy", ["flock -x -n 8", broker_probe]), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
         for running, state, lock_held, gate, expected in cases:
             with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
@@ -196,12 +199,17 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
                 if gate == "before":
                     (root / "RECOVERY_REQUIRES_RECONCILIATION").write_text("", encoding="utf-8")
-                if gate == "evidence":
+                listener = None
+                if gate.startswith("evidence"):
                     (root / "paper/runtime").mkdir(parents=True)
                     (root / "paper/runtime/runtime.sqlite3.chain-invalid.json").write_text('{"schema_version": 1, "invalid": true}\n', encoding="utf-8")
+                if gate == "evidence_broker_healthy":
+                    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    listener.bind((root / "broker.sock").as_posix())
                 script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"; GATE="$5"\n'
                 script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
                 script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
+                script += 'BROKER_SOCKET="' + (root / "broker.sock").as_posix() + '"\nBROKER_SOCKET_WAIT_SECONDS=0\n'
                 script += 'RECOVERY_GATE="' + (root / "RECOVERY_REQUIRES_RECONCILIATION").as_posix() + '"\n'
                 script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
                 script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; case "$3" in *State.Status*) echo "$STATE" ;; *) echo "$RUNNING" ;; esac; else echo "docker $*" >>"$TRACE"; fi; }\n'
@@ -213,6 +221,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 path.write_text(script, encoding="utf-8", newline="\n")
                 trace = root / "trace.txt"
                 result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held, gate], capture_output=True, text=True, timeout=10)
+                if listener is not None:
+                    listener.close()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
                 self.assertEqual(calls, expected)
@@ -224,8 +234,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # Host control plane refuses entries on the same file. The check sits after
         # the Broker restart and guards only the container restart.
         self.assertIn("test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json", heal)
-        self.assertLess(heal.index("systemctl restart aiql-host-broker.service"), heal.index("runtime.sqlite3.chain-invalid.json"))
         self.assertLess(heal.index("runtime.sqlite3.chain-invalid.json"), heal.index('docker restart "$paper_container"'))
+        self.assertIn('BROKER_SOCKET="/run/aiql-broker/broker.sock"', source)
         self.assertIn('".chain-invalid.json"', (ROOT / "internal/opsruntime/opsruntime.go").read_text(encoding="utf-8"))
         self.assertIn('"runtime.sqlite3"', (ROOT / "internal/papercontrol/evidence_gate.go").read_text(encoding="utf-8"))
         self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)

@@ -8,6 +8,10 @@ CONTROL_LOCK="/var/lib/aiql-host/control.lock"
 # Held by the Go trading tick (aiql-agent-paper) for the whole minute of work,
 # including the docker exec order steps; heal_paper must not restart under it.
 PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"
+BROKER_SOCKET="/run/aiql-broker/broker.sock"
+# How long heal waits for a restarted Host Broker to listen before it releases
+# the trading tick lock while the evidence record keeps the HEALTHCHECK red.
+BROKER_SOCKET_WAIT_SECONDS=20
 HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
 acquire_control_lock() {
   # Reuse only an actual inherited descriptor for this exact lock inode.
@@ -368,7 +372,7 @@ wait_healthy() {
 # to the PaperContainerHealthy alarm. The caller holds the control lock and
 # has refused an existing Recovery Gate.
 heal_paper() {
-  local image paper_container running_image state
+  local image paper_container running_image state waited
   test -s /srv/aiql/deployments/paper.current || return 0
   image=$(cat /srv/aiql/deployments/paper.current)
   require_image_digest "$image"
@@ -401,24 +405,36 @@ heal_paper() {
     exec 8>&-
     return 0
   fi
+  # A recorded definitive failure of the canonical SQLite evidence (the record
+  # the Runtime writes beside the database) keeps the HEALTHCHECK red on
+  # purpose: the Runtime stays up for cancel, flatten, Snapshot and Reconcile
+  # and refuses new positions until an operator repairs the evidence and
+  # removes the record. Restarting the container cannot repair it and would
+  # only interrupt those reduce-only paths, and the watchdog calls heal every
+  # five minutes while the check stays red, so heal only repairs a Host Broker
+  # that is actually down (every reduce-only path needs it) and waits for its
+  # socket before it lets the next tick go.
+  if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
+    if ! systemctl is-active --quiet aiql-host-broker.service || ! test -S "$BROKER_SOCKET"; then
+      systemctl restart aiql-host-broker.service
+      waited=0
+      until test -S "$BROKER_SOCKET" || test "$waited" -ge "$BROKER_SOCKET_WAIT_SECONDS"; do
+        sleep 1
+        waited=$((waited + 1))
+      done
+      echo "Paper evidence is recorded invalid; the Host Broker was restarted and the container is left running for risk reduction" >&2
+    else
+      echo "Paper evidence is recorded invalid and the Host Broker is healthy; nothing for heal to restart" >&2
+    fi
+    exec 8>&-
+    return 0
+  fi
   systemctl restart aiql-host-broker.service
   # A tick that failed while heal held the lock starts failure safety, which
   # creates the Gate and then closes through the Broker; do not restart the
   # container under that close.
   if test -e "$RECOVERY_GATE"; then
     echo "a Recovery Gate appeared after the Broker restart; the container is left to failure safety" >&2
-    exec 8>&-
-    return 0
-  fi
-  # A recorded definitive failure of the canonical SQLite evidence (the record
-  # the Runtime writes beside the database) keeps the HEALTHCHECK red on
-  # purpose: the Runtime stays up for cancel, flatten, Snapshot and Reconcile
-  # and refuses new positions until an operator repairs the evidence and
-  # removes the record. Restarting the container cannot repair it and would
-  # only interrupt those reduce-only paths, so heal stops here; the Host Broker
-  # above is still repaired because every reduce-only path needs it.
-  if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
-    echo "Paper evidence is recorded invalid; the container is left running for risk reduction, restart skipped" >&2
     exec 8>&-
     return 0
   fi
