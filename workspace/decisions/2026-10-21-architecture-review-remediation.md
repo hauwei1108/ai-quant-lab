@@ -71,3 +71,9 @@ live_effect: none
 
 - 上一段寫「`serve` 遇到確定性失敗不退出，只讓 HEALTHCHECK 失敗」，但當時沒有任何新增風險的路徑讀 HEALTHCHECK 或紀錄檔，等於拿掉了舊的「重啟迴圈擋住一切」卻沒放回「擋新增風險」。現在新增風險由三層拒絕：Runtime 的 `paper-portfolio open`／`open-daily` 在任何 Broker 呼叫前以唯讀 store 做增量鏈驗證，紀錄存在或驗證不過即回 `runtime_evidence_invalid` 的未送單終態；Host 控制面的 `openGuard` 看到 `<paper>/runtime/runtime.sqlite3.chain-invalid.json` 就拒絕進場（不再啟動決策 worker）；watchdog 的 heal 看到同一個檔不重啟容器。取消、歸零、poll-risk、close、finalize、Snapshot、Reconcile 與所有 recovery 入口都不讀這個檔。
 - store 自己發現鏈損毀但寫不進紀錄檔時（磁碟滿、inode 用盡、唯讀掛載），錯誤改為包住 `opsruntime.ErrEventChainInvalid`，`serve` 將它與 `integrity_check` 的紀錄寫入失敗同樣處理：記錄再失敗就退出，讓重啟重新驗證，不會在沒有任何紀錄的情況下繼續跑。
+
+## 更正（2026-10-21，B1 第四輪 safety-reviewer 審查後）
+
+- heal 在紀錄存在時原本連 Host Broker 都不修；改為仍重啟 Host Broker（取消、停損、歸零、對帳都要經過它），只跳過容器重啟。
+- 紀錄寫不進去時，發現損毀的那次驗證同時刪掉 `<db>.chain-mark.json`，讓 HEALTHCHECK 與進場前檢查退回全鏈驗證而持續判定無效；任何驗證在寫 mark 前發現它在這次通過期間被移除就不重寫並判定無效。只有 `integrity_check`／`quick_check` 才看得到的頁面損毀仍只靠 HEALTHCHECK 失敗與 `serve` 每日完整驗證的紀錄。
+- Qualified Paper Trial 的進場加入同一個檢查：Runtime 的 session 在送出進場單前以唯讀 store 驗證鏈（`AgentExecutorConfig.EntryGuard`），Host 的 `trialGuard` 看到紀錄就拒絕啟動 session。

@@ -590,3 +590,26 @@ func equalStatePrefix(actual, want []string) bool {
 	}
 	return true
 }
+
+// The entry guard is the session's hook for the Runtime evidence check: an
+// error refuses the entry before the opening observation and any Broker call,
+// and leaves no journal state behind.
+func TestAgentExecutorEntryGuardRefusesTheEntryBeforeAnyBrokerCall(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 46_000, Close: 46_010, Completed: true}}
+	journal := &recordingJournal{}
+	guardErr := errors.New("runtime event chain is invalid")
+	calls := 0
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "qualified-day", Broker: broker, Journal: journal, OpeningObservationAt: at.Add(-time.Minute), Now: func() time.Time { return at }, EntryGuard: func(context.Context) error { calls++; return guardErr }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	fills, openErr := executor.Open(context.Background(), decision)
+	if !errors.Is(openErr, guardErr) || fills != 0 || calls != 1 {
+		t.Fatalf("fills=%d err=%v calls=%d", fills, openErr, calls)
+	}
+	if len(broker.orders) != 0 || len(journal.states) != 0 {
+		t.Fatalf("a refused entry must not reach the Broker or the journal: orders=%+v states=%v", broker.orders, journal.states)
+	}
+}

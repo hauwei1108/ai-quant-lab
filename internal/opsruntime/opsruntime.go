@@ -870,6 +870,18 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 	if err = rows.Close(); err != nil {
 		return eventChain{}, err
 	}
+	if beforeMarkWrite != nil {
+		beforeMarkWrite()
+	}
+	// A mark that existed when this pass started and is gone now was removed by
+	// a pass that found a definitive failure it could not record. Trusting the
+	// prefix it covered, or re-creating it, would hide that finding from every
+	// incremental reader; the next pass verifies the whole chain instead.
+	if found {
+		if _, statErr := os.Stat(ChainMarkPath(s.path)); errors.Is(statErr, os.ErrNotExist) {
+			return eventChain{Valid: false, Count: count}, fmt.Errorf("%w: the verified mark was removed during this pass", ErrEventChainInvalid)
+		}
+	}
 	if tail.Sequence > afterSequence || full && tail.Sequence > 0 {
 		if err = s.writeChainMark(tail); err != nil {
 			return eventChain{}, fmt.Errorf("record event chain mark: %w", err)
@@ -884,12 +896,44 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 // only the record that would keep later checks failing closed is missing.
 var ErrEventChainInvalid = errors.New("runtime event chain is invalid")
 
+// RequireVerifiedEvidence is the check every path that adds risk runs before
+// its first Broker call: the event chain of the database at dbPath must verify
+// now. A recorded definitive failure, a chain that fails its incremental
+// verification, or a store that cannot be read all refuse. The store is opened
+// read-only, so the check writes no mark and cannot mask a later finding.
+// Cancel, close, reconcile, snapshot and recovery paths never call it.
+func RequireVerifiedEvidence(ctx context.Context, dbPath string) error {
+	store, err := OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	recovery, err := store.Recover(ctx)
+	if err != nil {
+		return err
+	}
+	if !recovery.IntegrityVerified {
+		return ErrEventChainInvalid
+	}
+	return nil
+}
+
+// beforeMarkWrite runs after a verification pass and before it advances the
+// mark; tests use it to remove the mark under a running pass.
+var beforeMarkWrite func()
+
 // invalidChain records a definitive failure (writable stores only) and reports
 // the chain invalid. A record that cannot be written is still a definitive
 // failure of this pass: the error wraps ErrEventChainInvalid and says why the
 // record is missing, so the caller never mistakes it for a transient error.
+// Without the record every incremental reader would keep trusting the mark, so
+// the mark is removed as well (an unlink needs no new inode or block) and every
+// later pass verifies the whole chain until a record can be written.
 func (s *Store) invalidChain(reason string, count int) (eventChain, error) {
 	if err := s.InvalidateChainMark(reason); err != nil {
+		if removeErr := os.Remove(ChainMarkPath(s.path)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
 		return eventChain{Valid: false, Count: count}, fmt.Errorf("%w (%s); the invalid record was not written: %w", ErrEventChainInvalid, reason, err)
 	}
 	return eventChain{Valid: false, Count: count}, nil

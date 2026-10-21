@@ -128,7 +128,10 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter()})
+	// The entry is the session's only path that adds risk; it is refused while
+	// the canonical evidence chain is recorded invalid or fails verification.
+	entryGuard := func(ctx context.Context) error { return opsruntime.RequireVerifiedEvidence(ctx, config.DBPath) }
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID(), Broker: broker, Journal: journal, OpeningObservationAt: plan.Phases.Session.OpeningObservationAt.On(now, agentTaipei()), TradingDate: premarket.TradingDate, OperationLog: config.OperationLog, OperationMode: config.OperationMode, Replay: config.Replay, Now: config.Now, MaximumPlannedLossTWD: contextValue.MaximumPlannedLossTWD(), RoundTripCostsTWD: contextValue.RoundTripCostsTWD(), EligibleStrategyStage: contextValue.StrategyStage(), OpeningGapFilter: contextValue.OpeningGapFilter(), EntryGuard: entryGuard})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}

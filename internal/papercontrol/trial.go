@@ -159,6 +159,9 @@ func (c *Controller) trialGuard(ctx context.Context, scope trialScope, phase str
 	if recoveryExists(c.recovery.gate) {
 		return fail("recovery_gate_present")
 	}
+	if recoveryExists(c.recovery.evidenceInvalidPath()) {
+		return fail("runtime_evidence_invalid")
+	}
 	current, err := c.trialScope()
 	if err != nil || current.sha != scope.sha || c.trialTime(current) != "" {
 		return fail("trial_context_changed")

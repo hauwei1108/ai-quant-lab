@@ -105,8 +105,23 @@ func TestAnUnwritableInvalidRecordIsStillADefinitiveFailure(t *testing.T) {
 	if _, statErr := os.Stat(ChainInvalidPath(dbPath)); !os.IsNotExist(statErr) {
 		t.Fatalf("no record could have been written: %v", statErr)
 	}
-	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || mark.Invalid {
-		t.Fatalf("the valid mark stays until a record can be written: %+v found=%v err=%v", mark, found, readErr)
+	// Without a record the mark is removed, so every incremental reader falls
+	// back to the whole chain and keeps finding the corruption.
+	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || found {
+		t.Fatalf("the mark must be removed when the record cannot be written: %+v found=%v err=%v", mark, found, readErr)
+	}
+	recovery, err = store.Recover(ctx)
+	if !errors.Is(err, ErrEventChainInvalid) || recovery.IntegrityVerified {
+		t.Fatalf("an incremental pass without a mark must verify the whole chain and fail: recovery=%+v err=%v", recovery, err)
+	}
+	readOnly, err := OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery, err = readOnly.Recover(ctx)
+	_ = readOnly.Close()
+	if err != nil || recovery.IntegrityVerified {
+		t.Fatalf("a read-only reader must see the corruption as well: recovery=%+v err=%v", recovery, err)
 	}
 	createSidecarTemp = original
 	recovery, err = store.RecoverFull(ctx)
@@ -115,5 +130,34 @@ func TestAnUnwritableInvalidRecordIsStillADefinitiveFailure(t *testing.T) {
 	}
 	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || !mark.Invalid || !strings.Contains(mark.Reason, "row 1") {
 		t.Fatalf("record=%+v found=%v err=%v", mark, found, readErr)
+	}
+}
+
+// A pass that read a valid mark and finds its tail intact must not write the
+// mark back if another pass removed it meanwhile: that removal means a
+// definitive failure the other pass could not record, and re-creating the mark
+// would hide it from every incremental reader.
+func TestAMarkRemovedDuringAPassIsNotRecreated(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store := seededStore(t, dbPath)
+	if _, err := store.RecoverFull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	beforeMarkWrite = func() { _ = os.Remove(ChainMarkPath(dbPath)) }
+	t.Cleanup(func() { beforeMarkWrite = nil })
+	recovery, err := store.Recover(ctx)
+	if !errors.Is(err, ErrEventChainInvalid) || recovery.IntegrityVerified {
+		t.Fatalf("a pass must not re-create a mark removed under it: recovery=%+v err=%v", recovery, err)
+	}
+	if _, found, readErr := ReadChainMark(dbPath); readErr != nil || found {
+		t.Fatalf("the mark must stay removed: found=%v err=%v", found, readErr)
+	}
+	beforeMarkWrite = nil
+	if recovery, err = store.Recover(ctx); err != nil || !recovery.IntegrityVerified {
+		t.Fatalf("the next pass verifies the whole chain and marks it again: recovery=%+v err=%v", recovery, err)
+	}
+	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || mark.Invalid {
+		t.Fatalf("mark=%+v found=%v err=%v", mark, found, readErr)
 	}
 }

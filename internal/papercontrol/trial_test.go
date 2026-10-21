@@ -704,3 +704,22 @@ func TestTrialSafetyCleansOnlyArchivedCycleOwnedByTrial(t *testing.T) {
 		})
 	}
 }
+
+// The Runtime's record of a definitive evidence failure refuses the Trial
+// session before the producer runs; the Trial's safety paths never read it.
+func TestTrialSessionRefusesTheEntryWhileTheEvidenceIsRecordedInvalid(t *testing.T) {
+	f := newTrialFixture(t)
+	f.input("premarket")
+	f.write(filepath.Join(f.c.cfg.Root, "paper/workspace/automation", trialInboxName, f.header.TrialDate, "premarket.json"), f.decision("premarket"))
+	f.write(f.c.recovery.evidenceInvalidPath(), []byte(`{"schema_version":1,"invalid":true}`))
+	f.now = time.Date(2026, 10, 13, 8, 35, 0, 0, paperday.Taipei())
+	out, err := f.c.TrialSession(context.Background())
+	f.assertNoPrivate(out, err)
+	recoveryWantCode(t, err, "runtime_evidence_invalid")
+	if f.sessionCalls != 0 {
+		t.Fatal("the Trial session must not start on recorded-invalid evidence", out)
+	}
+	if _, _, pending, readErr := runtimeCommandObservation(f.c.runtimeCommandPath()); readErr != nil || pending {
+		t.Fatal("a refused session must not leave a pending command", readErr)
+	}
+}

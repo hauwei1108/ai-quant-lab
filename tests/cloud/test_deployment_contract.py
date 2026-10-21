@@ -185,9 +185,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         restart = restart + ["runtime lock free"]
         broker_only = ["flock -x -n 8", "systemctl restart aiql-host-broker.service"]
         # The Runtime's record of a definitive evidence failure beside the canonical
-        # SQLite keeps the HEALTHCHECK red on purpose; a restart cannot repair it and
-        # would interrupt the reduce-only paths, so heal does not even take the lock.
-        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", []), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
+        # SQLite keeps the HEALTHCHECK red on purpose; a container restart cannot
+        # repair it and would interrupt the reduce-only paths, so heal still repairs
+        # the Host Broker (every reduce-only path needs it) and then stops.
+        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", broker_only), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
         for running, state, lock_held, gate, expected in cases:
             with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
@@ -220,8 +221,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("  exec 8>&-\n  wait_healthy paper\n", heal)
         self.assertIn('test -e "$RECOVERY_GATE"', heal)
         # The record's name is the Runtime's (opsruntime.ChainInvalidPath) and the
-        # Host control plane refuses entries on the same file.
+        # Host control plane refuses entries on the same file. The check sits after
+        # the Broker restart and guards only the container restart.
         self.assertIn("test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json", heal)
+        self.assertLess(heal.index("systemctl restart aiql-host-broker.service"), heal.index("runtime.sqlite3.chain-invalid.json"))
+        self.assertLess(heal.index("runtime.sqlite3.chain-invalid.json"), heal.index('docker restart "$paper_container"'))
         self.assertIn('".chain-invalid.json"', (ROOT / "internal/opsruntime/opsruntime.go").read_text(encoding="utf-8"))
         self.assertIn('"runtime.sqlite3"', (ROOT / "internal/papercontrol/evidence_gate.go").read_text(encoding="utf-8"))
         self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)
