@@ -366,26 +366,20 @@ wait_healthy() {
   return 1
 }
 
+# A socket file alone proves nothing: the gateway removes a stale file only
+# when it starts again and leaves it behind when it exits. /proc/net/unix lists
+# every bound Unix socket of this network namespace and flags a listening one
+# with 00010000, so it tells a listener (also one whose accept queue is full)
+# from a stale file without opening a connection that the single-threaded
+# gateway would have to serve.
+broker_listening() {
+  test -S "$BROKER_SOCKET" || return 1
+  awk -v path="$BROKER_SOCKET" 'NR > 1 && $4 == "00010000" && $NF == path { found = 1 } END { exit found ? 0 : 1 }' /proc/net/unix
+}
+
 # Watchdog-only repair of the already-approved Paper runtime. It never goes
 # through a release, never changes the image and does nothing unless the
 # existing container already runs exactly paper.current; anything else is left
-
-# A socket file alone proves nothing: the gateway removes a stale file only
-# when it starts again and leaves it behind when it exits, so only a connect
-# shows a listener. python3 is the gateway's own interpreter on the Host.
-broker_listening() {
-  test -S "$BROKER_SOCKET" || return 1
-  python3 -c 'import socket, sys
-probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-probe.settimeout(1)
-try:
-    probe.connect(sys.argv[1])
-except OSError:
-    sys.exit(1)
-finally:
-    probe.close()' "$BROKER_SOCKET"
-}
-
 # to the PaperContainerHealthy alarm. The caller holds the control lock and
 # has refused an existing Recovery Gate.
 heal_paper() {
@@ -430,8 +424,8 @@ heal_paper() {
   # only interrupt those reduce-only paths, and the watchdog calls heal every
   # five minutes while the check stays red, so heal only repairs a Host Broker
   # that is actually down (every reduce-only path needs it) and waits, with a
-  # bound, until a connect to its socket succeeds before it lets the next
-  # tick go; a stale socket file is not a listener.
+  # bound, until its socket listens again before it lets the next tick go; a
+  # stale socket file is not a listener.
   if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
     if ! systemctl is-active --quiet aiql-host-broker.service || ! broker_listening; then
       systemctl restart aiql-host-broker.service

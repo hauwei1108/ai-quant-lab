@@ -898,12 +898,6 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 // only the record that would keep later checks failing closed is missing.
 var ErrEventChainInvalid = errors.New("runtime event chain is invalid")
 
-// RequireVerifiedEvidence is the check every path that adds risk runs before
-// its first Broker call: the event chain of the database at dbPath must verify
-// now. A recorded definitive failure, a chain that fails its incremental
-// verification, or a store that cannot be read all refuse. The store is opened
-// read-only, so the check writes no mark and cannot mask a later finding.
-// Cancel, close, reconcile, snapshot and recovery paths never call it.
 // EvidenceRefusalCode names why an entry guard refused new risk:
 // runtime_evidence_invalid when the chain is recorded or verified invalid,
 // runtime_evidence_unverified when the verification itself could not run
@@ -916,6 +910,12 @@ func EvidenceRefusalCode(err error) string {
 	return "runtime_evidence_unverified"
 }
 
+// RequireVerifiedEvidence is the check every path that adds risk runs before
+// its first Broker call: the event chain of the database at dbPath must verify
+// now. A recorded definitive failure, a chain that fails its incremental
+// verification, or a store that cannot be read all refuse. The store is opened
+// read-only, so the check writes no mark and cannot mask a later finding.
+// Cancel, close, reconcile, snapshot and recovery paths never call it.
 func RequireVerifiedEvidence(ctx context.Context, dbPath string) error {
 	store, err := OpenReadOnly(ctx, dbPath)
 	if err != nil {

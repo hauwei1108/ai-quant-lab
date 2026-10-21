@@ -234,8 +234,10 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 // The no-Context failure safety builds its Broker from this identity; an empty
 // or malformed value would silently disable the only flatten path that works
 // after recovery removed the Context.
-func TestContextUnavailableIdentityIsAcceptedByTheBrokerAndRisk(t *testing.T) {
-	// tools/broker/bin/broker.py accepts an execution owner matching this rule.
+func TestContextUnavailableIdentityIsABrokerExecutionOwner(t *testing.T) {
+	// tools/broker/bin/broker.py (execution-submit) accepts an execution owner
+	// matching this rule; the Risk side only requires a non-empty identity and
+	// is exercised by TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext.
 	if owner := regexp.MustCompile(`^[A-Za-z0-9._:-]{1,127}$`); !owner.MatchString(contextUnavailableTaskID) {
 		t.Fatalf("task id %q is not a Broker execution owner", contextUnavailableTaskID)
 	}

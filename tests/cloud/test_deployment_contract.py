@@ -195,12 +195,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # A socket file is not a listener: the gateway unlinks a stale file only
         # when it starts again, so heal waits (bounded, faked sleep) until a
         # connect succeeds and says so when it does not.
-        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running unhealthy", "", "evidence_broker_healthy", ["flock -x -n 8", broker_probe]), (image, "running unhealthy", "", "evidence_unit_down", ["flock -x -n 8", broker_probe, broker_restart, "sleep 1"]), (image, "running unhealthy", "", "evidence_unit_down_recovers", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
-        messages = {"evidence_broker_healthy": "is listening; nothing for heal to restart", "evidence_unit_down": "is not listening after 1s", "evidence_unit_down_recovers": "restarted and is listening"}
+        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running unhealthy", "", "evidence_broker_healthy", ["flock -x -n 8", broker_probe]), (image, "running unhealthy", "", "evidence_broker_busy", ["flock -x -n 8", broker_probe]), (image, "running unhealthy", "", "evidence_unit_down", ["flock -x -n 8", broker_probe, broker_restart, "sleep 1"]), (image, "running unhealthy", "", "evidence_unit_down_recovers", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
+        messages = {"evidence_broker_healthy": "is listening; nothing for heal to restart", "evidence_broker_busy": "is listening; nothing for heal to restart", "evidence_unit_down": "is not listening after 1s", "evidence_unit_down_recovers": "restarted and is listening"}
         listener_script = "import os, socket, sys, time\npath = sys.argv[1]\ntry:\n    os.unlink(path)\nexcept FileNotFoundError:\n    pass\nserver = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\nserver.bind(path)\nserver.listen(1)\nif os.fork() != 0:\n    sys.exit(0)\nos.close(0)\nos.close(1)\nos.close(2)\ntime.sleep(3)\n"
         for running, state, lock_held, gate, expected in cases:
-            if os.name == "nt" and gate.startswith("evidence"):
-                continue  # Unix sockets and fork: the evidence cases run on Linux CI
+            if os.name == "nt" and gate in {"evidence_broker_healthy", "evidence_broker_busy", "evidence_unit_down", "evidence_unit_down_recovers"}:
+                continue  # Unix sockets, fork and /proc/net/unix: these cases run on Linux CI
             with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
                 (root / "listener.py").write_text(listener_script, encoding="utf-8")
@@ -212,10 +212,22 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 if gate.startswith("evidence"):
                     (root / "paper/runtime").mkdir(parents=True)
                     (root / "paper/runtime/runtime.sqlite3.chain-invalid.json").write_text('{"schema_version": 1, "invalid": true}\n', encoding="utf-8")
-                if gate == "evidence_broker_healthy":
+                busy = []
+                if gate in {"evidence_broker_healthy", "evidence_broker_busy"}:
                     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     listener.bind((root / "broker.sock").as_posix())
                     listener.listen(1)
+                if gate == "evidence_broker_busy":
+                    # The single-threaded gateway mid-call: its accept queue is full,
+                    # a connect would fail at once, yet it is alive and must stay.
+                    for _ in range(4):
+                        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                        client.settimeout(1)
+                        try:
+                            client.connect((root / "broker.sock").as_posix())
+                            busy.append(client)
+                        except OSError:
+                            client.close()
                 if gate == "evidence_unit_down":
                     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     stale.bind((root / "broker.sock").as_posix())
@@ -236,6 +248,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 path.write_text(script, encoding="utf-8", newline="\n")
                 trace = root / "trace.txt"
                 result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held, gate], capture_output=True, text=True, timeout=10)
+                for client in busy:
+                    client.close()
                 if listener is not None:
                     listener.close()
                 self.assertEqual(result.returncode, 0, result.stderr)

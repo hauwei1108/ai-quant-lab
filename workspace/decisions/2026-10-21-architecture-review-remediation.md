@@ -93,3 +93,8 @@ live_effect: none
 - 審查留下的窄窗口另開 issue：#125（紀錄寫不進去時 `serve` 退出形成重啟迴圈，可能擋住 `docker exec` 的歸零）、#126（mark 寫入沒有 compare-and-swap、hash 不符刪 mark 後的第二次截斷、heal 看不出卡住但仍在監聽的 gateway、gateway 退出不 unlink socket）。本批不處理。
 - a5da661 的 commit message 說「沒有活動 Context 的舊映像回報 fixed plan 時 Host 檢查會 fail closed」，這個情境到不了：`paper-control plan` 沒有有效的 daily Context 就回 `active_binding_invalid`，有的話一律輸出 3.0.0 plan，所以刪掉 fixed 分支只是防禦性收緊，Host 的六個 `plan()` 呼叫點行為不變。commit message 不改寫（歷史只在 Git），以本段為準。
 - 無 Context failure-safety 的 Broker 身分 `contextUnavailableTaskID` 補上測試（非空、符合 Broker owner 規則、`NewShioajiBroker` 接受）；`cmd/quant-cloud-runtime/main.go` 與 `internal/paperday/profile.go` 兩處仍提到 fixed lane 的註解已改。
+
+## 更正（2026-10-21，B1 第六輪 safety-reviewer 審查後）
+
+- 第六輪用 connect 探測 Broker 是否在監聽，但 Linux 的 AF_UNIX 在 accept 佇列滿時立刻回 EAGAIN，單執行緒 gateway 正在跑最長 150 秒的工具呼叫時佇列就可能滿，探測會把活著的 Broker 判成沒在監聽而重啟它，砍掉正在跑的取消或歸零；每次探測也在 gateway 的 journal 留一筆 BrokenPipe traceback。現在 `broker_listening` 改讀 `/proc/net/unix`：路徑相符且旗標 `00010000`（listening）才算活著，不開連線、不依賴 python3；佇列滿仍算活著。測試新增「佇列滿的 Broker 不重啟」案例。
+- `EvidenceRefusalCode` 原本插在 `RequireVerifiedEvidence` 的 doc comment 與宣告之間，已搬到 doc comment 之前；heal 的開頭註解被插入的函式切成兩段，已恢復；新測試改名為 `TestContextUnavailableIdentityIsABrokerExecutionOwner`（它不測 Risk）。Windows 上只跳過需要 Unix socket、fork 與 `/proc/net/unix` 的四個 heal 案例，其餘照跑。
