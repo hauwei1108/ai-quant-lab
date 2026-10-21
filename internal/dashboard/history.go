@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 )
 
@@ -195,10 +194,8 @@ func (s evidenceSnapshot) currentUnrealized() *float64 {
 	if !found {
 		return nil
 	}
-	var account *multidaypaper.AccountSnapshot
-	if fold.latestSnapshot != nil {
-		account = &fold.latestSnapshot.account
-	}
+	// Only a snapshot recorded after the last change of the book prices it.
+	account := fold.markSnapshot()
 	switch markStatus(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account) {
 	case markZeroFlat:
 		return float64Ptr(0)

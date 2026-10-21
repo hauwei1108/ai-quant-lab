@@ -27,6 +27,14 @@ route's page is mounted: `#/` (today), `#/day/YYYY-MM-DD`, `#/performance`,
 open home. Google OAuth returns to `/`, so a login always lands on home; open the
 hash route again afterwards.
 
+"Today" is the server's current cycle trading day, `clock.current_trading_date`
+of `/api/status`, read when the page opens, every minute and on ↻: it turns to the
+next trading day at 15:00 and skips weekends and holidays, so it is never the
+browser's civil date. While the server has not confirmed it (the read is pending
+or failed, or no exchange calendar covers the date) home says 交易日未確認 and
+reads no day data; a day view (`#/day/...`) and the other pages still read their
+own data.
+
 Settings are stored only in the browser (`localStorage`, every access guarded):
 theme (dark by default, light, or follow the system) and display time zone
 (Asia/Taipei by default, UTC, or the browser's). The theme is applied before the

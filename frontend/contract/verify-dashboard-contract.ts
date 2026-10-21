@@ -6,6 +6,10 @@ import type {
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
+  LogsResponse,
+  PortfolioEquityResponse,
+  PortfolioPositionsResponse,
+  StatusResponse,
 } from "../src/types";
 
 assertDashboardContractFixture(fixture);
@@ -16,6 +20,10 @@ const performance: HistoricalPerformanceResponse =
 const trades: HistoricalTradesResponse = fixture.historical_trades;
 const strategies: HistoricalStrategiesResponse = fixture.historical_strategies;
 const operations: HistoricalOperationsResponse = fixture.historical_operations;
+const positions: PortfolioPositionsResponse = fixture.portfolio_positions;
+const equity: PortfolioEquityResponse = fixture.portfolio_equity;
+const status: StatusResponse = fixture.status;
+const logs: LogsResponse = fixture.logs;
 
 console.log(
   "dashboard contract v" +
@@ -29,5 +37,14 @@ console.log(
     " " +
     strategies.range +
     " " +
-    operations.range,
+    operations.range +
+    " positions " +
+    positions.status +
+    " equity " +
+    equity.points.length +
+    " points, status " +
+    status.clock.current_trading_date +
+    ", logs " +
+    logs.rows.length +
+    " rows",
 );

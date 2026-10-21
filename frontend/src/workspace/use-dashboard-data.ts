@@ -96,7 +96,8 @@ async function loadPerformancePage(range: HistoryRange, from: string | undefined
 
 export function usePerformanceData(range: HistoryRange, from: string, to: string, refreshNonce: number): AsyncState<PerformanceData> {
   const custom = range === "custom";
-  return useRemote((signal) => loadPerformancePage(range, custom ? from : undefined, custom ? to : undefined, signal), [range, from, to, refreshNonce]);
+  // The dates matter only to a custom range: a named range is not read again when they change.
+  return useRemote((signal) => loadPerformancePage(range, custom ? from : undefined, custom ? to : undefined, signal), [range, custom ? from : "", custom ? to : "", refreshNonce]);
 }
 
 export function useTradesData(range: HistoryRange, strategyID: string, refreshNonce: number): AsyncState<HistoricalTradesResponse> {

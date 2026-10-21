@@ -28,10 +28,12 @@ import (
 // Runtime lineages (a discarded generation still held by requests in flight
 // while its replacement is built; appends share their lineage's arrays, and
 // a private generation exists only while none is kept), two Operation Log
-// lineages and two day loads (one per route slot): 2x40 + 2x8 + 2x16 = 128
-// MiB, about 141 MiB of heap at the measured 1.1 ratio, under GOMEMLIMIT
-// (192 MiB) but leaving about 50 MiB for per-request work and the
-// /paper/session observation, which opsruntime does not bound (issue #114).
+// lineages and two day loads (one per route slot), and each Runtime
+// generation's equity series (its own 8 MiB budget, equity_series.go):
+// 2x40 + 2x8 + 2x16 + 2x8 = 144 MiB, about 159 MiB of heap at the measured
+// 1.1 ratio, under GOMEMLIMIT (192 MiB) but leaving about 35 MiB for
+// per-request work and the /paper/session observation, which opsruntime does
+// not bound (issue #114).
 // The go180 fixture retains 12.4 MiB.
 //
 // That worst case assumes at most two live Runtime lineages, and nothing
@@ -40,8 +42,8 @@ import (
 // another cold build runs. The 10-second request deadline (handler.go) bounds
 // how long a request keeps a discarded generation, and GOMEMLIMIT is soft (the
 // collector works harder above it; the cgroup's 256 MiB is the hard limit), so
-// the overlap costs up to one more Runtime budget (168 MiB accounted, about
-// 185 MiB of heap) for at most that deadline.
+// the overlap costs up to one more Runtime budget and its equity series (192
+// MiB accounted, about 211 MiB of heap) for at most that deadline.
 const (
 	runtimeGenerationBudget   = 40 << 20
 	operationGenerationBudget = 8 << 20

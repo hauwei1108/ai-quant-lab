@@ -5,7 +5,11 @@ import type {
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
   HistoryRange,
+  LogsResponse,
   PaperSessionObservation,
+  PortfolioEquityResponse,
+  PortfolioPositionsResponse,
+  StatusResponse,
 } from "./types";
 import {
   DASHBOARD_SCHEMA_VERSION,
@@ -15,6 +19,10 @@ import {
   assertHistoricalPerformanceResponse,
   assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse,
+  assertLogsResponse,
+  assertPortfolioEquityResponse,
+  assertPortfolioPositionsResponse,
+  assertStatusResponse,
 } from "./contract";
 
 export class DashboardRequestError extends Error {
@@ -177,4 +185,24 @@ export function loadOperations(
 
 export function loadPaperSession(date: string, session: "day" | "night", signal?: AbortSignal): Promise<PaperSessionObservation> {
   return fetchJSON<PaperSessionObservation>(`/paper/session?trading_date=${encodeURIComponent(date)}&session=${session}`, signal, assertPaperSessionObservation);
+}
+
+// The Dashboard's own status; the shell reads its clock every minute.
+export function loadStatus(signal?: AbortSignal): Promise<StatusResponse> {
+  return fetchJSON<StatusResponse>("/status", signal, assertStatusResponse);
+}
+
+export function loadPortfolioPositions(signal?: AbortSignal): Promise<PortfolioPositionsResponse> {
+  return fetchJSON<PortfolioPositionsResponse>("/portfolio/positions", signal, assertPortfolioPositionsResponse);
+}
+
+export function loadPortfolioEquity(range: HistoryRange, maxPoints = 500, signal?: AbortSignal): Promise<PortfolioEquityResponse> {
+  const params = new URLSearchParams({ range, max_points: String(maxPoints) });
+  return fetchJSON<PortfolioEquityResponse>(`/portfolio/equity?${params.toString()}`, signal, assertPortfolioEquityResponse);
+}
+
+export function loadLogs(limit = 100, beforeSequence?: number, signal?: AbortSignal): Promise<LogsResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (beforeSequence !== undefined) params.set("before_sequence", String(beforeSequence));
+  return fetchJSON<LogsResponse>(`/logs?${params.toString()}`, signal, assertLogsResponse);
 }

@@ -5,11 +5,13 @@
 // cumulative values are unknown, and unknown values stay null.
 import type {
   APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
-  HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView,
-  PaperSessionObservation, PerformanceMetrics, PerformancePoint, PositionView, ResearchTrial, StrategyPerformance, StrategyProfile,
+  HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView, LogsResponse,
+  PaperSessionObservation, PerformanceMetrics, PerformancePoint, PortfolioEquityResponse, PortfolioPositionsResponse, PositionView, ResearchTrial,
+  StatusResponse, StrategyPerformance, StrategyProfile,
 } from "../src/types";
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { addDays, calendarDates, firstPaperDate, isTradingDate, iso, sessionWindow, type Session } from "./market";
+import { previewEquity, previewLogs, previewPositions, previewStatus } from "./portfolio";
 
 export type SessionEvidence = PaperSessionObservation["evidence"];
 
@@ -37,6 +39,10 @@ export interface World {
   strategies(query: HistoryQuery): HistoricalStrategiesResponse;
   operations(query: HistoryQuery): HistoricalOperationsResponse;
   session(date: string, session: Session): PaperSessionObservation;
+  positions(): PortfolioPositionsResponse;
+  equity(query: HistoryQuery, maxPoints: number): PortfolioEquityResponse;
+  status(): StatusResponse;
+  logs(limit: number, before?: number): LogsResponse;
 }
 
 // internal/dashboard ExpectedTimelineStages.
@@ -170,7 +176,7 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
     return items.slice(offset, offset + limit);
   };
 
-  return {
+  const world: World = {
     day: (date) => byDate.get(date)?.day ?? emptyDay(date, options.latestReview, isTradingDate(date) ? classOf(date) : null,
       historyMeta("custom", date, date, classesOf([date]), [], false, [])),
 
@@ -281,7 +287,14 @@ export function createWorld(records: DayRecord[], options: { today: string; now:
       return { evidence, outcome: "unknown", schedule_state: "unknown", services_completed: false, account_reconciled: false, full_cycle_completed: false,
         unknowns: byDate.has(date) ? ["fresh_host_snapshot"] : ["review_binding"], transaction_authority: false, live_effect: "none" };
     },
+
+    // The Phase 2a routes (portfolio.ts); the status clock is the preview's trading day.
+    positions: () => previewPositions(byDate.get(today)?.day, options.now),
+    equity: (query, maxPoints) => previewEquity(world.performance(query), options.now, maxPoints),
+    status: () => previewStatus(today, options.now, world.operations({ range: "today", limit: 500 })),
+    logs: (limit, before) => previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before),
   };
+  return world;
 }
 
 function notObserved(date: string, session: Session, now: string): SessionEvidence {

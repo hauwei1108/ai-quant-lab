@@ -66,6 +66,8 @@ type Reader struct {
 	// warmed is closed when the warm-up LazyReader started has ended (nil
 	// without one).
 	warmed chan struct{}
+	// contextCache is the decoded runtime context file (runtime_context.go).
+	contextCache *runtimeContextCache
 	// referenceEvidence is set only by tests: it replaces the acquisition with
 	// the reference that reads and keeps every row (evidence_reference_test.go).
 	referenceEvidence func(ctx context.Context, tradingDate string) (evidenceSnapshot, error)
@@ -130,6 +132,10 @@ func Open(ctx context.Context, config Config) (*Reader, error) {
 	reader.cache = config.evidenceCache
 	if reader.cache == nil {
 		reader.cache = newEvidenceCache(slots, nil)
+	}
+	reader.contextCache = config.contextCache
+	if reader.contextCache == nil {
+		reader.contextCache = &runtimeContextCache{}
 	}
 	reader.background.start()
 	if strings.TrimSpace(config.OperationLogDBPath) != "" {
@@ -485,7 +491,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		}
 		return snapshot, release, nil
 	}
-	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, false)
+	gen, mutable, runtimeDone, err := r.cache.acquireRuntime(ctx, r, tradingDate, acquireForRequest)
 	if err != nil {
 		return evidenceSnapshot{}, nil, err
 	}
@@ -512,7 +518,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 	var operationAvailable bool
 	var operationWarnings []string
 	if tradingDate == "" {
-		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, false)
+		operations, warnings, operationsDone, err := r.cache.historyOperations(ctx, r, acquireForRequest)
 		if err != nil {
 			return evidenceSnapshot{}, nil, err
 		}

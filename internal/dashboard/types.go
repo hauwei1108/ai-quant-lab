@@ -44,6 +44,9 @@ type Config struct {
 	// Config, like evidenceSlots, so a reopened Reader keeps the verified
 	// generation (evidence_cache.go). Open makes a private one otherwise.
 	evidenceCache *evidenceCache
+	// contextCache, when set, is shared the same way: the decoded runtime
+	// context file by its stat (runtime_context.go).
+	contextCache *runtimeContextCache
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.
@@ -106,7 +109,8 @@ const (
 // IntegrityView is the trust state behind a response: the Runtime hash chain
 // as verified when its rows arrived, and the Portfolio ledger replay
 // (ledger_replay.go). untrusted_from_sequence is the first Runtime row that
-// no financial value reads.
+// no financial value reads. Chain is "unavailable" only on /api/status when
+// no verified generation could be read.
 type IntegrityView struct {
 	Chain                 string  `json:"chain"`
 	Ledger                string  `json:"ledger"`

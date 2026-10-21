@@ -1040,5 +1040,506 @@
       "untrusted_from_sequence": 377,
       "reason": "state_mismatch"
     }
+  },
+  "portfolio_positions": {
+    "schema_version": 2,
+    "mode": "paper",
+    "generated_at": "2026-09-15T09:01:00+08:00",
+    "evidence_as_of": "2026-09-15T09:00:00+08:00",
+    "data_status": "complete",
+    "unknown_fields": [],
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 6,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "status": "holding",
+    "status_reasons": [],
+    "ledger": {
+      "revision": 6,
+      "event_sequence": 6,
+      "recorded_at": "2026-09-15T09:00:00+08:00",
+      "integrity": "verified",
+      "untrusted_from_sequence": null,
+      "untrusted_reason": null
+    },
+    "last_verified_state": null,
+    "pending_order": null,
+    "account": {
+      "basis": "model_200k",
+      "model_capital_twd": 200000,
+      "verified_equity_twd": 200350,
+      "captured_at": "2026-09-15T08:59:59+08:00",
+      "snapshot_age_seconds": 61,
+      "realized_pnl_twd": 0,
+      "unrealized_pnl_twd": 350,
+      "unrealized_status": "known",
+      "gross_contracts": 1
+    },
+    "positions": [
+      {
+        "lane": "multi_day",
+        "position_id": "agent-paper-20260914-multi_day-entry-01-position",
+        "entry_order_id": "agent-paper-20260914-multi_day-entry-01",
+        "strategy_id": "tmf-portfolio-multi_day",
+        "strategy_version": "1.0.0",
+        "product": "TMF",
+        "contract": "TMF202610",
+        "side": "long",
+        "contracts": 1,
+        "price_unit": "index_points",
+        "entry_price_twd": 23000,
+        "stop_price_twd": 22962,
+        "planned_loss_twd": 4000,
+        "model_round_trip_cost_twd": 160,
+        "entry_cycle_id": "agent-paper-20260914",
+        "entry_trading_date": "2026-09-14",
+        "entry_recorded_at": "2026-09-14T09:00:00+08:00",
+        "entry_authorized_at": "2026-09-14T08:59:30+08:00",
+        "holding_trading_days": 1,
+        "maximum_holding_days": 5,
+        "unrealized_pnl_twd": 350,
+        "unrealized_status": "known",
+        "unrealized_basis": "single_lot_account_residual",
+        "unknown_fields": [
+          "entry_at"
+        ]
+      }
+    ]
+  },
+  "portfolio_equity": {
+    "schema_version": 2,
+    "mode": "paper",
+    "generated_at": "2026-09-14T09:45:00+08:00",
+    "evidence_as_of": "2026-09-14T09:31:00+08:00",
+    "data_status": "partial",
+    "unknown_fields": [
+      "equity.current_drawdown_twd",
+      "equity.missed_observation_gap"
+    ],
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 7,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "basis": "model_200k",
+    "model_capital_twd": 200000,
+    "window": {
+      "range": "today",
+      "from": "2026-09-14",
+      "to": "2026-09-14",
+      "ledger_start_trading_date": "2026-09-14",
+      "date_basis": "cycle_trading_day"
+    },
+    "summary": {
+      "start_equity_twd": 200000,
+      "start_at": "2026-09-14T08:40:00+08:00",
+      "end_equity_twd": 200100,
+      "end_at": "2026-09-14T09:30:59+08:00",
+      "end_status": "stale",
+      "change_twd": 100,
+      "return_pct": 0.05,
+      "peak_equity_twd": 200500,
+      "peak_at": "2026-09-14T09:00:59+08:00",
+      "trough_equity_twd": 199700,
+      "trough_at": "2026-09-14T09:01:59+08:00",
+      "high_water_twd": 200500,
+      "drawdown_reference": "since_ledger_start",
+      "max_drawdown_twd": 800,
+      "max_drawdown_pct": 0.399002493765586,
+      "max_drawdown_at": "2026-09-14T09:01:59+08:00",
+      "window_max_drawdown_twd": 800,
+      "window_max_drawdown_pct": 0.399002493765586,
+      "max_drawdown_status": "lower_bound",
+      "sampling_interval_seconds": 60,
+      "current_drawdown_twd": null,
+      "observation_count": 6,
+      "missed_gap_count": 2,
+      "scheduled_unobserved_seconds": 0
+    },
+    "points": [
+      {
+        "at": "2026-09-14T08:40:00+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "flat_realized",
+        "equity_twd": 200000,
+        "drawdown_twd": 0,
+        "drawdown_pct": 0
+      },
+      {
+        "at": "2026-09-14T08:59:30+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "flat_realized",
+        "equity_twd": 200000,
+        "drawdown_twd": 0,
+        "drawdown_pct": 0
+      },
+      {
+        "at": "2026-09-14T08:59:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "verified_snapshot",
+        "equity_twd": 199840,
+        "drawdown_twd": 160,
+        "drawdown_pct": 0.08
+      },
+      {
+        "at": "2026-09-14T09:00:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "verified_snapshot",
+        "equity_twd": 200500,
+        "drawdown_twd": 0,
+        "drawdown_pct": 0
+      },
+      {
+        "at": "2026-09-14T09:01:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "verified_snapshot",
+        "equity_twd": 199700,
+        "drawdown_twd": 800,
+        "drawdown_pct": 0.399002493765586
+      },
+      {
+        "at": "2026-09-14T09:04:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "gap",
+        "basis": null,
+        "equity_twd": null,
+        "drawdown_twd": null,
+        "drawdown_pct": null
+      },
+      {
+        "at": "2026-09-14T09:30:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "observation",
+        "basis": "verified_snapshot",
+        "equity_twd": 200100,
+        "drawdown_twd": 400,
+        "drawdown_pct": 0.199501246882793
+      },
+      {
+        "at": "2026-09-14T09:33:59+08:00",
+        "trading_date": "2026-09-14",
+        "kind": "gap",
+        "basis": null,
+        "equity_twd": null,
+        "drawdown_twd": null,
+        "drawdown_pct": null
+      }
+    ],
+    "downsampling": {
+      "method": "m4_with_drawdown",
+      "status": "within_budget",
+      "source_points": 8,
+      "returned_points": 8,
+      "max_points": 500,
+      "applied": false
+    }
+  },
+  "status": {
+    "schema_version": 2,
+    "mode": "paper",
+    "generated_at": "2026-09-14T14:00:00+08:00",
+    "evidence_as_of": "2026-09-14T13:46:00+08:00",
+    "data_status": "complete",
+    "unknown_fields": [
+      "alerts.resolution",
+      "status.dashboard_image",
+      "status.host_state",
+      "status.running_paper_image"
+    ],
+    "integrity": {
+      "chain": "verified",
+      "ledger": "verified",
+      "evidence_tail_sequence": 10,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "clock": {
+      "current_trading_date": "2026-09-14",
+      "session": "closed",
+      "calendar": "available"
+    },
+    "identity": {
+      "paper_release": {
+        "release_id": "tmf-portfolio-paper-2026-09-15",
+        "source": "runtime_context",
+        "status": "bound",
+        "reason": null,
+        "release_state": "canary",
+        "release_updated_at": "2026-09-01T08:00:00+08:00",
+        "corroborated": true
+      },
+      "paper_image": {
+        "bound_digest": "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+        "recorded_digest": "sha256:ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+        "recorded_at": "2026-09-14T08:20:00+08:00",
+        "recorded_source": "decision_worker_receipt"
+      }
+    },
+    "ledger": {
+      "status": "verified",
+      "revision": 8,
+      "event_sequence": 8,
+      "reason": null,
+      "cycle_trading_date": "2026-09-14",
+      "recorded_at": "2026-09-14T13:46:00+08:00",
+      "pending_order": false,
+      "integrity_reasons": []
+    },
+    "commands": {
+      "source": "operation_log",
+      "completeness": "unknown",
+      "status": "available",
+      "items": [
+        {
+          "stage": "paper-day.capture-input",
+          "cycle_id": "paper-day-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "civil",
+          "last_process_result": "exit_failed",
+          "last_started_at": null,
+          "last_terminal_at": "2026-09-14T08:10:00+08:00",
+          "started_sequence": null,
+          "terminal_sequence": 12,
+          "error_code": "action_failed",
+          "exit_code": 3,
+          "last_outcome": null
+        },
+        {
+          "stage": "paper-portfolio.close",
+          "cycle_id": "agent-paper-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "cycle",
+          "last_process_result": "exit_ok",
+          "last_started_at": "2026-09-14T13:39:00+08:00",
+          "last_terminal_at": "2026-09-14T13:40:01+08:00",
+          "started_sequence": 5,
+          "terminal_sequence": 6,
+          "error_code": null,
+          "exit_code": 0,
+          "last_outcome": "closed"
+        },
+        {
+          "stage": "paper-portfolio.finalize",
+          "cycle_id": "agent-paper-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "cycle",
+          "last_process_result": "exit_ok",
+          "last_started_at": "2026-09-14T13:50:00+08:00",
+          "last_terminal_at": "2026-09-14T13:50:01+08:00",
+          "started_sequence": 7,
+          "terminal_sequence": 8,
+          "error_code": null,
+          "exit_code": 0,
+          "last_outcome": "no_action"
+        },
+        {
+          "stage": "paper-portfolio.open",
+          "cycle_id": "agent-paper-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "cycle",
+          "last_process_result": "exit_ok",
+          "last_started_at": "2026-09-14T08:59:00+08:00",
+          "last_terminal_at": "2026-09-14T09:00:02+08:00",
+          "started_sequence": 1,
+          "terminal_sequence": 2,
+          "error_code": null,
+          "exit_code": 0,
+          "last_outcome": "opened"
+        },
+        {
+          "stage": "paper-portfolio.poll-risk",
+          "cycle_id": "agent-paper-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "cycle",
+          "last_process_result": "exit_ok",
+          "last_started_at": "2026-09-14T09:20:00+08:00",
+          "last_terminal_at": "2026-09-14T09:20:02+08:00",
+          "started_sequence": 3,
+          "terminal_sequence": 4,
+          "error_code": null,
+          "exit_code": 0,
+          "last_outcome": "risk_rejected"
+        },
+        {
+          "stage": "paper-portfolio.tick",
+          "cycle_id": "agent-paper-20260914",
+          "trading_date": "2026-09-14",
+          "date_basis": "cycle",
+          "last_process_result": "started_without_terminal",
+          "last_started_at": "2026-09-14T13:56:00+08:00",
+          "last_terminal_at": "2026-09-14T13:55:01+08:00",
+          "started_sequence": 11,
+          "terminal_sequence": 10,
+          "error_code": null,
+          "exit_code": 0,
+          "last_outcome": "unknown"
+        }
+      ]
+    },
+    "alerts": {
+      "status": "available",
+      "recorded_total": 1,
+      "resolution": "unknown",
+      "latest": [
+        {
+          "alert_id": "alert-001",
+          "severity": "critical",
+          "code": "runtime_failed_closed",
+          "created_at": "2026-09-14T09:00:00+08:00",
+          "occurred_at": "2026-09-14T08:59:00+08:00",
+          "release_id": null,
+          "schedule_id": null,
+          "delivery_status": "delivered",
+          "delivery_at": "2026-09-14T09:00:05+08:00"
+        }
+      ]
+    },
+    "cache": {
+      "state": "warm",
+      "runtime_tail_sequence": 10,
+      "operation_log_tail_sequence": 12,
+      "retained_bytes": 65462,
+      "budget_bytes": 50331648,
+      "equity_bytes": 151,
+      "equity_budget_bytes": 8388608,
+      "retained_bytes_per_trading_day": 56065,
+      "revalidation_passes": 0,
+      "last_revalidation_at": "2026-09-14T14:00:00+08:00"
+    },
+    "data_sources": {
+      "runtime_db": "available",
+      "operation_log": "available",
+      "missing_tables": []
+    }
+  },
+  "logs": {
+    "schema_version": 2,
+    "mode": "paper",
+    "generated_at": "2026-09-14T09:05:00+08:00",
+    "evidence_as_of": "2026-09-14T09:02:00+08:00",
+    "data_status": "partial",
+    "unknown_fields": [
+      "logs.completeness",
+      "logs.invalid_rows"
+    ],
+    "integrity": {
+      "chain": "unavailable",
+      "ledger": "unavailable",
+      "evidence_tail_sequence": null,
+      "untrusted_from_sequence": null,
+      "reason": null
+    },
+    "source": {
+      "status": "available",
+      "tail_sequence": 4
+    },
+    "completeness": "unknown",
+    "rows": [
+      {
+        "sequence": 4,
+        "event_id": null,
+        "mode": "paper",
+        "trading_date": "2026-09-14",
+        "date_basis": "cycle",
+        "cycle_id": "agent-paper-20260914",
+        "component": "runtime",
+        "stage": null,
+        "status": "failed",
+        "error_code": "action_failed",
+        "occurred_at": null,
+        "duration_ms": null,
+        "row_status": "invalid",
+        "invalid_fields": [
+          "event_id",
+          "stage",
+          "occurred_at",
+          "duration_ms"
+        ],
+        "details": null,
+        "details_status": "none",
+        "details_bytes": 2,
+        "details_dropped_keys": 0,
+        "details_redacted": false
+      },
+      {
+        "sequence": 3,
+        "event_id": "row-large",
+        "mode": "paper",
+        "trading_date": "2026-09-14",
+        "date_basis": "cycle",
+        "cycle_id": "agent-paper-20260914",
+        "component": "runtime",
+        "stage": "paper-portfolio.tick",
+        "status": "succeeded",
+        "error_code": null,
+        "occurred_at": "2026-09-14T09:02:00+08:00",
+        "duration_ms": 12,
+        "row_status": "valid",
+        "invalid_fields": [],
+        "details": null,
+        "details_status": "omitted_size",
+        "details_bytes": 16396,
+        "details_dropped_keys": 0,
+        "details_redacted": false
+      },
+      {
+        "sequence": 2,
+        "event_id": "row-invalid-json",
+        "mode": "paper",
+        "trading_date": "2026-09-14",
+        "date_basis": "cycle",
+        "cycle_id": "agent-paper-20260914",
+        "component": "runtime",
+        "stage": "paper-portfolio.tick",
+        "status": "succeeded",
+        "error_code": null,
+        "occurred_at": "2026-09-14T09:01:00+08:00",
+        "duration_ms": 12,
+        "row_status": "valid",
+        "invalid_fields": [],
+        "details": null,
+        "details_status": "invalid_json",
+        "details_bytes": 9,
+        "details_dropped_keys": 0,
+        "details_redacted": false
+      },
+      {
+        "sequence": 1,
+        "event_id": "equivalence-op-001",
+        "mode": "paper",
+        "trading_date": "2026-09-14",
+        "date_basis": "cycle",
+        "cycle_id": "agent-paper-20260914",
+        "component": "runtime",
+        "stage": "paper-portfolio.poll-risk",
+        "status": "succeeded",
+        "error_code": null,
+        "occurred_at": "2026-09-14T09:00:00+08:00",
+        "duration_ms": 0,
+        "row_status": "valid",
+        "invalid_fields": [],
+        "details": {
+          "exit_code": 0,
+          "read_attempt": 1
+        },
+        "details_status": "allowlisted",
+        "details_bytes": 48,
+        "details_dropped_keys": 1,
+        "details_redacted": false
+      }
+    ],
+    "next_before_sequence": 1,
+    "scan_truncated": false,
+    "mode_mismatch_rows": 0
   }
 }

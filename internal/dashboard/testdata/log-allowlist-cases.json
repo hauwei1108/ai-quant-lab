@@ -1,0 +1,254 @@
+{
+ "description": "Operation Log details allowlist cases: the Host uploader's sanitize_details without rationale, then the Dashboard's redaction and forbidden-key rules. Shared by internal/dashboard (TestLogDetailsAllowlist) and tests/cloud/test_dashboard_log_allowlist.py.",
+ "cases": [
+  {
+   "name": "allowlisted_values",
+   "details": {
+    "exit_code": 0,
+    "state": "filled",
+    "side": "Buy",
+    "quantity": 1,
+    "verified": true,
+    "phase": "premarket",
+    "position_effect": "Open",
+    "price_type": "LMT"
+   },
+   "want": {
+    "exit_code": 0,
+    "state": "filled",
+    "side": "Buy",
+    "quantity": 1,
+    "verified": true,
+    "phase": "premarket",
+    "position_effect": "Open",
+    "price_type": "LMT"
+   },
+   "dropped": 0,
+   "redacted": false
+  },
+  {
+   "name": "rationale_is_free_text",
+   "details": {
+    "rationale": "the agent thinks the trend holds",
+    "action": "enter"
+   },
+   "want": {
+    "action": "enter"
+   },
+   "dropped": 1,
+   "redacted": false
+  },
+  {
+   "name": "snapshot_failure_pair",
+   "details": {
+    "failure_stage": "orders_read",
+    "exception_type": "TimeoutError",
+    "failure_kind": "timeout",
+    "elapsed_ms": 1200,
+    "provider_code": 504
+   },
+   "want": {
+    "failure_stage": "orders_read",
+    "exception_type": "TimeoutError",
+    "failure_kind": "timeout",
+    "elapsed_ms": 1200,
+    "provider_code": 504
+   },
+   "dropped": 0,
+   "redacted": false
+  },
+  {
+   "name": "unpaired_failure_fields",
+   "details": {
+    "failure_stage": "provider_text",
+    "exception_type": "TimeoutError",
+    "failure_kind": "timeout",
+    "elapsed_ms": 1200,
+    "provider_code": 504
+   },
+   "want": {},
+   "dropped": 5,
+   "redacted": false
+  },
+  {
+   "name": "failure_kind_outside_its_set",
+   "details": {
+    "failure_stage": "account",
+    "exception_type": "AuthError",
+    "failure_kind": "PRIVATE",
+    "elapsed_ms": 150001,
+    "provider_code": 200
+   },
+   "want": {
+    "failure_stage": "account",
+    "exception_type": "AuthError"
+   },
+   "dropped": 3,
+   "redacted": false
+  },
+  {
+   "name": "integers_are_integers",
+   "details": {
+    "exit_code": 1.0,
+    "read_attempt": 3,
+    "position": -5,
+    "quantity": 101,
+    "input_tokens": 12
+   },
+   "want": {
+    "position": -5,
+    "input_tokens": 12
+   },
+   "dropped": 3,
+   "redacted": false
+  },
+  {
+   "name": "booleans_are_not_integers",
+   "details": {
+    "exit_code": true,
+    "filled": 1
+   },
+   "want": {},
+   "dropped": 2,
+   "redacted": false
+  },
+  {
+   "name": "tokens",
+   "details": {
+    "strategy_id": "Bad ID",
+    "reason": "ok_reason",
+    "client_order_id": "agent-paper-20260914-entry"
+   },
+   "want": {
+    "reason": "ok_reason",
+    "client_order_id": "agent-paper-20260914-entry"
+   },
+   "dropped": 1,
+   "redacted": false
+  },
+  {
+   "name": "hashes",
+   "details": {
+    "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "decision_sha256": "XYZ"
+   },
+   "want": {
+    "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "dropped": 1,
+   "redacted": false
+  },
+  {
+   "name": "contract_and_month",
+   "details": {
+    "contract": "TMF202610",
+    "delivery_month": "202610"
+   },
+   "want": {
+    "contract": "TMF202610",
+    "delivery_month": "202610"
+   },
+   "dropped": 0,
+   "redacted": false
+  },
+  {
+   "name": "lowercase_contract",
+   "details": {
+    "contract": "tmf202610",
+    "delivery_month": "2026-10"
+   },
+   "want": {},
+   "dropped": 2,
+   "redacted": false
+  },
+  {
+   "name": "timestamps",
+   "details": {
+    "observed_at": "2026-09-14T09:00:00+08:00",
+    "evaluated_at": "yesterday"
+   },
+   "want": {
+    "observed_at": "2026-09-14T09:00:00+08:00"
+   },
+   "dropped": 1,
+   "redacted": false
+  },
+  {
+   "name": "numbers",
+   "details": {
+    "maximum_planned_loss_twd": 4000.5,
+    "threshold_twd": -1,
+    "maximum_contracts": 2
+   },
+   "want": {
+    "maximum_planned_loss_twd": 4000.5,
+    "maximum_contracts": 2
+   },
+   "dropped": 1,
+   "redacted": false
+  },
+  {
+   "name": "redacted_secret",
+   "details": {
+    "session_token": "[REDACTED]",
+    "state": "filled"
+   },
+   "want": {
+    "state": "filled"
+   },
+   "dropped": 1,
+   "redacted": true
+  },
+  {
+   "name": "redacted_allowlisted_key",
+   "details": {
+    "state": "[REDACTED]"
+   },
+   "want": {},
+   "dropped": 1,
+   "redacted": true
+  },
+  {
+   "name": "nested_objects",
+   "details": {
+    "position": {
+     "contracts": 1
+    },
+    "broker": {
+     "account_id": "[REDACTED]"
+    },
+    "state": "filled"
+   },
+   "want": {
+    "state": "filled"
+   },
+   "dropped": 2,
+   "redacted": true
+  },
+  {
+   "name": "unknown_keys",
+   "details": {
+    "error": "broker said: PRIVATE",
+    "recipient": "owner@example.com",
+    "path": "/var/lib/aiql/runtime.sqlite3"
+   },
+   "want": {},
+   "dropped": 3,
+   "redacted": false
+  },
+  {
+   "name": "enum_values",
+   "details": {
+    "side": "Long",
+    "phase": "night",
+    "position_effect": "Reduce",
+    "price_type": "MKT"
+   },
+   "want": {
+    "price_type": "MKT"
+   },
+   "dropped": 3,
+   "redacted": false
+  }
+ ]
+}

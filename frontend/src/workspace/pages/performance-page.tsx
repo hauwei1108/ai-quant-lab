@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CumulativePnlChart } from "../../charts/cumulative-pnl-chart";
 import { hasKnownCumulative } from "../../charts/options/cumulative-pnl";
 import { recordedDays } from "../../charts/options/pnl-trend";
@@ -24,6 +24,12 @@ export function PerformancePage({ today, refreshNonce }: { today: string; refres
   const [range, setRange] = useState<HistoryRange>("all");
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
+  // The custom range starts on today once the server has confirmed it.
+  useEffect(() => {
+    if (!today) return;
+    setFrom((value) => value || today);
+    setTo((value) => value || today);
+  }, [today]);
   const state = usePerformanceData(range, from, to, refreshNonce);
   const data = state.data;
   const performance = data?.performance ?? null;

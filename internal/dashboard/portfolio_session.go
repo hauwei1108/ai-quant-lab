@@ -2,9 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -60,31 +57,13 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return unknown("review_binding")
 	}
 	if binding.ReleaseID == "" {
-		path := filepath.Join(filepath.Dir(r.runtimeDBPath), "agent-paper-runtime-context.json")
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 128*1024 {
+		current := r.contextCache.read(r.runtimeDBPath)
+		if !current.bound {
 			return unknown("active_program_binding")
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return unknown("active_program_binding")
-		}
-		raw, err := io.ReadAll(io.LimitReader(f, 128*1024+1))
-		_ = f.Close()
-		if err != nil || len(raw) > 128*1024 {
-			return unknown("active_program_binding")
-		}
-		var current struct {
-			Release string `json:"operational_release_id"`
-			Image   string `json:"exact_image_digest"`
-			Mode    string `json:"mode"`
-		}
-		if json.Unmarshal(raw, &current) != nil || !observedReleaseID.MatchString(current.Release) || current.Mode != "paper" {
-			return unknown("active_program_binding")
-		}
-		programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.Release+"-portfolio-program.json")
-		program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.Image, now)
-		if err != nil || program.OperationalReleaseID != current.Release {
+		programPath := filepath.Join(r.repositoryRoot, "workspace/automation/runtime-control/contexts", current.releaseID+"-portfolio-program.json")
+		program, err := agentpaperexecution.LoadActivePortfolioProgramContext(programPath, r.repositoryRoot, current.image, now)
+		if err != nil || program.OperationalReleaseID != current.releaseID {
 			return unknown("active_program_binding")
 		}
 		binding = opsruntime.PortfolioReviewBinding{ReleaseID: program.OperationalReleaseID, ProgramSHA256: program.SHA256(), Strategies: program.StrategyKeys()}

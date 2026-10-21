@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 )
 
 // The contract fixture is the read model the frontend validates
@@ -26,6 +28,10 @@ type dashboardContractFixture struct {
 	HistoricalTrades      json.RawMessage `json:"historical_trades"`
 	HistoricalStrategies  json.RawMessage `json:"historical_strategies"`
 	HistoricalOperations  json.RawMessage `json:"historical_operations"`
+	PortfolioPositions    json.RawMessage `json:"portfolio_positions"`
+	PortfolioEquity       json.RawMessage `json:"portfolio_equity"`
+	Status                json.RawMessage `json:"status"`
+	Logs                  json.RawMessage `json:"logs"`
 }
 
 func TestDashboardReadModelContractFixture(t *testing.T) {
@@ -53,6 +59,10 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	var trades HistoricalTradesResponse
 	var strategies HistoricalStrategiesResponse
 	var operations HistoricalOperationsResponse
+	var positions PortfolioPositionsResponse
+	var equity PortfolioEquityResponse
+	var status StatusResponse
+	var logs LogsResponse
 	sections := []struct {
 		name    string
 		payload json.RawMessage
@@ -63,6 +73,10 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 		{"historical_trades", fixture.HistoricalTrades, &trades},
 		{"historical_strategies", fixture.HistoricalStrategies, &strategies},
 		{"historical_operations", fixture.HistoricalOperations, &operations},
+		{"portfolio_positions", fixture.PortfolioPositions, &positions},
+		{"portfolio_equity", fixture.PortfolioEquity, &equity},
+		{"status", fixture.Status, &status},
+		{"logs", fixture.Logs, &logs},
 	}
 	seen := map[string]bool{}
 	for _, section := range sections {
@@ -134,6 +148,35 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	}
 	if trades.TotalRecords == nil || trades.UndatedRecords == nil || strategies.UnknownStrategyRecords == nil || operations.TotalRecords == nil {
 		t.Fatalf("history counts lost null-or-number contract")
+	}
+	if positions.Status != positionsHolding || len(positions.Positions) != 1 || positions.Positions[0].Lane != string(multidaypaper.MultiDayLane) || positions.Positions[0].UnrealizedPNLTWD == nil {
+		t.Fatalf("the positions fixture must hold one multi-day lot: %+v", positions)
+	}
+	gaps := 0
+	for _, point := range equity.Points {
+		if point.Kind == equityKindGap {
+			gaps++
+		}
+	}
+	if gaps != 2 || equity.Summary.EndStatus != equityEndStale || equity.Summary.MissedGapCount != 2 || equity.Points[len(equity.Points)-1].Kind != equityKindGap {
+		t.Fatalf("the equity fixture must hold one missed gap and one trailing gap: %+v", equity.Summary)
+	}
+	if status.Clock.CurrentTradingDate == nil || len(status.Commands.Items) == 0 || len(status.Alerts.Latest) == 0 {
+		t.Fatalf("status fixture %+v", status.Clock)
+	}
+	for _, field := range statusPermanentUnknowns {
+		if !contains(status.UnknownFields, field) {
+			t.Fatalf("the status fixture lacks the permanent unknown field %s", field)
+		}
+	}
+	details := map[string]bool{}
+	invalidRow := false
+	for _, row := range logs.Rows {
+		details[row.DetailsStatus] = true
+		invalidRow = invalidRow || row.RowStatus == "invalid" && len(row.InvalidFields) > 0
+	}
+	if !details["allowlisted"] || !details["invalid_json"] || !details["omitted_size"] || !invalidRow {
+		t.Fatalf("the logs fixture must hold allowlisted, invalid_json, omitted_size and invalid rows: %+v", details)
 	}
 }
 

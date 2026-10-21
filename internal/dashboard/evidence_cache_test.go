@@ -36,7 +36,7 @@ func cacheEquivalenceTargets(full bool) []string {
 	if full {
 		queries = historyEquivalenceQueries()
 	}
-	targets := []string{"/history/bounds", "/history/day", "/today", "/timeline"}
+	targets := []string{"/history/bounds", "/history/day", "/today", "/timeline", "/portfolio/positions", "/portfolio/equity", "/portfolio/equity?range=7d&max_points=50"}
 	for _, query := range queries {
 		for _, route := range []string{"performance", "trades", "strategies", "operations"} {
 			targets = append(targets, "/history/"+route+"?"+query)
@@ -331,6 +331,10 @@ func runtimeGenerationDiff(a, b *runtimeGeneration) string {
 		return "strategy contributions"
 	case !reflect.DeepEqual(ownerlessPortfolio(a.portfolio), ownerlessPortfolio(b.portfolio)):
 		return "portfolio projection"
+	case !reflect.DeepEqual(equityDump(&a.ledger.equity), equityDump(&b.ledger.equity)) || a.ledger.equity.exposedSince != b.ledger.equity.exposedSince || a.ledger.bookSeq != b.ledger.bookSeq:
+		return "equity series"
+	case !reflect.DeepEqual(a.facts, b.facts):
+		return "status facts"
 	case a.accounted != b.accounted:
 		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
 	}
@@ -355,6 +359,8 @@ func operationGenerationDiff(a, b *operationGeneration) string {
 		return "cycle dates"
 	case !reflect.DeepEqual(a.observed, b.observed):
 		return "observed dates"
+	case !reflect.DeepEqual(a.commands, b.commands):
+		return "command stages"
 	case a.accounted != b.accounted:
 		return fmt.Sprintf("accounted bytes %d / %d", a.accounted, b.accounted)
 	}
@@ -1606,7 +1612,7 @@ func benchmarkCachedReader(b *testing.B, chain *benchmarkChain) *Reader {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { reader.Close() })
-	if _, _, _, err = reader.cache.acquireRuntime(context.Background(), reader, "", false); err != nil {
+	if _, _, _, err = reader.cache.acquireRuntime(context.Background(), reader, "", acquireForRequest); err != nil {
 		b.Fatal(err)
 	}
 	return reader
@@ -1620,7 +1626,7 @@ func BenchmarkProbeUnchanged(b *testing.B) {
 			reader := benchmarkCachedReader(b, newBenchmarkChain(b, rows))
 			ctx := context.Background()
 			for b.Loop() {
-				if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
+				if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", acquireForRequest); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -1642,7 +1648,7 @@ func BenchmarkDeltaOneMinute(b *testing.B) {
 		b.StopTimer()
 		chain.append(b, 3)
 		b.StartTimer()
-		if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", false); err != nil {
+		if _, _, _, err := reader.cache.acquireRuntime(ctx, reader, "", acquireForRequest); err != nil {
 			b.Fatal(err)
 		}
 	}

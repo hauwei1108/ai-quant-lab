@@ -5,9 +5,10 @@ import { boxOf, expect, gridColumns, nav, navLink, noHorizontalScroll, noPageScr
 
 test("history routes request only their own data", async ({ page }) => {
   const paths: string[] = [];
+  // The shell's clock (/api/status) is read on every route; a page reads only its own data.
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/")) paths.push(path);
+    if (path.startsWith("/api/") && path !== "/api/status") paths.push(path);
   });
   // Performance lists the period's closed trades; the trades page reads the selected trade's
   // day for its stop and orders.
@@ -105,9 +106,12 @@ test("the shell keeps the Simulation badge, refresh and the account menu on ever
 test("the minute tick and the refresh button reload only the active route's data", async ({ page }) => {
   await page.clock.install();
   const paths: string[] = [];
+  const clockReads: string[] = [];
+  // Besides the page's data, the shell reads its clock (/api/status) on the tick and on ↻.
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/")) paths.push(path);
+    if (path === "/api/status") clockReads.push(path);
+    else if (path.startsWith("/api/")) paths.push(path);
   });
   await page.goto("/?scenario=completed#/trades");
   await expect(page.locator("#page-trades #notice")).toContainText("頁面讀取");
@@ -117,10 +121,12 @@ test("the minute tick and the refresh button reload only the active route's data
   // The trades and the selected trade's day, nothing else.
   const both = () => Promise.all(["/api/history/trades", "/api/history/day"].map(path => page.waitForResponse(response => new URL(response.url()).pathname === path)));
   paths.length = 0;
+  clockReads.length = 0;
   let reloaded = both();
   await page.clock.fastForward(60_000);
   await reloaded;
   expect([...new Set(paths)].sort()).toEqual(["/api/history/day", "/api/history/trades"]);
+  expect(clockReads.length).toBeGreaterThan(0);
 
   paths.length = 0;
   reloaded = both();
@@ -128,7 +134,7 @@ test("the minute tick and the refresh button reload only the active route's data
   await reloaded;
   expect([...new Set(paths)].sort()).toEqual(["/api/history/day", "/api/history/trades"]);
 
-  // Settings has nothing to read: no tick and no refresh button request anything.
+  // Settings has nothing to read: the tick and the disabled refresh button request no page data.
   await openSettings(page);
   await expect(page.locator("#refresh")).toBeDisabled();
   paths.length = 0;

@@ -67,7 +67,13 @@ var (
 	errOperationLogUnavailable = errors.New("dashboard operation log unavailable")
 	// errWarmingSkipped: warming does not build a private generation.
 	errWarmingSkipped = errors.New("dashboard evidence warm-up skipped without append-only triggers")
-	errEvidencePanic  = errors.New("dashboard evidence cache work panicked")
+	// errStatusNoBuild: /api/status does not start a cold or private build;
+	// it reports the cache state instead.
+	errStatusNoBuild = errors.New("dashboard status does not build evidence")
+	// errStatusRebuild: the current generation differs from the store in a
+	// way only a cold build resolves, so status must not report it either.
+	errStatusRebuild = errors.New("dashboard evidence generation needs a cold build")
+	errEvidencePanic = errors.New("dashboard evidence cache work panicked")
 )
 
 const (
@@ -78,6 +84,17 @@ const (
 	revalidationOperationChunkRows = 50000
 	revalidationInterval           = time.Minute
 	evidenceAcquireAttempts        = 8
+)
+
+// acquirePurpose is why a generation is acquired: a request may build
+// anything, the warm-up builds only shared generations, and /api/status only
+// reuses a generation or appends to it.
+type acquirePurpose int
+
+const (
+	acquireForRequest acquirePurpose = iota
+	acquireForWarming
+	acquireForStatus
 )
 
 type evidenceCache struct {
@@ -336,7 +353,7 @@ type runtimeCache struct {
 // caller calls once it no longer uses the generation. Without the append-only
 // triggers the request builds a private generation from every row instead
 // and nothing is kept; warming skips that case.
-func (c *evidenceCache) acquireRuntime(ctx context.Context, r *Reader, tradingDate string, warming bool) (*runtimeGeneration, mutableEvidence, func(), error) {
+func (c *evidenceCache) acquireRuntime(ctx context.Context, r *Reader, tradingDate string, purpose acquirePurpose) (*runtimeGeneration, mutableEvidence, func(), error) {
 	slot := &c.runtime
 	for attempt := 0; attempt < evidenceAcquireAttempts; attempt++ {
 		if err := slot.waitIdle(ctx); err != nil {
@@ -371,8 +388,11 @@ func (c *evidenceCache) acquireRuntime(ctx context.Context, r *Reader, tradingDa
 				c.logf("dashboard evidence cache bypassed: runtime_events append-only triggers missing or changed")
 				continue
 			}
-			if warming {
+			switch purpose {
+			case acquireForWarming:
 				return nil, mutableEvidence{}, nil, errWarmingSkipped
+			case acquireForStatus:
+				return nil, mutableEvidence{}, nil, errStatusNoBuild
 			}
 			gen, done, err := c.privateRuntime(ctx, r, probe.sourceProbe)
 			switch {
@@ -393,6 +413,12 @@ func (c *evidenceCache) acquireRuntime(ctx context.Context, r *Reader, tradingDa
 				continue
 			}
 			return base, probe.mutable, func() {}, nil
+		}
+		if decision == coldBuild && purpose == acquireForStatus {
+			if base != nil {
+				return nil, mutableEvidence{}, nil, errStatusRebuild
+			}
+			return nil, mutableEvidence{}, nil, errStatusNoBuild
 		}
 		if decision == coldBuild && base != nil {
 			if slot.retire(base) {
@@ -559,11 +585,11 @@ type operationCache struct {
 // never empty, as in the full read. A generation over its budget, a panic, a
 // closed Reader, a log that kept changing or the end of the request fails the
 // request instead: those are not states of the log.
-func (c *evidenceCache) historyOperations(ctx context.Context, r *Reader, warming bool) (*operationGeneration, []string, func(), error) {
+func (c *evidenceCache) historyOperations(ctx context.Context, r *Reader, purpose acquirePurpose) (*operationGeneration, []string, func(), error) {
 	if r.opLog == nil {
 		return nil, []string{}, func() {}, nil
 	}
-	gen, done, err := c.acquireOperations(ctx, r, warming)
+	gen, done, err := c.acquireOperations(ctx, r, purpose)
 	switch {
 	case err == nil:
 		return gen, gen.warned.list(), done, nil
@@ -575,7 +601,7 @@ func (c *evidenceCache) historyOperations(ctx context.Context, r *Reader, warmin
 	return nil, nil, nil, fmt.Errorf("%w: operation log: %v", ErrDatabaseUnavailable, err)
 }
 
-func (c *evidenceCache) acquireOperations(ctx context.Context, r *Reader, warming bool) (*operationGeneration, func(), error) {
+func (c *evidenceCache) acquireOperations(ctx context.Context, r *Reader, purpose acquirePurpose) (*operationGeneration, func(), error) {
 	slot := &c.operations
 	for attempt := 0; attempt < evidenceAcquireAttempts; attempt++ {
 		if err := slot.waitIdle(ctx); err != nil {
@@ -620,8 +646,11 @@ func (c *evidenceCache) acquireOperations(ctx context.Context, r *Reader, warmin
 				c.logf("dashboard evidence cache bypassed: operation_log_events append-only triggers missing or changed")
 				continue
 			}
-			if warming {
+			switch purpose {
+			case acquireForWarming:
 				return nil, nil, errWarmingSkipped
+			case acquireForStatus:
+				return nil, nil, errStatusNoBuild
 			}
 			gen, done, err := c.privateOperations(ctx, r, probe, db)
 			switch {
@@ -639,6 +668,12 @@ func (c *evidenceCache) acquireOperations(ctx context.Context, r *Reader, warmin
 				continue
 			}
 			return base, func() {}, nil
+		}
+		if decision == coldBuild && purpose == acquireForStatus {
+			if base != nil {
+				return nil, nil, errStatusRebuild
+			}
+			return nil, nil, errStatusNoBuild
 		}
 		if decision == coldBuild && base != nil {
 			if slot.retire(base) {
@@ -901,12 +936,12 @@ func (r *Reader) warm() {
 	r.warmed = warmed
 	if !r.background.run(func(ctx context.Context) {
 		defer close(warmed)
-		_, _, done, err := r.cache.acquireRuntime(ctx, r, "", true)
+		_, _, done, err := r.cache.acquireRuntime(ctx, r, "", acquireForWarming)
 		if err != nil {
 			return
 		}
 		done()
-		if _, _, done, err = r.cache.historyOperations(ctx, r, true); err == nil {
+		if _, _, done, err = r.cache.historyOperations(ctx, r, acquireForWarming); err == nil {
 			done()
 		}
 	}) {

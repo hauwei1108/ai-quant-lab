@@ -122,6 +122,12 @@ type ledgerFold struct {
 	trips          []roundTrip
 	actions        []ledgerAction
 	ring           snapshotRing
+	// bookSeq is the latest trusted row that changed the lots (the first
+	// row, an open or a close): an account snapshot recorded before it
+	// priced another book.
+	bookSeq int64
+	// equity is the model account's equity series (equity_series.go).
+	equity equitySeries
 }
 
 // emptyLedgerFold is the fold of no rows.
@@ -141,6 +147,16 @@ func (f *ledgerFold) untrustedOn(date string) bool {
 	return f.cut.cycleDay == "" || date >= f.cut.cycleDay
 }
 
+// markSnapshot is the latest verified account recorded at or after the last
+// change of the book, or nil: an older one priced another set of lots.
+func (f *ledgerFold) markSnapshot() *multidaypaper.AccountSnapshot {
+	if f == nil || f.latestSnapshot == nil || f.latestSnapshot.seq < f.bookSeq {
+		return nil
+	}
+	account := f.latestSnapshot.account
+	return &account
+}
+
 // latestState is the latest trusted ledger (zero without trusted rows).
 func (f *ledgerFold) latestState() (opsruntime.PortfolioLedger, bool) {
 	if f == nil || f.latest == nil {
@@ -155,8 +171,10 @@ type ledgerFoldBuilder struct {
 	days  cowMap[string, *ledgerDay]
 	marks cowMap[string, int64]
 	opens cowMap[lotKey, openMeta]
-	// bytes is the accounted size of what the builder retained.
-	bytes int64
+	// bytes is the accounted size of what the builder retained, apart from
+	// the equity series, which has a budget of its own.
+	bytes  int64
+	equity equityBuilder
 }
 
 func newLedgerFoldBuilder(base *ledgerFold, owner uint64) *ledgerFoldBuilder {
@@ -164,8 +182,10 @@ func newLedgerFoldBuilder(base *ledgerFold, owner uint64) *ledgerFoldBuilder {
 	if base == nil {
 		builder.days, builder.marks, builder.opens = newCowMap[string, *ledgerDay](), newCowMap[string, int64](), newCowMap[lotKey, openMeta]()
 		builder.bytes = ledgerFoldBaseBytes
+		builder.equity = newEquityBuilder(nil)
 		return builder
 	}
+	builder.equity = newEquityBuilder(&base.equity)
 	builder.fold = *base
 	builder.fold.trips = base.trips[:len(base.trips):len(base.trips)]
 	builder.fold.actions = base.actions[:len(base.actions):len(base.actions)]
@@ -278,6 +298,11 @@ func (b *ledgerFoldBuilder) apply(prev *trustedLedger, event *runtimeEvent, payl
 		b.fold.actions = append(b.fold.actions, ledgerAction{seq: event.sequence, at: event.createdAt, cycleID: event.cycleID, reason: payload.Reason})
 		b.bytes += ledgerActionBytes + int64(len(event.cycleID))
 	}
+	switch payload.Reason {
+	case "initial_reconciliation", "confirmed_open", "confirmed_close":
+		b.fold.bookSeq = event.sequence
+	}
+	b.equity.addRow(previous, recorded, input, event.createdAt, date)
 	b.fold.latest = &ledgerLatest{seq: event.sequence, revision: recorded.Revision, cycleID: event.cycleID, releaseID: event.releaseID, createdAt: event.createdAt, ledger: recorded}
 	if account := portfolioTransitionAccount(payload); account != nil && account.EquityVerified && account.Reconciled {
 		b.fold.latestSnapshot = &ledgerSnapshotRef{seq: event.sequence, account: *account}
@@ -303,6 +328,7 @@ func (b *ledgerFoldBuilder) publish() *ledgerFold {
 	fold.trips = slices.Clip(b.fold.trips)
 	fold.actions = slices.Clip(b.fold.actions)
 	fold.ring = b.fold.ring.clone()
+	fold.equity = b.equity.publish()
 	return &fold
 }
 

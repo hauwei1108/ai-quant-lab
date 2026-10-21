@@ -107,7 +107,9 @@ type runtimeGeneration struct {
 	// declares (the dating rule for observation trades without a Portfolio
 	// cycle id).
 	dayResults map[string]string
-	accounted  int64
+	// facts are the status facts of the verified rows (status_facts.go).
+	facts     runtimeFacts
+	accounted int64
 	// backing holds the same arrays as index, records and strategies at full
 	// capacity, for the next builder of this lineage (the only writer).
 	backing runtimeBacking
@@ -196,6 +198,7 @@ type runtimeBuilder struct {
 	portfolio  *portfolioProjectionBuilder
 	ledger     *ledgerFoldBuilder
 	dayResults cowMap[string, string]
+	facts      runtimeFacts
 	accounted  int64
 	budget     int64
 }
@@ -216,7 +219,7 @@ func continueRuntimeBuilder(base *runtimeGeneration, budget int64) *runtimeBuild
 		index: base.backing.index[:len(base.index)], records: base.backing.records[:len(base.records)], strategies: base.backing.strategies[:len(base.strategies)],
 		days: sharedCowMap(base.days), observed: sharedCowMap(base.observed), reports: sharedCowMap(base.reports),
 		portfolio: newPortfolioProjectionBuilder(base.portfolio, owner), ledger: newLedgerFoldBuilder(base.ledger, owner), dayResults: sharedCowMap(base.dayResults),
-		accounted: base.accounted, budget: budget}
+		facts: base.facts, accounted: base.accounted, budget: budget}
 }
 
 // day returns the builder's own copy of a date's entry, creating it.
@@ -375,6 +378,9 @@ func (b *runtimeBuilder) addRecord(event *runtimeEvent, projection *eventProject
 		}
 		b.dayResults.set(cycleID, date)
 	}
+	if b.chain.valid {
+		b.accounted += b.facts.add(event)
+	}
 }
 
 // dayResultDeclaration is the trading date an agent day result declares for
@@ -399,7 +405,7 @@ func (b *runtimeBuilder) generation(key generationKey, id, lineage uint64) *runt
 		key: key, id: id, lineage: lineage, chain: b.chain,
 		index: slices.Clip(b.index), records: slices.Clip(b.records), strategies: slices.Clip(b.strategies),
 		days: b.days.publish(), observed: b.observed.publish(), reports: b.reports.publish(),
-		portfolio: b.portfolio.projection(), ledger: b.ledger.publish(), dayResults: b.dayResults.publish(), accounted: b.accounted,
+		portfolio: b.portfolio.projection(), ledger: b.ledger.publish(), dayResults: b.dayResults.publish(), facts: b.facts.clip(), accounted: b.accounted,
 		backing: runtimeBacking{index: b.index, records: b.records, strategies: b.strategies},
 	}
 }
@@ -419,7 +425,9 @@ type operationGeneration struct {
 	strategies map[string]strategyIdentity
 	cycleDates map[string]string
 	observed   map[string]bool
-	accounted  int64
+	// commands are the command stage folds (status_facts.go).
+	commands  map[string]commandFold
+	accounted int64
 	// emptyBacking is empty at full capacity, for the next builder.
 	emptyBacking []operationEvent
 }
@@ -499,6 +507,7 @@ type operationBuilder struct {
 	strategies cowMap[string, strategyIdentity]
 	cycleDates cowMap[string, string]
 	observed   cowMap[string, bool]
+	commands   cowMap[string, commandFold]
 	accounted  int64
 	budget     int64
 }
@@ -506,14 +515,14 @@ type operationBuilder struct {
 func newOperationBuilder(budget int64) *operationBuilder {
 	return &operationBuilder{owner: nextBuilderStamp(), groups: newCowMap[string, *operationGroup](), days: newCowMap[string, *operationDay](),
 		strategies: newCowMap[string, strategyIdentity](), cycleDates: newCowMap[string, string](), observed: newCowMap[string, bool](),
-		accounted: operationGenerationBaseBytes, budget: budget}
+		commands: newCowMap[string, commandFold](), accounted: operationGenerationBaseBytes, budget: budget}
 }
 
 func continueOperationBuilder(base *operationGeneration, budget int64) *operationBuilder {
 	return &operationBuilder{owner: nextBuilderStamp(), rows: base.rows, warned: base.warned,
 		groups: sharedCowMap(base.groups), days: sharedCowMap(base.days), empty: base.emptyBacking[:len(base.empty)],
 		strategies: sharedCowMap(base.strategies), cycleDates: sharedCowMap(base.cycleDates), observed: sharedCowMap(base.observed),
-		accounted: base.accounted, budget: budget}
+		commands: sharedCowMap(base.commands), accounted: base.accounted, budget: budget}
 }
 
 func (b *operationBuilder) group(tradingDate string) *operationGroup {
@@ -569,6 +578,7 @@ func (b *operationBuilder) add(row operationRow) error {
 	if event.stage == paperDaySessionStage {
 		group.sessionRows++
 	}
+	b.accounted += addCommand(&b.commands, &event)
 	date := operationEventDate(event)
 	if date != "" {
 		day := b.day(date)
@@ -626,7 +636,7 @@ func (b *operationBuilder) generation(key generationKey, id, lineage uint64) *op
 		key: key, id: id, lineage: lineage, rows: b.rows, warned: b.warned,
 		groups: b.groups.publish(), days: b.days.publish(), empty: slices.Clip(b.empty),
 		strategies: b.strategies.publish(), cycleDates: b.cycleDates.publish(), observed: b.observed.publish(),
-		accounted: b.accounted, emptyBacking: b.empty,
+		commands: b.commands.publish(), accounted: b.accounted, emptyBacking: b.empty,
 	}
 }
 
