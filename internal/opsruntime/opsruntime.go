@@ -904,6 +904,18 @@ var ErrEventChainInvalid = errors.New("runtime event chain is invalid")
 // verification, or a store that cannot be read all refuse. The store is opened
 // read-only, so the check writes no mark and cannot mask a later finding.
 // Cancel, close, reconcile, snapshot and recovery paths never call it.
+// EvidenceRefusalCode names why an entry guard refused new risk:
+// runtime_evidence_invalid when the chain is recorded or verified invalid,
+// runtime_evidence_unverified when the verification itself could not run
+// (the database is unreadable). Both refuse; the Portfolio terminal and the
+// Trial Operation Log use the same code for the same cause.
+func EvidenceRefusalCode(err error) string {
+	if errors.Is(err, ErrEventChainInvalid) {
+		return "runtime_evidence_invalid"
+	}
+	return "runtime_evidence_unverified"
+}
+
 func RequireVerifiedEvidence(ctx context.Context, dbPath string) error {
 	store, err := OpenReadOnly(ctx, dbPath)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,5 +224,14 @@ func TestATruncationBehindTheMarkStaysInvalidWhenTheRecordCannotBeWritten(t *tes
 	}
 	if mark, found, readErr := ReadChainMark(dbPath); readErr != nil || !found || !mark.Invalid || !strings.Contains(mark.Reason, "verified row 2") {
 		t.Fatalf("record=%+v found=%v err=%v", mark, found, readErr)
+	}
+}
+
+func TestEvidenceRefusalCodeSeparatesInvalidEvidenceFromAnUnverifiableStore(t *testing.T) {
+	if code := EvidenceRefusalCode(fmt.Errorf("entry: %w", ErrEventChainInvalid)); code != "runtime_evidence_invalid" {
+		t.Fatalf("invalid chain: %s", code)
+	}
+	if code := EvidenceRefusalCode(errors.New("unable to open database file")); code != "runtime_evidence_unverified" {
+		t.Fatalf("unreadable store: %s", code)
 	}
 }

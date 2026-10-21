@@ -369,6 +369,23 @@ wait_healthy() {
 # Watchdog-only repair of the already-approved Paper runtime. It never goes
 # through a release, never changes the image and does nothing unless the
 # existing container already runs exactly paper.current; anything else is left
+
+# A socket file alone proves nothing: the gateway removes a stale file only
+# when it starts again and leaves it behind when it exits, so only a connect
+# shows a listener. python3 is the gateway's own interpreter on the Host.
+broker_listening() {
+  test -S "$BROKER_SOCKET" || return 1
+  python3 -c 'import socket, sys
+probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+probe.settimeout(1)
+try:
+    probe.connect(sys.argv[1])
+except OSError:
+    sys.exit(1)
+finally:
+    probe.close()' "$BROKER_SOCKET"
+}
+
 # to the PaperContainerHealthy alarm. The caller holds the control lock and
 # has refused an existing Recovery Gate.
 heal_paper() {
@@ -412,19 +429,25 @@ heal_paper() {
   # removes the record. Restarting the container cannot repair it and would
   # only interrupt those reduce-only paths, and the watchdog calls heal every
   # five minutes while the check stays red, so heal only repairs a Host Broker
-  # that is actually down (every reduce-only path needs it) and waits for its
-  # socket before it lets the next tick go.
+  # that is actually down (every reduce-only path needs it) and waits, with a
+  # bound, until a connect to its socket succeeds before it lets the next
+  # tick go; a stale socket file is not a listener.
   if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
-    if ! systemctl is-active --quiet aiql-host-broker.service || ! test -S "$BROKER_SOCKET"; then
+    if ! systemctl is-active --quiet aiql-host-broker.service || ! broker_listening; then
       systemctl restart aiql-host-broker.service
       waited=0
-      until test -S "$BROKER_SOCKET" || test "$waited" -ge "$BROKER_SOCKET_WAIT_SECONDS"; do
+      until broker_listening; do
+        if test "$waited" -ge "$BROKER_SOCKET_WAIT_SECONDS"; then
+          echo "Paper evidence is recorded invalid; the Host Broker was restarted but is not listening after ${BROKER_SOCKET_WAIT_SECONDS}s, the container is left running for risk reduction" >&2
+          exec 8>&-
+          return 0
+        fi
         sleep 1
         waited=$((waited + 1))
       done
-      echo "Paper evidence is recorded invalid; the Host Broker was restarted and the container is left running for risk reduction" >&2
+      echo "Paper evidence is recorded invalid; the Host Broker was restarted and is listening, the container is left running for risk reduction" >&2
     else
-      echo "Paper evidence is recorded invalid and the Host Broker is healthy; nothing for heal to restart" >&2
+      echo "Paper evidence is recorded invalid and the Host Broker is listening; nothing for heal to restart" >&2
     fi
     exec 8>&-
     return 0

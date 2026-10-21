@@ -30,7 +30,7 @@ var runtimeNow = time.Now
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-// loadPaperDayPlan keeps the fixed daily plan as the default.  A caller can
+// loadPaperDayPlan uses the installed daily plan as the default.  A caller can
 // only obtain the separate Trial plan by presenting a currently valid,
 // exact-image Trial Context; an arbitrary CLI flag cannot select it.
 func loadPaperDayPlan(repositoryRoot, taskContextPath, runningImageDigest string, now time.Time) (paperday.Plan, string, error) {

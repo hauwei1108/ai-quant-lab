@@ -143,7 +143,7 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	// New risk requires the evidence chain verified now; cancel, close,
 	// reconcile, snapshot and recovery never run this check.
 	if err = opsruntime.RequireVerifiedEvidence(ctx, config.DBPath); err != nil {
-		return nil, notSubmitted("runtime_evidence_invalid", err)
+		return nil, notSubmitted(opsruntime.EvidenceRefusalCode(err), err)
 	}
 	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {

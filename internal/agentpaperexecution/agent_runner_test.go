@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -227,6 +228,27 @@ func TestPerformAgentEODSafetyAcceptsSnapshotCapturedAfterInvocationStart(t *tes
 	}
 	if !result.Reconciled || result.WasOpen || result.Flattened {
 		t.Fatalf("unexpected safety result: %+v", result)
+	}
+}
+
+// The no-Context failure safety builds its Broker from this identity; an empty
+// or malformed value would silently disable the only flatten path that works
+// after recovery removed the Context.
+func TestContextUnavailableIdentityIsAcceptedByTheBrokerAndRisk(t *testing.T) {
+	// tools/broker/bin/broker.py accepts an execution owner matching this rule.
+	if owner := regexp.MustCompile(`^[A-Za-z0-9._:-]{1,127}$`); !owner.MatchString(contextUnavailableTaskID) {
+		t.Fatalf("task id %q is not a Broker execution owner", contextUnavailableTaskID)
+	}
+	if contextUnavailableStrategyID == "" || contextUnavailableStrategyVersion == "" || contextUnavailableStrategyStage != "paper" {
+		t.Fatalf("strategy identity %q@%q stage %q", contextUnavailableStrategyID, contextUnavailableStrategyVersion, contextUnavailableStrategyStage)
+	}
+	root := t.TempDir()
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260824", TaskID: contextUnavailableTaskID, HostTool: &fakeHostTool{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if broker.ExecutionTaskID() != contextUnavailableTaskID {
+		t.Fatalf("task id=%q", broker.ExecutionTaskID())
 	}
 }
 

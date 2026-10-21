@@ -10,7 +10,7 @@ import (
 
 // ExecutionProfile concentrates the Paper-day choices that vary by an already
 // validated Context. Runtime callers use its Plan and Prompt instead of
-// learning whether the Context was fixed daily Paper or a one-day Trial.
+// learning whether the Context is the daily selection or a one-day Trial.
 type ExecutionProfile struct {
 	plan       Plan
 	planSHA    string

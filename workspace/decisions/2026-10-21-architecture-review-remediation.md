@@ -84,3 +84,12 @@ live_effect: none
 - 紀錄存在時 heal 原本每五分鐘無條件重啟 Host Broker（HEALTHCHECK 持續紅燈時 watchdog 每五分鐘呼叫 heal），會不斷打斷降低風險的 Broker 連線。改為只在 `aiql-host-broker.service` 不是 active 或 `/run/aiql-broker/broker.sock` 不存在時重啟，並在釋放 tick 鎖前有上限（20 秒）地等 socket 出現。
 - Trial 進場的 Operation Log 原本不分原因一律記 `runtime_evidence_invalid`；現在只有錯誤包著 `opsruntime.ErrEventChainInvalid` 才記它，驗證本身做不了（資料庫打不開）記 `runtime_evidence_unverified`，兩者都拒絕進場。session 的接線抽成 `sessionEntryGuard` 並有單元測試。
 - 第四輪對 Trial 的描述「回 `runtime_evidence_invalid` 的未送單終態」不精確：Trial 進場被拒時是不送單、session 以錯誤結束，由 Host 既有規則標記不安全並暫停，不是 Portfolio 那種未送單終態。`.claude/rules/paper-runtime.md` 已改寫。
+
+## 更正（2026-10-21，B1 第五輪與 B7 follow-up 的 safety-reviewer 審查後）
+
+- 第五輪寫 heal「有上限地等 socket 出現」，但 gateway 只在啟動時 unlink socket 檔、退出時不刪，unit 停掉後殘留的檔會讓 `test -S` 立刻成立，等待在第一輪就結束。現在 heal 以實際 connect（`broker_listening`，用主機上 gateway 自己的 python3）判斷 Broker 是否在監聽：重啟條件與等待迴圈都用它，最多等 `BROKER_SOCKET_WAIT_SECONDS`（20 秒），等不到也放開 tick 鎖並在 log 寫明 Broker 仍未監聽。測試補上「unit 停掉且 socket 檔殘留」、「重啟後 listener 出現」兩種情況。
+- 規則文字原本把 mark 一律寫成快取。紀錄寫不進去而 mark 所指的列缺失或被改時，mark 是唯一的證人，Owner 修復資料前不得刪它；`.claude/rules/paper-runtime.md` 已補明。
+- Portfolio 的 `paper-portfolio open`／`open-daily` 原本不分原因一律記 `runtime_evidence_invalid`；現在與 Trial 共用 `opsruntime.EvidenceRefusalCode`：錯誤包著 `ErrEventChainInvalid` 記 `runtime_evidence_invalid`，驗證做不了記 `runtime_evidence_unverified`，兩者都是未送單終態。
+- 審查留下的窄窗口另開 issue：#125（紀錄寫不進去時 `serve` 退出形成重啟迴圈，可能擋住 `docker exec` 的歸零）、#126（mark 寫入沒有 compare-and-swap、hash 不符刪 mark 後的第二次截斷、heal 看不出卡住但仍在監聽的 gateway、gateway 退出不 unlink socket）。本批不處理。
+- a5da661 的 commit message 說「沒有活動 Context 的舊映像回報 fixed plan 時 Host 檢查會 fail closed」，這個情境到不了：`paper-control plan` 沒有有效的 daily Context 就回 `active_binding_invalid`，有的話一律輸出 3.0.0 plan，所以刪掉 fixed 分支只是防禦性收緊，Host 的六個 `plan()` 呼叫點行為不變。commit message 不改寫（歷史只在 Git），以本段為準。
+- 無 Context failure-safety 的 Broker 身分 `contextUnavailableTaskID` 補上測試（非空、符合 Broker owner 規則、`NewShioajiBroker` 接受）；`cmd/quant-cloud-runtime/main.go` 與 `internal/paperday/profile.go` 兩處仍提到 fixed lane 的註解已改。
