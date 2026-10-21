@@ -212,6 +212,7 @@ const (
 	contextUnavailableStrategyID      = "context-unavailable-risk-reducing-close"
 	contextUnavailableStrategyVersion = "0.0.0"
 	contextUnavailableStrategyStage   = "paper"
+	contextUnavailableTaskID          = "context-unavailable-risk-reducing-close"
 )
 
 // performBoundAgentEODSafetyActions uses a valid Context for identity when
@@ -223,7 +224,7 @@ const (
 // exposure.
 func performBoundAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
 	contextValue, _, contextErr := agentpaper.LoadExecutionContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	taskID := "tmf-agent-paper-canary-operational-release"
+	taskID := contextUnavailableTaskID
 	if contextErr == nil {
 		taskID = contextValue.TaskID()
 	}

@@ -67,6 +67,10 @@ func TestPlanCannotGrantLiveSwitchingOrMoreRisk(t *testing.T) {
 		"switch":               func(value *Plan) { value.Limits.MaximumSwitchesPerDay = 1 },
 		"late_primary_flatten": func(value *Plan) { value.Phases.Close.PrimaryFlattenAt = ClockTime{Hour: 13, Minute: 45} },
 		"late_safety_flatten":  func(value *Plan) { value.Phases.Close.IndependentSafetyAt = ClockTime{Hour: 13, Minute: 46} },
+		"retired_fixed_plan": func(value *Plan) {
+			value.SchemaVersion, value.ID, value.Version = 1, "tmf-agent-paper-day-plan", "2.0.0"
+			value.Strategy.SelectionMode, value.Strategy.ID, value.Strategy.Version, value.Strategy.RequiredStage = "fixed", "tmf-foreign-options-agreement-only", "0.1.0", "experimental_paper"
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := plan

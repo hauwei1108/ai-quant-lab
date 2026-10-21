@@ -154,12 +154,9 @@ func (p Plan) validate(trial bool) error {
 			return fmt.Errorf("%w: trial strategy and limits", ErrAuthorityExceeded)
 		}
 	} else {
-		if p.SchemaVersion != 1 || p.ID != "tmf-agent-paper-day-plan" || p.Version != "2.0.0" || p.Timezone != "Asia/Taipei" || p.Mode != "paper" || !p.Simulation || p.LiveEffect != "none" {
-			return fmt.Errorf("%w: identity", ErrPlanInvalid)
-		}
-		if p.Strategy.SelectionMode != "fixed" || p.Strategy.ID != "tmf-foreign-options-agreement-only" || p.Strategy.Version != "0.1.0" || p.Strategy.RequiredStage != "experimental_paper" || p.Limits.MaximumTotalContracts != 1 || p.Limits.MaximumPlannedLossTWD != 4000 || p.Limits.MaximumSwitchesPerDay != 0 {
-			return fmt.Errorf("%w: fixed strategy and hard limits", ErrAuthorityExceeded)
-		}
+		// The only daily plan is the schema 2 daily selection plan above; the
+		// fixed single-strategy plan is retired and nothing may validate as it.
+		return fmt.Errorf("%w: a daily plan must be the schema 2 daily selection plan", ErrPlanInvalid)
 	}
 	ordered := []ClockTime{
 		p.Phases.PremarketDecision.DueAt,
