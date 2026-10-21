@@ -27,9 +27,12 @@ const (
 )
 
 var (
-	ErrIntegrity             = errors.New("cloud runtime SQLite integrity is invalid")
-	errIntegrityResult       = errors.New("sqlite reported an integrity failure")
-	errChainInvalid          = errors.New("runtime event chain is invalid")
+	ErrIntegrity       = errors.New("cloud runtime SQLite integrity is invalid")
+	errIntegrityResult = errors.New("sqlite reported an integrity failure")
+	// errChainInvalid is the store's own sentinel, so a chain failure whose
+	// record the store could not write (it wraps the sentinel) is definitive
+	// here as well and Run stops the host instead of running on unrecorded.
+	errChainInvalid          = opsruntime.ErrEventChainInvalid
 	ErrMissingDatabase       = errors.New("cloud runtime SQLite database is missing")
 	ErrUninitializedDatabase = errors.New("cloud runtime SQLite database is uninitialized")
 )
@@ -147,8 +150,9 @@ func (h *Host) check(ctx context.Context, full bool) (Health, error) {
 
 // definitiveFailure reports whether a full-verification error is a finding
 // about the evidence itself (an integrity_check result, or a chain the store
-// found invalid) rather than a transient error (a busy database, a cancelled
-// context) that a restart re-verifies.
+// found invalid, whether or not it managed to record that) rather than a
+// transient error (a busy database, a cancelled context) that a restart
+// re-verifies.
 func definitiveFailure(err error) bool {
 	return errors.Is(err, errIntegrityResult) || errors.Is(err, errChainInvalid)
 }

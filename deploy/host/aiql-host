@@ -385,6 +385,16 @@ heal_paper() {
     echo "Paper is already healthy; heal skipped" >&2
     return 0
   fi
+  # A recorded definitive failure of the canonical SQLite evidence (the record
+  # the Runtime writes beside the database) keeps the HEALTHCHECK red on
+  # purpose: the Runtime stays up for cancel, flatten, Snapshot and Reconcile
+  # and refuses new positions until an operator repairs the evidence and
+  # removes the record. A restart cannot repair it and would only interrupt
+  # those reduce-only paths, so heal leaves the container alone.
+  if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
+    echo "Paper evidence is recorded invalid; a restart cannot repair it, heal skipped" >&2
+    return 0
+  fi
   # The trading tick holds this lock from its first docker exec to its last.
   # Restarting the Broker and the container under it would turn an in-flight
   # order step into an unknown terminal, so heal yields to the tick and the

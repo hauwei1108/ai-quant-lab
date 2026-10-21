@@ -66,3 +66,8 @@ live_effect: none
 - 選擇 3 原寫「鏈驗證 watermark 是 migration 004 的單列快取表」，Rollback 段原寫「migration 004 只新增表，舊映像照常開啟」。這與程式不符：`applyAndVerifyMigrations` 會拒絕 `schema_migrations` 中它不認識的版本，套用 004 後前一版映像打不開正式 SQLite，回滾不可行。實作改為資料庫旁的 sidecar 檔 `<db>.chain-mark.json`（`opsruntime.ChainMarkPath`）：schema 不變、不新增 migration、舊映像忽略此檔；「可覆寫、是快取不是證據」的性質不變。
 - 補強 fail closed：mark 所指的列缺失或被改時，增量與完整驗證都判定無效且不覆寫 mark；完整驗證在 mark 之前的列發現損毀時刪除 mark，讓增量讀者改走全鏈驗證；任何確定性失敗（mark 所指的列缺失或被改、任一列 hash 不符、`serve` 完整驗證的 `integrity_check` 非 ok）寫入獨立的 `<db>.chain-invalid.json`（第一筆發現保留，mark 寫入者不碰它，所以並行的 mark 寫入不能抹掉它），之後所有 HEALTHCHECK 與 Dashboard 讀者持續判定無效，直到 Owner 修復證據並移除該檔。`serve` 遇到確定性失敗不退出，只讓 HEALTHCHECK 失敗，因為取消、歸零、Snapshot、Reconcile 都要 `docker exec` 進這個容器（證據失敗可擋新增風險，不得擋降低風險）。HEALTHCHECK 不再依賴 health 檔。
 - 日盤 finalize 的 no-op 只在距上次已驗證帳戶快照不到 15 分鐘時成立，之後的重複 finalize 重新向 Broker 對帳；`reconcile_required` 的那次讀數即使帳戶事實未變也一律寫入鏈。
+
+## 更正（2026-10-21，B1 第三輪 safety-reviewer 審查後）
+
+- 上一段寫「`serve` 遇到確定性失敗不退出，只讓 HEALTHCHECK 失敗」，但當時沒有任何新增風險的路徑讀 HEALTHCHECK 或紀錄檔，等於拿掉了舊的「重啟迴圈擋住一切」卻沒放回「擋新增風險」。現在新增風險由三層拒絕：Runtime 的 `paper-portfolio open`／`open-daily` 在任何 Broker 呼叫前以唯讀 store 做增量鏈驗證，紀錄存在或驗證不過即回 `runtime_evidence_invalid` 的未送單終態；Host 控制面的 `openGuard` 看到 `<paper>/runtime/runtime.sqlite3.chain-invalid.json` 就拒絕進場（不再啟動決策 worker）；watchdog 的 heal 看到同一個檔不重啟容器。取消、歸零、poll-risk、close、finalize、Snapshot、Reconcile 與所有 recovery 入口都不讀這個檔。
+- store 自己發現鏈損毀但寫不進紀錄檔時（磁碟滿、inode 用盡、唯讀掛載），錯誤改為包住 `opsruntime.ErrEventChainInvalid`，`serve` 將它與 `integrity_check` 的紀錄寫入失敗同樣處理：記錄再失敗就退出，讓重啟重新驗證，不會在沒有任何紀錄的情況下繼續跑。

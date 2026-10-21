@@ -296,3 +296,33 @@ func TestNextFullVerificationIsTheNextFiveThirtyTaipei(t *testing.T) {
 		}
 	}
 }
+
+// A chain failure the store could not record (its sidecar write failed) wraps
+// the store's sentinel, so the host treats it as definitive: it records the
+// finding itself when it can and, when that fails too, Run stops instead of
+// running on with a failure nobody can see.
+func TestAStoreChainFailureWithoutARecordIsDefinitiveAndStopsWhenUnrecordable(t *testing.T) {
+	storeErr := fmt.Errorf("recover cloud runtime store: %w", fmt.Errorf("%w (event chain: row 1 does not match its hash or its predecessor); the invalid record was not written: %w", opsruntime.ErrEventChainInvalid, errors.New("no space left on device")))
+	if !definitiveFailure(storeErr) {
+		t.Fatal("a chain failure whose record was not written must still be definitive")
+	}
+	directory := t.TempDir()
+	dbPath := filepath.Join(directory, "runtime.sqlite3")
+	host, err := New(Config{Environment: EnvironmentDevelopment, DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json"), InitializeIfMissing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = host.recordDefinitiveFailure(storeErr); err != nil {
+		t.Fatalf("the host records the finding when it can: %v", err)
+	}
+	if mark, found, _ := opsruntime.ReadChainMark(dbPath); !found || !mark.Invalid || !strings.Contains(mark.Reason, "row 1") {
+		t.Fatalf("record=%+v found=%v", mark, found)
+	}
+	unwritable, err := New(Config{Environment: EnvironmentDevelopment, DBPath: filepath.Join(directory, "missing", "runtime.sqlite3"), HealthPath: filepath.Join(directory, "health.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = unwritable.recordDefinitiveFailure(storeErr); err == nil {
+		t.Fatal("a record that cannot be written must be reported so Run stops the host")
+	}
+}

@@ -33,7 +33,7 @@ paths:
 - 每個 `release_id + cycle_id + schedule_id + attempt` 只有一個 Claim 勝者。競爭的 Trigger 一律拒絕為 `schedule_claim_conflict`，不得取得原 Claim Token、開第二條流程或增加 Risk／Broker 權限。
 - 有兩種 Watchdog，權限都不含啟動投資 Agent、Risk、Broker 或交易流程：
   - ops 週期 Watchdog（`ops schedule watchdog`）只標記缺漏與逾期並建立 Alert，不重跑流程。重試只依 Contract 的 `retry_policy` 由 Runtime 執行。
-  - Host 容器 Watchdog 只檢查 Paper Container、Host Broker 與 Unix Socket，不健康時以同一 exact digest 重建 Paper 容器並告警；Recovery Gate 存在時不重啟 Paper；heal 先以非阻塞方式取得交易 tick 的 `portfolio-runtime.lock`，tick 進行中不重啟；取得後再確認沒有 Recovery Gate，重啟完成即釋放鎖再等健康。
+  - Host 容器 Watchdog 只檢查 Paper Container、Host Broker 與 Unix Socket，不健康時以同一 exact digest 重建 Paper 容器並告警；Recovery Gate 存在時不重啟 Paper；Runtime 已在資料庫旁留下 `<db>.chain-invalid.json` 時也不重啟（重啟修不了證據，只會打斷降低風險的路徑）；heal 先以非阻塞方式取得交易 tick 的 `portfolio-runtime.lock`，tick 進行中不重啟；取得後再確認沒有 Recovery Gate，重啟完成即釋放鎖再等健康。
 
 ## SQLite 與匯出
 
@@ -41,7 +41,7 @@ paths:
 - SQLite、Log、Report、Outbox 與通知不得保存秘密、Claim／Session Token、原始帳號、原始收件地址或券商憑證；需要關聯時只保存單向 SHA-256。這些 capability material 只能短暫存在程序記憶體。
 - 不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次可以產生可重現匯出，並記錄範圍、來源資料庫版本與 SHA-256；目的完成後由產生它的工作移除。
 - 資料庫檔、WAL 與 SHM 不得提交；Migration、Schema 與 CLI 必須提交。
-- 事件鏈驗證的 mark 是資料庫旁的快取檔 `<db>.chain-mark.json`（`opsruntime.ChainMarkPath`），不是證據、不進 schema，舊映像忽略它。任何驗證發現確定性損毀（mark 所指的列缺失或被改、任一列 hash 不符、`integrity_check` 非 ok）時，會在另一個檔 `<db>.chain-invalid.json` 寫入第一筆發現並保留，之後所有 HEALTHCHECK 與 Dashboard 讀者持續判定鏈無效，`serve` 不退出（讓取消、歸零、Snapshot、Reconcile 仍能 `docker exec` 進容器），直到 Owner 修復資料後移除該檔；移除它只是讓驗證重新計算，不是修復。Python 的 `ops db verify` 自行全鏈驗證，不讀這兩個檔。
+- 事件鏈驗證的 mark 是資料庫旁的快取檔 `<db>.chain-mark.json`（`opsruntime.ChainMarkPath`），不是證據、不進 schema，舊映像忽略它。任何驗證發現確定性損毀（mark 所指的列缺失或被改、任一列 hash 不符、`integrity_check` 非 ok）時，會在另一個檔 `<db>.chain-invalid.json` 寫入第一筆發現並保留，之後所有 HEALTHCHECK 與 Dashboard 讀者持續判定鏈無效，`serve` 不退出（讓取消、歸零、Snapshot、Reconcile 仍能 `docker exec` 進容器），但新增風險被三層拒絕：Runtime 的 `paper-portfolio open`／`open-daily` 在碰 Broker 前先唯讀驗證鏈，紀錄存在或驗證不過就回 `runtime_evidence_invalid` 的未送單終態；Host 的 `openGuard` 看到同一個檔就拒絕進場；watchdog 不重啟容器。紀錄本身寫不進去（磁碟滿等）時，Runtime 與 `serve` 都把它當確定性失敗，`serve` 退出讓重啟重新驗證。直到 Owner 修復資料後移除該檔；移除它只是讓驗證重新計算，不是修復。Python 的 `ops db verify` 自行全鏈驗證，不讀這兩個檔。
 
 ## 計畫性暫停與恢復
 

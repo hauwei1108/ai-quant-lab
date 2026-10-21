@@ -758,12 +758,18 @@ func InvalidateChainMark(dbPath, reason string) error {
 	return writeSidecar(ChainInvalidPath(dbPath), ChainMark{SchemaVersion: chainMarkSchemaVersion, Invalid: true, Reason: reason, RecordedAt: stamp(time.Now())})
 }
 
+// createSidecarTemp opens the temporary file a sidecar is written through; tests
+// replace it to exercise a record that cannot be written.
+var createSidecarTemp = func(directory string) (*os.File, error) {
+	return os.CreateTemp(directory, ".chain-record-*.json")
+}
+
 func writeSidecar(path string, mark ChainMark) error {
 	content, err := json.Marshal(mark)
 	if err != nil {
 		return fmt.Errorf("encode event chain record: %w", err)
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".chain-record-*.json")
+	temporary, err := createSidecarTemp(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("create event chain record: %w", err)
 	}
@@ -872,12 +878,19 @@ func (s *Store) verifyEventChain(ctx context.Context, full bool) (eventChain, er
 	return eventChain{Valid: true, Count: count}, nil
 }
 
+// ErrEventChainInvalid marks a definitive event chain failure whose invalid
+// record could not be written. Callers that treat a recorded failure as
+// definitive must treat this error the same way: the finding is just as real,
+// only the record that would keep later checks failing closed is missing.
+var ErrEventChainInvalid = errors.New("runtime event chain is invalid")
+
 // invalidChain records a definitive failure (writable stores only) and reports
-// the chain invalid. A record that cannot be written is still a failure of this
-// pass; the error says why the record is missing.
+// the chain invalid. A record that cannot be written is still a definitive
+// failure of this pass: the error wraps ErrEventChainInvalid and says why the
+// record is missing, so the caller never mistakes it for a transient error.
 func (s *Store) invalidChain(reason string, count int) (eventChain, error) {
 	if err := s.InvalidateChainMark(reason); err != nil {
-		return eventChain{Valid: false, Count: count}, fmt.Errorf("record invalid event chain: %w", err)
+		return eventChain{Valid: false, Count: count}, fmt.Errorf("%w (%s); the invalid record was not written: %w", ErrEventChainInvalid, reason, err)
 	}
 	return eventChain{Valid: false, Count: count}, nil
 }

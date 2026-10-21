@@ -140,6 +140,9 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 	if err != nil {
 		return nil, notSubmitted("cycle_invalid", err)
 	}
+	if err = requireVerifiedEvidence(ctx, config.DBPath); err != nil {
+		return nil, notSubmitted("runtime_evidence_invalid", err)
+	}
 	store, broker, runtime, err := activePortfolioRuntime(ctx, config, program, cycleID, newBroker)
 	if err != nil {
 		return nil, notSubmitted("runtime_unavailable", err)
@@ -179,6 +182,29 @@ func executePortfolioOpen(ctx context.Context, config portfolioActiveConfig, pro
 		}
 	}
 	return activePortfolioOutput(program, result, extra), nil
+}
+
+// requireVerifiedEvidence refuses to add risk on a store whose event chain is
+// recorded invalid (opsruntime.ChainInvalidPath, written by any verification
+// that found a definitive failure) or fails its incremental verification now.
+// Only the two paths that open a position call it, before any Broker call;
+// cancel, close, reconcile, snapshot and recovery keep working on an invalid
+// store so the exposure can still be reduced. The store is opened read-only,
+// so this verification writes no mark and cannot mask a later finding.
+func requireVerifiedEvidence(ctx context.Context, dbPath string) error {
+	store, err := opsruntime.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	recovery, err := store.Recover(ctx)
+	if err != nil {
+		return err
+	}
+	if !recovery.IntegrityVerified {
+		return opsruntime.ErrEventChainInvalid
+	}
+	return nil
 }
 
 func recoverPortfolio(ctx context.Context, config portfolioActiveConfig) (map[string]any, error) {

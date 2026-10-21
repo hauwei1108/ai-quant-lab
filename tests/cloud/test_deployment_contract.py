@@ -184,7 +184,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # lock was released before the health wait, where the next tick needs it.
         restart = restart + ["runtime lock free"]
         broker_only = ["flock -x -n 8", "systemctl restart aiql-host-broker.service"]
-        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
+        # The Runtime's record of a definitive evidence failure beside the canonical
+        # SQLite keeps the HEALTHCHECK red on purpose; a restart cannot repair it and
+        # would interrupt the reduce-only paths, so heal does not even take the lock.
+        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", []), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
         for running, state, lock_held, gate, expected in cases:
             with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
@@ -192,6 +195,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
                 if gate == "before":
                     (root / "RECOVERY_REQUIRES_RECONCILIATION").write_text("", encoding="utf-8")
+                if gate == "evidence":
+                    (root / "paper/runtime").mkdir(parents=True)
+                    (root / "paper/runtime/runtime.sqlite3.chain-invalid.json").write_text('{"schema_version": 1, "invalid": true}\n', encoding="utf-8")
                 script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"; GATE="$5"\n'
                 script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
                 script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
@@ -213,6 +219,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # lock is released before the health wait so the next tick is not failed by it.
         self.assertIn("  exec 8>&-\n  wait_healthy paper\n", heal)
         self.assertIn('test -e "$RECOVERY_GATE"', heal)
+        # The record's name is the Runtime's (opsruntime.ChainInvalidPath) and the
+        # Host control plane refuses entries on the same file.
+        self.assertIn("test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json", heal)
+        self.assertIn('".chain-invalid.json"', (ROOT / "internal/opsruntime/opsruntime.go").read_text(encoding="utf-8"))
+        self.assertIn('"runtime.sqlite3"', (ROOT / "internal/papercontrol/evidence_gate.go").read_text(encoding="utf-8"))
         self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)
         self.assertIn('"portfolio-runtime.lock"', (ROOT / "internal/papercontrol/controller.go").read_text(encoding="utf-8"))
 
