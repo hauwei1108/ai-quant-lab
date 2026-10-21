@@ -51,15 +51,11 @@ type strategyUse struct {
 // persisted Runtime or Operation Log evidence. It deliberately does not
 // infer market-open dates or manufacture zero-value days.
 func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoryBoundsResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoryBoundsResponse{}, err
-	}
 	dates := snapshot.observedDates()
 	meta := snapshot.boundsMeta(dates)
 	return HistoryBoundsResponse{
@@ -75,15 +71,11 @@ func (r *Reader) HistoryBounds(ctx context.Context) (HistoryBoundsResponse, erro
 // account drawdown are intentionally absent from this contract because the
 // current Runtime has no such Evidence contract.
 func (r *Reader) HistoricalPerformance(ctx context.Context, request HistoryRequest) (HistoricalPerformanceResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalPerformanceResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalPerformanceResponse{}, err
-	}
 	return r.historicalPerformance(ctx, snapshot, request)
 }
 
@@ -214,15 +206,11 @@ func performanceUnknownFields(metrics PerformanceMetrics) []string {
 // in the requested inclusive date range. Pagination limits the response but
 // total_records remains the count of the filtered range.
 func (r *Reader) HistoricalTrades(ctx context.Context, request HistoryRequest) (HistoricalTradesResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalTradesResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalTradesResponse{}, err
-	}
 	return r.historicalTrades(ctx, snapshot, request)
 }
 
@@ -267,15 +255,11 @@ func (r *Reader) HistoricalStrategies(ctx context.Context, request HistoryReques
 		// copies, which can differ from what Paper runs; report unavailable instead.
 		return HistoricalStrategiesResponse{}, fmt.Errorf("%w: strategy configuration", ErrDatabaseUnavailable)
 	}
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalStrategiesResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalStrategiesResponse{}, err
-	}
 	return r.historicalStrategies(ctx, snapshot, request)
 }
 
@@ -401,15 +385,11 @@ func (r *Reader) historicalStrategies(ctx context.Context, snapshot evidenceSnap
 // separate from Overview-facing responses so internal error codes and source
 // details remain an Operations concern.
 func (r *Reader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
 	return r.historicalOperations(ctx, snapshot, request)
 }
 
@@ -418,30 +398,95 @@ func (r *Reader) historicalOperations(ctx context.Context, snapshot evidenceSnap
 	if err != nil {
 		return HistoricalOperationsResponse{}, err
 	}
-	events := make([]HistoricalOperation, 0)
-	for _, date := range window.dates() {
-		if snapshot.canceled() {
-			break
-		}
-		data := snapshot.forDate(date)
-		for _, event := range data.timeline() {
-			events = append(events, HistoricalOperation{ID: event.ID, TradingDate: date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source})
+	dates := window.dates()
+	total := 0
+	days := make([]operationsPageDay, 0)
+	for index, date := range dates {
+		items, latest := snapshot.source.timelineStats(date)
+		if items > 0 {
+			total += items
+			days = append(days, operationsPageDay{date: date, index: index, items: items, latest: latest})
 		}
 	}
-	sort.SliceStable(events, func(i, j int) bool {
-		if events[i].At.Equal(events[j].At) {
-			return events[i].ID > events[j].ID
-		}
-		return events[i].At.After(events[j].At)
-	})
-	start, end := historyPagination(request, len(events))
-	visible := events[start:end]
-	meta := snapshot.historyMeta(window, window.dates(), false)
+	start, end := historyPagination(request, total)
+	visible, err := snapshot.operationsPage(days, end)
+	if err != nil {
+		return HistoricalOperationsResponse{}, err
+	}
+	visible = visible[start:end]
+	meta := snapshot.historyMeta(window, dates, false)
 	var totalPtr *int
-	if meta.DataStatus != HistoryDataEmpty && len(window.dates()) > 0 {
-		totalPtr = intPtr(len(events))
+	if meta.DataStatus != HistoryDataEmpty && len(dates) > 0 {
+		totalPtr = intPtr(total)
 	}
 	return HistoricalOperationsResponse{HistoryMeta: meta, Events: visible, TotalRecords: totalPtr}, ctx.Err()
+}
+
+// operationsPageDay is a date of the window with timeline items: its position
+// in the window, its item count and its latest item time.
+type operationsPageDay struct {
+	date   string
+	index  int
+	items  int
+	latest time.Time
+}
+
+// operationsPage returns the first want operations of the window in the order
+// of the full listing: every date's timeline concatenated in date order, then
+// stably sorted by time and id, both descending. It loads dates in descending
+// order of their latest item and stops once no unloaded date can place an
+// item among the first want (an unloaded date's items are no later than its
+// latest item, and a tie may sort either way, so equal dates are loaded). The
+// order key (time, id, date position, timeline position) is the stable sort's,
+// so the first want of the loaded dates are the first want overall.
+func (s evidenceSnapshot) operationsPage(days []operationsPageDay, want int) ([]HistoricalOperation, error) {
+	order := append([]operationsPageDay(nil), days...)
+	sort.SliceStable(order, func(i, j int) bool { return order[i].latest.After(order[j].latest) })
+	type ranked struct {
+		operation HistoricalOperation
+		day, item int
+	}
+	top := make([]ranked, 0)
+	less := func(a, b ranked) bool {
+		if !a.operation.At.Equal(b.operation.At) {
+			return a.operation.At.After(b.operation.At)
+		}
+		if a.operation.ID != b.operation.ID {
+			return a.operation.ID > b.operation.ID
+		}
+		if a.day != b.day {
+			return a.day < b.day
+		}
+		return a.item < b.item
+	}
+	for _, day := range order {
+		if want == 0 || len(top) >= want && day.latest.Before(top[want-1].operation.At) {
+			break
+		}
+		if s.canceled() {
+			return nil, s.ctx.Err()
+		}
+		data, err := s.detailUncached(day.date)
+		if err != nil {
+			return nil, err
+		}
+		events := data.timeline()
+		if len(events) != day.items {
+			return nil, fmt.Errorf("%w: timeline of %s changed", ErrDatabaseUnavailable, day.date)
+		}
+		for position, event := range events {
+			top = append(top, ranked{operation: HistoricalOperation{ID: event.ID, TradingDate: day.date, CycleID: event.CycleID, Stage: event.Stage, OriginalStage: event.OriginalStage, Status: event.Status, HumanStatus: humanOperationStatus(event.Status), ErrorCode: event.ErrorCode, At: event.At, Source: event.Source}, day: day.index, item: position})
+		}
+		sort.Slice(top, func(i, j int) bool { return less(top[i], top[j]) })
+		if len(top) > want {
+			top = top[:want]
+		}
+	}
+	result := make([]HistoricalOperation, 0, len(top))
+	for _, item := range top {
+		result = append(result, item.operation)
+	}
+	return result, nil
 }
 
 // HistoricalDay composes the existing daily views with the historical trade
@@ -451,20 +496,19 @@ func (r *Reader) HistoricalDay(ctx context.Context, tradingDate string) (Histori
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
-	release, err := r.acquireEvidence(ctx)
+	snapshot, release, err := r.evidence(ctx, "")
 	if err != nil {
 		return HistoricalDayResponse{}, err
 	}
 	defer release()
-	snapshot, err := r.loadEvidence(ctx, "")
-	if err != nil {
-		return HistoricalDayResponse{}, err
-	}
 	return r.historicalDay(ctx, snapshot, date)
 }
 
 func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, date string) (HistoricalDayResponse, error) {
-	data := snapshot.forDate(date)
+	data, err := snapshot.detailForDate(date)
+	if err != nil {
+		return HistoricalDayResponse{}, err
+	}
 	today, position, pnl, timeline, system := composeDailyViews(data)
 	session := data.tradingSession(pnl)
 	rows := snapshot.historicalTrades()
@@ -501,8 +545,8 @@ func (r *Reader) historicalDay(ctx context.Context, snapshot evidenceSnapshot, d
 		Timeline:     timeline,
 		System:       system,
 		Session:      session,
-		Review:       dailyReviewForDate(snapshot.runtimeEvents, date),
-		LatestReview: latestDailyReview(snapshot.runtimeEvents),
+		Review:       dailyReviewForDate(snapshot.source.records(), date),
+		LatestReview: latestDailyReview(snapshot.source.records()),
 	}, ctx.Err()
 }
 
@@ -537,6 +581,8 @@ func composeDailyViews(data dashboardData) (TodayResponse, PositionResponse, PNL
 	return today, position, pnl, timeline, system
 }
 
+// forDate is the summary projection of one date, shared by every route of
+// the request (agent data, P&L, completion, failure, position).
 func (s evidenceSnapshot) forDate(date string) dashboardData {
 	if s.canceled() {
 		return dashboardData{}
@@ -546,6 +592,52 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 			return data
 		}
 	}
+	data := s.project(date, s.source.day(date))
+	if s.cache != nil && !s.canceled() {
+		s.cache.days[date] = data
+	}
+	return data
+}
+
+// detailForDate is the projection of one date with every row its timeline and
+// session views read. It replaces the date's summary for the rest of the
+// request: both project the same agent data, P&L, completion and failure.
+func (s evidenceSnapshot) detailForDate(date string) (dashboardData, error) {
+	data, err := s.detailUncached(date)
+	if err == nil && s.cache != nil {
+		s.cache.days[date] = data
+	}
+	return data, err
+}
+
+// detailUncached is detailForDate without keeping the result for the request:
+// the operations page loads dates one after another and keeps only their
+// ranked items.
+func (s evidenceSnapshot) detailUncached(date string) (dashboardData, error) {
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return dashboardData{}, err
+	}
+	if s.cache != nil {
+		if data, found := s.cache.days[date]; found && data.detail != nil {
+			return data, nil
+		}
+	}
+	in, err := s.source.detail(ctx, date)
+	if err != nil {
+		return dashboardData{}, err
+	}
+	data := s.project(date, in)
+	if err := ctx.Err(); err != nil {
+		return dashboardData{}, err
+	}
+	return data, nil
+}
+
+func (s evidenceSnapshot) project(date string, in dayInputs) dashboardData {
 	cycles := make([]cycleRow, 0)
 	cycleIDs := map[string]bool{}
 	for _, cycle := range s.cycles {
@@ -560,29 +652,19 @@ func (s evidenceSnapshot) forDate(date string) dashboardData {
 			schedules = append(schedules, schedule)
 		}
 	}
-	index := s.evidenceIndex()
-	if s.canceled() {
-		return dashboardData{}
-	}
-	operations := make([]operationEvent, 0, len(index.operationsByDate[date]))
-	for _, position := range index.operationsByDate[date] {
-		operations = append(operations, s.operationEvents[position])
-	}
-	data := dashboardData{mode: s.mode, tradingDate: date, runtimeEvents: s.runtimeEvents, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationEvents: operations, operationAvailable: s.operationAvailable}
+	data := dashboardData{mode: s.mode, tradingDate: date, runtimeChainValid: s.runtimeChainValid, warnings: append([]string(nil), s.warnings...), cycles: cycles, schedules: schedules, openAlerts: s.openAlerts, audits: s.audits, operationAvailable: s.operationAvailable,
+		runtimeDay: in.runtime, operationDay: in.operation, failures: in.failures, reports: s.source.brokerReports(), detail: in.detail}
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	data.agent = extractAgentDataFrom(ctx, s.dayRuntimeEvents(index, date), operations, date, index.portfolio)
+	data.agent = extractAgentDataFrom(ctx, in.belongs, in.operations, date, s.source.portfolio())
 	if s.canceled() {
 		return dashboardData{}
 	}
-	data.selection = dailySelection(ctx, s.selectionEvents(index, date), date, s.repositoryRoot)
+	data.selection = dailySelection(ctx, in.selection, date, s.repositoryRoot)
 	data.decision = data.agent.decision
 	data.position = data.choosePosition()
-	if s.cache != nil && !s.canceled() {
-		s.cache.days[date] = data
-	}
 	return data
 }
 
@@ -597,14 +679,7 @@ func (s evidenceSnapshot) observedDates() []string {
 	for _, cycle := range s.cycles {
 		addHistoryDate(seen, cycle.tradingDate)
 	}
-	for _, event := range s.operationEvents {
-		addHistoryDate(seen, operationEventDate(event))
-	}
-	for _, event := range s.runtimeEvents {
-		for _, date := range runtimeEventDates(event) {
-			addHistoryDate(seen, date)
-		}
-	}
+	s.source.addObservedDates(func(date string) { addHistoryDate(seen, date) })
 	for _, cycle := range s.audits.cycles {
 		addHistoryDate(seen, cycle.latestDate)
 	}
@@ -630,7 +705,7 @@ func (s evidenceSnapshot) hasObservedDate(date string) bool {
 
 func (s evidenceSnapshot) evidenceSources() []string {
 	sources := []string{}
-	if len(s.runtimeEvents) > 0 {
+	if s.source.runtimeRows() > 0 {
 		sources = append(sources, "runtime_evidence")
 	}
 	if s.operationAvailable {
@@ -993,68 +1068,13 @@ func (s evidenceSnapshot) historicalAgentTrades(identities map[string]strategyId
 	return result
 }
 
+// strategyIdentities folds every Operation Log row, then every Runtime agent
+// decision and agent state, in sequence order (addStrategyUse).
 func (s evidenceSnapshot) strategyIdentities() map[string]strategyIdentity {
-	result := map[string]strategyIdentity{}
-	add := func(cycleID, id, version string, at time.Time) {
-		if cycleID == "" || id == "" {
-			return
-		}
-		identity := result[cycleID]
-		if identity.id != nil && *identity.id != id {
-			identity.conflict = true
-			identity.id = nil
-			identity.version = nil
-		} else if !identity.conflict {
-			identity.id = stringPtr(id)
-			if version != "" {
-				if identity.version != nil && *identity.version != version {
-					identity.conflict = true
-					identity.id = nil
-					identity.version = nil
-				} else {
-					identity.version = stringPtr(version)
-				}
-			}
-		}
-		if !at.IsZero() && (identity.lastUsedAt == nil || at.After(*identity.lastUsedAt)) {
-			value := at
-			identity.lastUsedAt = &value
-		}
-		result[cycleID] = identity
+	if s.canceled() {
+		return nil
 	}
-	for _, event := range s.operationEvents {
-		add(event.cycleID, stringValue(event.details, "strategy_id"), stringValue(event.details, "strategy_version"), event.at)
-	}
-	for _, event := range s.runtimeEvents {
-		if s.canceled() {
-			return nil
-		}
-		switch event.eventType {
-		case "paper.agent_decision":
-			var payload struct {
-				Decision struct {
-					StrategyID      string `json:"strategy_id"`
-					StrategyVersion string `json:"strategy_version"`
-				} `json:"decision"`
-			}
-			if json.Unmarshal([]byte(event.payload), &payload) == nil {
-				add(event.cycleID, payload.Decision.StrategyID, payload.Decision.StrategyVersion, event.createdAt)
-			}
-		case "paper.agent_session.state":
-			var payload struct {
-				Details map[string]any `json:"details"`
-			}
-			if json.Unmarshal([]byte(event.payload), &payload) == nil {
-				add(event.cycleID, stringValue(payload.Details, "strategy_id"), stringValue(payload.Details, "strategy_version"), event.createdAt)
-			}
-		}
-	}
-	for cycleID, identity := range result {
-		if identity.conflict {
-			result[cycleID] = strategyIdentity{conflict: true, lastUsedAt: identity.lastUsedAt}
-		}
-	}
-	return result
+	return normalizeStrategyIdentities(s.source.strategyIdentities())
 }
 
 func (s evidenceSnapshot) strategyUses(identities map[string]strategyIdentity, window historyWindow, request HistoryRequest) map[string]strategyUse {
@@ -1090,10 +1110,8 @@ func (s evidenceSnapshot) cycleDate(cycleID string, at *time.Time) string {
 			date = cycle.latestDate
 		}
 	}
-	for _, event := range s.operationEvents {
-		if event.cycleID == cycleID && operationEventDate(event) > date {
-			date = operationEventDate(event)
-		}
+	if operationDate := s.source.cycleOperationDate(cycleID); operationDate > date {
+		date = operationDate
 	}
 	if date == "" && at != nil {
 		date = at.In(taipei).Format(time.DateOnly)

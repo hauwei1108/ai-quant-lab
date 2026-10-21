@@ -68,21 +68,6 @@ func brokerProfitLossFromEvent(event runtimeEvent) (brokerProfitLossObservation,
 	}, true
 }
 
-func latestBrokerProfitLoss(events []runtimeEvent) map[string]brokerProfitLossObservation {
-	result := map[string]brokerProfitLossObservation{}
-	for _, event := range events {
-		observation, ok := brokerProfitLossFromEvent(event)
-		if !ok {
-			continue
-		}
-		prior, found := result[observation.tradingDate]
-		if !found || observation.sequence > prior.sequence || observation.sequence == prior.sequence && observation.at.After(prior.at) {
-			result[observation.tradingDate] = observation
-		}
-	}
-	return result
-}
-
 func (o brokerProfitLossObservation) knownZero() bool {
 	return o.ledger && !o.ambiguous && o.roundTrip == nil && o.fills != nil && len(o.fills) == 0 && o.records != nil && len(o.records) == 0
 }

@@ -53,7 +53,7 @@ func (d dashboardData) sessionSchedule() (*time.Time, *int, *float64) {
 	var at *time.Time
 	var maximumContracts *int
 	var maximumLoss *float64
-	for _, event := range d.operationEvents {
+	for _, event := range d.detail.operations {
 		if event.stage != "runtime.session_schedule" || event.status != "succeeded" {
 			continue
 		}
@@ -74,7 +74,7 @@ func (d dashboardData) sessionSchedule() (*time.Time, *int, *float64) {
 
 func (d dashboardData) sessionOrders() []SessionOrderView {
 	byID := map[string]*SessionOrderView{}
-	for _, event := range d.operationEvents {
+	for _, event := range d.detail.operations {
 		id := stringValue(event.details, "client_order_id")
 		if id == "" {
 			continue
@@ -146,7 +146,7 @@ func (d dashboardData) sessionOrders() []SessionOrderView {
 func (d dashboardData) sessionPriceSeries() []SessionPricePoint {
 	points := []SessionPricePoint{}
 	seen := map[string]bool{}
-	for _, event := range d.operationEvents {
+	for _, event := range d.detail.operations {
 		if event.status != "succeeded" || event.stage != "broker.position_poll" && event.stage != "broker.snapshot.entry" && event.stage != "risk.protective_stop_check" && event.stage != "entry.result" {
 			continue
 		}
@@ -185,7 +185,7 @@ func (d dashboardData) sessionRisk(eodAt *time.Time, maximumContracts *int, maxi
 		value := true
 		view.StopActive = &value
 	}
-	for _, event := range d.operationEvents {
+	for _, event := range d.detail.operations {
 		if event.stage == "broker.position_poll" {
 			value := event.status == "succeeded"
 			view.BrokerConnected = &value

@@ -37,6 +37,13 @@ type Config struct {
 	// Config, so a Reader reopened after a failure queues behind requests
 	// still running on the previous one. Open makes a private one otherwise.
 	evidenceSlots chan struct{}
+	// evidenceRoutes, when set, is shared the same way: it bounds the Evidence
+	// routes projecting at once (Reader.acquireRoute).
+	evidenceRoutes chan struct{}
+	// evidenceCache, when set, is shared by every Reader opened from this
+	// Config, like evidenceSlots, so a reopened Reader keeps the verified
+	// generation (evidence_cache.go). Open makes a private one otherwise.
+	evidenceCache *evidenceCache
 }
 
 // Query is the deliberately read-only interface consumed by the HTTP Handler.

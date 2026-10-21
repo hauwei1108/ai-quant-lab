@@ -44,6 +44,8 @@ func NewLazyReader(config Config, retry time.Duration, log io.Writer) (*LazyRead
 		now = time.Now
 	}
 	config.evidenceSlots = make(chan struct{}, evidenceAcquisitionSlots)
+	config.evidenceRoutes = make(chan struct{}, evidenceRouteSlots)
+	config.evidenceCache = newEvidenceCache(config.evidenceSlots, log)
 	return &LazyReader{config: config, retry: retry, now: now, log: log}, nil
 }
 
@@ -51,7 +53,13 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.reader != nil {
-		return l.reader, nil
+		if !l.reader.replaced() {
+			return l.reader, nil
+		}
+		// The Runtime file was replaced at its path: open the new one now
+		// (this is not a store failure, so the retry interval does not apply).
+		_ = l.reader.Close()
+		l.reader = nil
 	}
 	if l.now().Before(l.nextAttempt) {
 		return nil, ErrDatabaseUnavailable
@@ -66,11 +74,17 @@ func (l *LazyReader) current(ctx context.Context) (*Reader, error) {
 		return nil, ErrDatabaseUnavailable
 	}
 	l.reader = reader
+	// Build the generations now (cmd/aiql-dashboard opens the store at start
+	// with a health check), not when the first history request arrives and
+	// waits for, and times out on, the cold build.
+	reader.warm()
 	return reader, nil
 }
 
 // DataSourceAvailable reads the store now: an opened store that stops being
-// readable is closed and reopened after the retry interval.
+// readable is closed and reopened after the retry interval. A check that
+// failed because the health request itself ended says nothing about the
+// store, so it never closes the Reader.
 func (l *LazyReader) DataSourceAvailable(ctx context.Context) bool {
 	reader, err := l.current(ctx)
 	if err != nil {
@@ -78,6 +92,9 @@ func (l *LazyReader) DataSourceAvailable(ctx context.Context) bool {
 	}
 	if verifyDashboardSchema(ctx, reader.db) == nil {
 		return true
+	}
+	if ctx.Err() != nil {
+		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

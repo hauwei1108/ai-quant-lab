@@ -56,7 +56,8 @@ func (r *Reader) PaperSession(ctx context.Context, day, session string) (paperda
 		return paperday.ObservePortfolioSession(now, opsruntime.PortfolioSessionEvidence{TradingDate: day, Session: session, ObservedAt: now, SelectionAction: "not_observed", CashCategory: "unknown", DecisionReason: "not_observed", Unknowns: []string{code}, LiveEffect: "none"}, nil), nil
 	}
 	// The read-only Store verifies the whole Runtime chain for every session
-	// observation, so it shares the Evidence slot with the history projections.
+	// observation, so it shares the Evidence slot with generation builds and
+	// revalidation.
 	release, err := r.acquireEvidence(ctx)
 	if err != nil {
 		return paperday.PortfolioSessionObservation{}, err

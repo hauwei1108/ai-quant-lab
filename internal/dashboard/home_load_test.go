@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -31,16 +32,28 @@ import (
 
 // The home-page load measurement is opt-in: it builds Runtime and Operation
 // Log SQLite files with months of synthetic Paper history and replays the
-// four requests the home page sends every 60 seconds. The default suite (and
+// requests the home page and the history pages send. The default suite (and
 // the Docker build) skips it.
 //
 //	AIQL_DASHBOARD_LOAD=1                    enable
 //	AIQL_DASHBOARD_LOAD_SCENARIOS=a,b        subset of takeover,go30,go90,go180 (default: all)
-//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,session-day,session-night
-//	AIQL_DASHBOARD_LOAD_MODES=a,b            subset of serial,parallel,uncapped,floor (default: serial,parallel)
+//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,bounds,trades,strategies,operations,
+//	                                         session-day,session-night (default: all)
+//	AIQL_DASHBOARD_LOAD_MODES=a,b            subset of cold,serial,append,parallel,uncapped,floor
+//	                                         (default: cold,serial,parallel)
 //	AIQL_DASHBOARD_LOAD_UNCAPPED_LIMIT=120s  deadline for the uncapped (direct Reader) measurement
 //	AIQL_DASHBOARD_LOAD_DIR=/path            keep generated fixtures between runs (default: t.TempDir)
 //	AIQL_DASHBOARD_LOAD_PROCS=1              GOMAXPROCS during the measurement (default 1)
+//	AIQL_DASHBOARD_LOAD_VERIFY=0             skip the fixture check (opsruntime Recover and two full
+//	                                         session observations, unbounded in memory); verify once
+//	                                         outside a memory-limited cgroup instead
+//
+// cold times the first request, which builds the Evidence generations, and
+// reports the live heap a warm cache retains, its accounted bytes and the
+// bytes per trading date; the accounted bytes must be within 0.8x to 1.5x of
+// the retained heap. append copies the fixture, appends one minute of Paper
+// writes (a verified account snapshot through RecordPortfolioLedger and the
+// poll's Operation Log rows) three times and serves the routes after each.
 //
 // Timings are wall time on the test machine. The production container runs
 // with --cpus 0.5, so roughly double them, or run the compiled test binary in
@@ -130,7 +143,7 @@ func TestDashboardHomeLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modes := homeLoadSet("AIQL_DASHBOARD_LOAD_MODES", "serial,parallel")
+	modes := homeLoadSet("AIQL_DASHBOARD_LOAD_MODES", "cold,serial,parallel")
 	for _, scenario := range homeLoadScenarios {
 		if !homeLoadSelected("AIQL_DASHBOARD_LOAD_SCENARIOS", scenario.name) {
 			continue
@@ -149,14 +162,26 @@ func TestDashboardHomeLoad(t *testing.T) {
 				count := fixture.stats.ByType[name]
 				t.Logf("  %-44s %7d events, avg payload %5d B", name, count, fixture.stats.BytesByType[name]/count)
 			}
+			emptyHeap := liveHeapAfterGC()
 			reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: fixture.runtimeDB, OperationLogDBPath: fixture.operationDB, RepositoryRoot: root, Now: func() time.Time { return homeLoadNow }})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer reader.Close()
-			verifyHomeLoadFixture(t, fixture, reader)
+			if os.Getenv("AIQL_DASHBOARD_LOAD_VERIFY") != "0" {
+				verifyHomeLoadFixture(t, fixture, reader)
+			}
 			routes := homeLoadRoutes(homeLoadToday.Format(time.DateOnly))
 			handler := Handler(reader)
+			if modes["cold"] || modes["parallel"] || modes["append"] {
+				// The first request builds the generations (the Runtime chain and
+				// the Operation Log); the routes below are then served warm.
+				peak := sampleHeap()
+				result := serveHomeLoadUntilReady(t, handler)
+				maxHeap := peak()
+				retained := liveHeapAfterGC()
+				reportHomeLoadCache(t, "cold", result, reader, fixture, emptyHeap, retained, maxHeap)
+			}
 			if modes["serial"] {
 				for _, route := range routes {
 					result := serveHomeLoad(handler, route)
@@ -183,6 +208,9 @@ func TestDashboardHomeLoad(t *testing.T) {
 					t.Logf("parallel %-14s status=%d elapsed=%8s (≈%8s at 0.5 CPU)", result.route, result.status, result.elapsed.Round(time.Millisecond), (2 * result.elapsed).Round(time.Millisecond))
 				}
 				t.Logf("parallel peak live heap ≈ %.1f MiB (production container limit 256 MiB, GOMEMLIMIT unset there; here GOMEMLIMIT=%q)", float64(maxHeap)/(1<<20), os.Getenv("GOMEMLIMIT"))
+			}
+			if modes["append"] {
+				measureHomeLoadAppend(t, root, fixture, routes)
 			}
 			if modes["uncapped"] {
 				limit := 120 * time.Second
@@ -267,6 +295,22 @@ func homeLoadRoutes(day string) []homeLoadRoute {
 			_, err := r.HistoricalPerformance(ctx, HistoryRequest{Range: HistoryRangeAll})
 			return err
 		}},
+		{name: "bounds", path: "/history/bounds", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.HistoryBounds(ctx)
+			return err
+		}},
+		{name: "trades", path: "/history/trades?range=all&limit=100", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.HistoricalTrades(ctx, HistoryRequest{Range: HistoryRangeAll, Limit: 100})
+			return err
+		}},
+		{name: "strategies", path: "/history/strategies?range=all", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.HistoricalStrategies(ctx, HistoryRequest{Range: HistoryRangeAll})
+			return err
+		}},
+		{name: "operations", path: "/history/operations?range=all&limit=500", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.HistoricalOperations(ctx, HistoryRequest{Range: HistoryRangeAll, Limit: 500})
+			return err
+		}},
 		{name: "session-day", path: "/paper/session?trading_date=" + day + "&session=day", direct: func(ctx context.Context, r *Reader) error {
 			_, err := r.PaperSession(ctx, day, "day")
 			return err
@@ -295,6 +339,148 @@ func serveHomeLoad(handler http.Handler, route homeLoadRoute) homeLoadResult {
 	elapsed := time.Since(started)
 	runtime.ReadMemStats(&after)
 	return homeLoadResult{route: route.name, status: response.Code, elapsed: elapsed, alloc: after.TotalAlloc - before.TotalAlloc, bytes: response.Body.Len()}
+}
+
+// reportHomeLoadCache logs a request that built or refreshed the generations,
+// the live heap the cache retains and its accounting, and checks the
+// accounting against the heap.
+func reportHomeLoadCache(t *testing.T, label string, result homeLoadResult, reader *Reader, fixture homeLoadFixture, emptyHeap, retained, peak uint64) {
+	t.Helper()
+	runtimeGen, operationGen := reader.cache.runtime.current.Load(), reader.cache.operations.current.Load()
+	if runtimeGen == nil || operationGen == nil {
+		t.Fatalf("%s: no generation after the first request (status %d)", label, result.status)
+	}
+	accounted := runtimeGen.accounted + operationGen.accounted
+	heap := float64(retained) - float64(emptyHeap)
+	days := len(fixture.tradingDates)
+	ratio := float64(accounted) / heap
+	t.Logf("%-8s bounds         status=%d elapsed=%8s alloc=%7.1f MiB peak heap %.1f MiB; live heap after GC %.1f MiB (+%.1f MiB over the empty Reader); accounted %.1f MiB (runtime %.1f, operation log %.1f) = %.0f KiB per trading date over %d dates, %.2fx the retained heap",
+		label, result.status, result.elapsed.Round(time.Millisecond), float64(result.alloc)/(1<<20), float64(peak)/(1<<20), float64(retained)/(1<<20), heap/(1<<20), float64(accounted)/(1<<20), float64(runtimeGen.accounted)/(1<<20), float64(operationGen.accounted)/(1<<20), float64(accounted)/1024/float64(days), days, ratio)
+	if result.status != http.StatusOK {
+		t.Errorf("%s: the first request returned %d", label, result.status)
+	}
+	if ratio < 0.8 || ratio > 1.5 {
+		t.Errorf("%s: accounted bytes are %.2fx the retained heap, outside 0.8x to 1.5x", label, ratio)
+	}
+}
+
+// measureHomeLoadAppend serves the routes from a copy of the fixture while
+// Paper keeps writing: each round appends one minute of writes (a verified
+// account snapshot through RecordPortfolioLedger and the poll-risk tick's
+// Operation Log rows) and serves every route once.
+func measureHomeLoadAppend(t *testing.T, root string, fixture homeLoadFixture, routes []homeLoadRoute) {
+	t.Helper()
+	dir := t.TempDir()
+	copied := homeLoadFixture{runtimeDB: filepath.Join(dir, "runtime.sqlite3"), operationDB: filepath.Join(dir, "operation-log.sqlite3"), tradingDates: fixture.tradingDates, stats: fixture.stats}
+	for _, pair := range [][2]string{{fixture.runtimeDB, copied.runtimeDB}, {fixture.operationDB, copied.operationDB}} {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if err := copyHomeLoadFile(pair[0]+suffix, pair[1]+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+		}
+	}
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: copied.runtimeDB, OperationLogDBPath: copied.operationDB, RepositoryRoot: root, Now: func() time.Time { return homeLoadNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	handler := Handler(reader)
+	if result := serveHomeLoadUntilReady(t, handler); result.status != http.StatusOK {
+		t.Fatalf("append: the copy did not build: %d", result.status)
+	}
+	day := homeLoadToday.Format(time.DateOnly)
+	cycleID := homeLoadCycleID(homeLoadToday)
+	for minute := 1; minute <= 3; minute++ {
+		at := homeLoadNow.Add(time.Duration(minute) * time.Minute)
+		started := time.Now()
+		store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: copied.runtimeDB})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ledger, found, err := store.PortfolioLedger(context.Background())
+		if err != nil || !found {
+			t.Fatalf("append: ledger %v %v", found, err)
+		}
+		net := map[string]int{}
+		for _, held := range ledger.State.Positions {
+			net[held.Risk.ContractID] += held.Risk.Contracts
+		}
+		account := multidaypaper.AccountSnapshot{SnapshotID: fmt.Sprintf("append-snapshot-%d", minute), CapturedAt: at.Add(-1500 * time.Millisecond), VerifiedEquityTWD: 200_000 + int64(ledger.State.RealizedPNLTWD), EquityVerified: true, Reconciled: true, NetByContract: net, ActiveStopConditions: []string{}}
+		if _, err = store.RecordPortfolioLedger(context.Background(), opsruntime.PortfolioLedgerUpdate{ReleaseID: homeLoadRelease, CycleID: cycleID, ExpectedRevision: ledger.Revision, Reason: "verified_account_snapshot", SourceSHA256: strings.Repeat("a", 64), At: at, Account: &account}); err != nil {
+			t.Fatalf("append: RecordPortfolioLedger: %v", err)
+		}
+		if err = store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		recorder, err := operationlog.OpenSQLite(copied.operationDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder.Record(operationlog.Event{Mode: "paper", TradingDate: day, CycleID: cycleID, Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "started", OccurredAt: at.Add(-2 * time.Second)})
+		recorder.Record(operationlog.Event{Mode: "paper", TradingDate: day, CycleID: cycleID, Component: "broker", Stage: "broker.snapshot_read", Status: "succeeded", OccurredAt: at.Add(-time.Second), Details: map[string]any{"read_attempt": 1}})
+		recorder.Record(operationlog.Event{Mode: "paper", TradingDate: day, CycleID: cycleID, Component: "runtime", Stage: "paper-portfolio.poll-risk", Status: "succeeded", OccurredAt: at.Add(time.Second), Details: map[string]any{"exit_code": 0}})
+		if err = recorder.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		written := time.Since(started)
+		for index, route := range routes {
+			result := serveHomeLoad(handler, route)
+			t.Logf("append   %-14s minute=%d status=%d elapsed=%8s alloc=%7.1f MiB body=%7.1f KiB", route.name, minute, result.status, result.elapsed.Round(time.Millisecond), float64(result.alloc)/(1<<20), float64(result.bytes)/1024)
+			if index == 0 {
+				t.Logf("append   (writes took %s; the first route verified them)", written.Round(time.Millisecond))
+			}
+		}
+	}
+	if cold := reader.cache.runtime.coldBuilds.Load(); cold != 1 {
+		t.Errorf("append: the appends rebuilt the Runtime generation (%d cold builds)", cold)
+	}
+	if appended := reader.cache.runtime.appendBuild.Load(); appended < 3 {
+		t.Errorf("append: %d incremental Runtime builds for 3 appends", appended)
+	}
+}
+
+// serveHomeLoadUntilReady repeats /history/bounds until it is served: a
+// build longer than the request deadline answers 504 and keeps running, as
+// after a container start. elapsed is the time to the first 200, alloc the
+// allocation of every attempt.
+func serveHomeLoadUntilReady(t *testing.T, handler http.Handler) homeLoadResult {
+	t.Helper()
+	started := time.Now()
+	var total homeLoadResult
+	for attempt := 1; ; attempt++ {
+		result := serveHomeLoad(handler, homeLoadRoute{name: "cold", path: "/history/bounds"})
+		total.status, total.bytes, total.alloc = result.status, result.bytes, total.alloc+result.alloc
+		if result.status != http.StatusGatewayTimeout || time.Since(started) > 10*time.Minute {
+			total.elapsed = time.Since(started)
+			t.Logf("cold     first ready after %d request(s)", attempt)
+			return total
+		}
+	}
+}
+
+func copyHomeLoadFile(from, to string) error {
+	source, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	target, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(target, source); err != nil {
+		_ = target.Close()
+		return err
+	}
+	return target.Close()
+}
+
+// liveHeapAfterGC is the heap still reachable after a full collection.
+func liveHeapAfterGC() uint64 {
+	runtime.GC()
+	samples := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(samples)
+	return samples[0].Value.Uint64()
 }
 
 // sampleHeap tracks the live heap without stopping the world; the returned

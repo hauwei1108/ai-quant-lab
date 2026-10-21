@@ -77,10 +77,11 @@ func TestPortfolioProjectionMatchesPerDateLedgerFold(t *testing.T) {
 // Saturday, late (repair) ledger events, undecodable ledger payloads, a broken
 // Runtime chain, and a history without any ledger events.
 func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
-	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
-		t.Run(variant, func(t *testing.T) {
-			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
+	for _, name := range []string{"full", "no_ledger", "broken_chain", "full/cached", "no_ledger/cached", "broken_chain/cached"} {
+		t.Run(name, func(t *testing.T) {
+			variant, cached := strings.CutSuffix(name, "/cached")
+			reader := openEquivalenceReader(t, historyEquivalenceStore(t, variant), cached)
+			reference, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,13 +126,13 @@ func TestDailyProjectionMatchesPerDateReference(t *testing.T) {
 	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
 		t.Run(variant, func(t *testing.T) {
 			reader := historyEquivalenceReader(t, variant)
-			full, err := reader.loadEvidence(context.Background(), "")
+			full, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			for day := time.Date(2026, 8, 24, 0, 0, 0, 0, taipei); !day.After(time.Date(2026, 9, 26, 0, 0, 0, 0, taipei)); day = day.AddDate(0, 0, 1) {
 				date := day.Format(time.DateOnly)
-				daily, err := reader.loadEvidence(context.Background(), date)
+				daily, err := referenceSnapshot(reader, date)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -152,11 +153,11 @@ func TestProjectDayMatchesPerDateReference(t *testing.T) {
 	for _, variant := range []string{"full", "no_ledger", "broken_chain"} {
 		t.Run(variant, func(t *testing.T) {
 			reader := historyEquivalenceReader(t, variant)
-			reference, err := reader.loadEvidence(context.Background(), "")
+			reference, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			current, err := reader.loadEvidence(context.Background(), "")
+			current, err := referenceSnapshot(reader, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,15 +175,32 @@ func TestProjectDayMatchesPerDateReference(t *testing.T) {
 	}
 }
 
-// TestEvidenceSlotSerializesAcquisitions: while one request holds the Evidence
-// slot, another waits instead of loading a second full copy, gives up with 504
-// at its deadline, and proceeds once the slot is released; no path leaks it.
-func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
-	reader := historyEquivalenceReader(t, "full")
+// TestEvidenceRouteSlotsBoundProjections: at most evidenceRouteSlots Evidence
+// routes project at once; another waits, gives up with 504 at its deadline,
+// and proceeds once a slot is released. The single Evidence slot, which
+// /paper/session holds for its whole observation, does not stop a warm history
+// request. No path leaks either slot.
+func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	release, err := reader.acquireEvidence(context.Background())
+	serveEquivalence(t, handler, "/history/bounds")
+	session, err := reader.acquireEvidence(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	warm, cancelWarm := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelWarm()
+	if _, err = reader.HistoricalPerformance(warm, HistoryRequest{Range: HistoryRangeAll}); err != nil {
+		t.Fatalf("a warm history request waited for the Evidence slot: %v", err)
+	}
+	session()
+	held := make([]func(), 0, evidenceRouteSlots)
+	for range evidenceRouteSlots {
+		release, err := reader.acquireRoute(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, release)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -203,10 +221,10 @@ func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		t.Fatalf("a second acquisition ran while the slot was held: %v", err)
+		t.Fatalf("a projection ran while every route slot was held: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	release()
+	held[0]()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -215,52 +233,61 @@ func TestEvidenceSlotSerializesAcquisitions(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the waiting request did not proceed after release")
 	}
+	for _, release := range held[1:] {
+		release()
+	}
 	for _, target := range []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-17", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad", "/today?trading_date=bad"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
-		if len(reader.evidenceSlots) != 0 {
-			t.Fatalf("%s leaked the Evidence slot", target)
+		if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
+			t.Fatalf("%s leaked a slot", target)
 		}
 	}
 }
 
-// TestEvidenceSlotKeepsUncontendedEndedRequestStatus: the slot only adds a
+// TestEvidenceSlotKeepsUncontendedEndedRequestStatus: the slots only add a
 // wait. A request whose deadline already passed, or that was canceled, and
-// that finds the slot free still ends in the SQLite acquisition with the
+// that finds the slots free still ends in the SQLite acquisition with the
 // pre-slot 503 dashboard_unavailable; only a request that queued past its
-// deadline is a 504 (TestEvidenceSlotSerializesAcquisitions).
+// deadline is a 504 (TestEvidenceRouteSlotsBoundProjections).
 func TestEvidenceSlotKeepsUncontendedEndedRequestStatus(t *testing.T) {
-	reader := historyEquivalenceReader(t, "full")
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
 	targets := []string{"/history/bounds", "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-18", "/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
-	for _, kind := range []string{"deadline", "canceled"} {
-		for _, target := range targets {
-			var ctx context.Context
-			var cancel context.CancelFunc
-			if kind == "deadline" {
-				ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-			} else {
-				ctx, cancel = context.WithCancel(context.Background())
+	for _, warm := range []bool{false, true} {
+		if warm {
+			serveEquivalence(t, handler, "/history/bounds")
+		}
+		for _, kind := range []string{"deadline", "canceled"} {
+			for _, target := range targets {
+				var ctx context.Context
+				var cancel context.CancelFunc
+				if kind == "deadline" {
+					ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+				} else {
+					ctx, cancel = context.WithCancel(context.Background())
+					cancel()
+				}
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx))
 				cancel()
-			}
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx))
-			cancel()
-			if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusServiceUnavailable || body != `{"error":"dashboard_unavailable"}` {
-				t.Fatalf("%s %s: %d %s", kind, target, response.Code, body)
-			}
-			if len(reader.evidenceSlots) != 0 {
-				t.Fatalf("%s %s leaked the Evidence slot", kind, target)
+				if body := strings.TrimSpace(response.Body.String()); response.Code != http.StatusServiceUnavailable || body != `{"error":"dashboard_unavailable"}` {
+					t.Fatalf("warm=%v %s %s: %d %s", warm, kind, target, response.Code, body)
+				}
+				if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
+					t.Fatalf("%s %s leaked a slot", kind, target)
+				}
 			}
 		}
 	}
 }
 
-// TestEvidenceSlotReleasedWhenAcquisitionPanics: net/http recovers a panicking
-// request, so the slot must be released on that path too, or every later
-// request waits for its deadline. A Reader without a database panics inside
-// the SQLite acquisition.
-func TestEvidenceSlotReleasedWhenAcquisitionPanics(t *testing.T) {
-	reader := &Reader{mode: ModePaper, now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }, evidenceSlots: make(chan struct{}, evidenceAcquisitionSlots)}
+// TestEvidenceSlotReleasedWhenProjectionPanics: net/http recovers a panicking
+// request, so the route slot must be released on that path too, or every
+// later request waits for its deadline. The hook panics once the request holds
+// its route slot.
+func TestEvidenceSlotReleasedWhenProjectionPanics(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
+	reader.cache.hooks.project = func() { panic("injected projection failure") }
 	ctx := context.Background()
 	calls := map[string]func(){
 		"today":         func() { _, _ = reader.Today(ctx, "") },
@@ -280,23 +307,23 @@ func TestEvidenceSlotReleasedWhenAcquisitionPanics(t *testing.T) {
 			return nil
 		}()
 		if recovered == nil {
-			t.Fatalf("%s: the injected acquisition failure no longer panics", name)
+			t.Fatalf("%s: the injected projection failure no longer panics", name)
 		}
-		if len(reader.evidenceSlots) != 0 {
-			t.Fatalf("%s: a panicking acquisition kept the Evidence slot", name)
+		if len(reader.routeSlots) != 0 || len(reader.evidenceSlots) != 0 {
+			t.Fatalf("%s: a panicking projection kept a slot", name)
 		}
 	}
-	first, err := reader.acquireEvidence(ctx)
+	first, err := reader.acquireRoute(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first()
-	second, err := reader.acquireEvidence(ctx)
+	second, err := reader.acquireRoute(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first()
-	if len(reader.evidenceSlots) != 1 {
+	if len(reader.routeSlots) != 1 {
 		t.Fatal("a repeated release must not free a slot another request holds")
 	}
 	second()
@@ -358,7 +385,7 @@ func serveEquivalence(t *testing.T, handler http.Handler, target string) []byte 
 func historyEquivalenceQueries() []string {
 	return []string{
 		"range=all", "", "range=today", "range=7d", "range=1w", "range=1m", "range=1month", "range=3m", "range=3month", "range=ytd",
-		"range=custom&from=2026-09-12&to=2026-09-21", "range=custom&from=2026-09-19&to=2026-09-20", "range=custom&from=2026-08-01&to=2026-09-30", "range=custom&from=2026-09-23&to=2026-10-02",
+		"range=custom&from=2026-09-12&to=2026-09-21", "range=custom&from=2026-09-19&to=2026-09-20", "range=custom&from=2026-08-01&to=2026-09-30", "range=custom&from=2026-09-23&to=2026-10-02", "range=custom&from=2026-09-24&to=2026-09-30",
 		"range=all&strategy_id=tmf-agent-trend", "range=all&product=TMF", "range=all&side=buy", "range=all&side=sell&limit=1&offset=1", "range=all&limit=2",
 	}
 }
@@ -396,6 +423,22 @@ func assertHistoryEvidenceInvariants(t *testing.T, handler http.Handler, variant
 
 func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 	t.Helper()
+	return openEquivalenceReader(t, historyEquivalenceStore(t, variant), false)
+}
+
+// equivalenceStore is a Runtime and Operation Log fixture on disk, with the
+// writer that produced it so tests can keep appending to it.
+type equivalenceStore struct {
+	root, runtimePath, operationPath string
+	writer                           *equivalenceWriter
+	now                              func() time.Time
+	// badTimestamps makes appendRound add a Runtime row whose created_at
+	// is not RFC 3339.
+	badTimestamps bool
+}
+
+func historyEquivalenceStore(t *testing.T, variant string) equivalenceStore {
+	t.Helper()
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +456,7 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 	w.operationLog()
 	w.write(path, operationPath)
 	if variant == "broken_chain" {
-		db, err := sql.Open("sqlite", path)
+		db, err := openTestWriter(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -422,21 +465,36 @@ func historyEquivalenceReader(t *testing.T, variant string) *Reader {
 		}
 		db.Close()
 	}
-	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: path, OperationLogDBPath: operationPath, RepositoryRoot: root, Now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }})
+	w.flushed()
+	return equivalenceStore{root: root, runtimePath: path, operationPath: operationPath, writer: w, now: func() time.Time { return time.Date(2026, 9, 22, 14, 30, 0, 0, taipei) }}
+}
+
+// openEquivalenceReader opens a Reader on the store: the production
+// acquisition when cached, the reference acquisition (every row per request)
+// otherwise.
+func openEquivalenceReader(t *testing.T, store equivalenceStore, cached bool) *Reader {
+	t.Helper()
+	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: store.runtimePath, OperationLogDBPath: store.operationPath, RepositoryRoot: store.root, Now: store.now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reader.Close() })
+	if !cached {
+		useReference(reader)
+	}
 	return reader
 }
 
 type equivalenceWriter struct {
 	t           *testing.T
 	selectorSHA string
-	events      []runtimeEvent
-	operations  []operationlog.Event
-	revision    uint64
-	state       multidaypaper.Ledger
+	// written counts the events already flushed, so appended event ids stay
+	// unique.
+	written    int
+	events     []runtimeEvent
+	operations []operationlog.Event
+	revision   uint64
+	state      multidaypaper.Ledger
 }
 
 func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
@@ -448,12 +506,18 @@ func newEquivalenceWriter(t *testing.T, root string) *equivalenceWriter {
 	return &equivalenceWriter{t: t, selectorSHA: hex.EncodeToString(digest[:])}
 }
 
+// flushed forgets the events and operations write has persisted.
+func (w *equivalenceWriter) flushed() {
+	w.written += len(w.events)
+	w.events, w.operations = nil, nil
+}
+
 func equivalenceAt(day, hour, minute int) time.Time {
 	return time.Date(2026, 9, day, hour, minute, 0, 0, taipei)
 }
 
 func (w *equivalenceWriter) raw(eventType, cycleID, payload string, at time.Time) {
-	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
+	w.events = append(w.events, runtimeEvent{eventID: fmt.Sprintf("equivalence-%03d", w.written+len(w.events)+1), eventType: eventType, cycleID: cycleID, payload: payload, createdAt: at})
 }
 
 func (w *equivalenceWriter) event(eventType, cycleID string, payload any, at time.Time) {
@@ -663,7 +727,7 @@ func (w *equivalenceWriter) operationLog() {
 // records the Operation Log.
 func (w *equivalenceWriter) write(path, operationPath string) {
 	t := w.t
-	db, err := sql.Open("sqlite", path)
+	db, err := openTestWriter(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -712,11 +776,7 @@ func (s *fuzzLedgerStats) add(other fuzzLedgerStats) {
 }
 
 func fuzzSnapshot(events []runtimeEvent) evidenceSnapshot {
-	prepared := append([]runtimeEvent(nil), events...)
-	for index := range prepared {
-		prepared[index].projection = prepareEventProjection(prepared[index])
-	}
-	return evidenceSnapshot{ctx: context.Background(), cache: &projectionCache{days: map[string]dashboardData{}}, mode: ModePaper, runtimeEvents: prepared, runtimeChainValid: true, operationAvailable: true}
+	return fullSnapshot(events, nil)
 }
 
 // fuzzLedgerHistory generates one ledger history. Cycle dates mostly move
