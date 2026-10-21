@@ -176,6 +176,10 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 		return CommandResult{ExitCode: code, Stdout: []byte(strings.Join(blocks, "\n\n"))}, nil
 	case "enable", "disable", "start", "stop":
 		name := c.Args[len(c.Args)-1]
+		if path, _ := p.i.target("/etc/systemd/system/" + name); !recoveryExists(path) {
+			// systemd: "Unit file <name> does not exist." and exit 1.
+			return CommandResult{ExitCode: 1}, nil
+		}
 		state := p.states[name]
 		if state == nil {
 			state = map[string]string{"UnitFileState": "disabled", "ActiveState": "inactive"}
@@ -212,6 +216,15 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 	}
 	p.t.Fatal("unknown systemctl action", c.Args)
 	return CommandResult{}, nil
+}
+func (p *installFixture) systemctlCalls(unit string) []string {
+	var actions []string
+	for _, c := range p.calls {
+		if c.Name == "systemctl" && len(c.Args) >= 2 && c.Args[len(c.Args)-1] == unit {
+			actions = append(actions, c.Args[0])
+		}
+	}
+	return actions
 }
 func (p *installFixture) snapshot() map[string]installFile {
 	p.t.Helper()
@@ -441,6 +454,44 @@ func TestInstallStageRetireAndReloadFailuresRestoreEveryOriginalAbsence(t *testi
 		})
 	}
 }
+
+// The first bundle that ships aiql-boot-secrets.service meets a host without
+// the unit. Success enables it for the next boot only. A failure must drop that
+// enablement while the unit file still exists: systemd refuses to disable a
+// unit whose file is gone, and a rollback that stopped there would leave the
+// paused timers, the directory permissions and the pending install behind.
+func TestInstallFirstBootSecretsUnitIsEnabledOnceAndDisabledBeforeRemovalOnRollback(t *testing.T) {
+	for _, failure := range []string{"none", "reload"} {
+		t.Run(failure, func(t *testing.T) {
+			p := newInstallFixture(t)
+			target, _ := p.i.target("/etc/systemd/system/" + bootSecretsUnit)
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+			before := p.snapshot()
+			p.reloadFailure = failure == "reload"
+			result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
+			calls := strings.Join(p.systemctlCalls(bootSecretsUnit), ",")
+			if failure == "none" {
+				if err != nil || result.Status != "host_control_installed" || !recoveryExists(target) || calls != "enable" || p.states[bootSecretsUnit]["UnitFileState"] != "enabled" {
+					t.Fatalf("result=%+v err=%v calls=%q state=%v", result, err, calls, p.states[bootSecretsUnit])
+				}
+				return
+			}
+			if err == nil || result.Status != "install_failed" {
+				t.Fatal(result, err)
+			}
+			p.assertRestored(before)
+			if recoveryExists(target) || calls != "disable" {
+				t.Fatalf("rollback must disable the staged unit before removing it: exists=%v calls=%q", recoveryExists(target), calls)
+			}
+			if p.states["aiql-watchdog.timer"]["UnitFileState"] != "enabled" || p.states["aiql-watchdog.timer"]["ActiveState"] != "inactive" {
+				t.Fatal("infrastructure state not restored after the boot unit rollback")
+			}
+		})
+	}
+}
+
 func TestInstallShellSyntaxFailureHasNoPauseOrFileMutation(t *testing.T) {
 	p := newInstallFixture(t)
 	before := p.snapshot()

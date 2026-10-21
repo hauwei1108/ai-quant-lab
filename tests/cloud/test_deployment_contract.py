@@ -178,15 +178,20 @@ class CloudDeploymentContractTest(unittest.TestCase):
         # heal first takes the trading tick's runtime lock without waiting; a held
         # lock (the tick is mid-work, possibly inside an order step) defers heal.
         restart = ["flock -x -n 8", "systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
-        cases = ((image, "running unhealthy", "", restart), (image, "running unhealthy", "held", ["flock -x -n 8"]), (image, "running healthy", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", []), ("", "", "", []))
-        for running, state, lock_held, expected in cases:
-            with self.subTest(running=running, state=state, lock_held=lock_held), tempfile.TemporaryDirectory() as temporary:
+        # A Recovery Gate that appears after the dispatch check (failure safety does
+        # not take the runtime lock) also stops heal once it holds the lock.
+        cases = ((image, "running unhealthy", "", False, restart), (image, "running unhealthy", "held", False, ["flock -x -n 8"]), (image, "running unhealthy", "", True, ["flock -x -n 8"]), (image, "running healthy", "", False, []), ("other@sha256:" + "b" * 64, "running unhealthy", "", False, []), ("", "", "", False, []))
+        for running, state, lock_held, gate, expected in cases:
+            with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
                 root = pathlib.Path(temporary)
                 (root / "deployments").mkdir()
                 (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
+                if gate:
+                    (root / "RECOVERY_REQUIRES_RECONCILIATION").write_text("", encoding="utf-8")
                 script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"\n'
                 script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
                 script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
+                script += 'RECOVERY_GATE="' + (root / "RECOVERY_REQUIRES_RECONCILIATION").as_posix() + '"\n'
                 script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
                 script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; case "$3" in *State.Status*) echo "$STATE" ;; *) echo "$RUNNING" ;; esac; else echo "docker $*" >>"$TRACE"; fi; }\n'
                 script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; }\nwait_healthy() { echo "wait_healthy $*" >>"$TRACE"; }\n'
@@ -199,8 +204,52 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
                 self.assertEqual(calls, expected)
+        # The restarts are the only steps that endanger an in-flight order step; the
+        # lock is released before the health wait so the next tick is not failed by it.
+        self.assertIn("  exec 8>&-\n  wait_healthy paper\n", heal)
+        self.assertIn('test -e "$RECOVERY_GATE"', heal)
         self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)
         self.assertIn('"portfolio-runtime.lock"', (ROOT / "internal/papercontrol/controller.go").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
+    def test_boot_secrets_unit_restores_the_broker_keys_before_docker(self) -> None:
+        unit = (ROOT / "deploy/host/aiql-boot-secrets.service").read_text(encoding="utf-8")
+        for line in ("After=network-online.target", "RequiresMountsFor=/srv/aiql", "Before=docker.service aiql-host-broker.service", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=/usr/local/bin/aiql-host refresh-secrets", "WantedBy=multi-user.target"):
+            self.assertIn(line + "\n", unit)
+        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
+        dispatch = source[source.index('action="$1"'):]
+        # Boot runs it before any other aiql-host invocation could hold the control lock.
+        self.assertIn("|refresh-secrets) ;;", dispatch)
+        self.assertIn("  refresh-secrets)\n", dispatch)
+        refresh = source[source.index("refresh_secrets() {"):source.index("install_agent_paper_host_control() {")]
+        broker_keys = ("SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY")
+        finmind = "FINMIND_TOKEN"
+        # Status, Reconcile and a safety close need the Broker keys; FinMind is optional for a release.
+        self.assertLess(refresh.index(broker_keys[0]), refresh.index(finmind))
+        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
+        fetched_keys = ["fetch_secret " + name for name in broker_keys]
+        cases = ((False, "", "", 0, []), (True, "", "", 0, fetched_keys + ["fetch_secret " + finmind]), (True, "", "fail", 0, fetched_keys + ["fetch_secret " + finmind]), (True, "fail", "", 1, [fetched_keys[0]] * 5))
+        for release, broker_fails, finmind_fails, code, expected in cases:
+            with self.subTest(release=release, broker_fails=broker_fails, finmind_fails=finmind_fails), tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                (root / "deployments").mkdir()
+                if release:
+                    (root / "deployments/paper.current").write_text("image@sha256:" + "a" * 64 + "\n", encoding="utf-8")
+                script = 'set -euo pipefail\nTRACE="$1"; BROKER_FAILS="$2"; FINMIND_FAILS="$3"\n'
+                script += 'fetch_secret() { echo "fetch_secret $1" >>"$TRACE"; case "$1" in ' + finmind + ') test -z "$FINMIND_FAILS" ;; *) test -z "$BROKER_FAILS" ;; esac; }\n'
+                script += 'sleep() { :; }\n'
+                script += refresh.replace("/srv/aiql/", root.as_posix() + "/") + "\nrefresh_secrets\n"
+                path = root / "refresh.sh"
+                path.write_text(script, encoding="utf-8", newline="\n")
+                trace = root / "trace.txt"
+                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), broker_fails, finmind_fails], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, code, result.stderr)
+                calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
+                self.assertEqual(calls, expected)
+                if finmind_fails:
+                    self.assertIn("FinMind token is unavailable", result.stderr)
+                if broker_fails:
+                    self.assertIn("could not be refreshed after 5 attempts", result.stderr)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]

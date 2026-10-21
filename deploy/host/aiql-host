@@ -388,14 +388,25 @@ heal_paper() {
   # The trading tick holds this lock from its first docker exec to its last.
   # Restarting the Broker and the container under it would turn an in-flight
   # order step into an unknown terminal, so heal yields to the tick and the
-  # next watchdog run retries; the lock stays held through wait_healthy.
+  # next watchdog run retries.
   exec 8>"$PORTFOLIO_RUNTIME_LOCK"
   if ! flock -x -n 8; then
     echo "the Paper trading tick holds the runtime lock; heal deferred to the next watchdog run" >&2
     return 0
   fi
+  # Failure safety does not take the runtime lock; a Gate that appeared after
+  # the dispatch check means a safety close owns the Broker right now.
+  if test -e "$RECOVERY_GATE"; then
+    echo "a Recovery Gate appeared before heal could restart; heal skipped" >&2
+    exec 8>&-
+    return 0
+  fi
   systemctl restart aiql-host-broker.service
   docker restart "$paper_container" >/dev/null
+  # Only the restarts endanger an in-flight step. The next tick can work
+  # against a starting container, and it fails closed after waiting ten
+  # seconds for this lock, so the lock is released before the health wait.
+  exec 8>&-
   wait_healthy paper
 }
 
@@ -410,16 +421,23 @@ refresh_secrets() {
     echo "no Paper release is installed; no secret to refresh" >&2
     return 0
   fi
+  # Status, Reconcile and a safety close need the two Shioaji keys, so they are
+  # retried until Secrets Manager answers. A release treats the FinMind token
+  # as optional, so it is fetched once, best effort: a missing token only keeps
+  # a Paper container that bind mounts it from starting.
   for attempt in 1 2 3 4 5; do
-    if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN \
-      && fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker \
+    if fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker \
       && fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker; then
-      echo "runtime secrets refreshed into tmpfs"
+      if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+        echo "runtime secrets refreshed into tmpfs"
+      else
+        echo "Shioaji keys refreshed into tmpfs; the FinMind token is unavailable, so a Paper container that bind mounts it stays down until a release or a manual refresh-secrets" >&2
+      fi
       return 0
     fi
     sleep $((attempt * 5))
   done
-  echo "runtime secrets could not be refreshed after 5 attempts; Paper stays fail closed until a release or a manual refresh-secrets" >&2
+  echo "Shioaji keys could not be refreshed after 5 attempts; Paper stays fail closed until a release or a manual refresh-secrets" >&2
   return 1
 }
 

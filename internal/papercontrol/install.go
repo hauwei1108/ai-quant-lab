@@ -753,6 +753,16 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 			return fail("install_foreign_file_change")
 		}
 	}
+	if before, tracked := intent.Before["/etc/systemd/system/"+bootSecretsUnit]; tracked && !before.Present {
+		// The unit did not exist before this install. systemd refuses to disable a
+		// unit whose file is gone, so its enablement is dropped while the staged
+		// file still exists; the loop below then removes the file.
+		if target, _ := i.target("/etc/systemd/system/" + bootSecretsUnit); recoveryExists(target) {
+			if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", bootSecretsUnit}, nil, "install_rollback_boot_unit_failed", false); err != nil {
+				return err
+			}
+		}
+	}
 	for _, path := range installSorted(intent.Before) {
 		target, _ := i.target(path)
 		before := intent.Before[path]
@@ -777,11 +787,6 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 	}
 	if _, err := i.deployment.call(ctx, []string{"systemctl", "daemon-reload"}, nil, "install_rollback_reload_failed", false); err != nil {
 		return err
-	}
-	if before, tracked := intent.Before["/etc/systemd/system/"+bootSecretsUnit]; tracked && !before.Present {
-		if _, err := i.deployment.call(ctx, []string{"systemctl", "disable", bootSecretsUnit}, nil, "install_rollback_boot_unit_failed", false); err != nil {
-			return err
-		}
 	}
 	if err := i.finishTimers(ctx, intent, false); err != nil {
 		return err

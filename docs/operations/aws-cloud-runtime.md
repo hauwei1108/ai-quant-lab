@@ -250,7 +250,7 @@ Portfolio 日常資料擷取以獨立 nonce 的唯讀 Broker／Market Context �
 - Recovery Gate 存在時，Paper 不得重啟；先以 `agent-paper-recovery-status` 驗證 Simulation 零部位，再完成 Broker Reconcile，最後才由明確的人類批准清除安全 Gate。Portfolio 恢復入口只可在原綁定與全新安全證據全過時回收自身未被觸碰的中斷意圖，不能清除未知或其他安全動作留下的 Gate。
 - EBS／Snapshot 災難回復仍是高風險基礎設施操作，不由一般 Image workflow 自動執行；操作後 Paper 保持停止直到 Reconciliation 完成。
 - Watchdog 每五分鐘檢查 Paper Container、Host Broker 與 Unix Socket；不健康時自動重建同一 exact digest，失敗則 CloudWatch Alarm。重建前 heal 先以非阻塞方式取得交易 tick 的 `/var/lib/aiql-host/portfolio-runtime.lock`；tick 進行中（含 `docker exec` 委託步驟）就延到下一輪，不在委託途中重啟 Broker 或容器。Live skeleton 不受 Watchdog 啟動。
-- `/run/aiql-secrets` 是 tmpfs，重開機即清空。`aiql-boot-secrets.service`（oneshot，`Before=docker.service aiql-host-broker.service`）以 `aiql-host refresh-secrets` 在容器啟動前把 FINMIND 與兩把 Shioaji 秘密重新抓進 tmpfs；沒有它，`--restart unless-stopped` 的 Paper 容器會因 bind mount 來源消失而起不來。抓取失敗不擋 docker，Paper 維持 fail closed，直到下一次 release 或手動 `aiql-host refresh-secrets`。
+- `/run/aiql-secrets` 是 tmpfs，重開機即清空。`aiql-boot-secrets.service`（oneshot，`Before=docker.service aiql-host-broker.service`）以 `aiql-host refresh-secrets` 在容器啟動前把秘密重新抓進 tmpfs：兩把 Shioaji 金鑰必須成功（最多重試 5 次，Status、Reconcile 與安全歸零都靠它們），FinMind token 盡力抓取一次（release 時本來就是選用）；沒有它，`--restart unless-stopped` 的 Paper 容器會因 bind mount 來源消失而起不來。單元以 `RequiresMountsFor=/srv/aiql` 等資料卷掛載後才讀 `paper.current`。抓取失敗不擋 docker，Paper 維持 fail closed，直到下一次 release 或手動 `aiql-host refresh-secrets`。
 
 ## 專案 Context
 
