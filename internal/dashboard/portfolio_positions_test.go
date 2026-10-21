@@ -85,6 +85,22 @@ func TestPortfolioPositionsStatuses(t *testing.T) {
 			t.Fatalf("last session mark: %+v", value)
 		}
 	})
+	t.Run("future_snapshot_is_unknown", func(t *testing.T) {
+		// Read at 14:30 between sessions, the latest snapshot was captured at
+		// 14:39:59: it measures no poll gap and is not the last session mark.
+		value := holding(t, septemberAt(14, 14, 30))
+		if value.Account.UnrealizedStatus != string(markStale) {
+			t.Fatalf("the 09:30 snapshot read at 14:30: %s", value.Account.UnrealizedStatus)
+		}
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Short, 23000, septemberAt(14, 9, 0))
+		f.w.snapshot("2026-09-14", septemberAt(14, 14, 40), 500)
+		future := positionsOf(t, f.reader(septemberAt(14, 14, 30), ModePaper))
+		if future.Account.UnrealizedStatus != string(markUnknown) || future.Account.UnrealizedPNLTWD != nil || future.Positions[0].UnrealizedPNLTWD != nil || future.DataStatus != APIDataPartial {
+			t.Fatalf("a snapshot from after now became %s: %+v", future.Account.UnrealizedStatus, future.Account)
+		}
+	})
 	t.Run("stale_before_close_stays_stale_after_close", func(t *testing.T) {
 		// The last snapshot is from 09:30: stale in the session, and still
 		// stale after the close, as the equity route reports the same gap.
@@ -202,6 +218,31 @@ func TestPortfolioPositionsNonPortfolioSources(t *testing.T) {
 			t.Fatalf("paper day session: %+v", value)
 		}
 	})
+	// The daily read selects the date's rows by trading_date; a session row
+	// whose trading_date cannot be read is found by its occurred_at, and one
+	// that cannot be placed at all makes every day's book unknown.
+	for name, raw := range map[string]string{
+		"paper_day_session_unparsable_date": `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','not-a-date','paper-day-20260915','runtime','paper-day.session','started','2026-09-15T08:50:00+08:00',0,0,'{}')`,
+		"paper_day_session_unplaceable":     `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-02-30','paper-day-x','runtime','paper-day.session','started','yesterday',0,0,'{}')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			reader := f.reader(septemberAt(15, 9, 0), ModePaper)
+			execOperationLog(t, f.operationLog, raw)
+			value := positionsOf(t, reader)
+			if value.Status != positionsUnknown || !contains(value.StatusReasons, reasonNonPortfolioSource) || !contains(value.UnknownFields, "positions.non_portfolio_activity") {
+				t.Fatalf("%s: status %s reasons %v", name, value.Status, value.StatusReasons)
+			}
+		})
+	}
+	t.Run("paper_day_session_unparsable_date_on_another_day", func(t *testing.T) {
+		f := setup(t)
+		reader := f.reader(septemberAt(15, 9, 0), ModePaper)
+		execOperationLog(t, f.operationLog, `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','not-a-date','paper-day-20260914','runtime','paper-day.session','started','2026-09-14T08:50:00+08:00',0,0,'{}')`)
+		if value := positionsOf(t, reader); value.Status != positionsFlat {
+			t.Fatalf("a session of another day blocked today's book: status %s reasons %v", value.Status, value.StatusReasons)
+		}
+	})
 }
 
 // TestPerLotUnrealized: one lot takes the account value, lots of one contract
@@ -236,6 +277,74 @@ func TestPerLotUnrealized(t *testing.T) {
 	for _, row := range rows {
 		if row.UnrealizedPNLTWD != nil || !contains(row.UnknownFields, unknownPerLotMarkNotSaved) || row.UnrealizedStatus != string(markKnown) {
 			t.Fatalf("hedge row %+v", row)
+		}
+	}
+}
+
+// TestDailyPositionWithholdsStaleMark: the daily position views (/today,
+// /position and /history/day, whose session panel the home page reads) show
+// the Portfolio book's unrealized P&L only when its account mark is known
+// (mark_status.go), as /api/portfolio/positions and /pnl do. A 09:30 snapshot
+// read at 13:30, 13:46 or 14:30 is stale: the value is null, the position is
+// not verified, position.unrealized_mark is unknown and as_of is the
+// snapshot's capture time, never the time of a later ledger row.
+func TestDailyPositionWithholdsStaleMark(t *testing.T) {
+	type view struct {
+		name     string
+		position PositionView
+		unknown  []string
+	}
+	views := func(t *testing.T, now time.Time) []view {
+		f := newLedgerFixture(t)
+		f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+		f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Short, 23000, septemberAt(14, 9, 0))
+		f.w.snapshot("2026-09-14", septemberAt(14, 9, 30), 500)
+		reader := f.reader(now, ModePaper)
+		ctx := context.Background()
+		today, err := reader.Today(ctx, "2026-09-14")
+		if err != nil {
+			t.Fatal(err)
+		}
+		position, err := reader.Position(ctx, "2026-09-14")
+		if err != nil {
+			t.Fatal(err)
+		}
+		day, err := reader.HistoricalDay(ctx, "2026-09-14")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []view{
+			{"/today", today.Position, today.UnknownFields},
+			{"/position", position.Position, position.UnknownFields},
+			{"/history/day position", day.Position.Position, day.Position.UnknownFields},
+			{"/history/day today", day.Today.Position, day.Today.UnknownFields},
+			{"/history/day session", day.Session.Position, day.Session.UnknownFields},
+		}
+	}
+	// The fixture writer captures a snapshot one second before its row.
+	captured := septemberAt(14, 9, 30).Add(-time.Second)
+	num := func(value *float64) any {
+		if value == nil {
+			return nil
+		}
+		return *value
+	}
+	for _, now := range []time.Time{septemberAt(14, 13, 30), septemberAt(14, 13, 46), septemberAt(14, 14, 30)} {
+		for _, v := range views(t, now) {
+			if v.position.Contracts == nil || *v.position.Contracts != 1 {
+				t.Fatalf("%s at %s: the held lot is not listed: %+v", v.name, now.Format(time.TimeOnly), v.position)
+			}
+			if v.position.UnrealizedPNLTWD != nil || v.position.Verified || !contains(v.unknown, "position.unrealized_mark") || !contains(v.unknown, "position.unrealized_pnl_twd") {
+				t.Fatalf("%s at %s: a stale mark is shown: unrealized=%v verified=%v unknown=%v", v.name, now.Format(time.TimeOnly), num(v.position.UnrealizedPNLTWD), v.position.Verified, v.unknown)
+			}
+			if v.position.AsOf == nil || !v.position.AsOf.Equal(captured) {
+				t.Fatalf("%s at %s: as_of %v, want the snapshot's capture time %s", v.name, now.Format(time.TimeOnly), v.position.AsOf, captured)
+			}
+		}
+	}
+	for _, v := range views(t, septemberAt(14, 9, 31)) {
+		if v.position.UnrealizedPNLTWD == nil || *v.position.UnrealizedPNLTWD != 500 || !v.position.Verified || contains(v.unknown, "position.unrealized_mark") || v.position.AsOf == nil || !v.position.AsOf.Equal(captured) {
+			t.Fatalf("%s: a fresh mark is withheld: unrealized=%v verified=%v as_of=%v unknown=%v", v.name, num(v.position.UnrealizedPNLTWD), v.position.Verified, v.position.AsOf, v.unknown)
 		}
 	}
 }

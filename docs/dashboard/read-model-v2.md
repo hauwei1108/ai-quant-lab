@@ -166,7 +166,13 @@ date with a trusted ledger, realized P&L is the date's closed round trips and
 the opening baseline is the ledger's; an untrusted ledger makes the date's P&L
 unavailable (`portfolio.ledger_integrity`). Unrealized P&L needs a fresh mark (at
 most 180 seconds old) for every open lot and no pending order; otherwise it is
-null with `pnl.unrealized_mark` or `pnl.pending_order`. A broker profit/loss
+null with `pnl.unrealized_mark` or `pnl.pending_order`. The daily position
+(/today, /position, /history/day and its session) follows the same mark of the
+requested cycle day: when it is not known, position.unrealized_pnl_twd is null,
+verified is false and `position.unrealized_mark` is unknown; a held Portfolio
+position's as_of is the capture time of the account snapshot that prices it,
+not the time of a later ledger row. A snapshot captured after the time of the
+read is no mark. A broker profit/loss
 observation is attributed to its declared trading_date even when it is
 recorded the next morning. Partial or ambiguous broker results remain nullable.
 
@@ -192,7 +198,10 @@ unknown (with `unknown_reason`: non_portfolio_trading_evidence when only the
 other-program condition fails, day_not_closed for the other conditions),
 pre_ledger (before the model ledger's first row; not performance) or future.
 A paper-day.session Operation Log row counts as other-program evidence even
-when its timestamp or details cannot be read. Only closed Portfolio
+when its timestamp or details cannot be read. One whose trading_date is not a
+date counts for the cycle day of its occurred_at (a date with surrounding space
+for that date), also on the daily routes, and one that cannot be placed leaves
+every day unknown. Only closed Portfolio
 round trips on known days count. From the first unknown day on, cumulative
 values are null and later known days are partial; window metrics cover the
 known prefix (`known_through_trading_date`, `first_unknown_trading_date`).
@@ -230,8 +239,9 @@ after the last change of the book: model equity − 200,000 − realized, with
 `unrealized_status` known (at most 180 seconds old, in a session), zero_flat,
 last_session_mark (outside every session, when the inner poll windows from the
 snapshot to now miss at most 180 seconds: the equity route's trailing-gap rule),
-stale or unknown (pending order, no snapshot, no calendar). A past day's mark is
-checked the same way against that day's day session close. Per-lot marks are not
+stale or unknown (pending order, no snapshot, a snapshot captured after now, no
+calendar). A past day's mark is checked the same way against that day's day
+session close. Per-lot marks are not
 persisted: one lot takes the account value, lots of one contract and side share
 the solved mark, any other book is null (`per_lot_mark_not_persisted`).
 
@@ -268,12 +278,20 @@ paper-day.* command (started_without_terminal by sequence; for Portfolio
 commands `last_outcome` from the trusted ledger actions and Risk rejections of
 its cycle in its run window, `no_action` only after a clean exit on fresh,
 verified evidence), the latest 20 alerts (never their payload; an alert,
-release or schedule identifier outside the colon-free identifier pattern, such
-as an ARN, is null) and the
+release or schedule identifier outside the colon-free identifier pattern is
+null) and the
 Evidence cache (state, tails, retained bytes against the budgets, revalidation
 passes). It never starts a cold build: it waits at most 2 seconds for a fresh
 generation, then reports the current one as `unverified`. Host state and the
 running images are not visible to the Dashboard and are always unknown fields.
+No identifier, code or token that /status or /logs sends (release, alert,
+schedule, cycle, event and component ids, stages, states, error and alert codes,
+details tokens and contracts) may name an AWS resource or carry an AWS account
+id: a value with an `arn:` prefix or a run of twelve consecutive digits is
+null (a /logs column is also named in `invalid_fields`) or dropped from the
+details, and a runtime context binding such a release id is invalid. SHA-256
+digests are exempt. A random hex id can contain such a run by chance; it is
+then null too, never guessed.
 
 /logs (`limit` 1 to 500, default 100; `before_sequence`; `trading_date`) pages
 the mode's Operation Log rows newest first in one read transaction, scanning at

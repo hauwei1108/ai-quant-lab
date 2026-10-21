@@ -41,6 +41,11 @@ func TestMarkStatus(t *testing.T) {
 		"stale_night_over_weekend":                   {at(20, 12, 0), &set, 1, false, snapshot(at(18, 23, 0)), markStale},
 		"stale_day_before_night":                     {at(21, 14, 30), &set, 1, false, snapshot(at(21, 13, 30)), markStale},
 		"no_calendar_outside_sessions":               {at(21, 14, 30), &calendarSet{}, 1, false, snapshot(at(21, 13, 40)), markUnknown},
+		// A snapshot captured after now (a clock ahead of the reader's) prices
+		// nothing yet: no poll gap can be measured from it.
+		"future_snapshot_between_sessions": {at(21, 14, 30), &set, 1, false, snapshot(at(21, 14, 40)), markUnknown},
+		"future_snapshot_on_weekend":       {at(19, 12, 0), &set, 1, false, snapshot(at(21, 8, 46)), markUnknown},
+		"future_snapshot_in_session":       {at(21, 10, 0), &set, 1, false, snapshot(at(21, 10, 0).Add(time.Second)), markUnknown},
 	}
 	if got := markStatus(at(21, 13, 30), &set, 1, false, snapshot(at(21, 9, 30))); got != markStale {
 		t.Fatalf("a stale mark in the session: %s", got)
@@ -56,6 +61,11 @@ func TestMarkStatus(t *testing.T) {
 	}
 	if got := markForDate("2026-09-21", "2026-09-21", at(21, 10, 0), &set, 1, false, held); got != markStale {
 		t.Fatalf("the current day's old mark: %s", got)
+	}
+	// A past day's mark captured after its close (the closing poll) is
+	// still that close's mark.
+	if got := markForDate("2026-09-18", "2026-09-21", at(21, 10, 0), &set, 1, false, snapshot(at(18, 13, 46))); got != markLastSessionMark {
+		t.Fatalf("a past day's post-close mark: %s", got)
 	}
 	if got := markForDate("2026-09-18", "2026-09-21", at(21, 10, 0), &set, 1, true, held); got != markUnknown {
 		t.Fatalf("a past day with a pending order: %s", got)

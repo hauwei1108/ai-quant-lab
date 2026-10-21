@@ -218,6 +218,32 @@ func TestLogsInvalidRowsAndLimits(t *testing.T) {
 	}
 }
 
+// TestLogsRejectAWSIdentifiers: a column or details token that names an AWS
+// resource (an arn: prefix) or carries an AWS account id (twelve consecutive
+// digits) is null and listed invalid, or dropped from the details, whatever
+// pattern it otherwise matches.
+func TestLogsRejectAWSIdentifiers(t *testing.T) {
+	reader, path := logsFixture(t)
+	execLogRows(t, path,
+		`INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,error_code,occurred_at,duration_ms,replay,details_json) VALUES('arn:aws:sns:ap-northeast-1:123456789012:x','paper','2026-09-15','agent-123456789012','arn:aws:iam::000000000000:role','stage-123456789012','failed','arn:aws:states','2026-09-15T09:00:00+08:00',3,0,'{"model":"arn:aws:bedrock:ap-northeast-1:111111111111:foundation-model","reason":"account-222222222222","client_order_id":"agent-paper-20260915-entry","contract":"333333333333","state":"filled"}')`,
+	)
+	value := logsOf(t, reader, LogsRequest{Limit: 1})
+	row := value.Rows[0]
+	wantInvalid := []string{"event_id", "cycle_id", "component", "stage", "error_code"}
+	if row.RowStatus != "invalid" || !reflect.DeepEqual(row.InvalidFields, wantInvalid) || row.EventID != nil || row.CycleID != nil || row.Component != nil || row.Stage != nil || row.ErrorCode != nil {
+		t.Fatalf("AWS identifiers were sent in the columns: event=%s cycle=%s component=%s stage=%s error=%s invalid=%v", valueOrEmpty(row.EventID), valueOrEmpty(row.CycleID), valueOrEmpty(row.Component), valueOrEmpty(row.Stage), valueOrEmpty(row.ErrorCode), row.InvalidFields)
+	}
+	if !reflect.DeepEqual(row.Details, map[string]any{"client_order_id": "agent-paper-20260915-entry", "state": "filled"}) || row.DetailsDroppedKeys != 3 {
+		t.Fatalf("AWS identifiers were sent in the details: %+v dropped %d", row.Details, row.DetailsDroppedKeys)
+	}
+	encoded := string(encodeJSONWithoutHTML(value))
+	for _, leaked := range []string{"arn:", "123456789012", "000000000000", "111111111111", "222222222222", "333333333333"} {
+		if strings.Contains(encoded, leaked) {
+			t.Fatalf("%s reached the logs: %s", leaked, encoded)
+		}
+	}
+}
+
 // TestLogsWithoutOperationLog: an unconfigured or missing log is never an
 // empty one.
 func TestLogsWithoutOperationLog(t *testing.T) {

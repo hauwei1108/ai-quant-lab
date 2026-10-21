@@ -23,8 +23,9 @@ const (
 	// markStale: the snapshot is older than markFreshness in a session, or
 	// does not close the last session; the value is unknown.
 	markStale markState = "stale"
-	// markUnknown: an order is pending, there is no snapshot, or the
-	// calendar cannot place now or the snapshot.
+	// markUnknown: an order is pending, there is no snapshot, the snapshot
+	// was captured after now, or the calendar cannot place now or the
+	// snapshot.
 	markUnknown markState = "unknown"
 )
 
@@ -41,6 +42,12 @@ func markStatus(now time.Time, calendars *calendarSet, lots int, pending bool, s
 		return markZeroFlat
 	}
 	if snapshot == nil || snapshot.CapturedAt.IsZero() || calendars == nil || now.IsZero() {
+		return markUnknown
+	}
+	// A capture after now (a clock ahead of the reader's) measures no poll
+	// gap up to now: it is no mark, in a session or outside every session.
+	// A past day's close (markForDate) is checked against that close instead.
+	if snapshot.CapturedAt.After(now) {
 		return markUnknown
 	}
 	session, _, err := calendars.sessionAt(now)

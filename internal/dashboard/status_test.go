@@ -56,6 +56,9 @@ func TestStatusIdentity(t *testing.T) {
 		"oversized": {`{"operational_release_id":"` + strings.Repeat("a", runtimeContextLimit) + `"}`, "runtime_context_unreadable"},
 		"invalid":   {`{"operational_release_id":"../escape","mode":"paper"}`, "runtime_context_invalid"},
 		"live":      {`{"operational_release_id":"` + ledgerWriterRelease + `","mode":"live"}`, "runtime_context_not_paper"},
+		// A release id with an AWS account id inside matches the release
+		// pattern but is not bound, so the account never reaches the status.
+		"account_digits": {`{"operational_release_id":"aiql-123456789012-x","mode":"paper"}`, "runtime_context_invalid"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLedgerFixture(t)
@@ -67,7 +70,7 @@ func TestStatusIdentity(t *testing.T) {
 			value := statusOf(t, reader)
 			release := value.Identity.PaperRelease
 			if release.Status != "unavailable" || valueOrEmpty(release.Reason) != test.reason || release.ReleaseID != nil || release.Corroborated != nil || value.Identity.PaperImage.BoundDigest != nil {
-				t.Fatalf("%s: %+v", name, release)
+				t.Fatalf("%s: status=%s reason=%s release=%s", name, release.Status, valueOrEmpty(release.Reason), valueOrEmpty(release.ReleaseID))
 			}
 		})
 	}
@@ -274,6 +277,54 @@ func TestStatusAlertsAreValidated(t *testing.T) {
 	}
 	if strings.Contains(string(encodeJSONWithoutHTML(value)), "owner@example.com") {
 		t.Fatal("an alert payload reached the status")
+	}
+}
+
+// TestStatusRejectsAWSIdentifiers: an identifier or code that names an AWS
+// resource (an arn: prefix) or carries an AWS account id (twelve consecutive
+// digits) is null, whatever pattern it otherwise matches: alert ids, codes,
+// release and schedule ids, and the commands' cycle ids and error codes.
+func TestStatusRejectsAWSIdentifiers(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: "agent-123456789012", Component: "runtime", Stage: "paper-portfolio.tick", Status: "started", OccurredAt: septemberAt(14, 9, 0)})
+	f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: "agent-123456789012", Component: "runtime", Stage: "paper-portfolio.tick", Status: "failed", ErrorCode: "arn:aws:states:::x", OccurredAt: septemberAt(14, 9, 1), Details: map[string]any{"exit_code": 1}})
+	f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: "agent-paper-20260914", Component: "runtime", Stage: "paper-portfolio.open", Status: "failed", ErrorCode: "e123456789012", OccurredAt: septemberAt(14, 9, 2), Details: map[string]any{"exit_code": 1}})
+	reader := f.reader(septemberAt(14, 9, 5), ModePaper)
+	if err := execRuntime(f.runtimePath,
+		`INSERT INTO alerts(alert_id,release_id,schedule_id,severity,code,status,payload_json,created_at,delivery_authorized) VALUES('ops-alert-123456789012','aiql-123456789012-r','schedule-123456789012','warning','arn:aws:sns:ap-northeast-1:000000000000:alerts','open','{}','2026-09-14T09:02:00+08:00',0)`,
+		`INSERT INTO alerts(alert_id,severity,code,status,payload_json,created_at,delivery_authorized) VALUES('ops-alert-abc','warning','arn:aws:sns','open','{}','2026-09-14T09:01:00+08:00',0)`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	warmReader(t, reader)
+	value := statusOf(t, reader)
+	if len(value.Alerts.Latest) != 2 {
+		t.Fatalf("alerts %+v", value.Alerts)
+	}
+	byMinute := map[int]StatusAlert{}
+	for _, alert := range value.Alerts.Latest {
+		byMinute[alert.CreatedAt.Minute()] = alert
+	}
+	if digits := byMinute[2]; digits.AlertID != nil || digits.ReleaseID != nil || digits.ScheduleID != nil || digits.Code != nil || valueOrEmpty(digits.Severity) != "warning" {
+		t.Fatalf("an alert with an AWS account id was sent: id=%s release=%s schedule=%s code=%s", valueOrEmpty(digits.AlertID), valueOrEmpty(digits.ReleaseID), valueOrEmpty(digits.ScheduleID), valueOrEmpty(digits.Code))
+	}
+	if prefix := byMinute[1]; valueOrEmpty(prefix.AlertID) != "ops-alert-abc" || prefix.Code != nil {
+		t.Fatalf("an arn: alert code was sent: id=%s code=%s", valueOrEmpty(prefix.AlertID), valueOrEmpty(prefix.Code))
+	}
+	items := map[string]StatusCommand{}
+	for _, item := range value.Commands.Items {
+		items[item.Stage] = item
+	}
+	if tick := items["paper-portfolio.tick"]; tick.CycleID != nil || tick.ErrorCode != nil || valueOrEmpty(tick.LastProcessResult) != "exit_failed" {
+		t.Fatalf("a command's arn: error code or account cycle id was sent: cycle=%s error=%s", valueOrEmpty(tick.CycleID), valueOrEmpty(tick.ErrorCode))
+	}
+	if open := items["paper-portfolio.open"]; valueOrEmpty(open.CycleID) != "agent-paper-20260914" || open.ErrorCode != nil {
+		t.Fatalf("a command's account error code was sent: cycle=%s error=%s", valueOrEmpty(open.CycleID), valueOrEmpty(open.ErrorCode))
+	}
+	encoded := string(encodeJSONWithoutHTML(value))
+	if strings.Contains(encoded, "123456789012") || strings.Contains(encoded, "000000000000") || strings.Contains(encoded, "arn:") {
+		t.Fatalf("an AWS identifier reached the status: %s", encoded)
 	}
 }
 

@@ -27,6 +27,9 @@ var (
 	logContractPattern      = regexp.MustCompile(`^[A-Z0-9]{1,16}$`)
 	logDeliveryMonthPattern = regexp.MustCompile(`^[0-9]{6}$`)
 	logTimestampPattern     = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T`)
+	// awsIdentifier is an AWS resource name (an arn: prefix) or an AWS
+	// account id (twelve consecutive digits) anywhere in a value.
+	awsIdentifier = regexp.MustCompile(`(?i)^arn:|[0-9]{12}`)
 	// logForbiddenKey is operationlog's forbiddenDetailKey.
 	logForbiddenKey = regexp.MustCompile(`(?i)(secret|password|credential|access.?key|session.?token|claim.?token|account.?id|account.?number|email|envelope|raw.?prompt|raw.?response|broker.?external.?id)`)
 )
@@ -110,7 +113,8 @@ func allowlistDetails(details map[string]any) (map[string]any, int, bool) {
 	}
 	redacted := containsRedaction(map[string]any(details))
 	for key, value := range safe {
-		if text, ok := value.(string); ok && text == logRedacted {
+		// A SHA-256 digest is hex, so a run of digits in it names no account.
+		if text, ok := value.(string); ok && (text == logRedacted || !strings.HasSuffix(key, "_sha256") && namesAWSResource(text)) {
 			delete(safe, key)
 		}
 		if number, ok := value.(json.Number); ok {
@@ -159,7 +163,28 @@ func containsRedaction(value any) bool {
 
 func logToken(value any) bool {
 	text, ok := value.(string)
-	return ok && logTokenPattern.MatchString(text)
+	return ok && logIdentifier(text)
+}
+
+// namesAWSResource reports a value that names an AWS resource (an arn:
+// prefix) or carries an AWS account id (twelve consecutive digits). No
+// identifier, code or token the Dashboard sends may carry one, whatever
+// pattern it otherwise matches: such a value is null, or dropped from the
+// details.
+func namesAWSResource(value string) bool {
+	return awsIdentifier.MatchString(value)
+}
+
+// logIdentifier is a lower-case token (codes, states, stages, cycle, event
+// and component ids) that names no AWS resource or account.
+func logIdentifier(value string) bool {
+	return logTokenPattern.MatchString(value) && !namesAWSResource(value)
+}
+
+// releaseIdentifier is a release, alert or schedule id that names no AWS
+// resource or account.
+func releaseIdentifier(value string) bool {
+	return observedReleaseID.MatchString(value) && !namesAWSResource(value)
 }
 
 // logIntegerValue is a JSON integer (no fraction or exponent), like Python's

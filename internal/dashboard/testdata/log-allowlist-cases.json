@@ -249,6 +249,25 @@
    },
    "dropped": 3,
    "redacted": false
+  },
+  {
+   "name": "aws_identifiers",
+   "details": {
+    "model": "arn:aws:bedrock:ap-northeast-1:111111111111:foundation-model",
+    "reason_code": "arn:aws",
+    "reason": "account-222222222222",
+    "client_order_id": "agent-paper-20260914-entry",
+    "contract": "333333333333",
+    "strategy_id": "tmf-day-price-shock-day",
+    "input_sha256": "1234567890121234567890121234567890121234567890121234567890121234"
+   },
+   "want": {
+    "client_order_id": "agent-paper-20260914-entry",
+    "strategy_id": "tmf-day-price-shock-day",
+    "input_sha256": "1234567890121234567890121234567890121234567890121234567890121234"
+   },
+   "dropped": 4,
+   "redacted": false
   }
  ]
 }

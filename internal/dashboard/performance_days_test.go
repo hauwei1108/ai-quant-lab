@@ -199,6 +199,17 @@ func TestPerformanceOwnerConditionsEachFailAlone(t *testing.T) {
 			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-09-15','paper-day-20260915','runtime','paper-day.session','succeeded','2026-09-15T09:00:00+08:00',0,0,'{')`},
 		"malformed_session_time": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
 			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-09-15','paper-day-20260915','runtime','paper-day.session','succeeded','yesterday',0,0,'{}')`},
+		// A session row whose trading_date cannot be read counts for the
+		// cycle day of its occurred_at; one that cannot be placed at all
+		// leaves every day unknown.
+		"unparsable_session_date": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','not-a-date','paper-day-20260915','runtime','paper-day.session','succeeded','2026-09-15T08:50:00+08:00',0,0,'{}')`},
+		"session_date_with_space": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-09-15 ','paper-day-20260915','runtime','paper-day.session','succeeded','2026-09-16T08:50:00+08:00',0,0,'{}')`},
+		"unplaceable_session": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayUnknown, reason: reasonNonPortfolioTrading,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','2026-13-01','paper-day-x','runtime','paper-day.session','succeeded','yesterday',0,0,'{}')`},
+		"unparsable_session_date_on_another_day": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayIdleFlat,
+			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-session','paper','not-a-date','paper-day-20260916','runtime','paper-day.session','succeeded','2026-09-16T08:50:00+08:00',0,0,'{}')`},
 		// A malformed row of another stage is no session evidence.
 		"malformed_other_row": {build: func(f *ledgerFixture) { f.dayRound(16, 23000, 23010, true) }, now: septemberAt(17, 9, 0), day: "2026-09-15", want: dayIdleFlat,
 			raw: `INSERT INTO operation_log_events(event_id,mode,trading_date,cycle_id,component,stage,status,occurred_at,duration_ms,replay,details_json) VALUES('bad-tick','paper','2026-09-15','agent-paper-20260915','runtime','paper-portfolio.poll-risk','succeeded','2026-09-15T09:00:00+08:00',0,0,'{')`},

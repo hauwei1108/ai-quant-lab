@@ -2,7 +2,9 @@
 
 internal/dashboard/log_allowlist.go ports sanitize_details from
 deploy/host/agent_paper_log_uploader.py without the free-text rationale, then
-drops writer-redacted values and forbidden keys. The shared case table
+drops writer-redacted values, forbidden keys and any string value but a SHA-256
+digest that names an AWS resource or account (an arn: prefix or twelve
+consecutive digits). The shared case table
 (internal/dashboard/testdata/log-allowlist-cases.json) is checked here against
 the uploader itself and in Go against the port, so a change on either side
 fails one of them.
@@ -18,7 +20,13 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CASES = ROOT / "internal/dashboard/testdata/log-allowlist-cases.json"
+AWS_IDENTIFIER = re.compile(r"^arn:|[0-9]{12}", re.IGNORECASE)
 FORBIDDEN = re.compile(r"(secret|password|credential|access.?key|session.?token|claim.?token|account.?id|account.?number|email|envelope|raw.?prompt|raw.?response|broker.?external.?id)", re.IGNORECASE)
+
+
+def names_aws(key: str, value: object) -> bool:
+    """The Dashboard's identifier rule: a SHA-256 digest is never an account."""
+    return isinstance(value, str) and not key.endswith("_sha256") and AWS_IDENTIFIER.search(value) is not None
 
 
 def load_uploader() -> types.ModuleType:
@@ -37,7 +45,7 @@ class DashboardLogAllowlistTest(unittest.TestCase):
             with self.subTest(case["name"]):
                 safe = uploader.sanitize_details(case["details"])
                 safe.pop("rationale", None)
-                safe = {key: value for key, value in safe.items() if not FORBIDDEN.search(key) and value != "[REDACTED]"}
+                safe = {key: value for key, value in safe.items() if not FORBIDDEN.search(key) and value != "[REDACTED]" and not names_aws(key, value)}
                 self.assertEqual(safe, case["want"])
                 self.assertEqual(len(case["details"]) - len(safe), case["dropped"])
 

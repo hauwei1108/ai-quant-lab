@@ -72,7 +72,7 @@ func (f *runtimeFacts) add(event *runtimeEvent) int64 {
 		if event.eventType == controlWakeDeferredEvent {
 			fact.releaseID, fact.digest = payload.Receipt.Binding.ReleaseID, imageDigest(payload.Receipt.Binding.ImageDigest)
 		}
-		if !observedReleaseID.MatchString(fact.releaseID) {
+		if !releaseIdentifier(fact.releaseID) {
 			fact.releaseID = ""
 		}
 		if event.eventType == controlWakeDeferredEvent {
@@ -92,7 +92,7 @@ func (f *runtimeFacts) add(event *runtimeEvent) int64 {
 		}
 		_ = decodeJSON(event.payload, &payload)
 		reason := payload.Observation.ReasonCode
-		if !logTokenPattern.MatchString(reason) {
+		if !logIdentifier(reason) {
 			reason = ""
 		}
 		f.rejections = append(f.rejections, ledgerAction{seq: event.sequence, at: event.createdAt, cycleID: event.cycleID, reason: reason})

@@ -112,7 +112,7 @@ func decodeRuntimeContext(path string) runtimeContextState {
 		Image   string `json:"exact_image_digest"`
 		Mode    string `json:"mode"`
 	}
-	if json.Unmarshal(raw, &current) != nil || !observedReleaseID.MatchString(current.Release) {
+	if json.Unmarshal(raw, &current) != nil || !releaseIdentifier(current.Release) {
 		return runtimeContextState{reason: "invalid"}
 	}
 	if current.Mode != "paper" {

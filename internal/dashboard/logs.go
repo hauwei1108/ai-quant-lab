@@ -198,17 +198,17 @@ func scanLogRow(rows *sql.Rows) (LogRow, error) {
 		invalid(field)
 		return nil
 	}
-	row.EventID = checked("event_id", eventID, logTokenPattern.MatchString)
+	row.EventID = checked("event_id", eventID, logIdentifier)
 	row.Mode = checked("mode", mode, func(value string) bool { return value == "paper" || value == "live" || value == "replay" })
 	row.TradingDate = checked("trading_date", tradingDate, validDate)
-	row.CycleID = checked("cycle_id", cycleID, logTokenPattern.MatchString)
-	row.Component = checked("component", component, logTokenPattern.MatchString)
-	row.Stage = checked("stage", stage, logTokenPattern.MatchString)
+	row.CycleID = checked("cycle_id", cycleID, logIdentifier)
+	row.Component = checked("component", component, logIdentifier)
+	row.Stage = checked("stage", stage, logIdentifier)
 	row.Status = checked("status", status, func(value string) bool {
 		return value == "started" || value == "succeeded" || value == "failed" || value == "skipped"
 	})
 	if errorCode != nil {
-		row.ErrorCode = checked("error_code", errorCode, logTokenPattern.MatchString)
+		row.ErrorCode = checked("error_code", errorCode, logIdentifier)
 	}
 	if raw, ok := text(occurred); ok {
 		if at, err := time.Parse(time.RFC3339Nano, raw); err == nil {

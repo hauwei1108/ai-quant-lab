@@ -527,7 +527,7 @@ func (r *Reader) evidence(ctx context.Context, tradingDate string) (evidenceSnap
 		operationAvailable, operationWarnings = operations != nil, warnings
 	} else {
 		read := r.dayOperations(ctx, tradingDate)
-		source = newDailySource(r, gen, tradingDate, read.events, read.sessionRows[tradingDate])
+		source = newDailySource(r, gen, tradingDate, read.events, read.sessionRows[tradingDate], read.stray)
 		operationAvailable, operationWarnings = read.available, read.warnings
 	}
 	releaseRoute, err := r.acquireRoute(ctx)
@@ -802,6 +802,9 @@ func (d dashboardData) choosePosition() positionEvidence {
 		}
 	}
 	for _, candidate := range d.agent.positions {
+		if candidate.portfolio {
+			candidate = d.withPortfolioMark(candidate)
+		}
 		key := positionKey(candidate)
 		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 	}
@@ -831,6 +834,30 @@ func (d dashboardData) choosePosition() positionEvidence {
 		return selected
 	}
 	return positionEvidence{source: "unknown", conflict: active > 1}
+}
+
+// portfolioMark is the account mark of the Portfolio book folded through the
+// requested date, at the end of that cycle day (markForDate); found is false
+// without a Portfolio book.
+func (d dashboardData) portfolioMark() (markState, bool) {
+	portfolio := d.agent.portfolioPNL
+	if portfolio == nil {
+		return "", false
+	}
+	return markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account), true
+}
+
+// withPortfolioMark withholds the Portfolio position's unrealized P&L when
+// the book's mark does not prove it, as pnl() does: the value is unknown and
+// the position is not verified.
+func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvidence {
+	if mark, found := d.portfolioMark(); !found || markValueKnown(mark) {
+		return position
+	}
+	position.unrealized = nil
+	position.verified = false
+	position.markUnknown = true
+	return position
 }
 
 func positionKey(value positionEvidence) string {
@@ -1078,7 +1105,7 @@ func (d dashboardData) pnl() pnlData {
 				result.unknown = append(result.unknown, "pnl.today_net_baseline")
 			}
 		}
-		if mark := markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account); !markValueKnown(mark) {
+		if mark, _ := d.portfolioMark(); !markValueKnown(mark) {
 			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
 			if portfolio.pending {
 				result.unknown = append(result.unknown, "pnl.pending_order")
@@ -1191,6 +1218,9 @@ func positionUnknownFields(p positionEvidence) []string {
 		return []string{"position"}
 	}
 	unknown := []string{}
+	if p.markUnknown {
+		unknown = append(unknown, "position.unrealized_mark")
+	}
 	if p.product == nil {
 		unknown = append(unknown, "position.product")
 	}
@@ -1498,11 +1528,110 @@ func (row operationRow) classify() (event operationEvent, warning string, keep b
 // sessionRows, the paper-day.session rows of each trading_date value counted
 // by their raw stage column, accepted or not. A session row that fails
 // classify still shows that a Paper day session ran (non_portfolio_sources.go).
+// stray are the session rows whose trading_date is not a canonical date; a
+// daily read finds them among every trading_date value of the mode.
 type operationRead struct {
 	events      []operationEvent
 	sessionRows map[string]int
+	stray       []straySession
 	available   bool
 	warnings    []string
+}
+
+// straySession is a paper-day.session Operation Log row whose raw
+// trading_date is not a canonical date, so no read or group by trading_date
+// counts it for its day. A date with surrounding space is that date; any
+// other value counts for the cycle day of the row's occurred_at, and a row
+// that cannot be placed on the calendar could be any day's.
+type straySession struct {
+	date       string
+	occurredAt time.Time
+}
+
+func newStraySession(row operationRow) straySession {
+	var stray straySession
+	if parsed, err := parseHistoryDate(row.tradingDate); err == nil {
+		stray.date = parsed.Format(time.DateOnly)
+	} else if at, err := time.Parse(time.RFC3339Nano, row.occurred); err == nil {
+		stray.occurredAt = at
+	}
+	return stray
+}
+
+// straySessionRows counts the stray sessions of a cycle day; known is false
+// when one of them cannot be placed, since it may be that day's.
+func straySessionRows(stray []straySession, date string, calendars *calendarSet) (int, bool) {
+	rows, known := 0, true
+	for _, session := range stray {
+		if session.date != "" {
+			if session.date == date {
+				rows++
+			}
+			continue
+		}
+		if session.occurredAt.IsZero() || calendars == nil {
+			known = false
+			continue
+		}
+		switch day, err := calendars.currentCycleDay(session.occurredAt); {
+		case err != nil:
+			known = false
+		case day == date:
+			rows++
+		}
+	}
+	return rows, known
+}
+
+// operationTradingDatesQuery lists the distinct trading_date values of a
+// mode, one idx_operation_log_day seek per value, so a daily read finds the
+// values that are not a canonical date without reading every row.
+const operationTradingDatesQuery = `WITH RECURSIVE dates(value) AS (
+	SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1
+	UNION ALL
+	SELECT (SELECT MIN(trading_date) FROM operation_log_events WHERE mode=?1 AND trading_date>dates.value) FROM dates WHERE dates.value IS NOT NULL
+) SELECT value FROM dates WHERE value IS NOT NULL`
+
+// readStraySessions reads the session rows of every trading_date value of the
+// mode that is not a canonical date.
+func readStraySessions(ctx context.Context, db queryer, mode Mode) ([]straySession, error) {
+	rows, err := db.QueryContext(ctx, operationTradingDatesQuery, string(mode))
+	if err != nil {
+		return nil, err
+	}
+	malformed := []string{}
+	for rows.Next() {
+		var value string
+		if err = rows.Scan(&value); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if !validDate(value) {
+			malformed = append(malformed, value)
+		}
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	stray := []straySession{}
+	for _, value := range malformed {
+		rows, err := db.QueryContext(ctx, `SELECT trading_date,occurred_at FROM operation_log_events WHERE mode=? AND trading_date=? AND stage=? ORDER BY event_sequence`, string(mode), value, paperDaySessionStage)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var row operationRow
+			if err = rows.Scan(&row.tradingDate, &row.occurred); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			stray = append(stray, newStraySession(row))
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return stray, nil
 }
 
 func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date string) operationRead {
@@ -1520,6 +1649,7 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 	defer rows.Close()
 	result := []operationEvent{}
 	sessionRows := map[string]int{}
+	stray := []straySession{}
 	warnings := []string{}
 	for rows.Next() {
 		row, err := scanOperationRow(rows)
@@ -1528,6 +1658,9 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 		}
 		if row.paperDaySession() {
 			sessionRows[row.tradingDate]++
+			if !validDate(row.tradingDate) {
+				stray = append(stray, newStraySession(row))
+			}
 		}
 		event, warning, keep := row.classify()
 		if warning != "" {
@@ -1540,7 +1673,14 @@ func readOperationEventsFrom(ctx context.Context, db queryer, mode Mode, date st
 	if err = rows.Err(); err != nil {
 		return operationRead{warnings: []string{"operation_log_unavailable"}}
 	}
-	return operationRead{events: result, sessionRows: sessionRows, available: true, warnings: warnings}
+	if date != "" {
+		// The date's rows were selected by trading_date: a session row whose
+		// trading_date is not a canonical date is among the other values.
+		if stray, err = readStraySessions(ctx, db, mode); err != nil {
+			return operationRead{warnings: []string{"operation_log_unavailable"}}
+		}
+	}
+	return operationRead{events: result, sessionRows: sessionRows, stray: stray, available: true, warnings: warnings}
 }
 
 type tmfAuditPayload struct {
@@ -1790,6 +1930,9 @@ type positionEvidence struct {
 	source            string
 	verified          bool
 	conflict          bool
+	// portfolio marks the Portfolio book's position (portfolioPosition);
+	// markUnknown is set when its account mark withheld the unrealized P&L.
+	portfolio, markUnknown bool
 }
 
 func (p positionEvidence) contractsPtr() *int {

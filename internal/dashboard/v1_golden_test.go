@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -21,7 +22,8 @@ import (
 // a Portfolio entry trade now takes its side, direction, contract and
 // quantity from the ledger lot (v1 read the fill's empty Risk copy), and the
 // Operations meta follows the v2 day rules (only events and totals are kept).
-// One v1 guess is corrected in the expected body (v1GoldenCorrections).
+// The v1 guesses about the held book's mark are corrected in the expected
+// body (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
@@ -124,25 +126,58 @@ func normalizeV1Golden(target string, value any) any {
 	return object
 }
 
-// v1GoldenCorrections applies to a v1 golden body the one deliberate v2
-// change of meaning: on 2026-09-22 the full fixture holds a multi-day lot whose
-// last snapshot is 10:00 and is read at 14:30. v1 showed that snapshot as the
-// last session mark; v2 (mark_status.go closedSessionMark) calls it stale,
-// because the polls up to the close are missing, so the day's P&L observation
-// is unavailable and its system status a warning.
+// v1GoldenCorrections applies to a v1 golden body the deliberate v2 changes
+// of meaning. The full fixture holds a multi-day lot from 2026-09-21 into
+// 2026-09-22 and is read at 2026-09-22 14:30:
+//   - A held Portfolio position is as of its account mark's capture, not the
+//     latest ledger row (the fixture writer captures a snapshot one second
+//     before its row): the 09-21 close's account at 13:42:59 on 09-21, the
+//     10:00 snapshot (09:59:59) from 09-22.
+//   - From 09-22 (the current cycle day and later) that snapshot is stale at
+//     14:30: v1 showed it as the last session mark, v2 (mark_status.go
+//     closedSessionMark) does not, because the polls up to the close are
+//     missing. The position's unrealized P&L is null, it is not verified and
+//     position.unrealized_mark is unknown; 09-22's P&L observation is
+//     unavailable and its system status a warning.
 func v1GoldenCorrections(variant, target string, want any) {
-	if variant != "full" || target != "/system-status?trading_date=2026-09-22" && target != "/today?trading_date=2026-09-22" {
+	body, _ := want.(map[string]any)
+	if variant != "full" || body == nil {
 		return
 	}
-	status, _ := want.(map[string]any)
-	if nested, ok := status["system_status"].(map[string]any); ok {
-		status = nested
+	route, date, _ := strings.Cut(target, "?trading_date=")
+	if route == "/system-status" || route == "/today" {
+		status := body
+		if nested, ok := body["system_status"].(map[string]any); ok {
+			status = nested
+		}
+		if date == "2026-09-22" {
+			status["status"] = "warning"
+			status["reasons"] = []any{"pnl_observation_unavailable"}
+		}
 	}
-	if status == nil {
+	position, _ := body["position"].(map[string]any)
+	if route != "/today" && route != "/position" || position == nil || position["contracts"] != 1.0 {
 		return
 	}
-	status["status"] = "warning"
-	status["reasons"] = []any{"pnl_observation_unavailable"}
+	switch date {
+	case "2026-09-21":
+		position["as_of"] = "2026-09-21T13:42:59+08:00"
+	case "2026-09-22", "2026-09-23":
+		position["as_of"] = "2026-09-22T09:59:59+08:00"
+		position["unrealized_pnl_twd"] = nil
+		position["verified"] = false
+		unknown, _ := body["unknown_fields"].([]any)
+		fields := []string{"position.unrealized_mark", "position.unrealized_pnl_twd"}
+		for _, field := range unknown {
+			fields = append(fields, fmt.Sprint(field))
+		}
+		sort.Strings(fields)
+		corrected := make([]any, 0, len(fields))
+		for _, field := range slices.Compact(fields) {
+			corrected = append(corrected, field)
+		}
+		body["unknown_fields"] = corrected
+	}
 }
 
 func dropKeys(value any, keys ...string) any {

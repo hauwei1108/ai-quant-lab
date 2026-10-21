@@ -154,7 +154,7 @@ func readStatusTables(ctx context.Context, db *sql.DB, bound runtimeContextState
 		var state, updated sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT state,updated_at FROM releases WHERE release_id=?`, bound.releaseID).Scan(&state, &updated)
 		if err == nil {
-			if state.Valid && logTokenPattern.MatchString(state.String) {
+			if state.Valid && logIdentifier(state.String) {
 				result.releaseState = stringPtr(state.String)
 			}
 			if at, parseErr := time.Parse(time.RFC3339Nano, updated.String); updated.Valid && parseErr == nil {
@@ -217,16 +217,18 @@ func readStatusAlerts(ctx context.Context, tx *sql.Tx, deliveries bool) StatusAl
 			return alerts
 		}
 		row := alertRow{id: id.String, authorized: authorized, view: StatusAlert{DeliveryStatus: "unknown"}}
-		// Identifiers take the colon-free release pattern: an ARN-like value
-		// (which would carry an AWS account) is null, not sent. The Runtime
-		// writes ops-alert-<hex> ids, release ids and schedule names.
-		row.view.AlertID = checkedNull(id, observedReleaseID.MatchString)
+		// Identifiers take the colon-free release pattern and codes the log
+		// token pattern; a value that names an AWS resource or account (an
+		// arn: prefix or twelve consecutive digits, namesAWSResource) is null,
+		// not sent. The Runtime writes ops-alert-<hex> ids, release ids and
+		// schedule names.
+		row.view.AlertID = checkedNull(id, releaseIdentifier)
 		row.view.Severity = checkedNull(severity, func(value string) bool { return value == "warning" || value == "critical" || value == "major_anomaly" })
-		row.view.Code = checkedNull(code, logTokenPattern.MatchString)
+		row.view.Code = checkedNull(code, logIdentifier)
 		row.view.CreatedAt = timeNull(created)
 		row.view.OccurredAt = timeNull(occurred)
-		row.view.ReleaseID = checkedNull(release, observedReleaseID.MatchString)
-		row.view.ScheduleID = checkedNull(schedule, observedReleaseID.MatchString)
+		row.view.ReleaseID = checkedNull(release, releaseIdentifier)
+		row.view.ScheduleID = checkedNull(schedule, releaseIdentifier)
 		latest = append(latest, row)
 	}
 	if rows.Close() != nil || rows.Err() != nil {
@@ -463,7 +465,7 @@ func statusCommands(in statusInputs, ledger *ledgerFold, facts runtimeFacts) Sta
 func statusCommand(in statusInputs, stage string, command commandFold, ledger *ledgerFold, facts runtimeFacts) StatusCommand {
 	item := StatusCommand{Stage: stage, DateBasis: "civil"}
 	latest := command.latest
-	if logTokenPattern.MatchString(latest.cycleID) {
+	if logIdentifier(latest.cycleID) {
 		item.CycleID = stringPtr(latest.cycleID)
 	}
 	if validDate(latest.tradingDate) {
@@ -478,7 +480,7 @@ func statusCommand(in statusInputs, stage string, command commandFold, ledger *l
 	if command.hasTerminal {
 		terminal := command.terminal
 		item.TerminalSequence, item.LastTerminalAt = int64Ptr(terminal.seq), timePtr(terminal.at.In(taipei))
-		if terminal.errorCode != "" && logTokenPattern.MatchString(terminal.errorCode) {
+		if terminal.errorCode != "" && logIdentifier(terminal.errorCode) {
 			item.ErrorCode = stringPtr(terminal.errorCode)
 		}
 		if terminal.exitCode != nil {

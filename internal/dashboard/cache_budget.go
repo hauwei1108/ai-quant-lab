@@ -91,6 +91,7 @@ const (
 	runtimeDayBytes              = mapEntryBytes + stringHeaderBytes + int64(unsafe.Sizeof(runtimeDay{}))
 	operationGroupBytes          = mapEntryBytes + stringHeaderBytes + int64(unsafe.Sizeof(operationGroup{}))
 	operationDayBytes            = mapEntryBytes + stringHeaderBytes + int64(unsafe.Sizeof(operationDay{}))
+	straySessionBytes            = int64(unsafe.Sizeof(straySession{})) + 10
 	strategyContributionBytes    = int64(unsafe.Sizeof(strategyContribution{}))
 	strategyIdentityBytes        = mapEntryBytes + stringHeaderBytes + int64(unsafe.Sizeof(strategyIdentity{})) + 2*(stringHeaderBytes+32) + timeBytes
 )

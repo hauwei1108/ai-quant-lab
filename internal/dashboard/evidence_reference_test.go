@@ -189,7 +189,11 @@ type referenceSource struct {
 	operationDate string
 	// sessions counts the paper-day.session rows read from a file, accepted
 	// or not; nil for in-memory rows, which are all accepted.
-	sessions   map[string]int
+	sessions map[string]int
+	// stray are the file's session rows whose trading_date is not a
+	// canonical date, placed with calendars.
+	stray      []straySession
+	calendars  *calendarSet
 	fold       *portfolioProjection
 	ledgerFold *ledgerFold
 	reports    map[string]brokerProfitLossObservation
@@ -362,7 +366,8 @@ func (s *referenceSource) sessionRows(date string) (int, bool) {
 		return 0, false
 	}
 	if s.sessions != nil {
-		return s.sessions[date], true
+		stray, known := straySessionRows(s.stray, date, s.calendars)
+		return s.sessions[date] + stray, known
 	}
 	rows := 0
 	for _, event := range s.operations {
@@ -409,7 +414,7 @@ func referenceAcquisition(r *Reader) func(context.Context, string) (evidenceSnap
 			read = readOperationEvents(ctx, r.operationLogDBPath, r.mode, tradingDate)
 		}
 		source := buildReferenceSource(ctx, events, read.events, tradingDate, true)
-		source.sessions = read.sessionRows
+		source.sessions, source.stray, source.calendars = read.sessionRows, read.stray, &r.calendars
 		return r.assembleSnapshot(ctx, source, chainValid, warnings, mutable, read.available, read.warnings)
 	}
 }

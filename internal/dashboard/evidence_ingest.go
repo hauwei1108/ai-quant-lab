@@ -426,7 +426,10 @@ type operationGeneration struct {
 	cycleDates map[string]string
 	observed   map[string]bool
 	// commands are the command stage folds (status_facts.go).
-	commands  map[string]commandFold
+	commands map[string]commandFold
+	// stray are the session rows whose trading_date is not a canonical date
+	// (straySession), in sequence order.
+	stray     []straySession
 	accounted int64
 	// emptyBacking is empty at full capacity, for the next builder.
 	emptyBacking []operationEvent
@@ -509,6 +512,7 @@ type operationBuilder struct {
 	cycleDates cowMap[string, string]
 	observed   cowMap[string, bool]
 	commands   cowMap[string, commandFold]
+	stray      []straySession
 	accounted  int64
 	budget     int64
 }
@@ -523,7 +527,7 @@ func continueOperationBuilder(base *operationGeneration, budget int64) *operatio
 	return &operationBuilder{owner: nextBuilderStamp(), rows: base.rows, warned: base.warned,
 		groups: sharedCowMap(base.groups), days: sharedCowMap(base.days), empty: base.emptyBacking[:len(base.empty)],
 		strategies: sharedCowMap(base.strategies), cycleDates: sharedCowMap(base.cycleDates), observed: sharedCowMap(base.observed),
-		commands: sharedCowMap(base.commands), accounted: base.accounted, budget: budget}
+		commands: sharedCowMap(base.commands), stray: base.stray[:len(base.stray):len(base.stray)], accounted: base.accounted, budget: budget}
 }
 
 func (b *operationBuilder) group(tradingDate string) *operationGroup {
@@ -569,6 +573,10 @@ func (b *operationBuilder) add(row operationRow) error {
 	group.digest = chainGroupDigest(group.digest, operationRowDigest(row))
 	if row.paperDaySession() {
 		group.sessionRows++
+		if !validDate(row.tradingDate) {
+			b.stray = append(b.stray, newStraySession(row))
+			b.accounted += straySessionBytes
+		}
 	}
 	event, warning, keep := row.classify()
 	b.warned.add(warning)
@@ -637,7 +645,7 @@ func (b *operationBuilder) generation(key generationKey, id, lineage uint64) *op
 		key: key, id: id, lineage: lineage, rows: b.rows, warned: b.warned,
 		groups: b.groups.publish(), days: b.days.publish(), empty: slices.Clip(b.empty),
 		strategies: b.strategies.publish(), cycleDates: b.cycleDates.publish(), observed: b.observed.publish(),
-		commands: b.commands.publish(), accounted: b.accounted, emptyBacking: b.empty,
+		commands: b.commands.publish(), stray: slices.Clip(b.stray), accounted: b.accounted, emptyBacking: b.empty,
 	}
 }
 
