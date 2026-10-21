@@ -23,6 +23,7 @@ type installFixture struct {
 	selfCheckBad                  bool
 	syntaxBad                     bool
 	startFailure                  string // the unit whose next `systemctl start` fails once
+	stopIgnored                   string // a unit whose `systemctl stop` returns 0 but leaves it active
 	revision, selfRevision        string
 	reloads                       int
 	binary                        []byte
@@ -198,7 +199,9 @@ func (p *installFixture) run(_ context.Context, c Command) (CommandResult, error
 		case "start":
 			state["ActiveState"] = "active"
 		case "stop":
-			state["ActiveState"] = "inactive"
+			if name != p.stopIgnored {
+				state["ActiveState"] = "inactive"
+			}
 		}
 		return CommandResult{}, nil
 	case "daemon-reload":
@@ -533,6 +536,39 @@ func TestInstallRollbackStopsTheUnitsThisInstallStarted(t *testing.T) {
 	}
 	if p.states[repairReview]["UnitFileState"] != "disabled" || p.states[repairReview]["ActiveState"] != "inactive" {
 		t.Fatalf("review timer not restored: %v", p.states[repairReview])
+	}
+	// Units that existed before the install (a paused trading timer among them)
+	// are never disabled or stopped by the rollback.
+	for _, unit := range []string{"aiql-watchdog.service", "aiql-portfolio-paper-tick.timer", "aiql-agent-paper-session.timer"} {
+		if calls := p.systemctlCalls(unit); len(calls) != 0 {
+			t.Fatalf("%s existed before the install and must not be touched: %v", unit, calls)
+		}
+	}
+}
+
+// When a unit this install started is still active after the rollback stopped
+// it and removed its file (systemd returned success but the unit kept running),
+// the restore pass fails closed: the pending install stays for an operator
+// instead of a host that reports itself restored while a deleted unit runs.
+func TestInstallRollbackFailsClosedWhenARemovedUnitIsStillActive(t *testing.T) {
+	p := newInstallFixture(t)
+	watchdog, _ := p.i.target("/etc/systemd/system/aiql-watchdog.timer")
+	if err := os.Remove(watchdog); err != nil {
+		t.Fatal(err)
+	}
+	delete(p.states, "aiql-watchdog.timer")
+	p.startFailure = "aiql-agent-paper-log-uploader.path"
+	p.stopIgnored = "aiql-watchdog.timer"
+	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
+	if err == nil || result.Status != "install_failed" || result.OriginalRestored || !result.RecoveryRequired {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if !recoveryExists(p.i.pending) {
+		t.Fatal("a failed rollback must keep the pending install for an operator")
+	}
+	calls := strings.Join(p.systemctlCalls("aiql-watchdog.timer"), ",")
+	if calls != "enable,start,disable,stop" || recoveryExists(watchdog) || p.states["aiql-watchdog.timer"]["ActiveState"] != "active" {
+		t.Fatalf("calls=%q exists=%v state=%v", calls, recoveryExists(watchdog), p.states["aiql-watchdog.timer"])
 	}
 }
 

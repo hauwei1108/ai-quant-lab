@@ -707,16 +707,17 @@ func (i *Installer) finishTimers(ctx context.Context, intent installIntent, succ
 		if !success {
 			// A unit that did not exist before this install has just been removed by
 			// the rollback, which disabled and stopped it while the file still
-			// existed. systemd refuses to act on a unit whose file is gone, so the
-			// restore is verified instead of repeated: a unit still running from the
-			// deleted file is a failed rollback, never a restored host.
+			// existed. systemd refuses to enable, disable or start a unit whose file
+			// is gone, so the restore is verified instead of repeated: a unit still
+			// running from the deleted file is a failed rollback that keeps the
+			// pending install for an operator, never a restored host.
 			if before, tracked := intent.Before["/etc/systemd/system/"+name]; tracked && !before.Present {
 				if target, _ := i.target("/etc/systemd/system/" + name); !recoveryExists(target) {
 					states, err := i.units(ctx, []string{name})
 					if err != nil {
 						return err
 					}
-					if active := states[name]["ActiveState"]; active != "inactive" && active != "failed" && active != "" {
+					if active := states[name]["ActiveState"]; active != "inactive" && active != "failed" {
 						return fail("install_timer_restore_failed")
 					}
 					continue
@@ -773,10 +774,10 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 		}
 	}
 	// Units that did not exist before this install are removed by the loop
-	// below. systemd refuses to act on a unit whose file is gone, so any
-	// enablement or activity they gained (apply starts the infrastructure
-	// units on success, and a later known failure still rolls back) is undone
-	// while the staged files still exist.
+	// below. systemd refuses to enable, disable or start a unit whose file is
+	// gone, so any enablement or activity they gained (apply starts the
+	// infrastructure units on success, and a later known failure still rolls
+	// back) is undone while the staged files still exist.
 	for _, path := range installSorted(intent.Before) {
 		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") {
 			continue
