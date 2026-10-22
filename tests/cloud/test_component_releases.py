@@ -140,7 +140,7 @@ class ComponentHostIntegration(unittest.TestCase):
             root=Path(temporary);image_base='sha256:'
             old=image_base+'a'*64;new=image_base+'b'*64
             for relative in ('srv/aiql/deployments','srv/aiql/development/runtime','srv/aiql/paper/runtime','usr/local/bin','etc/systemd/system','etc/aiql','bin'):(root/relative).mkdir(parents=True,exist_ok=True)
-            (root/'etc/aiql/host-control.conf').write_text('REGION=ap-east-2\nPROJECT_NAME=ai-quant-lab\nARTIFACT_BUCKET=test-bucket\nALERT_TOPIC=test-topic\nCONTROL_BUNDLE_SHA256=fixture\n')
+            (root/'etc/aiql/host-control.conf').write_text('PROJECT_NAME=ai-quant-lab\nCONTROL_BUNDLE_SHA256=fixture\nSECRETS_DIR=/etc/aiql/secrets\n')
             for name in ('paper','development','dashboard'):(root/'srv/aiql/deployments'/f'{name}.current').write_text(old+'\n')
             (root/'srv/aiql/development/runtime/runtime.sqlite3').write_text('fixture')
             (root/'srv/aiql/paper/runtime/agent-paper-runtime-context.json').write_text('{"task_id":"original"}')

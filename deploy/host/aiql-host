@@ -1,8 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 source /etc/aiql/host-control.conf
-LOG_GROUP="/$PROJECT_NAME/runtime"
-SECRET_PREFIX="/$PROJECT_NAME"
 RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
 CONTROL_LOCK="/var/lib/aiql-host/control.lock"
 # Held by the Go trading tick (aiql-agent-paper) for the whole minute of work,
@@ -221,18 +219,11 @@ seed_workspace_state() {
   chown -R 10001:10001 "$base/workspace"
 }
 
-fetch_secret() {
-  local secret_name="$1" destination="$2" owner="10001:10001" temporary
-  test "$#" -lt 3 || owner="$3"
-  temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
-  if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
-    chmod 0400 "$temporary"
-    chown "$owner" "$temporary"
-    mv -f "$temporary" "$destination"
-    return 0
-  fi
-  rm -f "$temporary"
-  return 1
+# Secrets reach the tmpfs only through `aiql-agent-paper refresh-secrets` (the
+# boot unit, or the Owner after changing a file in /etc/aiql/secrets); a release
+# never fetches them itself and fails closed when a copy is missing.
+require_secret_file() {
+  test -s "$1" || { echo "$2 is not in /run/aiql-secrets; run aiql-agent-paper refresh-secrets" >&2; return 1; }
 }
 
 reclaim_unused_docker_images() {
@@ -259,7 +250,9 @@ deploy_container() {
     test "$environment" = paper && test "$(cat "$current")" = "$image" || return 1
     systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || return 1
   else
-    docker pull "$image" >/dev/null
+    # A local image ID is never pulled: the Owner builds the image on this host
+    # (scripts/build-runtime-image.sh) and a missing build fails closed here.
+    docker image inspect "$image" >/dev/null 2>&1 || { echo "image $image is not present on this host; build it first" >&2; exit 1; }
     seed_workspace_state "$environment" "$image"
   fi
   initialize=false
@@ -275,15 +268,15 @@ deploy_container() {
       test -f /run/aiql-secrets/FINMIND_TOKEN || return 1
       secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
     fi
-  elif test "$environment" != live && fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+  elif test "$environment" != live && test -s /run/aiql-secrets/FINMIND_TOKEN; then
     secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
   fi
   if test "$environment" = paper; then
     container_environment=operational
     if test "$configuration_only" != true; then
       test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
-      fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
-      fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+      require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY "Shioaji API key" || exit 1
+      require_secret_file /run/aiql-secrets/SHIOAJI_SECRET_KEY "Shioaji secret key" || exit 1
       /usr/local/bin/aiql-install-host-broker "$image"
     fi
     host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
@@ -320,7 +313,7 @@ deploy_container() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
     --security-opt no-new-privileges:true --cap-drop ALL \
-    --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
+    --log-driver journald --log-opt "tag=aiql-$environment" \
     --env "AIQL_ENVIRONMENT=$container_environment" \
     --env "AIQL_INITIALIZE_DB=$initialize" \
     --env "AIQL_IMAGE_DIGEST=$image" \
@@ -465,37 +458,6 @@ heal_paper() {
   wait_healthy paper
 }
 
-# Boot-time repopulation of the tmpfs secrets that the Paper container bind
-# mounts (FINMIND_TOKEN) and the Host Broker gateway reads per request (the two
-# Shioaji keys). Releases fetch the same files; after a reboot nothing else
-# does, and a container with --restart unless-stopped cannot start while its
-# bind mount source is missing. This never changes an image, a timer or a Gate.
-refresh_secrets() {
-  local attempt
-  if ! test -s /srv/aiql/deployments/paper.current; then
-    echo "no Paper release is installed; no secret to refresh" >&2
-    return 0
-  fi
-  # Status, Reconcile and a safety close need the two Shioaji keys, so they are
-  # retried until Secrets Manager answers. A release treats the FinMind token
-  # as optional, so it is fetched once, best effort: a missing token only keeps
-  # a Paper container that bind mounts it from starting.
-  for attempt in 1 2 3 4 5; do
-    if fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker \
-      && fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker; then
-      if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
-        echo "runtime secrets refreshed into tmpfs"
-      else
-        echo "Shioaji keys refreshed into tmpfs; the FinMind token is unavailable, so a Paper container that bind mounts it stays down until a release or a manual refresh-secrets" >&2
-      fi
-      return 0
-    fi
-    sleep $((attempt * 5))
-  done
-  echo "Shioaji keys could not be refreshed after 5 attempts; Paper stays fail closed until a release or a manual refresh-secrets" >&2
-  return 1
-}
-
 install_agent_paper_host_control() {
   # The trusted Host bundle owns this program independently of the Paper image.
   test -x /usr/local/bin/aiql-agent-paper || return 1
@@ -506,8 +468,8 @@ validate_shioaji_candidate() {
   local image="$1"
   require_image_digest "$image"
   test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; return 1; }
-  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; return 1; }
-  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; return 1; }
+  require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY "Shioaji API key" || return 1
+  require_secret_file /run/aiql-secrets/SHIOAJI_SECRET_KEY "Shioaji secret key" || return 1
   /usr/local/bin/aiql-validate-shioaji "$image"
 }
 
@@ -1112,7 +1074,7 @@ stage_live_from_paper() {
 action="$1"
 shift
 case "$action" in
-  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper|apply-paper-image|apply-paper-configuration|refresh-secrets) ;;
+  status|logs|container-name|configuration-mounts|release|migrate-daily|switch-paper|recover-agent-paper-context|complete-recovery|install-agent-paper|apply-paper-image|apply-paper-configuration) ;;
   run-tool|release-development|sync-data|upload-artifact)
     exec 9>/var/lib/aiql-host/development-control.lock
     flock -x 9
@@ -1234,13 +1196,6 @@ case "$action" in
     test "$#" -eq 0 || { echo "usage: aiql-host heal-paper" >&2; exit 2; }
     heal_paper
     ;;
-  refresh-secrets)
-    # Runs from aiql-boot-secrets.service before docker and the Host Broker
-    # start; it takes no control lock and ignores a Recovery Gate because it
-    # only rewrites the tmpfs secret files, never a Gate, timer or image.
-    test "$#" -eq 0 || { echo "usage: aiql-host refresh-secrets" >&2; exit 2; }
-    refresh_secrets
-    ;;
   recover-agent-paper-context)
     test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }
     exec /usr/local/bin/aiql-agent-paper recover-stale-context
@@ -1322,8 +1277,8 @@ case "$action" in
     fi
     test -s /srv/aiql/deployments/paper.current || { echo "no current Paper exact digest" >&2; exit 1; }
     image=$(cat /srv/aiql/deployments/paper.current)
-    fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
-    fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+    require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY "Shioaji API key" || exit 1
+    require_secret_file /run/aiql-secrets/SHIOAJI_SECRET_KEY "Shioaji secret key" || exit 1
     /usr/local/bin/aiql-install-host-broker "$image"
     test -x /usr/local/bin/aiql-run-host-tool || { echo "host Tool runner is unavailable" >&2; exit 1; }
     /usr/local/bin/aiql-run-host-tool "$1"

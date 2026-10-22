@@ -278,42 +278,39 @@ class CloudDeploymentContractTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
     def test_boot_secrets_unit_restores_the_broker_keys_before_docker(self) -> None:
         unit = (ROOT / "deploy/host/aiql-boot-secrets.service").read_text(encoding="utf-8")
-        for line in ("After=network-online.target", "RequiresMountsFor=/srv/aiql", "Before=docker.service aiql-host-broker.service", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=/usr/local/bin/aiql-host refresh-secrets", "WantedBy=multi-user.target"):
+        for line in ("RequiresMountsFor=/srv/aiql", "Before=docker.service aiql-host-broker.service", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=/usr/local/bin/aiql-agent-paper refresh-secrets", "WantedBy=multi-user.target"):
             self.assertIn(line + "\n", unit)
+        # The copies come from the Owner's root-only files on the host; no network is involved.
+        self.assertNotIn("network-online", unit)
         source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-        dispatch = source[source.index('action="$1"'):]
-        # Boot runs it before any other aiql-host invocation could hold the control lock.
-        self.assertIn("|refresh-secrets) ;;", dispatch)
-        self.assertIn("  refresh-secrets)\n", dispatch)
-        refresh = source[source.index("refresh_secrets() {"):source.index("install_agent_paper_host_control() {")]
-        broker_keys = ("SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY")
-        finmind = "FINMIND_TOKEN"
-        # Status, Reconcile and a safety close need the Broker keys; FinMind is optional for a release.
-        self.assertLess(refresh.index(broker_keys[0]), refresh.index(finmind))
+        for retired in ("fetch_secret", "refresh_secrets() {", "  refresh-secrets)\n", "SECRET_PREFIX", "awslogs"):
+            self.assertNotIn(retired, source)
+        # Go owns the copy (internal/papercontrol/secrets.go): the Shioaji keys are
+        # required for Status, Reconcile and a safety close; FinMind is optional.
+        secrets = (ROOT / "internal/papercontrol/secrets.go").read_text(encoding="utf-8")
+        self.assertLess(secrets.index('"SHIOAJI_API_KEY"'), secrets.index('"FINMIND_TOKEN"'))
+        self.assertIn('"/run/aiql-secrets"', secrets)
+        self.assertIn('case "refresh-secrets":', (ROOT / "internal/papercontrol/execute.go").read_text(encoding="utf-8"))
+        # A release never fetches a secret: it fails closed when the tmpfs copy is
+        # missing, and the Broker keys are checked before the Paper container exists.
+        begin = source.index("deploy_container() {")
+        deploy = source[begin:source.index("\n}\n", begin)]
+        self.assertIn("require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY", deploy)
+        self.assertIn("test -s /run/aiql-secrets/FINMIND_TOKEN", deploy)
+        self.assertLess(deploy.index("require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY"), deploy.index("docker create"))
+        begin = source.index("require_secret_file() {")
+        helper = source[begin:source.index("\n}\n", begin) + 3]
         bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
-        fetched_keys = ["fetch_secret " + name for name in broker_keys]
-        cases = ((False, "", "", 0, []), (True, "", "", 0, fetched_keys + ["fetch_secret " + finmind]), (True, "", "fail", 0, fetched_keys + ["fetch_secret " + finmind]), (True, "fail", "", 1, [fetched_keys[0]] * 5))
-        for release, broker_fails, finmind_fails, code, expected in cases:
-            with self.subTest(release=release, broker_fails=broker_fails, finmind_fails=finmind_fails), tempfile.TemporaryDirectory() as temporary:
-                root = pathlib.Path(temporary)
-                (root / "deployments").mkdir()
-                if release:
-                    (root / "deployments/paper.current").write_text("sha256:" + "a" * 64 + "\n", encoding="utf-8")
-                script = 'set -euo pipefail\nTRACE="$1"; BROKER_FAILS="$2"; FINMIND_FAILS="$3"\n'
-                script += 'fetch_secret() { echo "fetch_secret $1" >>"$TRACE"; case "$1" in ' + finmind + ') test -z "$FINMIND_FAILS" ;; *) test -z "$BROKER_FAILS" ;; esac; }\n'
-                script += 'sleep() { :; }\n'
-                script += refresh.replace("/srv/aiql/", root.as_posix() + "/") + "\nrefresh_secrets\n"
-                path = root / "refresh.sh"
-                path.write_text(script, encoding="utf-8", newline="\n")
-                trace = root / "trace.txt"
-                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), broker_fails, finmind_fails], capture_output=True, text=True, timeout=10)
-                self.assertEqual(result.returncode, code, result.stderr)
-                calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
-                self.assertEqual(calls, expected)
-                if finmind_fails:
-                    self.assertIn("FinMind token is unavailable", result.stderr)
-                if broker_fails:
-                    self.assertIn("could not be refreshed after 5 attempts", result.stderr)
+        with tempfile.TemporaryDirectory() as temporary:
+            present = pathlib.Path(temporary) / "SHIOAJI_API_KEY"
+            present.write_text("PRIVATE-VALUE\n", encoding="utf-8")
+            missing = (pathlib.Path(temporary) / "SHIOAJI_SECRET_KEY").as_posix()
+            script = "set -euo pipefail\n" + helper + "\nrequire_secret_file '" + present.as_posix() + "' 'Shioaji API key'\n"
+            script += "require_secret_file '" + missing + "' 'Shioaji secret key'\n"
+            result = subprocess.run([bash, "-s"], input=script, text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("Shioaji secret key is not in /run/aiql-secrets; run aiql-agent-paper refresh-secrets", result.stderr)
+            self.assertNotIn("PRIVATE-VALUE", result.stdout + result.stderr)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
@@ -745,7 +742,8 @@ sleep() { return 0; }
         self.assertIn("aiql-dashboard-paper-run", script)
         self.assertIn("aiql-dashboard.service", self.dockerfile)
         self.assertIn("deploy/host/aiql-dashboard-paper-run", self.dockerfile)
-        self.assertIn("SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth", runner)
+        self.assertIn('SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"', runner)
+        self.assertNotIn("aws ", runner)
         self.assertIn("--env AIQL_DASHBOARD_GOOGLE_OAUTH_FROM_STDIN=true", runner)
         self.assertIn("--env AIQL_DASHBOARD_MODE=paper", runner)
         # Bridge networking keeps the IMDS hop limit effective for the internet-facing
@@ -763,7 +761,7 @@ sleep() { return 0; }
         self.assertIn("--mount type=bind,source=/srv/aiql/paper/runtime,target=/var/lib/aiql,readonly", runner)
         self.assertIn('/usr/local/bin/aiql-host container-name paper', runner)
         self.assertIn('sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)', runner)
-        self.assertLess(runner.index('sqlite3.connect'), runner.index('aws secretsmanager get-secret-value'))
+        self.assertLess(runner.index('sqlite3.connect'), runner.index('cat "$SECRET_FILE"'))
         self.assertNotIn("--network host", runner)
         self.assertNotIn("0.0.0.0:8088:8088", runner)
         self.assertNotIn("google_client_secret", runner)
@@ -789,7 +787,6 @@ sleep() { return 0; }
         self.assertIn("journalctl -u aiql-dashboard.service -n 20 --no-pager -o cat", self.host_control_script)
         self.assertIn("aiql-dashboard-database schema=", self.host_control_script)
         self.assertIn("/opt/venv/bin/python -c \"$probe\"", self.host_control_script)
-        self.assertIn("dashboard/paper/google-oauth-*", self.template_text)
 
     def test_live_promotion_is_manual_and_reuses_the_exact_paper_digest(self) -> None:
         self.assertTrue(self.live_promotion_workflow_path.exists())

@@ -1,13 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly REGION=ap-east-2
-readonly SECRET_NAME=/ai-quant-lab/dashboard/paper/google-oauth
+# The Owner's secret directory is the one the Host control plane is installed
+# with. The service has no environment of its own, so when the caller did not
+# set it, read it from the same literal configuration file (in a subshell).
+if test -z "${SECRETS_DIR:-}" && test -r /etc/aiql/host-control.conf; then
+  SECRETS_DIR=$(. /etc/aiql/host-control.conf 2>/dev/null && printf '%s' "${SECRETS_DIR:-}")
+fi
+readonly SECRET_FILE="${SECRETS_DIR:-/etc/aiql/secrets}/DASHBOARD_GOOGLE_OAUTH"
 readonly RUNTIME_DIR=/srv/aiql/paper/runtime
 readonly RUNTIME_DB_CONTAINER=/var/lib/aiql/runtime.sqlite3
 readonly DASHBOARD_IMAGE_FILE=/srv/aiql/deployments/dashboard.current
 readonly PIN_CONTAINER=aiql-dashboard-image-pin
-export AWS_PAGER=""
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
 image=$(cat "$DASHBOARD_IMAGE_FILE")
@@ -70,21 +74,18 @@ else
   echo "aiql-dashboard-runner: the Paper configuration mounts are unavailable; strategy configuration is reported as unavailable" >&2
 fi
 
-# The secret is read first, so a failed read stops here with the aws reason in
-# the journal (aws stderr never contains the SecretString) instead of starting
-# the Dashboard with empty input. It is held only in this shell and reaches the
-# container through stdin via the printf builtin, never through argv.
-if ! secret=$(aws secretsmanager get-secret-value \
-  --region "$REGION" \
-  --secret-id "$SECRET_NAME" \
-  --query SecretString \
-  --output text); then
-  echo "aiql-dashboard-runner: reading the OAuth secret failed" >&2
+# The OAuth client JSON is a root-only file the Owner keeps in SECRETS_DIR. It
+# is read first, so a missing file stops here (the file name, never its content,
+# goes to the journal) instead of starting the Dashboard with empty input. It is
+# held only in this shell and reaches the container through stdin via the
+# printf builtin, never through argv.
+if ! test -s "$SECRET_FILE" || ! secret=$(cat "$SECRET_FILE" 2>/dev/null); then
+  echo "aiql-dashboard-runner: the OAuth secret file $SECRET_FILE is missing or empty (No such file or directory)" >&2
   exit 1
 fi
-# A bridge network keeps the instance metadata hop limit (1) effective for this
-# internet-facing process, so a compromised Dashboard cannot read the instance
-# role's credentials; only loopback 8088 is published for cloudflared.
+# A bridge network with only loopback 8088 published keeps this process off the
+# host network: nothing on the machine other than a local reverse proxy reaches
+# it, and it reaches nothing on the host.
 printf '%s' "$secret" |
   docker run --rm --interactive \
     --entrypoint /opt/aiql/bin/aiql-dashboard \

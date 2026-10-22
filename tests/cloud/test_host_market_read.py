@@ -81,7 +81,7 @@ class HistoricalMarketReadTests(unittest.TestCase):
 
     def test_history_dispatch_precedes_secret_refresh_and_broker_install(self):
         branch = SOURCE[SOURCE.index('  run-host-tool)\n    test "$#" -eq 1 || { echo "usage:'):]
-        self.assertLess(branch.index('run_read_only_historical_market_tool "$1"'),branch.index('fetch_secret SHIOAJI_API_KEY'))
+        self.assertLess(branch.index('run_read_only_historical_market_tool "$1"'),branch.index('require_secret_file /run/aiql-secrets/SHIOAJI_API_KEY'))
         self.assertLess(branch.index('exit "$?"'),branch.index('/usr/local/bin/aiql-install-host-broker'))
         worker = SOURCE[SOURCE.index('run_read_only_historical_market_tool() {'):SOURCE.index('install -d -o root -g aiql-broker')]
         self.assertNotIn('quant-host-tool',worker)
@@ -97,7 +97,7 @@ class HistoricalMarketReadTests(unittest.TestCase):
         script = '''set -euo pipefail
 HOST_TOOL_ROUTE=historical
 run_read_only_historical_market_tool() { echo historical-rejected; return 2; }
-fetch_secret() { echo unexpected-secret-access; return 90; }
+require_secret_file() { echo unexpected-secret-access; return 90; }
 case run-host-tool in
 ''' + body + '\nesac\n'
         result = subprocess.run([bash,"-c",script,"test",request()],capture_output=True,text=True,timeout=3)

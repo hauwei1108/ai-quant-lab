@@ -384,9 +384,9 @@ func (p *deploymentFixture) assertNoRisk(t *testing.T) {
 
 func TestDeploymentToolsCallsReceiveTheAdapterEnvironment(t *testing.T) {
 	p := newDeploymentFixture(t)
-	p.d.cfg.Configuration["REGION"] = "ap-northeast-1"
-	p.d.cfg.Configuration["LOG_GROUP"] = "/aiql/paper"
-	p.d.cfg.Configuration["OPENAI_SECRET"] = "secret-name"
+	p.d.cfg.Configuration["PROJECT_NAME"] = "fixture"
+	p.d.cfg.Configuration["SECRETS_DIR"] = "/etc/aiql/secrets"
+	p.d.cfg.Configuration["OPENAI_SECRET"] = "must-not-leak"
 	var seen []string
 	previous := p.f.override
 	p.f.override = func(c Command) (CommandResult, bool) {
@@ -399,7 +399,7 @@ func TestDeploymentToolsCallsReceiveTheAdapterEnvironment(t *testing.T) {
 	if _, err := p.d.call(context.Background(), []string{p.d.cfg.Tools, "rehearse-night", "2026-10-01"}, nil, "paper_night_rehearsal_failed", true); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"AIQL_PAPER_CONTAINER=aiql-operational", "REGION=ap-northeast-1", "LOG_GROUP=/aiql/paper", "OPENAI_SECRET=secret-name"}
+	want := []string{"AIQL_PAPER_CONTAINER=aiql-operational", "PROJECT_NAME=fixture", "SECRETS_DIR=/etc/aiql/secrets"}
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("env=%q", seen)
 	}

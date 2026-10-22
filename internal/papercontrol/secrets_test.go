@@ -1,0 +1,179 @@
+package papercontrol
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type chownRecord struct {
+	path     string
+	uid, gid int
+}
+
+func secretsFixture(t *testing.T) (Config, string, string, *[]chownRecord) {
+	t.Helper()
+	root := t.TempDir()
+	source := filepath.Join(root, "etc", "aiql", "secrets")
+	runtime := filepath.Join(root, "run", "aiql-secrets")
+	if err := os.MkdirAll(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	records := &[]chownRecord{}
+	previousChown, previousLookup := secretsChown, secretsLookup
+	secretsChown = func(path string, uid, gid int) error {
+		*records = append(*records, chownRecord{path: path, uid: uid, gid: gid})
+		return nil
+	}
+	secretsLookup = func(name string) (int, int, error) {
+		if name != "aiql-broker" {
+			return 0, 0, errors.New("unknown account")
+		}
+		return 10002, 10002, nil
+	}
+	t.Cleanup(func() { secretsChown, secretsLookup = previousChown, previousLookup })
+	cfg := Config{Configuration: map[string]string{"SECRETS_DIR": source, "secrets_runtime_dir": runtime}}
+	return cfg, source, runtime, records
+}
+
+func writeSecretFixture(t *testing.T, directory, name, value string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(directory, name), []byte(value), 0o400); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRefreshSecretsCopiesEveryPresentFileWithItsReaderAsOwner(t *testing.T) {
+	cfg, source, runtime, records := secretsFixture(t)
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", "PRIVATE_API_KEY\n")
+	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
+	writeSecretFixture(t, source, "FINMIND_TOKEN", "PRIVATE_TOKEN")
+	result, err := RefreshSecrets(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != "refreshed" || result["transaction_authority"] != false || result["live_effect"] != "none" {
+		t.Fatalf("result=%v", result)
+	}
+	for name, want := range map[string]string{"SHIOAJI_API_KEY": "PRIVATE_API_KEY\n", "SHIOAJI_SECRET_KEY": "PRIVATE_SECRET_KEY\n", "FINMIND_TOKEN": "PRIVATE_TOKEN"} {
+		raw, err := os.ReadFile(filepath.Join(runtime, name))
+		if err != nil || string(raw) != want {
+			t.Fatalf("%s: %q %v", name, raw, err)
+		}
+		info, _ := os.Stat(filepath.Join(runtime, name))
+		if info.Mode().Perm() != 0o400 {
+			t.Fatalf("%s mode %v", name, info.Mode())
+		}
+	}
+	owners := map[string]chownRecord{}
+	for _, record := range *records {
+		owners[record.path] = record
+	}
+	if dir := owners[runtime]; dir.uid != 0 || dir.gid != 10002 {
+		t.Fatalf("runtime dir owner %+v", dir)
+	}
+	// The copies are chowned before the rename, under their temporary name.
+	brokerOwned, runtimeOwned := 0, 0
+	for _, record := range *records {
+		if !strings.Contains(filepath.Base(record.path), ".secret-") {
+			continue
+		}
+		switch {
+		case record.uid == 10002 && record.gid == 10002:
+			brokerOwned++
+		case record.uid == 10001 && record.gid == 10001:
+			runtimeOwned++
+		default:
+			t.Fatalf("unexpected owner %+v", record)
+		}
+	}
+	if brokerOwned != 2 || runtimeOwned != 1 {
+		t.Fatalf("broker-owned=%d runtime-owned=%d records=%+v", brokerOwned, runtimeOwned, *records)
+	}
+	if info, err := os.Stat(runtime); err != nil || info.Mode().Perm() != 0o710 {
+		t.Fatalf("runtime dir mode: %v %v", info, err)
+	}
+	raw, _ := os.ReadDir(runtime)
+	if len(raw) != 3 {
+		t.Fatalf("temporary files left behind: %v", raw)
+	}
+}
+
+func TestRefreshSecretsFailsClosedWithoutTheShioajiKeysAndNeverEchoesAValue(t *testing.T) {
+	cfg, source, runtime, _ := secretsFixture(t)
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", "PRIVATE_API_KEY\n")
+	writeSecretFixture(t, source, "FINMIND_TOKEN", "PRIVATE_TOKEN")
+	result, err := RefreshSecrets(cfg)
+	if err == nil || PublicError(err, result).Code != "secrets_unavailable" {
+		t.Fatalf("expected secrets_unavailable, got %v %v", result, err)
+	}
+	secrets := result["secrets"].(map[string]any)
+	if result["status"] != "shioaji_unavailable" || secrets["SHIOAJI_API_KEY"] != "present" || secrets["SHIOAJI_SECRET_KEY"] != "missing" || secrets["FINMIND_TOKEN"] != "present" {
+		t.Fatalf("result=%v", result)
+	}
+	// The files that exist are still published so Status and Reconcile can use them.
+	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_API_KEY")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_SECRET_KEY")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing secret must not be invented: %v", err)
+	}
+	for _, text := range []string{strings.Join(stringsOf(result), " "), err.Error()} {
+		if strings.Contains(text, "PRIVATE") {
+			t.Fatalf("a secret value leaked: %s", text)
+		}
+	}
+}
+
+func TestRefreshSecretsTreatsSymlinksEmptyAndOversizedFilesAsMissing(t *testing.T) {
+	cfg, source, runtime, _ := secretsFixture(t)
+	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
+	writeSecretFixture(t, source, "real-token", "PRIVATE_TOKEN")
+	if err := os.Symlink(filepath.Join(source, "real-token"), filepath.Join(source, "FINMIND_TOKEN")); err != nil {
+		t.Skip(err)
+	}
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", " \n")
+	result, err := RefreshSecrets(cfg)
+	if err == nil {
+		t.Fatalf("whitespace-only required secret accepted: %v", result)
+	}
+	secrets := result["secrets"].(map[string]any)
+	if secrets["SHIOAJI_API_KEY"] != "missing" || secrets["FINMIND_TOKEN"] != "missing" || secrets["SHIOAJI_SECRET_KEY"] != "present" {
+		t.Fatalf("result=%v", result)
+	}
+	if err := os.WriteFile(filepath.Join(source, "SHIOAJI_API_KEY"), []byte(strings.Repeat("x", secretMaximumBytes+1)), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshSecrets(cfg); err == nil {
+		t.Fatal("oversized secret accepted")
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_API_KEY")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected secret published: %v", err)
+	}
+}
+
+func TestRefreshSecretsIsRefusedWithoutTheBrokerAccount(t *testing.T) {
+	cfg, source, _, _ := secretsFixture(t)
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", "PRIVATE_API_KEY\n")
+	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
+	secretsLookup = func(string) (int, int, error) { return 0, 0, errors.New("no such user") }
+	if _, err := RefreshSecrets(cfg); err == nil || PublicError(err, nil).Code != "secrets_broker_account_missing" {
+		t.Fatalf("expected secrets_broker_account_missing, got %v", err)
+	}
+}
+
+func stringsOf(value map[string]any) []string {
+	out := []string{}
+	for k, v := range value {
+		out = append(out, k)
+		switch typed := v.(type) {
+		case string:
+			out = append(out, typed)
+		case map[string]any:
+			out = append(out, stringsOf(typed)...)
+		}
+	}
+	return out
+}

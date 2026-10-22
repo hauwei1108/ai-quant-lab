@@ -2,7 +2,7 @@
 # Fixed external capabilities for the Go Paper controller. No schedule,
 # resume, activation, phase selection or trading fallback lives here.
 set -euo pipefail
-: "${REGION:?}" "${ARTIFACT_BUCKET:?}" "${ALERT_TOPIC:?}" "${LOG_GROUP:?}" "${OPENAI_SECRET:?}"
+: "${SECRETS_DIR:?}"
 PAPER_CONTAINER="${AIQL_PAPER_CONTAINER:-aiql-operational}"
 RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 CONTROL_LOCK=/var/lib/aiql-host/control.lock
@@ -1062,7 +1062,7 @@ run_decision_container() {
     --mount "type=bind,src=$output_root,dst=/opt/aiql/.codex-output"
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m
     --tmpfs /home/aiql:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
-    --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-decision-$phase")
+    --log-driver journald --log-opt "tag=aiql-paper-decision-$phase")
   local configuration_lines configuration_source configuration_target
   configuration_lines=$(/usr/local/bin/aiql-host configuration-mounts) || return 1
   while IFS='|' read -r configuration_source configuration_target; do
@@ -1094,7 +1094,11 @@ run_decision_container() {
     docker_args+=(--mount "type=bind,src=$runtime_context_host,dst=/opt/aiql/.paper-inputs/trial-context.json,readonly")
   fi
   if test "$mode" = codex; then
-    secret_value=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$OPENAI_SECRET" --query SecretString --output text)
+    # The dedicated key is a root-only file the Owner keeps in SECRETS_DIR. It
+    # travels to the proxy on stdin only; a missing or malformed file means the
+    # model mode is unavailable and the caller falls back.
+    test -s "$SECRETS_DIR/OPENAI_API_KEY" || { echo "OPENAI_API_KEY is not in $SECRETS_DIR" >&2; return 1; }
+    secret_value=$(tr -d '\r\n' <"$SECRETS_DIR/OPENAI_API_KEY")
     test -n "$secret_value" && ! printf '%s' "$secret_value" | grep -q '[[:space:]]'
     (
       printf '%s\n' "$secret_value" | docker run --rm --interactive --name "$proxy_name" \
@@ -1102,7 +1106,7 @@ run_decision_container() {
         --user 10001:10001 \
         --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 --read-only --network bridge \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
-        --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=agent-paper-openai-proxy-$phase" \
+        --log-driver journald --log-opt "tag=aiql-paper-openai-proxy-$phase" \
         "$image" codex-responses-api-proxy --port 8080
     ) >/dev/null 2>&1 &
     proxy_pid=$!
@@ -1153,6 +1157,5 @@ case "$capability" in
   rehearse-night) test "$#" -eq 1; portfolio_night_input_rehearsal "$1" ;;
   rehearse-batch) test "$#" -eq 1; portfolio_validation_batch "$1" ;;
   rehearse-portfolio) test "$#" -eq 1; trap cleanup_control EXIT; run_portfolio_rehearsal "$1" ;;
-  upload-logs) test "$#" -eq 0; exec /usr/local/bin/aiql-agent-paper-log-uploader upload ;;
   *) echo '{"status":"error","error":{"code":"capability_not_registered"}}'; exit 2 ;;
 esac

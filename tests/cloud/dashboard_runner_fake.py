@@ -28,12 +28,6 @@ if name == "aiql-host":
         done(value="/srv/aiql/paper/configuration/strategies|/opt/aiql/strategies")
     done(2)
 
-if name == "aws":
-    if state.get("aws_fails"):
-        print("An error occurred (AccessDeniedException) when calling the GetSecretValue operation", file=sys.stderr)
-        done(255)
-    done(value='{"google_client_id":"id","google_client_secret":"fixture-secret","allowed_email":"owner@example.test"}')
-
 if name == "docker":
     action = args[0]
     if args[:2] == ["image", "inspect"]:

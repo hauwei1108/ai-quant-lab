@@ -25,6 +25,14 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 	}
 	count := func(n int) bool { return len(values) == n }
 	switch action {
+	case "refresh-secrets":
+		// Runs from aiql-boot-secrets.service before docker and the Host Broker
+		// start, and by the Owner after changing a secret file. It takes no
+		// control lock and ignores a Recovery Gate because it only rewrites the
+		// tmpfs secret copies, never a Gate, timer or image.
+		if count(0) {
+			return RefreshSecrets(c.cfg)
+		}
 	case "portfolio-tick":
 		if count(0) {
 			return c.Tick(ctx)

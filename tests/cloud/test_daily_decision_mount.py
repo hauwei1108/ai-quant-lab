@@ -51,7 +51,7 @@ class DecisionWorkerMountTests(unittest.TestCase):
             script = r'''set -euo pipefail
 ROOT="$1"
 DECISION_ROOT="$ROOT/decisions"; INBOX_ROOT="$ROOT/inbox"
-REGION=test; LOG_GROUP=test; AIQL_PAPER_OPERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; AIQL_PAPER_INVOCATION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+SECRETS_DIR="$ROOT/secrets"; AIQL_PAPER_OPERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; AIQL_PAPER_INVOCATION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/market/twse/TwseSectorTotalReturn/TWSE-ELECTRONIC-FINANCIAL-TOTAL-RETURN); AGENT_MARKET_AVAILABLE_ROOTS=("${AGENT_MARKET_ROOTS[@]}"); }
 host_configuration() { :; }
 install() { mkdir -p "$ROOT/output"; }
@@ -82,8 +82,7 @@ docker() {
                 # The proxy client keeps running (and writing) until it is
                 # removed; it must neither hold the tool's pipes nor outlive it.
                 script += r'''
-OPENAI_SECRET=test
-aws() { printf 'secret\n'; }
+mkdir -p "$SECRETS_DIR" && printf 'synthetic-test-only\n' >"$SECRETS_DIR/OPENAI_API_KEY"
 sleep() { :; }
 decision_docker() {
   case "$1" in

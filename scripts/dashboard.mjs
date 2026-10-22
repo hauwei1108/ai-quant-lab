@@ -97,7 +97,7 @@ export function parseDeploymentLog(logs) {
   const marker = stripVTControlCharacters(logs).split("\n").find(line => line.includes("DASHBOARD_DEPLOY_RESULT={"));
   if (!marker) throw new Error("Verified deployment receipt is missing");
   const result = JSON.parse(marker.slice(marker.indexOf("DASHBOARD_DEPLOY_RESULT=") + "DASHBOARD_DEPLOY_RESULT=".length));
-  if (result.status !== "deployed" || result.target !== "dashboard" || result.protected_paper_state_unchanged !== true || !/@sha256:[a-f0-9]{64}$/.test(result.image)) throw new Error("Dashboard terminal result is inconsistent");
+  if (result.status !== "deployed" || result.target !== "dashboard" || result.protected_paper_state_unchanged !== true || !/^sha256:[a-f0-9]{64}$/.test(result.image)) throw new Error("Dashboard terminal result is inconsistent");
   return result;
 }
 

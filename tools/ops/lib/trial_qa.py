@@ -143,7 +143,9 @@ def validate_native_receipt(document: dict, plan: dict, root: Path, plan_sha256:
     _require(image.get("bound_digest")==active.get("exact_image_digest")==scope.get("exact_image_digest"),"Image digest differs from Context")
     ids=[image.get(key) for key in ("bound_image_id","qa_image_id")]
     _require(all(isinstance(v,str) and re.fullmatch(r"sha256:[a-f0-9]{64}",v) for v in ids) and len(set(ids))==1,"Actual image content IDs differ")
-    _require(image["bound_digest"] in image.get("repo_digests",[]),"Bound digest was not resolved locally")
+    # The bound image identity is the local image ID itself (no registry digest
+    # exists for a local build), so the QA host must have resolved exactly it.
+    _require(image.get("bound_image_id")==image["bound_digest"],"Bound digest is not the local image ID")
     isolation=document.get("qa_isolation",{})
     _require(isolation.get("network_mode")=="none" and isolation.get("readonly_rootfs") is True and isolation.get("privileged") is False,"QA container isolation is invalid")
     mounts=isolation.get("mounts",[])

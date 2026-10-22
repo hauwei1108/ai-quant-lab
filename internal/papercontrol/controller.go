@@ -303,7 +303,7 @@ func (c *Controller) adapterEnvironment() []string { return adapterEnvironment(c
 // aiql-paper-tools invocation receives, whichever control path calls it.
 func adapterEnvironment(cfg Config) []string {
 	result := []string{"AIQL_PAPER_CONTAINER=" + cfg.Paper}
-	for _, name := range []string{"REGION", "ARTIFACT_BUCKET", "ALERT_TOPIC", "LOG_GROUP", "OPENAI_SECRET"} {
+	for _, name := range []string{"PROJECT_NAME", "SECRETS_DIR"} {
 		if value := cfg.Configuration[name]; value != "" {
 			result = append(result, name+"="+value)
 		}

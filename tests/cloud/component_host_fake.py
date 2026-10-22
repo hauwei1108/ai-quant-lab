@@ -23,6 +23,7 @@ def container(image,status='created'):
 if name=='docker':
     if args[:2]==['image','inspect']:
         image=args[-1];kind=state['image_kinds'].get(image,'')
+        if image in state.get('missing_images',[]):done(1)
         if '--format' not in args:done(value=json.dumps([{'Id':image.split('@')[-1],'RepoDigests':[image]}]))
         done(value=image.split('@')[-1] if '{{.Id}}' in args else kind)
     action=args[0]
@@ -30,7 +31,6 @@ if name=='docker':
         selected=next(a.split('name=^/',1)[1].rstrip('$') for a in args if a.startswith('name=^/'))
         if 'status=running' in args and state['containers'].get(selected,{}).get('state')!='running':done()
         done(value=selected if selected in state['containers'] else '')
-    if action=='pull':done(1 if args[1] in state.get('pull_failures',[]) else 0)
     if action=='inspect':
         item=state['containers'].get(args[-1])
         if item is None:done(1)

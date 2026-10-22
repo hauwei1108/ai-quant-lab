@@ -22,7 +22,9 @@ class CandidateHostIsolationTests(unittest.TestCase):
             old, new = prefix + "a" * 64, prefix + "b" * 64
             for path in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "var/lib/aiql-host", "usr/local/bin", "etc/aiql", "bin"):
                 (root / path).mkdir(parents=True)
-            (root / "etc/aiql/host-control.conf").write_text("REGION=ap-east-2\nPROJECT_NAME=ai-quant-lab\nARTIFACT_BUCKET=test-bucket\nALERT_TOPIC=test-topic\nCONTROL_BUNDLE_SHA256=fixture\n")
+            # The Trial request still arrives through the bash S3 transfer until the
+            # local verification replaces it; REGION and ARTIFACT_BUCKET feed only that.
+            (root / "etc/aiql/host-control.conf").write_text("PROJECT_NAME=ai-quant-lab\nCONTROL_BUNDLE_SHA256=fixture\nSECRETS_DIR=/etc/aiql/secrets\nREGION=ap-east-2\nARTIFACT_BUCKET=test-bucket\n")
             controller=root / "usr/local/bin/aiql-host"
             controller.write_text("protected-controller")
             (root / "srv/aiql/deployments/paper.current").write_text(old + "\n")

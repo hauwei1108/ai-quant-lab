@@ -266,7 +266,7 @@ func (i *Installer) bundleFiles(ctx context.Context, root, configSource string) 
 	return files, build, nil
 }
 func validInstallConfiguration(raw []byte) bool {
-	required := map[string]bool{"REGION": false, "PROJECT_NAME": false, "ARTIFACT_BUCKET": false, "ALERT_TOPIC": false, "CONTROL_BUNDLE_SHA256": false, "LOG_GROUP": false, "OPENAI_SECRET": false}
+	required := map[string]bool{"PROJECT_NAME": false, "CONTROL_BUNDLE_SHA256": false, "SECRETS_DIR": false}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		key, value, ok := strings.Cut(line, "=")

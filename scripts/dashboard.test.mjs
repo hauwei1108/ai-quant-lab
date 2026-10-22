@@ -39,7 +39,7 @@ test("release always selects the Dashboard-only workflow and binds the source", 
 });
 
 test("deployment receipts are read without emitting terminal controls or accepting another target", () => {
-  const receipt = { status: "deployed", target: "dashboard", image: "example/image@sha256:" + "a".repeat(64), protected_paper_state_unchanged: true };
+  const receipt = { status: "deployed", target: "dashboard", image: "sha256:" + "a".repeat(64), protected_paper_state_unchanged: true };
   assert.deepEqual(parseDeploymentLog("\x1b[36m2026-09-10T01:02:00Z DASHBOARD_DEPLOY_RESULT=" + JSON.stringify(receipt) + "\x1b[0m"), receipt);
   assert.throws(() => parseDeploymentLog("DASHBOARD_DEPLOY_RESULT=" + JSON.stringify({ ...receipt, target: "paper" })), /inconsistent/);
   assert.throws(() => parseDeploymentLog("workflow was green"), /missing/);

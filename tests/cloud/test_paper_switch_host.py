@@ -47,8 +47,6 @@ class ContainerConfigurationTests(unittest.TestCase):
                 capture = root / "create-args"
                 calls = root / "calls"
                 script = "set -euo pipefail\n" + rewritten + "\n" + f'''
-REGION=test
-LOG_GROUP=test
 RECOVERY_GATE={shlex.quote((root / 'gate').as_posix())}
 CONTROL_LOCK={shlex.quote((root / 'lock').as_posix())}
 HOST_BROKER_REQUIRED={shlex.quote((root / 'broker-required').as_posix())}
@@ -63,7 +61,7 @@ require_image_digest() {{ return 0; }}
 container_name() {{ printf aiql-operational; }}
 paper_configuration_mounts() {{ return 0; }}
 seed_workspace_state() {{ echo unexpected-seed >&2; return 91; }}
-fetch_secret() {{ echo unexpected-secret-fetch >&2; return 92; }}
+require_secret_file() {{ echo unexpected-secret-check >&2; return 92; }}
 systemctl() {{ return 0; }}
 test() {{ if builtin test "$1" = -S; then return 0; fi; builtin test "$@"; }}
 jq() {{ command jq "$@" | tr -d '\\r'; }}
@@ -72,7 +70,7 @@ docker() {{
   case "$1" in
     inspect) return 1 ;;
     create) printf '%s\\n' "$@" >{shlex.quote(capture.as_posix())} ;;
-    pull) return 93 ;;
+    pull|image) return 93 ;;
   esac
   return 0
 }}

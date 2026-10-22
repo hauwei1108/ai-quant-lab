@@ -91,7 +91,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 	}
 	p.manifest()
 	p.config = filepath.Join(p.bundle, "host-control.conf")
-	p.write(p.config, []byte("REGION='fixture-region'\nPROJECT_NAME='fixture'\nARTIFACT_BUCKET='fixture-bucket'\nALERT_TOPIC='arn:aws:sns:fixture:000000000000:topic'\nCONTROL_BUNDLE_SHA256='"+strings.Repeat("c", 64)+"'\nLOG_GROUP='/fixture/runtime'\nOPENAI_SECRET='arn:aws:secretsmanager:fixture:000000000000:secret:identifier'\n"))
+	p.write(p.config, []byte("PROJECT_NAME='fixture'\nCONTROL_BUNDLE_SHA256='"+strings.Repeat("c", 64)+"'\nSECRETS_DIR='/etc/aiql/secrets'\n"))
 	for _, target := range installRetired {
 		path, _ := p.i.target(target)
 		p.write(path, []byte("old-control-entry\n"))
