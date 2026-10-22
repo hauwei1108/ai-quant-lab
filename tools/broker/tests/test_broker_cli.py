@@ -314,14 +314,13 @@ class FakeFuturesOrder:
         return self.values.get(name)
 
 
+# Shioaji 1.7.x exports the order types and constants at the package top level.
 FAKE_SIMULATION_SJ = SimpleNamespace(
-    order=SimpleNamespace(FuturesOrder=FakeFuturesOrder),
-    constant=SimpleNamespace(
-        Action=SimpleNamespace(Buy="Buy", Sell="Sell"),
-        FuturesPriceType=SimpleNamespace(LMT="LMT", MKT="MKT"),
-        OrderType=SimpleNamespace(ROD="ROD", IOC="IOC", FOK="FOK"),
-        FuturesOCType=SimpleNamespace(Auto="Auto", New="New", Cover="Cover"),
-    ),
+    FuturesOrder=FakeFuturesOrder,
+    Action=SimpleNamespace(Buy="Buy", Sell="Sell"),
+    FuturesPriceType=SimpleNamespace(LMT="LMT", MKT="MKT"),
+    OrderType=SimpleNamespace(ROD="ROD", IOC="IOC", FOK="FOK"),
+    FuturesOCType=SimpleNamespace(Auto="Auto", New="New", Cover="Cover"),
 )
 
 

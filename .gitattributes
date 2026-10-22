@@ -44,6 +44,10 @@ deploy/container/Dockerfile -text
 deploy/aws/template.yaml -text
 deploy/host/aiql-paper-tools text eol=lf
 deploy/host-broker/gateway.py -text
+deploy/host-broker/build-wheelhouse.sh -text
+deploy/host-broker/wheelhouse-amd64.sha256 -text
+deploy/host-broker/wheelhouse-arm64.sha256 -text
+scripts/build-runtime-image.sh -text
 go.mod -text
 go.sum -text
 internal/agentpaper/context.go -text

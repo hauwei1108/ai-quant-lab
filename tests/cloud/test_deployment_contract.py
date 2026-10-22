@@ -52,6 +52,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.entrypoint = (ROOT / "deploy/container/entrypoint.sh").read_text(encoding="utf-8")
         cls.host_gateway = (ROOT / "deploy/host-broker/gateway.py").read_text(encoding="utf-8")
         cls.host_requirements = (ROOT / "deploy/host-broker/requirements.txt").read_text(encoding="utf-8")
+        cls.wheelhouse_script = (ROOT / "deploy/host-broker/build-wheelhouse.sh").read_text(encoding="utf-8")
+        cls.wheelhouse_locks = {arch: (ROOT / f"deploy/host-broker/wheelhouse-{arch}.sha256").read_text(encoding="utf-8") for arch in ("amd64", "arm64")}
         cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
         cls.deploy_workflow = (ROOT / ".github/workflows/cloud-deploy.yml").read_text(encoding="utf-8")
         cls.live_promotion_workflow_path = ROOT / ".github/workflows/live-runtime-promotion.yml"
@@ -349,20 +351,34 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertLess(make_release_traversable, restart_service)
 
-    def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
+    def test_image_is_non_root_multi_arch_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)
         self.assertIn("python:3.14.7-alpine3.23@sha256:", self.dockerfile)
         self.assertIn("apk upgrade --no-cache", self.dockerfile)
         self.assertIn("python:3.9.25-slim-bookworm@sha256:", self.dockerfile)
         self.assertIn("AS host-python-deps", self.dockerfile)
-        self.assertIn("@sha256:623cfceb71b04d78d34afe0acb36647a3393866a51915b364feca1738f70de91 AS host-broker-wheelhouse", self.dockerfile)
-        self.assertIn("COPY --from=host-broker-wheelhouse /opt/aiql/host-broker/wheelhouse/ /wheelhouse/", self.dockerfile)
-        self.assertIn("sha256sum --check /wheelhouse.sha256", self.dockerfile)
+        # No private registry anywhere in the build: the Host Broker wheelhouse
+        # comes from PyPI for the target CPU and must match the committed lock.
+        self.assertNotIn("amazonaws.com", self.dockerfile)
+        self.assertIn('bash /host-broker/build-wheelhouse.sh "$TARGETARCH" /wheelhouse /requirements.txt /host-broker', self.dockerfile)
+        self.assertIn("sha256sum --check --strict", self.wheelhouse_script)
+        self.assertIn("--only-binary=:all:", self.wheelhouse_script)
+        for arch, wheel_platform in (("amd64", "x86_64"), ("arm64", "aarch64")):
+            lines = self.wheelhouse_locks[arch].splitlines()
+            self.assertEqual(len(lines), 6, arch)
+            for line in lines:
+                self.assertRegex(line, r"^[a-f0-9]{64}  [A-Za-z0-9._-]+\.whl$")
+                self.assertIn(wheel_platform, line)
+            self.assertEqual(sum("shioaji-1.7.7-cp37-abi3-" in line for line in lines), 1, arch)
+            self.assertEqual(sum("PyYAML-6.0.2-cp3" in line for line in lines), 5, arch)
+        # Codex native binaries are resolved for the target CPU, never pinned to one.
+        self.assertIn("codex-linux-x64", self.dockerfile)
+        self.assertIn("codex-linux-arm64", self.dockerfile)
         self.assertIn("--only-binary=:all: --no-index --find-links=/wheelhouse", self.dockerfile)
         self.assertIn("quant-host-tool", self.dockerfile)
         self.assertIn("sed -i 's/\\r$//'", self.dockerfile)
-        self.assertIn("shioaji==1.7.3", self.host_requirements)
+        self.assertIn("shioaji==1.7.7", self.host_requirements)
         self.assertNotIn('"shioaji==', self.dockerfile)
         self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)

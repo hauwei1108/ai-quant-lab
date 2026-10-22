@@ -108,7 +108,8 @@ def main():
     state_file = Path(state_path)
     state = json.loads(state_file.read_text())
     api = SyntheticSDK(state, at, arguments[0])
-    sdk = NS(order=NS(FuturesOrder=Order), constant=namespace({"Action": {"Buy": "Buy", "Sell": "Sell"}, "FuturesPriceType": {"LMT": "LMT", "MKT": "MKT"}, "OrderType": {"ROD": "ROD", "IOC": "IOC", "FOK": "FOK"}, "FuturesOCType": {"Auto": "Auto"}}))
+    constants = namespace({"Action": {"Buy": "Buy", "Sell": "Sell"}, "FuturesPriceType": {"LMT": "LMT", "MKT": "MKT"}, "OrderType": {"ROD": "ROD", "IOC": "IOC", "FOK": "FOK"}, "FuturesOCType": {"Auto": "Auto"}})
+    sdk = NS(FuturesOrder=Order, Action=constants.Action, FuturesPriceType=constants.FuturesPriceType, OrderType=constants.OrderType, FuturesOCType=constants.FuturesOCType)
 
     class FrozenDatetime(datetime):
         @classmethod
