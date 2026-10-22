@@ -66,7 +66,7 @@ var nightFailureStages = map[string]bool{
 }
 
 var nightExceptionTypes = map[string]bool{
-	"TimeoutError": true, "ConnectionError": true, "ConnectionResetError": true,
+	"TimeoutError": true, "ConnectionError": true, "ShioajiConnectionError": true, "ConnectionResetError": true,
 	"ConnectionAbortedError": true, "BrokenPipeError": true, "OSError": true,
 	"TypeError": true, "ValueError": true, "KeyError": true, "IndexError": true,
 	"AttributeError": true, "RuntimeError": true, "OverflowError": true, "OtherError": true,

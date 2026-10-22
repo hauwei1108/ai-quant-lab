@@ -95,7 +95,7 @@ def sanitize_details(details):
     add_if(safe, details, "exit_code", lambda value: is_integer(value, 0, 255))
     # This pair comes from the Broker snapshot boundary, never provider text.
     snapshot_stages = {"context", "session_login", "account", "orders_refresh", "orders_read", "orders_normalize", "margin", "positions_read", "positions_normalize", "snapshot_build", "artifact_write"}
-    snapshot_exceptions = {"CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError", "ShioajiTimeoutError", "AuthError", "TokenError", "CaError", "CaExpiredError", "CaPasswordError", "AccountNotSignError", "AccountNotProvideError", "SystemMaintenance", "ServerError", "ValidationError", "BadRequestError", "ShioajiValueError", "ShioajiTypeError"}
+    snapshot_exceptions = {"CliError", "TimeoutError", "ConnectTimeout", "ReadTimeout", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError", "ValueError", "TypeError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "APIError", "OtherError", "ShioajiTimeoutError", "AuthError", "TokenError", "CaError", "CaExpiredError", "CaPasswordError", "AccountNotSignError", "AccountNotProvideError", "SystemMaintenance", "ServerError", "ValidationError", "BadRequestError", "ShioajiValueError", "ShioajiTypeError", "ShioajiConnectionError", "ShioajiPermissionError"}
     failure_stage, exception_type = details.get("failure_stage"), details.get("exception_type")
     if isinstance(failure_stage, str) and failure_stage in snapshot_stages and isinstance(exception_type, str) and exception_type in snapshot_exceptions:
         safe.update(failure_stage=failure_stage, exception_type=exception_type)
@@ -493,7 +493,7 @@ def record_stage(stage, status, exchange_date, tool_exit_code="", source_mode="c
             if (isinstance(failure_stage, str) and failure_stage in {
                     "contract_lookup", "contract_metadata", "kbars_request", "kbars_validation", "session_deadline"}
                     and isinstance(exception_type, str) and exception_type in {
-                    "TimeoutError", "ConnectionError", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError",
+                    "TimeoutError", "ConnectionError", "ShioajiConnectionError", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError",
                     "OSError", "TypeError", "ValueError", "KeyError", "IndexError", "AttributeError", "RuntimeError", "OverflowError", "OtherError"}):
                 safe_details.update(failure_stage=failure_stage, exception_type=exception_type)
         coverage = nested_details.get("candidate_coverage") if isinstance(nested_details, dict) else None

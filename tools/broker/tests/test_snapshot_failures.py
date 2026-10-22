@@ -29,6 +29,10 @@ class SnapshotFailureContractTests(unittest.TestCase):
     def test_sdk_errors_keep_safe_meaning_through_real_snapshot_command(self):
         cases = [
             ("ShioajiTimeoutError", TimeoutError, "timeout", None),
+            # Shioaji 1.7.7 additions: both subclass the built-in that the
+            # isinstance fallback used to report, so the kind is unchanged.
+            ("ShioajiConnectionError", ConnectionError, "connection", None),
+            ("ShioajiPermissionError", PermissionError, "local_io", None),
             ("TokenError", Exception, "authentication", 401),
             ("SystemMaintenance", Exception, "maintenance", 503),
             ("ValidationError", Exception, "invalid_data", 422),
