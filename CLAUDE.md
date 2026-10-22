@@ -2,7 +2,7 @@
 
 # AI Quant Lab
 
-Owner 個人的台指期量化交易平台：Go Runtime 在 AWS，Python CLI 在 `tools/`（清單 `tools/REGISTRY.yaml`），券商 Shioaji。Paper 運作中，Live 關閉。AI 是可替換的工具；固定計算與已批准的交易規則由程式執行。名詞見 `CONTEXT.md`。
+Owner 個人的台指期量化交易平台：Go Runtime 原在 AWS（2026-10-22 已撤除，之後由 Owner 在本機運行，見 `workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md`），Python CLI 在 `tools/`（清單 `tools/REGISTRY.yaml`），券商 Shioaji。Paper 停止中，Live 關閉。AI 是可替換的工具；固定計算與已批准的交易規則由程式執行。名詞見 `CONTEXT.md`。
 
 ## 交易安全（不可協商）
 
