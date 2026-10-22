@@ -122,9 +122,6 @@ func (r *Recovery) repairRequest(encoded string) (recoveryObject, error) {
 	if !repairIdent.MatchString(recoveryString(body, "release_id")) || !repairIdent.MatchString(recoveryString(body, "target_release_id")) || body["release_id"] == body["target_release_id"] || !recoverySHA.MatchString(recoveryString(body, "context_sha256")) || !recoverySHA.MatchString(recoveryString(body, "program_sha256")) || !recoveryImage.MatchString(recoveryString(body, "image_digest")) || !recoveryImage.MatchString(recoveryString(body, "target_image_digest")) || body["image_digest"] == body["target_image_digest"] {
 		return nil, fail("repair_request_invalid")
 	}
-	if strings.Split(recoveryString(body, "image_digest"), "@")[0] != strings.Split(recoveryString(body, "target_image_digest"), "@")[0] {
-		return nil, fail("repair_image_repository_changed")
-	}
 	id := recoveryString(body, "client_order_id")
 	if body["mode"] == "repair" && id != "agent-paper-"+now.Format("20060102")+"-day-entry" {
 		return nil, fail("repair_order_scope_invalid")

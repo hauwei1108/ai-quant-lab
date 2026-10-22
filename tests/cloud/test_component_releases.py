@@ -73,7 +73,7 @@ class ComponentReleaseContracts(unittest.TestCase):
                                operation.index('if test -n "${EXPECTED_HOST_BUNDLE_SHA256:-}"')]
         bash = str(Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Git/bin/bash.exe') if os.name == 'nt' else (shutil.which('bash') or 'bash')
         receipt = {'status': 'portfolio_paper_configured', 'release_id': 'fixture-release',
-                   'image_digest': 'fixture@sha256:' + 'a' * 64, 'timers_enabled_active': True,
+                   'image_digest': 'sha256:' + 'a' * 64, 'timers_enabled_active': True,
                    'runtime_started': 'not_observed', 'full_cycle_completed': 'not_observed', 'live_effect': 'none'}
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / 'receipt.sh'
@@ -137,7 +137,7 @@ class ComponentHostIntegration(unittest.TestCase):
         bash=str(Path(r'C:\Program Files\Git\bin\bash.exe')) if os.name=='nt' else shutil.which('bash')
         self.assertTrue(bash,'bash is required')
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);image_base='111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:'
+            root=Path(temporary);image_base='sha256:'
             old=image_base+'a'*64;new=image_base+'b'*64
             for relative in ('srv/aiql/deployments','srv/aiql/development/runtime','srv/aiql/paper/runtime','usr/local/bin','etc/systemd/system','etc/aiql','bin'):(root/relative).mkdir(parents=True,exist_ok=True)
             (root/'etc/aiql/host-control.conf').write_text('REGION=ap-east-2\nPROJECT_NAME=ai-quant-lab\nARTIFACT_BUCKET=test-bucket\nALERT_TOPIC=test-topic\nCONTROL_BUNDLE_SHA256=fixture\n')

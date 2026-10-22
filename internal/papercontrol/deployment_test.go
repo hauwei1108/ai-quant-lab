@@ -150,7 +150,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	f := p.f
 	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
 	str := func(raw string) (CommandResult, bool) { return CommandResult{Stdout: []byte(raw)}, true }
-	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Config.Image}}" {
+	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Image}}" {
 		return str(p.f.image)
 	}
 	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Id}}|{{.State.Running}}" {
@@ -215,7 +215,7 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 		if p.finmind {
 			mounts = append(mounts, recoveryObject{"Source": "/run/aiql-secrets/FINMIND_TOKEN", "Destination": "/run/secrets/FINMIND_TOKEN", "RW": false})
 		}
-		container := recoveryObject{"State": recoveryObject{"Status": "running", "Health": recoveryObject{"Status": "healthy"}}, "Config": recoveryObject{"Image": f.image}, "Mounts": mounts}
+		container := recoveryObject{"State": recoveryObject{"Status": "running", "Health": recoveryObject{"Status": "healthy"}}, "Image": f.image, "Config": recoveryObject{"Image": f.image}, "Mounts": mounts}
 		list := []any{container}
 		if recoveryHas(c.Args, "aiql-live") {
 			list = append(list, recoveryObject{"State": recoveryObject{"Status": "exited"}})

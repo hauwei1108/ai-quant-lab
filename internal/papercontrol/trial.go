@@ -109,7 +109,7 @@ func (c *Controller) trialHealthy(ctx context.Context, scope trialScope) error {
 		return fail("trial_image_changed")
 	}
 	for _, probe := range []struct{ target, format, want string }{
-		{c.cfg.Paper, "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", "running|healthy|" + scope.context.ExactImageDigest},
+		{c.cfg.Paper, "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Image}}", "running|healthy|" + scope.context.ExactImageDigest},
 		{"aiql-live", "{{.State.Status}}", ""},
 	} {
 		result, err := c.cfg.Runner.Run(ctx, Command{Name: "docker", Args: []string{"inspect", "--format", probe.format, probe.target}, Timeout: 5 * time.Second})

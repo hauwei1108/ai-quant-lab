@@ -12,7 +12,7 @@ class PaperTrialQueueError(ValueError):
 
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
+IMAGE = re.compile(r"^sha256:[0-9a-f]{64}$")
 SUPPORTED_TRIAL_MARKET_EVIDENCE_ROOTS = {
     "workspace/data/market/finmind/TaiwanFuturesDaily/TMF",
     "workspace/data/market/finmind/TaiwanFuturesDaily/TX",

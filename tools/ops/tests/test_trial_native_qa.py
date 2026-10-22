@@ -21,7 +21,7 @@ class NativeTrialReceiptTests(unittest.TestCase):
         self.directory=tempfile.TemporaryDirectory();self.addCleanup(self.directory.cleanup)
         self.root=Path(self.directory.name)
         self.base="workspace/qa/evidence/native-trial/trial-test/"+"1"*32
-        self.image="example/runtime@sha256:"+"a"*64
+        self.image="sha256:"+"a"*64
         self.active={"trial_context_schema_version":1,"mode":"paper","status":"active","product":"TMF","execution_session":"day","simulation":True,"live_effect":"none","task_id":"qualified-single-day-paper-trial-20260910","trial_date":"2026-09-10","eligible_strategy_id":"sector","eligible_strategy_version":"0.1.1","maximum_total_contracts":1,"maximum_planned_loss_twd":3960,"exact_image_digest":self.image}
         self.active.update(eligible_strategy_stage="provisional_paper",market_evidence_roots=["workspace/data/market/finmind/TaiwanFuturesDaily/TMF"])
         definition=self.write("strategies/library/sector/0.1.1.yaml",{"strategy_id":"sector","version":"0.1.1"})

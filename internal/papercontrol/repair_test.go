@@ -135,7 +135,7 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Id}}|{{.State.Running}}" {
 		return CommandResult{Stdout: []byte(fmt.Sprintf("%064x|true", p.releases+1))}, true
 	}
-	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Config.Image}}" {
+	if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Image}}" {
 		return CommandResult{Stdout: []byte(f.image)}, true
 	}
 	if c.Name == "docker" && len(c.Args) > 0 && c.Args[0] == "ps" {

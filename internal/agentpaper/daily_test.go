@@ -41,7 +41,7 @@ func dailyFixture(t *testing.T) (string, string, string, DailyRuntimeContext, []
 	rosterBytes, _ := json.Marshal(DailyRoster{SchemaVersion: 1, Strategies: profiles})
 	rosterRef := write("workspace/automation/runtime-control/rosters/fixture.json", rosterBytes)
 	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
-	image := "example/runtime@sha256:" + testSHA
+	image := "sha256:" + testSHA
 	value := DailyRuntimeContext{SchemaVersion: 1, ContextID: "paper-daily-selection", TaskID: "daily-selection", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000, NotBefore: now.Add(-time.Hour), ExpiresAt: now.AddDate(0, 1, 0), OperationalReleaseID: "one-platform-release", ExactImageDigest: image, DecisionSHA256: decisionRef.SHA256, RosterReference: rosterRef, PlanReference: planRef, Simulation: true, LiveEffect: "none"}
 	raw, _ := json.Marshal(value)
 	path := filepath.Join(root, "context.json")

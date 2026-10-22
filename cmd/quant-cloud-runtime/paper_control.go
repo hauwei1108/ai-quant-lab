@@ -28,7 +28,7 @@ type paperControlFlags struct {
 	input                                                      bool
 }
 
-var paperControlImagePattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[a-f0-9]{64}$`)
+var paperControlImagePattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 
 type paperControlBinding struct {
 	metadata papercontract.RuntimeBinding

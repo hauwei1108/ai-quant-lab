@@ -124,7 +124,7 @@ func (c *Controller) replayGuard(ctx context.Context, expectedImage string, redu
 		args []string
 		want string
 	}{
-		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", c.cfg.Paper}, "running|healthy|" + image},
+		{[]string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Image}}", c.cfg.Paper}, "running|healthy|" + image},
 		{[]string{"systemctl", "is-active", "aiql-host-broker.service"}, "active"},
 	} {
 		output, e := c.recovery.command(ctx, probe.args, "replay_runtime_unverified", 5*time.Second)

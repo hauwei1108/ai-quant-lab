@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var portfolioImagePattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
+var portfolioImagePattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // PortfolioProgramContext is the single active Paper binding for the shared
 // portfolio runtime. Strategy contexts remain separately versioned so Risk can

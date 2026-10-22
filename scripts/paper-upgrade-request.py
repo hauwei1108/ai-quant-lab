@@ -33,7 +33,7 @@ MAX_REQUEST_BYTES = 8192
 BEFORE_RELEASE = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 TARGET_RELEASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
-IMAGE = re.compile(r"[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}\Z")
+IMAGE = re.compile(r"sha256:[a-f0-9]{64}\Z")
 
 
 class RequestError(ValueError):

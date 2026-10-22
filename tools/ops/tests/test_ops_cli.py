@@ -2085,7 +2085,7 @@ class OpsCliTests(unittest.TestCase):
         manifest["runtime"] = {
             "simulation": True,
             "live_effect": "none",
-            "exact_image_digest": "example.invalid/runtime@sha256:" + "1" * 64,
+            "exact_image_digest": "sha256:" + "1" * 64,
         }
         manifest_path.write_text(
             yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
@@ -2098,7 +2098,7 @@ class OpsCliTests(unittest.TestCase):
         previous_manifest.write_bytes(manifest_path.read_bytes())
 
         manifest["runtime"]["exact_image_digest"] = (
-            "example.invalid/runtime@sha256:" + "2" * 64
+            "sha256:" + "2" * 64
         )
         manifest_path.write_text(
             yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),

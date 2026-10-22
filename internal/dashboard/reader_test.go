@@ -417,7 +417,7 @@ func TestReaderExposesDailySelectorSeparateFromExecutionDecision(t *testing.T) {
 	input := encodeJSONWithoutHTML(map[string]any{
 		"agent_paper_input_schema_version": 3, "trading_date": "2026-09-23", "phase": "premarket",
 		"issued_at": "2026-09-23T08:14:00+08:00", "expires_at": "2026-09-23T08:35:00+08:00",
-		"operational_release_id": "daily-release", "exact_image_digest": "example/runtime@sha256:" + strings.Repeat("c", 64),
+		"operational_release_id": "daily-release", "exact_image_digest": "sha256:" + strings.Repeat("c", 64),
 		"task_context_sha256": strings.Repeat("d", 64), "strategy": map[string]any{},
 		"candidates": []map[string]any{
 			{"strategy": map[string]any{"strategy_id": "tmf-foreign-options-agreement-only", "strategy_version": "0.1.0", "stage": "experimental_paper"}, "eligible": true},

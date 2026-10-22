@@ -18,7 +18,7 @@ class CandidateHostIsolationTests(unittest.TestCase):
         bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            prefix = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:"
+            prefix = "sha256:"
             old, new = prefix + "a" * 64, prefix + "b" * 64
             for path in ("srv/aiql/deployments", "srv/aiql/paper/runtime", "var/lib/aiql-host", "usr/local/bin", "etc/aiql", "bin"):
                 (root / path).mkdir(parents=True)

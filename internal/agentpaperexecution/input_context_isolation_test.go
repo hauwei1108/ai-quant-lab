@@ -124,7 +124,7 @@ func dailyInputIsolationFixture(t *testing.T) AgentInputConfig {
 	t.Helper()
 	root := t.TempDir()
 	now := time.Date(2026, 9, 24, 8, 20, 0, 0, paperday.Taipei())
-	image := "example/runtime@sha256:" + strings.Repeat("a", 64)
+	image := "sha256:" + strings.Repeat("a", 64)
 	write := func(path string, value any) agentpaper.EvidenceReference {
 		raw, err := json.Marshal(value)
 		if err != nil {

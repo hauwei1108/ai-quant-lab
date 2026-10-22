@@ -67,8 +67,10 @@ require_environment() {
 }
 
 require_image_digest() {
-  if ! [[ "$1" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
-    echo "image must be an exact ECR sha256 digest" >&2
+  # The image identity is the Docker image ID of a local build (a content
+  # hash); no registry reference is accepted.
+  if ! [[ "$1" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+    echo "image must be an exact image ID (sha256:<64 hex>)" >&2
     exit 2
   fi
 }
@@ -388,7 +390,7 @@ heal_paper() {
   image=$(cat /srv/aiql/deployments/paper.current)
   require_image_digest "$image"
   paper_container=$(container_name paper)
-  running_image=$(docker inspect --format '{{.Config.Image}}' "$paper_container" 2>/dev/null || true)
+  running_image=$(docker inspect --format '{{.Image}}' "$paper_container" 2>/dev/null || true)
   if test -z "$running_image" || test "$running_image" != "$image"; then
     echo "Paper container is missing or not on paper.current; heal skipped" >&2
     return 0
@@ -547,7 +549,8 @@ protected_container_row() {
 require_component_image() {
   local image="$1" component="$2" actual path
   require_image_digest "$image"
-  docker pull "$image" >/dev/null || return 1
+  # A local image ID cannot be pulled; the build must already be present.
+  docker image inspect "$image" >/dev/null 2>&1 || { echo "image $image is not present on this host; build it first" >&2; return 1; }
   actual=$(docker image inspect --format '{{index .Config.Labels "org.aiql.component"}}' "$image") || return 1
   # Only the already selected/previous legacy Runtime may omit the
   # new component label; this preserves exact-digest recovery.
@@ -795,7 +798,7 @@ prepare_daily_candidate() (
 
 verify_trial_candidate() (
   set -e
-  local key="$1" before request release image nonce directory name result output bound_id observed lineages length repo_digests
+  local key="$1" before request release image nonce directory name result output bound_id observed lineages length
   local -a asset_mounts=()
   [[ "$key" =~ ^paper-controls/[A-Za-z0-9._-]+[.]json$ ]] || exit 2
   before=$(component_protected_state)
@@ -821,8 +824,7 @@ verify_trial_candidate() (
   image=$(jq -er '.runtime_context.exact_image_digest' "$request")
   require_component_image "$image" runtime
   bound_id=$(docker image inspect --format '{{.Id}}' "$image")
-  repo_digests=$(docker image inspect "$image" | jq -c '.[0].RepoDigests')
-  printf '%s' "$repo_digests" | jq -e --arg image "$image" 'index($image) != null' >/dev/null
+  test "$bound_id" = "$image"
   nonce=$(tr -d '-' </proc/sys/kernel/random/uuid)
   [[ "$nonce" =~ ^[a-f0-9]{32}$ ]]
   directory="/srv/aiql/candidates/$release/$nonce"
@@ -869,8 +871,8 @@ CANDIDATE_LINEAGE
   observed=$(docker inspect "$name" | jq -c '.[0] | {image_id:.Image,network_mode:.HostConfig.NetworkMode,readonly_rootfs:.HostConfig.ReadonlyRootfs,privileged:.HostConfig.Privileged,mounts:[.Mounts[] | select(.Type=="bind") | {destination:.Destination,source:.Source,read_only:(.RW|not)}]}')
   # The installed Host adds actual identity and isolation after the
   # candidate process has exited; candidate code never runs as root.
-  jq --arg image "$image" --arg id "$bound_id" --arg configuration "$(sha256sum "$directory/request.json" | awk '{print $1}')" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" --argjson repo "$repo_digests" \
-    '. + {configuration_sha256:$configuration,image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id,repo_digests:$repo},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
+  jq --arg image "$image" --arg id "$bound_id" --arg configuration "$(sha256sum "$directory/request.json" | awk '{print $1}')" --arg protected "$before" --argjson observed "$observed" --argjson lineage "$lineages" \
+    '. + {configuration_sha256:$configuration,image:{bound_digest:$image,bound_image_id:$id,qa_image_id:$observed.image_id},qa_isolation:($observed|del(.image_id)),before:{protected_paper_state_sha256:$protected},after:{protected_paper_state_sha256:$protected},ssm_lineage:$lineage}' \
     "$result/candidate-results.json" > "$result/observation.json"
   chmod 0440 "$result/observation.json"
   chown root:10001 "$result/observation.json"
@@ -962,7 +964,7 @@ release_development() (
       if test -n "$previous"; then
         deploy_container development "$previous"
         docker start aiql-development >/dev/null
-        if wait_healthy development && test "$(docker inspect --format '{{.Config.Image}}' aiql-development)" = "$previous" && test "$(cat /srv/aiql/deployments/development.current)" = "$previous"; then rollback=true; fi
+        if wait_healthy development && test "$(docker inspect --format '{{.Image}}' aiql-development)" = "$previous" && test "$(cat /srv/aiql/deployments/development.current)" = "$previous"; then rollback=true; fi
         if test "$was_running" != true || test "$rollback" != true; then
           docker stop -t 20 aiql-development >/dev/null 2>&1 || rollback=false
           test "$(docker inspect --format '{{.State.Status}}' aiql-development)" = exited || rollback=false
@@ -1025,7 +1027,7 @@ release_dashboard() (
           test "$(systemctl is-enabled aiql-dashboard.service 2>/dev/null)" = disabled || restore_ok=false
         fi
         if test "$restore_ok" = true && test "$was_active" = true; then
-          systemctl restart aiql-dashboard.service && wait_dashboard_healthy && test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$previous_image" && rollback=true
+          systemctl restart aiql-dashboard.service && wait_dashboard_healthy && test "$(docker inspect --format '{{.Image}}' aiql-dashboard-paper)" = "$previous_image" && rollback=true
         elif test "$was_active" != true; then
           active_state=$(systemctl show aiql-dashboard.service --property=ActiveState --value) || restore_ok=false
           test "$restore_ok" = true && test "$active_state" = inactive && rollback=true
@@ -1057,7 +1059,7 @@ release_dashboard() (
     if systemctl is-enabled --quiet aiql-dashboard.service; then was_enabled=true; fi
     if systemctl is-active --quiet aiql-dashboard.service; then
       was_active=true
-      previous_image=$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)
+      previous_image=$(docker inspect --format '{{.Image}}' aiql-dashboard-paper)
     fi
   fi
   docker create --name "$carrier" --network none --entrypoint /bin/true "$image" >/dev/null
@@ -1075,7 +1077,7 @@ release_dashboard() (
   systemctl enable aiql-dashboard.service >/dev/null
   systemctl restart aiql-dashboard.service
   wait_dashboard_healthy
-  test "$(docker inspect --format '{{.Config.Image}}' aiql-dashboard-paper)" = "$image"
+  test "$(docker inspect --format '{{.Image}}' aiql-dashboard-paper)" = "$image"
   test "$before" = "$(component_protected_state)" || { echo "protected Paper state changed during Dashboard release" >&2; exit 1; }
   complete=true
   printf '{"status":"deployed","target":"dashboard","image":"%s","protected_paper_state_unchanged":true,"live_effect":"none"}\n' "$image"
@@ -1098,7 +1100,7 @@ stage_live_from_paper() {
   require_image_digest "$image"
   paper_container=$(container_name paper)
   paper_state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-  paper_image=$(docker inspect --format '{{.Config.Image}}' "$paper_container" 2>/dev/null || true)
+  paper_image=$(docker inspect --format '{{.Image}}' "$paper_container" 2>/dev/null || true)
   test "$paper_state" = "running healthy" || { echo "current Paper runtime is not healthy" >&2; return 1; }
   test "$paper_image" = "$image" || { echo "Paper runtime digest does not match paper.current" >&2; return 1; }
   deploy_container live "$image"

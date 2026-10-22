@@ -37,7 +37,7 @@ class PortfolioValidationEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
             digest="a"*64
-            image="example/runtime@sha256:"+digest
+            image="sha256:"+digest
             for path in ("paper/runtime","paper/workspace/automation","paper/workspace/risk/snapshots","deployments"):
                 (root/path).mkdir(parents=True)
             (root/"deployments/paper.current").write_text(image)
@@ -88,7 +88,7 @@ install() {{ test "$FAIL" != setup || return 21; mkdir -p "${{@: -1}}"; }}
 docker() {{
   printf 'docker %s\\n' "$*" >>"$TRACE"
   case "$1" in
-    inspect) if test "$3" = '{{{{.Config.Image}}}}'; then printf '%s' "$IMAGE"; elif [[ "$3" = *State.Health* ]]; then printf 'running healthy'; else printf created; fi ;;
+    inspect) if test "$3" = '{{{{.Image}}}}'; then printf '%s' "$IMAGE"; elif [[ "$3" = *State.Health* ]]; then printf 'running healthy'; else printf created; fi ;;
     run) test "$FAIL" != native || return 17
       printf '%s\\n' '{{"status":"passed","scope":"isolated_native_lifecycle","external_orders_submitted":false,"paper_changed":false,"live_effect":"none"}}' ;;
     *) return 19 ;;

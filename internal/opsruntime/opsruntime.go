@@ -32,6 +32,9 @@ var (
 var (
 	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// imageIDPattern is the Runtime image identity: the Docker image ID of a
+	// local build, never a registry reference.
+	imageIDPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 type migrationSpec struct {

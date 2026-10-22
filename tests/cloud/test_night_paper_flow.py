@@ -32,7 +32,7 @@ class NightPaperFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             (root/"deployments").mkdir()
-            (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
+            (root/"deployments/paper.current").write_text("sha256:"+"a"*64)
             (root/"runtime-context.json").write_text('{"operational_release_id":"fixture-release"}')
             functions=functions.replace("/srv/aiql/",root.as_posix()+"/")
             if cache is not None:
@@ -305,7 +305,7 @@ timeout() { if [[ "$*" = *'0.2s cat '* ]]; then if [[ "$VERSION" = stalled ]]; t
         function=source[source.index("rehearse_offsession_daily_selection() {"):source.index("add_daily_roster_mount() {")]
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/"deployments").mkdir()
-            (root/"deployments/paper.current").write_text("example/runtime@sha256:"+"a"*64)
+            (root/"deployments/paper.current").write_text("sha256:"+"a"*64)
             market_root=root/"paper/workspace/data/market/fixture";market_root.mkdir(parents=True)
             context=root/"context.json";context.write_text("{}")
             payload={

@@ -43,7 +43,7 @@ func TestHostLifecycleChild(t *testing.T) {
 		t.Fatal("invalid private Host configuration")
 	}
 	rel, err := filepath.Rel(os.TempDir(), p.Root)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Prefix, "aiql-private-qa-") || p.Image != "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:"+strings.Repeat("d", 64) {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Prefix, "aiql-private-qa-") || p.Image != "sha256:"+strings.Repeat("d", 64) {
 		t.Fatal("Host test must be private and synthetic")
 	}
 	var args []string

@@ -6,7 +6,7 @@ from tools.ops.lib import paper_configuration as configuration
 from tools.ops.lib.paper_trial_candidate import encoded
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + "a" * 64
+IMAGE = "sha256:" + "a" * 64
 
 def configuration_request():
     def ref(path, raw):

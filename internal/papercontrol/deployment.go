@@ -527,7 +527,7 @@ func (d *Deployment) snapshot(ctx context.Context, daily bool) (recoveryObject, 
 		return nil, err
 	}
 	image := strings.TrimSpace(string(imageRaw))
-	if !recoveryImage.MatchString(image) || recoveryMap(paper["Config"])["Image"] != image {
+	if !recoveryImage.MatchString(image) || paper["Image"] != image {
 		return nil, unsafeDeployment("paper_image_mismatch")
 	}
 	broker, err := d.unit(ctx, "aiql-host-broker.service")

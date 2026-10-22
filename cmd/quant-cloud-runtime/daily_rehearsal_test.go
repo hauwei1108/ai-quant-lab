@@ -28,7 +28,7 @@ func activeCashRehearsalFixture(t *testing.T, fallback string, extraRoots ...str
 	root = t.TempDir()
 	day := "2026-09-30"
 	replayAt := time.Date(2026, 9, 30, 8, 20, 0, 0, paperday.Taipei())
-	image := "example/runtime@sha256:" + strings.Repeat("a", 64)
+	image := "sha256:" + strings.Repeat("a", 64)
 	t.Setenv("AIQL_DAILY_REHEARSAL_ISOLATED", "1")
 	t.Setenv("AIQL_IMAGE_DIGEST", image)
 	for _, key := range []string{"OPENAI_API_KEY", "FINMIND_TOKEN", "SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {

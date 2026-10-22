@@ -17,8 +17,8 @@ SPEC = spec_from_file_location("paper_upgrade_request", ROOT / "scripts/paper-up
 MODULE = module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 TAIPEI = timezone(timedelta(hours=8))
-IMAGE_OLD = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/ai-quant-lab@sha256:" + "a" * 64
-IMAGE_NEW = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/ai-quant-lab@sha256:" + "c" * 64
+IMAGE_OLD = "sha256:" + "a" * 64
+IMAGE_NEW = "sha256:" + "c" * 64
 BEFORE = {"release_id": "paper-2026-10-16", "context_sha256": "1" * 64, "program_sha256": "2" * 64, "image_digest": IMAGE_OLD}
 
 
@@ -107,7 +107,7 @@ class BuildRequestTests(unittest.TestCase):
             "before_sha": {"before": {**BEFORE, "context_sha256": "A" * 64}},
             "before_image": {"before": {**BEFORE, "image_digest": "ai-quant-lab:latest"}},
             "target_release": {"target_release_id": "-bad"},
-            "target_image": {"target_image_digest": IMAGE_NEW.replace("@sha256:", ":")},
+            "target_image": {"target_image_digest": IMAGE_NEW.replace("sha256:", "")},
             "bundle": {"host_bundle_sha256": "d" * 63},
             "naive_clock": {"now": datetime(2026, 10, 24, 14, 30)},
         }

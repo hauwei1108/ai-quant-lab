@@ -17,7 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
+var imageDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 const paperTrialQueueContractPath = "workspace/automation/contracts/qualified-single-day-paper-trial-queue-1.0.0.yaml"
 const provisionalPaperRosterContractPath = "workspace/automation/contracts/provisional-paper-roster-1.0.0.yaml"

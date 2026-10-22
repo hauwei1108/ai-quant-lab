@@ -3062,7 +3062,7 @@ def validate_trial_release_files(manifest: dict[str, Any], bindings: list[dict[s
         and risk_policy.get("limits", {}).get("maximum_planned_loss_twd") == 6000
         and manifest.get("runtime", {}).get("simulation") is True
         and manifest.get("runtime", {}).get("live_effect") == "none"
-        and re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
     )
     if not valid:
         raise CliError(4, "release_semantic_cross_binding_invalid", "Qualified Trial Release語意Binding不一致")
@@ -3994,9 +3994,9 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
             if (
                 not isinstance(previous_image, str)
                 or not isinstance(proposed_image, str)
-                or re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", previous_image)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", previous_image)
                 is None
-                or re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", proposed_image)
+                or re.fullmatch(r"sha256:[0-9a-f]{64}", proposed_image)
                 is None
             ):
                 raise CliError(
@@ -9091,7 +9091,7 @@ def command_paper_trial_switch_event(args):
     if result["status"] == "configured_for_one_trial_day":
         validate_identifier(result.get("strategy_id"), "Switch strategy")
         parse_date(result.get("trial_date"))
-        if result.get("configured") is not True or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", str(result.get("strategy_version", ""))) or not re.fullmatch(r"[a-f0-9]{64}", str(result.get("configuration_sha256", ""))) or not re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", str(result.get("image_digest", ""))):
+        if result.get("configured") is not True or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", str(result.get("strategy_version", ""))) or not re.fullmatch(r"[a-f0-9]{64}", str(result.get("configuration_sha256", ""))) or not re.fullmatch(r"sha256:[a-f0-9]{64}", str(result.get("image_digest", ""))):
             raise CliError(4, "paper_switch_result_invalid", "Configuration identity is incomplete")
     with connect(db_path(args)) as connection, immediate(connection):
         if result["status"] == "configured_for_one_trial_day":

@@ -200,7 +200,7 @@ func TestRehearsedCaptureChild(t *testing.T) {
 		t.Fatal("invalid private capture fixture")
 	}
 	rel, err := filepath.Rel(os.TempDir(), p.Root)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Image, "example.invalid/runtime@sha256:") {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || !strings.HasPrefix(p.Image, "sha256:") {
 		t.Fatal("capture child requires private synthetic fixture")
 	}
 	runtimeNow = func() time.Time { return p.At }

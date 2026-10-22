@@ -108,7 +108,7 @@ func dailyRuntimeFixture(t *testing.T, candidateOnlyRoots ...string) (string, st
 	write(agentpaper.ActiveDailyRegimeMarketRoot+"/fixture.json", []byte("{}\n"))
 	raw, _ := json.Marshal(roster)
 	rosterRef := write("workspace/automation/runtime-control/rosters/fixture.json", raw)
-	image := "example/runtime@sha256:" + agentTestSHA
+	image := "sha256:" + agentTestSHA
 	value := agentpaper.DailyRuntimeContext{SchemaVersion: 1, ContextID: "paper-daily-selection", TaskID: "daily-selection", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000, NotBefore: time.Date(2026, 9, 1, 0, 0, 0, 0, paperday.Taipei()), ExpiresAt: time.Date(2026, 10, 1, 0, 0, 0, 0, paperday.Taipei()), OperationalReleaseID: "one-platform-release", ExactImageDigest: image, DecisionSHA256: decision.SHA256, RosterReference: rosterRef, PlanReference: plan, Simulation: true, LiveEffect: "none"}
 	raw, _ = json.Marshal(value)
 	contextRef := write("runtime/context.json", raw)

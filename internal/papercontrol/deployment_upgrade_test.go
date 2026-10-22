@@ -53,7 +53,7 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 	}
 	// All effects run against private files; only fixed command contracts are faked.
 	p.f.override = func(c Command) (CommandResult, bool) {
-		if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Config.Image}}" {
+		if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Image}}" {
 			return CommandResult{Stdout: []byte(p.f.image)}, true
 		}
 		if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Id}}|{{.State.Running}}" {

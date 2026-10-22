@@ -296,7 +296,7 @@ func TestFailureSafetyClosesVerifiedStalePositionWithoutActiveContext(t *testing
 		WorkspaceRoot:      filepath.Join(repositoryRoot, "workspace"),
 		DBPath:             filepath.Join(t.TempDir(), "runtime.sqlite3"),
 		TaskContextPath:    filepath.Join(t.TempDir(), "missing-runtime-context.json"),
-		RunningImageDigest: "test.invalid/aiql@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		RunningImageDigest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		FailureTriggered:   true,
 		OperationLog:       trace,
 		OperationMode:      "paper",

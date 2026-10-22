@@ -11,13 +11,13 @@ export AWS_PAGER=""
 
 test -s "$DASHBOARD_IMAGE_FILE" || exit 1
 image=$(cat "$DASHBOARD_IMAGE_FILE")
-[[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || exit 1
+[[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
 test -d "$RUNTIME_DIR" || exit 1
 test -r "$RUNTIME_DIR/runtime.sqlite3" || exit 1
 
-# The release pulls the exact digest as root. This unit keeps ProtectHome, which
-# hides the ECR credential helper, so a pull from here could only fail; stop with
-# a reason the Host status already classifies (path_missing) instead.
+# The release loads the exact image as root; an image ID cannot be pulled, so
+# stop with a reason the Host status already classifies (path_missing) when the
+# build is not present.
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "aiql-dashboard-runner: the dashboard image is not present locally (No such file or directory); re-run the dashboard release" >&2
   exit 1
@@ -25,7 +25,7 @@ fi
 
 # A never-started container keeps the image referenced, so a Host image prune
 # during a Paper release cannot delete it while the Dashboard is down.
-pinned=$(docker inspect --format '{{.Config.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
+pinned=$(docker inspect --format '{{.Image}}' "$PIN_CONTAINER" 2>/dev/null || true)
 if test "$pinned" != "$image"; then
   docker rm -f "$PIN_CONTAINER" >/dev/null 2>&1 || true
   if ! docker create --name "$PIN_CONTAINER" --network none --entrypoint /bin/true "$image" >/dev/null; then

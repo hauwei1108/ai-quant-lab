@@ -67,7 +67,7 @@ func (r *Recovery) bindings(ctx context.Context) (recoveryObject, recoveryObject
 // runtimeIsolation proves the exact healthy Paper image, stopped Live and the
 // matching Host Broker. It reads no Portfolio Context.
 func (r *Recovery) runtimeIsolation(ctx context.Context, image string) error {
-	observed, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Config.Image}}", r.cfg.Paper}, "recovery_command_failed", 5*time.Second)
+	observed, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Image}}", r.cfg.Paper}, "recovery_command_failed", 5*time.Second)
 	if err != nil {
 		return err
 	}

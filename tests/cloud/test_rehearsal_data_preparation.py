@@ -96,7 +96,7 @@ run_decision_container() { printf 'worker\n' >>"$TRACE"; return 23; }
             root = Path(temporary)
             (root / "context.json").write_text('{"daily_context_schema_version":1}')
             (root / "deployments").mkdir()
-            (root / "deployments/paper.current").write_text("fixture@sha256:" + "a" * 64)
+            (root / "deployments/paper.current").write_text("sha256:" + "a" * 64)
             script = r'''set -euo pipefail
 PAPER_CONTAINER=isolated
 read_agent_market_roots() { AGENT_MARKET_ROOTS=(workspace/data/fixture); AGENT_MARKET_FAILED_ROOTS=(); }

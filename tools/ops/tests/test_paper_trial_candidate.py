@@ -21,7 +21,7 @@ class CandidatePreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             args = Namespace(db=str(Path(temporary) / "runtime.sqlite3"))
             OPS.command_db_init(args)
-            result = {"status": "configured_for_one_trial_day", "configured": True, "strategy_id": "sector", "strategy_version": "0.1.1", "trial_date": "2026-09-11", "image_digest": "example/runtime@sha256:" + "a" * 64, "configuration_sha256": "b" * 64, "runtime_started": "not_observed", "full_cycle_completed": "not_observed", "idempotent_replay": False, "live_effect": "none"}
+            result = {"status": "configured_for_one_trial_day", "configured": True, "strategy_id": "sector", "strategy_version": "0.1.1", "trial_date": "2026-09-11", "image_digest": "sha256:" + "a" * 64, "configuration_sha256": "b" * 64, "runtime_started": "not_observed", "full_cycle_completed": "not_observed", "idempotent_replay": False, "live_effect": "none"}
             with patch.object(OPS.sys, "stdin", io.StringIO(json.dumps(result))):
                 first = OPS.command_paper_trial_switch_event(args)
             result["idempotent_replay"] = True
@@ -58,7 +58,7 @@ class CandidatePreparationTests(unittest.TestCase):
             state = json.loads((root / state_path).read_bytes())
             state["provisional_paper_admission"]["sha256"] = checksum(encoded(admission))
             (root / state_path).write_bytes(encoded(state))
-            image = "example/runtime@sha256:" + "a" * 64
+            image = "sha256:" + "a" * 64
             request = prepare(root, strategy_id + "@0.1.0", date(2026, 9, 11), image, "builder", "independent", datetime.now(timezone.utc))
             self.assertEqual(len(files(request, complete=True)), 5)
             context_path = next(binding["path"] for binding in request["manifest"]["bindings"] if binding["name"] == "runtime_context")

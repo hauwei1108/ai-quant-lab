@@ -104,7 +104,7 @@ func (r *Recovery) recoverRepair(ctx context.Context, encoded string) (RecoveryR
 	if err != nil || !bytes.Equal(current, source) && !bytes.Equal(current, selected.contextRaw) {
 		return nil, fail("repair_active_context_changed")
 	}
-	image, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.Config.Image}}", r.cfg.Paper}, "repair_image_changed", 3*time.Second)
+	image, err := r.command(ctx, []string{"docker", "inspect", "--format", "{{.Image}}", r.cfg.Paper}, "repair_image_changed", 3*time.Second)
 	if err != nil || string(image) != body["image_digest"] && string(image) != body["target_image_digest"] {
 		return nil, fail("repair_image_changed")
 	}

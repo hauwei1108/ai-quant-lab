@@ -197,7 +197,7 @@ func (d *Deployment) recoverOperation(ctx context.Context, pending recoveryObjec
 	if !recoveryHas(ids, currentID) {
 		ids = append(ids, currentID)
 	}
-	imageRaw, err := d.recovery.command(ctx, []string{"docker", "inspect", "--format", "{{.Config.Image}}", d.cfg.Paper}, "paper_image_unknown", 3*time.Second)
+	imageRaw, err := d.recovery.command(ctx, []string{"docker", "inspect", "--format", "{{.Image}}", d.cfg.Paper}, "paper_image_unknown", 3*time.Second)
 	if err != nil {
 		return nil, err
 	}

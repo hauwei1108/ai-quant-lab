@@ -74,7 +74,7 @@ func TestHostSafetyServiceAlertAndNextDayJoined(t *testing.T) {
 	t.Setenv("AIQL_VALIDATION_REPOSITORY_ROOT", source)
 	for _, scenario := range []string{"active", "owner_paused", "unknown"} {
 		t.Run(scenario, func(t *testing.T) {
-			image := "000000000000.dkr.ecr.ap-east-2.amazonaws.com/qa@sha256:" + strings.Repeat("d", 64)
+			image := "sha256:" + strings.Repeat("d", 64)
 			f := newLifecycleFixture(t, agentpaperexecution.Buy, image)
 			for _, path := range []string{f.source, f.python} {
 				if protectHomeHidden(path) {

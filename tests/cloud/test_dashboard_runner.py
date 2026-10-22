@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "b" * 64
-OLD_IMAGE = "111111111111.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + "a" * 64
+IMAGE = "sha256:" + "b" * 64
+OLD_IMAGE = "sha256:" + "a" * 64
 
 
 class DashboardRunnerBehaviour(unittest.TestCase):

@@ -38,7 +38,7 @@ class PaperDayRecoveryTests(unittest.TestCase):
             candidate = root / "daily-candidates/prior"
             context = candidate / "runtime-control/contexts/prior.json"
             context.parent.mkdir(parents=True)
-            source_image = "example.invalid/runtime@sha256:" + "a" * 64
+            source_image = "sha256:" + "a" * 64
             raw = json.dumps({
                 "daily_context_schema_version":1,"context_id":"paper-daily-selection",
                 "task_id":"paper-daily-selection","mode":"paper","status":"active","product":"TMF",

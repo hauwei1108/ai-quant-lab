@@ -140,8 +140,8 @@ portfolio_validation_batch() (
   [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || return 2
   require_portfolio_validation_paused || return 1
   image=$(cat /srv/aiql/deployments/paper.current) || return 1
-  test "${image##*@sha256:}" = "$expected" || return 1
-  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$image" || return 1
+  test "${image#sha256:}" = "$expected" || return 1
+  test "$(docker inspect --format '{{.Image}}' "$PAPER_CONTAINER")" = "$image" || return 1
   test "$(docker inspect --format '{{.State.Status}}' aiql-live 2>/dev/null || true)" != running || return 1
   require_portfolio_validation_broker_image "$expected" || return 1
   context_sha=absent
@@ -183,7 +183,7 @@ portfolio_validation_batch() (
   after_sha=absent
   if test -s "$RUNTIME_CONTEXT_HOST"; then after_sha=$(sha256sum "$RUNTIME_CONTEXT_HOST" | awk '{print $1}'); fi
   if test "$context_sha" != "$after_sha" || test "$(cat /srv/aiql/deployments/paper.current)" != "$image" ||
-     test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" != "$image" ||
+     test "$(docker inspect --format '{{.Image}}' "$PAPER_CONTAINER")" != "$image" ||
      ! require_portfolio_validation_broker_image "$expected" || ! require_portfolio_validation_paused; then binding=failed; fi
   jq -nc --arg image "$image" --argjson native "$native" --argjson snapshot "$snapshot" --arg premarket "$premarket" --arg intraday "$intraday" --arg binding "$binding" --arg premarket_mode "$premarket_mode" --arg intraday_mode "$intraday_mode" --arg input_reason "$input_reason" --argjson diagnostics "$input_diagnostics" '
     {scope:"same_runtime_validation",image_digest:$image,groups:{native:$native,broker_snapshot:$snapshot,
@@ -230,7 +230,7 @@ run_portfolio_rehearsal() {
   PORTFOLIO_REHEARSAL_DB_HOST="$CONTROL_ROOT/rehearsals/portfolio-$rehearsal_id.sqlite3"
   db_container="/var/lib/aiql/rehearsals/$(basename "$PORTFOLIO_REHEARSAL_DB_HOST")"
   paper_image=$(cat /srv/aiql/deployments/paper.current)
-  test "$(docker inspect --format '{{.Config.Image}}' "$PAPER_CONTAINER")" = "$paper_image" || {
+  test "$(docker inspect --format '{{.Image}}' "$PAPER_CONTAINER")" = "$paper_image" || {
     echo "portfolio_rehearsal_stage=paper_image_mismatch" >&2
     return 1
   }

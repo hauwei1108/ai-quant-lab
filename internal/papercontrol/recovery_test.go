@@ -51,7 +51,7 @@ type recoveryFixture struct {
 	brokerTimeout                                                                          bool
 }
 
-const recoveryTestImage = "681311246911.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const recoveryTestImage = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()

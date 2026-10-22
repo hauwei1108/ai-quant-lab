@@ -21,7 +21,13 @@ import (
 
 var recoverySHA = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var recoveryID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-var recoveryImage = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$`)
+
+// recoveryImage is the Runtime image identity: the Docker image ID, a content
+// hash the local build assigns (docker image inspect --format '{{.Id}}'). No
+// registry is involved; a container's identity is compared through the same
+// field ({{.Image}} on docker inspect), never through the name it was created
+// with.
+var recoveryImage = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var recoveryEncoded = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 var recoveryDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 var brokerFailurePattern = regexp.MustCompile(`broker simulation-snapshot failed: ([a-z0-9_]+)`)

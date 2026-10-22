@@ -21,7 +21,7 @@ func TestDeferredControlWakeNeverBecomesTradingAuthority(t *testing.T) {
 	if err = s.InitializePortfolioRehearsalRelease(ctx, PortfolioRehearsalReleaseInput{ReleaseID: "portfolio-rehearsal-wake", ContextPath: "workspace/context/test.json", ContextSHA256: strings.Repeat("a", 64), At: at}); err != nil {
 		t.Fatal(err)
 	}
-	wake := DeferredControlWake{Status: "deferred_control", Binding: papercontract.RuntimeBinding{ReleaseID: "portfolio-rehearsal-wake", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "example.invalid/runtime@sha256:" + strings.Repeat("c", 64)}, GateNonce: strings.Repeat("d", 32), GateStampNS: at.UnixNano(), InvocationID: strings.Repeat("e", 32), ObservedAt: at, LiveEffect: "none"}
+	wake := DeferredControlWake{Status: "deferred_control", Binding: papercontract.RuntimeBinding{ReleaseID: "portfolio-rehearsal-wake", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "sha256:" + strings.Repeat("c", 64)}, GateNonce: strings.Repeat("d", 32), GateStampNS: at.UnixNano(), InvocationID: strings.Repeat("e", 32), ObservedAt: at, LiveEffect: "none"}
 	if err = s.RecordDeferredControlWake(ctx, wake); err != nil {
 		t.Fatal(err)
 	}

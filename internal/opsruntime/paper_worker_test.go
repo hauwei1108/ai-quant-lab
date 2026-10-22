@@ -19,7 +19,7 @@ func TestPaperDecisionWorkerReceiptRejectsDuplicateAndForeignCompletion(t *testi
 	if err = store.InitializePortfolioRehearsalRelease(ctx, PortfolioRehearsalReleaseInput{ReleaseID: "portfolio-rehearsal-worker-test", ContextPath: "workspace/context/test.json", ContextSHA256: strings.Repeat("a", 64), At: at}); err != nil {
 		t.Fatal(err)
 	}
-	request := PaperWorkerReceipt{ReleaseID: "portfolio-rehearsal-worker-test", TradingDate: "2026-10-19", Phase: "premarket", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "example.invalid/runtime@sha256:" + strings.Repeat("c", 64), InvocationID: strings.Repeat("d", 32), ScheduledAt: at, StartedAt: at, DeadlineAt: at.Add(20 * time.Minute)}
+	request := PaperWorkerReceipt{ReleaseID: "portfolio-rehearsal-worker-test", TradingDate: "2026-10-19", Phase: "premarket", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "sha256:" + strings.Repeat("c", 64), InvocationID: strings.Repeat("d", 32), ScheduledAt: at, StartedAt: at, DeadlineAt: at.Add(20 * time.Minute)}
 	started, err := store.StartPaperWorker(ctx, request)
 	if err != nil || !started {
 		t.Fatalf("start=%t %v", started, err)

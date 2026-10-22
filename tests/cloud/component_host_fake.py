@@ -39,7 +39,6 @@ if name=='docker':
         fmt=args[args.index('--format')+1]
         if 'StartedAt' in fmt:done(value=item['id']+' '+item['image']+' original-start')
         if '.State.Health' in fmt:done(value=item['state']+' '+('healthy' if item['healthy'] else 'unhealthy'))
-        if '.Config.Image' in fmt:done(value=item['image'])
         if '.State.ExitCode' in fmt:done(value=str(item.get('exit_code',0)))
         if '.Image' in fmt:done(value=item['image'].split('@')[-1])
         done(value=item['state'])

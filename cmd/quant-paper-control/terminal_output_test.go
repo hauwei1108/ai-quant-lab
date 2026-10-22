@@ -48,7 +48,7 @@ func TestTerminalOutputFailureNeverReportsServiceSuccess(t *testing.T) {
 		t.Fatal(e)
 	}
 	now := time.Date(2026, 10, 13, 7, 50, 0, 0, paperday.Taipei())
-	body, _ := json.Marshal(map[string]any{"status": "observed", "binding": papercontrol.Binding{ReleaseID: "fixture-release", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "000000000000.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + strings.Repeat("c", 64)}, "plan": plan, "work": []any{}, "observed_at": now, "transaction_authority": false, "live_effect": "none"})
+	body, _ := json.Marshal(map[string]any{"status": "observed", "binding": papercontrol.Binding{ReleaseID: "fixture-release", ContextSHA256: strings.Repeat("a", 64), ProgramSHA256: strings.Repeat("b", 64), ImageDigest: "sha256:" + strings.Repeat("c", 64)}, "plan": plan, "work": []any{}, "observed_at": now, "transaction_authority": false, "live_effect": "none"})
 	statuses := []string{}
 	diagnostics := []papercontrol.Event{}
 	cfg := papercontrol.Config{Root: root, StateDir: filepath.Join(root, "host"), Locks: terminalOutputLocker{}, Now: func() time.Time { return now }, Configuration: map[string]string{"INVOCATION_ID": strings.Repeat("d", 32)}}

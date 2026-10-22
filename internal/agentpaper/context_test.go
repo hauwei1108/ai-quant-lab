@@ -19,7 +19,7 @@ func TestLoadExecutionContextRejectsAContextWithoutADailyOrTrialSchema(t *testin
 		t.Fatal(err)
 	}
 	now := taipeiTime(t, "2026-08-14T08:30:00+08:00")
-	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
+	image := "sha256:" + testSHA
 	if _, _, err := LoadExecutionContext(contextPath, root, image, now); !errors.Is(err, ErrSessionInvalid) {
 		t.Fatalf("a fixed-lane Context must be rejected: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestLoadTrialRuntimeContextBindsQueueContractAndSixThousandCap(t *testing.T
 		hashes[index] = fileDigest(t, path)
 	}
 	now := taipeiTime(t, "2026-08-31T08:30:00+08:00")
-	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
+	image := "sha256:" + testSHA
 	value := TrialRuntimeContext{SchemaVersion: 1, ContextID: "qualified-single-day-paper-trial", Version: "1.0.0", TaskID: "qualified-trial-task", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 6000, EligibleStrategyID: "qualified-strategy", EligibleStrategyVersion: "0.1.0", EligibleStrategyStage: "experimental_paper", MarketEvidenceRoots: []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, PaperSignalConfigReference: EvidenceReference{Path: paths[2], SHA256: hashes[2]}, QualificationReference: EvidenceReference{Path: paths[3], SHA256: hashes[3]}, Simulation: true, LiveEffect: "none", AutomationInitialState: "PAUSED", TrialDate: now.Format(time.DateOnly), NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), OperationalReleaseID: "trial-release-1", ExactImageDigest: image, DecisionSHA256: hashes[0], QueueContractSHA256: hashes[1]}
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -134,7 +134,7 @@ func TestLoadTrialRuntimeContextAcceptsBoundedProvisionalAdmission(t *testing.T)
 		hashes[index] = fileDigest(t, path)
 	}
 	now := taipeiTime(t, "2026-09-01T15:00:00+08:00")
-	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
+	image := "sha256:" + testSHA
 	value := TrialRuntimeContext{SchemaVersion: 1, ContextID: "qualified-single-day-paper-trial", Version: "1.0.0", TaskID: "provisional-trial-task", Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000, EligibleStrategyID: "provisional-strategy", EligibleStrategyVersion: "0.1.0", EligibleStrategyStage: "provisional_paper", MarketEvidenceRoots: []string{"workspace/data/market/finmind/TaiwanFuturesDaily/TMF"}, PaperSignalConfigReference: EvidenceReference{Path: paths[2], SHA256: hashes[2]}, QualificationReference: EvidenceReference{Path: paths[3], SHA256: hashes[3]}, Simulation: true, LiveEffect: "none", AutomationInitialState: "PAUSED", TrialDate: now.Format(time.DateOnly), NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), OperationalReleaseID: "trial-release-1", ExactImageDigest: image, DecisionSHA256: hashes[0], QueueContractSHA256: hashes[1]}
 	raw, _ := json.Marshal(value)
 	contextPath := filepath.Join(root, "provisional-context.json")

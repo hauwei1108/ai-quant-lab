@@ -22,7 +22,7 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	snapshot := InputSnapshot{
 		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhasePremarket,
 		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(9 * time.Minute),
-		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
+		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "sha256:" + testSHA,
 		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
 		MarketRoots:      inputEvidenceRoots(t, root),
 		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: 0, IdentifiersRedacted: true},
@@ -91,7 +91,7 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 	snapshot := InputSnapshot{
 		SchemaVersion: 2, TradingDate: "2026-08-21", Phase: PhaseIntraday,
 		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(4 * time.Minute),
-		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
+		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "sha256:" + testSHA,
 		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
 		MarketRoots: inputEvidenceRoots(t, root), PremarketDecisionSHA256: testSHA,
 		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: -1, IdentifiersRedacted: true},
@@ -151,12 +151,12 @@ func TestDecisionMustBeIssuedWhileItsInputSnapshotIsFresh(t *testing.T) {
 }
 
 func TestInputRuntimeRequiresTheExactCapturedImage(t *testing.T) {
-	digest := "example.invalid/aiql@sha256:" + testSHA
+	digest := "sha256:" + testSHA
 	snapshot := InputSnapshot{ExactImageDigest: digest}
 	if err := ValidateInputRuntime(snapshot, digest); err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateInputRuntime(snapshot, "other.invalid/aiql@sha256:"+testSHA); err == nil {
+	if err := ValidateInputRuntime(snapshot, "sha256:"+strings.Repeat("e", 64)); err == nil {
 		t.Fatal("snapshot captured by another image was accepted")
 	}
 }

@@ -1,18 +1,20 @@
-# 現行 Paper Release 指標（Owner 2026-10-21 決定，選擇 7）。每次 paper-daily-migrate
-# 成功後由 Agent 更新並 commit；主機側 workspace/automation/runtime-control/ 是
-# 工作副本，不進 Git。本檔不授予任何權限，也不證明 Paper 正在執行：實際狀態
-# 一律以 paper-status 查到的結果為準（verification: owner_paper_status_required）。
-paper_current_schema_version: 1
-release_id: paper-go-takeover-20261020-07175ab0
-source_sha: 07175ab0
+# 本機 Paper Release 指標（Owner 2026-10-22 決定「B8 本機版」選擇 10）。每次本機
+# release／migrate 成功後由 Agent 更新並 commit；主機側 workspace/automation/
+# runtime-control/ 是工作副本，不進 Git。本檔不授予任何權限，也不證明 Paper 正在
+# 執行：實際狀態以主機上 `aiql-agent-paper status` 的結果為準
+# （verification: owner_status_required）。
+#
+# 映像身分是本機建置的 Docker image ID（docker image inspect --format '{{.Id}}'），
+# 不再是 registry digest。installed 為 false 時其餘欄位為 null：AWS 上最後一個
+# Release（paper-go-takeover-20261020-07175ab0，2026-10-20）隨 2026-10-22 的撤除
+# 成為歷史，見 workspace/decisions/2026-10-22-aws-decommission-and-local-paper.md。
+paper_current_schema_version: 2
+installed: false
+release_id: null
+source_sha: null
 runtime_image:
-  repository: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime
-  digest: sha256:740f8fbd818be077beb8b1483db627c4a4ee07a326b0536697d8e0f143d9dfd4
-host_bundle_sha256: 5b8e9e8eba34233daef9a594c3c508a39f2bf37d7a778601ee1cd25023fca5c2
-prepared_at: "2026-10-20T11:08:00+08:00"
-migrated_at: "2026-10-20T11:19:00+08:00"
-migrate_object_key: paper-go-takeover-20261020-07175ab0/paused-repair-2026-10-20
-workflow_runs:
-  prepare: 39362736676
-  migrate: 39363060948
-verification: owner_paper_status_required
+  image_id: null
+  platform: null
+host_bundle_sha256: null
+installed_at: null
+verification: owner_status_required

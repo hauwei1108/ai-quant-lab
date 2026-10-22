@@ -134,7 +134,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
     def test_host_control_requires_exact_digest_and_isolates_development(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         host_control = self.host_control_script
-        self.assertIn("@sha256:[a-f0-9]{64}", host_control)
+        self.assertIn("^sha256:[a-f0-9]{64}$", host_control)
         self.assertIn("amazon-ecr-credential-helper", user_data)
         self.assertIn("credHelpers", user_data)
         self.assertNotIn("get-login-password", user_data)
@@ -177,7 +177,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("  heal-paper)\n", dispatch)
         self.assertNotIn("aiql-agent-paper", heal)
         bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
-        image = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/aiql@sha256:" + "a" * 64
+        image = "sha256:" + "a" * 64
         # heal first takes the trading tick's runtime lock without waiting; a held
         # lock (the tick is mid-work, possibly inside an order step) defers heal.
         restart = ["flock -x -n 8", "systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
@@ -298,7 +298,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
                 root = pathlib.Path(temporary)
                 (root / "deployments").mkdir()
                 if release:
-                    (root / "deployments/paper.current").write_text("image@sha256:" + "a" * 64 + "\n", encoding="utf-8")
+                    (root / "deployments/paper.current").write_text("sha256:" + "a" * 64 + "\n", encoding="utf-8")
                 script = 'set -euo pipefail\nTRACE="$1"; BROKER_FAILS="$2"; FINMIND_FAILS="$3"\n'
                 script += 'fetch_secret() { echo "fetch_secret $1" >>"$TRACE"; case "$1" in ' + finmind + ') test -z "$FINMIND_FAILS" ;; *) test -z "$BROKER_FAILS" ;; esac; }\n'
                 script += 'sleep() { :; }\n'
@@ -485,7 +485,7 @@ sleep() { return 0; }
         if not bash or not pathlib.Path(bash).exists():
             self.skipTest("bash is required for the bounded operation receipt contract")
         host_sha = "a" * 64
-        image = "example.test/runtime@sha256:" + "b" * 64
+        image = "sha256:" + "b" * 64
         prepared = {"status":"portfolio_candidate_prepared","release_id":"release-1","image_digest":image,"paper_changed":False}
         migrated = {"status":"portfolio_paper_configured","release_id":"release-1","image_digest":image,
                     "timers_enabled_active":True,"runtime_started":"not_observed","full_cycle_completed":"not_observed","live_effect":"none"}

@@ -31,7 +31,7 @@ def request(tool="market", args=None):
 class HistoricalMarketReadTests(unittest.TestCase):
     def test_worker_uses_only_the_bound_market_cli_and_a_clean_environment(self):
         digest = "a" * 64
-        image = "681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:" + digest
+        image = "sha256:" + digest
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             release = root / "releases" / digest

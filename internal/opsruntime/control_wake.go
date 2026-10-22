@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
@@ -31,8 +30,7 @@ type DeferredControlWake struct {
 }
 
 func validControlWake(v DeferredControlWake) bool {
-	image := strings.Split(v.Binding.ImageDigest, "@sha256:")
-	return v.Status == "deferred_control" && validIdentifier(v.Binding.ReleaseID) && sha256Pattern.MatchString(v.Binding.ContextSHA256) && sha256Pattern.MatchString(v.Binding.ProgramSHA256) && len(image) == 2 && image[0] != "" && sha256Pattern.MatchString(image[1]) && controlInvocationPattern.MatchString(v.GateNonce) && controlInvocationPattern.MatchString(v.InvocationID) && v.GateStampNS > 0 && !v.ObservedAt.IsZero() && v.ObservedAt.UnixNano() >= v.GateStampNS-int64(2*time.Second) && v.ObservedAt.UnixNano() <= v.GateStampNS+int64(10*time.Minute) && !v.TransactionAuthority && !v.WorkStarted && v.LiveEffect == "none"
+	return v.Status == "deferred_control" && validIdentifier(v.Binding.ReleaseID) && sha256Pattern.MatchString(v.Binding.ContextSHA256) && sha256Pattern.MatchString(v.Binding.ProgramSHA256) && imageIDPattern.MatchString(v.Binding.ImageDigest) && controlInvocationPattern.MatchString(v.GateNonce) && controlInvocationPattern.MatchString(v.InvocationID) && v.GateStampNS > 0 && !v.ObservedAt.IsZero() && v.ObservedAt.UnixNano() >= v.GateStampNS-int64(2*time.Second) && v.ObservedAt.UnixNano() <= v.GateStampNS+int64(10*time.Minute) && !v.TransactionAuthority && !v.WorkStarted && v.LiveEffect == "none"
 }
 
 func controlWakeKey(nonce, invocation string) (string, error) {
