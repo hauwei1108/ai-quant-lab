@@ -45,6 +45,18 @@ func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
 			return nil, err
 		}
 	}
+	// A host that already runs Paper is never re-laid out: its ownership and
+	// modes belong to the running installation.
+	if current, err := deploymentPointer(cfg, "paper"); err != nil || current != "" {
+		return nil, fail("bootstrap_already_installed")
+	}
+	existing, err := hostRun(ctx, cfg, "paper_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+cfg.Paper+"$", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) != 0 {
+		return nil, fail("bootstrap_already_installed")
+	}
 	accounts := []string{}
 	if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 30*time.Second, "getent", "group", runtimeGroup); err != nil {
 		if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 60*time.Second, "groupadd", "--gid", strconv.Itoa(runtimeImageUID), runtimeGroup); err != nil {
@@ -68,9 +80,14 @@ func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
 		}
 		accounts = append(accounts, brokerUser+" user")
 	}
-	_, brokerGID, err := secretsLookup(brokerUser)
+	uid, brokerGID, err := secretsLookup(brokerUser)
 	if err != nil {
 		return nil, fail("bootstrap_accounts_failed")
+	}
+	// The decision fixes the Broker account at uid 10002; a pre-existing account
+	// under another uid would make the 0700 SDK home somebody else's.
+	if uid != brokerUID {
+		return nil, fail("bootstrap_broker_account_mismatch")
 	}
 	type directory struct {
 		path     string
@@ -123,7 +140,7 @@ func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
 // skeleton (created, never started), the pointers and, when given, the first
 // daily Context. A host that already has a Paper pointer or container is
 // refused: later images go through the release path.
-func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (map[string]any, error) {
+func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (result map[string]any, err error) {
 	if !hostPrivileged() {
 		return nil, fail("bootstrap_root_required")
 	}
@@ -165,6 +182,30 @@ func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (m
 			return nil, err
 		}
 	}
+	contextPath := filepath.Join(d.runtime, deploymentContexts[0])
+	contextState := "absent"
+	// Everything below runs on a host that had no Paper, so a failure gives the
+	// host back as empty: the containers, pointers and Context of this attempt
+	// go, the Broker stops as it would after a probe on an empty host, and the
+	// Owner can run bootstrap again. The tmpfs secrets and the extracted Broker
+	// release stay; they are harmless without a container.
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancel()
+		for _, name := range []string{cfg.Paper, "aiql-live"} {
+			_, _ = hostRun(cleanupCtx, cfg, "bootstrap_cleanup_failed", 60*time.Second, "docker", "rm", "-f", name)
+		}
+		for _, name := range []string{"paper.current", "paper.previous", "live.current", "live.previous", "paper.host-broker-required"} {
+			_ = os.Remove(filepath.Join(d.deployments, name))
+		}
+		if contextState == "installed" {
+			_ = os.Remove(contextPath)
+		}
+		_, _ = hostRun(cleanupCtx, cfg, "bootstrap_cleanup_failed", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+	}()
 	secrets, err := RefreshSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -175,24 +216,25 @@ func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (m
 	if err != nil {
 		return nil, err
 	}
-	contextPath := filepath.Join(d.runtime, deploymentContexts[0])
-	contextState := "absent"
 	if contextRaw != nil {
 		if recoveryExists(contextPath) {
 			return nil, fail("bootstrap_already_installed")
+		}
+		if err := ownedDirectory(filepath.Join(cfg.Root, "paper"), d.runtime, 0o755, runtimeImageUID, runtimeImageUID); err != nil {
+			return nil, fail("bootstrap_context_invalid")
 		}
 		if err := writeOwned(contextPath, contextRaw, 0o640, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("bootstrap_context_invalid")
 		}
 		contextState = "installed"
 	}
-	if err := d.createContainer(ctx, "paper", image, false); err != nil {
+	if err = d.createContainer(ctx, "paper", image, false); err != nil {
 		return nil, err
 	}
-	if err := d.waitHealthy(ctx, "paper"); err != nil {
+	if err = d.waitHealthy(ctx, "paper"); err != nil {
 		return nil, err
 	}
-	if err := d.createContainer(ctx, "live", image, false); err != nil {
+	if err = d.createContainer(ctx, "live", image, false); err != nil {
 		return nil, err
 	}
 	state, err := hostRun(ctx, cfg, "paper_live_state_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.Status}}", "aiql-live")

@@ -125,7 +125,7 @@ func TestBootstrapInstallsTheFirstPaperFromOneLocalImageWithTimersDisabled(t *te
 	}
 	ownedContext := false
 	for _, record := range f.chowns {
-		if strings.HasPrefix(record.path, installed) && record.uid == runtimeImageUID && record.gid == runtimeImageUID {
+		if strings.HasPrefix(record.path, filepath.Join(filepath.Dir(installed), ".agent-paper-runtime-context.json.")) && record.uid == runtimeImageUID && record.gid == runtimeImageUID {
 			ownedContext = true
 		}
 	}
@@ -233,5 +233,65 @@ func TestBootstrapContextPreflightMirrorsTheRuntimeScope(t *testing.T) {
 		if err := bootstrapContextValid(raw, image, now); err == nil {
 			t.Fatalf("malformed context accepted: %q", raw)
 		}
+	}
+}
+
+func TestBootstrapHostRefusesAHostThatAlreadyRunsPaperOrAForeignBrokerAccount(t *testing.T) {
+	f := newHostFixture(t)
+	f.pointer("paper", f.image)
+	if _, err := BootstrapHost(context.Background(), f.cfg); err == nil || PublicError(err, nil).Code != "bootstrap_already_installed" || f.count("groupadd") != 0 || len(f.chowns) != 0 {
+		t.Fatalf("installed host re-laid out: %v %v", err, f.calls)
+	}
+	if err := os.Remove(filepath.Join(f.cfg.Root, "deployments", "paper.current")); err != nil {
+		t.Fatal(err)
+	}
+	f.psNames = "aiql-operational"
+	if _, err := BootstrapHost(context.Background(), f.cfg); err == nil || PublicError(err, nil).Code != "bootstrap_already_installed" || len(f.chowns) != 0 {
+		t.Fatalf("host with a Paper container re-laid out: %v", err)
+	}
+	f.psNames = ""
+	secretsLookup = func(string) (int, int, error) { return 10005, 10002, nil }
+	if _, err := BootstrapHost(context.Background(), f.cfg); err == nil || PublicError(err, nil).Code != "bootstrap_broker_account_mismatch" {
+		t.Fatalf("foreign aiql-broker uid accepted: %v", err)
+	}
+	for _, record := range f.chowns {
+		if record.uid == brokerUID {
+			t.Fatalf("a directory was handed to uid %d although the account is not aiql-broker: %v", brokerUID, record)
+		}
+	}
+}
+
+func TestBootstrapFailureLeavesAnEmptyHostThatCanBeBootstrappedAgain(t *testing.T) {
+	f := newHostFixture(t)
+	f.secret("SHIOAJI_API_KEY", "PRIVATE_API_KEY_VALUE")
+	f.secret("SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY_VALUE")
+	f.unit()
+	contextPath := filepath.Join(f.root, "daily-context.json")
+	if err := os.WriteFile(contextPath, bootstrapContext(f.image, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		f.health = append(f.health, "running unhealthy")
+	}
+	if _, err := Bootstrap(context.Background(), f.cfg, f.image, contextPath); err == nil || PublicError(err, nil).Code != "paper_container_unhealthy" {
+		t.Fatalf("unhealthy first Paper accepted: %v", err)
+	}
+	// Nothing of the attempt stays: no pointer, marker or Context, no container,
+	// and the Broker is stopped as after a probe on an empty host.
+	for _, name := range []string{"paper.current", "paper.previous", "live.current", "paper.host-broker-required"} {
+		if _, err := os.Lstat(filepath.Join(f.cfg.Root, "deployments", name)); !os.IsNotExist(err) {
+			t.Fatal("left behind", name)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(f.cfg.Root, "paper", "runtime", "agent-paper-runtime-context.json")); !os.IsNotExist(err) {
+		t.Fatal("Context left behind")
+	}
+	if f.count("docker rm -f aiql-operational") < 2 || f.count("docker rm -f aiql-live") != 1 || f.stops != 1 {
+		t.Fatalf("cleanup incomplete: calls=%v stops=%d", f.calls, f.stops)
+	}
+	f.health, f.calls, f.installs, f.stops = nil, nil, nil, 0
+	result, err := Bootstrap(context.Background(), f.cfg, f.image, contextPath)
+	if err != nil || result["status"] != "bootstrapped" || result["initial_context"] != "installed" {
+		t.Fatalf("retry refused: %v %v", result, err)
 	}
 }

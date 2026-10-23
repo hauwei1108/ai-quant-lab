@@ -38,7 +38,10 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 	}
 	base := filepath.Join(d.cfg.Root, environment)
 	current := filepath.Join(d.deployments, environment+".current")
-	currentImage := deploymentPointer(d.cfg, environment)
+	currentImage, err := deploymentPointer(d.cfg, environment)
+	if err != nil {
+		return err
+	}
 	broker := newHostBroker(d.cfg)
 	secretsDir := secretsRuntimeDirectory(d.cfg)
 	if configurationOnly {
@@ -118,7 +121,7 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 		_, _ = hostRun(ctx, d.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", name)
 	}
 	_, _ = hostRun(ctx, d.cfg, "paper_container_remove_failed", 60*time.Second, "docker", "rm", "-f", name)
-	args := []string{"create", "--name", name, "--restart", restart, "--memory", memory, "--cpus", "1.5",
+	args := []string{"create", "--pull", "never", "--name", name, "--restart", restart, "--memory", memory, "--cpus", "1.5",
 		"--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
 		"--log-driver", "journald", "--log-opt", "tag=aiql-" + environment,
 		"--env", "AIQL_ENVIRONMENT=" + containerEnvironment,
@@ -155,11 +158,13 @@ func (d *Deployment) seedWorkspace(ctx context.Context, environment, image strin
 	base := filepath.Join(d.cfg.Root, environment)
 	seed := "aiql-seed-" + environment
 	_, _ = hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 30*time.Second, "docker", "rm", "-f", seed)
-	if _, err := hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 60*time.Second, "docker", "create", "--name", seed, image, "true"); err != nil {
+	if _, err := hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 60*time.Second, "docker", "create", "--pull", "never", "--name", seed, image, "true"); err != nil {
 		return err
 	}
 	defer func() {
-		_, _ = hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 30*time.Second, "docker", "rm", "-f", seed)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		_, _ = hostRun(cleanupCtx, d.cfg, "paper_workspace_seed_failed", 30*time.Second, "docker", "rm", "-f", seed)
 	}()
 	marker := filepath.Join(base, "workspace", ".seeded-from-image")
 	if !recoveryExists(marker) {
@@ -201,10 +206,7 @@ func (d *Deployment) selectorMount(base string) ([]string, error) {
 		if err != nil {
 			return nil, fail("paper_selector_binding_invalid")
 		}
-		if err := os.MkdirAll(directory, 0o750); err != nil {
-			return nil, fail("paper_selector_binding_invalid")
-		}
-		if err := hostChown(directory, 0, runtimeImageUID); err != nil {
+		if err := ownedDirectory(d.cfg.Root, directory, 0o750, 0, runtimeImageUID); err != nil {
 			return nil, fail("paper_selector_binding_invalid")
 		}
 		if err := writeOwned(current, raw, 0o440, 0, runtimeImageUID); err != nil {

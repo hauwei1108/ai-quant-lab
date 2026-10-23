@@ -5,7 +5,6 @@ import os
 import pathlib
 import re
 import shutil
-import socket
 import subprocess
 import tempfile
 import unittest
@@ -167,115 +166,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("install -d -m 0700 /run/aiql-secrets", host_control)
 
     @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
-    def test_watchdog_heal_only_restarts_the_current_paper_runtime(self) -> None:
-        source = (ROOT / "deploy/host/aiql-host").read_text(encoding="utf-8")
-        heal = source[source.index("broker_listening() {"):source.index("install_agent_paper_host_control() {")]
-        dispatch = source[source.index('action="$1"'):]
-        default = dispatch[dispatch.index("  *)\n"):dispatch.index("esac")]
-        self.assertIn("acquire_control_lock", default)
-        self.assertIn('test -e "$RECOVERY_GATE"', default)
-        self.assertIn("  heal-paper)\n", dispatch)
-        self.assertNotIn("aiql-agent-paper", heal)
-        bash = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
-        image = "sha256:" + "a" * 64
-        # heal first takes the trading tick's runtime lock without waiting; a held
-        # lock (the tick is mid-work, possibly inside an order step) defers heal.
-        restart = ["flock -x -n 8", "systemctl restart aiql-host-broker.service", "docker restart aiql-operational", "wait_healthy paper"]
-        # A Recovery Gate that appears after the dispatch check (failure safety does
-        # not take the runtime lock) also stops heal once it holds the lock.
-        # The real flock takes the lock when it is free; wait_healthy then proves the
-        # lock was released before the health wait, where the next tick needs it.
-        restart = restart + ["runtime lock free"]
-        broker_only = ["flock -x -n 8", "systemctl restart aiql-host-broker.service"]
-        # The Runtime's record of a definitive evidence failure beside the canonical
-        # SQLite keeps the HEALTHCHECK red on purpose, so the watchdog keeps calling
-        # heal; a container restart cannot repair the evidence and would interrupt
-        # the reduce-only paths. heal then only repairs a Host Broker that is down
-        # (every reduce-only path needs it) and leaves a healthy one alone.
-        broker_probe = "systemctl is-active --quiet aiql-host-broker.service"
-        broker_restart = "systemctl restart aiql-host-broker.service"
-        # A socket file is not a listener: the gateway unlinks a stale file only
-        # when it starts again, so heal waits (bounded, faked sleep) until a
-        # connect succeeds and says so when it does not.
-        cases = ((image, "running unhealthy", "", "", restart), (image, "running unhealthy", "held", "", ["flock -x -n 8"]), (image, "running unhealthy", "", "before", ["flock -x -n 8"]), (image, "running unhealthy", "", "after_broker", broker_only), (image, "running unhealthy", "", "evidence", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running unhealthy", "", "evidence_broker_healthy", ["flock -x -n 8", broker_probe]), (image, "running unhealthy", "", "evidence_broker_busy", ["flock -x -n 8", broker_probe]), (image, "running unhealthy", "", "evidence_unit_down", ["flock -x -n 8", broker_probe, broker_restart, "sleep 1"]), (image, "running unhealthy", "", "evidence_unit_down_recovers", ["flock -x -n 8", broker_probe, broker_restart]), (image, "running healthy", "", "", []), ("other@sha256:" + "b" * 64, "running unhealthy", "", "", []), ("", "", "", "", []))
-        messages = {"evidence_broker_healthy": "is listening; nothing for heal to restart", "evidence_broker_busy": "is listening; nothing for heal to restart", "evidence_unit_down": "is not listening after 1s", "evidence_unit_down_recovers": "restarted and is listening"}
-        listener_script = "import os, socket, sys, time\npath = sys.argv[1]\ntry:\n    os.unlink(path)\nexcept FileNotFoundError:\n    pass\nserver = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\nserver.bind(path)\nserver.listen(1)\nif os.fork() != 0:\n    sys.exit(0)\nos.close(0)\nos.close(1)\nos.close(2)\ntime.sleep(3)\n"
-        for running, state, lock_held, gate, expected in cases:
-            if os.name == "nt" and gate in {"evidence_broker_healthy", "evidence_broker_busy", "evidence_unit_down", "evidence_unit_down_recovers"}:
-                continue  # Unix sockets, fork and /proc/net/unix: these cases run on Linux CI
-            with self.subTest(running=running, state=state, lock_held=lock_held, gate=gate), tempfile.TemporaryDirectory() as temporary:
-                root = pathlib.Path(temporary)
-                (root / "listener.py").write_text(listener_script, encoding="utf-8")
-                (root / "deployments").mkdir()
-                (root / "deployments/paper.current").write_text(image + "\n", encoding="utf-8")
-                if gate == "before":
-                    (root / "RECOVERY_REQUIRES_RECONCILIATION").write_text("", encoding="utf-8")
-                listener = None
-                if gate.startswith("evidence"):
-                    (root / "paper/runtime").mkdir(parents=True)
-                    (root / "paper/runtime/runtime.sqlite3.chain-invalid.json").write_text('{"schema_version": 1, "invalid": true}\n', encoding="utf-8")
-                busy = []
-                if gate in {"evidence_broker_healthy", "evidence_broker_busy"}:
-                    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    listener.bind((root / "broker.sock").as_posix())
-                    listener.listen(1)
-                if gate == "evidence_broker_busy":
-                    # The single-threaded gateway mid-call: its accept queue is full,
-                    # a connect would fail at once, yet it is alive and must stay.
-                    for _ in range(4):
-                        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                        client.settimeout(1)
-                        try:
-                            client.connect((root / "broker.sock").as_posix())
-                            busy.append(client)
-                        except OSError:
-                            client.close()
-                    self.assertLess(len(busy), 4, "the accept queue must be full for this case to mean anything")
-                if gate == "evidence_unit_down":
-                    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    stale.bind((root / "broker.sock").as_posix())
-                    stale.close()  # the file stays behind, nothing listens on it
-                script = 'set -euo pipefail\nTRACE="$1"; RUNNING="$2"; STATE="$3"; LOCK_HELD="$4"; GATE="$5"\n'
-                script += 'HOST_BROKER_REQUIRED="' + (root / "host-broker-absent").as_posix() + '"\n'
-                script += 'PORTFOLIO_RUNTIME_LOCK="' + (root / "portfolio-runtime.lock").as_posix() + '"\n'
-                script += 'BROKER_SOCKET="' + (root / "broker.sock").as_posix() + '"\nBROKER_SOCKET_WAIT_SECONDS=' + ("1" if gate.startswith("evidence_unit_down") else "0") + "\n"
-                script += 'LISTENER="' + (root / "listener.py").as_posix() + '"\nsleep() { echo "sleep $*" >>"$TRACE"; }\n'
-                script += 'RECOVERY_GATE="' + (root / "RECOVERY_REQUIRES_RECONCILIATION").as_posix() + '"\n'
-                script += 'require_image_digest() { :; }\ncontainer_name() { echo aiql-operational; }\n'
-                script += 'docker() { if test "$1" = inspect; then test -n "$RUNNING" || return 1; case "$3" in *State.Status*) echo "$STATE" ;; *) echo "$RUNNING" ;; esac; else echo "docker $*" >>"$TRACE"; fi; }\n'
-                script += 'systemctl() { echo "systemctl $*" >>"$TRACE"; if test "$GATE" = after_broker; then : >"$RECOVERY_GATE"; fi; case "$GATE" in evidence_unit_down*) if test "$1" = is-active; then return 3; fi ;; esac; if test "$1" = restart && test "$GATE" = evidence_unit_down_recovers; then python3 "$LISTENER" "$BROKER_SOCKET"; fi; }\n'
-                script += 'wait_healthy() { echo "wait_healthy $*" >>"$TRACE"; if ( exec 7>"$PORTFOLIO_RUNTIME_LOCK"; command flock -x -n 7 ); then echo "runtime lock free" >>"$TRACE"; else echo "runtime lock held" >>"$TRACE"; fi; }\n'
-                script += 'flock() { echo "flock $*" >>"$TRACE"; if test -n "$LOCK_HELD"; then return 1; fi; command flock "$@"; }\n'
-                script += heal.replace("/srv/aiql/", root.as_posix() + "/") + "\nheal_paper\n"
-                path = root / "heal.sh"
-                path.write_text(script, encoding="utf-8", newline="\n")
-                trace = root / "trace.txt"
-                result = subprocess.run([bash, path.as_posix(), trace.as_posix(), running, state, lock_held, gate], capture_output=True, text=True, timeout=10)
-                for client in busy:
-                    client.close()
-                if listener is not None:
-                    listener.close()
-                self.assertEqual(result.returncode, 0, result.stderr)
-                calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
-                self.assertEqual(calls, expected)
-                if gate in messages:
-                    self.assertIn(messages[gate], result.stderr)
-        # The restarts are the only steps that endanger an in-flight order step; the
-        # lock is released before the health wait so the next tick is not failed by it.
-        self.assertIn("  exec 8>&-\n  wait_healthy paper\n", heal)
-        self.assertIn('test -e "$RECOVERY_GATE"', heal)
-        # The record's name is the Runtime's (opsruntime.ChainInvalidPath) and the
-        # Host control plane refuses entries on the same file. The check sits after
-        # the Broker restart and guards only the container restart.
-        self.assertIn("test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json", heal)
-        self.assertLess(heal.index("runtime.sqlite3.chain-invalid.json"), heal.index('docker restart "$paper_container"'))
-        self.assertIn('BROKER_SOCKET="/run/aiql-broker/broker.sock"', source)
-        self.assertIn('".chain-invalid.json"', (ROOT / "internal/opsruntime/opsruntime.go").read_text(encoding="utf-8"))
-        self.assertIn('"runtime.sqlite3"', (ROOT / "internal/papercontrol/evidence_gate.go").read_text(encoding="utf-8"))
-        self.assertIn('PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"', source)
-        self.assertIn('"portfolio-runtime.lock"', (ROOT / "internal/papercontrol/controller.go").read_text(encoding="utf-8"))
-
-    @unittest.skipUnless(shutil.which("bash"), "Host Bash required")
     def test_boot_secrets_unit_restores_the_broker_keys_before_docker(self) -> None:
         unit = (ROOT / "deploy/host/aiql-boot-secrets.service").read_text(encoding="utf-8")
         for line in ("RequiresMountsFor=/srv/aiql", "Before=docker.service aiql-host-broker.service", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=/usr/local/bin/aiql-agent-paper refresh-secrets", "WantedBy=multi-user.target"):
@@ -322,7 +212,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", (ROOT / "internal/papercontrol/install.go").read_text(encoding="utf-8"))
         watchdog = (ROOT / "deploy/host/aiql-watchdog").read_text(encoding="utf-8")
-        self.assertIn("/usr/local/bin/aiql-host heal-paper", watchdog)
+        self.assertIn("/usr/local/bin/aiql-agent-paper heal", watchdog)
+        self.assertNotIn("/usr/local/bin/aiql-host", watchdog)
         self.assertNotIn("deploy paper", watchdog)
         # The failed unit and an err-priority journal line are the alert; no cloud metric.
         self.assertNotIn("aws ", watchdog)

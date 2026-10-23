@@ -41,6 +41,8 @@ type hostFixture struct {
 	brokerDir, socket       string
 	secretsDir, runtimeDir  string
 	systemd                 string
+	runningImage            string
+	restartHook             func(kind string)
 }
 
 func newHostFixture(t *testing.T) *hostFixture {
@@ -65,18 +67,30 @@ func newHostFixture(t *testing.T) *hostFixture {
 		"market":     recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "market", "command": "contracts", "status": "ok", "data": recoveryObject{"sdk_version": "1.7.7", "read_only": true, "account_queries": false, "order_effect": "none", "contracts": []any{recoveryObject{"code": "TXF"}}}}),
 		"simulation": recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "broker", "command": "simulation-instrument", "status": "ok", "data": recoveryObject{"product": "TMF", "simulation": true, "production_accessed": false, "read_only": true, "instrument": recoveryObject{"code": "TMFR1", "reference": 23000.5}}}),
 	}
-	previousListening, previousInstall, previousChown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup := hostBrokerListening, hostBrokerInstall, hostChown, hostSleep, hostPrivileged, secretsChown, secretsLookup
+	previousListening, previousInstall, previousChown, previousFchown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup := hostBrokerListening, hostBrokerInstall, hostChown, hostFchown, hostSleep, hostPrivileged, secretsChown, secretsLookup
 	hostBrokerListening = func(string) bool { return f.listening }
 	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
 		f.installs = append(f.installs, image)
 		if f.installFail {
 			return nil, fail("host_broker_install_failed")
 		}
+		release := filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(image, "sha256:"))
+		if err := os.MkdirAll(release, 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		_ = os.Remove(filepath.Join(f.brokerDir, "current"))
+		if err := os.Symlink(release, filepath.Join(f.brokerDir, "current")); err != nil {
+			f.t.Fatal(err)
+		}
 		f.brokerActive, f.listening = true, true
 		return map[string]any{"status": "host_broker_installed", "image": image}, nil
 	}
 	hostChown = func(path string, uid, gid int) error {
 		f.chowns = append(f.chowns, chownRecord{path: path, uid: uid, gid: gid})
+		return nil
+	}
+	hostFchown = func(file *os.File, uid, gid int) error {
+		f.chowns = append(f.chowns, chownRecord{path: file.Name(), uid: uid, gid: gid})
 		return nil
 	}
 	hostSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
@@ -89,7 +103,7 @@ func newHostFixture(t *testing.T) *hostFixture {
 		return 10002, 10002, nil
 	}
 	t.Cleanup(func() {
-		hostBrokerListening, hostBrokerInstall, hostChown, hostSleep, hostPrivileged, secretsChown, secretsLookup = previousListening, previousInstall, previousChown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup
+		hostBrokerListening, hostBrokerInstall, hostChown, hostFchown, hostSleep, hostPrivileged, secretsChown, secretsLookup = previousListening, previousInstall, previousChown, previousFchown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup
 	})
 	return f
 }
@@ -187,6 +201,12 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return result, nil
 		case c.Args[0] == "rm" || c.Args[0] == "stop" || c.Args[0] == "exec":
 			return out("")
+		case c.Args[0] == "restart":
+			f.containers[last] = "running"
+			if f.restartHook != nil {
+				f.restartHook("docker")
+			}
+			return out("")
 		case c.Args[0] == "start":
 			f.containers[last] = "running"
 			return out("")
@@ -201,8 +221,15 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 		case c.Args[0] == "inspect":
 			format := decisionArg(c.Args, "--format")
 			switch {
+			case format == "{{.Image}}":
+				if f.runningImage != "" {
+					return out(f.runningImage)
+				}
+				current, _ := deploymentPointer(f.cfg, "paper")
+				return out(current)
 			case strings.Contains(format, "{{.Image}}"):
-				return out("running|healthy|" + deploymentPointer(f.cfg, "paper"))
+				current, _ := deploymentPointer(f.cfg, "paper")
+				return out("running|healthy|" + current)
 			case strings.Contains(format, "{{if .State.Health}}"):
 				if len(f.health) > 0 {
 					state := f.health[0]
@@ -231,6 +258,9 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 		case "restart":
 			f.brokerActive = true
 			f.listening = !f.deaf
+			if f.restartHook != nil {
+				f.restartHook("systemctl")
+			}
 			return out("")
 		case "stop":
 			f.stops++
@@ -248,7 +278,8 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 			return out(strings.Join(blocks, "\n\n"))
 		}
 	case "readlink":
-		return out(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(deploymentPointer(f.cfg, "paper"), "sha256:")))
+		current, _ := deploymentPointer(f.cfg, "paper")
+		return out(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(current, "sha256:")))
 	case "python3":
 		if c.Args[0] == "-m" && c.Args[1] == "venv" {
 			if err := os.MkdirAll(filepath.Join(c.Args[2], "bin"), 0o755); err != nil {

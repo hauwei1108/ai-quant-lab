@@ -462,6 +462,35 @@ func (d *Deployment) liveStopped(ctx context.Context) error {
 	}
 	return nil
 }
+
+// applyPaper is the Go owner of the retired bash apply-paper-image and
+// apply-paper-configuration. Fixtures replace it to inject terminal outcomes.
+var applyPaper = (*Deployment).applyPaperHost
+
+// applyPaperHost proves a new image with the simulation account (the Broker is
+// left serving it for the container created next; on failure the prior
+// release comes back), recreates the Paper container from the exact image or,
+// for a configuration apply, from the same image with the saved FinMind state,
+// and waits for it to be healthy. A deadline or cancellation in the middle of
+// the mutation leaves the container generation unknown: hold, never roll back.
+func (d *Deployment) applyPaperHost(ctx context.Context, image string, configurationOnly bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	var err error
+	if !configurationOnly {
+		_, err = validateShioaji(ctx, d.cfg, image, false)
+	}
+	if err == nil {
+		err = d.createContainer(ctx, "paper", image, configurationOnly)
+	}
+	if err == nil {
+		err = d.waitHealthy(ctx, "paper")
+	}
+	if err != nil && ctx.Err() != nil {
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	return err
+}
 func (d *Deployment) release(ctx context.Context, image string) error {
 	if !recoveryImage.MatchString(image) {
 		return fail("paper_image_invalid")
@@ -469,7 +498,7 @@ func (d *Deployment) release(ctx context.Context, image string) error {
 	if err := d.recordImageMutation(ctx, true); err != nil {
 		return err
 	}
-	_, err := d.call(ctx, []string{d.cfg.HostControl, "apply-paper-image", image}, nil, "paper_release_failed", true)
+	err := applyPaper(d, ctx, image, false)
 	if err == nil {
 		err = d.recordImageMutation(ctx, false)
 	}
@@ -484,7 +513,11 @@ func (d *Deployment) applyConfiguration(ctx context.Context) error {
 	if err := d.recordImageMutation(ctx, true); err != nil {
 		return err
 	}
-	_, err := d.call(ctx, []string{d.cfg.HostControl, "apply-paper-configuration"}, nil, "paper_configuration_apply_failed", true)
+	image, err := deploymentPointer(d.cfg, "paper")
+	if err != nil {
+		return err
+	}
+	err = applyPaper(d, ctx, image, true)
 	if err == nil {
 		err = d.recordImageMutation(ctx, false)
 	}

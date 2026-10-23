@@ -77,6 +77,25 @@ func newRepairFixture(t *testing.T) *repairFixture {
 	programHash, _ := recoveryDigest(filepath.Join(f.r.paper, "workspace/automation/runtime-control/contexts/fixture-release-portfolio-program.json"))
 	p.body = recoveryObject{"portfolio_recovery_schema_version": 1, "mode": "repair", "release_id": "fixture-release", "context_sha256": recoveryHash(p.beforeContext), "program_sha256": programHash, "image_digest": f.image, "target_release_id": p.target, "target_image_digest": newImage, "client_order_id": p.dayID, "issued_at": f.now.Add(-10 * time.Second).Format(time.RFC3339Nano), "expires_at": f.now.Add(8 * time.Minute).Format(time.RFC3339Nano)}
 	f.override = p.run
+	previousApply := applyPaper
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		if p.failAt == "apply-paper-image" {
+			p.failAt = ""
+			return fail("paper_release_failed")
+		}
+		// The saved repair intent must authorize exactly this image.
+		if _, err := d.AuthorizeImage(ctx, image); err != nil {
+			p.f.t.Fatal("concrete adapter rejected saved repair", err)
+		}
+		p.releases++
+		p.f.image = image
+		p.f.write("deployments/paper.current", []byte(p.f.image))
+		if p.foreignContext {
+			p.f.write("paper/runtime/agent-paper-runtime-context.json", []byte(`{"foreign":"context"}`))
+		}
+		return nil
+	}
+	t.Cleanup(func() { applyPaper = previousApply })
 	return p
 }
 func (p *repairFixture) publish(relative string, value any, candidate bool) recoveryObject {
@@ -144,22 +163,6 @@ func (p *repairFixture) run(c Command) (CommandResult, bool) {
 	if p.failAt != "" && strings.Contains(text, p.failAt) {
 		p.failAt = ""
 		return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SECRET")}, true
-	}
-	if c.Name == f.r.cfg.HostControl && c.Args[0] == "apply-paper-image" {
-		deployment, err := NewDeployment(f.r.cfg)
-		if err != nil {
-			f.t.Fatal(err)
-		}
-		if _, err = deployment.AuthorizeImage(context.Background(), c.Args[1]); err != nil {
-			f.t.Fatal("concrete adapter rejected saved repair", err)
-		}
-		p.releases++
-		f.image = c.Args[1]
-		f.write("deployments/paper.current", []byte(f.image))
-		if p.foreignContext {
-			f.write("paper/runtime/agent-paper-runtime-context.json", []byte(`{"foreign":"context"}`))
-		}
-		return CommandResult{}, true
 	}
 	if strings.Contains(text, "paper-portfolio status") {
 		value, err := repairObject(f.r.contextPath)
@@ -384,7 +387,7 @@ func (p *repairFixture) replaceCandidate(ref recoveryObject, value any) {
 }
 func TestRepairUnknownReleaseTerminalPreservesMarkerAndNeverRollsBack(t *testing.T) {
 	p := newRepairFixture(t)
-	p.failAt = "aiql-host apply-paper-image"
+	p.failAt = "apply-paper-image"
 	_, err := p.execute()
 	recoveryWantCode(t, err, "repair_release_terminal_unknown")
 	saved, err := repairObject(filepath.Join(p.f.r.host, "portfolio-repair.pending.json"))

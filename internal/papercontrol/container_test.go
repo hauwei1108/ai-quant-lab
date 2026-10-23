@@ -27,7 +27,7 @@ func TestCreateContainerBuildsThePaperContainerFromTheExactImageWithJournaldAndT
 		t.Fatal(err)
 	}
 	base := filepath.Join(f.cfg.Root, "paper")
-	want := "docker create --name aiql-operational --restart unless-stopped --memory 512m --cpus 1.5 --security-opt no-new-privileges:true --cap-drop ALL --log-driver journald --log-opt tag=aiql-paper --env AIQL_ENVIRONMENT=operational --env AIQL_INITIALIZE_DB=true --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none --mount type=bind,source=" + base + "/runtime,target=/var/lib/aiql"
+	want := "docker create --pull never --name aiql-operational --restart unless-stopped --memory 512m --cpus 1.5 --security-opt no-new-privileges:true --cap-drop ALL --log-driver journald --log-opt tag=aiql-paper --env AIQL_ENVIRONMENT=operational --env AIQL_INITIALIZE_DB=true --env AIQL_IMAGE_DIGEST=" + f.image + " --env AIQL_TRANSACTION_AUTHORITY=false --env AIQL_LIVE_EFFECT=none --mount type=bind,source=" + base + "/runtime,target=/var/lib/aiql"
 	for _, dir := range []string{"data", "risk", "execution", "broker", "automation", "qa"} {
 		want += " --mount type=bind,source=" + base + "/workspace/" + dir + ",target=/opt/aiql/workspace/" + dir
 	}
@@ -36,10 +36,10 @@ func TestCreateContainerBuildsThePaperContainerFromTheExactImageWithJournaldAndT
 	want += " --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly"
 	want += " --mount type=bind,source=" + filepath.Join(f.cfg.Root, "paper-selector") + ",target=/opt/aiql/.paper-selector,readonly"
 	want += " " + f.image
-	if create := f.find("docker create --name aiql-operational "); create != want {
+	if create := f.find("docker create --pull never --name aiql-operational "); create != want {
 		t.Fatalf("create:\n%s\nwant:\n%s", create, want)
 	}
-	if !(f.index("docker image inspect "+f.image) < f.index("docker create --name aiql-seed-paper ") && f.index("docker stop -t 20 aiql-operational") < f.index("docker rm -f aiql-operational") && f.index("docker rm -f aiql-operational") < f.index("docker create --name aiql-operational ") && f.index("docker create --name aiql-operational ") < f.index("docker start aiql-operational")) {
+	if !(f.index("docker image inspect "+f.image) < f.index("docker create --pull never --name aiql-seed-paper ") && f.index("docker stop -t 20 aiql-operational") < f.index("docker rm -f aiql-operational") && f.index("docker rm -f aiql-operational") < f.index("docker create --pull never --name aiql-operational ") && f.index("docker create --pull never --name aiql-operational ") < f.index("docker start aiql-operational")) {
 		t.Fatalf("order: %v", f.calls)
 	}
 	if raw, err := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.current")); err != nil || string(raw) != f.image+"\n" {
@@ -77,7 +77,7 @@ func TestCreateContainerKeepsLiveAsANeverStartedSkeletonWithoutSecrets(t *testin
 	if err := d.createContainer(context.Background(), "live", f.image, false); err != nil {
 		t.Fatal(err)
 	}
-	create := f.find("docker create --name aiql-live ")
+	create := f.find("docker create --pull never --name aiql-live ")
 	for _, want := range []string{" --restart no --memory 512m ", " --log-driver journald --log-opt tag=aiql-live ", " --env AIQL_ENVIRONMENT=live ", " --env AIQL_LIVE_EFFECT=none "} {
 		if !strings.Contains(create, want) {
 			t.Fatalf("live create lacks %q: %s", want, create)
@@ -98,7 +98,7 @@ func TestCreateContainerKeepsLiveAsANeverStartedSkeletonWithoutSecrets(t *testin
 	if err := d.createContainer(context.Background(), "development", f.image, false); err != nil {
 		t.Fatal(err)
 	}
-	if create := f.find("docker create --name aiql-development "); !strings.Contains(create, " --restart no --memory 1200m ") || !strings.Contains(create, " --env AIQL_ENVIRONMENT=development ") || !strings.Contains(create, "FINMIND_TOKEN") || f.count("docker start") != 0 {
+	if create := f.find("docker create --pull never --name aiql-development "); !strings.Contains(create, " --restart no --memory 1200m ") || !strings.Contains(create, " --env AIQL_ENVIRONMENT=development ") || !strings.Contains(create, "FINMIND_TOKEN") || f.count("docker start") != 0 {
 		t.Fatalf("development create: %s", create)
 	}
 	if err := d.createContainer(context.Background(), "shadow", f.image, false); err == nil || PublicError(err, nil).Code != "paper_environment_invalid" {
@@ -112,7 +112,7 @@ func TestCreateContainerKeepsLiveAsANeverStartedSkeletonWithoutSecrets(t *testin
 func TestCreateContainerNeverReinitializesAPaperThatHasAPointerButNoDatabase(t *testing.T) {
 	f, d := containerHost(t)
 	f.pointer("paper", f.image)
-	if err := d.createContainer(context.Background(), "paper", f.other, false); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" || f.count("docker create --name aiql-operational") != 0 {
+	if err := d.createContainer(context.Background(), "paper", f.other, false); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" || f.count("docker create --pull never --name aiql-operational") != 0 {
 		t.Fatalf("missing database accepted: %v %v", err, f.calls)
 	}
 	database := filepath.Join(f.cfg.Root, "paper", "runtime", "runtime.sqlite3")
@@ -126,7 +126,7 @@ func TestCreateContainerNeverReinitializesAPaperThatHasAPointerButNoDatabase(t *
 	if err := d.createContainer(context.Background(), "paper", f.other, false); err != nil {
 		t.Fatal(err)
 	}
-	if create := f.find("docker create --name aiql-operational "); !strings.Contains(create, " --env AIQL_INITIALIZE_DB=false ") || !strings.HasSuffix(create, " "+f.other) {
+	if create := f.find("docker create --pull never --name aiql-operational "); !strings.Contains(create, " --env AIQL_INITIALIZE_DB=false ") || !strings.HasSuffix(create, " "+f.other) {
 		t.Fatalf("create: %s", create)
 	}
 	previous, _ := os.ReadFile(filepath.Join(f.cfg.Root, "deployments", "paper.previous"))
@@ -160,7 +160,7 @@ func TestCreateContainerConfigurationOnlyReusesTheRunningImageAndTheSavedFinMind
 	if err := d.createContainer(context.Background(), "paper", f.image, true); err != nil {
 		t.Fatal(err)
 	}
-	if create := f.find("docker create --name aiql-operational "); !strings.Contains(create, "FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly") || f.count("docker create --name aiql-seed-paper") != 0 || f.count("docker image inspect") != 0 || len(f.installs) != 0 || f.count("docker start aiql-operational") != 1 {
+	if create := f.find("docker create --pull never --name aiql-operational "); !strings.Contains(create, "FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly") || f.count("docker create --pull never --name aiql-seed-paper") != 0 || f.count("docker image inspect") != 0 || len(f.installs) != 0 || f.count("docker start aiql-operational") != 1 {
 		t.Fatalf("configuration apply: %s %v %v", create, f.calls, f.installs)
 	}
 	if err := d.createContainer(context.Background(), "paper", f.other, true); err == nil || PublicError(err, nil).Code != "paper_configuration_apply_failed" {

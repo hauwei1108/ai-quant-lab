@@ -28,7 +28,7 @@ func TestInstallHostBrokerExtractsTheExactLocalImageAndServesItUntilTheSocketLis
 	if target, err := os.Readlink(filepath.Join(f.brokerDir, "current")); err != nil || target != release {
 		t.Fatalf("current=%q %v", target, err)
 	}
-	for _, want := range []string{"docker create --name aiql-host-broker-extract-" + hex[:12] + " " + f.image + " true", "docker cp aiql-host-broker-extract-" + hex[:12] + ":/opt/aiql/host-broker/. ", "python3 -m venv ", "/venv/bin/pip install --disable-pip-version-check --no-index --find-links ", "chown -R root:root ", "systemctl daemon-reload", "systemctl enable aiql-host-broker.service", "systemctl restart aiql-host-broker.service"} {
+	for _, want := range []string{"docker create --pull never --name aiql-host-broker-extract-" + hex[:12] + " " + f.image + " true", "docker cp aiql-host-broker-extract-" + hex[:12] + ":/opt/aiql/host-broker/. ", "python3 -m venv ", "/venv/bin/pip install --disable-pip-version-check --no-index --find-links ", "chown -R root:root ", "systemctl daemon-reload", "systemctl enable aiql-host-broker.service", "systemctl restart aiql-host-broker.service"} {
 		found := false
 		for _, call := range f.calls {
 			if strings.Contains(call, want) {
@@ -128,5 +128,54 @@ func TestHostBrokerCommandServesOnlyThePaperImageUnderTheTickLock(t *testing.T) 
 	}
 	if _, err := c.Execute(context.Background(), []string{"install-host-broker", f.other}); err != nil || len(f.installs) != 2 || f.installs[1] != f.other {
 		t.Fatalf("empty host refused: %v %v", err, f.installs)
+	}
+}
+
+func TestADamagedPaperPointerFailsEveryCallerClosed(t *testing.T) {
+	f := newHostFixture(t)
+	f.copy("SHIOAJI_API_KEY", "PRIVATE_API_KEY_VALUE")
+	f.copy("SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY_VALUE")
+	f.brokerActive, f.listening = true, true
+	pointer := filepath.Join(f.cfg.Root, "deployments", "paper.current")
+	if err := os.Symlink(filepath.Join(f.root, "elsewhere"), pointer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploymentPointer(f.cfg, "paper"); err == nil || PublicError(err, nil).Code != "paper_pointer_unreadable" {
+		t.Fatalf("symlinked pointer read: %v", err)
+	}
+	c, err := NewController(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"install-host-broker", f.other}, {"validate-shioaji", f.other}, {"heal"}} {
+		if _, err := c.Execute(context.Background(), args); err == nil || PublicError(err, nil).Code != "paper_pointer_unreadable" {
+			t.Fatalf("%v treated a damaged pointer as an empty host: %v", args, err)
+		}
+	}
+	if len(f.installs) != 0 || f.count("docker run") != 0 || f.count("systemctl restart") != 0 || f.count("systemctl stop") != 0 {
+		t.Fatalf("a damaged pointer moved the Broker: installs=%v calls=%v", f.installs, f.calls)
+	}
+	d, err := NewDeployment(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.createContainer(context.Background(), "paper", f.other, false); err == nil || PublicError(err, nil).Code != "paper_pointer_unreadable" {
+		t.Fatalf("container created over a damaged pointer: %v", err)
+	}
+	// A pointer that is not an exact image is invalid, not absent.
+	if err := os.Remove(pointer); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pointer, []byte("latest\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploymentPointer(f.cfg, "paper"); err == nil || PublicError(err, nil).Code != "paper_image_invalid" {
+		t.Fatalf("tag pointer accepted: %v", err)
+	}
+	if err := os.Remove(pointer); err != nil {
+		t.Fatal(err)
+	}
+	if image, err := deploymentPointer(f.cfg, "paper"); err != nil || image != "" {
+		t.Fatalf("absent pointer: %q %v", image, err)
 	}
 }

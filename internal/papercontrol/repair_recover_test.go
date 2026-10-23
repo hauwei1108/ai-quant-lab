@@ -10,19 +10,33 @@ import (
 )
 
 func crashRepairAfter(p *repairFixture, stage string) {
-	base := p.f.r.cfg.Runner
 	crashed := false
-	p.f.r.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		result, err := base.Run(ctx, c)
-		if !crashed && strings.Contains(strings.Join(append([]string{c.Name}, c.Args...), " "), stage) {
-			crashed = true
-			if c.Name == "docker" && !recoverySHA.MatchString(c.Args[1]) {
-				p.f.t.Fatal("mutation not pinned", c.Args)
+	if stage == "apply-paper-image" {
+		// The image apply is Go-native now: the crash follows the fixture's apply.
+		base := applyPaper
+		applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+			err := base(d, ctx, image, configurationOnly)
+			if !crashed {
+				crashed = true
+				panic("Host died after actual repair mutation")
 			}
-			panic("Host died after actual repair mutation")
+			return err
 		}
-		return result, err
-	})
+		p.f.t.Cleanup(func() { applyPaper = base })
+	} else {
+		base := p.f.r.cfg.Runner
+		p.f.r.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
+			result, err := base.Run(ctx, c)
+			if !crashed && strings.Contains(strings.Join(append([]string{c.Name}, c.Args...), " "), stage) {
+				crashed = true
+				if c.Name == "docker" && !recoverySHA.MatchString(c.Args[1]) {
+					p.f.t.Fatal("mutation not pinned", c.Args)
+				}
+				panic("Host died after actual repair mutation")
+			}
+			return result, err
+		})
+	}
 	func() {
 		defer func() {
 			if recover() == nil {

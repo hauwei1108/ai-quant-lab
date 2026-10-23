@@ -51,6 +51,22 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 		path, _ := installed.target(target)
 		host.write(path, []byte("original-host-file\n"))
 	}
+	// The upgrade's image release is the Go-native apply; the fixture keeps the
+	// pointer and the failure injection and leaves the unit files alone.
+	fixtureApply := applyPaper
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		if configurationOnly {
+			return fixtureApply(d, ctx, image, true)
+		}
+		p.releases++
+		p.f.image = image
+		p.f.write("deployments/paper.current", []byte(p.f.image))
+		if _, ok := p.hit("release"); ok {
+			return fail("paper_release_failed")
+		}
+		return nil
+	}
+	t.Cleanup(func() { applyPaper = fixtureApply })
 	// All effects run against private files; only fixed command contracts are faked.
 	p.f.override = func(c Command) (CommandResult, bool) {
 		if c.Name == "docker" && len(c.Args) > 2 && c.Args[0] == "inspect" && c.Args[2] == "{{.Image}}" {
@@ -68,15 +84,6 @@ func newUpgradeFixtureAt(t *testing.T, now time.Time, night string) (*deployment
 				t.Fatal(err)
 			}
 			return out, true
-		}
-		if c.Name == p.d.cfg.HostControl && len(c.Args) > 0 && (c.Args[0] == "release" || c.Args[0] == "apply-paper-image") {
-			p.releases++
-			p.f.image = c.Args[1]
-			p.f.write("deployments/paper.current", []byte(p.f.image))
-			if out, ok := p.hit("release"); ok {
-				return out, true
-			}
-			return CommandResult{}, true
 		}
 		if c.Name == "systemctl" {
 			if c.Args[0] == "daemon-reload" {

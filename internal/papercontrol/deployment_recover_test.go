@@ -80,7 +80,7 @@ func TestPairedRecoveryRefusesUnverifiedDerivedTargetWithoutTouchingHeldOperatio
 		t.Fatal("refused recovery touched the held operation")
 	}
 	for _, c := range p.f.calls[calls:] {
-		if c.Name == "docker" || c.Name == p.d.cfg.HostControl || c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
+		if c.Name == "docker" || c.Name == "systemctl" && recoveryHas([]string{"enable", "disable", "start", "stop", "daemon-reload"}, c.Args[0]) {
 			t.Fatal("refused recovery ran a mutation", c.Name, c.Args)
 		}
 	}
@@ -114,16 +114,17 @@ func TestReleaseImageOnlyRecoveryProvesZeroWithoutInventingContext(t *testing.T)
 	p, _, _ := newUpgradeFixture(t)
 	p.paused()
 	_ = os.Remove(p.f.r.contextPath)
-	base := p.d.cfg.Runner
+	base := applyPaper
 	lost := false
-	p.d.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		result, err := base.Run(ctx, c)
-		if !lost && c.Name == p.d.cfg.HostControl && c.Args[0] == "apply-paper-image" {
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		err := base(d, ctx, image, configurationOnly)
+		if !lost && !configurationOnly {
 			lost = true
-			return result, context.DeadlineExceeded
+			return unsafeDeployment("paper_release_terminal_unknown")
 		}
-		return result, err
-	})
+		return err
+	}
+	t.Cleanup(func() { applyPaper = base })
 	target := recoveryString(p.metadata, "image_digest")
 	if _, err := p.d.Release(context.Background(), target); err == nil {
 		t.Fatal("missing lost response")

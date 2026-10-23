@@ -36,18 +36,15 @@ func newDeploymentFixture(t *testing.T) *deploymentFixture {
 	cfg := f.r.cfg
 	cfg.Tools = "/usr/local/bin/aiql-paper-tools"
 	cfg.Configuration = map[string]string{"runtime_state_dir": filepath.Join(cfg.Root, "mirror"), "systemd_dir": filepath.Join(cfg.Root, "systemd")}
-	cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		if p.releaseTimeout && c.Name == cfg.HostControl && len(c.Args) > 0 && c.Args[0] == "apply-paper-image" {
-			p.releaseTimeout = false
-			return CommandResult{}, context.DeadlineExceeded
-		}
-		return f.run(ctx, c)
-	})
+	cfg.Runner = recoveryTestRunner(f.run)
 	var err error
 	p.d, err = NewDeployment(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	previousApply := applyPaper
+	applyPaper = p.applyPaper
+	t.Cleanup(func() { applyPaper = previousApply })
 	for _, name := range deploymentTimerNames() {
 		p.timers[name] = recoveryHas([]string{"aiql-agent-paper-decision-premarket", "aiql-agent-paper-decision-intraday", "aiql-portfolio-paper-tick"}, name)
 	}
@@ -146,6 +143,71 @@ func (p *deploymentFixture) hit(phase string) (CommandResult, bool) {
 	}
 	return CommandResult{}, false
 }
+
+// applyPaper stands in for the Go-native apply: it records the release, stages
+// the unit replacement the fixture's Paper release makes, writes the pointer
+// and injects the configured failure, timeout or crash.
+func (p *deploymentFixture) applyPaper(d *Deployment, _ context.Context, image string, configurationOnly bool) error {
+	f := p.f
+	if p.releaseTimeout && !configurationOnly {
+		p.releaseTimeout = false
+		return unsafeDeployment("paper_release_terminal_unknown")
+	}
+	if configurationOnly {
+		p.applies++
+		if _, ok := p.hit("apply"); ok {
+			p.healthy = false
+			return fail("paper_configuration_apply_failed")
+		}
+		p.healthy = true
+		p.mounts = []deploymentMount{}
+		if recoveryExists(p.d.pointer) {
+			pointer, _ := repairObject(p.d.pointer)
+			mounts, err := p.d.configurationMounts(filepath.Join(p.d.candidates, filepath.FromSlash(recoveryString(pointer, "candidate"))))
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			p.mounts = mounts
+		}
+		return nil
+	}
+	p.releases++
+	// The production installer stages this bounded mutation before touching
+	// files, so a kill immediately after release remains attributable.
+	changes := map[string]UnitReplacement{}
+	if image != recoveryTestImage {
+		changes["aiql-agent-paper-decision-premarket.timer"] = UnitReplacement{Remove: true}
+		changes["aiql-agent-paper-decision-intraday.timer"] = UnitReplacement{Remove: true}
+		mode, _ := recoveryInt(recoveryMap(p.oldUnits["aiql-portfolio-paper-tick.service"])["mode"])
+		changes["aiql-portfolio-paper-tick.service"] = UnitReplacement{Content: []byte("[Service]\nExecStart=new-go-control\n"), Mode: os.FileMode(mode)}
+	} else {
+		for name, value := range p.oldUnits {
+			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
+			mode, _ := recoveryInt(recoveryMap(value)["mode"])
+			changes[name] = UnitReplacement{Content: raw, Mode: os.FileMode(mode)}
+		}
+	}
+	if err := d.StageUnitReplacement(changes); err != nil {
+		f.t.Fatal(err)
+	}
+	f.image = image
+	f.write("deployments/paper.current", []byte(f.image))
+	if f.image != recoveryTestImage {
+		for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer"} {
+			_ = os.Remove(filepath.Join(p.d.systemd, name))
+		}
+		_ = repairWrite(filepath.Join(p.d.systemd, "aiql-portfolio-paper-tick.service"), []byte("[Service]\nExecStart=new-go-control\n"))
+	} else {
+		for name, value := range p.oldUnits {
+			raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
+			_ = repairWrite(filepath.Join(p.d.systemd, name), raw)
+		}
+	}
+	if _, ok := p.hit("release"); ok {
+		return fail("paper_release_failed")
+	}
+	return nil
+}
 func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 	f := p.f
 	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
@@ -221,62 +283,6 @@ func (p *deploymentFixture) run(c Command) (CommandResult, bool) {
 			list = append(list, recoveryObject{"State": recoveryObject{"Status": "exited"}})
 		}
 		return recoveryTestObject(list), true
-	}
-	if c.Name == p.d.cfg.HostControl && c.Args[0] == "apply-paper-image" {
-		p.releases++
-		// The production installer stages this bounded mutation before touching
-		// files, so a kill immediately after release remains attributable.
-		changes := map[string]UnitReplacement{}
-		if c.Args[1] != recoveryTestImage {
-			changes["aiql-agent-paper-decision-premarket.timer"] = UnitReplacement{Remove: true}
-			changes["aiql-agent-paper-decision-intraday.timer"] = UnitReplacement{Remove: true}
-			mode, _ := recoveryInt(recoveryMap(p.oldUnits["aiql-portfolio-paper-tick.service"])["mode"])
-			changes["aiql-portfolio-paper-tick.service"] = UnitReplacement{Content: []byte("[Service]\nExecStart=new-go-control\n"), Mode: os.FileMode(mode)}
-		} else {
-			for name, value := range p.oldUnits {
-				raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
-				mode, _ := recoveryInt(recoveryMap(value)["mode"])
-				changes[name] = UnitReplacement{Content: raw, Mode: os.FileMode(mode)}
-			}
-		}
-		if err := p.d.StageUnitReplacement(changes); err != nil {
-			f.t.Fatal(err)
-		}
-		f.image = c.Args[1]
-		f.write("deployments/paper.current", []byte(f.image))
-		if f.image != recoveryTestImage {
-			for _, name := range []string{"aiql-agent-paper-decision-premarket.timer", "aiql-agent-paper-decision-intraday.timer"} {
-				_ = os.Remove(filepath.Join(p.d.systemd, name))
-			}
-			_ = repairWrite(filepath.Join(p.d.systemd, "aiql-portfolio-paper-tick.service"), []byte("[Service]\nExecStart=new-go-control\n"))
-		} else {
-			for name, value := range p.oldUnits {
-				raw, _ := base64.StdEncoding.DecodeString(recoveryString(recoveryMap(value), "content_base64"))
-				_ = repairWrite(filepath.Join(p.d.systemd, name), raw)
-			}
-		}
-		if out, ok := p.hit("release"); ok {
-			return out, true
-		}
-		return str("")
-	}
-	if c.Name == p.d.cfg.HostControl && c.Args[0] == "apply-paper-configuration" {
-		p.applies++
-		if out, ok := p.hit("apply"); ok {
-			p.healthy = false
-			return out, true
-		}
-		p.healthy = true
-		p.mounts = []deploymentMount{}
-		if recoveryExists(p.d.pointer) {
-			pointer, _ := repairObject(p.d.pointer)
-			mounts, err := p.d.configurationMounts(filepath.Join(p.d.candidates, filepath.FromSlash(recoveryString(pointer, "candidate"))))
-			if err != nil {
-				f.t.Fatal(err)
-			}
-			p.mounts = mounts
-		}
-		return str("")
 	}
 	if strings.Contains(text, "/opt/aiql/tools/ops/bin/ops.py") {
 		data := recoveryObject{"state": "canary", "event_id": "fixture"}

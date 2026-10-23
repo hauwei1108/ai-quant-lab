@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,7 @@ const hostBrokerUnit = "aiql-host-broker.service"
 var (
 	hostBrokerListening = brokerListening
 	hostBrokerInstall   = InstallHostBroker
-	hostChown           = os.Chown
+	hostChown           = os.Lchown
 	hostSleep           = func(ctx context.Context, d time.Duration) error {
 		timer := time.NewTimer(d)
 		defer timer.Stop()
@@ -35,14 +36,27 @@ var (
 	}
 )
 
-// deploymentPointer reads one environment's current image pointer; an absent
-// or unreadable pointer is the empty string.
-func deploymentPointer(cfg Config, environment string) string {
-	raw, err := readBounded(filepath.Join(cfg.Root, "deployments", environment+".current"), 4096)
-	if err != nil {
-		return ""
+// deploymentPointer reads one environment's current image pointer. Only a
+// missing file means "no image"; anything else unreadable, or not an exact
+// image, fails closed so no caller mistakes a damaged host for an empty one.
+func deploymentPointer(cfg Config, environment string) (string, error) {
+	path := filepath.Join(cfg.Root, "deployments", environment+".current")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	return strings.TrimSpace(string(raw))
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fail("paper_pointer_unreadable")
+	}
+	raw, err := readBounded(path, 4096)
+	if err != nil {
+		return "", fail("paper_pointer_unreadable")
+	}
+	image := strings.TrimSpace(string(raw))
+	if !recoveryImage.MatchString(image) {
+		return "", fail("paper_image_invalid")
+	}
+	return image, nil
 }
 
 // hostBrokerCommand is the Owner's `install-host-broker <image>`. The Broker
@@ -53,14 +67,18 @@ func (c *Controller) hostBrokerCommand(ctx context.Context, image string) (map[s
 	if !recoveryImage.MatchString(image) {
 		return nil, fail("paper_image_invalid")
 	}
-	if current := deploymentPointer(c.cfg, "paper"); current != "" && current != image {
-		return nil, fail("host_broker_image_mismatch")
-	}
 	control, err := c.recovery.lock(ctx, "control.lock")
 	if err != nil {
 		return nil, err
 	}
 	defer control()
+	current, err := deploymentPointer(c.cfg, "paper")
+	if err != nil {
+		return nil, err
+	}
+	if current != "" && current != image {
+		return nil, fail("host_broker_image_mismatch")
+	}
 	unlock, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "portfolio-runtime.lock"), 10*time.Second)
 	if err != nil {
 		return nil, err
@@ -170,12 +188,15 @@ func (b hostBroker) extract(ctx context.Context, image, hex, release string) err
 	}
 	container := "aiql-host-broker-extract-" + hex[:12]
 	cleanup := func() {
-		_, _ = hostRun(ctx, b.cfg, "host_broker_install_failed", 30*time.Second, "docker", "rm", "-f", container)
+		// A cancelled request still removes its helper container and staging.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		_, _ = hostRun(cleanupCtx, b.cfg, "host_broker_install_failed", 30*time.Second, "docker", "rm", "-f", container)
 		_ = os.RemoveAll(staging)
 	}
 	_, _ = hostRun(ctx, b.cfg, "host_broker_install_failed", 30*time.Second, "docker", "rm", "-f", container)
 	steps := [][]string{
-		{"docker", "create", "--name", container, image, "true"},
+		{"docker", "create", "--pull", "never", "--name", container, image, "true"},
 		{"docker", "cp", container + ":/opt/aiql/host-broker/.", staging + "/"},
 		{"docker", "cp", container + ":/opt/aiql/tools", filepath.Join(staging, "tools")},
 		{"docker", "cp", container + ":/opt/aiql/workspace", filepath.Join(staging, "workspace")},

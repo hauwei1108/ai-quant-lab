@@ -3,13 +3,6 @@ set -euo pipefail
 source /etc/aiql/host-control.conf
 RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
 CONTROL_LOCK="/var/lib/aiql-host/control.lock"
-# Held by the Go trading tick (aiql-agent-paper) for the whole minute of work,
-# including the docker exec order steps; heal_paper must not restart under it.
-PORTFOLIO_RUNTIME_LOCK="/var/lib/aiql-host/portfolio-runtime.lock"
-BROKER_SOCKET="/run/aiql-broker/broker.sock"
-# How long heal waits for a restarted Host Broker to listen before it releases
-# the trading tick lock while the evidence record keeps the HEALTHCHECK red.
-BROKER_SOCKET_WAIT_SECONDS=20
 HOST_BROKER_REQUIRED="/srv/aiql/deployments/paper.host-broker-required"
 acquire_control_lock() {
   # Reuse only an actual inherited descriptor for this exact lock inode.
@@ -359,103 +352,6 @@ wait_healthy() {
     sleep 5
   done
   return 1
-}
-
-# A socket file alone proves nothing: the gateway removes a stale file only
-# when it starts again and leaves it behind when it exits. /proc/net/unix lists
-# every bound Unix socket of this network namespace and flags a listening one
-# with 00010000, so it tells a listener (also one whose accept queue is full)
-# from a stale file without opening a connection that the single-threaded
-# gateway would have to serve.
-broker_listening() {
-  test -S "$BROKER_SOCKET" || return 1
-  awk -v path="$BROKER_SOCKET" 'NR > 1 && $4 == "00010000" && $NF == path { found = 1 } END { exit found ? 0 : 1 }' /proc/net/unix
-}
-
-# Watchdog-only repair of the already-approved Paper runtime. It never goes
-# through a release, never changes the image and does nothing unless the
-# existing container already runs exactly paper.current; anything else is left
-# to the PaperContainerHealthy alarm. The caller holds the control lock and
-# has refused an existing Recovery Gate.
-heal_paper() {
-  local image paper_container running_image state waited
-  test -s /srv/aiql/deployments/paper.current || return 0
-  image=$(cat /srv/aiql/deployments/paper.current)
-  require_image_digest "$image"
-  paper_container=$(container_name paper)
-  running_image=$(docker inspect --format '{{.Image}}' "$paper_container" 2>/dev/null || true)
-  if test -z "$running_image" || test "$running_image" != "$image"; then
-    echo "Paper container is missing or not on paper.current; heal skipped" >&2
-    return 0
-  fi
-  # The watchdog saw Paper unhealthy before it waited for the control lock; the
-  # operation that held the lock (for example a release) may have finished it.
-  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$paper_container" 2>/dev/null || true)
-  if test "$state" = "running healthy" && { test ! -e "$HOST_BROKER_REQUIRED" || { systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; }; }; then
-    echo "Paper is already healthy; heal skipped" >&2
-    return 0
-  fi
-  # The trading tick holds this lock from its first docker exec to its last.
-  # Restarting the Broker and the container under it would turn an in-flight
-  # order step into an unknown terminal, so heal yields to the tick and the
-  # next watchdog run retries.
-  exec 8>"$PORTFOLIO_RUNTIME_LOCK"
-  if ! flock -x -n 8; then
-    echo "the Paper trading tick holds the runtime lock; heal deferred to the next watchdog run" >&2
-    return 0
-  fi
-  # Failure safety does not take the runtime lock; a Gate that appeared after
-  # the dispatch check means a safety close owns the Broker right now.
-  if test -e "$RECOVERY_GATE"; then
-    echo "a Recovery Gate appeared before heal could restart; heal skipped" >&2
-    exec 8>&-
-    return 0
-  fi
-  # A recorded definitive failure of the canonical SQLite evidence (the record
-  # the Runtime writes beside the database) keeps the HEALTHCHECK red on
-  # purpose: the Runtime stays up for cancel, flatten, Snapshot and Reconcile
-  # and refuses new positions until an operator repairs the evidence and
-  # removes the record. Restarting the container cannot repair it and would
-  # only interrupt those reduce-only paths, and the watchdog calls heal every
-  # five minutes while the check stays red, so heal only repairs a Host Broker
-  # that is actually down (every reduce-only path needs it) and waits, with a
-  # bound, until its socket listens again before it lets the next tick go; a
-  # stale socket file is not a listener.
-  if test -e /srv/aiql/paper/runtime/runtime.sqlite3.chain-invalid.json; then
-    if ! systemctl is-active --quiet aiql-host-broker.service || ! broker_listening; then
-      systemctl restart aiql-host-broker.service
-      waited=0
-      until broker_listening; do
-        if test "$waited" -ge "$BROKER_SOCKET_WAIT_SECONDS"; then
-          echo "Paper evidence is recorded invalid; the Host Broker was restarted but is not listening after ${BROKER_SOCKET_WAIT_SECONDS}s, the container is left running for risk reduction" >&2
-          exec 8>&-
-          return 0
-        fi
-        sleep 1
-        waited=$((waited + 1))
-      done
-      echo "Paper evidence is recorded invalid; the Host Broker was restarted and is listening, the container is left running for risk reduction" >&2
-    else
-      echo "Paper evidence is recorded invalid and the Host Broker is listening; nothing for heal to restart" >&2
-    fi
-    exec 8>&-
-    return 0
-  fi
-  systemctl restart aiql-host-broker.service
-  # A tick that failed while heal held the lock starts failure safety, which
-  # creates the Gate and then closes through the Broker; do not restart the
-  # container under that close.
-  if test -e "$RECOVERY_GATE"; then
-    echo "a Recovery Gate appeared after the Broker restart; the container is left to failure safety" >&2
-    exec 8>&-
-    return 0
-  fi
-  docker restart "$paper_container" >/dev/null
-  # Only the restarts endanger an in-flight step. The next tick can work
-  # against a starting container, and it fails closed after waiting ten
-  # seconds for this lock, so the lock is released before the health wait.
-  exec 8>&-
-  wait_healthy paper
 }
 
 install_agent_paper_host_control() {
@@ -1177,12 +1073,6 @@ case "$action" in
   install-agent-paper)
     test "$#" -eq 0 || { echo "usage: aiql-host install-agent-paper" >&2; exit 2; }
     install_agent_paper_host_control optional
-    ;;
-  heal-paper)
-    # The default dispatch branch above holds the control lock and refuses
-    # an existing Recovery Gate before this runs.
-    test "$#" -eq 0 || { echo "usage: aiql-host heal-paper" >&2; exit 2; }
-    heal_paper
     ;;
   recover-agent-paper-context)
     test "$#" -eq 0 || { echo "usage: aiql-host recover-agent-paper-context" >&2; exit 2; }

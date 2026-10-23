@@ -41,7 +41,11 @@ func (c *Controller) shioajiValidationCommand(ctx context.Context, image string)
 		return nil, err
 	}
 	defer unlock()
-	if deploymentPointer(c.cfg, "paper") != "" {
+	current, err := deploymentPointer(c.cfg, "paper")
+	if err != nil {
+		return nil, err
+	}
+	if current != "" {
 		if _, err := c.validationPaused(ctx); err != nil {
 			return nil, err
 		}
@@ -87,15 +91,22 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		return nil, err
 	}
 	paper := filepath.Join(cfg.Root, "paper")
-	prior := deploymentPointer(cfg, "paper")
+	prior, err := deploymentPointer(cfg, "paper")
+	if err != nil {
+		return nil, err
+	}
 	validationDir := filepath.Join(paper, "runtime", "candidate-validation")
 	marketArtifact := filepath.Join(paper, "workspace", "data", "market", "realtime", "cloud-release-shioaji-candidate-validation-contracts.json")
 	agentContext := filepath.Join(paper, "workspace", "automation", "agent-paper-candidate-validation-context.yaml")
 	socketDir := filepath.Dir(newHostBroker(cfg).socket)
 	containers := []string{"aiql-shioaji-broker-validation", "aiql-shioaji-market-validation", "aiql-shioaji-simulation-validation"}
 	defer func() {
+		// The cleanup runs even when the request was cancelled or timed out: an
+		// interrupted probe must not leave the candidate gateway in service.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancel()
 		for _, name := range containers {
-			_, _ = hostRun(ctx, cfg, "shioaji_validation_cleanup", 30*time.Second, "docker", "rm", "-f", name)
+			_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 30*time.Second, "docker", "rm", "-f", name)
 		}
 		_ = os.RemoveAll(validationDir)
 		_ = os.Remove(marketArtifact)
@@ -106,19 +117,24 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 		// The Broker goes back to the release it served before the probe; with
 		// no prior release it stops, so no unvalidated SDK keeps a session.
 		if prior != "" && prior != image {
-			if _, installErr := hostBrokerInstall(ctx, cfg, prior); installErr != nil {
-				_, _ = hostRun(ctx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+			if _, installErr := hostBrokerInstall(cleanupCtx, cfg, prior); installErr != nil {
+				_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
 			}
 		} else if prior == "" {
-			_, _ = hostRun(ctx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
+			_, _ = hostRun(cleanupCtx, cfg, "shioaji_validation_cleanup", 60*time.Second, "systemctl", "stop", hostBrokerUnit)
 		}
 	}()
 	_ = os.RemoveAll(validationDir)
-	for _, dir := range []string{validationDir, filepath.Dir(marketArtifact), filepath.Dir(agentContext)} {
-		if err := os.MkdirAll(dir, 0o770); err != nil {
-			return nil, fail("shioaji_validation_unavailable")
-		}
-		if err := hostChown(dir, runtimeImageUID, runtimeImageUID); err != nil {
+	// The container owns its workspace: no directory below paper is reached
+	// through a symlink it could have planted.
+	if err := os.MkdirAll(paper, 0o755); err != nil {
+		return nil, fail("shioaji_validation_unavailable")
+	}
+	for _, dir := range []struct {
+		path string
+		mode os.FileMode
+	}{{validationDir, 0o770}, {filepath.Dir(marketArtifact), 0o770}, {filepath.Dir(agentContext), 0o755}} {
+		if err := ownedDirectory(paper, dir.path, dir.mode, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("shioaji_validation_unavailable")
 		}
 	}
@@ -134,7 +150,7 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 	if _, err := hostBrokerInstall(ctx, cfg, image); err != nil {
 		return nil, err
 	}
-	common := []string{"run", "--rm", "--memory", "512m", "--cpus", "1", "--read-only", "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--env", "AIQL_ENVIRONMENT=operational-validation", "--mount", "type=bind,source=" + socketDir + ",target=/run/aiql-broker,readonly"}
+	common := []string{"run", "--rm", "--pull", "never", "--memory", "512m", "--cpus", "1", "--read-only", "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--env", "AIQL_ENVIRONMENT=operational-validation", "--mount", "type=bind,source=" + socketDir + ",target=/run/aiql-broker,readonly"}
 	tmpfs := []string{"--tmpfs", "/tmp:rw,noexec,nosuid,size=32m", "--tmpfs", "/home/aiql:rw,noexec,nosuid,size=32m"}
 	withDir := append(append([]string{}, common...), "--mount", "type=bind,source="+validationDir+",target=/var/lib/aiql/candidate-validation")
 	broker, err := validationProbe(ctx, cfg, "broker", containers[0], append(append(withDir, tmpfs...), image, "quant-host-tool", "broker", "capabilities", "--context", "/var/lib/aiql/candidate-validation/broker-context.yaml", "--format", "json"))
@@ -163,6 +179,12 @@ func validateShioaji(ctx context.Context, cfg Config, image string, restore bool
 	data = recoveryMap(simulation["data"])
 	if simulation["schema_version"] != "1" || simulation["status"] != "ok" || data["product"] != "TMF" || data["simulation"] != true || data["production_accessed"] != false || data["read_only"] != true || !validationPositive(recoveryMap(data["instrument"])["reference"]) {
 		return nil, validationFailure("simulation", "instrument_invalid", "")
+	}
+	// The probes prove nothing unless the candidate's gateway served them: a
+	// safety path may have reinstalled the current release meanwhile.
+	gateway := newHostBroker(cfg)
+	if target, err := os.Readlink(gateway.current); err != nil || target != filepath.Join(gateway.releases, strings.TrimPrefix(image, "sha256:")) || !gateway.active(ctx) {
+		return nil, validationFailure("broker", "gateway_changed", "")
 	}
 	return map[string]any{"status": "shioaji_validated", "image": image, "shioaji_version": version, "futures_accounts": accounts, "contracts": len(contracts), "simulation_instrument": "TMFR1", "transaction_authority": false, "live_effect": "none"}, nil
 }
@@ -226,25 +248,4 @@ func validationFailure(stage, code, exceptionType string) error {
 		details["exception_type"] = exceptionType
 	}
 	return &Failure{Code: "shioaji_validation_failed", Details: details}
-}
-
-// writeOwned publishes a small root-authored file with its reader as owner.
-func writeOwned(path string, raw []byte, mode os.FileMode, uid, gid int) error {
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, raw, mode); err != nil {
-		return err
-	}
-	if err := hostChown(temporary, uid, gid); err != nil {
-		_ = os.Remove(temporary)
-		return err
-	}
-	if err := os.Chmod(temporary, mode); err != nil {
-		_ = os.Remove(temporary)
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(temporary)
-		return err
-	}
-	return nil
 }

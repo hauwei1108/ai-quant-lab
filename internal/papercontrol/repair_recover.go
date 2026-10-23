@@ -30,8 +30,12 @@ func (r *Recovery) repairImage(ctx context.Context, image string) error {
 	if err = r.saveRepairOperation(); err != nil {
 		return fail("repair_release_terminal_unknown")
 	}
-	if _, err = r.command(ctx, []string{r.cfg.HostControl, "apply-paper-image", image}, "repair_release_terminal_unknown", 600*time.Second); err != nil {
-		return err
+	applyCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
+	err = applyPaper(d, applyCtx, image, false)
+	cancel()
+	if err != nil {
+		// Any failure keeps the saved intent for the Owner's recovery path.
+		return fail("repair_release_terminal_unknown")
 	}
 	r.repairOperation["image_mutation_pending"] = false
 	if err = r.saveRepairOperation(); err != nil {

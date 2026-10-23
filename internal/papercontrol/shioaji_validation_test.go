@@ -54,7 +54,7 @@ func TestValidateShioajiProvesTheCandidateReadOnlyAndRestoresThePriorBroker(t *t
 		}
 	}
 	broker := f.find("docker run --name aiql-shioaji-broker-validation ")
-	for _, want := range []string{" --rm ", " --read-only ", " --cap-drop ALL ", " --security-opt no-new-privileges:true ", " --env AIQL_ENVIRONMENT=operational-validation ", " --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly ", " --mount type=bind,source=" + validationDir + ",target=/var/lib/aiql/candidate-validation ", " " + f.other + " quant-host-tool broker capabilities --context /var/lib/aiql/candidate-validation/broker-context.yaml --format json"} {
+	for _, want := range []string{" --rm --pull never ", " --read-only ", " --cap-drop ALL ", " --security-opt no-new-privileges:true ", " --env AIQL_ENVIRONMENT=operational-validation ", " --mount type=bind,source=" + filepath.Dir(f.socket) + ",target=/run/aiql-broker,readonly ", " --mount type=bind,source=" + validationDir + ",target=/var/lib/aiql/candidate-validation ", " " + f.other + " quant-host-tool broker capabilities --context /var/lib/aiql/candidate-validation/broker-context.yaml --format json"} {
 		if !strings.Contains(broker, want) {
 			t.Fatalf("broker probe lacks %q: %s", want, broker)
 		}
@@ -74,7 +74,7 @@ func TestValidateShioajiProvesTheCandidateReadOnlyAndRestoresThePriorBroker(t *t
 	}
 	owned := 0
 	for _, record := range f.chowns {
-		if record.uid == runtimeImageUID && record.gid == runtimeImageUID && (record.path == validationDir || strings.HasPrefix(record.path, validationDir+"/") || strings.HasPrefix(record.path, agentContext)) {
+		if record.uid == runtimeImageUID && record.gid == runtimeImageUID && strings.HasPrefix(record.path, filepath.Join(f.cfg.Root, "paper")+"/") {
 			owned++
 		}
 	}
@@ -210,5 +210,62 @@ func TestPublicDetailsCarryOnlyTheSecretStatesAndTheValidationStage(t *testing.T
 	failure = PublicError(&Failure{Code: "shioaji_validation_failed", Details: map[string]any{"validation_stage": "secret stage", "validation_code": "login_failed"}}, nil)
 	if failure.Details["validation_stage"] != nil || failure.Details["validation_code"] != nil {
 		t.Fatalf("unregistered stage leaked: %v", failure.Details)
+	}
+}
+
+func TestValidateShioajiCleansUpAndRestoresEvenWhenTheRequestWasCancelled(t *testing.T) {
+	f := validationHost(t)
+	f.pointer("paper", f.image)
+	f.brokerActive, f.listening = true, true
+	base := f.cfg.Runner
+	f.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
+		// exec.CommandContext refuses to start a process on a done context.
+		if ctx.Err() != nil {
+			return CommandResult{}, ctx.Err()
+		}
+		return base.Run(ctx, c)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.probeHook = func(stage string) {
+		if stage == "market" {
+			cancel()
+		}
+	}
+	_, err := ValidateShioaji(ctx, f.cfg, f.other)
+	if err == nil || PublicError(err, nil).Code != "shioaji_validation_failed" {
+		t.Fatalf("err=%v", err)
+	}
+	// Ctrl-C or SIGTERM during a probe still removes the probe containers and
+	// puts the prior release back in service.
+	if f.count("docker rm -f aiql-shioaji-") != 3 || strings.Join(f.installs, ",") != f.other+","+f.image {
+		t.Fatalf("cleanup skipped on cancellation: calls=%v installs=%v", f.calls, f.installs)
+	}
+	if _, err := os.Lstat(filepath.Join(f.cfg.Root, "paper/runtime/candidate-validation")); !os.IsNotExist(err) {
+		t.Fatal("validation directory kept")
+	}
+}
+
+func TestValidateShioajiFailsWhenAnotherReleaseServedTheProbes(t *testing.T) {
+	f := validationHost(t)
+	f.pointer("paper", f.image)
+	f.brokerActive, f.listening = true, true
+	f.probeHook = func(stage string) {
+		if stage == "simulation" {
+			// The safety path reinstalled the current release under the probes.
+			current := filepath.Join(f.brokerDir, "current")
+			_ = os.Remove(current)
+			if err := os.Symlink(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(f.image, "sha256:")), current); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_, err := ValidateShioaji(context.Background(), f.cfg, f.other)
+	failure := PublicError(err, nil)
+	if err == nil || failure.Code != "shioaji_validation_failed" || failure.Details["validation_stage"] != "broker" || failure.Details["validation_code"] != "gateway_changed" {
+		t.Fatalf("err=%v details=%v", err, failure.Details)
+	}
+	if strings.Join(f.installs, ",") != f.other+","+f.image {
+		t.Fatalf("installs=%v", f.installs)
 	}
 }

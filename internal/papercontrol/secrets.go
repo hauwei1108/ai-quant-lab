@@ -136,7 +136,7 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 		result["status"] = "shioaji_unavailable"
 		return result, &Failure{Code: "secrets_unavailable", Details: map[string]any{"secrets": presence}}
 	}
-	if presence["FINMIND_TOKEN"] == "missing" {
+	if presence["FINMIND_TOKEN"] != "present" {
 		result["status"] = "refreshed_without_finmind"
 	}
 	return result, nil

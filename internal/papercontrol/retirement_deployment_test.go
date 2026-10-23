@@ -45,15 +45,16 @@ func TestDeploymentRetirementRestoresInterruptedProbe(t *testing.T) {
 
 func TestDeploymentRetirementFailedRollbackNeverClaimsRestored(t *testing.T) {
 	p := newDeploymentFixture(t)
-	base := p.d.cfg.Runner
+	base := applyPaper
 	applyCalls := 0
-	p.d.cfg.Runner = recoveryTestRunner(func(ctx context.Context, c Command) (CommandResult, error) {
-		if c.Name == p.d.cfg.HostControl && len(c.Args) > 0 && c.Args[0] == "apply-paper-configuration" {
+	applyPaper = func(d *Deployment, ctx context.Context, image string, configurationOnly bool) error {
+		if configurationOnly {
 			applyCalls++
-			return CommandResult{ExitCode: 1}, nil
+			return fail("paper_configuration_apply_failed")
 		}
-		return base.Run(ctx, c)
-	})
+		return base(d, ctx, image, configurationOnly)
+	}
+	t.Cleanup(func() { applyPaper = base })
 	value, err := p.d.Switch(context.Background(), recoveryCanonical(p.trialRequest))
 	if err == nil || value["original_restored"] != false || applyCalls != 2 || !recoveryExists(p.d.pendingPath) || !recoveryExists(p.d.gate) {
 		t.Fatal("failed rollback claimed restoration or lost recovery intent", value, err, applyCalls)

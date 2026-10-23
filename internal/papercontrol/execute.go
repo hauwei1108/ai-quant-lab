@@ -255,6 +255,10 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) && recoveryHas([]string{"premarket", "intraday", "session", "eod", "review"}, values[0]) {
 			return c.Alert(ctx, values[0])
 		}
+	case "heal":
+		if count(0) {
+			return c.Heal(ctx)
+		}
 	case "install-host-broker":
 		if count(1) {
 			return c.hostBrokerCommand(ctx, values[0])
