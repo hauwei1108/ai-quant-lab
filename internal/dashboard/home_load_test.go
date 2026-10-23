@@ -37,7 +37,7 @@ import (
 //
 //	AIQL_DASHBOARD_LOAD=1                    enable
 //	AIQL_DASHBOARD_LOAD_SCENARIOS=a,b        subset of takeover,go30,go90,go180 (default: all)
-//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,trades,strategies,operations,
+//	AIQL_DASHBOARD_LOAD_ROUTES=a,b           subset of day,performance,trades,strategies,logs,
 //	                                         session-day,session-night (default: all)
 //	AIQL_DASHBOARD_LOAD_MODES=a,b            subset of cold,serial,append,parallel,uncapped,floor
 //	                                         (default: cold,serial,parallel)
@@ -304,8 +304,8 @@ func homeLoadRoutes(day string) []homeLoadRoute {
 			_, err := r.HistoricalStrategies(ctx, HistoryRequest{Range: HistoryRangeAll})
 			return err
 		}},
-		{name: "operations", path: "/history/operations?range=all&limit=500", direct: func(ctx context.Context, r *Reader) error {
-			_, err := r.HistoricalOperations(ctx, HistoryRequest{Range: HistoryRangeAll, Limit: 500})
+		{name: "logs", path: "/logs?limit=200", direct: func(ctx context.Context, r *Reader) error {
+			_, err := r.Logs(ctx, LogsRequest{Limit: 200})
 			return err
 		}},
 		{name: "session-day", path: "/paper/session?trading_date=" + day + "&session=day", direct: func(ctx context.Context, r *Reader) error {

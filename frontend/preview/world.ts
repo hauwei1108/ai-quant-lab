@@ -4,7 +4,7 @@
 // pre_ledger, future); only Portfolio round trips count, from the first unknown day on the
 // cumulative values are unknown, and unknown values stay null.
 import type {
-  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalOperation, HistoricalOperationsResponse, HistoricalPerformanceResponse,
+  APIDataStatus, DailyResearchReview, DayEvidence, HistoricalDayResponse, HistoricalPerformanceResponse,
   HistoricalStrategiesResponse, HistoricalTrade, HistoricalTradesResponse, HistoryMeta, HistoryRange, IntegrityView, LogsResponse,
   PaperSessionObservation, PerformanceMetrics, PerformancePoint, PortfolioEquityResponse, PortfolioPositionsResponse, PositionView, ResearchTrial,
   StatusResponse, StrategyPerformance, StrategyProfile,
@@ -37,7 +37,6 @@ export interface World {
   performance(query: HistoryQuery): HistoricalPerformanceResponse;
   trades(query: HistoryQuery): HistoricalTradesResponse;
   strategies(query: HistoryQuery): HistoricalStrategiesResponse;
-  operations(query: HistoryQuery): HistoricalOperationsResponse;
   session(date: string, session: Session): PaperSessionObservation;
   positions(): PortfolioPositionsResponse;
   equity(query: HistoryQuery, maxPoints: number): PortfolioEquityResponse;
@@ -135,19 +134,6 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
     ? (row.lifecycle === "open" ? !!row.entry_trading_date && row.entry_trading_date <= date : row.entry_trading_date === date || row.exit_trading_date === date)
     : row.trading_date === date;
   const undated = rows.filter(row => row.trading_date === "").length;
-
-  // history.go historyMeta: the observed-date meta the Operations route keeps.
-  function observedMeta(range: HistoryRange, from: string, to: string, dates: string[]): HistoryMeta {
-    const missing = dates.filter(date => !byDate.has(date));
-    const anyObserved = dates.length > 0 && missing.length < dates.length;
-    return {
-      schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper", range, requested_from: from, requested_to: to,
-      available_from: observed[0] ?? null, available_to: observed[observed.length - 1] ?? null,
-      data_status: !anyObserved ? "empty" : missing.length ? "partial" : "complete",
-      data_message: !anyObserved ? emptyMessage : missing.length ? partialMessage : "資料完整",
-      missing_dates: missing, unknown_fields: missing.length ? ["history.missing_dates"] : [], integrity: previewIntegrity,
-    };
-  }
 
   // history.go classifiedMeta: the missing dates are the unknown trading days.
   function historyMeta(range: HistoryRange, from: string, to: string, classes: DayClass[], partialReasons: string[], anyRows: boolean, extra: string[]): HistoryMeta {
@@ -293,18 +279,6 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
         research: { status: "available", total_records: options.trials.length, trials: options.trials } };
     },
 
-    operations(query) {
-      const span = window(query);
-      const events: HistoricalOperation[] = span.dates.flatMap(date => (byDate.get(date)?.day.timeline.events ?? []).map(event => ({
-        id: event.id, trading_date: date, cycle_id: event.cycle_id, stage: event.stage,
-        ...(event.original_stage ? { original_stage: event.original_stage } : {}), status: event.status, human_status: humanStatus(event.status),
-        ...(event.error_code ? { error_code: event.error_code } : {}), at: event.at, source: event.source,
-      })));
-      events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
-      const meta = observedMeta(span.range, span.from, span.to, span.dates);
-      return { ...meta, events: page(events, query), total_records: meta.data_status !== "empty" && span.dates.length > 0 ? events.length : null };
-    },
-
     session(date, session) {
       const evidence = byDate.get(date)?.sessions[session] ?? notObserved(date, session, options.now);
       // The Dashboard never has a fresh Host snapshot, so a full cycle is never claimed.
@@ -328,8 +302,11 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
       const response = previewStatus(today, options.now, opened);
       return overrides.status ? overrides.status(response) : response;
     },
+    // Every observed date's timeline items, newest first, stand for the Operation Log rows.
     logs: (limit, before, tradingDate) => {
-      const response = previewLogs(world.operations({ range: "all", limit: 500 }), options.now, limit, before, tradingDate);
+      const events = window({ range: "all" }).dates.flatMap(date => (byDate.get(date)?.day.timeline.events ?? []).map(event => ({ ...event, trading_date: date })));
+      events.sort((left, right) => Date.parse(right.at) - Date.parse(left.at) || (right.id > left.id ? 1 : right.id < left.id ? -1 : 0));
+      const response = previewLogs(events, options.now, limit, before, tradingDate);
       return overrides.logs ? overrides.logs(response, limit, before, tradingDate) : response;
     },
   };
@@ -340,15 +317,6 @@ function notObserved(date: string, session: Session, now: string): SessionEviden
   const window = sessionWindow(date, session);
   return { trading_date: date, session, observed_at: now, open_at: iso(window.open), close_at: iso(window.close), selection_action: "not_observed",
     cash_category: "unknown", decision_reason: "not_observed", entry_fill_count: 0, exit_fill_count: 0, session_closed: window.close <= Date.parse(now) };
-}
-
-function humanStatus(status: string): string {
-  const value = status.toLowerCase();
-  if (["succeeded", "success", "completed"].includes(value)) return "已完成";
-  if (["failed", "error"].includes(value)) return "執行失敗";
-  if (value === "skipped") return "已略過";
-  if (["started", "running"].includes(value)) return "進行中";
-  return "狀態未知";
 }
 
 const netOf = (row: HistoricalTrade) => (row.realized_pnl_twd === null || row.fee_twd === null ? null : row.realized_pnl_twd - row.fee_twd);

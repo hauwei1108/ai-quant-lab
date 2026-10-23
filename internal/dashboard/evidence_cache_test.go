@@ -37,7 +37,7 @@ func cacheEquivalenceTargets(full bool) []string {
 	}
 	targets := []string{"/history/day", "/portfolio/positions", "/portfolio/equity", "/portfolio/equity?range=7d&max_points=50"}
 	for _, query := range queries {
-		for _, route := range []string{"performance", "trades", "strategies", "operations"} {
+		for _, route := range []string{"performance", "trades", "strategies"} {
 			targets = append(targets, "/history/"+route+"?"+query)
 		}
 	}
@@ -286,7 +286,7 @@ func TestEvidenceCacheTakesTheFirstRowsOfAnEmptyStore(t *testing.T) {
 				store.writer.operation("2026-09-22", "agent-paper-20260922", "paper-portfolio.poll-risk", "succeeded", equivalenceAt(22, 9, 0), map[string]any{"exit_code": 0})
 			}
 			store.flush()
-			for _, target := range []string{warmTarget, "/history/operations?range=all"} {
+			for _, target := range []string{warmTarget, "/history/day?trading_date=2026-09-22"} {
 				if code, body := serveRecorded(handler, target); code != http.StatusOK {
 					t.Fatalf("%s after the first row: %d %s", target, code, body)
 				}
@@ -1520,7 +1520,7 @@ func TestCacheConcurrentReadersAndAppender(t *testing.T) {
 	stop := make(chan struct{})
 	var wait sync.WaitGroup
 	failures := make(chan string, 64)
-	targets := []string{warmTarget, "/history/performance?range=all", "/history/operations?range=all&limit=20", "/portfolio/positions", "/history/day?trading_date=2026-09-23", "/history/trades?range=all"}
+	targets := []string{warmTarget, "/history/performance?range=all", "/portfolio/positions", "/history/day?trading_date=2026-09-23", "/history/trades?range=all"}
 	for worker := 0; worker < 4; worker++ {
 		wait.Add(1)
 		go func() {

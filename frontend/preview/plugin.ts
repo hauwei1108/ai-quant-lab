@@ -6,7 +6,7 @@ import { scenarios, scenarioWorld, stoppedScenarios, type Scenario } from "./sce
 import { calendarDates, firstPaperDate, previewToday } from "./market";
 import { InvalidHistoryRequest, type HistoryQuery, type World } from "./world";
 import {
-  assertHistoricalDayResponse, assertHistoricalOperationsResponse, assertHistoricalPerformanceResponse, assertHistoricalStrategiesResponse,
+  assertHistoricalDayResponse, assertHistoricalPerformanceResponse, assertHistoricalStrategiesResponse,
   assertHistoricalTradesResponse, assertLogsResponse, assertPaperSessionObservation, assertPortfolioEquityResponse, assertPortfolioPositionsResponse,
   assertStatusResponse,
 } from "../src/contract";
@@ -89,7 +89,6 @@ const fixtureApi: Connect.NextHandleFunction = (request, response, next) => {
   const routes: Record<string, () => unknown> = {
     "/api/history/day": () => world.day(date), "/api/history/performance": () => world.performance(query),
     "/api/history/trades": () => world.trades(query), "/api/history/strategies": () => world.strategies(query),
-    "/api/history/operations": () => world.operations(query),
     "/api/paper/session": () => world.session(date, parameter("session") === "night" ? "night" : "day"),
     "/api/portfolio/positions": () => world.positions(),
     "/api/portfolio/equity": () => world.equity(equityQuery, Number(parameter("max_points") ?? 500)),
@@ -121,7 +120,6 @@ function assertWorld(world: World, scenario: Scenario): void {
     assertHistoricalPerformanceResponse(world.performance(query));
     assertHistoricalTradesResponse(world.trades(query));
     assertHistoricalStrategiesResponse(world.strategies(query));
-    assertHistoricalOperationsResponse(world.operations(query));
   }
   assertHistoricalPerformanceResponse(world.performance({ range: "custom", from: firstPaperDate, to: previewToday }));
   assertPortfolioPositionsResponse(world.positions());

@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
-	"time"
 )
 
 // A generation keeps what the projections read, derived once per row as the
@@ -132,9 +131,8 @@ type runtimeDay struct {
 	regime    []int32
 	// timeline lists the kept rows with a timeline item on the date;
 	// timelineItems also counts the ledger rows' items.
-	timeline       []int32
-	timelineItems  int
-	timelineLatest time.Time
+	timeline      []int32
+	timelineItems int
 	// ledgerCycles counts the Portfolio ledger rows whose cycle date is the
 	// date, by cycle id.
 	ledgerCycles map[string]int
@@ -311,9 +309,6 @@ func (b *runtimeBuilder) addLedger(event *runtimeEvent) {
 		}
 		if item {
 			day.timelineItems++
-			if event.createdAt.After(day.timelineLatest) {
-				day.timelineLatest = event.createdAt
-			}
 		}
 	}
 	if trusted {
@@ -349,13 +344,10 @@ func (b *runtimeBuilder) addRecord(event *runtimeEvent, projection *eventProject
 		}
 	}
 	for _, date := range runtimeTimelineDates(event) {
-		if _, at, _, _, ok := runtimeTimelineStage(*event, date); ok {
+		if _, _, _, _, ok := runtimeTimelineStage(*event, date); ok {
 			day := b.day(date)
 			day.timeline = append(day.timeline, position)
 			day.timelineItems++
-			if at.After(day.timelineLatest) {
-				day.timelineLatest = at
-			}
 			b.accounted += positionBytes
 		}
 	}
@@ -450,11 +442,10 @@ type operationGroup struct {
 
 // operationDay is one history date (operationEventDate) of the accepted rows.
 type operationDay struct {
-	owner          uint64
-	agg            operationDayAggregate
-	agent          []operationEvent
-	timelineItems  int
-	timelineLatest time.Time
+	owner         uint64
+	agg           operationDayAggregate
+	agent         []operationEvent
+	timelineItems int
 }
 
 // operationWarnings records which acquisition warnings the rows produced.
@@ -598,9 +589,6 @@ func (b *operationBuilder) add(row operationRow) error {
 		}
 		if _, ok := operationTimelineStage(event.stage, event.details); ok {
 			day.timelineItems++
-			if event.at.After(day.timelineLatest) {
-				day.timelineLatest = event.at
-			}
 		}
 		if _, err := parseHistoryDate(date); err == nil {
 			if _, seen := b.observed.get(date); !seen {

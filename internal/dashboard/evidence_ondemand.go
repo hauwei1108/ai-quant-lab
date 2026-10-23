@@ -8,7 +8,6 @@ import (
 	"iter"
 	"slices"
 	"sort"
-	"time"
 	"unsafe"
 )
 
@@ -190,22 +189,6 @@ func (s generationSource) cycleOperationDate(cycleID string) string {
 	return s.operations.cycleDates[cycleID]
 }
 
-func (s generationSource) timelineStats(date string) (int, time.Time) {
-	items, latest := 0, time.Time{}
-	if day := s.runtime.days[date]; day != nil {
-		items, latest = day.timelineItems, day.timelineLatest
-	}
-	if s.operations != nil {
-		if day := s.operations.days[date]; day != nil {
-			items += day.timelineItems
-			if day.timelineLatest.After(latest) {
-				latest = day.timelineLatest
-			}
-		}
-	}
-	return items, latest
-}
-
 func (s runtimeSource) ledger() *ledgerFold { return s.runtime.ledger }
 
 func (s runtimeSource) ledgerCycle(cycleID string) bool {
@@ -340,22 +323,6 @@ func (s dailySource) sessionRows(date string) (int, bool) {
 	}
 	stray, known := straySessionRows(s.stray, date, s.calendars())
 	return s.sessions + stray, known
-}
-
-func (s dailySource) timelineStats(date string) (int, time.Time) {
-	items, latest := 0, time.Time{}
-	if day := s.runtime.days[date]; day != nil {
-		items, latest = day.timelineItems, day.timelineLatest
-	}
-	for _, event := range s.dateOperations(date) {
-		if _, ok := operationTimelineStage(event.stage, event.details); ok {
-			items++
-			if event.at.After(latest) {
-				latest = event.at
-			}
-		}
-	}
-	return items, latest
 }
 
 // errDetailMismatch marks rows read on demand that differ from the

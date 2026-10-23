@@ -3,8 +3,8 @@
 // performance, in the shapes internal/dashboard serves (portfolio_positions.go, portfolio_equity.go,
 // status.go, logs.go). No account, database or network reader.
 import type {
-  APIMeta, EquityPoint, HistoricalDayResponse, HistoricalOperationsResponse, HistoricalPerformanceResponse, HistoricalTrade, LogRow, LogsResponse,
-  PortfolioEquityResponse, PortfolioLot, PortfolioPositionsResponse, StatusCommand, StatusResponse,
+  APIMeta, EquityPoint, HistoricalDayResponse, HistoricalPerformanceResponse, HistoricalTrade, LogRow, LogsResponse,
+  PortfolioEquityResponse, PortfolioLot, PortfolioPositionsResponse, StatusCommand, StatusResponse, TimelineEvent,
 } from "../src/types";
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { addDays, at, calendarDates, isTradingDate, iso, sessionWindow } from "./market";
@@ -216,14 +216,15 @@ export function previewStatus(today: string, now: string, opened: boolean): Stat
   };
 }
 
-// The Operation Log rows, newest first, as allowlisted rows.
+// The Operation Log rows, newest first, as allowlisted rows built from the world's dated
+// timeline items (given newest first).
 // Like internal/dashboard/logs.go: the writer may drop rows, so a read page is always
 // partial with logs.completeness unknown, also without rows.
-export function previewLogs(operations: HistoricalOperationsResponse, now: string, limit: number, before?: number, tradingDate?: string): LogsResponse {
-  const all: LogRow[] = operations.events.map((event, index) => ({
-    sequence: operations.events.length - index, event_id: "preview-op-" + (operations.events.length - index), mode: "paper", trading_date: event.trading_date,
+export function previewLogs(events: Array<TimelineEvent & { trading_date: string }>, now: string, limit: number, before?: number, tradingDate?: string): LogsResponse {
+  const all: LogRow[] = events.map((event, index) => ({
+    sequence: events.length - index, event_id: "preview-op-" + (events.length - index), mode: "paper", trading_date: event.trading_date,
     date_basis: event.cycle_id === "agent-paper-" + event.trading_date.replaceAll("-", "") ? "cycle" : "civil", cycle_id: event.cycle_id, component: "runtime",
-    stage: event.original_stage ?? event.stage, status: event.status, error_code: event.error_code ?? null, occurred_at: event.at, duration_ms: 0,
+    stage: event.original_stage || event.stage, status: event.status, error_code: event.error_code || null, occurred_at: event.at, duration_ms: 0,
     row_status: "valid", invalid_fields: [], details: null, details_status: "none", details_bytes: 2, details_dropped_keys: 0, details_redacted: false,
   }));
   const rows = all.filter(row => (before === undefined || row.sequence < before) && (tradingDate === undefined || row.trading_date === tradingDate)).slice(0, limit);

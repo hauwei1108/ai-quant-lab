@@ -1002,54 +1002,6 @@
     },
     "undated_records": 0
   },
-  "historical_operations": {
-    "schema_version": 2,
-    "mode": "paper",
-    "range": "all",
-    "requested_from": "2026-08-26",
-    "requested_to": "2026-08-26",
-    "available_from": "2026-08-26",
-    "available_to": "2026-08-26",
-    "data_status": "partial",
-    "data_message": "部分資料不完整；統計只使用已驗證紀錄",
-    "missing_dates": [],
-    "unknown_fields": [
-      "portfolio.ledger_integrity"
-    ],
-    "events": [
-      {
-        "id": "decision-1",
-        "trading_date": "2026-08-26",
-        "cycle_id": "fixture-cycle",
-        "stage": "decision",
-        "status": "succeeded",
-        "human_status": "已完成",
-        "at": "2026-08-26T09:00:00+08:00",
-        "source": "runtime_evidence",
-        "original_stage": "paper.daily_decision.accepted"
-      },
-      {
-        "id": "risk-1",
-        "trading_date": "2026-08-26",
-        "cycle_id": "agent-paper-20260826",
-        "stage": "risk",
-        "original_stage": "paper-portfolio.poll-risk",
-        "status": "failed",
-        "human_status": "執行失敗",
-        "error_code": "broker_timeout",
-        "at": "2026-08-26T09:02:00+08:00",
-        "source": "operation_log"
-      }
-    ],
-    "total_records": 2,
-    "integrity": {
-      "chain": "verified",
-      "ledger": "untrusted",
-      "evidence_tail_sequence": 412,
-      "untrusted_from_sequence": 377,
-      "reason": "state_mismatch"
-    }
-  },
   "portfolio_positions": {
     "schema_version": 2,
     "mode": "paper",

@@ -37,9 +37,6 @@ type evidenceSource interface {
 	// cycleOperationDate is the greatest Operation Log history date of the
 	// cycle ("" when none).
 	cycleOperationDate(cycleID string) string
-	// timelineStats is the number of timeline items of the date and the latest
-	// of their times.
-	timelineStats(date string) (int, time.Time)
 	// ledger is the trusted Portfolio ledger fold (ledger_fold.go).
 	ledger() *ledgerFold
 	// ledgerCycle reports a cycle with Portfolio ledger rows, trusted or not.

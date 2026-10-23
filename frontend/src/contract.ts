@@ -2,7 +2,6 @@ import type {
   APIDataStatus,
   DayEvidence,
   HistoricalDayResponse,
-  HistoricalOperationsResponse,
   HistoricalPerformanceResponse,
   HistoricalStrategiesResponse,
   HistoricalTradesResponse,
@@ -22,7 +21,6 @@ export interface DashboardContractFixture {
   historical_performance: HistoricalPerformanceResponse;
   historical_trades: HistoricalTradesResponse;
   historical_strategies: HistoricalStrategiesResponse;
-  historical_operations: HistoricalOperationsResponse;
   portfolio_positions: PortfolioPositionsResponse;
   portfolio_positions_cases: PortfolioPositionsResponse[];
   portfolio_equity: PortfolioEquityResponse;
@@ -576,34 +574,6 @@ function strategies(value: unknown): void {
   nullableNumber(required(result, "undated_records", "historical_strategies"), "historical_strategies.undated_records");
 }
 
-function operations(value: unknown): void {
-  const result = historyMeta(value, "historical_operations");
-  const events = required(result, "events", "historical_operations");
-  if (!Array.isArray(events)) fail("historical_operations.events", "an array");
-  events.forEach((event, index) => {
-    const item = record(event, "historical_operations.events[" + index + "]");
-    for (const key of [
-      "id",
-      "trading_date",
-      "cycle_id",
-      "stage",
-      "status",
-      "human_status",
-      "at",
-      "source",
-    ]) {
-      stringValue(
-        required(item, key, "historical_operations.events[" + index + "]"),
-        "historical_operations.events[" + index + "]." + key,
-      );
-    }
-  });
-  nullableNumber(
-    required(result, "total_records", "historical_operations"),
-    "historical_operations.total_records",
-  );
-}
-
 function numberValue(value: unknown, location: string): void {
   if (typeof value !== "number" || !Number.isFinite(value)) fail(location, "a number");
 }
@@ -857,7 +827,6 @@ export function assertDashboardContractFixture(
     "historical_trades",
   );
   strategies(required(fixture, "historical_strategies", "fixture"));
-  operations(required(fixture, "historical_operations", "fixture"));
   portfolioPositions(required(fixture, "portfolio_positions", "fixture"));
   arrayOf(required(fixture, "portfolio_positions_cases", "fixture"), "fixture.portfolio_positions_cases", (value) => portfolioPositions(value));
   portfolioEquity(required(fixture, "portfolio_equity", "fixture"));
@@ -903,12 +872,6 @@ export function assertHistoricalStrategiesResponse(
   value: unknown,
 ): asserts value is HistoricalStrategiesResponse {
   strategies(value);
-}
-
-export function assertHistoricalOperationsResponse(
-  value: unknown,
-): asserts value is HistoricalOperationsResponse {
-  operations(value);
 }
 
 export function assertPaperSessionObservation(value: unknown): void {

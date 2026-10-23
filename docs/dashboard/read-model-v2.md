@@ -213,10 +213,9 @@ Preparation and runtime events are available in the diagnostic timeline.
 
 ## Historical API
 
-GET /history/performance, /history/trades, /history/strategies and
-/history/operations retain named/custom inclusive ranges; a named range ends on
-the current cycle trading day. Data status is complete, partial, unknown,
-unavailable or empty.
+GET /history/performance, /history/trades and /history/strategies retain
+named/custom inclusive ranges; a named range ends on the current cycle trading
+day. Data status is complete, partial, unknown, unavailable or empty.
 
 Performance is counted per trading day by the Owner day rules
 (`workspace/decisions/2026-10-20-dashboard-performance-day-rules.md`). Each

@@ -28,7 +28,6 @@ type dashboardContractFixture struct {
 	HistoricalPerformance json.RawMessage `json:"historical_performance"`
 	HistoricalTrades      json.RawMessage `json:"historical_trades"`
 	HistoricalStrategies  json.RawMessage `json:"historical_strategies"`
-	HistoricalOperations  json.RawMessage `json:"historical_operations"`
 	PortfolioPositions    json.RawMessage `json:"portfolio_positions"`
 	// PortfolioPositionsCases are the books the main example cannot show:
 	// a pending order and an untrusted ledger's last verified state.
@@ -62,7 +61,6 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	var performance HistoricalPerformanceResponse
 	var trades HistoricalTradesResponse
 	var strategies HistoricalStrategiesResponse
-	var operations HistoricalOperationsResponse
 	var positions PortfolioPositionsResponse
 	var equity PortfolioEquityResponse
 	var status StatusResponse
@@ -76,7 +74,6 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 		{"historical_performance", fixture.HistoricalPerformance, &performance},
 		{"historical_trades", fixture.HistoricalTrades, &trades},
 		{"historical_strategies", fixture.HistoricalStrategies, &strategies},
-		{"historical_operations", fixture.HistoricalOperations, &operations},
 		{"portfolio_positions", fixture.PortfolioPositions, &positions},
 		{"portfolio_equity", fixture.PortfolioEquity, &equity},
 		{"status", fixture.Status, &status},
@@ -158,7 +155,7 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	if !lifecycles[lifecycleClosed] || !lifecycles[lifecycleOpen] || !lifecycles[lifecycleObservation] || !short || !multiDay {
 		t.Fatalf("the trades fixture must hold a closed multi-day trip, a short lot, an open lot and an observation: %+v", lifecycles)
 	}
-	if trades.TotalRecords == nil || trades.UndatedRecords == nil || strategies.UnknownStrategyRecords == nil || operations.TotalRecords == nil {
+	if trades.TotalRecords == nil || trades.UndatedRecords == nil || strategies.UnknownStrategyRecords == nil {
 		t.Fatalf("history counts lost null-or-number contract")
 	}
 	if positions.Status != positionsHolding || len(positions.Positions) != 1 || positions.Positions[0].Lane != string(multidaypaper.MultiDayLane) || positions.Positions[0].UnrealizedPNLTWD == nil {

@@ -56,7 +56,6 @@ type HistoricalQuery interface {
 	HistoricalPerformance(context.Context, HistoryRequest) (HistoricalPerformanceResponse, error)
 	HistoricalTrades(context.Context, HistoryRequest) (HistoricalTradesResponse, error)
 	HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error)
-	HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error)
 	HistoricalDay(context.Context, string) (HistoricalDayResponse, error)
 }
 
@@ -293,25 +292,6 @@ type StrategyProfile struct {
 	Exit                string   `json:"exit"`
 	RoundTripCostPoints *float64 `json:"round_trip_cost_points"`
 	EvidenceNote        string   `json:"evidence_note"`
-}
-
-type HistoricalOperationsResponse struct {
-	HistoryMeta
-	Events       []HistoricalOperation `json:"events"`
-	TotalRecords *int                  `json:"total_records"`
-}
-
-type HistoricalOperation struct {
-	ID            string        `json:"id"`
-	TradingDate   string        `json:"trading_date"`
-	CycleID       string        `json:"cycle_id"`
-	Stage         TimelineStage `json:"stage"`
-	OriginalStage string        `json:"original_stage,omitempty"`
-	Status        string        `json:"status"`
-	HumanStatus   string        `json:"human_status"`
-	ErrorCode     string        `json:"error_code,omitempty"`
-	At            time.Time     `json:"at"`
-	Source        string        `json:"source"`
 }
 
 type StrategyPerformance struct {

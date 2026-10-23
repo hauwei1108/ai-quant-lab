@@ -16,30 +16,27 @@ import (
 
 // The v1 golden responses pin the views whose meaning contract v2 keeps: the
 // daily views with explicit dates, which v1 served as routes of their own and
-// /history/day now serves as its today, position and timeline members, and
-// the Operations events and totals. They were captured from the v1 code on
-// the equivalence fixture (written through the production ledger writer) with
-// AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and re-keyed by script when those routes
-// were removed; v2 must return the same bodies after dropping schema_version
-// and integrity. The today view's system status is not compared: /history/day
-// reads the Operation Log mode-mismatch warnings from the whole history
-// (TestWithheldMarkDayWarnsOfPNL pins the corrected 09-22 status). The Operations meta follows the v2 day rules
-// (only events and totals are kept). The positions' mark_reason,
-// mark_captured_at and mark_basis keys were added to the stored bodies by
-// script as null, v1 having none. The v1 guesses about the held book's mark
-// are corrected in the expected body (v1GoldenCorrections).
+// /history/day now serves as its today, position and timeline members. They
+// were captured from the v1 code on the equivalence fixture (written through
+// the production ledger writer) with AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and
+// re-keyed by script when those routes were removed; v2 must return the same
+// bodies after dropping schema_version and integrity. The today view's system
+// status is not compared: /history/day reads the Operation Log mode-mismatch
+// warnings from the whole history (TestWithheldMarkDayWarnsOfPNL pins the
+// corrected 09-22 status). The Operations events were dropped with their
+// route. The positions' mark_reason, mark_captured_at and mark_basis keys were
+// added to the stored bodies by script as null, v1 having none. The v1 guesses
+// about the held book's mark are corrected in the expected body
+// (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
 var v1GoldenDates = []string{"2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19", "2026-09-21", "2026-09-22", "2026-09-23"}
 
-// v1GoldenTargets are request targets, except that a /history/day target
-// names the member it compares after "#".
+// v1GoldenTargets are /history/day targets, each naming the member it
+// compares after "#".
 func v1GoldenTargets() []string {
 	targets := []string{}
-	for _, query := range []string{"range=all", "range=7d", "range=custom&from=2026-09-12&to=2026-09-30", "range=all&limit=5&offset=3"} {
-		targets = append(targets, "/history/operations?"+query)
-	}
 	for _, date := range v1GoldenDates {
 		for _, view := range []string{"today", "position", "timeline"} {
 			targets = append(targets, "/history/day?trading_date="+date+"#"+view)
@@ -57,21 +54,15 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 			got := map[string]any{}
 			days := map[string]map[string]any{}
 			for _, target := range v1GoldenTargets() {
-				request, view, member := strings.Cut(target, "#")
-				var value any
-				if member {
-					day, served := days[request]
-					if !served {
-						if err := json.Unmarshal(serveEquivalence(t, handler, request), &day); err != nil {
-							t.Fatal(err)
-						}
-						days[request] = day
+				request, view, _ := strings.Cut(target, "#")
+				day, served := days[request]
+				if !served {
+					if err := json.Unmarshal(serveEquivalence(t, handler, request), &day); err != nil {
+						t.Fatal(err)
 					}
-					value = day[view]
-				} else if err := json.Unmarshal(serveEquivalence(t, handler, target), &value); err != nil {
-					t.Fatal(err)
+					days[request] = day
 				}
-				got[target] = normalizeV1Golden(target, value)
+				got[target] = normalizeV1Golden(target, day[view])
 			}
 			path := filepath.Join(v1GoldenDir, variant+".json")
 			if update {
@@ -149,9 +140,6 @@ func normalizeV1Golden(target string, value any) any {
 	object, ok := value.(map[string]any)
 	if !ok {
 		return value
-	}
-	if strings.HasPrefix(target, "/history/operations") {
-		return map[string]any{"events": object["events"], "total_records": object["total_records"]}
 	}
 	if strings.HasSuffix(target, "#today") {
 		delete(object, "system_status")

@@ -186,65 +186,6 @@ func TestInertOperationRowsDoNotAffectAgentData(t *testing.T) {
 	}
 }
 
-// TestOperationsPagingMatchesStableSort: the operations page, which loads
-// dates by their latest item, equals v1's full listing and stable sort on
-// timelines that overlap across dates, with equal times and equal ids across
-// dates, for every offset and limit, including an offset past the total.
-func TestOperationsPagingMatchesStableSort(t *testing.T) {
-	now := time.Date(2026, 9, 26, 14, 0, 0, 0, taipei)
-	reader := &Reader{mode: ModePaper, now: func() time.Time { return now }}
-	for seed := uint64(1); seed <= 60; seed++ {
-		rng := rand.New(rand.NewPCG(seed, 41))
-		base := time.Date(2026, 9, 20, 9, 0, 0, 0, taipei)
-		operations := []operationEvent{}
-		for index := 0; index < 5+rng.IntN(40); index++ {
-			date := fmt.Sprintf("2026-09-%02d", 20+rng.IntN(5))
-			// Times overlap across dates (a night session's rows precede the
-			// previous date's last rows) and repeat.
-			at := base.Add(time.Duration(rng.IntN(60)) * 2 * time.Hour)
-			id := fmt.Sprintf("op-%d", rng.IntN(12))
-			operations = append(operations, operationEvent{sequence: int64(index + 1), eventID: id, cycleID: "agent-paper-" + strings.ReplaceAll(date, "-", ""), tradingDate: date, stage: []string{"paper-portfolio.poll-risk", "paper-portfolio.open-daily", "broker.snapshot_read", "order.intent"}[rng.IntN(4)], status: "succeeded", at: at, details: map[string]any{}})
-		}
-		events := []runtimeEvent{}
-		for index := 0; index < rng.IntN(20); index++ {
-			date := fmt.Sprintf("202609%02d", 20+rng.IntN(5))
-			payload := `{"portfolio_ledger_schema_version":1,"reason":"verified_account_snapshot","ledger":{"revision":1,"state":{"positions":[]}}}`
-			events = append(events, runtimeEvent{sequence: int64(index + 1), eventID: fmt.Sprintf("op-%d", rng.IntN(12)), eventType: "paper.portfolio_ledger", cycleID: "agent-paper-" + date, payload: payload, createdAt: base.Add(time.Duration(rng.IntN(60)) * 2 * time.Hour)})
-		}
-		ctx := context.Background()
-		for _, query := range []HistoryRequest{{Range: HistoryRangeAll}, {Range: HistoryRangeCustom, From: "2026-09-21", To: "2026-09-23"}} {
-			total := len(fullSnapshotTimeline(events, operations, reader, query))
-			for _, offset := range []int{0, 1, 3, total / 2, total - 1, total, total + 4} {
-				for _, limit := range []int{1, 2, 5, 17, 500} {
-					query.Offset, query.Limit = offset, limit
-					got, err := reader.historicalOperations(ctx, fullSnapshot(events, operations), query)
-					if err != nil {
-						t.Fatal(err)
-					}
-					want, err := v1HistoricalOperations(reader, ctx, fullSnapshot(events, operations), query)
-					if err != nil {
-						t.Fatal(err)
-					}
-					gotJSON, _ := json.Marshal(got)
-					wantJSON, _ := json.Marshal(want)
-					if !bytes.Equal(gotJSON, wantJSON) {
-						t.Fatalf("seed %d %+v: page differs\nwant %s\n got %s", seed, query, wantJSON, gotJSON)
-					}
-				}
-			}
-		}
-	}
-}
-
-func fullSnapshotTimeline(events []runtimeEvent, operations []operationEvent, reader *Reader, query HistoryRequest) []HistoricalOperation {
-	query.Offset, query.Limit = 0, 500
-	response, _ := v1HistoricalOperations(reader, context.Background(), fullSnapshot(events, operations), query)
-	if response.TotalRecords == nil {
-		return nil
-	}
-	return make([]HistoricalOperation, *response.TotalRecords)
-}
-
 // TestDerivedAggregatesMatchReferenceAcrossAppends appends the cases the
 // fixture rounds do not reach and compares every route with the reference:
 // a broker report superseded by a later one for the same date, a cycle whose
@@ -460,7 +401,7 @@ func TestOverBudgetFailsClosed(t *testing.T) {
 			case "operation log":
 				unavailable = []string{warmTarget, "/history/performance?range=all", "/history/day?trading_date=2026-09-15"}
 			case "day detail":
-				unavailable = []string{"/history/day?trading_date=2026-09-15", "/history/operations?range=all"}
+				unavailable = []string{"/history/day?trading_date=2026-09-15"}
 			}
 			for _, target := range unavailable {
 				if code, body := serveRecorded(handler, target); code != http.StatusServiceUnavailable || strings.TrimSpace(string(body)) != `{"error":"dashboard_unavailable"}` {
@@ -522,12 +463,12 @@ func TestPublishedGenerationUnchangedByAppends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			operations, err := reader.historicalOperations(ctx, snapshot, request)
+			trades, err := reader.historicalTrades(ctx, snapshot, request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			_ = json.NewEncoder(&buffer).Encode(performance)
-			_ = json.NewEncoder(&buffer).Encode(operations)
+			_ = json.NewEncoder(&buffer).Encode(trades)
 		}
 		for _, date := range []string{"2026-09-15", "2026-09-21", "2026-09-22"} {
 			day, err := reader.historicalDay(ctx, snapshot, date)

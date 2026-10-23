@@ -848,9 +848,6 @@ func (*fakeQuery) HistoricalTrades(context.Context, HistoryRequest) (HistoricalT
 func (*fakeQuery) HistoricalStrategies(context.Context, HistoryRequest) (HistoricalStrategiesResponse, error) {
 	return HistoricalStrategiesResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Strategies: []StrategyPerformance{}}, nil
 }
-func (*fakeQuery) HistoricalOperations(context.Context, HistoryRequest) (HistoricalOperationsResponse, error) {
-	return HistoricalOperationsResponse{HistoryMeta: HistoryMeta{SchemaVersion: SchemaVersion, Mode: ModePaper, DataStatus: APIDataEmpty, MissingDates: []string{}, UnknownFields: []string{}}, Events: []HistoricalOperation{}}, nil
-}
 func (q *fakeQuery) HistoricalDay(_ context.Context, date string) (HistoricalDayResponse, error) {
 	q.dayCalls++
 	value := StatusCash

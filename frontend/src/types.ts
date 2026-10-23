@@ -355,24 +355,6 @@ export interface StrategyProfile {
   round_trip_cost_points: Nullable<number>; evidence_note: string;
 }
 
-export interface HistoricalOperation {
-  id: string;
-  trading_date: string;
-  cycle_id: string;
-  stage: TimelineStage;
-  original_stage?: string;
-  status: string;
-  human_status: string;
-  error_code?: string;
-  at: string;
-  source: string;
-}
-
-export interface HistoricalOperationsResponse extends HistoryMeta {
-  events: HistoricalOperation[];
-  total_records: Nullable<number>;
-}
-
 export interface HistoricalDayResponse extends ResponseMeta {
   data_status: APIDataStatus;
   data_message: string;

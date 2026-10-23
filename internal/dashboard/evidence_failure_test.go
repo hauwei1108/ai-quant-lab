@@ -24,7 +24,7 @@ import (
 // reviewTargets are the routes that show every change these tests make (the
 // chain integrity, the day's ledger and timeline, the Operation Log rows); a
 // full sweep of every route per case would take minutes under -race.
-var reviewTargets = []string{warmTarget, "/history/performance?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-22", "/portfolio/positions"}
+var reviewTargets = []string{warmTarget, "/history/performance?range=all", "/history/day?trading_date=2026-09-22", "/portfolio/positions"}
 
 // assertReviewTargetsMatchUncached is assertCacheMatchesUncached over
 // reviewTargets.

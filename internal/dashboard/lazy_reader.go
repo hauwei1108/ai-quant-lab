@@ -144,14 +144,6 @@ func (l *LazyReader) HistoricalStrategies(ctx context.Context, request HistoryRe
 	return reader.HistoricalStrategies(ctx, request)
 }
 
-func (l *LazyReader) HistoricalOperations(ctx context.Context, request HistoryRequest) (HistoricalOperationsResponse, error) {
-	reader, err := l.current(ctx)
-	if err != nil {
-		return HistoricalOperationsResponse{}, err
-	}
-	return reader.HistoricalOperations(ctx, request)
-}
-
 func (l *LazyReader) HistoricalDay(ctx context.Context, tradingDate string) (HistoricalDayResponse, error) {
 	reader, err := l.current(ctx)
 	if err != nil {

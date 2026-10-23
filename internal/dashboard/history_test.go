@@ -256,8 +256,9 @@ func TestHistoricalHTTPRoutesRemainGETOnly(t *testing.T) {
 }
 
 // TestRemovedRoutesAreNotFound: the daily view routes that /history/day
-// composes and the history date bounds route are gone (issue #119), from the
-// Handler and from the app's authenticated API.
+// composes and the history date bounds route (issue #119), and the Operations
+// route the Logs page replaced with /logs, are gone from the Handler and from
+// the app's authenticated API.
 func TestRemovedRoutesAreNotFound(t *testing.T) {
 	reader, err := Open(context.Background(), Config{Mode: ModePaper, RuntimeDBPath: newCanonicalRuntimeDB(t), OperationLogDBPath: filepath.Join(t.TempDir(), "operation.sqlite3"), Now: fixedNow})
 	if err != nil {
@@ -273,8 +274,8 @@ func TestRemovedRoutesAreNotFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := Handler(reader)
-	for _, path := range []string{"/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/history/bounds"} {
-		for _, target := range []string{path, path + "?trading_date=2026-08-26"} {
+	for _, path := range []string{"/today", "/position", "/trades", "/pnl", "/timeline", "/system-status", "/history/bounds", "/history/operations"} {
+		for _, target := range []string{path, path + "?trading_date=2026-08-26", path + "?range=all"} {
 			if code, body := serveRecorded(handler, target); code != http.StatusNotFound || strings.TrimSpace(string(body)) != `{"error":"not_found"}` {
 				t.Fatalf("Handler %s: %d %s", target, code, body)
 			}

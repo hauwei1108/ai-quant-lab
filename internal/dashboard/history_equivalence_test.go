@@ -94,7 +94,7 @@ func TestHistoryRoutesMatchPerDateReference(t *testing.T) {
 			handler := Handler(reader)
 			compared := 0
 			for _, query := range historyEquivalenceQueries() {
-				for _, route := range []string{"performance", "trades", "strategies", "operations"} {
+				for _, route := range []string{"performance", "trades", "strategies"} {
 					want := referenceHistoryBody(t, reader, reference, route, query)
 					got := serveEquivalence(t, handler, "/history/"+route+"?"+query)
 					if !bytes.Equal(want, got) {
@@ -210,7 +210,7 @@ func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
 	for _, release := range held[1:] {
 		release()
 	}
-	for _, target := range []string{"/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-17", "/history/day", "/portfolio/positions", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad"} {
+	for _, target := range []string{"/history/performance?range=all", "/history/trades?range=7d", "/history/strategies?range=all", "/history/day?trading_date=2026-09-17", "/history/day", "/portfolio/positions", "/paper/session?trading_date=2026-09-22&session=day", "/history/day?trading_date=bad", "/history/performance?range=bad"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
 		if len(reader.evidenceSlots) != 0 || len(reader.routeSlots) != 0 {
 			t.Fatalf("%s leaked a slot", target)
@@ -226,7 +226,7 @@ func TestEvidenceRouteSlotsBoundProjections(t *testing.T) {
 func TestEvidenceSlotKeepsUncontendedEndedRequestStatus(t *testing.T) {
 	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
 	handler := Handler(reader)
-	targets := []string{warmTarget, "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/operations?range=all", "/history/day?trading_date=2026-09-18", "/history/day", "/portfolio/positions", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
+	targets := []string{warmTarget, "/history/performance?range=all", "/history/trades?range=all", "/history/strategies?range=all", "/history/day?trading_date=2026-09-18", "/history/day", "/portfolio/positions", "/paper/session?session=day", "/paper/session?trading_date=2026-09-22&session=night"}
 	for _, warm := range []bool{false, true} {
 		if warm {
 			serveEquivalence(t, handler, warmTarget)
@@ -327,8 +327,6 @@ func referenceHistoryBody(t *testing.T, reader *Reader, snapshot evidenceSnapsho
 			value, err = reader.historicalTrades(ctx, snapshot, request)
 		case "strategies":
 			value, err = reader.historicalStrategies(ctx, snapshot, request)
-		case "operations":
-			value, err = reader.historicalOperations(ctx, snapshot, request)
 		}
 		if err != nil {
 			t.Fatalf("%s?%s: %v", route, query, err)

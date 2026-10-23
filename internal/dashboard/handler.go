@@ -84,14 +84,6 @@ func (h *httpHandler) handleHistorical(writer http.ResponseWriter, request *http
 		}
 		value, queryErr := query.HistoricalStrategies(request.Context(), req)
 		h.writeResult(writer, value, queryErr)
-	case "/history/operations":
-		req, err := parseHistoryRequestStrict(request.URL.Query())
-		if err != nil {
-			writeError(writer, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, queryErr := query.HistoricalOperations(request.Context(), req)
-		h.writeResult(writer, value, queryErr)
 	case "/history/day":
 		value, err := query.HistoricalDay(request.Context(), request.URL.Query().Get("trading_date"))
 		h.writeResult(writer, value, err)
