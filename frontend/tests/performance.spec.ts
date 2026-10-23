@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { HistoricalTradesResponse, PortfolioEquityResponse } from "../src/types";
 import { boxOf, expect, noHorizontalScroll, section, sectionsIn, test } from "./support";
 
 // The performance page (FreqUI's Dashboard): the 8 + 4 column stacks, the 日｜週｜月 bars
@@ -11,6 +12,14 @@ const factValue = (page: Page, name: string) => fact(page, name).locator(".fact-
 const factNote = (page: Page, name: string) => fact(page, name).locator(".fact-note");
 const heightOf = async (page: Page, name: string) => Math.round((await boxOf(section(page, name))).height);
 const bottomOf = async (page: Page, name: string) => { const box = await boxOf(section(page, name)); return box.y + box.height; };
+// Serves the fixture's response for an API path with the given change.
+const changeResponse = <T>(page: Page, path: string, change: (body: T) => void) => page.route("**" + path + "?*", async route => {
+  const response = await route.fetch();
+  const body = await response.json();
+  change(body);
+  await route.fulfill({ response, json: body });
+});
+const changeEquity = (page: Page, change: (equity: PortfolioEquityResponse) => void) => changeResponse(page, "/api/portfolio/equity", change);
 
 test("at 1440px the summary, trades, scatter and periods fill the left 8 columns, the bars, cumulative, equity and distribution the right 4, both ending together", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -177,13 +186,10 @@ test("degraded: a stale end and missed observations make the drawdown a lower bo
 });
 
 test("an end snapshot after now leaves the end equity and the period return —", async ({ page }) => {
-  await page.route("**/api/portfolio/equity?*", async route => {
-    const response = await route.fetch();
-    const equity = await response.json();
+  await changeEquity(page, equity => {
     Object.assign(equity.summary, { end_status: "unknown", change_twd: null, return_pct: null, current_drawdown_twd: null });
     equity.data_status = "partial";
     equity.unknown_fields = [...equity.unknown_fields, "equity.end_after_now"];
-    await route.fulfill({ response, json: equity });
   });
   await page.goto("/?scenario=holding#/performance");
   await expect(factValue(page, "模型權益（期末）")).toHaveText("—");
@@ -205,19 +211,54 @@ test("a past custom window that ends current shows 期末回撤 at its end, neve
 });
 
 test("an unavailable equity names its cause in one line instead of a chart", async ({ page }) => {
-  let fields = ["equity.equity_value_out_of_range", "equity.end_equity_twd"];
-  await page.route("**/api/portfolio/equity?*", async route => {
-    const response = await route.fetch();
-    const equity = await response.json();
-    await route.fulfill({ response, json: { ...equity, data_status: "unavailable", unknown_fields: fields, points: [] } });
-  });
+  let fields: string[] = [];
+  await changeEquity(page, equity => Object.assign(equity, { data_status: "unavailable", unknown_fields: fields, points: [] }));
+  const line = section(page, "equity").locator(".chart-empty");
+  // The same URL with a hash does not load again, so each case reloads.
   await page.goto("/?scenario=holding#/performance");
-  await expect(section(page, "equity").locator(".chart-empty")).toHaveText("權益值超出可驗證範圍，暫不顯示");
-  await expect(page.locator('[data-chart="model-equity"]')).toHaveCount(0);
+  for (const [cause, text] of [
+    ["equity.mode_has_no_portfolio_ledger", "Live 沒有模型帳戶權益"],
+    ["equity.portfolio_ledger_unavailable", "沒有可用的模型帳本"],
+    ["equity.equity_capacity_exceeded", "權益序列超過伺服器記憶體上限，暫不顯示"],
+    ["equity.equity_value_out_of_range", "權益值超出可驗證範圍，暫不顯示"],
+  ]) {
+    fields = [cause, "equity.end_equity_twd"];
+    await page.reload();
+    await expect(line, cause).toHaveText(text);
+    await expect(page.locator('[data-chart="model-equity"]')).toHaveCount(0);
+  }
   fields = ["equity.end_equity_twd", "equity.some_new_cause"];
   await page.reload();
-  await expect(section(page, "equity").locator(".chart-empty")).toContainText("模型權益無法讀取：");
-  await expect(section(page, "equity").locator(".chart-empty")).toContainText("equity.some_new_cause");
+  await expect(line).toContainText("模型權益無法讀取：");
+  await expect(line).toContainText("equity.some_new_cause");
+});
+
+test("an untrusted ledger, an unknown series or only gaps is one line, never a chart of the capital line alone", async ({ page }) => {
+  let change: (equity: PortfolioEquityResponse) => void = () => {};
+  await changeEquity(page, equity => change(equity));
+  const line = section(page, "equity").locator(".chart-empty");
+  await page.goto("/?scenario=holding#/performance");
+  const cases: [string, (equity: PortfolioEquityResponse) => void, string][] = [
+    ["untrusted ledger", equity => Object.assign(equity, { data_status: "unknown", unknown_fields: ["portfolio.ledger_integrity"], points: [] }), "帳本完整性未通過驗證：模型權益未知"],
+    ["unknown series", equity => Object.assign(equity, { data_status: "unknown", unknown_fields: ["equity.end_equity_twd"] }), "這段期間沒有可驗證的權益觀測"],
+    ["only gaps", equity => { equity.points = equity.points.map(point => ({ ...point, kind: "gap", basis: null, equity_twd: null, drawdown_twd: null, drawdown_pct: null })); }, "這段期間沒有可驗證的權益觀測"],
+  ];
+  for (const [name, next, text] of cases) {
+    change = next;
+    await page.reload();
+    await expect(line, name).toHaveText(text);
+    await expect(page.locator('[data-chart="model-equity"]'), name).toHaveCount(0);
+    await expect(page.getByTestId("equity-note"), name).toHaveCount(0);
+  }
+});
+
+test("an end at the last session close shows its value as of that close and no current drawdown", async ({ page }) => {
+  await changeEquity(page, equity => { equity.summary.end_status = "last_session_mark"; });
+  await page.goto("/?scenario=holding#/performance");
+  await expect(factValue(page, "模型權益（期末）")).toHaveText("215,290 TWD");
+  await expect(factNote(page, "模型權益（期末）")).toHaveText(/^上個時段收盤 (2026\/08\/26 )?12:36$/);
+  await expect(factValue(page, "目前回撤")).toHaveText("—");
+  await expect(factNote(page, "目前回撤")).toHaveText(/^上個時段收盤 (2026\/08\/26 )?12:36$/);
 });
 
 test("an equity read failure stays in its panel and the facts; the rest of the page renders", async ({ page }) => {
@@ -247,6 +288,29 @@ test("the distribution and the scatter count the summary's complete trades and n
   await expect(page.getByTestId("scatter-note")).toContainText("符號 ● 多單 ◆ 空單");
   await expect(page.locator('[data-chart="trade-scatter"] canvas').first()).toBeVisible();
   await expect(page.locator('[data-chart="trade-scatter"]')).toHaveAttribute("aria-label", new RegExp("共 " + counted + " 筆"));
+});
+
+test("a counted trade without a direction is named in the scatter note; when none can be placed, one line instead of the scatter", async ({ page }) => {
+  // Every closed ledger trade, or only the oldest one, loses its direction (side too).
+  let all = false;
+  await changeResponse<HistoricalTradesResponse>(page, "/api/history/trades", history => {
+    const closed = history.trades.filter(trade => trade.source === "portfolio_ledger" && trade.lifecycle === "closed");
+    for (const trade of all ? closed : closed.slice(-1)) Object.assign(trade, { direction: null, side: null });
+  });
+  const note = page.getByTestId("scatter-note");
+  const chart = page.locator('[data-chart="trade-scatter"]');
+  await page.goto("/?scenario=holding#/performance");
+  await expect(note).toContainText("方向未確認 1 筆未畫");
+  const counted = Number((await note.innerText()).match(/計入 (\d+) 筆/)![1]);
+  await expect(chart).toHaveAttribute("aria-label", new RegExp("共 " + (counted - 1) + " 筆"));
+  all = true;
+  await page.reload();
+  await expect(section(page, "trade-scatter").locator(".chart-empty")).toHaveText("計入的交易都沒有出場時間或方向，不畫散點");
+  await expect(chart).toHaveCount(0);
+  await expect(note).toContainText("計入 " + counted + " 筆");
+  await expect(note).toContainText("方向未確認 " + counted + " 筆未畫");
+  // The distribution does not need a direction.
+  await expect(page.locator('[data-chart="pnl-distribution"] canvas').first()).toBeVisible();
 });
 
 test("a trades read failure shows its line in both trade charts while the summary renders", async ({ page }) => {
