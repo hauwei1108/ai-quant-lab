@@ -148,8 +148,19 @@ func (d *Deployment) loadCandidate(directory string) (recoveryObject, error) {
 		return nil, err
 	}
 	decision := recoveryString(accepted, "qa_decision")
-	if !strings.HasPrefix(decision, "workspace/qa/decisions/") || filepath.ToSlash(filepath.Clean(decision)) != decision {
+	if !strings.HasPrefix(decision, "workspace/qa/decisions/") || filepath.ToSlash(filepath.Clean(decision)) != decision || !trialDecisionBound(directory, accepted) {
 		return nil, fail("paper_candidate_qa_decision_invalid")
+	}
+	// The receipt names the host's own verification record of this candidate.
+	result := "workspace/qa/evidence/native-trial/" + release + "/" + nonce
+	verificationRaw, err := deploymentRead(filepath.Join(directory, "qa/evidence/native-trial", release, nonce, "verification.json"), 128*1024)
+	if err != nil {
+		return nil, fail("paper_candidate_acceptance_invalid")
+	}
+	verification, err := recoveryJSON(verificationRaw)
+	local := recoveryMap(receipt["local_verification"])
+	if err != nil || local["path"] != result+"/verification.json" || local["sha256"] != recoveryHash(verificationRaw) || verification["candidate"] != name || verification["request_sha256"] != recoveryHash(raw) || verification["status"] != "candidate_verified" {
+		return nil, fail("paper_candidate_acceptance_invalid")
 	}
 	return recoveryObject{"candidate": name, "request_sha256": recoveryHash(raw), "context": contextValue, "context_sha256": active["sha256"], "receipt": "workspace/qa/evidence/native-trial/" + release + "/" + nonce + "/receipt.json", "qa_decision": decision}, nil
 }

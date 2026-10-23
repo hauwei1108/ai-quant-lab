@@ -107,7 +107,11 @@ func (r *trialRunner) attached(name string) CommandResult {
 	if err != nil {
 		return CommandResult{ExitCode: 5, Stdout: recoveryCanonical(recoveryObject{"status": "error", "error": recoveryObject{"code": "trial_native_receipt_invalid"}})}
 	}
-	data := recoveryObject{"release_id": decisionArg(args, "--release-id"), "state": "candidate_verified", "qa_decision": "workspace/qa/decisions/" + decisionArg(args, "--release-id") + ".json", "receipt_sha256": recoveryHash(raw), "timers_activated": false, "live_effect": "none"}
+	release := decisionArg(args, "--release-id")
+	data := recoveryObject{"release_id": release, "state": "candidate_verified", "qa_decision": "workspace/qa/decisions/" + release + ".json", "receipt_sha256": recoveryHash(raw), "timers_activated": false, "live_effect": "none"}
+	if err := repairWrite(filepath.Join(r.mountSource(name, containerWorkspace+"/qa/decisions"), release+".json"), recoveryCanonical(recoveryObject{"qa_decision_id": release, "receipt_sha256": recoveryHash(raw)})); err != nil {
+		r.f.t.Fatal(err)
+	}
 	if r.finalizeTwist != nil {
 		r.finalizeTwist(data)
 	}
@@ -193,7 +197,7 @@ func trialHost(t *testing.T) (*hostFixture, *Deployment, *trialRunner, string) {
 }
 
 func TestTrialCandidateIsVerifiedIsolatedFinalizedOnItsHostRecordAndLoadable(t *testing.T) {
-	f, d, runner, requestPath := trialHost(t)
+	f, d, _, requestPath := trialHost(t)
 	ctx := context.Background()
 	lock := filepath.Join(f.cfg.StateDir, "candidate-control.lock")
 	locked := false
@@ -301,20 +305,28 @@ func TestTrialCandidateIsVerifiedIsolatedFinalizedOnItsHostRecordAndLoadable(t *
 	if finalized["state"] != "candidate_verified" || finalized["receipt_sha256"] != recoveryHash(receiptRaw) || finalized["qa_decision"] != "workspace/qa/decisions/trial-r1.json" {
 		t.Fatalf("attestation: %s", finalizedRaw)
 	}
-	// The same candidate finalizes again to the same result; a different
-	// decision is a conflict, never a replacement.
+	// The finalize outputs are frozen and the attestation binds the decision
+	// bytes; finalizing again returns the recorded result without a new run.
+	decisionPath := filepath.Join(directory, "finalize-decisions", "trial-r1.json")
+	decisionRaw, err := os.ReadFile(decisionPath)
+	if err != nil || finalized["qa_decision_sha256"] != recoveryHash(decisionRaw) {
+		t.Fatalf("decision binding: %s %v", finalizedRaw, err)
+	}
+	for _, name := range []string{"finalize-results", "finalize-decisions"} {
+		if info, err := os.Lstat(filepath.Join(directory, name)); err != nil || info.Mode().Perm() != 0o550 {
+			t.Fatalf("%s not frozen: %v %v", name, info, err)
+		}
+	}
+	if info, err := os.Lstat(directory); err != nil || info.Mode().Perm() != 0o750 {
+		t.Fatalf("candidate directory: %v %v", info, err)
+	}
 	runs := f.count("docker start -a aiql-trial-finalize-")
-	if again, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err != nil || again["receipt_sha256"] != accepted["receipt_sha256"] || f.count("docker start -a aiql-trial-finalize-") != runs+1 {
+	if again, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err != nil || again["receipt_sha256"] != accepted["receipt_sha256"] || f.count("docker start -a aiql-trial-finalize-") != runs {
 		t.Fatalf("second finalize: %s %v", recoveryCanonical(again), err)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(result, "receipt.json")); string(raw) != string(receiptRaw) {
 		t.Fatal("receipt rewritten by the second finalize")
 	}
-	runner.finalizeTwist = func(data recoveryObject) { data["qa_decision"] = "workspace/qa/decisions/other.json" }
-	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_attestation_conflict" {
-		t.Fatalf("conflicting decision: %v", err)
-	}
-	runner.finalizeTwist = nil
 	if raw, _ := os.ReadFile(filepath.Join(directory, "attestation", "finalized.json")); string(raw) != string(finalizedRaw) {
 		t.Fatal("attestation replaced")
 	}
@@ -322,6 +334,18 @@ func TestTrialCandidateIsVerifiedIsolatedFinalizedOnItsHostRecordAndLoadable(t *
 	loaded, err := d.loadCandidate(directory)
 	if err != nil || loaded["candidate"] != candidate || loaded["request_sha256"] != recoveryHash(requestRaw) || loaded["qa_decision"] != "workspace/qa/decisions/trial-r1.json" {
 		t.Fatalf("loadCandidate: %s %v", recoveryCanonical(loaded), err)
+	}
+	// A decision changed after the attestation is refused by finalize and by
+	// the switch alike.
+	unfreeze(filepath.Join(directory, "finalize-decisions"))
+	if err := os.WriteFile(decisionPath, []byte(`{"qa_decision_id":"forged"}`+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_attestation_conflict" {
+		t.Fatalf("changed decision at finalize: %v", err)
+	}
+	if _, err := d.loadCandidate(directory); err == nil || PublicError(err, nil).Code != "paper_candidate_qa_decision_invalid" {
+		t.Fatalf("changed decision at the switch: %v", err)
 	}
 	assertPaperUntouched(t, f)
 	f.assertNoPrivateOutput()
@@ -430,10 +454,53 @@ func TestTrialCandidateVerifyAndFinalizeFailClosed(t *testing.T) {
 	if recoveryExists(filepath.Join(d.candidates, release, nonce, "attestation", "finalized.json")) {
 		t.Fatal("attestation written for a failed finalize")
 	}
-	// The receipt the failed finalize wrote is kept for the retry and reused.
 	runner.finalizeExit = 0
-	if accepted, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err != nil || accepted["status"] != "candidate_accepted" {
-		t.Fatalf("retry: %s %v", recoveryCanonical(accepted), err)
+	directory := filepath.Join(d.candidates, release, nonce)
+	// A request changed after the verification, a QA tree no longer frozen, a
+	// finalize answer for another receipt or one claiming the host's decision
+	// hash: each is refused and no attestation is written.
+	requestRaw, _ := os.ReadFile(filepath.Join(directory, "request.json"))
+	if err := os.Chmod(filepath.Join(directory, "request.json"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "request.json"), append(append([]byte{}, requestRaw...), ' '), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_verification_invalid" {
+		t.Fatalf("changed request: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "request.json"), requestRaw, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(directory, "qa"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_directory_invalid" {
+		t.Fatalf("unfrozen QA tree: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(directory, "qa"), 0o550); err != nil {
+		t.Fatal(err)
+	}
+	for _, twist := range []func(recoveryObject){
+		func(data recoveryObject) { data["receipt_sha256"] = strings.Repeat("0", 64) },
+		func(data recoveryObject) { data["qa_decision_sha256"] = strings.Repeat("0", 64) },
+		func(data recoveryObject) { data["qa_decision"] = "workspace/qa/decisions/../escape.json" },
+	} {
+		runner.finalizeTwist = twist
+		if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_finalize_invalid" || recoveryExists(filepath.Join(directory, "attestation", "finalized.json")) {
+			t.Fatalf("twisted finalize answer: %v", err)
+		}
+	}
+	runner.finalizeTwist = nil
+	// The receipt the failed finalize wrote is kept for the retry and reused;
+	// what an unproven finalize left in its output trees is replaced.
+	planted := filepath.Join(directory, "finalize-decisions", "planted.json")
+	unfreeze(filepath.Join(directory, "finalize-decisions"))
+	if err := os.WriteFile(planted, []byte("{}\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if accepted, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err != nil || accepted["status"] != "candidate_accepted" || recoveryExists(planted) {
+		t.Fatalf("retry: %s %v planted=%v", recoveryCanonical(accepted), err, recoveryExists(planted))
 	}
 	assertPaperUntouched(t, f)
 	f.assertNoPrivateOutput()

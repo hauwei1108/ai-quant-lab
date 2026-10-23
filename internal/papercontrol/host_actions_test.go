@@ -575,6 +575,20 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 		t.Fatalf("gated legacy without a Broker: %v installs=%v", err, f.installs)
 	}
 	f.brokerActive = true
+	// With Paper active the route never restarts the Broker: a failed tick
+	// could start a safety close the restart would cut.
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(f.brokerDir, "current"))
+	f.timersActive = true
+	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "host_broker_unavailable" || len(f.installs) != 1 {
+		t.Fatalf("legacy with Paper active: %v installs=%v", err, f.installs)
+	}
+	f.timersActive = false
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// A tick in flight refuses the install the route would need.
 	if err := os.Remove(c.recovery.gate); err != nil {
 		t.Fatal(err)

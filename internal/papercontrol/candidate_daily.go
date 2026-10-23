@@ -13,9 +13,27 @@ import (
 	"time"
 )
 
-// dailyVerifiedMarker is the host's own record that a prepared daily candidate
-// passed its checks; a candidate without it is never reused.
-const dailyVerifiedMarker = "host-verified.json"
+// dailyVerifiedSuffix names the host's own record that a prepared daily
+// candidate passed its checks: <daily-candidates>/<release> + suffix, beside the
+// candidate directory, in the root-owned parent the prepare container never
+// mounts, so the container cannot create it. A candidate without it is never
+// reused.
+const dailyVerifiedSuffix = ".host-verified.json"
+
+func (d *Deployment) dailyVerifiedPath(release string) string {
+	return filepath.Join(d.dailyCandidates, release+dailyVerifiedSuffix)
+}
+
+// dailyVerified reports whether the host's record for the release exists, is a
+// regular file and names this release and image.
+func (d *Deployment) dailyVerified(release, image string) bool {
+	raw, err := deploymentRead(d.dailyVerifiedPath(release), 4096)
+	if err != nil {
+		return false
+	}
+	marker, err := recoveryJSON(raw)
+	return err == nil && marker["release_id"] == release && marker["image"] == image
+}
 
 // The daily release candidate is materialized here, the Go owner of the bash
 // host's prepare_daily_candidate. An isolated container of the exact candidate
@@ -115,8 +133,12 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 	// Only a candidate the host itself verified (exit code, image, links and
 	// the protected state) is reused; a prepared.json without the host's
 	// marker is an interrupted or failed run and is replaced.
-	if info, err := os.Lstat(filepath.Join(directory, dailyVerifiedMarker)); err == nil && info.Mode().IsRegular() {
+	if d.dailyVerified(request.release, request.image) {
 		return d.reusePreparedCandidate(ctx, request)
+	}
+	if recoveryExists(d.dailyVerifiedPath(request.release)) {
+		// A record for another image: the prepared candidate is not this one.
+		return nil, fail("paper_candidate_image_mismatch")
 	}
 	if info, err := os.Lstat(directory); err == nil {
 		// An unfinished directory holds nothing the Host trusts; it is replaced
@@ -195,7 +217,7 @@ func (d *Deployment) prepareDailyCandidate(ctx context.Context, encoded string) 
 	// The host's own verification is recorded with the candidate; only a
 	// candidate carrying it is reused later.
 	verified := recoveryCanonical(recoveryObject{"daily_candidate_verified_schema_version": 1, "release_id": request.release, "image": request.image, "protected_paper_state_sha256": before, "verified_at": time.Now().UTC().Format(time.RFC3339)})
-	if err := writeOwned(filepath.Join(directory, dailyVerifiedMarker), verified, 0o440, 0, runtimeImageUID); err != nil {
+	if err := writeOwned(d.dailyVerifiedPath(request.release), verified, 0o440, 0, 0); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
 	// The candidate is frozen before the auxiliary seed runs, so a seeding

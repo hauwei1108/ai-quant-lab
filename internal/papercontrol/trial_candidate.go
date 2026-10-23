@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,12 +109,17 @@ func (d *Deployment) VerifyTrialCandidate(ctx context.Context, requestPath strin
 	if err := ownedDirectory(d.cfg.Root, d.candidates, 0o755, 0, 0); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
-	for _, path := range []string{directory, filepath.Join(directory, "runtime-control"), filepath.Join(directory, "qa"), filepath.Join(directory, "runtime")} {
+	// The release and candidate directories and the request belong to root with
+	// the Runtime group; only the trees the isolated QA writes belong to it.
+	if err := ownedDirectory(d.candidates, directory, 0o750, 0, runtimeImageUID); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
+	}
+	for _, path := range []string{filepath.Join(directory, "runtime-control"), filepath.Join(directory, "qa"), filepath.Join(directory, "runtime")} {
 		if err := ownedDirectory(d.candidates, path, 0o750, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
 	}
-	if err := writeOwned(filepath.Join(directory, "request.json"), raw, 0o440, runtimeImageUID, runtimeImageUID); err != nil {
+	if err := writeOwned(filepath.Join(directory, "request.json"), raw, 0o440, 0, runtimeImageUID); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
 	assets, err := d.materializeConfiguration(directory, request)
@@ -199,14 +205,11 @@ func (d *Deployment) VerifyTrialCandidate(ctx context.Context, requestPath strin
 	if err != nil {
 		return nil, fail("paper_candidate_results_invalid")
 	}
-	if err := writeOwned(filepath.Join(result, "observation.json"), observationRaw, 0o440, 0, runtimeImageUID); err != nil {
-		return nil, fail("paper_candidate_storage_unavailable")
-	}
-	if err := writeOwned(filepath.Join(result, "verification.json"), verificationRaw, 0o440, 0, runtimeImageUID); err != nil {
-		return nil, fail("paper_candidate_storage_unavailable")
-	}
 	// The finalize container mounts its own results and decisions over these
-	// two points of the frozen QA tree; they exist before the freeze.
+	// two points of the frozen QA tree; they exist before the freeze. The QA
+	// and control trees are frozen first and the host's two records are then
+	// published into the frozen tree, verification last, so a valid-looking
+	// record never sits in a tree the Runtime user can still write.
 	for _, path := range []string{filepath.Join(directory, "qa", "results"), filepath.Join(directory, "qa", "decisions")} {
 		if err := ownedDirectory(directory, path, 0o550, 0, runtimeImageUID); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
@@ -216,6 +219,12 @@ func (d *Deployment) VerifyTrialCandidate(ctx context.Context, requestPath strin
 		if err := freezeCandidate(path); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
+	}
+	if err := writeFrozen(result, filepath.Join(result, "observation.json"), observationRaw); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
+	}
+	if err := writeFrozen(result, filepath.Join(result, "verification.json"), verificationRaw); err != nil {
+		return nil, fail("paper_candidate_storage_unavailable")
 	}
 	return DeploymentResult{"status": "candidate_verified", "candidate": candidate, "observation_sha256": recoveryHash(observationRaw), "verification_sha256": recoveryHash(verificationRaw), "protected_paper_state_unchanged": true, "timers_activated": false, "live_effect": "none"}, nil
 }
@@ -359,8 +368,15 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 	exit, exitOK := recoveryInt(verification["qa_exit_code"])
 	imageValue := recoveryMap(verification["image"])
 	image := recoveryString(imageValue, "bound_digest")
-	if !schemaOK || schema != 1 || verification["candidate"] != candidate || verification["release_id"] != release || verification["status"] != "candidate_verified" || verification["timers_activated"] != false || verification["live_effect"] != "none" || !exitOK || exit != 0 || verification["observation_sha256"] != recoveryHash(observationRaw) || !recoveryImage.MatchString(image) || imageValue["bound_image_id"] != image {
+	requestRaw, err := deploymentRead(filepath.Join(directory, "request.json"), trialRequestBound)
+	if err != nil || !schemaOK || schema != 1 || verification["candidate"] != candidate || verification["release_id"] != release || verification["status"] != "candidate_verified" || verification["timers_activated"] != false || verification["broker_access"] != false || verification["live_effect"] != "none" || !exitOK || exit != 0 || verification["observation_sha256"] != recoveryHash(observationRaw) || verification["request_sha256"] != recoveryHash(requestRaw) || !recoveryImage.MatchString(image) || imageValue["bound_image_id"] != image {
 		return nil, fail("paper_candidate_verification_invalid")
+	}
+	// The verified QA tree must still be the frozen one the host published.
+	for _, path := range []string{filepath.Join(directory, "qa"), result, filepath.Join(directory, "runtime-control")} {
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() || info.Mode().Perm() != 0o550 {
+			return nil, fail("paper_candidate_directory_invalid")
+		}
 	}
 	observation, err := recoveryJSON(observationRaw)
 	if err != nil {
@@ -401,7 +417,23 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 	if err := ownedDirectory(directory, attestation, 0o750, 0, runtimeImageUID); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
-	for _, path := range []string{filepath.Join(directory, "finalize-results"), filepath.Join(directory, "finalize-decisions")} {
+	finalizedPath := filepath.Join(attestation, "finalized.json")
+	finalizeDirs := []string{filepath.Join(directory, "finalize-results"), filepath.Join(directory, "finalize-decisions")}
+	if existing, err := deploymentRead(finalizedPath, 128*1024); err == nil {
+		// Finalized before: the recorded decision is the result. Nothing runs
+		// again; the record must still bind this receipt and the frozen decision.
+		accepted, err := recoveryJSON(existing)
+		if err != nil || accepted["receipt_sha256"] != recoveryHash(receiptRaw) || !trialDecisionBound(directory, accepted) {
+			return nil, fail("paper_candidate_attestation_conflict")
+		}
+		return DeploymentResult{"status": "candidate_accepted", "candidate": candidate, "receipt_sha256": recoveryHash(receiptRaw), "timers_activated": false, "live_effect": "none"}, nil
+	}
+	// Without an attestation the finalize outputs are unproven: they are
+	// replaced by empty trees the isolated finalize writes.
+	for _, path := range finalizeDirs {
+		if err := removeOwnedTree(path); err != nil {
+			return nil, fail("paper_candidate_storage_unavailable")
+		}
 		if err := ownedDirectory(directory, path, 0o750, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
@@ -424,6 +456,11 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 	if _, err := hostRun(ctx, d.cfg, "paper_candidate_create_failed", 2*time.Minute, "docker", create...); err != nil {
 		return nil, err
 	}
+	created, err := hostRun(ctx, d.cfg, "paper_candidate_container_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.Image}}", name)
+	if err != nil || string(created) != image {
+		_ = d.removeHelperContainer(ctx, name)
+		return nil, fail("paper_candidate_image_mismatch")
+	}
 	run, runErr := d.cfg.Runner.Run(ctx, Command{Name: "docker", Args: []string{"start", "-a", name}, Timeout: trialFinalizeTimeout, ExtraFiles: []*os.File{}})
 	if err := d.removeHelperContainer(ctx, name); err != nil {
 		return nil, err
@@ -435,7 +472,7 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 		d.recovery.emit("candidate.finalize", toolErrorCode(run.Stdout), run.ExitCode, nil)
 		return nil, fail("paper_candidate_finalize_failed")
 	}
-	for _, path := range []string{filepath.Join(directory, "finalize-results"), filepath.Join(directory, "finalize-decisions")} {
+	for _, path := range finalizeDirs {
 		if !symlinkFree(path) {
 			return nil, fail("paper_candidate_directory_invalid")
 		}
@@ -443,22 +480,69 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 	value, err := receiptObject(run.Stdout)
 	data := recoveryMap(value["data"])
 	decision := recoveryString(data, "qa_decision")
-	if err != nil || value["status"] != "ok" || data["state"] != "candidate_verified" || data["timers_activated"] != false || data["release_id"] != release || !strings.HasPrefix(decision, "workspace/qa/decisions/") {
+	if _, claimed := data["qa_decision_sha256"]; err != nil || claimed || value["status"] != "ok" || data["state"] != "candidate_verified" || data["timers_activated"] != false || data["release_id"] != release || data["receipt_sha256"] != recoveryHash(receiptRaw) || !strings.HasPrefix(decision, "workspace/qa/decisions/") || filepath.ToSlash(filepath.Clean(decision)) != decision {
 		return nil, fail("paper_candidate_finalize_invalid")
 	}
+	// The finalize outputs are frozen before the decision they hold is hashed
+	// into the attestation, so the bytes the switch later copies are the bytes
+	// recorded here.
+	for _, path := range finalizeDirs {
+		if err := freezeCandidate(path); err != nil {
+			return nil, fail("paper_candidate_storage_unavailable")
+		}
+	}
+	decisionRaw, err := deploymentRead(filepath.Join(directory, "finalize-decisions", filepath.FromSlash(strings.TrimPrefix(decision, "workspace/qa/decisions/"))), 4*1024*1024)
+	if err != nil {
+		return nil, fail("paper_candidate_finalize_invalid")
+	}
+	data["qa_decision_sha256"] = recoveryHash(decisionRaw)
 	finalized, err := canonicalJSON(data)
 	if err != nil {
 		return nil, fail("paper_candidate_finalize_invalid")
 	}
-	finalizedPath := filepath.Join(attestation, "finalized.json")
-	if existing, err := deploymentRead(finalizedPath, 128*1024); err == nil {
-		if string(existing) != string(finalized) {
-			return nil, fail("paper_candidate_attestation_conflict")
-		}
-	} else if err := writeOwned(finalizedPath, finalized, 0o440, 0, runtimeImageUID); err != nil {
+	if err := writeOwned(finalizedPath, finalized, 0o440, 0, runtimeImageUID); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
 	return DeploymentResult{"status": "candidate_accepted", "candidate": candidate, "receipt_sha256": recoveryHash(receiptRaw), "timers_activated": false, "live_effect": "none"}, nil
+}
+
+// trialDecisionBound proves the attestation's QA decision is the frozen file
+// the finalize wrote: a regular file under finalize-decisions whose bytes hash
+// to the recorded qa_decision_sha256.
+func trialDecisionBound(directory string, accepted recoveryObject) bool {
+	decision := recoveryString(accepted, "qa_decision")
+	if !strings.HasPrefix(decision, "workspace/qa/decisions/") || filepath.ToSlash(filepath.Clean(decision)) != decision {
+		return false
+	}
+	raw, err := deploymentRead(filepath.Join(directory, "finalize-decisions", filepath.FromSlash(strings.TrimPrefix(decision, "workspace/qa/decisions/"))), 4*1024*1024)
+	return err == nil && recoverySHA.MatchString(recoveryString(accepted, "qa_decision_sha256")) && accepted["qa_decision_sha256"] == recoveryHash(raw)
+}
+
+// removeOwnedTree removes a host-owned tree without following links, making
+// its directories writable first so a frozen tree can be removed.
+func removeOwnedTree(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.IsDir() || !symlinkFree(path) {
+		return errors.New("tree is not a plain directory")
+	}
+	if err := filepath.WalkDir(path, func(current string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return os.Chmod(current, 0o700)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(path); err != nil || recoveryExists(path) {
+		return errors.New("tree was not removed")
+	}
+	return nil
 }
 
 // writeFrozen publishes one more file into a frozen (0550) directory: the

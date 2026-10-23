@@ -171,6 +171,11 @@ func (c *Controller) ContainerStop(ctx context.Context, environment string) (map
 		if recoveryExists(c.recovery.gate) {
 			return nil, fail("recovery_gate_present")
 		}
+		// A trading service started by hand after the first check would fail
+		// on the held tick lock and run its safety against a stopping container.
+		if _, err := c.recovery.serviceState(ctx, false); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := hostRun(ctx, c.cfg, "paper_container_stop_failed", 2*time.Minute, "docker", "stop", "-t", "20", name); err != nil {
 		return nil, err
@@ -853,34 +858,44 @@ func (c *Controller) legacyHostTool(ctx context.Context, request string) (map[st
 }
 
 // legacyHostBroker makes sure the Host Broker serves the Paper image before a
-// legacy Tool request. Under a Recovery Gate nothing restarts the Broker (a
-// safety close may own it right now): it must already serve the image.
-// Otherwise the install runs under the tick lock like install-host-broker,
-// and the lock is released before the Tool runs.
+// legacy Tool request. A Broker that already serves the image is used as it
+// is, Gate or not. Otherwise the route installs it only from a verified pause
+// (trading timers disabled and inactive, no trading or safety service running)
+// and without a Recovery Gate, under the tick lock like install-host-broker:
+// with Paper active, a failed tick could start a failure-safety close that the
+// restart would cut, so the route refuses instead and heal or the Owner's
+// install-host-broker repair the Broker. The lock is released before the Tool
+// runs.
 func (c *Controller) legacyHostBroker(ctx context.Context, image string) error {
 	broker := newHostBroker(c.cfg)
 	serving := func() bool {
 		target, err := os.Readlink(broker.current)
 		return err == nil && target == filepath.Join(broker.releases, strings.TrimPrefix(image, "sha256:")) && broker.active(ctx)
 	}
-	if recoveryExists(c.recovery.gate) {
-		if !serving() {
-			return fail("host_broker_unavailable")
-		}
+	if serving() {
 		return nil
+	}
+	if recoveryExists(c.recovery.gate) {
+		return fail("host_broker_unavailable")
+	}
+	if err := c.recovery.paused(ctx); err != nil {
+		return fail("host_broker_unavailable")
+	}
+	if _, err := c.recovery.serviceState(ctx, false); err != nil {
+		return fail("host_broker_unavailable")
 	}
 	tick, err := c.cfg.Locks.Lock(ctx, filepath.Join(c.cfg.StateDir, "portfolio-runtime.lock"), 10*time.Second)
 	if err != nil {
 		return fail("tick_in_progress")
 	}
 	defer tick()
-	// The Gate is re-checked under the tick lock: failure safety does not take
-	// that lock, and a Gate that appeared means a safety close owns the Broker.
+	// Failure safety does not take the tick lock: the Gate and the services are
+	// checked again under it, right before the install.
 	if recoveryExists(c.recovery.gate) {
-		if !serving() {
-			return fail("host_broker_unavailable")
-		}
-		return nil
+		return fail("host_broker_unavailable")
+	}
+	if _, err := c.recovery.serviceState(ctx, false); err != nil {
+		return fail("host_broker_unavailable")
 	}
 	_, err = hostBrokerInstall(ctx, c.cfg, image)
 	return err

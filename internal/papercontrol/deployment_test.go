@@ -118,12 +118,21 @@ func (p *deploymentFixture) prepareTrial() {
 	if err := repairWrite(filepath.Join(directory, "runtime-control/contexts/paper-test.json"), contextRaw); err != nil {
 		p.f.t.Fatal(err)
 	}
-	receipt := recoveryObject{"configuration_sha256": recoveryHash(raw), "active_context": recoveryObject{"path": "workspace/automation/runtime-control/contexts/paper-test.json", "sha256": recoveryHash(contextRaw)}, "image": recoveryObject{"bound_digest": recoveryTestImage}}
-	receiptRaw := recoveryCanonical(receipt)
-	if err := repairWrite(filepath.Join(directory, "qa/evidence/native-trial/paper-test", strings.Repeat("1", 32), "receipt.json"), receiptRaw); err != nil {
+	// The host's verification record, the receipt that names it and the
+	// attestation that binds the frozen decision, as finalize-trial-candidate
+	// writes them.
+	result := filepath.Join(directory, "qa/evidence/native-trial/paper-test", strings.Repeat("1", 32))
+	verificationRaw := recoveryCanonical(recoveryObject{"candidate": "paper-test/" + strings.Repeat("1", 32), "request_sha256": recoveryHash(raw), "status": "candidate_verified"})
+	if err := repairWrite(filepath.Join(result, "verification.json"), verificationRaw); err != nil {
 		p.f.t.Fatal(err)
 	}
-	accepted := recoveryObject{"state": "candidate_verified", "release_id": "paper-test", "timers_activated": false, "receipt_sha256": recoveryHash(receiptRaw), "qa_decision": "workspace/qa/decisions/test.json"}
+	receipt := recoveryObject{"configuration_sha256": recoveryHash(raw), "active_context": recoveryObject{"path": "workspace/automation/runtime-control/contexts/paper-test.json", "sha256": recoveryHash(contextRaw)}, "image": recoveryObject{"bound_digest": recoveryTestImage}, "local_verification": recoveryObject{"path": "workspace/qa/evidence/native-trial/paper-test/" + strings.Repeat("1", 32) + "/verification.json", "sha256": recoveryHash(verificationRaw)}}
+	receiptRaw := recoveryCanonical(receipt)
+	if err := repairWrite(filepath.Join(result, "receipt.json"), receiptRaw); err != nil {
+		p.f.t.Fatal(err)
+	}
+	decisionRaw := recoveryCanonical(recoveryObject{})
+	accepted := recoveryObject{"state": "candidate_verified", "release_id": "paper-test", "timers_activated": false, "receipt_sha256": recoveryHash(receiptRaw), "qa_decision": "workspace/qa/decisions/test.json", "qa_decision_sha256": recoveryHash(decisionRaw)}
 	for relative, value := range map[string]any{"attestation/finalized.json": accepted, "finalize-results/test.json": recoveryObject{}, "finalize-decisions/test.json": recoveryObject{}} {
 		if err := repairWrite(filepath.Join(directory, relative), recoveryCanonical(value)); err != nil {
 			p.f.t.Fatal(err)
