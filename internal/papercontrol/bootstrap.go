@@ -47,8 +47,9 @@ func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
 		{"bootstrap_docker_unavailable", []string{"docker", "version", "--format", "{{.Server.Version}}"}},
 		{"bootstrap_systemd_unavailable", []string{"systemctl", "--version"}},
 		{"bootstrap_python_unavailable", []string{"python3", "--version"}},
-		{"bootstrap_python_version_unsupported", []string{"python3", "-c", "import sys; raise SystemExit(0 if (3, 9) <= sys.version_info[:2] <= (3, 13) else 1)"}},
-		{"bootstrap_python_venv_unavailable", []string{"python3", "-c", "import ensurepip, venv"}},
+		// Isolated mode: root never imports a venv.py from the caller's directory.
+		{"bootstrap_python_version_unsupported", []string{"python3", "-I", "-c", "import sys; raise SystemExit(0 if (3, 9) <= sys.version_info[:2] <= (3, 13) else 1)"}},
+		{"bootstrap_python_venv_unavailable", []string{"python3", "-I", "-c", "import ensurepip, venv"}},
 	} {
 		if _, err := hostRun(ctx, cfg, probe.code, 30*time.Second, probe.command[0], probe.command[1:]...); err != nil {
 			return nil, err

@@ -31,12 +31,19 @@ func (c *Controller) hostStatus(ctx context.Context) map[string]any {
 	broker := newHostBroker(c.cfg)
 	host := map[string]any{"control": c.controlIdentity(), "host_broker": map[string]any{"active": broker.active(ctx), "release": brokerRelease(broker)}}
 	containers := map[string]any{}
-	liveRunning := false
+	liveRunning, liveUnknown := false, false
 	for _, environment := range []string{"paper", "live", "development"} {
 		name, _ := containerName(c.cfg, environment)
 		row, err := hostRun(ctx, c.cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}", name)
 		if err != nil {
-			containers[environment] = map[string]any{"container": name, "state": "absent"}
+			// Only a container docker says it does not have is absent; a
+			// docker that does not answer leaves the state unknown.
+			state := "absent"
+			if present, presentErr := containerPresent(ctx, c.cfg, name); presentErr != nil || present {
+				state = "unknown"
+				liveUnknown = liveUnknown || environment == "live"
+			}
+			containers[environment] = map[string]any{"container": name, "state": state}
 			continue
 		}
 		state, health, _ := strings.Cut(string(row), " health=")
@@ -46,7 +53,8 @@ func (c *Controller) hostStatus(ctx context.Context) map[string]any {
 		}
 	}
 	host["containers"] = containers
-	host["live_skeleton_stopped"] = !liveRunning
+	host["live_skeleton_stopped"] = !liveRunning && !liveUnknown
+	host["paper_stopped_by_owner"] = recoveryExists(ownerStoppedPath(c.cfg))
 	host["units"] = hostUnits(ctx, c.cfg, hostStatusUnits)
 	host["dashboard"] = c.dashboardStatus(ctx)
 	recorder := map[string]any{"present": false}

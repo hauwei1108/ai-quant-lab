@@ -474,6 +474,16 @@ func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error)
 					}
 				}
 				return out(state + " health=" + health)
+			case format == "{{.State.StartedAt}}":
+				// A created container never started; any other one did.
+				switch state := f.containers[last]; state {
+				case "":
+					return CommandResult{ExitCode: 1, Stderr: []byte("Error: No such object: " + last)}, nil
+				case "created":
+					return out("0001-01-01T00:00:00Z")
+				default:
+					return out("2026-10-20T08:00:00.123456789Z")
+				}
 			case strings.Contains(format, "{{if .State.Health}}"):
 				if f.healthHook != nil {
 					return out(f.healthHook(last))

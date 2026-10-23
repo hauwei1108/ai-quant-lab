@@ -45,6 +45,14 @@ func (c *Controller) environmentLock(ctx context.Context, environment string) (U
 	return c.recovery.lock(ctx, "control.lock")
 }
 
+// ownerStoppedMarker, in the host state directory, records that the Owner
+// stopped Paper with `stop paper`. Heal and the watchdog leave a stopped Paper
+// alone while it exists; `start paper` and any release that recreates Paper
+// remove it.
+const ownerStoppedMarker = "paper.stopped-by-owner"
+
+func ownerStoppedPath(cfg Config) string { return filepath.Join(cfg.StateDir, ownerStoppedMarker) }
+
 // containerPresent says whether docker knows a container of exactly this name.
 func containerPresent(ctx context.Context, cfg Config, name string) (bool, error) {
 	found, err := hostRun(ctx, cfg, "paper_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}")
@@ -88,6 +96,10 @@ func (c *Controller) ContainerStart(ctx context.Context, environment string) (ma
 		return nil, fail("recovery_gate_present")
 	}
 	if _, err := hostRun(ctx, c.cfg, "paper_container_start_failed", 2*time.Minute, "docker", "start", name); err == nil {
+		// The Owner's start ends the Owner's stop; heal may act again.
+		if err := os.Remove(ownerStoppedPath(c.cfg)); err != nil && !os.IsNotExist(err) {
+			return nil, fail("paper_owner_stop_uncleared")
+		}
 		return out, nil
 	}
 	present, err := containerPresent(ctx, c.cfg, name)
@@ -179,6 +191,13 @@ func (c *Controller) ContainerStop(ctx context.Context, environment string) (map
 	}
 	if _, err := hostRun(ctx, c.cfg, "paper_container_stop_failed", 2*time.Minute, "docker", "stop", "-t", "20", name); err != nil {
 		return nil, err
+	}
+	// Recorded under the control lock heal also takes, so the watchdog cannot
+	// restart the container between the stop and the record.
+	if environment == "paper" {
+		if err := os.WriteFile(ownerStoppedPath(c.cfg), []byte(c.now().Format(time.RFC3339Nano)+"\n"), 0o600); err != nil {
+			return nil, fail("paper_owner_stop_unrecorded")
+		}
 	}
 	return map[string]any{"status": "stopped", "environment": environment, "container": name, "transaction_authority": false, "live_effect": "none"}, nil
 }

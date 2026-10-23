@@ -42,6 +42,12 @@ func (c *Controller) Heal(ctx context.Context) (map[string]any, error) {
 		out["reason"] = "recovery_gate"
 		return out, nil
 	}
+	// The Owner stopped Paper on purpose (`stop paper`); only `start paper`
+	// or a release brings it back.
+	if recoveryExists(ownerStoppedPath(c.cfg)) {
+		out["reason"] = "owner_stopped"
+		return out, nil
+	}
 	running, err := hostRun(ctx, c.cfg, "paper_container_unknown", 10*time.Second, "docker", "inspect", "--format", "{{.Image}}", c.cfg.Paper)
 	if err != nil || string(running) != image {
 		out["reason"] = "container_not_on_current"

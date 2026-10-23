@@ -117,7 +117,18 @@ func TestBootstrapInstallsTheFirstPaperFromOneLocalImageWithTimersDisabled(t *te
 	if err := os.WriteFile(contextPath, bootstrapContext(f.image, nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A stale record of an Owner's stop (from a host restored onto this one)
+	// is superseded by the Paper this install starts.
+	if err := os.MkdirAll(f.cfg.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ownerStoppedPath(f.cfg), []byte("stale\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	result, err := Bootstrap(context.Background(), f.cfg, f.image, contextPath)
+	if recoveryExists(ownerStoppedPath(f.cfg)) {
+		t.Fatal("the started Paper kept an earlier Owner stop")
+	}
 	if err != nil || result["status"] != "bootstrapped" || result["image"] != f.image || result["paper_container"] != "aiql-operational" || result["live_skeleton"] != "created" || result["shioaji_version"] != "1.7.7" || result["initial_context"] != "installed" || result["timers"] != "disabled" || result["transaction_authority"] != false {
 		t.Fatalf("result=%v err=%v", result, err)
 	}

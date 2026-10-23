@@ -155,6 +155,17 @@ func TestContainerStartStopAndLogsKeepTheRetiredGuards(t *testing.T) {
 		t.Fatalf("paper stop: %s %v", recoveryCanonical(value), err)
 	}
 	f.commandHook = nil
+	// The Owner's stop is recorded so heal and the watchdog leave Paper
+	// stopped; the Owner's start clears the record.
+	if !recoveryExists(ownerStoppedPath(f.cfg)) {
+		t.Fatal("the Owner's stop was not recorded")
+	}
+	if heal, err := c.Heal(ctx); err != nil || heal["reason"] != "owner_stopped" || f.count("docker restart") != 0 {
+		t.Fatalf("heal after the Owner's stop: %v %v", heal, err)
+	}
+	if value, err := c.ContainerStart(ctx, "paper"); err != nil || value["status"] != "started" || recoveryExists(ownerStoppedPath(f.cfg)) {
+		t.Fatalf("start after the Owner's stop: %s %v", recoveryCanonical(value), err)
+	}
 	f.cfg.Locks = &busyLocks{recoveryTestLocks: f.locks, busy: map[string]bool{"portfolio-runtime.lock": true}}
 	busy, err := NewController(f.cfg)
 	if err != nil {
@@ -646,6 +657,35 @@ func TestStatusWithoutAnActiveContextStillShowsTheHostAndStaysUnknown(t *testing
 	if _, ok := state["alerts_pending"]; !ok {
 		t.Fatalf("alerts missing: %s", recoveryCanonical(state))
 	}
+	// The Gate and the trading units are shown without a Program, so a
+	// missing Context never hides an enabled timer or a standing Gate.
+	if timers, ok := state["timers"].(recoveryUnits); !ok || len(timers) == 0 || state["gate_present"] != false {
+		t.Fatalf("timers or Gate missing: %s", recoveryCanonical(state))
+	}
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = c.Status(ctx); err != nil || state["gate_present"] != true || state["safe_for_resume"] != false {
+		t.Fatalf("gate: %s %v", recoveryCanonical(state), err)
+	}
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	// A docker that does not answer for the Live skeleton leaves it unknown,
+	// never reported as stopped.
+	base := c.cfg.Runner
+	c.cfg.Runner = recoveryTestRunner(func(ctx context.Context, cmd Command) (CommandResult, error) {
+		text := strings.Join(append([]string{cmd.Name}, cmd.Args...), " ")
+		if strings.HasPrefix(text, "docker inspect") && strings.HasSuffix(text, " aiql-live") || strings.HasPrefix(text, "docker ps -a --filter name=^/aiql-live$") {
+			return CommandResult{ExitCode: 1, Stderr: []byte("Cannot connect to the Docker daemon")}, nil
+		}
+		return base.Run(ctx, cmd)
+	})
+	host = c.hostStatus(ctx)
+	if live := recoveryMap(recoveryMap(host["containers"])["live"]); live["state"] != "unknown" || host["live_skeleton_stopped"] != false {
+		t.Fatalf("unanswered live inspect: %s", recoveryCanonical(host))
+	}
+	c.cfg.Runner = base
 	// A pending Runtime command still marks the terminal unknown.
 	if err := os.WriteFile(filepath.Join(c.recovery.host, "runtime-command.pending.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -678,6 +718,29 @@ func TestStageLiveFollowsTheHealthyPaperImageAndNeverStartsLive(t *testing.T) {
 	value, err = d.StageLive(ctx)
 	if err != nil || value["status"] != "live_skeleton_staged" || value["image"] != f.image || f.count("docker start aiql-live") != 0 || f.count("docker create --pull never --name aiql-live ") != 2 {
 		t.Fatalf("restage after bootstrap: value=%s err=%v", recoveryCanonical(value), err)
+	}
+	// A Live that once ran, or that left a SQLite sidecar or a chain record,
+	// and now has no database is refused: no fresh database may hide the loss.
+	f.containers["aiql-live"] = "exited"
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" {
+		t.Fatalf("live that ran: %v", err)
+	}
+	f.containers["aiql-live"] = "created"
+	sidecar := filepath.Join(f.cfg.Root, "live", "runtime", "runtime.sqlite3-wal")
+	if err := os.MkdirAll(filepath.Dir(sidecar), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sidecar, []byte("wal"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.StageLive(ctx); err == nil || PublicError(err, nil).Code != "paper_canonical_sqlite_missing" {
+		t.Fatalf("live with a sidecar: %v", err)
+	}
+	if err := os.Remove(sidecar); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("docker create --pull never --name aiql-live ") != 2 {
+		t.Fatalf("refused restagings created a skeleton: %v", f.calls)
 	}
 	// Paper must run the current image healthily, and no Recovery Gate may stand.
 	f.health = []string{"running starting"}

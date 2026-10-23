@@ -21,6 +21,19 @@ func (c *Controller) Status(ctx context.Context) (RecoveryResult, error) {
 		// and the alerts are still shown.
 		state = RecoveryResult{"status": "unknown", "reason": PublicError(err, nil).Code, "simulation": true, "live_effect": "none", "safe_for_resume": false}
 		c.recovery.projectRuntimeTerminal(state)
+		// The Gate and the trading units are read on their own, so a missing
+		// Program never hides an enabled timer or a standing Recovery Gate.
+		state["gate_present"] = recoveryExists(c.recovery.gate)
+		if timers, err := c.recovery.units(ctx, recoveryAllTimers()); err == nil {
+			state["timers"] = timers
+		} else {
+			state["timers"] = "unknown"
+		}
+		if services, err := c.recovery.units(ctx, recoveryServices); err == nil {
+			state["services"] = services
+		} else {
+			state["services"] = "unknown"
+		}
 	}
 	// Alerts waiting for the Owner are part of status whatever the Paper state.
 	pending, latest, alertsCode := alertSummary(c.cfg)

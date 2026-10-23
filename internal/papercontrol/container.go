@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 // The Paper, Live and Development containers are created here from the exact
@@ -56,10 +58,13 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 			return err
 		}
 	}
-	// An installed environment keeps its canonical database; the Live skeleton
-	// is never started, so it never has one and is restaged without it.
+	// An installed environment keeps its canonical database. The Live skeleton
+	// is never started, so it never has one: it is restaged without one only
+	// while it provably never ran (its container never started and no SQLite
+	// sidecar or chain record exists). A Live that once ran and lost its
+	// database is refused like Paper, so no fresh database hides the loss.
 	initialize := !recoveryExists(filepath.Join(base, "runtime", "runtime.sqlite3"))
-	if initialize && currentImage != "" && environment != "live" {
+	if initialize && currentImage != "" && (environment != "live" || !d.liveSkeletonNeverRan(ctx, name, filepath.Join(base, "runtime", "runtime.sqlite3"))) {
 		return fail("paper_canonical_sqlite_missing")
 	}
 	mounts := []string{}
@@ -157,8 +162,29 @@ func (d *Deployment) createContainer(ctx context.Context, environment, image str
 		if err := os.WriteFile(filepath.Join(d.deployments, "paper.host-broker-required"), nil, 0o644); err != nil {
 			return hold(fail("paper_container_start_failed"))
 		}
+		// A release that recreated and started Paper supersedes the Owner's
+		// earlier `stop paper`. A record that cannot be removed only keeps
+		// heal away, the safe direction.
+		_ = os.Remove(ownerStoppedPath(d.cfg))
 	}
 	return nil
+}
+
+// liveSkeletonNeverRan proves the Live skeleton never ran: its container
+// exists and docker reports it never started, and no SQLite sidecar or event
+// chain record lies beside the absent database. Anything else, including a
+// failed inspect, counts as having run.
+func (d *Deployment) liveSkeletonNeverRan(ctx context.Context, name, database string) bool {
+	started, err := hostRun(ctx, d.cfg, "paper_live_state_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.StartedAt}}", name)
+	if err != nil || string(started) != "0001-01-01T00:00:00Z" {
+		return false
+	}
+	for _, path := range []string{database + "-wal", database + "-shm", database + "-journal", opsruntime.ChainMarkPath(database), opsruntime.ChainInvalidPath(database)} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
 }
 
 // seedWorkspace copies the image's workspace into the environment's persistent
