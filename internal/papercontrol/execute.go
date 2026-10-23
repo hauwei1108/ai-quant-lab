@@ -255,6 +255,29 @@ func (c *Controller) Execute(ctx context.Context, args []string) (any, error) {
 		if count(1) && recoveryHas([]string{"premarket", "intraday", "session", "eod", "review"}, values[0]) {
 			return c.Alert(ctx, values[0])
 		}
+	case "install-host-broker":
+		if count(1) {
+			return c.hostBrokerCommand(ctx, values[0])
+		}
+	case "validate-shioaji":
+		if count(1) {
+			return c.shioajiValidationCommand(ctx, values[0])
+		}
+	case "bootstrap":
+		// The Owner's first install on a prepared host: `bootstrap <image>
+		// [<daily-context-path>]`. It refuses a host that already has a Paper.
+		if count(1) || count(2) {
+			initialContext := ""
+			if count(2) {
+				initialContext = values[1]
+			}
+			unlock, err := c.recovery.lock(ctx, "control.lock")
+			if err != nil {
+				return nil, err
+			}
+			defer unlock()
+			return Bootstrap(ctx, c.cfg, values[0], initialContext)
+		}
 	case "acknowledge-alerts":
 		if count(0) {
 			return c.AcknowledgeAlerts(ctx, "")

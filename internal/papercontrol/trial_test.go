@@ -70,6 +70,14 @@ func newTrialFixture(t *testing.T) *trialFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	previousInstall := hostBrokerInstall
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		if !recoveryExists(f.c.recovery.gate) || image != recoveryTestImage {
+			f.t.Fatal("safety setup lost Gate/image binding")
+		}
+		return map[string]any{}, nil
+	}
+	t.Cleanup(func() { hostBrokerInstall = previousInstall })
 	f.write(filepath.Join(root, "trial-plan.yaml"), raw)
 	f.write(filepath.Join(root, "deployments/paper.current"), []byte(recoveryTestImage))
 	f.write(f.c.recovery.contextPath, []byte("normal Context must survive"))
@@ -108,12 +116,6 @@ func (f *trialFixture) decision(phase string) []byte {
 }
 func (f *trialFixture) run(ctx context.Context, command Command) (CommandResult, error) {
 	f.calls = append(f.calls, command)
-	if command.Name == "/usr/local/bin/aiql-install-host-broker" {
-		if !recoveryExists(f.c.recovery.gate) || len(command.Args) != 1 || command.Args[0] != recoveryTestImage {
-			f.t.Fatal("safety setup lost Gate/image binding")
-		}
-		return CommandResult{}, nil
-	}
 	if command.Name == "systemctl" {
 		if len(command.Args) == 2 && command.Args[0] == "is-active" && command.Args[1] == "aiql-host-broker.service" {
 			return CommandResult{Stdout: []byte("active")}, nil

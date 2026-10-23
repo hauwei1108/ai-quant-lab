@@ -1,0 +1,230 @@
+package papercontrol
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+)
+
+// A bare Linux host becomes a Paper host in two Go steps, both run by the Owner
+// as root (decision 2026-10-22, choice 8). `bootstrap-host` prepares the
+// accounts and the directory layout the control bundle installer needs;
+// `bootstrap`, after `install-control`, turns one exact local image into the
+// running Paper container, the never-started Live skeleton and the pointers.
+// Trading timers stay disabled: `migrate-daily` and `activate-daily` enable
+// them as they always did.
+
+var hostPrivileged = func() bool { return os.Geteuid() == 0 }
+
+const (
+	runtimeGroup = "aiql-runtime"
+	brokerUser   = "aiql-broker"
+	brokerUID    = 10002
+)
+
+// BootstrapHost creates the aiql-runtime group (10001), the aiql-broker account
+// (10002) and the directory layout with its ownership. It is idempotent and
+// changes no container, unit, secret or pointer.
+func BootstrapHost(ctx context.Context, cfg Config) (map[string]any, error) {
+	if !hostPrivileged() {
+		return nil, fail("bootstrap_root_required")
+	}
+	for code, probe := range map[string][]string{
+		"bootstrap_docker_unavailable":  {"docker", "version", "--format", "{{.Server.Version}}"},
+		"bootstrap_systemd_unavailable": {"systemctl", "--version"},
+		"bootstrap_python_unavailable":  {"python3", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"},
+	} {
+		if _, err := hostRun(ctx, cfg, code, 30*time.Second, probe[0], probe[1:]...); err != nil {
+			return nil, err
+		}
+	}
+	accounts := []string{}
+	if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 30*time.Second, "getent", "group", runtimeGroup); err != nil {
+		if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 60*time.Second, "groupadd", "--gid", strconv.Itoa(runtimeImageUID), runtimeGroup); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, runtimeGroup)
+	}
+	if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 30*time.Second, "getent", "group", brokerUser); err != nil {
+		if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 60*time.Second, "groupadd", "--gid", strconv.Itoa(brokerUID), brokerUser); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, brokerUser+" group")
+	}
+	brokerHome := cfg.Configuration["broker_home"]
+	if brokerHome == "" {
+		brokerHome = "/var/lib/aiql-broker"
+	}
+	if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 30*time.Second, "id", brokerUser); err != nil {
+		if _, err := hostRun(ctx, cfg, "bootstrap_accounts_failed", 60*time.Second, "useradd", "--uid", strconv.Itoa(brokerUID), "--gid", brokerUser, "--groups", runtimeGroup, "--home-dir", brokerHome, "--shell", "/sbin/nologin", "--system", brokerUser); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, brokerUser+" user")
+	}
+	_, brokerGID, err := secretsLookup(brokerUser)
+	if err != nil {
+		return nil, fail("bootstrap_accounts_failed")
+	}
+	type directory struct {
+		path     string
+		mode     os.FileMode
+		uid, gid int
+	}
+	broker := newHostBroker(cfg)
+	directories := []directory{
+		{cfg.Root, 0o755, 0, 0},
+		{filepath.Join(cfg.Root, "deployments"), 0o700, 0, 0},
+		{cfg.StateDir, 0o710, 0, brokerGID},
+		{brokerHome, 0o700, brokerUID, brokerGID},
+		{broker.releases, 0o755, 0, 0},
+	}
+	for _, environment := range []string{"paper", "live", "development"} {
+		base := filepath.Join(cfg.Root, environment)
+		directories = append(directories, directory{base, 0o755, runtimeImageUID, runtimeImageUID}, directory{filepath.Join(base, "runtime"), 0o755, runtimeImageUID, runtimeImageUID}, directory{filepath.Join(base, "exports"), 0o755, runtimeImageUID, runtimeImageUID})
+		for _, name := range containerWorkspaceMounts {
+			directories = append(directories, directory{filepath.Join(base, "workspace", name), 0o755, runtimeImageUID, runtimeImageUID})
+		}
+	}
+	for _, item := range directories {
+		if info, err := os.Lstat(item.path); err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+			return nil, fail("bootstrap_directory_invalid")
+		}
+		if err := os.MkdirAll(item.path, item.mode); err != nil {
+			return nil, fail("bootstrap_directory_failed")
+		}
+		if err := os.Chmod(item.path, item.mode); err != nil {
+			return nil, fail("bootstrap_directory_failed")
+		}
+		if err := hostChown(item.path, item.uid, item.gid); err != nil {
+			return nil, fail("bootstrap_directory_failed")
+		}
+	}
+	// The gateway writes Paper workspace files as aiql-broker through the
+	// aiql-runtime group, exactly as it did on the previous host.
+	paper := filepath.Join(cfg.Root, "paper")
+	for _, step := range [][]string{{"chgrp", "-R", runtimeGroup, paper}, {"chmod", "-R", "g+rwX", paper}} {
+		if _, err := hostRun(ctx, cfg, "bootstrap_directory_failed", 2*time.Minute, step[0], step[1:]...); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"status": "host_prepared", "accounts_created": accounts, "directories": len(directories), "transaction_authority": false, "live_effect": "none"}, nil
+}
+
+// Bootstrap installs the first Paper runtime on a prepared host with an
+// installed control bundle: tmpfs secrets, the Host Broker from the image, the
+// Shioaji simulation validation, the Paper container (started), the Live
+// skeleton (created, never started), the pointers and, when given, the first
+// daily Context. A host that already has a Paper pointer or container is
+// refused: later images go through the release path.
+func Bootstrap(ctx context.Context, cfg Config, image, initialContext string) (map[string]any, error) {
+	if !hostPrivileged() {
+		return nil, fail("bootstrap_root_required")
+	}
+	if !recoveryImage.MatchString(image) {
+		return nil, fail("paper_image_invalid")
+	}
+	systemd := cfg.Configuration["systemd_dir"]
+	if systemd == "" {
+		systemd = "/etc/systemd/system"
+	}
+	if !recoveryExists(filepath.Join(systemd, hostBrokerUnit)) {
+		return nil, fail("bootstrap_control_not_installed")
+	}
+	d, err := NewDeployment(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if recoveryExists(filepath.Join(d.deployments, "paper.current")) {
+		return nil, fail("bootstrap_already_installed")
+	}
+	existing, err := hostRun(ctx, cfg, "paper_container_unknown", 30*time.Second, "docker", "ps", "-a", "--filter", "name=^/"+cfg.Paper+"$", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) != 0 {
+		return nil, fail("bootstrap_already_installed")
+	}
+	var contextRaw []byte
+	if initialContext != "" {
+		contextRaw, err = recoveryRead(initialContext, 128*1024)
+		if err != nil {
+			return nil, fail("bootstrap_context_invalid")
+		}
+		now := time.Now()
+		if cfg.Now != nil {
+			now = cfg.Now()
+		}
+		if err := bootstrapContextValid(contextRaw, image, now); err != nil {
+			return nil, err
+		}
+	}
+	secrets, err := RefreshSecrets(cfg)
+	if err != nil {
+		return nil, err
+	}
+	// The probe installs the Host Broker from the image and, with no prior
+	// release to restore, leaves it serving for the Paper container.
+	validation, err := validateShioaji(ctx, cfg, image, false)
+	if err != nil {
+		return nil, err
+	}
+	contextPath := filepath.Join(d.runtime, deploymentContexts[0])
+	contextState := "absent"
+	if contextRaw != nil {
+		if recoveryExists(contextPath) {
+			return nil, fail("bootstrap_already_installed")
+		}
+		if err := writeOwned(contextPath, contextRaw, 0o640, runtimeImageUID, runtimeImageUID); err != nil {
+			return nil, fail("bootstrap_context_invalid")
+		}
+		contextState = "installed"
+	}
+	if err := d.createContainer(ctx, "paper", image, false); err != nil {
+		return nil, err
+	}
+	if err := d.waitHealthy(ctx, "paper"); err != nil {
+		return nil, err
+	}
+	if err := d.createContainer(ctx, "live", image, false); err != nil {
+		return nil, err
+	}
+	state, err := hostRun(ctx, cfg, "paper_live_state_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.Status}}", "aiql-live")
+	if err != nil || !recoveryHas([]string{"created", "exited"}, string(state)) {
+		return nil, fail("paper_live_isolation_unknown")
+	}
+	return map[string]any{"status": "bootstrapped", "image": image, "paper_container": cfg.Paper, "live_skeleton": string(state), "shioaji_version": validation["shioaji_version"], "secrets": secrets["secrets"], "initial_context": contextState, "timers": "disabled", "transaction_authority": false, "live_effect": "none"}, nil
+}
+
+// bootstrapContextValid is the host's pre-flight of the first daily Context:
+// the structural checks the Runtime's own loader applies (schema, scope, the
+// exact image, the validity window), so an obviously wrong file never reaches
+// the container. The Repository bindings (decision, plan and roster digests)
+// are verified by the Runtime inside the container, which stays authoritative.
+// The Owner authors the file from the versioned Repository decision, never
+// this program.
+func bootstrapContextValid(raw []byte, image string, now time.Time) error {
+	if len(raw) == 0 || len(raw) > 128*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
+		return fail("bootstrap_context_invalid")
+	}
+	var value agentpaper.DailyRuntimeContext
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&value) != nil {
+		return fail("bootstrap_context_invalid")
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return fail("bootstrap_context_invalid")
+	}
+	if value.SchemaVersion != 1 || value.ContextID != "paper-daily-selection" || !repairIdent.MatchString(value.TaskID) || value.Mode != "paper" || value.Status != "active" || value.Product != "TMF" || value.ExecutionSession != "day" || value.MaximumTotalContracts != 1 || value.MaximumPlannedLossTWD != 4000 || !value.Simulation || value.LiveEffect != "none" || !repairIdent.MatchString(value.OperationalReleaseID) || value.ExactImageDigest != image || value.NotBefore.IsZero() || !value.NotBefore.Before(value.ExpiresAt) || !now.Before(value.ExpiresAt) {
+		return fail("bootstrap_context_invalid")
+	}
+	return nil
+}

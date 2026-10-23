@@ -98,6 +98,24 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		value, err := installer.InstallBundle(ctx, *bundle, *source)
 		return emit(value, err)
 	}
+	if len(args) > 0 && args[0] == "bootstrap-host" {
+		// Runs from the unpacked bundle before install-control, so the Owner's
+		// configuration file is named explicitly and only validated here.
+		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		source := flags.String("config", "", "")
+		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *source == "" {
+			return emit(nil, &papercontrol.Failure{Code: "install_arguments_invalid"})
+		}
+		configuration, err := papercontrol.ReadHostConfiguration(*source)
+		if err != nil {
+			return emit(nil, err)
+		}
+		cfg.Configuration = configuration
+		configureEvents(&cfg, out)
+		value, err := papercontrol.BootstrapHost(ctx, cfg)
+		return emit(value, err)
+	}
 	configuration, err := papercontrol.ReadHostConfiguration("/etc/aiql/host-control.conf")
 	if err != nil {
 		return emit(nil, err)

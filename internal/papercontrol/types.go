@@ -92,17 +92,28 @@ func (f *Failure) PublicDetails() map[string]any {
 			result[key] = value
 		}
 	}
-	// A failed secrets refresh says which file is missing: names and the two
-	// states only, never a value.
+	// A failed secrets refresh says which file is missing or invalid: names
+	// and the three states only, never a value.
 	if presence, ok := f.Details["secrets"].(map[string]any); ok {
 		public := map[string]any{}
 		for _, secret := range runtimeSecrets {
-			if state, ok := presence[secret.name].(string); ok && (state == "present" || state == "missing") {
+			if state, ok := presence[secret.name].(string); ok && recoveryHas([]string{"present", "missing", "invalid"}, state) {
 				public[secret.name] = state
 			}
 		}
 		if len(public) > 0 {
 			result["secrets"] = public
+		}
+	}
+	// A failed Shioaji validation names the probe stage, the Tool's fixed error
+	// code and the bare exception class; never the Tool's output.
+	if stage, ok := f.Details["validation_stage"].(string); ok && recoveryHas([]string{"broker", "market", "simulation"}, stage) {
+		result["validation_stage"] = stage
+		if code, ok := f.Details["validation_code"].(string); ok && publicCodePattern.MatchString(code) {
+			result["validation_code"] = code
+		}
+		if value, ok := f.Details["exception_type"].(string); ok && validationToken.MatchString(value) {
+			result["exception_type"] = value
 		}
 	}
 	if value, ok := f.Details["snapshot_error_code"].(string); ok && publicCodePattern.MatchString(value) {

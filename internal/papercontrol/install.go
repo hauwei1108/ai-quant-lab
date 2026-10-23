@@ -72,7 +72,7 @@ type installBuild struct {
 // it only ever runs at boot, and disabled again when a rollback removes it.
 const bootSecretsUnit = "aiql-boot-secrets.service"
 
-var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
+var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, hostBrokerUnit: "/etc/systemd/system/" + hostBrokerUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
 var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
@@ -771,9 +771,12 @@ func (i *Installer) rollback(ctx context.Context, intent installIntent) error {
 	// below. systemd refuses to enable, disable or start a unit whose file is
 	// gone, so any enablement or activity they gained (apply starts the
 	// infrastructure units on success, and a later known failure still rolls
-	// back) is undone while the staged files still exist.
+	// back) is undone while the staged files still exist. The Host Broker unit
+	// is the exception: the bundle ships its definition, but only
+	// install-host-broker and the watchdog's heal start or stop the Broker,
+	// and Status, Reconcile and a safety close need it up through a rollback.
 	for _, path := range installSorted(intent.Before) {
-		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") {
+		if before := intent.Before[path]; before.Present || !strings.HasPrefix(path, "/etc/systemd/system/") || filepath.Base(path) == hostBrokerUnit {
 			continue
 		}
 		if target, _ := i.target(path); recoveryExists(target) {

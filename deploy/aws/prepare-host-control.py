@@ -22,7 +22,7 @@ TRIAL_PLAN = "qualified-single-day-paper-trial-day-plan-1.0.0.yaml"
 FILES = ("aiql-host", BINARY, "aiql-paper-tools", "market_input_diagnostics.py",
          "paper_configuration.py", "paper_candidate.py", "historical_market.py",
          "paper_signal_evidence.py", "aiql-watchdog", "aiql-watchdog.service",
-         "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "aiql-boot-secrets.service",
+         "aiql-watchdog.timer", "aiql-daily-review.service", "aiql-daily-review.timer", "aiql-boot-secrets.service", "aiql-host-broker.service",
          DAILY_PLAN, TRIAL_PLAN, BUILD, "install-control")
 
 class CompiledBinary(NamedTuple):

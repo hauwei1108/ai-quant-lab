@@ -1,0 +1,35 @@
+[Unit]
+Description=AI Quant Lab host-native Shioaji Tool gateway
+# The gateway serves the Paper container over a Unix socket and holds the only
+# Shioaji session on the host. Its code is the exact Runtime image's copy under
+# /opt/aiql/host-broker/current, installed by `aiql-agent-paper install-host-broker`.
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aiql-broker
+Group=aiql-runtime
+SupplementaryGroups=aiql-broker
+WorkingDirectory=/opt/aiql/host-broker/current
+ExecStart=/usr/bin/python3 -B /opt/aiql/host-broker/current/gateway.py
+Environment=AIQL_BROKER_SOCKET=/run/aiql-broker/broker.sock
+Environment=AIQL_BROKER_SOCKET_GID=10001
+RuntimeDirectory=aiql-broker
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/paper /var/lib/aiql-broker
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

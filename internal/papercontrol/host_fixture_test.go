@@ -1,0 +1,318 @@
+package papercontrol
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// hostFixture fakes the Linux host the Go control plane drives: docker,
+// systemd, the account tools and the files the Owner places. Every seam that
+// needs root, /proc or a real unit is stubbed and recorded, so the tests pin
+// the exact commands and files the Owner's host will see.
+type hostFixture struct {
+	t                       *testing.T
+	root                    string
+	cfg                     Config
+	locks                   *recoveryTestLocks
+	now                     time.Time
+	calls                   []string
+	installs                []string
+	chowns                  []chownRecord
+	image, other            string
+	images                  map[string]string
+	imageMissing            bool
+	brokerActive, listening bool
+	privileged              bool
+	installFail, pipFails   bool
+	deaf                    bool
+	stops                   int
+	probes                  map[string]CommandResult
+	probeHook               func(stage string)
+	containers              map[string]string
+	health                  []string
+	psNames                 string
+	timersActive            bool
+	accounts                map[string]bool
+	brokerDir, socket       string
+	secretsDir, runtimeDir  string
+	systemd                 string
+}
+
+func newHostFixture(t *testing.T) *hostFixture {
+	t.Helper()
+	root := t.TempDir()
+	f := &hostFixture{t: t, root: root, locks: &recoveryTestLocks{held: map[string]int{}}, now: time.Date(2026, 10, 23, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*3600)), image: recoveryTestImage, other: "sha256:" + strings.Repeat("c", 64), privileged: true, containers: map[string]string{}, accounts: map[string]bool{}}
+	f.images = map[string]string{f.image: "runtime", f.other: "runtime"}
+	f.brokerDir = filepath.Join(root, "opt/aiql/host-broker")
+	f.socket = filepath.Join(root, "run/aiql-broker/broker.sock")
+	f.secretsDir = filepath.Join(root, "etc/aiql/secrets")
+	f.runtimeDir = filepath.Join(root, "run/aiql-secrets")
+	f.systemd = filepath.Join(root, "etc/systemd/system")
+	f.cfg = Config{Root: filepath.Join(root, "srv/aiql"), StateDir: filepath.Join(root, "var/lib/aiql-host"), Paper: "aiql-operational", Locks: f.locks, Runner: recoveryTestRunner(f.run), Now: func() time.Time { return f.now }, Sleep: func(context.Context, time.Duration) error { return nil }, ShareFile: func(string) error { return nil }, Configuration: map[string]string{"INVOCATION_ID": strings.Repeat("a", 32), "systemd_dir": f.systemd, "runtime_state_dir": filepath.Join(root, "var/lib/aiql"), "host_broker_dir": f.brokerDir, "broker_socket": f.socket, "secrets_runtime_dir": f.runtimeDir, "SECRETS_DIR": f.secretsDir, "broker_home": filepath.Join(root, "var/lib/aiql-broker")}}
+	for _, dir := range []string{f.secretsDir, f.runtimeDir, f.systemd, filepath.Join(f.cfg.Root, "deployments")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.probes = map[string]CommandResult{
+		// The Tool prints SDK chatter before its one envelope; the broker probe keeps it.
+		"broker":     {Stdout: append([]byte("Response Code: 0 | Event Code: 0 | Info: host '203.66.91.161:80' connected\n"), recoveryCanonical(recoveryObject{"schema_version": "1", "tool": "broker", "command": "capabilities", "status": "ok", "data": recoveryObject{"shioaji_version": "1.7.7", "futures_account_count": 1, "fetch_contract": false, "subscribe_trade": false, "ca_activated": false, "order_permission_exposed": false}})...)},
+		"market":     recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "market", "command": "contracts", "status": "ok", "data": recoveryObject{"sdk_version": "1.7.7", "read_only": true, "account_queries": false, "order_effect": "none", "contracts": []any{recoveryObject{"code": "TXF"}}}}),
+		"simulation": recoveryTestObject(recoveryObject{"schema_version": "1", "tool": "broker", "command": "simulation-instrument", "status": "ok", "data": recoveryObject{"product": "TMF", "simulation": true, "production_accessed": false, "read_only": true, "instrument": recoveryObject{"code": "TMFR1", "reference": 23000.5}}}),
+	}
+	previousListening, previousInstall, previousChown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup := hostBrokerListening, hostBrokerInstall, hostChown, hostSleep, hostPrivileged, secretsChown, secretsLookup
+	hostBrokerListening = func(string) bool { return f.listening }
+	hostBrokerInstall = func(ctx context.Context, cfg Config, image string) (map[string]any, error) {
+		f.installs = append(f.installs, image)
+		if f.installFail {
+			return nil, fail("host_broker_install_failed")
+		}
+		f.brokerActive, f.listening = true, true
+		return map[string]any{"status": "host_broker_installed", "image": image}, nil
+	}
+	hostChown = func(path string, uid, gid int) error {
+		f.chowns = append(f.chowns, chownRecord{path: path, uid: uid, gid: gid})
+		return nil
+	}
+	hostSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	hostPrivileged = func() bool { return f.privileged }
+	secretsChown = func(string, int, int) error { return nil }
+	secretsLookup = func(name string) (int, int, error) {
+		if name != "aiql-broker" {
+			return 0, 0, errors.New("unknown account")
+		}
+		return 10002, 10002, nil
+	}
+	t.Cleanup(func() {
+		hostBrokerListening, hostBrokerInstall, hostChown, hostSleep, hostPrivileged, secretsChown, secretsLookup = previousListening, previousInstall, previousChown, previousSleep, previousPrivileged, previousSecretsChown, previousLookup
+	})
+	return f
+}
+
+func (f *hostFixture) secret(name, value string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.secretsDir, name), []byte(value), 0o400); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// copy places a tmpfs copy as refresh-secrets would, without running it.
+func (f *hostFixture) copy(name, value string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.runtimeDir, name), []byte(value), 0o400); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *hostFixture) pointer(environment, image string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.cfg.Root, "deployments", environment+".current"), []byte(image+"\n"), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *hostFixture) unit() {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.systemd, hostBrokerUnit), []byte("[Unit]\nDescription=fixture\n"), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *hostFixture) find(prefix string) string {
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, prefix) {
+			return call
+		}
+	}
+	return ""
+}
+
+func (f *hostFixture) index(prefix string) int {
+	for i, call := range f.calls {
+		if strings.HasPrefix(call, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (f *hostFixture) count(prefix string) int {
+	n := 0
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *hostFixture) run(ctx context.Context, c Command) (CommandResult, error) {
+	text := strings.Join(append([]string{c.Name}, c.Args...), " ")
+	f.calls = append(f.calls, text)
+	out := func(s string) (CommandResult, error) { return CommandResult{Stdout: []byte(s)}, nil }
+	failed := func(code int) (CommandResult, error) {
+		return CommandResult{ExitCode: code, Stderr: []byte("PRIVATE_HOST_TRACE")}, nil
+	}
+	switch c.Name {
+	case "docker":
+		last := c.Args[len(c.Args)-1]
+		switch {
+		case c.Args[0] == "version":
+			return out("27.3.1")
+		case c.Args[0] == "image" && c.Args[1] == "inspect":
+			label, known := f.images[last]
+			if f.imageMissing || !known {
+				return failed(1)
+			}
+			if decisionArg(c.Args, "--format") != "" {
+				return out(label + "\n")
+			}
+			return out("[]")
+		case c.Args[0] == "ps":
+			return out(f.psNames)
+		case c.Args[0] == "run":
+			stage := strings.TrimSuffix(strings.TrimPrefix(decisionArg(c.Args, "--name"), "aiql-shioaji-"), "-validation")
+			if f.probeHook != nil {
+				f.probeHook(stage)
+			}
+			result, known := f.probes[stage]
+			if !known {
+				f.t.Fatal("unexpected probe", text)
+			}
+			return result, nil
+		case c.Args[0] == "rm" || c.Args[0] == "stop" || c.Args[0] == "exec":
+			return out("")
+		case c.Args[0] == "start":
+			f.containers[last] = "running"
+			return out("")
+		case c.Args[0] == "create":
+			name := decisionArg(c.Args, "--name")
+			if !strings.HasPrefix(name, "aiql-seed-") && !strings.HasPrefix(name, "aiql-host-broker-extract-") {
+				f.containers[name] = "created"
+			}
+			return out("0123456789abcdef")
+		case c.Args[0] == "cp":
+			return f.copyFromImage(c.Args[1], c.Args[2])
+		case c.Args[0] == "inspect":
+			format := decisionArg(c.Args, "--format")
+			switch {
+			case strings.Contains(format, "{{.Image}}"):
+				return out("running|healthy|" + deploymentPointer(f.cfg, "paper"))
+			case strings.Contains(format, "{{if .State.Health}}"):
+				if len(f.health) > 0 {
+					state := f.health[0]
+					f.health = f.health[1:]
+					return out(state)
+				}
+				return out("running healthy")
+			default:
+				if state := f.containers[last]; state != "" {
+					return out(state)
+				}
+				return out("created")
+			}
+		}
+	case "systemctl":
+		switch c.Args[0] {
+		case "--version":
+			return out("systemd 255")
+		case "is-active":
+			if f.brokerActive {
+				return out("active")
+			}
+			return CommandResult{ExitCode: 3, Stdout: []byte("inactive")}, nil
+		case "daemon-reload", "enable":
+			return out("")
+		case "restart":
+			f.brokerActive = true
+			f.listening = !f.deaf
+			return out("")
+		case "stop":
+			f.stops++
+			f.brokerActive, f.listening = false, false
+			return out("")
+		case "show":
+			blocks := []string{}
+			for _, unit := range c.Args[1 : len(c.Args)-1] {
+				state, file := "inactive", "disabled"
+				if strings.HasSuffix(unit, ".timer") && f.timersActive {
+					state, file = "active", "enabled"
+				}
+				blocks = append(blocks, "Id="+unit+"\nLoadState=loaded\nUnitFileState="+file+"\nActiveState="+state+"\nJob=0\nInvocationID=")
+			}
+			return out(strings.Join(blocks, "\n\n"))
+		}
+	case "readlink":
+		return out(filepath.Join(f.brokerDir, "releases", strings.TrimPrefix(deploymentPointer(f.cfg, "paper"), "sha256:")))
+	case "python3":
+		if c.Args[0] == "-m" && c.Args[1] == "venv" {
+			if err := os.MkdirAll(filepath.Join(c.Args[2], "bin"), 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(c.Args[2], "bin", "pip"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		return out("")
+	case "chown", "chgrp", "chmod":
+		return out("")
+	case "groupadd":
+		f.accounts[last(c.Args)] = true
+		return out("")
+	case "useradd":
+		f.accounts["user:"+last(c.Args)] = true
+		return out("")
+	case "getent":
+		if f.accounts[c.Args[1]] {
+			return out(c.Args[1] + ":x:10001:")
+		}
+		return CommandResult{ExitCode: 2}, nil
+	case "id":
+		if f.accounts["user:"+c.Args[0]] {
+			return out("uid=10002(aiql-broker)")
+		}
+		return CommandResult{ExitCode: 1}, nil
+	}
+	if strings.HasSuffix(c.Name, "/venv/bin/pip") {
+		if f.pipFails {
+			return failed(1)
+		}
+		return out("")
+	}
+	f.t.Fatal("unexpected host command", text)
+	return CommandResult{}, nil
+}
+
+func last(args []string) string { return args[len(args)-1] }
+
+// copyFromImage materializes what `docker cp` would copy out of the image.
+func (f *hostFixture) copyFromImage(source, target string) (CommandResult, error) {
+	f.t.Helper()
+	write := func(relative, content string) {
+		path := filepath.Join(strings.TrimSuffix(target, "/"), relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	switch {
+	case strings.HasSuffix(source, ":/opt/aiql/host-broker/."):
+		write("gateway.py", "#!/usr/bin/python3\n")
+		write("requirements.txt", "shioaji==1.7.7\n")
+		write("wheelhouse/shioaji-1.7.7-cp37-abi3-manylinux_2_17_x86_64.whl", "wheel")
+	case strings.HasSuffix(source, ":/opt/aiql/workspace/automation/."):
+		write("selector/paper-selector-2.0.0.json", `{"paper_selector_schema_version":1,"version":"2.0.0"}`+"\n")
+	default:
+		if err := os.MkdirAll(strings.TrimSuffix(target, "/"), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return CommandResult{}, nil
+}

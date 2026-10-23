@@ -2,7 +2,6 @@ package papercontrol
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -95,11 +94,12 @@ func (c *Controller) ensureSafetyBroker(ctx context.Context) error {
 	if !recoveryImage.MatchString(image) {
 		return fail("paper_image_invalid")
 	}
-	state, activeErr := c.recovery.command(ctx, []string{"systemctl", "is-active", "aiql-host-broker.service"}, "broker_unavailable", 2*time.Second)
-	socket, socketErr := os.Stat("/run/aiql-broker/broker.sock")
-	if activeErr != nil || string(state) != "active" || socketErr != nil || socket.Mode()&os.ModeSocket == 0 {
-		if _, err = c.recovery.command(ctx, []string{"/usr/local/bin/aiql-install-host-broker", image}, "broker_setup_failed", 20*time.Second); err != nil {
-			return err
+	state, activeErr := c.recovery.command(ctx, []string{"systemctl", "is-active", hostBrokerUnit}, "broker_unavailable", 2*time.Second)
+	if activeErr != nil || string(state) != "active" || !hostBrokerListening(newHostBroker(c.cfg).socket) {
+		// The Go installer reuses the extracted release of the current image and
+		// restarts the unit until its socket listens: a bounded setup, never a pull.
+		if _, err = hostBrokerInstall(ctx, c.cfg, image); err != nil {
+			return fail("broker_setup_failed")
 		}
 	}
 	probe := func() error {

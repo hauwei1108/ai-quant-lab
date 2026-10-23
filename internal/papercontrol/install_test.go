@@ -638,3 +638,29 @@ func TestInstallCleanupCrashAfterCommitDoesNotRollbackVerifiedNewBinary(t *testi
 		t.Fatal(result, err)
 	}
 }
+
+// The first bundle that ships aiql-host-broker.service meets a host whose Broker
+// unit the installer never wrote. A rollback removes the shipped file like any
+// unit this install introduced, but it must never disable or stop the Broker:
+// only install-host-broker and heal own that lifecycle, and Status, Reconcile
+// and a safety close need the Broker up through the rollback.
+func TestInstallRollbackNeverStopsTheHostBroker(t *testing.T) {
+	p := newInstallFixture(t)
+	broker, _ := p.i.target("/etc/systemd/system/" + hostBrokerUnit)
+	if recoveryExists(broker) {
+		t.Fatal("fixture host already had the Broker unit")
+	}
+	p.states[repairReview] = map[string]string{"UnitFileState": "enabled", "ActiveState": "active"}
+	p.startFailure = repairReview
+	result, err := p.i.InstallBundle(context.Background(), p.bundle, p.config)
+	recoveryWantCode(t, err, "install_timer_restore_failed")
+	if result.Status != "install_failed" || !result.OriginalRestored || result.RecoveryRequired {
+		t.Fatalf("result=%+v", result)
+	}
+	if calls := p.systemctlCalls(hostBrokerUnit); len(calls) != 0 {
+		t.Fatalf("the rollback touched the Host Broker: %v", calls)
+	}
+	if recoveryExists(broker) {
+		t.Fatal("shipped Broker unit file survived the rollback")
+	}
+}

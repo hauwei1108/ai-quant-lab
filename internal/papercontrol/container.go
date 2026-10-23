@@ -1,0 +1,281 @@
+package papercontrol
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+// The Paper, Live and Development containers are created here from the exact
+// local image (the Go owner of deploy_container in the bash host). Only the
+// Paper container is started; Live stays a never-started skeleton and
+// Development is started by its own callers. Nothing is pulled.
+
+var containerWorkspaceMounts = []string{"data", "risk", "execution", "broker", "automation", "qa"}
+
+func containerName(cfg Config, environment string) (string, error) {
+	switch environment {
+	case "paper":
+		return cfg.Paper, nil
+	case "live", "development":
+		return "aiql-" + environment, nil
+	}
+	return "", fail("paper_environment_invalid")
+}
+
+// createContainer rebuilds one environment's container from the exact image,
+// writes the image pointer and, for Paper, starts the container. The caller
+// owns the authorization (a release intent, or the bootstrap of an empty host).
+func (d *Deployment) createContainer(ctx context.Context, environment, image string, configurationOnly bool) error {
+	name, err := containerName(d.cfg, environment)
+	if err != nil {
+		return err
+	}
+	if !recoveryImage.MatchString(image) {
+		return fail("paper_image_invalid")
+	}
+	base := filepath.Join(d.cfg.Root, environment)
+	current := filepath.Join(d.deployments, environment+".current")
+	currentImage := deploymentPointer(d.cfg, environment)
+	broker := newHostBroker(d.cfg)
+	secretsDir := secretsRuntimeDirectory(d.cfg)
+	if configurationOnly {
+		if environment != "paper" || currentImage != image || !broker.active(ctx) {
+			return fail("paper_configuration_apply_failed")
+		}
+	} else {
+		if _, err := hostRun(ctx, d.cfg, "paper_image_missing", 30*time.Second, "docker", "image", "inspect", image); err != nil {
+			return err
+		}
+		if err := d.seedWorkspace(ctx, environment, image); err != nil {
+			return err
+		}
+	}
+	initialize := !recoveryExists(filepath.Join(base, "runtime", "runtime.sqlite3"))
+	if initialize && currentImage != "" {
+		return fail("paper_canonical_sqlite_missing")
+	}
+	mounts := []string{}
+	finmind := filepath.Join(secretsDir, "FINMIND_TOKEN")
+	if configurationOnly {
+		snapshot, err := recoveryRead(filepath.Join(d.cfg.StateDir, "paper-switch.pending.json"), 1024*1024)
+		if err != nil {
+			return fail("paper_configuration_apply_failed")
+		}
+		saved, err := recoveryJSON(snapshot)
+		mounted, ok := saved["finmind_mounted"].(bool)
+		if err != nil || !ok {
+			return fail("paper_configuration_apply_failed")
+		}
+		if mounted {
+			if info, err := os.Lstat(finmind); err != nil || !info.Mode().IsRegular() {
+				return fail("paper_configuration_apply_failed")
+			}
+			mounts = append(mounts, "--mount", "type=bind,source="+finmind+",target=/run/secrets/FINMIND_TOKEN,readonly")
+		}
+	} else if info, err := os.Lstat(finmind); environment != "live" && err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		mounts = append(mounts, "--mount", "type=bind,source="+finmind+",target=/run/secrets/FINMIND_TOKEN,readonly")
+	}
+	containerEnvironment, restart, memory := environment, "no", "1200m"
+	switch environment {
+	case "paper":
+		containerEnvironment, restart, memory = "operational", "unless-stopped", "512m"
+		if !configurationOnly {
+			if err := requireShioajiCopies(d.cfg); err != nil {
+				return err
+			}
+			if _, err := hostBrokerInstall(ctx, d.cfg, image); err != nil {
+				return err
+			}
+		}
+		mounts = append(mounts, "--mount", "type=bind,source="+filepath.Dir(broker.socket)+",target=/run/aiql-broker,readonly")
+		selectorMount, err := d.selectorMount(base)
+		if err != nil {
+			return err
+		}
+		mounts = append(mounts, selectorMount...)
+		configuration, err := d.paperConfigurationMounts()
+		if err != nil {
+			return err
+		}
+		for _, mount := range configuration {
+			mounts = append(mounts, "--mount", "type=bind,source="+mount.Source+",target="+mount.Target+",readonly")
+		}
+	case "live":
+		restart, memory = "no", "512m"
+	}
+	if currentImage != "" && currentImage != image {
+		if err := writePointer(filepath.Join(d.deployments, environment+".previous"), currentImage); err != nil {
+			return err
+		}
+	}
+	if err := writePointer(current, image); err != nil {
+		return err
+	}
+	if environment == "paper" {
+		_, _ = hostRun(ctx, d.cfg, "paper_container_stop_failed", 60*time.Second, "docker", "stop", "-t", "20", name)
+	}
+	_, _ = hostRun(ctx, d.cfg, "paper_container_remove_failed", 60*time.Second, "docker", "rm", "-f", name)
+	args := []string{"create", "--name", name, "--restart", restart, "--memory", memory, "--cpus", "1.5",
+		"--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
+		"--log-driver", "journald", "--log-opt", "tag=aiql-" + environment,
+		"--env", "AIQL_ENVIRONMENT=" + containerEnvironment,
+		"--env", "AIQL_INITIALIZE_DB=" + strconv.FormatBool(initialize),
+		"--env", "AIQL_IMAGE_DIGEST=" + image,
+		"--env", "AIQL_TRANSACTION_AUTHORITY=false",
+		"--env", "AIQL_LIVE_EFFECT=none",
+		"--mount", "type=bind,source=" + filepath.Join(base, "runtime") + ",target=/var/lib/aiql"}
+	for _, dir := range containerWorkspaceMounts {
+		args = append(args, "--mount", "type=bind,source="+filepath.Join(base, "workspace", dir)+",target=/opt/aiql/workspace/"+dir)
+	}
+	args = append(args, "--mount", "type=bind,source="+filepath.Join(base, "exports")+",target=/opt/aiql/workspace/exports")
+	args = append(args, mounts...)
+	args = append(args, image)
+	if _, err := hostRun(ctx, d.cfg, "paper_container_create_failed", 2*time.Minute, "docker", args...); err != nil {
+		return err
+	}
+	if environment == "paper" {
+		if _, err := hostRun(ctx, d.cfg, "paper_container_start_failed", 2*time.Minute, "docker", "start", name); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(d.deployments, "paper.host-broker-required"), nil, 0o644); err != nil {
+			return fail("paper_container_start_failed")
+		}
+	}
+	return nil
+}
+
+// seedWorkspace copies the image's workspace into the environment's persistent
+// workspace: the state directories once, the Repository automation and QA
+// definitions on every release (they are immutable release inputs), keeping
+// runtime-only children such as the agent-paper inbox.
+func (d *Deployment) seedWorkspace(ctx context.Context, environment, image string) error {
+	base := filepath.Join(d.cfg.Root, environment)
+	seed := "aiql-seed-" + environment
+	_, _ = hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 30*time.Second, "docker", "rm", "-f", seed)
+	if _, err := hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 60*time.Second, "docker", "create", "--name", seed, image, "true"); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 30*time.Second, "docker", "rm", "-f", seed)
+	}()
+	marker := filepath.Join(base, "workspace", ".seeded-from-image")
+	if !recoveryExists(marker) {
+		for _, dir := range []string{"risk", "execution", "broker", "automation"} {
+			target := filepath.Join(base, "workspace", dir)
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return fail("paper_workspace_seed_failed")
+			}
+			_, _ = hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 2*time.Minute, "docker", "cp", seed+":/opt/aiql/workspace/"+dir+"/.", target+"/")
+		}
+		if err := os.WriteFile(marker, nil, 0o644); err != nil {
+			return fail("paper_workspace_seed_failed")
+		}
+	}
+	for _, dir := range []string{"automation", "qa"} {
+		target := filepath.Join(base, "workspace", dir)
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			return fail("paper_workspace_seed_failed")
+		}
+		_, err := hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 2*time.Minute, "docker", "cp", seed+":/opt/aiql/workspace/"+dir+"/.", target+"/")
+		if err != nil && dir == "automation" {
+			return err
+		}
+	}
+	if _, err := hostRun(ctx, d.cfg, "paper_workspace_seed_failed", 2*time.Minute, "chown", "-R", "10001:10001", filepath.Join(base, "workspace")); err != nil {
+		return err
+	}
+	return nil
+}
+
+// selectorMount publishes the Repository selector once and mounts it read-only
+// for Paper; an existing selector directory must hold a selector.
+func (d *Deployment) selectorMount(base string) ([]string, error) {
+	directory := filepath.Join(d.cfg.Root, "paper-selector")
+	current := filepath.Join(directory, "current.json")
+	source := filepath.Join(base, "workspace", "automation", "selector", "paper-selector-2.0.0.json")
+	if info, err := os.Lstat(source); err == nil && info.Mode().IsRegular() && !recoveryExists(current) {
+		raw, err := recoveryRead(source, 1024*1024)
+		if err != nil {
+			return nil, fail("paper_selector_binding_invalid")
+		}
+		if err := os.MkdirAll(directory, 0o750); err != nil {
+			return nil, fail("paper_selector_binding_invalid")
+		}
+		if err := hostChown(directory, 0, runtimeImageUID); err != nil {
+			return nil, fail("paper_selector_binding_invalid")
+		}
+		if err := writeOwned(current, raw, 0o440, 0, runtimeImageUID); err != nil {
+			return nil, fail("paper_selector_binding_invalid")
+		}
+	}
+	if !recoveryExists(directory) {
+		return nil, nil
+	}
+	if info, err := os.Lstat(current); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, fail("paper_selector_binding_invalid")
+	}
+	return []string{"--mount", "type=bind,source=" + directory + ",target=/opt/aiql/.paper-selector,readonly"}, nil
+}
+
+// paperConfigurationMounts derives the read-only configuration mounts from the
+// configuration pointer and its candidate, the same way the release path
+// verifies a running container.
+func (d *Deployment) paperConfigurationMounts() ([]deploymentMount, error) {
+	info, err := os.Lstat(d.pointer)
+	if err != nil {
+		return nil, nil
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fail("paper_configuration_pointer_invalid")
+	}
+	raw, err := deploymentRead(d.pointer, 128*1024)
+	if err != nil {
+		return nil, err
+	}
+	pointer, err := recoveryJSON(raw)
+	candidate := recoveryString(pointer, "candidate")
+	if err != nil || !deploymentCandidatePattern.MatchString(candidate) || !recoverySHA.MatchString(recoveryString(pointer, "request_sha256")) {
+		return nil, fail("paper_configuration_pointer_invalid")
+	}
+	directory := filepath.Join(d.candidates, filepath.FromSlash(candidate))
+	request, err := deploymentRead(filepath.Join(directory, "request.json"), 128*1024)
+	if err != nil || recoveryHash(request) != pointer["request_sha256"] {
+		return nil, fail("paper_configuration_pointer_changed")
+	}
+	return d.configurationMounts(directory)
+}
+
+// waitHealthy waits (two minutes, bounded) until the container reports a
+// healthy running state and, for Paper, the Host Broker listens.
+func (d *Deployment) waitHealthy(ctx context.Context, environment string) error {
+	name, err := containerName(d.cfg, environment)
+	if err != nil {
+		return err
+	}
+	broker := newHostBroker(d.cfg)
+	for attempt := 0; attempt < 24; attempt++ {
+		state, err := hostRun(ctx, d.cfg, "paper_container_unknown", 30*time.Second, "docker", "inspect", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", name)
+		if err == nil && string(state) == "running healthy" && (environment != "paper" || broker.active(ctx)) {
+			return nil
+		}
+		if err := hostSleep(ctx, 5*time.Second); err != nil {
+			break
+		}
+	}
+	return fail("paper_container_unhealthy")
+}
+
+func writePointer(path, image string) error {
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, []byte(image+"\n"), 0o644); err != nil {
+		return fail("paper_pointer_write_failed")
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return fail("paper_pointer_write_failed")
+	}
+	return nil
+}
