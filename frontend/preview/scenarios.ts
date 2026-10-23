@@ -2,7 +2,7 @@
 import fixture from "../contract/dashboard-read-model-v2.json" with { type: "json" };
 import type { DailyResearchReview, HistoricalDayResponse, HistoricalTrade, TimelineEvent } from "../src/types";
 import { buildHistory, heldPosition, laneEvents, library, marksOn, ordersOn, selectionFor, sessionEvidence, strategies, tradeRow, trials, type Held, type History, type Outcome } from "./history";
-import { degradedPortfolio, stoppedStatus, unknownDay } from "./degraded";
+import { degraded, stoppedStatus, unknownDay } from "./degraded";
 import { at, holdingMarks, iso, previewToday } from "./market";
 import { createWorld, expectedStages, type DayRecord, type World, type WorldOptions } from "./world";
 
@@ -30,7 +30,7 @@ export function scenarioWorld(scenario: Scenario): World {
     const today = kind === "holding" ? holdingToday(history, now) : fixtureToday(kind, history, now);
     today.day.latest_review = today.day.review ?? history.latestReview;
     const options: Partial<WorldOptions> = scenario === "unknown-day" ? unknownDay(history)
-      : scenario === "degraded" ? { portfolio: degradedPortfolio }
+      : scenario === "degraded" ? degraded(today)
       : scenario === "stopped" ? { portfolio: { status: stoppedStatus(null) } }
       : scenario === "stopped-cache" ? { portfolio: { status: stoppedStatus(scenarioWorld("holding").status().commands.items) } }
       : {};

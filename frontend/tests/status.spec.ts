@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { assertHistoricalPerformanceResponse, assertHistoricalTradesResponse, assertLogsResponse, assertPortfolioEquityResponse, assertPortfolioPositionsResponse, assertStatusResponse } from "../src/contract";
+import { scenarioWorld } from "../preview/scenarios";
 import { expect, test } from "./support";
 
 // The Phase 2a routes in the preview, and the shell's trading day: it is the server's
@@ -56,6 +57,36 @@ test("the degraded and unknown-day previews pass their contract checks with thei
   expect([logs.scan_truncated, logs.mode_mismatch_rows]).toEqual([true, 3]);
   expect(logs.rows.filter((row: { row_status: string }) => row.row_status === "invalid")).toHaveLength(1);
   expect(new Set(logs.rows.map((row: { details_status: string }) => row.details_status))).toEqual(new Set(["allowlisted", "omitted_size", "invalid_json", "none"]));
+});
+
+// The preview's account and equity line share one base, the ledger's net realized, whatever
+// the day classes and the window (portfolio_positions.go, portfolio_equity.go).
+test("the preview account's verified equity is the end of its ledger equity line, which an unknown day does not stop", () => {
+  for (const scenario of ["cash", "completed", "loss", "unknown-day", "holding"] as const) {
+    const world = scenarioWorld(scenario);
+    const account = world.positions().account;
+    for (const range of ["all", "7d", "today"]) {
+      const summary = world.equity({ range }, 500).summary;
+      expect([summary.end_equity_twd, summary.end_status], scenario + " " + range).toEqual([account.verified_equity_twd, "current"]);
+    }
+    if (scenario !== "holding") expect(account.verified_equity_twd! - account.model_capital_twd, scenario).toBe(account.realized_pnl_twd);
+  }
+  expect(scenarioWorld("unknown-day").equity({ range: "all" }, 500).summary.end_at).toBe("2026-08-26T13:46:00+08:00");
+  // A past window that ends while a lot is held has no value for its end.
+  const held = scenarioWorld("holding").equity({ range: "custom", from: "2026-08-21", to: "2026-08-24" }, 500);
+  expect([held.summary.end_status, held.summary.current_drawdown_twd, held.points.at(-1)!.kind]).toEqual(["stale", null, "gap"]);
+});
+
+test("the degraded preview withholds the pending close's mark on every route and names the snapshot its equity ends at", () => {
+  const world = scenarioWorld("degraded");
+  const day = world.day("2026-08-26");
+  const { account } = world.positions();
+  for (const position of [day.today.position, day.position.position, day.session.position]) {
+    expect(position).toMatchObject({ unrealized_pnl_twd: null, verified: false, mark_reason: "pending_order", mark_captured_at: account.captured_at, mark_basis: "account_snapshot" });
+  }
+  expect([day.pnl.current_unrealized_pnl_twd, day.pnl.cumulative_pnl_twd, world.performance({ range: "all" }).metrics.current_unrealized_pnl_twd]).toEqual([null, null, null]);
+  const { summary } = world.equity({ range: "all" }, 500);
+  expect([summary.end_at, summary.end_equity_twd, summary.end_status]).toEqual([account.captured_at, account.verified_equity_twd, "stale"]);
 });
 
 test("a stopped service answers only its status, from the cache when it still holds the Operation Log", async ({ request }) => {

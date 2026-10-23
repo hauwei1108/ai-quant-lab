@@ -3,17 +3,18 @@ import { fileURLToPath } from "node:url";
 import { afterFirstUnknown, binLabel, binRange, binWidth, bucketKey, countedTrades, dayKind, histogramBins, pnlBuckets, strategyKey, strategyStats, weekStart, type BucketContext } from "../src/charts/aggregate";
 import { recordedDays } from "../src/charts/options/pnl-trend";
 import { assertHistoricalPerformanceResponse, assertHistoricalTradesResponse } from "../src/contract";
-import { formatTime } from "../src/format";
+import { codeLabel, dataStatusLabel, dayEvidenceLabel, formatDigest, formatDuration, formatPercent, formatPercentValue, formatTime, laneLabel } from "../src/format";
 import { markReasonText, markTimeNote, type MarkBasis } from "../src/mark-reason";
-import type { DayEvidence, HistoricalPerformanceResponse, HistoricalTrade, HistoricalTradesResponse, LogRow, LogsResponse, PerformancePoint, StatusCommand, StatusResponse } from "../src/types";
+import type { APIDataStatus, DayEvidence, HistoricalPerformanceResponse, HistoricalTrade, HistoricalTradesResponse, LogRow, LogsResponse, PerformancePoint, StatusCommand, StatusResponse } from "../src/types";
 import { mergeLogPages } from "../src/workspace/log-pages";
+import { apiStatus } from "../src/workspace/page-primitives";
 import { pickRuntimeCommand, runtimeSummary } from "../src/workspace/runtime-status";
 import { random } from "../preview/market";
 import { scenarioWorld } from "../preview/scenarios";
 import { expect, test } from "./support";
 
-// The pure aggregation behind the performance and strategies pages, the Logs paging and
-// the Runtime summary: no page is opened.
+// The pure aggregation behind the performance and strategies pages, the Logs paging, the
+// Runtime summary and the shared formatters: no page is opened.
 
 // The Go server's /history/performance?range=all and /history/trades?range=all&limit=500
 // on a ledger fixture (internal/dashboard/client_aggregate_golden_test.go).
@@ -360,4 +361,53 @@ test("a withheld mark names its reason and the kind and time of its evidence; a 
       expect(markTimeNote(time, basis)).toBe(time && basis ? mark : null);
     }
   }
+});
+
+test("dayEvidenceLabel words every day class, a proven day without its net, and a known day after the first unknown one", () => {
+  const firstUnknown = "2026-08-12";
+  expect([
+    dayEvidenceLabel(point("2026-08-03", "closed", 340), firstUnknown), dayEvidenceLabel(point("2026-08-04", "idle_flat", 0), firstUnknown),
+    dayEvidenceLabel(point("2026-08-05", "proven_without_marker", -360), firstUnknown), dayEvidenceLabel(point("2026-08-26", "in_progress"), firstUnknown),
+    dayEvidenceLabel(point("2026-08-12", "unknown"), firstUnknown), dayEvidenceLabel(point("2026-07-06", "pre_ledger"), firstUnknown),
+    dayEvidenceLabel(point("2026-08-31", "future"), firstUnknown),
+  ]).toEqual(["已結算", "帳本證明空手", "無標記已證明", "進行中", "未知（交易日未結算）", "帳本前", "尚未到來"]);
+  // The cascade marks only known days after the first unknown one.
+  expect(dayEvidenceLabel(point("2026-08-13", "closed", 120, { data_status: "partial" }), firstUnknown)).toBe("已結算 · 第一個未知日之後");
+  expect(dayEvidenceLabel(point("2026-08-14", "idle_flat", 0, { data_status: "partial" }), firstUnknown)).toBe("帳本證明空手 · 第一個未知日之後");
+  expect(dayEvidenceLabel(point("2026-08-14", "unknown"), firstUnknown)).toBe("未知（交易日未結算）");
+  expect(dayEvidenceLabel(point("2026-08-26", "in_progress"), firstUnknown)).toBe("進行中");
+  // A proven day without its net is not shown as proven, after the cascade either.
+  expect(dayEvidenceLabel(point("2026-08-10", "closed", null), null)).toBe("未知（沒有淨損益）");
+  expect(dayEvidenceLabel(point("2026-08-13", "proven_without_marker", null), firstUnknown)).toBe("未知（沒有淨損益）");
+  // Every reason performance_days.go names has its words; an unnamed one stays a code.
+  for (const reason of ["day_not_closed", "non_portfolio_trading_evidence", "exit_attribution_conflict", "ledger_untrusted", "portfolio_ledger_unavailable", "mode_has_no_portfolio_ledger", "calendar_unavailable"]) {
+    expect(dayEvidenceLabel(point("2026-08-12", "unknown", null, { unknown_reason: reason }), firstUnknown)).toBe("未知（" + codeLabel(reason) + "）");
+    expect(codeLabel(reason)).not.toContain("_");
+  }
+  expect(dayEvidenceLabel(point("2026-08-12", "unknown", null, { unknown_reason: null }), firstUnknown)).toBe("未知（原因不明）");
+  expect(dayEvidenceLabel(point("2026-08-12", "unknown", null, { unknown_reason: "new_reason" }), firstUnknown)).toBe("未知（new_reason）");
+});
+
+test("percent values are not multiplied, digests and durations are shortened or —, and lanes have words", () => {
+  // The equity *_pct are already percents (0.39 is 0.39%); win_rate is a fraction.
+  expect([formatPercentValue(0.39), formatPercentValue(0.399), formatPercent(0.39), formatPercentValue(1.25, true), formatPercentValue(-0.5, true), formatPercentValue(0, true), formatPercentValue(null)])
+    .toEqual(["0.39%", "0.4%", "39%", "+1.25%", "-0.5%", "0%", "—"]);
+  const digest = "sha256:" + "0123456789abcdef".repeat(4);
+  expect(formatDigest(digest)).toBe("sha256:0123456789ab…");
+  for (const malformed of [null, undefined, "", "0123456789abcdef".repeat(4), "sha256:" + "0123456789ABCDEF".repeat(4), "sha256:abc", digest + "0", "sha1:" + "0123456789abcdef".repeat(4)]) {
+    expect(formatDigest(malformed)).toBe("—");
+  }
+  expect([formatDuration(850), formatDuration(0), formatDuration(1000), formatDuration(1200), formatDuration(null), formatDuration(-1), formatDuration(Number.NaN)])
+    .toEqual(["850 毫秒", "0 毫秒", "1 秒", "1.2 秒", "—", "—", "—"]);
+  expect([laneLabel("day"), laneLabel("multi_day"), laneLabel(null), laneLabel("")]).toEqual(["日內", "跨日", "—", "—"]);
+});
+
+test("an /api read's status is toned by its data status and names its newest record, or nothing", () => {
+  expect(apiStatus(null)).toBeUndefined();
+  const newest = "2026-08-26T10:29:28+08:00";
+  expect(apiStatus({ data_status: "complete", evidence_as_of: newest })).toEqual({ tone: "ok", label: dataStatusLabel("complete"), eventLabel: "最新紀錄", eventText: formatTime(newest) });
+  const tones = (["partial", "unknown", "unavailable", "empty"] as APIDataStatus[]).map(status => apiStatus({ data_status: status, evidence_as_of: null }));
+  expect(tones.map(status => [status!.tone, status!.label, status!.eventText])).toEqual([
+    ["warn", "部分資料", null], ["warn", "無法確認", null], ["unknown", "無法取得", null], ["unknown", "沒有資料", null],
+  ]);
 });

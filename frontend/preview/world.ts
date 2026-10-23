@@ -11,7 +11,7 @@ import type {
 } from "../src/types";
 import { DASHBOARD_SCHEMA_VERSION } from "../src/contract";
 import { addDays, calendarDates, firstPaperDate, isTradingDate, iso, sessionWindow, type Session } from "./market";
-import { previewEquity, previewLogs, previewPositions, previewStatus } from "./portfolio";
+import { previewEquity, previewLedgerSeries, previewLogs, previewPositions, previewStatus } from "./portfolio";
 
 export type SessionEvidence = PaperSessionObservation["evidence"];
 
@@ -114,6 +114,7 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
     .map(row => (isPortfolio(row) && row.trading_date < ledgerStart ? legacyTrip(row) : row)).sort(newestFirst);
   const { today } = options;
   const overrides = options.portfolio ?? {};
+  const closedDays = records.filter(record => record.evidence === "closed").map(record => record.day.trading_date);
 
   // performance_days.go classifyDay, from the day records.
   function classOf(date: string): DayClass {
@@ -316,8 +317,10 @@ export function createWorld(records: DayRecord[], options: WorldOptions): World 
       const response = previewPositions(byDate.get(today)?.day, rows, options.now);
       return overrides.positions ? overrides.positions(response) : response;
     },
+    // The ledger's equity series, whatever the day classes, priced at the end by the
+    // account snapshot the positions route reads; a closed day has its day marker row.
     equity: (query, maxPoints) => {
-      const response = previewEquity(world.performance(query), options.now, maxPoints, ledgerStart);
+      const response = previewEquity(previewLedgerSeries(rows, ledgerStart, closedDays, world.positions(), today), world.performance(query), options.now, maxPoints, ledgerStart);
       return overrides.equity ? overrides.equity(response, query) : response;
     },
     status: () => {
