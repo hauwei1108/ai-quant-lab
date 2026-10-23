@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
@@ -171,6 +170,8 @@ func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, 
 	if !validReplayObjectKey(key) {
 		return nil, replayIdentity{}, fail("replay_object_key_invalid")
 	}
+	// Every component below the state directory is root's, without a link and
+	// without group or other write access, so only root can have placed it.
 	current := c.cfg.StateDir
 	parts := strings.Split(key, "/")
 	for i, part := range parts {
@@ -179,7 +180,8 @@ func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, 
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, replayIdentity{}, fail("replay_object_unavailable")
 		}
-		if err != nil || info.Mode()&os.ModeSymlink != 0 || (i < len(parts)-1 && !info.IsDir()) {
+		uid, _, owned := hostOwner(current)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || (i < len(parts)-1 && !info.IsDir()) || !owned || uid != 0 || info.Mode().Perm()&0o022 != 0 {
 			return nil, replayIdentity{}, fail("replay_object_identity_invalid")
 		}
 	}
@@ -190,7 +192,7 @@ func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, 
 	if before.Size() < 1 || before.Size() > 131072 {
 		return nil, replayIdentity{}, fail("replay_object_size_invalid")
 	}
-	file, err := os.OpenFile(current, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	file, err := openNoFollow(current)
 	if err != nil {
 		return nil, replayIdentity{}, fail("replay_object_unavailable")
 	}
@@ -209,18 +211,32 @@ func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, 
 
 // consumeReplayObject removes the control object once the Replay ran, but only
 // the file that was read and only while its bytes are unchanged: a replacement
-// the Owner wrote while the Replay was executing stays for its own run.
+// the Owner wrote while the Replay was executing stays for its own run. The
+// file is first renamed aside, so the identity checked is the identity of what
+// was taken; anything else is put back unless a newer file took its place.
 func (c *Controller) consumeReplayObject(key string, identity replayIdentity) {
 	path := filepath.Join(c.cfg.StateDir, filepath.FromSlash(key))
-	current, err := os.Lstat(path)
-	if err != nil || identity.info == nil || !os.SameFile(identity.info, current) {
+	if identity.info == nil {
 		return
 	}
-	raw, err := readBounded(path, 131072)
-	if err != nil || recoveryHash(raw) != identity.sha256 {
+	nonce := recoveryNonce()
+	if nonce == "" {
 		return
 	}
-	_ = os.Remove(path)
+	taken := path + ".consumed-" + nonce
+	if err := os.Rename(path, taken); err != nil {
+		return
+	}
+	current, err := os.Lstat(taken)
+	raw, readErr := readBounded(taken, 131072)
+	if err == nil && os.SameFile(identity.info, current) && readErr == nil && recoveryHash(raw) == identity.sha256 {
+		_ = os.Remove(taken)
+		return
+	}
+	// Not the file that ran: restore it without replacing a newer one.
+	if os.Link(taken, path) == nil {
+		_ = os.Remove(taken)
+	}
 }
 
 func (c *Controller) replayFile(path string, raw []byte) (func(), error) {

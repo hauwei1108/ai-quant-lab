@@ -532,6 +532,13 @@ func TestTrialCandidateVerifyAndFinalizeFailClosed(t *testing.T) {
 	if err := os.Chmod(filepath.Join(directory, "qa"), 0o550); err != nil {
 		t.Fatal(err)
 	}
+	// A QA tree with the frozen mode but the Runtime user as owner is not the
+	// tree the host froze.
+	f.chowns = append(f.chowns, chownRecord{path: filepath.Join(directory, "qa"), uid: runtimeImageUID, gid: runtimeImageUID})
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_directory_invalid" {
+		t.Fatalf("QA tree owned by the Runtime user: %v", err)
+	}
+	f.chowns = append(f.chowns, chownRecord{path: filepath.Join(directory, "qa"), uid: 0, gid: runtimeImageUID})
 	for _, twist := range []func(recoveryObject){
 		func(data recoveryObject) { data["receipt_sha256"] = strings.Repeat("0", 64) },
 		func(data recoveryObject) { data["qa_decision_sha256"] = strings.Repeat("0", 64) },

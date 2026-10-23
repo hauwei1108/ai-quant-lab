@@ -23,6 +23,7 @@ type replayFixture struct {
 	heads, downloads, deletes, snapshots, entries, recoveries int
 	ids, databases                                            []string
 	afterDownload                                             func()
+	owner                                                     func(path string) (int, int, bool)
 }
 
 func newReplayFixture(t *testing.T) *replayFixture {
@@ -51,6 +52,15 @@ func newReplayFixture(t *testing.T) *replayFixture {
 		}
 	}
 	t.Cleanup(func() { replayObjectLoaded = previous })
+	// The control object is root's on the host; the fixture owns its files.
+	previousOwner := hostOwner
+	hostOwner = func(path string) (int, int, bool) {
+		if p.owner != nil {
+			return p.owner(path)
+		}
+		return 0, 0, true
+	}
+	t.Cleanup(func() { hostOwner = previousOwner })
 	return p
 }
 
@@ -416,6 +426,22 @@ func TestReplayRecoveryOrderUnknownResponseRemainsUnverified(t *testing.T) {
 
 func TestReplayConditionalObjectCleanupCannotMaskSafeRuntimeTerminal(t *testing.T) {
 	p := newReplayFixture(t)
+	// A control object not owned by root, or under a group-writable directory,
+	// is refused before it is read.
+	p.owner = func(path string) (int, int, bool) { return 1000, 1000, true }
+	if out, err := p.replay(); err == nil || PublicError(err, nil).Code != "replay_object_identity_invalid" || p.entries != 0 || p.heads != 0 {
+		t.Fatalf("foreign owner: %+v %v", out, err)
+	}
+	p.owner = nil
+	if err := os.Chmod(filepath.Dir(p.controlPath()), 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := p.replay(); err == nil || PublicError(err, nil).Code != "replay_object_identity_invalid" || p.entries != 0 {
+		t.Fatalf("group-writable directory: %+v %v", out, err)
+	}
+	if err := os.Chmod(filepath.Dir(p.controlPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	// The Owner replaces the control object while the Replay runs: the safe
 	// terminal stands and the replacement stays for its own run.
 	p.mode = "object_replaced"
