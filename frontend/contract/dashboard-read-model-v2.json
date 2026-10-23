@@ -88,6 +88,9 @@
         "unrealized_pnl_twd": 1000,
         "stop_price_twd": null,
         "as_of": "2026-08-26T09:04:00+08:00",
+        "mark_reason": null,
+        "mark_captured_at": "2026-08-26T09:04:00+08:00",
+        "mark_basis": "account_snapshot",
         "verified": true,
         "source": "runtime_evidence"
       },
@@ -130,6 +133,9 @@
         "unrealized_pnl_twd": 1000,
         "stop_price_twd": null,
         "as_of": "2026-08-26T09:04:00+08:00",
+        "mark_reason": null,
+        "mark_captured_at": "2026-08-26T09:04:00+08:00",
+        "mark_basis": "account_snapshot",
         "verified": true,
         "source": "runtime_evidence"
       },
@@ -415,6 +421,9 @@
         "unrealized_pnl_twd": 1000,
         "stop_price_twd": 44608,
         "as_of": "2026-08-26T09:04:00+08:00",
+        "mark_reason": null,
+        "mark_captured_at": "2026-08-26T09:04:00+08:00",
+        "mark_basis": "account_snapshot",
         "verified": true,
         "source": "runtime_evidence"
       },
@@ -1076,6 +1085,7 @@
       "realized_pnl_twd": 0,
       "unrealized_pnl_twd": 350,
       "unrealized_status": "known",
+      "unrealized_reason": null,
       "gross_contracts": 1
     },
     "positions": [
@@ -1155,6 +1165,7 @@
         "realized_pnl_twd": 0,
         "unrealized_pnl_twd": null,
         "unrealized_status": "unknown",
+        "unrealized_reason": "pending_order",
         "gross_contracts": 1
       },
       "positions": [
@@ -1239,6 +1250,7 @@
         "realized_pnl_twd": null,
         "unrealized_pnl_twd": null,
         "unrealized_status": "unknown",
+        "unrealized_reason": null,
         "gross_contracts": null
       },
       "positions": null

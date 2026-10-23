@@ -669,3 +669,43 @@ func TestEquityDownsamplingKeepsWindowDrawdown(t *testing.T) {
 		t.Fatal("the per-day fallback dropped the deepest drawdown's high water")
 	}
 }
+
+// TestEquityEndAfterNowIsUnknown: an exposed book whose last point was
+// captured after now (a clock ahead of the reader's) has no current end: its
+// end is unknown with equity.end_after_now, its change, return and current
+// drawdown are null, and the end point stays the recorded one. Positions read
+// the same evidence as snapshot_after_now; a flat end is unaffected.
+func TestEquityEndAfterNowIsUnknown(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	f.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Long, 23000, septemberAt(14, 9, 0))
+	for minute := 1; minute <= 6; minute++ {
+		f.w.snapshot("2026-09-14", septemberAt(14, 9, minute), int64(minute*10))
+	}
+	lastAt := septemberAt(14, 9, 6).Add(-time.Second)
+	request := PortfolioEquityRequest{Range: HistoryRangeToday, MaxPoints: 500}
+	reader := f.reader(septemberAt(14, 9, 5).Add(30*time.Second), ModePaper)
+	ahead := equityOf(t, reader, request)
+	summary := ahead.Summary
+	if summary.EndStatus != equityEndUnknown || summary.CurrentDrawdownTWD != nil || summary.ChangeTWD != nil || summary.ReturnPct != nil || !contains(ahead.UnknownFields, "equity.end_after_now") || ahead.DataStatus != APIDataPartial {
+		t.Fatalf("an end after now: %s %+v %v", ahead.DataStatus, summary, ahead.UnknownFields)
+	}
+	if summary.EndEquityTWD == nil || *summary.EndEquityTWD != 200060 || summary.EndAt == nil || !summary.EndAt.Equal(lastAt) {
+		t.Fatalf("the end point is not the recorded one: %v at %v", summary.EndEquityTWD, summary.EndAt)
+	}
+	if account := positionsOf(t, reader).Account; account.UnrealizedStatus != string(markUnknown) || valueOrEmpty(account.UnrealizedReason) != string(markReasonAfterNow) {
+		t.Fatalf("positions on the same evidence: %+v", account)
+	}
+	later := equityOf(t, f.reader(septemberAt(14, 9, 6).Add(30*time.Second), ModePaper), request)
+	if later.Summary.EndStatus != equityEndCurrent || later.Summary.ChangeTWD == nil || later.Summary.ReturnPct == nil || later.Summary.CurrentDrawdownTWD == nil || contains(later.UnknownFields, "equity.end_after_now") {
+		t.Fatalf("the same end read after it: %s %+v %v", later.DataStatus, later.Summary, later.UnknownFields)
+	}
+	flat := newLedgerFixture(t)
+	flat.w.initial("2026-09-14", septemberAt(14, 8, 40))
+	lot := flat.w.open("2026-09-14", multidaypaper.DayLane, multidaypaper.Long, 23000, septemberAt(14, 9, 0))
+	flat.w.close("2026-09-14", lot, 23050, septemberAt(14, 9, 10))
+	done := equityOf(t, flat.reader(septemberAt(14, 9, 9).Add(30*time.Second), ModePaper), request)
+	if done.Summary.EndStatus != equityEndCurrent || done.Summary.ChangeTWD == nil || done.Summary.CurrentDrawdownTWD == nil || contains(done.UnknownFields, "equity.end_after_now") {
+		t.Fatalf("a flat end after now: %s %+v %v", done.DataStatus, done.Summary, done.UnknownFields)
+	}
+}

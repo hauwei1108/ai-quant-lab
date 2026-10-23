@@ -166,11 +166,11 @@ func TestDashboardReadModelContractFixture(t *testing.T) {
 	}
 	pendingCase, verifiedCase := false, false
 	for _, value := range cases {
-		pendingCase = pendingCase || value.PendingOrder != nil && value.PendingOrder.CloseReason != nil && contains(value.StatusReasons, reasonPositionsPending)
+		pendingCase = pendingCase || value.PendingOrder != nil && value.PendingOrder.CloseReason != nil && contains(value.StatusReasons, reasonPositionsPending) && valueOrEmpty(value.Account.UnrealizedReason) == string(markReasonPending)
 		verifiedCase = verifiedCase || value.LastVerifiedState != nil && value.Positions == nil && contains(value.StatusReasons, reasonLedgerUntrusted)
 	}
 	if !pendingCase || !verifiedCase {
-		t.Fatalf("the positions cases must show a pending close and an untrusted ledger's last verified state: %+v", cases)
+		t.Fatalf("the positions cases must show a pending close (unrealized_reason pending_order) and an untrusted ledger's last verified state: %+v", cases)
 	}
 	gaps := 0
 	for _, point := range equity.Points {

@@ -93,6 +93,7 @@ type PortfolioAccountView struct {
 	RealizedPNLTWD     *float64   `json:"realized_pnl_twd"`
 	UnrealizedPNLTWD   *float64   `json:"unrealized_pnl_twd"`
 	UnrealizedStatus   string     `json:"unrealized_status"`
+	UnrealizedReason   *string    `json:"unrealized_reason"` // why the value is withheld; null when known or never classified (Live, untrusted, unavailable)
 	GrossContracts     *int       `json:"gross_contracts"`
 }
 

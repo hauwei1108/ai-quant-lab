@@ -198,7 +198,7 @@ func scanLogRow(rows *sql.Rows) (LogRow, error) {
 		invalid(field)
 		return nil
 	}
-	row.EventID = checked("event_id", eventID, logIdentifier)
+	row.EventID = checked("event_id", eventID, logEventID)
 	row.Mode = checked("mode", mode, func(value string) bool { return value == "paper" || value == "live" || value == "replay" })
 	row.TradingDate = checked("trading_date", tradingDate, validDate)
 	row.CycleID = checked("cycle_id", cycleID, logIdentifier)

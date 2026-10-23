@@ -427,12 +427,14 @@ func portfolioTotalNet(ledger opsruntime.PortfolioLedger, account *multidaypaper
 // (account, nil without one) that prices it. Its unrealized value is not yet
 // checked against the mark's age: dashboardData.choosePosition does that for
 // the requested date. A held book is as of the mark's capture, not the time
-// of the latest ledger row (at).
+// of the latest ledger row (at), and names that capture as its mark; a flat
+// book's 0 is proven by the ledger, not by a snapshot, so it names none.
 func portfolioPosition(ledger opsruntime.PortfolioLedger, account *multidaypaper.AccountSnapshot, unrealized *float64, at *time.Time) positionEvidence {
 	positions := ledger.State.Positions
 	result := positionEvidence{known: true, portfolio: true, cycleID: "portfolio", source: "runtime_evidence", at: at, asOf: at, unrealized: unrealized, verified: account != nil && account.EquityVerified && account.Reconciled && ledger.Pending == nil}
 	if len(positions) > 0 && account != nil && !account.CapturedAt.IsZero() {
 		result.asOf = timePtr(account.CapturedAt)
+		result.markCapturedAt, result.markBasis = timePtr(account.CapturedAt), markBasisAccountSnapshot
 	}
 	product := "TMF"
 	result.product = &product

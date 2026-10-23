@@ -40,7 +40,7 @@ export function previewPositions(day: HistoricalDayResponse | undefined, now: st
     last_verified_state: null, pending_order: null,
     account: { basis: "model_200k", model_capital_twd: modelCapital, verified_equity_twd: Math.floor(modelCapital + realized + (unrealized ?? 0)), captured_at: day?.evidence_as_of ?? now,
       snapshot_age_seconds: 30, realized_pnl_twd: realized, unrealized_pnl_twd: lots.length ? unrealized : 0, unrealized_status: lots.length ? (unrealized === null ? "unknown" : "known") : "zero_flat",
-      gross_contracts: lots.reduce((sum, lot) => sum + lot.contracts, 0) },
+      unrealized_reason: null, gross_contracts: lots.reduce((sum, lot) => sum + lot.contracts, 0) },
     positions: lots,
   };
 }

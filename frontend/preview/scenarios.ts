@@ -91,7 +91,8 @@ function fixtureToday(scenario: Exclude<Scenario, "holding">, history: History, 
     reviewed_at: "2026-08-27T07:45:00+08:00",
   };
   day.review = review;
-  const flat = { ...day.position.position, contract: "TMF202609", contracts: 0, direction: null, entry_price_twd: null, unrealized_pnl_twd: 0, stop_price_twd: null, verified: true };
+  const flat = { ...day.position.position, contract: "TMF202609", contracts: 0, direction: null, entry_price_twd: null, unrealized_pnl_twd: 0, stop_price_twd: null,
+    mark_reason: null, mark_captured_at: null, mark_basis: null, verified: true };
   day.unknown_fields = [];
   day.today.status = cash ? "cash" : "completed";
   day.today.execution.message = cash ? "合成情境：策略空手，日盤流程已完成" : loss ? "合成情境：交易以虧損平倉，對帳已完成" : "合成情境：交易、平倉與對帳已完成";

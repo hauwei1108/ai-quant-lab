@@ -1,3 +1,5 @@
+import type { MarkBasis, MarkReason } from "./mark-reason";
+
 export type Nullable<T> = T | null;
 
 export type TodayStatus = "cash" | "long" | "short" | "holding" | "completed" | "failed" | "incomplete" | "flat";
@@ -47,6 +49,11 @@ export interface PositionView {
   unrealized_pnl_twd: Nullable<number>;
   stop_price_twd: Nullable<number>;
   as_of: Nullable<string>;
+  // Why unrealized_pnl_twd is withheld (null when it is not), and the mark that prices
+  // a held book: its time and kind, both null when flat or without a mark.
+  mark_reason: Nullable<MarkReason>;
+  mark_captured_at: Nullable<string>;
+  mark_basis: Nullable<MarkBasis>;
   verified: boolean;
   source: string;
 }
@@ -543,6 +550,8 @@ export interface PortfolioPositionsResponse extends APIMeta {
     realized_pnl_twd: Nullable<number>;
     unrealized_pnl_twd: Nullable<number>;
     unrealized_status: UnrealizedStatus;
+    // Why the value is withheld; null when known, or when the mark was never classified.
+    unrealized_reason: Nullable<MarkReason>;
     gross_contracts: Nullable<number>;
   };
   // null when the book cannot be read; [] only when the trusted ledger proves it flat.

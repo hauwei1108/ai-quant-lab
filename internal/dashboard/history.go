@@ -178,7 +178,7 @@ func (s evidenceSnapshot) currentUnrealized() *float64 {
 	}
 	// Only a snapshot recorded after the last change of the book prices it.
 	account := fold.markSnapshot()
-	switch markStatus(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account) {
+	switch mark, _ := markClassify(s.now, s.calendars, len(latest.State.Positions), latest.Pending != nil, account); mark {
 	case markZeroFlat:
 		return float64Ptr(0)
 	case markKnown, markLastSessionMark:

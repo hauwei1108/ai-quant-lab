@@ -3,6 +3,7 @@ import { CodeLabel, EmptyBlock, Facts, PnlTag, StatusBadge, Tabs, TradeResult } 
 import {
   formatClock, formatMoney, formatNumber, formatSignedNumber, formatTime, grossPoints, humanize, pnlClass, positionKind, sideName, sideSign, statusTone, strategyLabel,
 } from "../../format";
+import { markReasonText, markTimeNote } from "../../mark-reason";
 import type { HistoricalTrade, SessionOrderView, TradingSessionView } from "../../types";
 
 // FreqUI's trade detail and the session facts it is built from: the home page's
@@ -110,21 +111,24 @@ export function distanceText(session: TradingSessionView): string {
   return session.distance_to_stop_points === null ? "—" : `${formatNumber(session.distance_to_stop_points)} 點`;
 }
 
-// The open position's unrealized P&L. When the account Snapshot that prices it is
-// stale or does not cover the book (position.unrealized_mark), it is UNKNOWN with
-// that reason, never a number and never 0.
+// The open position's unrealized P&L. When the server withholds it (mark_reason), it
+// is UNKNOWN with that reason, never a number and never 0; a shown value names the
+// mark that prices it.
 export function unrealizedFact(session: TradingSessionView): { text: string; note: string | null; value: number | null } {
-  const value = session.position.unrealized_pnl_twd;
-  if (value !== null) return { text: formatMoney(value), note: null, value };
-  if (!session.unknown_fields.includes("position.unrealized_mark")) return { text: "—", note: null, value: null };
-  const asOf = session.position.as_of;
-  return { text: "UNKNOWN", note: asOf ? `帳戶 Snapshot ${formatTime(asOf)} 已過期，不是目前損益` : "沒有涵蓋目前部位的帳戶 Snapshot", value: null };
+  const position = session.position;
+  const value = position.unrealized_pnl_twd;
+  if (value !== null) return { text: formatMoney(value), note: markTimeNote(position.mark_captured_at, position.mark_basis), value };
+  const reason = markReasonText(position.mark_reason, position.mark_captured_at, position.mark_basis);
+  return reason === null ? { text: "—", note: null, value: null } : { text: "UNKNOWN", note: reason, value: null };
 }
 
+// From the entry to the position's evidence time, never past now (a clock ahead of
+// the reader's records an as_of after now).
 export function holdingDuration(session: TradingSessionView): string {
   if (!session.holding_since) return "—";
   const start = new Date(session.holding_since).getTime();
-  const end = session.position.as_of ? new Date(session.position.as_of).getTime() : Date.now();
+  const now = Date.now();
+  const end = Math.min(session.position.as_of ? new Date(session.position.as_of).getTime() : now, now);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "—";
   const minutes = Math.floor((end - start) / 60_000);
   if (minutes < 60) return `${minutes} 分鐘`;

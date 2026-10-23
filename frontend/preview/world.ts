@@ -379,7 +379,7 @@ function strategyPerformance(entry: { id: string; version: string | null; usage:
 function emptyDay(date: string, latestReview: DailyResearchReview | null, dayClass: DayClass | null, tradesMeta: HistoryMeta): HistoricalDayResponse {
   const meta = { schema_version: DASHBOARD_SCHEMA_VERSION, mode: "paper" as const, trading_date: date, evidence_as_of: null, integrity: previewIntegrity };
   const position: PositionView = { product: null, contract: null, direction: null, contracts: null, entry_price_twd: null, current_price_twd: null,
-    unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, verified: false, source: "unknown" };
+    unrealized_pnl_twd: null, stop_price_twd: null, as_of: null, mark_reason: null, mark_captured_at: null, mark_basis: null, verified: false, source: "unknown" };
   const system = { status: "warning" as const, reasons: ["position_observation_unavailable", "pnl_observation_unavailable"] };
   const pnlUnknown = ["pnl.today_realized_pnl_twd", "pnl.today_fees_twd", "pnl.current_unrealized_pnl_twd"];
   const sessionUnknown = ["position.contracts", "session.state", "session.strategy", "session.eod_flat_at", "session.price_series"];

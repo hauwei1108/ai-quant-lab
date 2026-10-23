@@ -539,6 +539,9 @@ type PositionView struct {
 	UnrealizedPNLTWD *float64   `json:"unrealized_pnl_twd"`
 	StopPriceTWD     *float64   `json:"stop_price_twd"`
 	AsOf             *time.Time `json:"as_of"`
+	MarkReason       *string    `json:"mark_reason"`      // null unless the unrealized value is withheld
+	MarkCapturedAt   *time.Time `json:"mark_captured_at"` // the time of the mark that prices a held book; null when flat or unknown
+	MarkBasis        *string    `json:"mark_basis"`       // "account_snapshot" | "observation"; null exactly when mark_captured_at is null
 	Verified         bool       `json:"verified"`
 	Source           string     `json:"source"`
 }

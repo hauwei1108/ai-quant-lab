@@ -23,8 +23,10 @@ import (
 // and integrity. The today view's system status is not compared: /history/day
 // reads the Operation Log mode-mismatch warnings from the whole history (the
 // unit tests pin its reasons). The Operations meta follows the v2 day rules
-// (only events and totals are kept). The v1 guesses about the held book's
-// mark are corrected in the expected body (v1GoldenCorrections).
+// (only events and totals are kept). The positions' mark_reason,
+// mark_captured_at and mark_basis keys were added to the stored bodies by
+// script as null, v1 having none. The v1 guesses about the held book's mark
+// are corrected in the expected body (v1GoldenCorrections).
 
 const v1GoldenDir = "testdata/v1-golden"
 
@@ -136,12 +138,14 @@ func normalizeV1Golden(target string, value any) any {
 // 2026-09-22 and is read at 2026-09-22 14:30:
 //   - A held Portfolio position is as of its account mark's capture, not the
 //     latest ledger row (the fixture writer captures a snapshot one second
-//     before its row): the 09-21 close's account at 13:42:59 on 09-21, the
-//     10:00 snapshot (09:59:59) from 09-22.
+//     before its row), and names that capture as its account_snapshot mark:
+//     the 09-21 close's account at 13:42:59 on 09-21, the 10:00 snapshot
+//     (09:59:59) from 09-22.
 //   - From 09-22 (the current cycle day and later) that snapshot is stale at
 //     14:30: v1 showed it as the last session mark, v2 (mark_status.go
-//     closedSessionMark) does not, because the polls up to the close are
-//     missing. The position's unrealized P&L is null, it is not verified and
+//     closedSessionClassify) does not, because the polls up to the close are
+//     missing. The position's unrealized P&L is null with mark_reason
+//     session_close_not_covered, it is not verified and
 //     position.unrealized_mark is unknown.
 func v1GoldenCorrections(variant, target string, want any) {
 	body, _ := want.(map[string]any)
@@ -157,8 +161,11 @@ func v1GoldenCorrections(variant, target string, want any) {
 	switch date {
 	case "2026-09-21":
 		position["as_of"] = "2026-09-21T13:42:59+08:00"
+		position["mark_captured_at"], position["mark_basis"] = "2026-09-21T13:42:59+08:00", markBasisAccountSnapshot
 	case "2026-09-22", "2026-09-23":
 		position["as_of"] = "2026-09-22T09:59:59+08:00"
+		position["mark_captured_at"], position["mark_basis"] = "2026-09-22T09:59:59+08:00", markBasisAccountSnapshot
+		position["mark_reason"] = string(markReasonCloseNotCovered)
 		position["unrealized_pnl_twd"] = nil
 		position["verified"] = false
 		unknown, _ := body["unknown_fields"].([]any)

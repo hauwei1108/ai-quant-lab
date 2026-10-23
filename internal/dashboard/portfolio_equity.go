@@ -170,6 +170,10 @@ func (r *Reader) portfolioEquity(s evidenceSnapshot, request PortfolioEquityRequ
 		unknown = append(unknown, "equity.missed_observation_gap")
 		partial = true
 	}
+	if trace.endAfterNow {
+		unknown = append(unknown, "equity.end_after_now")
+		partial = true
+	}
 	if window.calendarUnavailable || trace.calendarUnavailable {
 		unknown = append(unknown, "equity.calendar_unavailable")
 		partial = true
@@ -376,13 +380,15 @@ func sortedEquityPoints(series *equitySeries) []equityPoint {
 // observations with their drawdown and the missed-gap markers, in time order.
 // anchors are the points the summary names (peak, trough, the deepest
 // drawdown since the ledger start and in the window, and their high waters),
-// which every downsampling keeps.
+// which every downsampling keeps. endAfterNow: the book was exposed after a
+// last point recorded after now, which prices nothing yet.
 type traceResult struct {
 	summary             EquitySummary
 	points              []tracePoint
 	reserved            []bool
 	anchors             []int
 	calendarUnavailable bool
+	endAfterNow         bool
 }
 
 // tracePoint is one output point and what downsampling needs to know of it.
@@ -496,6 +502,10 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 	case untrustedTail:
 		trailing, trailingMissed = true, true
 		gapAt(lastAt, series.dayName(last))
+	case exposedAfterLast && !s.now.IsZero() && lastAt.After(s.now):
+		// As markClassify: an exposed book's point after now (a clock ahead
+		// of the reader's) measures no poll gap up to now.
+		result.endAfterNow = true
 	case exposedAfterLast && end.Sub(lastAt) > equityGap:
 		trailing = true
 		if trailingMissed = classify(lastAt, end); trailingMissed {
@@ -522,6 +532,9 @@ func equityTrace(s evidenceSnapshot, series *equitySeries, points []equityPoint,
 		summary.MaxDrawdownStatus = drawdownLowerBound
 	}
 	switch {
+	case result.endAfterNow:
+		summary.EndStatus = equityEndUnknown
+		summary.ChangeTWD, summary.ReturnPct = nil, nil
 	case trailingMissed:
 		summary.EndStatus = equityEndStale
 	case trailing:

@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/multidaypaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 	_ "modernc.org/sqlite"
 )
@@ -601,7 +602,7 @@ func (d dashboardData) choosePosition() positionEvidence {
 	latestByCycle := map[string]positionEvidence{}
 	for _, cycle := range d.audits.cycles {
 		if cycle.latestDate <= d.tradingDate {
-			candidate := cycle.positionEvidence()
+			candidate := d.withObservationMark(cycle.positionEvidence())
 			key := positionKey(candidate)
 			latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
 		}
@@ -609,6 +610,8 @@ func (d dashboardData) choosePosition() positionEvidence {
 	for _, candidate := range d.agent.positions {
 		if candidate.portfolio {
 			candidate = d.withPortfolioMark(candidate)
+		} else {
+			candidate = d.withObservationMark(candidate)
 		}
 		key := positionKey(candidate)
 		latestByCycle[key] = newerPosition(latestByCycle[key], candidate)
@@ -642,27 +645,54 @@ func (d dashboardData) choosePosition() positionEvidence {
 }
 
 // portfolioMark is the account mark of the Portfolio book folded through the
-// requested date, at the end of that cycle day (markForDate); found is false
-// without a Portfolio book.
-func (d dashboardData) portfolioMark() (markState, bool) {
+// requested date, at the end of that cycle day (markClassifyForDate), with
+// the reason it withholds its value; found is false without a Portfolio book.
+func (d dashboardData) portfolioMark() (markState, markReason, bool) {
 	portfolio := d.agent.portfolioPNL
 	if portfolio == nil {
-		return "", false
+		return "", markReasonNone, false
 	}
-	return markForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account), true
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, portfolio.lots, portfolio.pending, portfolio.account)
+	return state, reason, true
 }
 
 // withPortfolioMark withholds the Portfolio position's unrealized P&L when
-// the book's mark does not prove it, as pnl() does: the value is unknown and
-// the position is not verified.
+// the book's mark does not prove it, as pnl() does: the value is unknown, the
+// position is not verified and the mark's reason is kept.
 func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvidence {
-	if mark, found := d.portfolioMark(); !found || markValueKnown(mark) {
+	mark, reason, found := d.portfolioMark()
+	if !found || markValueKnown(mark) {
 		return position
 	}
 	position.unrealized = nil
 	position.verified = false
 	position.markUnknown = true
+	position.markReason = reason
 	return position
+}
+
+// withObservationMark withholds a non-Portfolio position's unrealized P&L and
+// mark price when its own observation time is not a known mark for the
+// requested date under the Portfolio rule; a flat observation is unaffected.
+func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
+	if !p.known || p.contracts == 0 {
+		return p
+	}
+	var snapshot *multidaypaper.AccountSnapshot
+	if p.asOf != nil {
+		snapshot = &multidaypaper.AccountSnapshot{CapturedAt: *p.asOf}
+		p.markCapturedAt, p.markBasis = p.asOf, markBasisObservation
+	}
+	lots := p.contracts
+	if lots < 0 {
+		lots = -lots
+	}
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, false, snapshot)
+	if markValueKnown(state) {
+		return p
+	}
+	p.unrealized, p.currentPrice, p.verified, p.markUnknown, p.markReason = nil, nil, false, true, reason
+	return p
 }
 
 func positionKey(value positionEvidence) string {
@@ -691,6 +721,9 @@ func (d dashboardData) positionView() PositionView {
 		UnrealizedPNLTWD: p.unrealized,
 		StopPriceTWD:     p.stopPrice,
 		AsOf:             p.asOf,
+		MarkReason:       optionalString(string(p.markReason)),
+		MarkCapturedAt:   p.markCapturedAt,
+		MarkBasis:        optionalString(p.markBasis),
 		Verified:         p.verified,
 		Source:           p.source,
 	}
@@ -849,7 +882,7 @@ func (d dashboardData) pnl() pnlData {
 				result.unknown = append(result.unknown, "pnl.today_net_baseline")
 			}
 		}
-		if mark, _ := d.portfolioMark(); !markValueKnown(mark) {
+		if mark, _, _ := d.portfolioMark(); !markValueKnown(mark) {
 			result.currentUnrealized, result.todayNet, result.cumulative = nil, nil, nil
 			if portfolio.pending {
 				result.unknown = append(result.unknown, "pnl.pending_order")
@@ -869,6 +902,14 @@ func (d dashboardData) pnl() pnlData {
 		default:
 			result.evidenceStatus = "observed"
 			result.evidenceMessage = "已由 append-only Portfolio 帳本核對本交易日損益"
+		}
+	} else if d.position.markUnknown {
+		// The position's mark withheld its unrealized P&L (today net is null
+		// with it): a verified realized day is not a verified net.
+		result.unknown = append(result.unknown, "pnl.unrealized_mark")
+		if result.evidenceStatus == "observed" {
+			result.evidenceStatus = "partial"
+			result.evidenceMessage = "本日已實現已核對，但部位的未實現損益無法確認"
 		}
 	}
 	return result
@@ -1675,8 +1716,14 @@ type positionEvidence struct {
 	verified          bool
 	conflict          bool
 	// portfolio marks the Portfolio book's position (portfolioPosition);
-	// markUnknown is set when its account mark withheld the unrealized P&L.
+	// markUnknown is set when its mark withheld the unrealized P&L, with
+	// markReason. markCapturedAt is the time of the mark that prices a held
+	// book and markBasis its kind (markBasisAccountSnapshot or
+	// markBasisObservation); both are unset when flat or unknown.
 	portfolio, markUnknown bool
+	markReason             markReason
+	markCapturedAt         *time.Time
+	markBasis              string
 }
 
 func (p positionEvidence) contractsPtr() *int {

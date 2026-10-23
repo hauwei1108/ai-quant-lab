@@ -223,7 +223,7 @@ func TestPNLKeepsV1MeaningOnNormalData(t *testing.T) {
 		}
 		compared++
 		cumulative, unrealized, todayNet := v1.cumulativeNet, v1.unrealized, v1.todayNet
-		if !markValueKnown(markForDate(date, snapshot.currentDay, snapshot.now, snapshot.calendars, v1.lots, v1.pending, v1.account)) {
+		if mark, _ := markClassifyForDate(date, snapshot.currentDay, snapshot.now, snapshot.calendars, v1.lots, v1.pending, v1.account); !markValueKnown(mark) {
 			if !contains(pnl.UnknownFields, "pnl.unrealized_mark") && !contains(pnl.UnknownFields, "pnl.pending_order") {
 				t.Fatalf("%s: a mark v2 cannot show lacks its reason: %v", date, pnl.UnknownFields)
 			}
