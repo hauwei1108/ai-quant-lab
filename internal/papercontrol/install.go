@@ -73,7 +73,7 @@ type installBuild struct {
 const bootSecretsUnit = "aiql-boot-secrets.service"
 
 var installBundleSources = map[string]string{"aiql-host": "/usr/local/bin/aiql-host", "aiql-agent-paper": "/usr/local/bin/aiql-agent-paper", "aiql-paper-tools": "/usr/local/bin/aiql-paper-tools", "market_input_diagnostics.py": "/usr/local/bin/market_input_diagnostics.py", "paper_configuration.py": "/usr/local/bin/paper_configuration.py", "paper_candidate.py": "/usr/local/bin/paper_candidate.py", "historical_market.py": "/usr/local/bin/historical_market.py", "paper_signal_evidence.py": "/usr/local/bin/paper_signal_evidence.py", "aiql-watchdog": "/usr/local/bin/aiql-watchdog", "aiql-watchdog.service": "/etc/systemd/system/aiql-watchdog.service", "aiql-watchdog.timer": "/etc/systemd/system/aiql-watchdog.timer", "aiql-daily-review.service": "/etc/systemd/system/aiql-daily-review.service", "aiql-daily-review.timer": "/etc/systemd/system/aiql-daily-review.timer", bootSecretsUnit: "/etc/systemd/system/" + bootSecretsUnit, "paper-day-plan-3.0.0.yaml": InstalledDailyPlan, "qualified-single-day-paper-trial-day-plan-1.0.0.yaml": InstalledTrialPlan, "host-control-build.json": "/usr/local/lib/aiql/paper-control/host-control-build.json"}
-var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env"}
+var installRetired = []string{"/usr/local/bin/portfolio_recovery.py", "/usr/local/bin/portfolio_repair.py", "/usr/local/bin/paper_switch.py", "/usr/local/bin/daily_release.py", "/usr/local/bin/aiql-agent-paper-service", "/etc/aiql/agent-paper.env", "/usr/local/bin/aiql-agent-paper-log-uploader", "/var/lib/aiql-host/agent-paper-log-version"}
 var installRetiredPortfolio = []string{"day-open", "day-risk", "day-close", "day-finalize", "night-open", "night-risk", "night-close", "night-finalize"}
 
 func NewInstaller(cfg Config) (*Installer, error) {
@@ -610,7 +610,7 @@ func (i *Installer) apply(ctx context.Context, intent installIntent) error {
 			continue
 		}
 		args := []string{"systemctl", "stop", name}
-		if strings.HasSuffix(name, ".timer") {
+		if strings.HasSuffix(name, ".timer") || strings.HasSuffix(name, ".path") {
 			args = []string{"systemctl", "disable", "--now", name}
 		}
 		if _, err = i.deployment.call(ctx, args, nil, "install_retired_schedule_stop_failed", false); err != nil {

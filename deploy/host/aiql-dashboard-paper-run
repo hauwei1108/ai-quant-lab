@@ -79,7 +79,7 @@ fi
 # goes to the journal) instead of starting the Dashboard with empty input. It is
 # held only in this shell and reaches the container through stdin via the
 # printf builtin, never through argv.
-if ! test -s "$SECRET_FILE" || ! secret=$(cat "$SECRET_FILE" 2>/dev/null); then
+if test -L "$SECRET_FILE" || ! test -f "$SECRET_FILE" || ! test -s "$SECRET_FILE" || ! secret=$(cat "$SECRET_FILE" 2>/dev/null); then
   echo "aiql-dashboard-runner: the OAuth secret file $SECRET_FILE is missing or empty (No such file or directory)" >&2
   exit 1
 fi

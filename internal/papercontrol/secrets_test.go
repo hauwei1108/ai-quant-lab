@@ -164,6 +164,82 @@ func TestRefreshSecretsIsRefusedWithoutTheBrokerAccount(t *testing.T) {
 	}
 }
 
+func TestRefreshSecretsWithdrawsACopyWhoseSourceIsGone(t *testing.T) {
+	cfg, source, runtime, _ := secretsFixture(t)
+	if err := os.MkdirAll(runtime, 0o710); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"SHIOAJI_API_KEY", "SHIOAJI_SECRET_KEY", "FINMIND_TOKEN"} {
+		writeSecretFixture(t, runtime, name, "STALE_"+name)
+	}
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", "PRIVATE_API_KEY\n")
+	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
+	result, err := RefreshSecrets(cfg)
+	if err != nil || result["status"] != "refreshed_without_finmind" {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+	if removed, ok := result["removed"].([]string); !ok || len(removed) != 1 || removed[0] != "FINMIND_TOKEN" {
+		t.Fatalf("removed=%v", result["removed"])
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "FINMIND_TOKEN")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale FinMind copy survived: %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(runtime, "SHIOAJI_API_KEY")); string(raw) != "PRIVATE_API_KEY\n" {
+		t.Fatalf("copy not replaced: %q", raw)
+	}
+	// Rotating one Shioaji key away withdraws its copy, and the refresh fails
+	// closed with the presence map in the public error.
+	if err := os.Remove(filepath.Join(source, "SHIOAJI_SECRET_KEY")); err != nil {
+		t.Fatal(err)
+	}
+	result, err = RefreshSecrets(cfg)
+	public := PublicError(err, result)
+	if err == nil || public.Code != "secrets_unavailable" || result["status"] != "shioaji_unavailable" || recoveryMap(public.Details["secrets"])["SHIOAJI_SECRET_KEY"] != "missing" || recoveryMap(public.Details["secrets"])["SHIOAJI_API_KEY"] != "present" {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_SECRET_KEY")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("withdrawn key still published: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runtime, "SHIOAJI_API_KEY")); err != nil {
+		t.Fatalf("present key withdrawn: %v", err)
+	}
+	for _, text := range []string{strings.Join(stringsOf(result), " "), err.Error()} {
+		if strings.Contains(text, "PRIVATE") || strings.Contains(text, "STALE") {
+			t.Fatalf("a secret value leaked: %s", text)
+		}
+	}
+}
+
+func TestRefreshSecretsRefusesAnOpenOrLinkedSourceDirectory(t *testing.T) {
+	cfg, source, runtime, _ := secretsFixture(t)
+	writeSecretFixture(t, source, "SHIOAJI_API_KEY", "PRIVATE_API_KEY\n")
+	writeSecretFixture(t, source, "SHIOAJI_SECRET_KEY", "PRIVATE_SECRET_KEY\n")
+	if err := os.Chmod(source, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshSecrets(cfg); err == nil || PublicError(err, nil).Code != "secrets_directory_insecure" {
+		t.Fatalf("group-readable directory accepted: %v", err)
+	}
+	if _, err := os.Stat(runtime); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused refresh touched the tmpfs: %v", err)
+	}
+	if err := os.Chmod(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(filepath.Dir(source), "linked-secrets")
+	if err := os.Symlink(source, linked); err != nil {
+		t.Skip(err)
+	}
+	cfg.Configuration["SECRETS_DIR"] = linked
+	if _, err := RefreshSecrets(cfg); err == nil || PublicError(err, nil).Code != "secrets_directory_insecure" {
+		t.Fatalf("symlinked directory accepted: %v", err)
+	}
+	cfg.Configuration["SECRETS_DIR"] = source
+	if _, err := RefreshSecrets(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func stringsOf(value map[string]any) []string {
 	out := []string{}
 	for k, v := range value {

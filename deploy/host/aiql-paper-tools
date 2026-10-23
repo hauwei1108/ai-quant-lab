@@ -554,7 +554,7 @@ read_agent_market_roots() {
 paper_market_stage() {
   local payload="${7:-}" state="$5"
   test -f /usr/local/bin/market_input_diagnostics.py || return 0
-  printf '%s' "$payload" | timeout --signal=KILL 2s python3 -B /usr/local/bin/market_input_diagnostics.py \
+  printf '%s' "$payload" | timeout --signal=KILL 5s python3 -B /usr/local/bin/market_input_diagnostics.py \
     "${market_input_phase:-premarket}" "$1" "$2" "${market_input_day:-$(TZ=Asia/Taipei date +%F)}" \
     "$3" "$4" "$state" "$6" "${market_input_source_mode:-current}" >/dev/null || true
   return 0
@@ -1089,9 +1089,9 @@ run_decision_container() {
     # The dedicated key is a root-only file the Owner keeps in SECRETS_DIR. It
     # travels to the proxy on stdin only; a missing or malformed file means the
     # model mode is unavailable and the caller falls back.
-    test -s "$SECRETS_DIR/OPENAI_API_KEY" || { echo "OPENAI_API_KEY is not in $SECRETS_DIR" >&2; return 1; }
+    test -f "$SECRETS_DIR/OPENAI_API_KEY" && test ! -L "$SECRETS_DIR/OPENAI_API_KEY" && test -s "$SECRETS_DIR/OPENAI_API_KEY" || { echo "OPENAI_API_KEY is not in $SECRETS_DIR" >&2; return 1; }
     secret_value=$(tr -d '\r\n' <"$SECRETS_DIR/OPENAI_API_KEY")
-    test -n "$secret_value" && ! printf '%s' "$secret_value" | grep -q '[[:space:]]'
+    [[ -n "$secret_value" && ! "$secret_value" =~ [[:space:]] ]] || { unset secret_value; echo "OPENAI_API_KEY is malformed" >&2; return 1; }
     (
       printf '%s\n' "$secret_value" | docker run --rm --interactive --name "$proxy_name" \
         --label "aiql.paper.operation=$AIQL_PAPER_OPERATION" --label "aiql.paper.invocation=$AIQL_PAPER_INVOCATION" --label aiql.paper.component=proxy \

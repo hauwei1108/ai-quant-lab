@@ -3,6 +3,7 @@ package papercontrol
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -59,11 +60,13 @@ func lookupHostAccount(name string) (uid, gid int, err error) {
 
 // RefreshSecrets copies every present secret file into the tmpfs with the
 // owner and mode its reader expects (0400) and reports presence by name only.
-// The two Shioaji keys are required: without them Status, Reconcile and a
-// safety close cannot reach the Broker, so the refresh fails and Paper stays
-// fail closed. The FinMind token is optional; a Paper container that bind
-// mounts it stays down until the file exists. Nothing else is touched: no
-// Gate, timer, image or lock.
+// A secret whose file is missing (or rejected) has its tmpfs copy withdrawn,
+// exactly as a reboot would: a refresh never leaves a key the Owner removed or
+// rotated away in service. The two Shioaji keys are required: without them
+// Status, Reconcile and a safety close cannot reach the Broker, so the refresh
+// fails and Paper stays fail closed. The FinMind token is optional; a Paper
+// container that bind mounts it stays down until the file exists. Nothing else
+// is touched: no Gate, timer, image or lock.
 func RefreshSecrets(cfg Config) (map[string]any, error) {
 	source := cfg.Configuration["SECRETS_DIR"]
 	if source == "" {
@@ -72,6 +75,9 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 	runtimeDir := cfg.Configuration["secrets_runtime_dir"]
 	if runtimeDir == "" {
 		runtimeDir = secretsRuntimeDir
+	}
+	if err := secretsDirectorySecure(source); err != nil {
+		return nil, err
 	}
 	_, brokerGID, err := secretsLookup("aiql-broker")
 	if err != nil {
@@ -87,6 +93,7 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 		return nil, fail("secrets_runtime_dir_unavailable")
 	}
 	presence := map[string]any{}
+	removed := []string{}
 	missingRequired := false
 	for _, secret := range runtimeSecrets {
 		raw, ok := readSecretFile(filepath.Join(source, secret.name))
@@ -94,6 +101,12 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 			presence[secret.name] = "missing"
 			if secret.required {
 				missingRequired = true
+			}
+			switch err := os.Remove(filepath.Join(runtimeDir, secret.name)); {
+			case err == nil:
+				removed = append(removed, secret.name)
+			case !os.IsNotExist(err):
+				return nil, fail("secrets_runtime_write_failed")
 			}
 			continue
 		}
@@ -108,10 +121,10 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 		}
 		presence[secret.name] = "present"
 	}
-	result := map[string]any{"status": "refreshed", "secrets": presence, "secrets_dir": source, "runtime_dir": runtimeDir, "transaction_authority": false, "live_effect": "none"}
+	result := map[string]any{"status": "refreshed", "secrets": presence, "removed": removed, "secrets_dir": source, "runtime_dir": runtimeDir, "transaction_authority": false, "live_effect": "none"}
 	if missingRequired {
 		result["status"] = "shioaji_unavailable"
-		return result, fail("secrets_unavailable")
+		return result, &Failure{Code: "secrets_unavailable", Details: map[string]any{"secrets": presence}}
 	}
 	if presence["FINMIND_TOKEN"] == "missing" {
 		result["status"] = "refreshed_without_finmind"
@@ -119,14 +132,35 @@ func RefreshSecrets(cfg Config) (map[string]any, error) {
 	return result, nil
 }
 
-// readSecretFile accepts a regular, non-empty file of bounded size; a symlink,
-// an empty file or an oversized one counts as missing.
-func readSecretFile(path string) ([]byte, bool) {
+// secretsDirectorySecure accepts only the Owner's directory itself (no
+// symlink) with no group or other access; anything else is refused before a
+// single copy is made.
+func secretsDirectorySecure(path string) error {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > secretMaximumBytes {
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return fail("secrets_directory_insecure")
+	}
+	return nil
+}
+
+// readSecretFile accepts a regular, non-empty file of bounded size with a
+// non-blank value. The open file must be the very inode Lstat saw: a symlink
+// swapped in between would open another file and is refused.
+func readSecretFile(path string) ([]byte, bool) {
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 || before.Size() > secretMaximumBytes {
 		return nil, false
 	}
-	raw, err := os.ReadFile(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	after, err := file.Stat()
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) || after.Size() <= 0 || after.Size() > secretMaximumBytes {
+		return nil, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, secretMaximumBytes+1))
 	if err != nil || len(raw) == 0 || len(raw) > secretMaximumBytes {
 		return nil, false
 	}

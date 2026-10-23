@@ -92,6 +92,19 @@ func (f *Failure) PublicDetails() map[string]any {
 			result[key] = value
 		}
 	}
+	// A failed secrets refresh says which file is missing: names and the two
+	// states only, never a value.
+	if presence, ok := f.Details["secrets"].(map[string]any); ok {
+		public := map[string]any{}
+		for _, secret := range runtimeSecrets {
+			if state, ok := presence[secret.name].(string); ok && (state == "present" || state == "missing") {
+				public[secret.name] = state
+			}
+		}
+		if len(public) > 0 {
+			result["secrets"] = public
+		}
+	}
 	if value, ok := f.Details["snapshot_error_code"].(string); ok && publicCodePattern.MatchString(value) {
 		result["snapshot_error_code"] = value
 	}

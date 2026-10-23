@@ -108,6 +108,8 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             calls.append((command, kwargs))
+            if command[0] == "systemd-cat":
+                return types.SimpleNamespace(returncode=0, stdout=b"")
             sent = json.loads(kwargs["input"])
             return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "diagnostic_recorded", "event_id": sent["batch_id"]}).encode())
 
@@ -115,7 +117,7 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
         with patch.object(self.recorder.subprocess, "run", fake_run), patch.object(sys, "stderr", journal), \
                 patch.dict(os.environ, {"AIQL_PAPER_CONTAINER": "aiql-operational"}):
             self.assertTrue(self.recorder.record_event(event, durable=True))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual([c[0][0] for c in calls], ["docker", "systemd-cat"])
         self.assertEqual(calls[0][0], ["docker", "exec", "-i", "aiql-operational", "/opt/aiql/bin/entrypoint", "quant-cloud-runtime",
                                        "paper-portfolio", "record-night-diagnostic", "--environment", "paper",
                                        "--operation-log-db", "/var/lib/aiql/operation-log.sqlite3"])
@@ -124,6 +126,11 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
         line = journal.getvalue()
         self.assertTrue(line.startswith("aiql-diagnostic "), line)
         self.assertEqual(json.loads(line[len("aiql-diagnostic "):]), {**event, "operation_log": "recorded"})
+        # The journal copy goes through systemd-cat because the caller's stderr is
+        # captured by the Go control plane; it is the same line.
+        self.assertEqual(calls[1][0], ["systemd-cat", "-t", "aiql-diagnostic", "-p", "warning"])
+        self.assertEqual(calls[1][1]["input"].decode("utf-8"), line)
+        self.assertEqual(calls[1][1]["timeout"], self.recorder.JOURNAL_TIMEOUT_SECONDS)
         # A receipt for another event, a failed container command or an unusable
         # container name is not a record; the journal line says so.
         failures = (
@@ -136,8 +143,13 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
             with patch.object(self.recorder.subprocess, "run", return_value=response), patch.object(sys, "stderr", journal):
                 self.assertFalse(self.recorder.record_event(event, durable=True))
             self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "unavailable")
+        def no_container(command, **kwargs):
+            if command[0] != "systemd-cat":
+                raise AssertionError("container must not be called")
+            return types.SimpleNamespace(returncode=0, stdout=b"")
+
         journal = io.StringIO()
-        with patch.object(self.recorder.subprocess, "run", side_effect=AssertionError("container must not be called")), \
+        with patch.object(self.recorder.subprocess, "run", no_container), \
                 patch.object(sys, "stderr", journal), patch.dict(os.environ, {"AIQL_PAPER_CONTAINER": "PRIVATE SPACE"}):
             self.assertFalse(self.recorder.record_event(event, durable=True))
         self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "unavailable")
@@ -149,7 +161,7 @@ class MarketInputDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("error_code", success)
         for event_without_runtime in (rehearsal, success):
             journal = io.StringIO()
-            with patch.object(self.recorder.subprocess, "run", side_effect=AssertionError("container must not be called")), patch.object(sys, "stderr", journal):
+            with patch.object(self.recorder.subprocess, "run", no_container), patch.object(sys, "stderr", journal):
                 self.assertTrue(self.recorder.record_event(event_without_runtime, durable=False))
             self.assertEqual(json.loads(journal.getvalue()[len("aiql-diagnostic "):])["operation_log"], "not_applicable")
         for invalid in (("PRIVATE_STAGE", "failed", "2026-10-01"), ("night_signal", "PRIVATE", "2026-10-01"), ("night_signal", "failed", "2026-99-99")):

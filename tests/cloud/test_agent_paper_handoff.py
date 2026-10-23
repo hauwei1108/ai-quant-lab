@@ -42,6 +42,9 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         # on stdin only and no cloud service is asked for it.
         self.assertIn('test -s "$SECRETS_DIR/OPENAI_API_KEY"', script)
         self.assertIn("secret_value=$(tr -d '\\r\\n' <\"$SECRETS_DIR/OPENAI_API_KEY\")", script)
+        # A blank or whitespace-bearing key is refused before it reaches the proxy.
+        self.assertIn('[[ -n "$secret_value" && ! "$secret_value" =~ [[:space:]] ]] || { unset secret_value;', script)
+        self.assertIn('test ! -L "$SECRETS_DIR/OPENAI_API_KEY"', script)
         self.assertNotIn("get-secret-value", script)
         self.assertIn("codex-responses-api-proxy --port 8080", script)
         self.assertIn('--network "container:$proxy_name"', script)

@@ -277,13 +277,16 @@ if test "$RUNTIME_STATUS" -ne 0; then exit "$RUNTIME_STATUS"; fi
 printf '{"status":"diagnostic_recorded","event_id":"%s"}\n' "$("$TEST_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["batch_id"])' "$CAPTURE")"
 ''',encoding="utf-8",newline="\n")
                 docker.chmod(0o755)
+                journal_file=root/"journal"
+                (root/"bin/systemd-cat").write_text('#!/bin/bash\nset -euo pipefail\ntest "$*" = "-t aiql-diagnostic -p warning"\ncat >>"$JOURNAL"\n',encoding="utf-8",newline="\n")
+                (root/"bin/systemd-cat").chmod(0o755)
                 script=r'''set -euo pipefail
 PAPER_CONTAINER=aiql-operational
 python3() { command "$TEST_PYTHON" "$@"; }
 timeout() { shift 2; "$@"; }
 ''' + function + f'\npaper_night_stage night_session_evidence failed 2026-10-01 "$PAYLOAD" 4 {mode}\nprintf continued\n'
                 scenario=root/"record.sh";scenario.write_text(script,encoding="utf-8",newline="\n")
-                env=dict(os.environ,PATH=str(root/"bin")+os.pathsep+os.environ["PATH"],TEST_PYTHON=Path(sys.executable).as_posix(),CAPTURE=str(capture),CALLS=str(calls),PAYLOAD=payload,RUNTIME_STATUS=str(runtime_status))
+                env=dict(os.environ,PATH=str(root/"bin")+os.pathsep+os.environ["PATH"],TEST_PYTHON=Path(sys.executable).as_posix(),CAPTURE=str(capture),CALLS=str(calls),JOURNAL=str(journal_file),PAYLOAD=payload,RUNTIME_STATUS=str(runtime_status))
                 result=subprocess.run([BASH,scenario.as_posix()],env=env,capture_output=True,text=True,timeout=20)
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertTrue(result.stdout.endswith("continued"),result.stdout)
@@ -291,6 +294,9 @@ timeout() { shift 2; "$@"; }
                 journal=[json.loads(line[len("aiql-diagnostic "):]) for line in result.stderr.splitlines() if line.startswith("aiql-diagnostic ")]
                 self.assertEqual(len(journal),1,result.stderr)
                 event=journal[0]
+                # The same line reached journald through systemd-cat; stderr alone is
+                # captured by the Go control plane in production.
+                self.assertEqual(journal_file.read_text().splitlines(),["aiql-diagnostic "+json.dumps(event,separators=(",",":"))])
                 self.assertEqual((event["event_type"],event["component"],event["stage"],event["status"]),("agent_paper_stage_result","portfolio-tick","night_session_evidence","failed"))
                 self.assertEqual(event["error_code"],"day_session_incomplete")
                 self.assertEqual(event["details"],{"response_kind":"structured_error","tool_exit_code":4,"failure_stage":"kbars_validation","exception_type":"ValueError"})

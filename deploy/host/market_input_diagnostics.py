@@ -5,8 +5,8 @@ Trading and accepted Decision evidence remain in canonical Runtime SQLite. This
 passive Host projection never stores raw Tool output or changes a result. A
 failed night stage of the current Paper day is recorded in the Runtime
 operation log through the Paper container (``record-night-diagnostic``); every
-event, recorded there or not, is written as one line to stderr so the calling
-systemd unit keeps it in the journal. Nothing here holds a trading lock or
+event, recorded there or not, goes to the journal through systemd-cat (and to
+stderr for whoever runs this by hand). Nothing here holds a trading lock or
 talks to a provider.
 """
 from __future__ import annotations
@@ -21,6 +21,8 @@ import uuid
 
 MAX_INPUT_BYTES = 16 * 1024
 JOURNAL_PREFIX = "aiql-diagnostic "
+JOURNAL_TAG = "aiql-diagnostic"
+JOURNAL_TIMEOUT_SECONDS = 2
 RUNTIME_RECORD_TIMEOUT_SECONDS = 5
 CONTAINER_NAME = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 PRODUCTS = {
@@ -262,20 +264,36 @@ def record_in_runtime(event: dict) -> bool:
             and receipt.get("event_id") == event.get("batch_id"))
 
 
+def journal_line(line: str) -> bool:
+    """Hand one line to journald through systemd-cat and echo it on stderr.
+
+    The caller's stderr is usually captured by the Go control plane, so stderr
+    alone would lose the line; systemd-cat reaches the journal directly.
+    """
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except OSError:
+        pass
+    try:
+        completed = subprocess.run(["systemd-cat", "-t", JOURNAL_TAG, "-p", "warning"], input=(line + "\n").encode("utf-8"),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=JOURNAL_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0
+
+
 def record_event(event: dict, *, durable: bool) -> bool:
     """Keep the event in the journal and, when durable, in the Runtime operation log.
 
-    Returns False only when a durable event did not reach the operation log; the
-    journal line still carries it, marked operation_log=unavailable.
+    Returns False when a durable event did not reach the operation log or the
+    journal did not take the line; the journal line (when it was taken) says
+    which with operation_log=recorded|unavailable|not_applicable.
     """
     recorded = record_in_runtime(event) if durable else None
     journal = dict(event)
     journal["operation_log"] = "not_applicable" if recorded is None else ("recorded" if recorded else "unavailable")
-    try:
-        print(JOURNAL_PREFIX + json.dumps(journal, separators=(",", ":")), file=sys.stderr, flush=True)
-    except OSError:
-        pass
-    return recorded is not False
+    journaled = journal_line(JOURNAL_PREFIX + json.dumps(journal, separators=(",", ":")))
+    return recorded is not False and journaled
 
 
 def main() -> int:
