@@ -338,6 +338,11 @@ func TestTrialCandidateIsVerifiedIsolatedFinalizedOnItsHostRecordAndLoadable(t *
 	// A decision changed after the attestation is refused by finalize and by
 	// the switch alike.
 	unfreeze(filepath.Join(directory, "finalize-decisions"))
+	// The frozen decision is read-only; an unprivileged test process must
+	// make it writable before it can forge it.
+	if err := os.Chmod(decisionPath, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(decisionPath, []byte(`{"qa_decision_id":"forged"}`+"\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
