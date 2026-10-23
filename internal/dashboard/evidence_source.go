@@ -212,6 +212,7 @@ func operationAffectsAgent(event *operationEvent) bool {
 	}
 	switch event.stage {
 	case "agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile",
+		"agent_entry_submitted", "agent_exit_submitted", "agent_pending_entry_cancelled",
 		"agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed":
 		return true
 	}

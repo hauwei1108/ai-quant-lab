@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -21,8 +22,8 @@ import (
 // AIQL_DASHBOARD_UPDATE_V1_GOLDEN=1 and re-keyed by script when those routes
 // were removed; v2 must return the same bodies after dropping schema_version
 // and integrity. The today view's system status is not compared: /history/day
-// reads the Operation Log mode-mismatch warnings from the whole history (the
-// unit tests pin its reasons). The Operations meta follows the v2 day rules
+// reads the Operation Log mode-mismatch warnings from the whole history
+// (TestWithheldMarkDayWarnsOfPNL pins the corrected 09-22 status). The Operations meta follows the v2 day rules
 // (only events and totals are kept). The positions' mark_reason,
 // mark_captured_at and mark_basis keys were added to the stored bodies by
 // script as null, v1 having none. The v1 guesses about the held book's mark
@@ -114,6 +115,31 @@ func TestRoutesMatchV1Golden(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestWithheldMarkDayWarnsOfPNL pins the system status the v1 golden no longer
+// compares on the day the full fixture's held lot loses its mark: on 09-22 the
+// lot's unrealized P&L is withheld (v1GoldenCorrections), so the day's net is
+// unknown and both the day's and the today view's status is a warning with
+// pnl_observation_unavailable; v1 served it as normal. Reasons from the whole
+// Operation Log (its mode-mismatch warnings) are not checked.
+func TestWithheldMarkDayWarnsOfPNL(t *testing.T) {
+	reader := openEquivalenceReader(t, historyEquivalenceStore(t, "full"), true)
+	day, err := reader.HistoricalDay(context.Background(), "2026-09-22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if position := day.Position.Position; position.Contracts == nil || *position.Contracts != 1 || valueOrEmpty(position.MarkReason) != string(markReasonCloseNotCovered) {
+		t.Fatalf("09-22 position %+v reason %q, want the withheld held lot", position, valueOrEmpty(position.MarkReason))
+	}
+	if day.PNL.TodayNetPNLTWD != nil {
+		t.Fatalf("09-22 net %v, want unknown", *day.PNL.TodayNetPNLTWD)
+	}
+	for view, status := range map[string]SystemStatusView{"day": day.System.SystemStatusView, "today": day.Today.System} {
+		if status.Status != SystemWarning || !contains(status.Reasons, "pnl_observation_unavailable") {
+			t.Fatalf("09-22 %s system status %+v, want a warning with pnl_observation_unavailable", view, status)
+		}
 	}
 }
 

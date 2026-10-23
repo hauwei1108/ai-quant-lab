@@ -71,8 +71,7 @@ func markClassify(now time.Time, calendars *calendarSet, lots int, pending bool,
 	case snapshot.CapturedAt.After(now):
 		// A capture after now (a clock ahead of the reader's) measures no
 		// poll gap up to now: it is no mark, in a session or outside every
-		// session. A past day's close (markClassifyForDate) is checked
-		// against that close instead.
+		// session, nor of a past day's close (markClassifyForDate).
 		return markUnknown, markReasonAfterNow
 	}
 	session, _, err := calendars.sessionAt(now)
@@ -111,7 +110,9 @@ func closedSessionClassify(calendars *calendarSet, capturedAt, end time.Time) (m
 // markClassifyForDate is the mark of the book at the end of a requested cycle
 // day: on or after the current cycle day it is the mark at now; an earlier
 // day's sessions are over, so a held book shows the mark of that day's day
-// session close when the snapshot is one (closedSessionClassify).
+// session close when the snapshot is one (closedSessionClassify). A capture
+// after the close is that close's mark only within the same cycle day: from
+// the next night session's open the market has moved on.
 func markClassifyForDate(date, currentDay string, now time.Time, calendars *calendarSet, lots int, pending bool, snapshot *multidaypaper.AccountSnapshot) (markState, markReason) {
 	if currentDay == "" || date >= currentDay {
 		return markClassify(now, calendars, lots, pending, snapshot)
@@ -125,6 +126,8 @@ func markClassifyForDate(date, currentDay string, now time.Time, calendars *cale
 		return markUnknown, markReasonNoSnapshot
 	case calendars == nil:
 		return markUnknown, markReasonCalendar
+	case !now.IsZero() && snapshot.CapturedAt.After(now):
+		return markUnknown, markReasonAfterNow
 	}
 	day, err := parseHistoryDate(date)
 	if err != nil {
@@ -133,6 +136,13 @@ func markClassifyForDate(date, currentDay string, now time.Time, calendars *cale
 	window, err := calendars.window(day, "day")
 	if err != nil {
 		return markUnknown, markReasonCalendar
+	}
+	capturedDay, err := calendars.currentCycleDay(snapshot.CapturedAt)
+	if err != nil {
+		return markUnknown, markReasonCalendar
+	}
+	if capturedDay > date {
+		return markStale, markReasonCloseNotCovered
 	}
 	return closedSessionClassify(calendars, snapshot.CapturedAt, window.CloseAt)
 }

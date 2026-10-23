@@ -144,7 +144,7 @@ func TestIncrementalPortfolioProjectionMatchesSinglePass(t *testing.T) {
 // statuses and detail keys, agent data from those rows equals agent data from
 // every row.
 func TestInertOperationRowsDoNotAffectAgentData(t *testing.T) {
-	stages := []string{"agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed", "strategy.opening_observation", "x.opening_observation.y",
+	stages := []string{"agent.decision", "order.intent", "order.exit_intent", "entry.result", "broker.exit_reconcile", "agent_entry_submitted", "agent_exit_submitted", "agent_pending_entry_cancelled", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled", "agent_entry_reduced_to_cash", "agent_end_of_day_safety_completed", "strategy.opening_observation", "x.opening_observation.y",
 		"paper-portfolio.poll-risk", "broker.snapshot_read", "broker.order_state", "broker.submit", "risk.evaluate", "paper-day.session", "intraday_advice_observed", "premarket_decision_accepted", "unknown"}
 	keys := []string{"position", "state", "side", "quantity", "client_order_id", "contract", "action", "phase", "strategy_id", "product", "entry_price_twd", "fill_price_twd", "reconciled", "as_of"}
 	values := []any{"filled", "Buy", "sell", 1, 1.0, -1.0, "cash", "intraday", true, "TMF202610", 22950.0, "2026-09-22T09:00:00+08:00", "x"}

@@ -90,6 +90,15 @@ func TestMarkClassify(t *testing.T) {
 		// in that session, or from an earlier day, does not cover it.
 		{"a past day's mark taken hours before its close", "2026-09-18", 1, false, snapshot(at(18, 9, 30)), &set, markStale, markReasonCloseNotCovered},
 		{"a past day's book priced by the day before", "2026-09-18", 1, false, snapshot(at(17, 13, 40)), &set, markStale, markReasonCloseNotCovered},
+		// A capture after now (a clock ahead of the reader's) is no mark of a
+		// past close either, though no poll window lies between that close
+		// and the capture.
+		{"a past day's mark captured after now", "2026-09-18", 1, false, snapshot(at(25, 9, 0)), &set, markUnknown, markReasonAfterNow},
+		// After the close the mark holds until the next night session opens
+		// (Friday 15:00 opens Monday's cycle); from then on the market moved.
+		{"a past day's mark taken before the next night open", "2026-09-18", 1, false, snapshot(at(18, 14, 59)), &set, markLastSessionMark, markReasonNone},
+		{"a past day's book priced at the next night open", "2026-09-18", 1, false, snapshot(at(18, 15, 0)), &set, markStale, markReasonCloseNotCovered},
+		{"a past day's book priced in the next cycle day", "2026-09-18", 1, false, snapshot(at(19, 3, 0)), &set, markStale, markReasonCloseNotCovered},
 	}
 	for _, test := range forDate {
 		if got, reason := markClassifyForDate(test.date, "2026-09-21", at(21, 10, 0), test.calendar, test.lots, test.pending, test.snapshot); got != test.want || reason != test.reason {

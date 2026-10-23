@@ -178,18 +178,27 @@ requested cycle day: when it is not known, position.unrealized_pnl_twd is null,
 verified is false and `position.unrealized_mark` is unknown; a held Portfolio
 position's as_of is the capture time of the account snapshot that prices it,
 not the time of a later ledger row. A snapshot captured after the time of the
-read is no mark. A position outside the Portfolio ledger (an Agent or Trial
-broker poll, a runtime Agent state, a legacy audit cycle) is priced by its own
-observation time under the same rule; when that is no mark, its unrealized P&L
-and current price (so the session's distance to the stop) are null, and the
-day's P&L adds `pnl.unrealized_mark` (a verified realized day becomes partial).
+read is no mark, for the current day or a past one. A past day's mark is its
+day session close: a snapshot captured after that close is its mark only until
+the next night session opens. A position outside the Portfolio ledger (an
+Agent or Trial broker poll, a runtime Agent state, a legacy audit cycle) is
+priced by its own observation time under the same rule; when that is no mark,
+its unrealized P&L and current price (so the session's distance to the stop)
+are null, and the day's P&L adds `pnl.unrealized_mark` (a verified realized day
+becomes partial). For such a held position the rule's pending order is an
+order of its cycle on that date that no state names filled or cancelled after
+its intent or submission (a reconcile that still names it submitted does not
+end it); a flat observation is never withheld. A legacy audit cycle has no
+pending order while it holds a lot: the Paper broker submits only on a flat
+book with no working order, and its exits are fills.
 
 Each position carries `mark_reason`, null unless its unrealized P&L is
 withheld: pending_order, no_snapshot (no snapshot recorded after the last
 change of the book, or no observation that prices the position: no observation
 time, or one without a mark price or unrealized P&L), snapshot_after_now,
 snapshot_stale (older than 180 seconds in a session), session_close_not_covered
-(the polls from the mark to the close are missing) or calendar_unavailable.
+(the polls from the mark to the close are missing, or a past day's mark was
+taken from the next night session's open) or calendar_unavailable.
 `mark_captured_at` is the time of the mark that prices a held book and
 `mark_basis` its kind: `account_snapshot` for the Portfolio book,
 `observation` for any other position. Both are null exactly together: for a

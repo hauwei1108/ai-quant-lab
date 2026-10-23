@@ -601,6 +601,73 @@ func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 		ahead := septemberAt(14, 9, 35)
 		withheld(t, "after now", dayOf(t, poll(t, 1, ahead).reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonAfterNow, &ahead, "partial")
 	})
+	t.Run("past_day_capture_after_now", func(t *testing.T) {
+		// Read for 09-14 on 09-15, an observation stamped 09-16 (a clock ahead
+		// of the reader's) is no mark of 09-14's close.
+		ahead := septemberAt(16, 9, 0)
+		withheld(t, "past day after now", dayOf(t, poll(t, 1, ahead).reader(septemberAt(15, 10, 0), ModePaper), "2026-09-14"), markReasonAfterNow, &ahead, "partial")
+	})
+	t.Run("past_day_next_cycle", func(t *testing.T) {
+		// 15:30 on 09-14 is in the night session of 09-15's cycle: the market
+		// has moved on from 09-14's close.
+		night := septemberAt(14, 15, 30)
+		withheld(t, "past day next cycle", dayOf(t, poll(t, 1, night).reader(septemberAt(15, 10, 0), ModePaper), "2026-09-14"), markReasonCloseNotCovered, &night, "partial")
+	})
+	t.Run("past_day_close", func(t *testing.T) {
+		closing := septemberAt(14, 13, 44)
+		position := dayOf(t, poll(t, 1, closing).reader(septemberAt(15, 10, 0), ModePaper), "2026-09-14").Session.Position
+		if position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 500 || !position.Verified || position.MarkReason != nil || position.MarkCapturedAt == nil || !position.MarkCapturedAt.Equal(closing) {
+			t.Fatalf("a past day's close mark is withheld: %+v reason %q", position, valueOrEmpty(position.MarkReason))
+		}
+	})
+	exitIntent := func(at time.Time) operationlog.Event {
+		return operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: cycle, Component: "execution", Stage: "order.exit_intent", Status: "succeeded", OccurredAt: at,
+			Details: map[string]any{"client_order_id": cycle + "-exit", "reason": "signal_exit", "side": "Sell", "quantity": 1, "position_effect": "Close", "price_type": "MKT"}}
+	}
+	t.Run("pending_exit", func(t *testing.T) {
+		// A fresh poll while the cycle's exit order has no terminal state: the
+		// position may be changing.
+		f := poll(t, 1, observedAt)
+		f.w.operationEvent(exitIntent(observedAt.Add(10 * time.Second)))
+		withheld(t, "pending exit", dayOf(t, f.reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonPending, &observedAt, "partial")
+	})
+	t.Run("pending_exit_in_the_journal", func(t *testing.T) {
+		f := poll(t, 1, observedAt)
+		f.w.agentState(cycle, "agent_exit_submitted", map[string]any{"client_order_id": cycle + "-exit", "reason": "signal_exit", "submission_result": "pending_reconciliation"}, observedAt.Add(10*time.Second))
+		withheld(t, "pending exit in the journal", dayOf(t, f.reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonPending, &observedAt, "partial")
+	})
+	t.Run("pending_exit_of_unknown_result", func(t *testing.T) {
+		// A reconcile that names the order still submitted is no terminal.
+		f := poll(t, 1, observedAt)
+		f.w.operationEvent(exitIntent(septemberAt(14, 9, 29)))
+		f.w.agentState(cycle, "agent_exit_reconciled", map[string]any{"client_order_id": cycle + "-exit", "state": "submitted"}, septemberAt(14, 9, 29).Add(10*time.Second))
+		withheld(t, "pending exit of unknown result", dayOf(t, f.reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14"), markReasonPending, &observedAt, "partial")
+	})
+	t.Run("entry_terminal", func(t *testing.T) {
+		// The entry's intent, then its fill, or its working order cancelled:
+		// no order is open, so the fresh poll is shown.
+		for name, terminal := range map[string]func(f *ledgerFixture){
+			"reconciled_filled": func(f *ledgerFixture) {
+				f.w.agentState(cycle, "agent_entry_reconciled", map[string]any{"client_order_id": cycle + "-entry", "state": "filled"}, septemberAt(14, 9, 1))
+			},
+			"fill_observed": func(f *ledgerFixture) {
+				f.w.agentState(cycle, "agent_entry_reconciled", map[string]any{"client_order_id": cycle + "-entry", "state": "submitted"}, septemberAt(14, 9, 1))
+				f.w.agentState(cycle, "agent_entry_fill_observed", map[string]any{"client_order_id": cycle + "-entry", "state": "filled"}, septemberAt(14, 9, 20))
+			},
+			"result_filled": func(f *ledgerFixture) {
+				f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: cycle, Component: "execution", Stage: "entry.result", Status: "succeeded", OccurredAt: septemberAt(14, 9, 1), Details: map[string]any{"client_order_id": cycle + "-entry", "state": "filled", "filled": true}})
+			},
+		} {
+			f := poll(t, 1, observedAt)
+			f.w.operationEvent(operationlog.Event{Mode: "paper", TradingDate: "2026-09-14", CycleID: cycle, Component: "execution", Stage: "order.intent", Status: "succeeded", OccurredAt: septemberAt(14, 9, 0),
+				Details: map[string]any{"client_order_id": cycle + "-entry", "side": "Buy", "quantity": 1, "position_effect": "Open", "price_type": "LMT", "limit_price_twd": 22950}})
+			terminal(f)
+			position := dayOf(t, f.reader(septemberAt(14, 9, 31), ModePaper), "2026-09-14").Session.Position
+			if position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 500 || !position.Verified || position.MarkReason != nil {
+				t.Fatalf("%s: a terminal entry withholds the fresh poll: %+v reason %q", name, position, valueOrEmpty(position.MarkReason))
+			}
+		}
+	})
 	t.Run("runtime_agent_state", func(t *testing.T) {
 		f := newLedgerFixture(t)
 		f.w.agentState(cycle, "premarket_decision_accepted", map[string]any{"action": "enter", "side": "Buy", "strategy_id": "tmf-agent-trend", "strategy_version": "1.0.0"}, septemberAt(14, 8, 28))
@@ -653,9 +720,14 @@ func TestNonPortfolioPositionWithholdsStaleMark(t *testing.T) {
 		}
 	})
 	t.Run("flat", func(t *testing.T) {
-		position := dayOf(t, poll(t, 0, observedAt).reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14").Position.Position
-		if position.Contracts == nil || *position.Contracts != 0 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 0 || !position.Verified || position.MarkReason != nil || position.MarkCapturedAt != nil || position.MarkBasis != nil {
-			t.Fatalf("a flat observation changed: %+v", position)
+		// A flat observation is unaffected, with an open order too.
+		pending := poll(t, 0, observedAt)
+		pending.w.operationEvent(exitIntent(observedAt.Add(10 * time.Second)))
+		for name, f := range map[string]*ledgerFixture{"flat": poll(t, 0, observedAt), "flat with an open order": pending} {
+			position := dayOf(t, f.reader(septemberAt(14, 13, 30), ModePaper), "2026-09-14").Position.Position
+			if position.Contracts == nil || *position.Contracts != 0 || position.UnrealizedPNLTWD == nil || *position.UnrealizedPNLTWD != 0 || !position.Verified || position.MarkReason != nil || position.MarkCapturedAt != nil || position.MarkBasis != nil {
+				t.Fatalf("%s: a flat observation changed: %+v", name, position)
+			}
 		}
 	})
 }

@@ -673,8 +673,9 @@ func (d dashboardData) withPortfolioMark(position positionEvidence) positionEvid
 
 // withObservationMark withholds a non-Portfolio position's unrealized P&L and
 // mark price when its own observation time is not a known mark for the
-// requested date under the Portfolio rule; a flat observation is unaffected.
-// An observation that prices nothing (no mark price or unrealized P&L) is no
+// requested date under the Portfolio rule, or its cycle has an order without
+// a terminal state (pending_order); a flat observation is unaffected. An
+// observation that prices nothing (no mark price or unrealized P&L) is no
 // mark: the value is withheld as no_snapshot and no mark time is named.
 func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence {
 	if !p.known || p.contracts == 0 {
@@ -689,7 +690,7 @@ func (d dashboardData) withObservationMark(p positionEvidence) positionEvidence 
 	if lots < 0 {
 		lots = -lots
 	}
-	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, false, snapshot)
+	state, reason := markClassifyForDate(d.tradingDate, d.currentDay, d.now, d.calendars, lots, d.agent.orderPending(p.cycleID), snapshot)
 	if markValueKnown(state) {
 		return p
 	}
@@ -1762,6 +1763,10 @@ type agentData struct {
 	// portfolioUntrusted is a date on or after the ledger trust cutoff: no
 	// Portfolio value of it is shown.
 	portfolioUntrusted bool
+	// orders are the date's client order ids per cycle (collectOrder): true
+	// once a state names the order filled or cancelled, false while it is
+	// open.
+	orders map[string]map[string]bool
 }
 
 type agentEvent struct {
@@ -1948,6 +1953,7 @@ func (d *agentData) collectObservation(event agentEvent) {
 	if event.source == "operation_log" && event.status != "succeeded" {
 		return
 	}
+	d.collectOrder(event)
 	if position, ok := intValueOK(event.details, "position"); ok {
 		d.positions = append(d.positions, d.positionEvidence(event, position))
 	}
@@ -1992,6 +1998,52 @@ func (d *agentData) collectObservation(event agentEvent) {
 			d.positions = append(d.positions, d.positionEvidence(event, 0))
 		}
 	}
+}
+
+// collectOrder follows a cycle's orders of the date: an order is open from
+// its intent or submission, or any state that names it without a terminal
+// state, until a state names it filled or cancelled (the only terminal
+// Broker states). A terminal order stays terminal in any event order.
+func (d *agentData) collectOrder(event agentEvent) {
+	orderID := stringValue(event.details, "client_order_id")
+	if orderID == "" {
+		return
+	}
+	state := event.state
+	if state == "" {
+		state = event.stage
+	}
+	terminal := false
+	switch state {
+	case "order.intent", "order.exit_intent", "agent_entry_submitted", "agent_exit_submitted":
+	case "agent_pending_entry_cancelled":
+		terminal = true
+	case "entry.result", "broker.exit_reconcile", "agent_entry_reconciled", "agent_entry_fill_observed", "agent_exit_reconciled":
+		orderState := stringValue(event.details, "state")
+		terminal = orderState == "filled" || orderState == "cancelled"
+	default:
+		return
+	}
+	if d.orders == nil {
+		d.orders = map[string]map[string]bool{}
+	}
+	orders := d.orders[event.cycleID]
+	if orders == nil {
+		orders = map[string]bool{}
+		d.orders[event.cycleID] = orders
+	}
+	orders[orderID] = orders[orderID] || terminal
+}
+
+// orderPending reports whether a cycle has an order of the date that no
+// state names filled or cancelled: submitted, or of unknown result.
+func (d agentData) orderPending(cycleID string) bool {
+	for _, terminal := range d.orders[cycleID] {
+		if !terminal {
+			return true
+		}
+	}
+	return false
 }
 
 func (d agentData) positionEvidence(event agentEvent, position int) positionEvidence {
