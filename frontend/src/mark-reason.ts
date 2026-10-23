@@ -10,7 +10,10 @@ export type MarkBasis = "account_snapshot" | "observation";
 const basisWord = (basis: MarkBasis | null) => (basis === "account_snapshot" ? "帳戶快照" : basis === "observation" ? "觀測" : "紀錄");
 const capturedText = (capturedAt: string | null) => (capturedAt ? formatTime(capturedAt) : "時間未知");
 
-/** The reason line of a withheld value; null when nothing is withheld. A pending order or a missing mark names no time. */
+/**
+ * The reason line of a withheld value; null when nothing is withheld. A pending order or a missing mark names no time.
+ * A position's no_snapshot has no basis (mark_basis is null without a mark time), so it names neither kind of evidence.
+ */
 export function markReasonText(reason: MarkReason | null, capturedAt: string | null, basis: MarkBasis | null): string | null {
   const mark = () => basisWord(basis) + " " + capturedText(capturedAt);
   switch (reason) {
@@ -19,7 +22,7 @@ export function markReasonText(reason: MarkReason | null, capturedAt: string | n
     case "pending_order":
       return "有未完成委託，部位可能正在變動";
     case "no_snapshot":
-      return basis === "observation" ? "沒有可用的部位觀測時間" : "部位變動後尚無帳戶快照";
+      return basis === "account_snapshot" ? "部位變動後尚無帳戶快照" : basis === "observation" ? "沒有可用的部位觀測時間" : "沒有可用的帳戶快照或部位觀測";
     case "snapshot_after_now":
       return mark() + " 晚於目前時間，不能當成目前損益";
     case "snapshot_stale":

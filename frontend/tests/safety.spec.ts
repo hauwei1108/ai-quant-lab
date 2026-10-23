@@ -288,9 +288,10 @@ for (const { name, mark, reason, absent } of [
     reason: "有未完成委託，部位可能正在變動", absent: ["已過期", "快照"] },
   { name: "a snapshot after now is not current", mark: { reason: "snapshot_after_now", captured: "T09:29:59+08:00", basis: "account_snapshot", asOf: "T09:29:59+08:00" },
     reason: /帳戶快照 \S* ?09:29 晚於目前時間，不能當成目前損益/, absent: ["已過期"] },
-  // as_of is then the ledger row's time, which prices nothing.
-  { name: "no snapshot after the book changed names no time", mark: { reason: "no_snapshot", captured: null, basis: null, asOf: "T10:05:00+08:00" },
-    reason: "部位變動後尚無帳戶快照", absent: [/帳戶快照 \S* ?\d{2}:\d{2}/, "10:05"] },
+  // as_of is then the ledger row's time, which prices nothing. Without a mark the position
+  // has no basis, so the text names neither a snapshot nor an observation as the missing one.
+  { name: "a position without a mark names no time and no evidence kind", mark: { reason: "no_snapshot", captured: null, basis: null, asOf: "T10:05:00+08:00" },
+    reason: "沒有可用的帳戶快照或部位觀測", absent: ["部位變動後尚無帳戶快照", "沒有可用的部位觀測時間", /帳戶快照 \S* ?\d{2}:\d{2}/, "時間未知", "10:05"] },
   { name: "a non-Portfolio observation is named as one", mark: { reason: "snapshot_stale", captured: "T09:29:00+08:00", basis: "observation", asOf: "T09:29:00+08:00" },
     reason: /觀測 \S* ?09:29 已過期，不是目前損益/, absent: ["帳戶快照"] },
 ]) {
