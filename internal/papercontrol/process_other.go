@@ -24,3 +24,6 @@ func openNoFollow(path string) (*os.File, error) {
 
 // availableKiB is unknown off Linux; the Paper host is Linux.
 func availableKiB(string) (int64, bool) { return 0, false }
+
+// hostOwner is unknown off Linux; the Paper host is Linux.
+var hostOwner = func(path string) (uid, gid int, ok bool) { return 0, 0, false }

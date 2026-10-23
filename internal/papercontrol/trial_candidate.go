@@ -114,6 +114,11 @@ func (d *Deployment) VerifyTrialCandidate(ctx context.Context, requestPath strin
 	if err := ownedDirectory(d.candidates, directory, 0o750, 0, runtimeImageUID); err != nil {
 		return nil, fail("paper_candidate_storage_unavailable")
 	}
+	for _, path := range []string{filepath.Dir(directory), directory} {
+		if err := ownDirectory(path, 0o750, 0, runtimeImageUID); err != nil {
+			return nil, fail("paper_candidate_storage_unavailable")
+		}
+	}
 	for _, path := range []string{filepath.Join(directory, "runtime-control"), filepath.Join(directory, "qa"), filepath.Join(directory, "runtime")} {
 		if err := ownedDirectory(d.candidates, path, 0o750, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
@@ -204,6 +209,13 @@ func (d *Deployment) VerifyTrialCandidate(ctx context.Context, requestPath strin
 	verificationRaw, err := canonicalJSON(verification)
 	if err != nil {
 		return nil, fail("paper_candidate_results_invalid")
+	}
+	// The host's own records and the finalize mount points do not exist before
+	// the host creates them; one the QA container created is refused.
+	for _, path := range []string{filepath.Join(directory, "qa", "results"), filepath.Join(directory, "qa", "decisions"), filepath.Join(result, "observation.json"), filepath.Join(result, "verification.json"), filepath.Join(result, "receipt.json")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return nil, fail("paper_candidate_directory_invalid")
+		}
 	}
 	// The finalize container mounts its own results and decisions over these
 	// two points of the frozen QA tree; they exist before the freeze. The QA
@@ -346,6 +358,9 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 		return nil, err
 	}
 	defer unlock()
+	if !repairIdent.MatchString(release) {
+		return nil, fail("paper_candidate_request_invalid")
+	}
 	directory := filepath.Join(d.candidates, release, nonce)
 	if info, err := os.Lstat(directory); err != nil || !info.IsDir() || !symlinkFree(directory) {
 		return nil, fail("paper_candidate_directory_invalid")
@@ -374,7 +389,8 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 	}
 	// The verified QA tree must still be the frozen one the host published.
 	for _, path := range []string{filepath.Join(directory, "qa"), result, filepath.Join(directory, "runtime-control")} {
-		if info, err := os.Lstat(path); err != nil || !info.IsDir() || info.Mode().Perm() != 0o550 {
+		uid, gid, owned := hostOwner(path)
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() || info.Mode().Perm() != 0o550 || !owned || uid != 0 || gid != runtimeImageUID {
 			return nil, fail("paper_candidate_directory_invalid")
 		}
 	}
@@ -429,7 +445,12 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 		return DeploymentResult{"status": "candidate_accepted", "candidate": candidate, "receipt_sha256": recoveryHash(receiptRaw), "timers_activated": false, "live_effect": "none"}, nil
 	}
 	// Without an attestation the finalize outputs are unproven: they are
-	// replaced by empty trees the isolated finalize writes.
+	// replaced by empty trees the isolated finalize writes, after a finalize
+	// container an interrupted run left behind is removed and proven gone.
+	name := "aiql-trial-finalize-" + nonce[:12]
+	if err := d.removeHelperContainer(ctx, name); err != nil {
+		return nil, err
+	}
 	for _, path := range finalizeDirs {
 		if err := removeOwnedTree(path); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
@@ -437,10 +458,6 @@ func (d *Deployment) FinalizeTrialCandidate(ctx context.Context, candidate, veri
 		if err := ownedDirectory(directory, path, 0o750, runtimeImageUID, runtimeImageUID); err != nil {
 			return nil, fail("paper_candidate_storage_unavailable")
 		}
-	}
-	name := "aiql-trial-finalize-" + nonce[:12]
-	if err := d.removeHelperContainer(ctx, name); err != nil {
-		return nil, err
 	}
 	create := []string{"create", "--pull", "never", "--name", name, "--network", "none", "--read-only", "--user", "10001:10001",
 		"--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -532,8 +549,11 @@ func removeOwnedTree(path string) error {
 		if walkErr != nil {
 			return walkErr
 		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return errors.New("tree holds a link")
+		}
 		if entry.IsDir() {
-			return os.Chmod(current, 0o700)
+			return ownDirectory(current, 0o700, 0, 0)
 		}
 		return nil
 	}); err != nil {
@@ -557,4 +577,22 @@ func writeFrozen(directory, path string, raw []byte) error {
 	}
 	defer func() { _ = os.Chmod(directory, 0o550) }()
 	return writeOwned(path, raw, 0o440, 0, runtimeImageUID)
+}
+
+// ownDirectory sets a directory's owner and mode through a descriptor opened
+// without following a link, so a link swapped in never redirects the change.
+func ownDirectory(path string, mode os.FileMode, uid, gid int) error {
+	file, err := openNoFollow(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.IsDir() {
+		return errors.New("not a directory")
+	}
+	if err := hostFchown(file, uid, gid); err != nil {
+		return err
+	}
+	return file.Chmod(mode)
 }

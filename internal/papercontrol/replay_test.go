@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,57 +35,65 @@ func newReplayFixture(t *testing.T) *replayFixture {
 	decision := agentpaper.Decision{SchemaVersion: 1, TradingDate: "2026-08-26", CycleID: "agent-paper-20260826", Phase: agentpaper.PhasePremarket, Action: agentpaper.ActionEnter, IssuedAt: issued, ExpiresAt: issued.Add(17 * time.Minute), Simulation: true, LiveEffect: "none", Rationale: "PRIVATE_REPLAY_RATIONALE"}
 	p.object = recoveryCanonical(map[string]any{"control_schema_version": 2, "purpose": "replay", "release_id": "private-replay", "runtime_context": nil, "replay_decision": decision})
 	cfg := f.r.cfg
-	cfg.Configuration = map[string]string{"REGION": "ap-east-2", "ARTIFACT_BUCKET": "private-bucket", "runtime_state_dir": filepath.Join(cfg.Root, "mirror"), "INVOCATION_ID": strings.Repeat("a", 32)}
+	cfg.Configuration = map[string]string{"runtime_state_dir": filepath.Join(cfg.Root, "mirror"), "INVOCATION_ID": strings.Repeat("a", 32)}
 	var err error
 	p.c, err = NewController(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.override = p.run
+	previous := replayObjectLoaded
+	replayObjectLoaded = func() {
+		p.heads++
+		p.downloads++
+		if p.afterDownload != nil {
+			p.afterDownload()
+		}
+	}
+	t.Cleanup(func() { replayObjectLoaded = previous })
 	return p
+}
+
+// controlPath is where the Owner puts the control object on the host:
+// <StateDir>/<key>, root-only.
+func (p *replayFixture) controlPath() string {
+	return filepath.Join(p.c.cfg.StateDir, filepath.FromSlash(p.key))
+}
+
+// replay places the control object, runs the Replay and records whether the
+// object was consumed.
+func (p *replayFixture) replay() (ReplayObservation, error) {
+	path := p.controlPath()
+	placed := validReplayObjectKey(p.key) && p.mode != "head_error"
+	if placed {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			p.t.Fatal(err)
+		}
+		raw := p.object
+		if p.mode == "large" {
+			raw = make([]byte, 131073)
+		}
+		target := path
+		if p.mode == "link" {
+			target = path + ".target"
+		}
+		if err := os.WriteFile(target, raw, 0o600); err != nil {
+			p.t.Fatal(err)
+		}
+		if p.mode == "link" {
+			if err := os.Symlink(target, path); err != nil {
+				p.t.Fatal(err)
+			}
+		}
+	}
+	out, err := p.c.ReplayEntry(context.Background(), p.key)
+	if validReplayObjectKey(p.key) && placed && !recoveryExists(path) {
+		p.deletes++
+	}
+	return out, err
 }
 func paperdayLocation() *time.Location { return time.FixedZone("Asia/Taipei", 8*3600) }
 func (p *replayFixture) run(command Command) (CommandResult, bool) {
-	if command.Name == "aws" {
-		if decisionArg(command.Args, "--bucket") != "private-bucket" || decisionArg(command.Args, "--region") != "ap-east-2" || decisionArg(command.Args, "--key") != p.key {
-			p.t.Fatal("unbounded storage arguments", command.Args)
-		}
-		switch command.Args[1] {
-		case "head-object":
-			p.heads++
-			if p.mode == "head_error" {
-				return CommandResult{ExitCode: 1, Stderr: []byte("PRIVATE_SECRET")}, true
-			}
-			size := len(p.object)
-			if p.mode == "large" {
-				size = 131073
-			}
-			return CommandResult{Stdout: []byte(strconv.Itoa(size))}, true
-		case "get-object":
-			p.downloads++
-			raw := p.object
-			if p.mode == "size_drift" {
-				raw = append(raw, ' ')
-			}
-			if err := os.WriteFile(command.Args[len(command.Args)-1], raw, 0600); err != nil {
-				p.t.Fatal(err)
-			}
-			if p.afterDownload != nil {
-				p.afterDownload()
-			}
-			return CommandResult{Stdout: []byte(`{"ETag":"\"aaaa-bbbb\""}`)}, true
-		case "delete-object":
-			p.deletes++
-			if decisionArg(command.Args, "--if-match") != "\"aaaa-bbbb\"" {
-				p.t.Fatal("cleanup may delete another request")
-			}
-			if p.mode == "object_replaced" {
-				return CommandResult{ExitCode: 1}, true
-			}
-			return CommandResult{}, true
-		}
-		p.t.Fatal("unexpected storage mutation", command.Args)
-	}
 	if command.Name == "docker" && len(command.Args) > 0 && command.Args[0] == "inspect" && decisionArg(command.Args, "--format") == "{{.Id}}" {
 		return CommandResult{Stdout: []byte(strings.Repeat("c", 64))}, true
 	}
@@ -98,6 +105,14 @@ func (p *replayFixture) run(command Command) (CommandResult, bool) {
 	}
 	if decisionCommand(command.Args, "paper-day") == "replay-entry" {
 		p.entries++
+		if p.mode == "object_replaced" {
+			if err := os.WriteFile(p.controlPath()+".new", []byte("{\"replacement\":true}\n"), 0o600); err != nil {
+				p.t.Fatal(err)
+			}
+			if err := os.Rename(p.controlPath()+".new", p.controlPath()); err != nil {
+				p.t.Fatal(err)
+			}
+		}
 		if command.Args[1] != strings.Repeat("c", 64) || decisionArg(command.Args, "--environment") != "paper" || !recoveryHas(command.Args, "--confirm-simulation") || decisionArg(command.Args, "--db") != "" {
 			p.t.Fatal("Replay escaped exact Runtime or formal DB isolation")
 		}
@@ -204,7 +219,7 @@ func (p *replayFixture) assertTemporaryClean() {
 func TestReplayEntryKeepsHistoricalClockAndIndependentAttemptEvidence(t *testing.T) {
 	p := newReplayFixture(t)
 	for attempt := 0; attempt < 2; attempt++ {
-		out, err := p.c.ReplayEntry(context.Background(), p.key)
+		out, err := p.replay()
 		p.assertPrivate(out, err)
 		if err != nil || out.Status != "replay_completed" || !out.FinalFlat || !out.Reconciled || !out.EntryAttempted {
 			t.Fatal(out, err)
@@ -224,7 +239,7 @@ func TestReplayEntryKeepsHistoricalClockAndIndependentAttemptEvidence(t *testing
 		}
 	}
 }
-func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeS3(t *testing.T) {
+func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeReadingTheObject(t *testing.T) {
 	for _, scenario := range []string{"context", "mirror_context", "trial_context", "timers", "queued", "gate", "pending", "live", "broker_image"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newReplayFixture(t)
@@ -254,7 +269,7 @@ func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeS3(t *testing.T) {
 					return p.run(command)
 				}
 			}
-			out, err := p.c.ReplayEntry(context.Background(), p.key)
+			out, err := p.replay()
 			p.assertPrivate(out, err)
 			if err == nil || p.heads != 0 || p.entries != 0 || p.snapshots != 0 {
 				t.Fatal("unsafe state crossed Replay admission", scenario, err)
@@ -263,7 +278,7 @@ func TestReplayEntryAdmissionRejectsActiveOrUnknownStateBeforeS3(t *testing.T) {
 	}
 }
 func TestReplayObjectAndV2ScopeAreBoundedWithoutPrintingPayload(t *testing.T) {
-	for _, scenario := range []string{"bad_key", "traversal", "head_error", "large", "size_drift", "purpose", "context", "manifest", "decision"} {
+	for _, scenario := range []string{"bad_key", "traversal", "head_error", "large", "link", "purpose", "context", "manifest", "decision"} {
 		t.Run(scenario, func(t *testing.T) {
 			p := newReplayFixture(t)
 			p.mode = scenario
@@ -286,7 +301,7 @@ func TestReplayObjectAndV2ScopeAreBoundedWithoutPrintingPayload(t *testing.T) {
 				v["replay_decision"].(map[string]any)["simulation"] = false
 			}
 			p.object = recoveryCanonical(v)
-			out, err := p.c.ReplayEntry(context.Background(), p.key)
+			out, err := p.replay()
 			p.assertPrivate(out, err)
 			if err == nil || p.entries != 0 || p.snapshots != 0 {
 				t.Fatal("invalid control reached Broker", scenario, err)
@@ -313,7 +328,7 @@ func TestReplayRechecksImageContextAndSnapshotBeforeEntry(t *testing.T) {
 			case "position":
 				p.f.positions = 1
 			}
-			out, err := p.c.ReplayEntry(context.Background(), p.key)
+			out, err := p.replay()
 			p.assertPrivate(out, err)
 			if err == nil || p.entries != 0 {
 				t.Fatal("drift/unsafe snapshot reached entry", scenario, err)
@@ -337,7 +352,7 @@ func TestReplayUnknownRuntimeKeepsSharedGateAndReportsExactRecoveryID(t *testing
 				})
 				p.c.cfg.Runner, p.c.recovery.cfg.Runner = runner, runner
 			}
-			out, err := p.c.ReplayEntry(context.Background(), p.key)
+			out, err := p.replay()
 			p.assertPrivate(out, err)
 			failure, ok := err.(*Failure)
 			if !ok || failure.PublicDetails()["replay_id"] != out.ReplayID || failure.PublicDetails()["recovery_required"] != true || !recoveryExists(p.c.recovery.gate) {
@@ -347,7 +362,7 @@ func TestReplayUnknownRuntimeKeepsSharedGateAndReportsExactRecoveryID(t *testing
 				t.Fatal("unknown Docker terminal lost marker")
 			}
 			p.assertTemporaryClean()
-			_, secondErr := p.c.ReplayEntry(context.Background(), p.key)
+			_, secondErr := p.replay()
 			if secondErr == nil || p.entries != 1 {
 				t.Fatal("unknown Replay blindly resubmitted")
 			}
@@ -401,11 +416,14 @@ func TestReplayRecoveryOrderUnknownResponseRemainsUnverified(t *testing.T) {
 
 func TestReplayConditionalObjectCleanupCannotMaskSafeRuntimeTerminal(t *testing.T) {
 	p := newReplayFixture(t)
+	// The Owner replaces the control object while the Replay runs: the safe
+	// terminal stands and the replacement stays for its own run.
 	p.mode = "object_replaced"
-	out, err := p.c.ReplayEntry(context.Background(), p.key)
+	out, err := p.replay()
 	p.assertPrivate(out, err)
-	if err != nil || !out.FinalFlat || p.entries != 1 || p.deletes != 1 {
-		t.Fatal(out, err)
+	raw, readErr := os.ReadFile(p.controlPath())
+	if err != nil || !out.FinalFlat || p.entries != 1 || p.deletes != 0 || readErr != nil || string(raw) != "{\"replacement\":true}\n" {
+		t.Fatal(out, err, string(raw), readErr)
 	}
 	p.assertTemporaryClean()
 }

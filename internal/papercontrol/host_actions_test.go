@@ -575,6 +575,17 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 		t.Fatalf("gated legacy without a Broker: %v installs=%v", err, f.installs)
 	}
 	f.brokerActive = true
+	// A Broker already serving the Paper image is used as it is, without an
+	// install, with no Gate as well.
+	if err := os.Remove(c.recovery.gate); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := c.RunHostTool(ctx, snapshot); err != nil || value["route"] != "legacy" || len(f.installs) != 1 {
+		t.Fatalf("serving Broker without a Gate: %s %v installs=%v", recoveryCanonical(value), err, f.installs)
+	}
+	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// With Paper active the route never restarts the Broker: a failed tick
 	// could start a safety close the restart would cut.
 	if err := os.Remove(c.recovery.gate); err != nil {
@@ -585,7 +596,11 @@ func TestRunHostToolRoutesHistoricalReadsToTheBoundedWorkerAndTheRestToThePaperI
 	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "host_broker_unavailable" || len(f.installs) != 1 {
 		t.Fatalf("legacy with Paper active: %v installs=%v", err, f.installs)
 	}
-	f.timersActive = false
+	f.timersActive, f.servicesActive = false, true
+	if _, err := c.RunHostTool(ctx, snapshot); err == nil || PublicError(err, nil).Code != "host_broker_unavailable" || len(f.installs) != 1 {
+		t.Fatalf("legacy with a trading service running: %v installs=%v", err, f.installs)
+	}
+	f.servicesActive = false
 	if err := os.WriteFile(c.recovery.gate, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}

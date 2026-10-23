@@ -202,6 +202,18 @@ func newHostFixture(t *testing.T) *hostFixture {
 		f.chowns = append(f.chowns, chownRecord{path: file.Name(), uid: uid, gid: gid})
 		return nil
 	}
+	// The owner a path would have on the host: the last chown the fixture
+	// recorded for it (the fixture never changes real ownership).
+	previousOwner := hostOwner
+	hostOwner = func(path string) (int, int, bool) {
+		for i := len(f.chowns) - 1; i >= 0; i-- {
+			if filepath.Clean(f.chowns[i].path) == filepath.Clean(path) {
+				return f.chowns[i].uid, f.chowns[i].gid, true
+			}
+		}
+		return 0, 0, false
+	}
+	t.Cleanup(func() { hostOwner = previousOwner })
 	hostSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	hostPrivileged = func() bool { return f.privileged }
 	secretsChown = func(string, int, int) error { return nil }

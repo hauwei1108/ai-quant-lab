@@ -40,3 +40,16 @@ func availableKiB(path string) (int64, bool) {
 	}
 	return int64(stat.Bavail) * int64(stat.Bsize) / 1024, true
 }
+
+// hostOwner reports a path's owner without following a final link.
+var hostOwner = func(path string) (uid, gid int, ok bool) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0, 0, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, 0, false
+	}
+	return int(stat.Uid), int(stat.Gid), true
+}

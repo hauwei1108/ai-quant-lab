@@ -416,6 +416,18 @@ func TestTrialCandidateVerifyAndFinalizeFailClosed(t *testing.T) {
 	if _, err := d.VerifyTrialCandidate(ctx, requestPath); err == nil || PublicError(err, nil).Code != "paper_candidate_directory_invalid" {
 		t.Fatalf("planted link: %v", err)
 	}
+	// A host record name or a finalize mount point the QA container created
+	// is refused before the host writes anything.
+	for _, planted := range []string{"qa/decisions", "qa/results"} {
+		runner.plant = func(directory string) {
+			if err := os.MkdirAll(filepath.Join(directory, filepath.FromSlash(planted)), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := d.VerifyTrialCandidate(ctx, requestPath); err == nil || PublicError(err, nil).Code != "paper_candidate_directory_invalid" {
+			t.Fatalf("planted %s: %v", planted, err)
+		}
+	}
 	runner.plant = nil
 	// Protected state that moves during the QA discards the proof.
 	f.commandHook = func(text string) {
@@ -456,6 +468,45 @@ func TestTrialCandidateVerifyAndFinalizeFailClosed(t *testing.T) {
 	}
 	runner.finalizeExit = 0
 	directory := filepath.Join(d.candidates, release, nonce)
+	// The finalize container must run the bound image.
+	f.commandHook = func(text string) {
+		if strings.HasPrefix(text, "docker inspect --format {{.Image}} aiql-trial-finalize-") {
+			f.containerImages["aiql-trial-finalize-"+nonce[:12]] = f.other
+		}
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_image_mismatch" {
+		t.Fatalf("finalize image: %v", err)
+	}
+	f.commandHook = nil
+	// A verification record claiming Broker access is refused even under its
+	// own hash; the release name must be a plain identifier.
+	resultDir := filepath.Join(directory, "qa", "evidence", "native-trial", release, nonce)
+	verificationPath := filepath.Join(resultDir, "verification.json")
+	verificationRaw, _ := os.ReadFile(verificationPath)
+	forged, _ := recoveryJSON(verificationRaw)
+	forged["broker_access"] = true
+	forgedRaw, _ := canonicalJSON(forged)
+	if err := os.Chmod(resultDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(verificationPath, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(verificationPath, forgedRaw, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, candidate, recoveryHash(forgedRaw), "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_verification_invalid" {
+		t.Fatalf("broker access: %v", err)
+	}
+	if err := os.WriteFile(verificationPath, verificationRaw, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(resultDir, 0o550); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.FinalizeTrialCandidate(ctx, "../"+strings.Repeat("0", 32), verificationSHA, "fixture-independent-qa"); err == nil || PublicError(err, nil).Code != "paper_candidate_request_invalid" {
+		t.Fatalf("dotted release: %v", err)
+	}
 	// A request changed after the verification, a QA tree no longer frozen, a
 	// finalize answer for another receipt or one claiming the host's decision
 	// hash: each is refused and no attestation is written.
@@ -497,6 +548,9 @@ func TestTrialCandidateVerifyAndFinalizeFailClosed(t *testing.T) {
 	planted := filepath.Join(directory, "finalize-decisions", "planted.json")
 	unfreeze(filepath.Join(directory, "finalize-decisions"))
 	if err := os.WriteFile(planted, []byte("{}\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(directory, "finalize-decisions"), 0o550); err != nil {
 		t.Fatal(err)
 	}
 	if accepted, err := d.FinalizeTrialCandidate(ctx, candidate, verificationSHA, "fixture-independent-qa"); err != nil || accepted["status"] != "candidate_accepted" || recoveryExists(planted) {
