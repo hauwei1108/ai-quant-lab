@@ -180,9 +180,9 @@ with dashboard_unavailable and reports `data_source=unavailable` on /healthz
 until the store opens (issue #102). If the Program/strategy configuration mounts
 are unavailable, /healthz reports `configuration=unavailable`.
 
-The release pulls the exact image as root. The unit keeps ProtectHome, so the
-runner never pulls: a missing image stops it with a path_missing journal reason
-until the next dashboard release. A never-started `aiql-dashboard-image-pin`
+The release uses the exact image the Owner built and loaded on the host; nothing
+is pulled (every create and run uses --pull never). A missing image stops the
+runner with a path_missing journal reason until the next dashboard release. A never-started `aiql-dashboard-image-pin`
 container keeps the image referenced so a Host image prune during a Paper release
 cannot remove it while the Dashboard is down. There is no start limit
 (StartLimitIntervalSec=0 in [Unit]); RestartSec=30s paces retries, so a hit limit
@@ -202,15 +202,19 @@ current state file, not the original candidate's initial phase.
 
 ## Verification
 
-Use the three repository-root commands documented in frontend/README.md:
-node scripts/dashboard.mjs preview, check, and release. Push/PR CI runs the same
+Use the repository-root commands documented in frontend/README.md:
+node scripts/dashboard.mjs preview, check, build and probe. Push/PR CI runs the same
 check against four synthetic browser scenarios and the scoped Go Dashboard API.
 Checks stop on failure and do not use AWS or trading state. Production artifact
 checks exclude preview data and code.
 
-Dashboard release builds the selected source, transfers its exact digest to the
-existing Dashboard-only deployer, and checks its terminal result and unchanged
-Paper fingerprint. It does not pause Paper or establish a completed trading day.
+Dashboard release is the Owner's on the Paper host: build the image from a clean
+checkout of a committed revision (docker buildx build --file
+deploy/container/Dockerfile --target dashboard --load), then run
+sudo aiql-agent-paper release-dashboard <image ID>. It replaces only the
+Dashboard's unit, runner and pointer, proves the Paper fingerprint unchanged and
+restores the previous Dashboard on failure. It does not pause Paper or establish
+a completed trading day.
 
 After a release, node scripts/dashboard.mjs probe checks the public site the way
 an anonymous visitor sees it, with GET requests and no cookie or credential. It

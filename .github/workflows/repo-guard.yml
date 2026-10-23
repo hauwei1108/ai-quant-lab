@@ -66,7 +66,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          inputs=(deploy/container deploy/host-broker .dockerignore go.mod go.sum tools/research-requirements.txt frontend/package.json frontend/package-lock.json scripts/build-runtime-image.sh .github/workflows/repo-guard.yml)
+          inputs=(deploy/container deploy/host-broker .dockerignore go.mod go.sum tools/research-requirements.txt tools/market frontend/package.json frontend/package-lock.json scripts/build-runtime-image.sh .github/workflows/repo-guard.yml)
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || [[ "$BASE" =~ ^0{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BASE" "$GITHUB_SHA" -- "${inputs[@]}"; then
@@ -77,3 +77,22 @@ jobs:
       - name: Build the Runtime image for linux/amd64 without pushing
         if: steps.inputs.outputs.build == 'true'
         run: docker buildx build --platform linux/amd64 --target runtime --file deploy/container/Dockerfile .
+      # The research store and the public fee projection run on DuckDB, which
+      # only the image's own Python dependencies carry; they run there, in the
+      # Paper container's memory limit for the projection.
+      - name: Build the research dependency image
+        if: steps.inputs.outputs.build == 'true'
+        run: docker buildx build --platform linux/amd64 --target python-deps --load --tag aiql-research-dependency-check:local --file deploy/container/Dockerfile .
+      - name: Verify the research store in the image's dependencies
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          docker run --rm --pull never --network none --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_historical_store tools.market.tests.test_fee_projection tools.market.tests.test_fee_projection_compare
+      - name: Verify the public fee projection within Paper's memory limit
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          docker run --rm --pull never --network none --memory 512m --memory-swap 512m --cpus 1.5 \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src --entrypoint /opt/venv/bin/python aiql-research-dependency-check:local \
+            -B -m unittest tools.market.tests.test_fee_projection_resources

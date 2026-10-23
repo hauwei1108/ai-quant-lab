@@ -45,7 +45,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 ## 依變更分類
 
 - 純文件：不部署。
-- Dashboard：`docker buildx build --target dashboard`，以 `release-dashboard <image>` 安裝。
+- Dashboard：`docker buildx build --file deploy/container/Dockerfile --target dashboard --load`，以 `release-dashboard <image ID>` 安裝。
 - 純研究變更：只更新 Development（`release-development <image>`），不替換 Paper。共享的正式 Signal 實作改變，仍按交易相依驗證。
 - 只改 Image 的 Log 或觀察性，不改 Strategy、Risk、Broker、Execution、委託或平倉：映像建置、Development／Paper health 與目標測試，不要求完整交易日。
 - 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，還要依 `paper-ops` 分流完成對應流程。
@@ -60,7 +60,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 2. `sudo aiql-agent-paper status`：記錄 `paper_was_active`、完整 timer set、image 與 Context。
 3. `prepare-daily <請求>`：預期 `portfolio_candidate_prepared`、`paper_changed=false`。
 4. `migrate-daily <release-id>`（或 `<release-id>/paused-validation-YYYY-MM-DD`）：預期 `portfolio_paper_configured`（或 `_paused`），`runtime_started` 與 `full_cycle_completed` 為 `not_observed`。
-5. 再一次 `status`；Agent 依它更新 `workspace/releases/paper-current.yaml`（schema 2）並 commit、push。主機側 `workspace/automation/runtime-control/` 是工作副本，不進 Git。
+5. 再一次 `status`；Agent 依它更新 `workspace/releases/paper-current.yaml`（schema 2：`installed: true`、`release_id`、`source_sha`、`runtime_image.image_id`、`runtime_image.platform`、`host_bundle_sha256`、`installed_at`）並 commit、push。主機側 `workspace/automation/runtime-control/` 是工作副本，不進 Git。
 6. 失敗時核對 `error_code`、`original_restored`、`recovery_required` 與 Gate。只有已知回復完成，才宣稱舊 Paper exact image healthy；終態不明時改用 `recover-release <原 pending 的 exact image>`，不能重送。
 
 失敗後的重試規則（不盲目重新部署）以 `.claude/rules/deploy-ci.md` 為準。

@@ -99,7 +99,7 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 
 ### `broker kill-switch`
 
-- 這是本地狀態紀錄，不呼叫券商 API，也沒有其他讀者：Paper Runtime、Host Broker gateway 與 Go 控制面都不讀 `workspace/broker/kill-switch.json`。Paper 的實際緊急停止是 Owner 在主機執行的 `aiql-agent-paper deactivate`（停用交易 timers）或 `aiql-agent-paper safe-close`（取消、歸零、對帳後停用），兩者都留下 Recovery Gate。
+- 這是本地狀態紀錄，不呼叫券商 API，也沒有其他讀者：Paper Runtime、Host Broker gateway 與 Go 控制面都不讀 `workspace/broker/kill-switch.json`。Paper 的實際緊急停止是 Owner 在主機執行的 `sudo aiql-agent-paper deactivate`（停用交易 timers）或 `sudo aiql-agent-paper safe-close`（取消、歸零、對帳後停用），兩者都留下 Recovery Gate。
 - `--action status` 查詢狀態；狀態檔不存在時依 fail-closed 原則視為已啟用。
 - `--action activate` 必須提供 8 至 200 字元理由，並寫入 `workspace/broker/kill-switch.json`。
 - 重複啟用是冪等操作，不會重寫或變更第一次啟用紀錄。
@@ -224,7 +224,7 @@ broker cancel
 - 每次命令完成後立即登出。
 - 一般唯讀查詢不寫入 Workspace；跨 Agent 紀錄由 Workflow 另外建立。
 - `broker snapshot`、`broker reconcile` 與 `paper-snapshot` 的輸出都限制在指定不可覆寫目錄。
-- `broker kill-switch --action activate` 只建立本地安全狀態，不修改券商狀態，也不會停止正在執行的 Paper；要停 Paper 用 `agent-paper-deactivate`／`agent-paper-safe-close`。
+- `broker kill-switch --action activate` 只建立本地安全狀態，不修改券商狀態，也不會停止正在執行的 Paper；要停 Paper 由 Owner 在主機執行 `sudo aiql-agent-paper deactivate`／`sudo aiql-agent-paper safe-close`。
 - Kill Switch 保護未來正式環境交易；Paper 與明確授權的 Simulation 使用隔離環境，不會因此被誤認為實盤。
 
 ## JSON 與 Exit Code
