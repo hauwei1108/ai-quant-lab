@@ -85,7 +85,7 @@ func (f *Failure) PublicDetails() map[string]any {
 	if groups := rehearsalGroups(recoveryMap(f.Details["validation_groups"])); len(groups) > 0 {
 		result["validation_groups"] = groups
 	}
-	for _, key := range []string{"original_restored", "recovery_required"} {
+	for _, key := range []string{"original_restored", "recovery_required", "control_object_retained"} {
 		if value, ok := f.Details[key].(bool); ok {
 			result[key] = value
 		}

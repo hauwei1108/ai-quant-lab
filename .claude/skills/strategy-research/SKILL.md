@@ -52,7 +52,7 @@ effort: high
 idea → backtested → experimental_paper → validated_candidate → live_eligible → live → suspended／retired
 ```
 
-該檔尚未列出 `provisional_paper`。這條旁路依 `tools/strategy/CLI.md` 與 `tools/REGISTRY.yaml`：未啟用的 `idea` 或 `backtested` 經 `ops provisional-paper assess` 與 `strategy admit-provisional` 進入，上限一口、預定損失 4,000 元。它不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。實際進入 Paper 由 `paper-ops` skill 處理。
+該檔尚未列出 `provisional_paper`。這條旁路依 `tools/strategy/CLI.md` 與 `tools/REGISTRY.yaml`：未啟用的 `idea` 或 `backtested` 經 `ops provisional-paper assess` 與 `strategy admit-provisional` 進入，上限一口、預定損失 4,000 元。凍結重跑的證據檔寫 `environment: development`，准入以 `development_evidence_reference` 指向它；`baseline` 與 `stress` 各記 `run_id`、`artifact_sha256`，以及 Owner 在主機執行 `aiql-agent-paper run-tool` 的結果 `run_status: completed` 與 `exit_code: 0`（Runtime 的准入檢查只接受這組欄位；2026-10-22 前的 `aws_development` 證據保留自己的 `ssm_status`／`ssm_response_code`）。它不是正式 Qualification，也不啟用 Paper timers、Risk、Broker 或 Live。實際進入 Paper 由 `paper-ops` skill 處理。
 
 ## 停止與長批次
 

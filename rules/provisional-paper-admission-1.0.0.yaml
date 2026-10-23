@@ -19,6 +19,7 @@ historical_entry:
   formal_evidence_environment: development
   historical_evidence_environment: aws_development
   required_immutable_references: [development_evidence, frozen_data_contract, frozen_paper_signal_config]
+  historical_immutable_reference: aws_development_evidence
   allowed_evidence_gaps: [complete_round_trips_8_to_11, recent_window_duration_insufficient, fewer_than_8_complete_round_trips, no_qualifying_historical_trades]
   forbidden_gap_classes: [data_quality, safety, runtime, broker, reconciliation, infrastructure_mismatch]
 paper_observation:

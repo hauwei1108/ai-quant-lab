@@ -466,6 +466,7 @@ func TestReplayConsumptionKeepsTheOwnersNextObjectAndReportsARetainedOne(t *test
 	type outcome struct {
 		retained bool
 		content  string
+		failure  string
 	}
 	for name, want := range map[string]outcome{
 		"edited_in_place":            {content: "{\"edited\":true}\n"},
@@ -473,13 +474,29 @@ func TestReplayConsumptionKeepsTheOwnersNextObjectAndReportsARetainedOne(t *test
 		"rename_fails_edited":        {content: "{\"edited\":true}\n"},
 		"rename_and_removal_fail":    {retained: true, content: "object"},
 		"removal_after_rename_fails": {},
+		"taken_file_unreadable":      {retained: true, content: "object"},
+		"retained_after_a_failure":   {retained: true, content: "object", failure: "replay_runtime_terminal_unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newReplayFixture(t)
-			previousRename, previousRemove := replayRename, replayRemove
-			t.Cleanup(func() { replayRename, replayRemove = previousRename, previousRemove })
+			previousRename, previousRemove, previousRead := replayRename, replayRemove, replayRead
+			t.Cleanup(func() { replayRename, replayRemove, replayRead = previousRename, previousRemove, previousRead })
 			refuse := func(string, string) error { return syscall.ENOSPC }
 			switch name {
+			case "taken_file_unreadable":
+				// The rename succeeds but the taken file cannot be read: it
+				// goes back to its key and is reported as retained.
+				replayRead = func(path string) ([]byte, error) {
+					if strings.Contains(path, ".consumed-") {
+						return nil, syscall.EMFILE
+					}
+					return readBounded(path, 131072)
+				}
+			case "retained_after_a_failure":
+				// A Replay that fails after the load still reports the object.
+				p.mode = "not_flat"
+				replayRename = refuse
+				replayRemove = func(string) error { return syscall.EIO }
 			case "edited_in_place":
 				p.mode = "object_edited"
 			case "rename_fails":
@@ -501,6 +518,16 @@ func TestReplayConsumptionKeepsTheOwnersNextObjectAndReportsARetainedOne(t *test
 			}
 			out, err := p.replay()
 			p.assertPrivate(out, err)
+			if want.failure != "" {
+				public := PublicError(err, nil)
+				if err == nil || public.Code != want.failure || public.Details["control_object_retained"] != true || public.Details["recovery_required"] != true || p.entries != 1 {
+					t.Fatalf("failed Replay lost the retained object: %+v %+v %v", out, public, err)
+				}
+				if raw, readErr := os.ReadFile(p.controlPath()); readErr != nil || string(raw) != string(p.object) {
+					t.Fatalf("retained object: %q %v", raw, readErr)
+				}
+				return
+			}
 			if err != nil || out.Status != "replay_completed" || p.entries != 1 || out.ControlObjectRetained != want.retained {
 				t.Fatalf("%+v %v", out, err)
 			}

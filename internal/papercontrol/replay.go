@@ -213,11 +213,12 @@ func (c *Controller) loadReplayObject(ctx context.Context, key string) ([]byte, 
 	return raw, replayIdentity{info: opened, sha256: recoveryHash(raw)}, nil
 }
 
-// replayRename and replayRemove are the consumption's file operations; tests
-// replace them to make a rename or a removal fail.
+// replayRename, replayRemove and replayRead are the consumption's file
+// operations; tests replace them to make one of them fail.
 var (
 	replayRename = os.Rename
 	replayRemove = os.Remove
+	replayRead   = func(path string) ([]byte, error) { return readBounded(path, 131072) }
 )
 
 // consumeReplayObject removes the control object once the Replay ran, but only
@@ -227,16 +228,14 @@ var (
 // was taken; anything else is put back unless a newer file took its place. A
 // rename can fail where an unlink cannot (a directory that needs a new block
 // for the longer name), so the file is then removed in place under the same
-// identity check. It reports whether the file that ran is still at its key.
+// identity check. That check and the unlink are two steps: a file the Owner
+// moves onto the key between them is removed without running, which loses a
+// run but never repeats one. It reports whether the file that ran is, or may
+// be, still at its key.
 func (c *Controller) consumeReplayObject(key string, identity replayIdentity) (retained bool) {
 	path := filepath.Join(c.cfg.StateDir, filepath.FromSlash(key))
 	if identity.info == nil {
 		return true
-	}
-	ran := func(name string) bool {
-		current, err := os.Lstat(name)
-		raw, readErr := readBounded(name, 131072)
-		return err == nil && os.SameFile(identity.info, current) && readErr == nil && recoveryHash(raw) == identity.sha256
 	}
 	nonce := recoveryNonce()
 	taken := path + ".consumed-" + nonce
@@ -251,7 +250,7 @@ func (c *Controller) consumeReplayObject(key string, identity replayIdentity) (r
 			// Another file took its place: it stays for its own run.
 			return false
 		}
-		raw, err := readBounded(path, 131072)
+		raw, err := replayRead(path)
 		if err != nil {
 			return true
 		}
@@ -261,16 +260,42 @@ func (c *Controller) consumeReplayObject(key string, identity replayIdentity) (r
 		}
 		return replayRemove(path) != nil
 	}
-	if ran(taken) {
+	current, err := os.Lstat(taken)
+	same := err == nil && os.SameFile(identity.info, current)
+	raw, readErr := replayRead(taken)
+	if same && readErr == nil && recoveryHash(raw) == identity.sha256 {
 		// Even if the removal fails, the name no longer matches a control key.
 		_ = replayRemove(taken)
 		return false
 	}
-	// Not the file that ran: restore it without replacing a newer one.
-	if os.Link(taken, path) == nil {
+	// Not the file that ran, or its bytes could not be read: restore it
+	// without replacing a newer one. The same file put back unread may be the
+	// object that ran, so it is reported as retained.
+	restored := os.Link(taken, path) == nil
+	if restored {
 		_ = replayRemove(taken)
 	}
-	return false
+	return restored && same && readErr != nil
+}
+
+// withRetainedReplayObject adds control_object_retained to a failed Replay's
+// public result, so the Owner learns of the object on every terminal.
+func withRetainedReplayObject(err error) error {
+	details := map[string]any{}
+	var failure *Failure
+	if errors.As(err, &failure) {
+		for key, value := range failure.Details {
+			details[key] = value
+		}
+	}
+	public := PublicError(err, nil)
+	for key, value := range public.Details {
+		if _, ok := details[key]; !ok {
+			details[key] = value
+		}
+	}
+	details["control_object_retained"] = true
+	return &Failure{Code: public.Code, Details: details}
 }
 
 func (c *Controller) replayFile(path string, raw []byte) (func(), error) {
@@ -345,6 +370,9 @@ func (c *Controller) ReplayEntry(ctx context.Context, key string) (out ReplayObs
 	defer func() {
 		if c.consumeReplayObject(key, identity) {
 			out.ControlObjectRetained = true
+			if resultErr != nil {
+				resultErr = withRetainedReplayObject(resultErr)
+			}
 		}
 	}()
 	decisionRaw, decision, err := replayDecision(raw)
