@@ -39,8 +39,9 @@ Paper 在 Owner 本機的 Linux 主機運行（`docs/operations/local-paper-host
 - `control`：bundle 與 binary sha256。
 - `host_broker`：active、release。
 - `containers`：Paper、Live、Development 的狀態與 health。Live 必須是 created 或 exited，`live_skeleton_stopped=true`。
-- `units`：活動 Release 完整交易 timer set 每個 timer 的 LoadState、UnitFileState、ActiveState；Portfolio tick、安全、EOD、review 服務的 Result、ExecMainStatus 與進出時間。
-- `dashboard`、未確認告警、Recovery Gate 或讀取失敗訊號。
+- `timers` 與 `services`（頂層）：活動 Release 完整交易 timer set 每個 timer 的 LoadState、UnitFileState、ActiveState；Portfolio tick、安全、EOD 服務的 Result、ExecMainStatus 與進出時間。`host.units` 是 review、Dashboard、watchdog、boot secrets 與 Host Broker 這些交易以外的單元。
+- `dashboard`、未確認告警、Recovery Gate 或讀取失敗訊號，以及 `paper_stopped_by_owner`（Owner 以 `stop paper` 停下的 Paper，watchdog 不重啟）。
+- 頂層 `status` 不是 `observed`（例如還沒有 Portfolio Program 時的 `unknown` 加 `reason`）時，Runtime 部分整體是 `UNKNOWN`；此時交易 timer 與 Gate 看同一份輸出的 `timers` 與 `gate_present`。
 
 只有完整 timer set 全部 `disabled` 且 `inactive` 才稱為安全暫停；缺失、混用、命令失敗或時間無法驗證一律 `UNKNOWN`。timer 狀態不代表 Paper／Live 已獲批准。
 

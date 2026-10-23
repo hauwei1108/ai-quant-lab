@@ -210,7 +210,8 @@ checks exclude preview data and code.
 
 Dashboard release is the Owner's on the Paper host: build the image from a clean
 checkout of a committed revision (docker buildx build --file
-deploy/container/Dockerfile --target dashboard --load), then run
+deploy/container/Dockerfile --target dashboard --load -t aiql-dashboard:local .,
+then docker image inspect --format '{{.Id}}' aiql-dashboard:local), then run
 sudo aiql-agent-paper release-dashboard <image ID>. It replaces only the
 Dashboard's unit, runner and pointer, proves the Paper fingerprint unchanged and
 restores the previous Dashboard on failure. It does not pause Paper or establish

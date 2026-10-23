@@ -45,7 +45,7 @@ Owner 輸入 `/deploy` 就是這次正式部署的決定，範圍以 Owner 指�
 ## 依變更分類
 
 - 純文件：不部署。
-- Dashboard：`docker buildx build --file deploy/container/Dockerfile --target dashboard --load`，以 `release-dashboard <image ID>` 安裝。
+- Dashboard：`docker buildx build --file deploy/container/Dockerfile --target dashboard --load -t aiql-dashboard:local .`，以 `docker image inspect --format '{{.Id}}' aiql-dashboard:local` 取 image ID 後 `release-dashboard <image ID>` 安裝。
 - 純研究變更：只更新 Development（`release-development <image>`），不替換 Paper。共享的正式 Signal 實作改變，仍按交易相依驗證。
 - 只改 Image 的 Log 或觀察性，不改 Strategy、Risk、Broker、Execution、委託或平倉：映像建置、Development／Paper health 與目標測試，不要求完整交易日。
 - 改變 Strategy、Risk、Broker、Execution、委託、停損、歸零或對帳行為：除 Runtime release 外，還要依 `paper-ops` 分流完成對應流程。
